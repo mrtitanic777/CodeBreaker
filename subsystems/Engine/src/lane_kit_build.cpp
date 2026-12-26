@@ -191,6 +191,8 @@ build::module::Services LaneKit::module_services() {
     s.cache = i.build_cache_.get();
     s.open_watcom = ow;
     s.prober = i.prober_.get();
+    // (the 32-bit compiler is <compilers>/msvc-2.0/BIN: the others are beside it)
+    s.microsoft_compilers = config.path("period_compiler").value_or(stdfs::path()).parent_path().parent_path();
     s.retail = [&corpus](std::string_view name) { return corpus.retail(name); };
     s.kind_of = [&corpus](const stdfs::path& p) -> std::optional<std::string> {
         const std::optional<base::Lane> lane = corpus.lane(p);

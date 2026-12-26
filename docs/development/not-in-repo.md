@@ -41,6 +41,8 @@ Only use files you have the right to use.
 | Microsoft C 6.0a | `msc6` | `toolchains/microsoft/compilers/msc-6.0a` |
 | Visual C++ 1.52c | `msvc152` | `toolchains/microsoft/compilers/msvc-1.52c` |
 | Visual C++ 2.0 | `period_compiler` | `toolchains/microsoft/compilers/msvc-2.0/BIN` |
+| Visual C++ 1.10 for Windows NT, 2.1 and 4.0, for `build --microsoft` | none (beside `period_compiler`) | `toolchains/microsoft/compilers/msvc-1.10-nt`, `msvc-2.1`, `msvc-4.0` (`BIN`, and `LIB` of the first two) |
+| Macro Assembler 6.11 or 6.13, for `build --microsoft` | none | `toolchains/microsoft/assemblers/masm-6.11`, `masm-6.13` |
 | Microsoft C 2.03, XENIX C | `kits` (`msc203`, `xenix86`), `xenix_c` | Any folder |
 | Microsoft Macro Assembler | `masm` | `toolchains/masm` |
 | Visual Studio, MSBuild, CMake | `visual_studio`, `msbuild`, `cmake` | Found automatically |

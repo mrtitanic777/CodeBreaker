@@ -1,0 +1,87 @@
+// build/module_microsoft.hpp -- a 32-bit module's second build: the same recovered source, made with Microsoft's tools of the time.
+//
+//     const microsoft::Tools tools = *microsoft::tools_for(2, 23, "toolchains/microsoft/compilers");
+//     const microsoft::Made made = microsoft::build(b, tools, out / "microsoft", 4);
+//
+// The build with OpenWatcom leaves its working folder: a C file for each function rebuilt from C, the functions kept as their
+// instructions in one assembly source, the data as C, and the linker's lines (module_build32.cpp). This one reads that folder and
+// changes nothing in it. The C goes through Microsoft's compiler, the instructions through MASM (each function a source of its own, so
+// that the linker can put it where the original has it), and Microsoft's linker puts all of it together in the original's order.
+//
+// Which tools: the original's header says what version of LINK made it, and that says which Visual C++ (tools_for).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "build/module.hpp"
+#include "core/bytes.hpp"
+#include "formats/resources.hpp"
+
+namespace cb::build::module::microsoft {
+
+// The tools a module is made with.
+struct Tools {
+    std::string name;                      // "Visual C++ 2.0"
+    std::filesystem::path compiler;        // the folder with CL.EXE
+    std::filesystem::path linker;          // the folder with LINK.EXE
+    std::filesystem::path libraries;       // the folder with LIBC.LIB
+    std::filesystem::path assembler;       // ML.EXE
+    std::filesystem::path resource_compiler;   // RC.EXE
+    std::filesystem::path resources;       // CVTRES.EXE (empty: not there)
+    std::vector<std::string> flags;        // the compiler's options for the functions
+    bool has_int64 = true;                 // C 8.00 has no 64-bit integers
+    std::string note;                      // what is not as the original had it ("" = nothing)
+};
+
+// The tools for an original whose header gives this version of the linker, of those in `compilers` (<compilers>/msvc-2.0/BIN ...) with
+// MASM found beside it. UsageError naming the folder that is not there.
+Tools tools_for(int linker_major, int linker_minor, const std::filesystem::path& compilers);
+
+// A line of the build's assembly source (NASM's spelling) as MASM writes it. A label, a comment or an empty line comes back as it is.
+std::string masm_line(std::string_view line);
+// The build's header (m.h) as Microsoft's compiler takes it: `imports` are the C names of the functions other modules have. A C++ method, which
+// OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
+std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
+
+// An import of the module, and the linker's symbols that mean it (`_CloseHandle@4`).
+struct Import {
+    std::string name;                      // "" = by number
+    std::uint16_t number = 0;              // the number, or the hint
+    std::set<std::string> symbols;
+};
+struct ImportedModule {
+    std::string name;                      // "KERNEL32.dll"
+    std::vector<Import> imports;
+};
+// A COFF object that holds the import table: a slot for each import (`__imp__CloseHandle@4`), and for the symbols in `called` a jump
+// through theirs.
+Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<std::string>& called);
+
+// Resources as a 32-bit .RES file, each as its own bytes.
+Bytes resource_file(const std::vector<formats::resources::Resource>& all);
+
+// What a build came to.
+struct Made {
+    std::optional<std::filesystem::path> image;
+    std::size_t compiled = 0, assembled = 0;             // functions from C, and pieces from their instructions
+    std::size_t compiled_same = 0, assembled_same = 0;   // of them, those with the original's bytes (addresses apart)
+    std::uint64_t size = 0, original_size = 0;
+    std::size_t resources = 0, resources_same = 0;
+    std::vector<std::string> notes;
+    std::vector<std::string> kept_c, refused_c;          // the functions whose C the compiler took, and those whose it did not
+    std::vector<std::string> problems;                   // what kept it from linking
+    std::vector<std::string> assembled_different;        // pieces whose bytes MASM wrote otherwise
+    std::string report(const Tools& tools) const;
+};
+// Build `b` (built with OpenWatcom: its working folder is read) with `tools` in `folder`, which is made new. `workers`: tools run at once.
+Made build(const Built& b, const Tools& tools, const std::filesystem::path& folder, int workers);
+
+}  // namespace cb::build::module::microsoft

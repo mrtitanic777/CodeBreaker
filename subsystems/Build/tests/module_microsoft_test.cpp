@@ -1,0 +1,135 @@
+// A 32-bit module's second build (module_microsoft.cpp): the assembly in MASM's spelling, the header as Microsoft's compilers take it, the
+// import table as an object, and which tools a version of LINK stands for.
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "build/module_microsoft.hpp"
+#include "build/resources.hpp"
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "symbols/libraries/coff.hpp"
+
+namespace {
+
+namespace microsoft = cb::build::module::microsoft;
+namespace coff = cb::symbols::libraries::coff;
+
+}  // namespace
+
+CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
+    const std::vector<std::pair<std::string_view, std::string_view>> lines = {
+        {"    mov_ eax, ecx", "    mov eax, ecx"},
+        {"    mov eax, dword [fs:0]", "    mov eax, DWORD PTR fs:[0]"},
+        {"    mov dword [(_codebreaker_data_3+0x1c)], strict dword 0xa0", "    mov DWORD PTR [_codebreaker_data_3+1Ch], 0A0h"},
+        {"    push dword (_codebreaker_data_3+0x1c)", "    push OFFSET _codebreaker_data_3+1Ch"},
+        {"    push dword [esp + 0x8]", "    push DWORD PTR [esp + 8h]"},
+        {"    lea ecx, [dword ebp - 0x140]", "    lea ecx, DWORD PTR [ebp - 140h]"},
+        {"    call dword [__imp__codebreaker_import_3]", "    call DWORD PTR [__imp__codebreaker_import_3]"},
+        {"    call _sub_001000@16", "    call _sub_001000@16"},
+        {"    jmp near L7eca1588", "    jmp NEAR PTR L7eca1588"},
+        {"    jne short L7eca1588", "    jne SHORT L7eca1588"},
+        {"    lea ebx, [ebp + eax - 0x10]", "    lea ebx, DWORD PTR [ebp + eax*1 - 10h]"},
+        {"    mov eax, dword [esi + eax*4 + 0x10]", "    mov eax, DWORD PTR [esi + eax*4 + 10h]"},
+        {"    jmp dword [nosplit eax*4 + D7eca1588]", "    jmp DWORD PTR [eax*4 + D7eca1588]"},
+        {"    mov eax, dword [0x7ffe0000]", "    mov eax, DWORD PTR ds:[7FFE0000h]"},
+        {"    dd L7eca1588", "    dd OFFSET L7eca1588"},
+        {"    dd 0x10", "    dd 10h"},
+        {"    db   'a;b', 000h ; a text", "    db 'a;b', 000h"},
+        {"    db 0xc7,0x44,0x00", "    db 0C7h, 44h, 00h"},
+        {"    rep movsd", "    rep movsd"},
+        {"    fadd st1", "    fadd st, st(1)"},
+        {"    faddp st1", "    faddp st(1), st"},
+        {"    fstp st0", "    fstp st(0)"},
+        {"    fld qword [ebp - 0x8]", "    fld QWORD PTR [ebp - 8h]"},
+        {"L7eca1588:", "L7eca1588:"},
+    };
+    for (const auto& [nasm, masm] : lines) CB_CHECK_EQ(microsoft::masm_line(nasm), std::string(masm));
+});
+
+CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
+    const std::string header =
+        "#ifdef CODEBREAKER_DEFINES_SHARED\n#define CODEBREAKER_IN_CODE __based(__segname(\"_CODE\"))\n#else\n#define CODEBREAKER_IN_CODE\n#endif\n"
+        "typedef unsigned long long uint8;\n#define LOW(x) ((x) & 0xFFULL)\n"
+        "int4 sub_002000(int4 self,int4 a1);\n#pragma aux sub_002000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"
+        "int4 sub_003000(int4 self);\n#pragma aux sub_003000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"
+        "int4 __cdecl sub_004000(int4 a);\n#pragma aux sub_004000 \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n"
+        "double sqrt(double); double sin(double);\nint __stdcall CloseHandle();\nint __stdcall sub_001000();\n";
+    const std::string with = microsoft::header_for(header, {"CloseHandle"}, true);
+    CB_CHECK(with.find("__segname") == std::string::npos);
+    CB_CHECK(with.find("#define CODEBREAKER_IN_CODE\n") != std::string::npos);
+    CB_CHECK(with.find("typedef unsigned __int64 uint8;") != std::string::npos);
+    CB_CHECK(with.find("0xFFui64") != std::string::npos);
+    CB_CHECK(with.find("double __cdecl sqrt(double); double __cdecl sin(double); ") != std::string::npos);
+    CB_CHECK(with.find("CODEBREAKER_IMPORT int __stdcall CloseHandle();") != std::string::npos);
+    CB_CHECK(with.find("\nint __stdcall sub_001000();") != std::string::npos);
+    // (a method takes its object in ECX: a __fastcall, whose second argument is nobody's; an argument in EAX no word of theirs says)
+    CB_CHECK(with.find("#pragma aux") == std::string::npos);
+    CB_CHECK(with.find("int4 __fastcall sub_002000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_002000(p0,p1) (sub_002000)(p0,0,p1)\n") != std::string::npos);
+    CB_CHECK(with.find("int4 __fastcall sub_003000(int4 self);\n") != std::string::npos);
+    CB_CHECK(with.find("extern struct codebreaker_unsaid sub_004000;\n") != std::string::npos);
+    // (C 8.00 has no 64-bit integers: eight bytes that no arithmetic takes)
+    const std::string without = microsoft::header_for(header, {}, false);
+    CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
+    CB_CHECK(without.find("__int64") == std::string::npos);
+});
+
+CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {
+    const std::vector<microsoft::ImportedModule> modules = {
+        {"KERNEL32.dll", {{"CloseHandle", 12, {"_CloseHandle@4"}}, {"Sleep", 3, {}}}},
+        {"COMCTL32.dll", {{"", 6, {"_COMCTL32_ord_6@8", "_COMCTL32_ord_6@12"}}}},
+    };
+    const cb::Bytes data = microsoft::import_object(modules, {"_CloseHandle@4"});
+    const coff::Object o = coff::Object::parse(data);
+    CB_CHECK_EQ(o.machine(), coff::kI386);
+    const auto symbol = [&](std::string_view name) -> std::optional<coff::Symbol> {
+        for (const auto& y : o.symbols())
+            if (y && y->name == name) return y;
+        return std::nullopt;
+    };
+    CB_CHECK(symbol("__imp__CloseHandle@4") && symbol("_CloseHandle@4") && symbol("__imp__COMCTL32_ord_6@8") && symbol("__imp__COMCTL32_ord_6@12"));
+    CB_CHECK(!symbol("_COMCTL32_ord_6@8"));
+    // the slots: two names, an end, a number, an end; both symbols of the import by number are its slot
+    CB_CHECK_EQ(symbol("__imp__CloseHandle@4")->value, 0U);
+    CB_CHECK_EQ(symbol("__imp__COMCTL32_ord_6@8")->value, 12U);
+    CB_CHECK_EQ(symbol("__imp__COMCTL32_ord_6@12")->value, 12U);
+    for (const coff::Section& s : o.sections()) {
+        const cb::ByteView raw = o.raw_data(s);
+        if (s.name == ".idata$2") CB_CHECK_EQ(raw.size(), 40U);
+        if (s.name == ".idata$3") CB_CHECK_EQ(raw.size(), 20U);
+        if (s.name == ".idata$5") {
+            CB_CHECK_EQ(raw.size(), 20U);
+            CB_CHECK(raw[12] == 6 && raw[15] == 0x80);
+        }
+        if (s.name == ".text") CB_CHECK(raw.size() == 6 && raw[0] == 0xFF && raw[1] == 0x25 && o.relocations(s).size() == 1);
+    }
+});
+
+CB_TEST("build.module_microsoft.resources_as_a_file", [] {
+    const cb::Bytes data = microsoft::resource_file({{16U, 1U, 0x409U, 0, {1, 2, 3}}, {std::string("KIND"), 7U, 0U, 0, {4}}});
+    const std::vector<cb::formats::resources::Resource> back = cb::build::resources::read_res(data, true);
+    CB_CHECK_EQ(back.size(), 2U);
+    CB_CHECK(back[0].type == cb::formats::resources::Ident(16U) && back[0].language == 0x409U && back[0].data == cb::Bytes({1, 2, 3}));
+    CB_CHECK(back[1].type == cb::formats::resources::Ident(std::string("KIND")) && back[1].name == cb::formats::resources::Ident(7U) && back[1].data == cb::Bytes({4}));
+});
+
+CB_TEST("build.module_microsoft.the_tools_by_the_version_of_the_linker", [] {
+    const cb::fs::ScopedTempDir temp("microsoft");
+    const std::filesystem::path compilers = temp.path() / "compilers";
+    for (const char* v : {"msvc-1.10-nt", "msvc-2.0", "msvc-2.1", "msvc-4.0"})
+        for (const char* tool : {"CL.EXE", "LINK.EXE", "RC.EXE"}) cb::fs::write_text(compilers / v / "BIN" / tool, "x");
+    CB_CHECK_THROWS_AS(cb::UsageError, microsoft::tools_for(2, 50, compilers));   // (no assembler)
+    cb::fs::write_text(temp.path() / "assemblers" / "masm-6.13" / "ML.EXE", "x");
+    CB_CHECK_EQ(microsoft::tools_for(2, 23, compilers).name, std::string("Visual C++ 1.10 for Windows NT"));
+    CB_CHECK(!microsoft::tools_for(2, 23, compilers).has_int64);
+    CB_CHECK_EQ(microsoft::tools_for(2, 50, compilers).name, std::string("Visual C++ 2.0"));
+    CB_CHECK_EQ(microsoft::tools_for(2, 55, compilers).name, std::string("Visual C++ 2.1"));
+    CB_CHECK_EQ(microsoft::tools_for(2, 60, compilers).name, std::string("Visual C++ 2.0"));
+    CB_CHECK_EQ(microsoft::tools_for(3, 10, compilers).name, std::string("Visual C++ 4.0"));
+    CB_CHECK(!microsoft::tools_for(3, 10, compilers).note.empty());
+});

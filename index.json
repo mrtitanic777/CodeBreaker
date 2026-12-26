@@ -1067,9 +1067,9 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16536,
+      "lines": 16604,
       "publicHeaderLines": 2354,
-      "largestFile": "src/upx.cpp",
+      "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 904
     },
     {
@@ -1144,10 +1144,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 13943,
-      "publicHeaderLines": 2316,
+      "lines": 14046,
+      "publicHeaderLines": 2319,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 994
+      "largestFileLines": 1027
     },
     {
       "binary": "Build.lib",
@@ -1177,9 +1177,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 93,
-      "lines": 30534,
-      "publicHeaderLines": 2491,
+      "files": 96,
+      "lines": 32162,
+      "publicHeaderLines": 2582,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1255,8 +1255,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40301,
-      "publicHeaderLines": 3787,
+      "lines": 40407,
+      "publicHeaderLines": 3797,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1500,7 +1500,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30898,
+      "lines": 30900,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1697,7 +1697,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27544,
+      "lines": 27603,
       "publicHeaderLines": 3820,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2639
@@ -1842,8 +1842,8 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58248,
-      "publicHeaderLines": 8137,
+      "lines": 58368,
+      "publicHeaderLines": 8141,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1623636,
+    "lines": 1625722,
     "exports": 112
   }
 }

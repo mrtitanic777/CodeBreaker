@@ -8,6 +8,7 @@
 
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
+#include "build/module_microsoft.hpp"
 #include "build/source_form.hpp"
 #include "build/working_folder.hpp"
 #include "core/env.hpp"
@@ -15,6 +16,7 @@
 #include "core/log.hpp"
 #include "core/parallel.hpp"
 #include "core/text.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::build::module {
 
@@ -253,6 +255,7 @@ cli::Command ModuleBuilder::command() const {
          cli::Option{"--out", "", "where the build goes (default: the module's project folder, build)", cli::Arg::Value, "DIR"},
          cli::Option{"--no-run", "", "do not call the built module's exports in the emulator", cli::Arg::Flag},
          cli::Option{"--check-source", "", "make the module's source form with OpenWatcom's wmake, alone, and compare the image", cli::Arg::Flag},
+         cli::Option{"--microsoft", "", "a 32-bit module: make it a second time with Microsoft's compiler, assembler and linker of the time, chosen by the version of LINK in the original's header, into microsoft/NAME beside the image", cli::Arg::Flag},
          cli::Option{"--diverge", "", "these functions (the build's names, comma-separated) as C whatever is kept for them, run beside the original again; each input one differs on is written whole, both sides, to diverge/NAME.txt beside the image", cli::Arg::Value, "NAMES"},
          cli::Option{"--engine", "", "accepted, as the old command line had it; the direct path is the one taken", cli::Arg::Flag},
          cli::Option{"--no-engine", "", "accepted, as the old command line had it; the direct path is the one taken", cli::Arg::Flag}},
@@ -301,6 +304,31 @@ cli::Command ModuleBuilder::command() const {
                 }
                 if (b.linked()) cb::out("  image      {}\n", fs::to_text(*b.image));
                 bad += b.linked() ? 0 : 1;
+                if (args.flag("microsoft") && b.linked()) {
+                    if (b.kind != "pe") {
+                        cb::out("  Microsoft   not made: only 32-bit modules are built with Microsoft's tools yet\n");
+                        ++bad;
+                        continue;
+                    }
+                    const formats::pe::OptionalHeader header = formats::pe::Image::open(b.original).optional_header();
+                    const microsoft::Tools tools = microsoft::tools_for(header.linker_major, header.linker_minor, s.microsoft_compilers);
+                    const stdfs::path folder = b.image->parent_path() / "microsoft" / b.name / "work";
+                    const int at_once = s.workers ? s.workers() : 1;
+                    microsoft::Made second = microsoft::build(b, tools, folder, at_once);
+                    if (!second.refused_c.empty()) {
+                        // (C OpenWatcom takes and this compiler does not: those functions as their instructions, which takes the build before it again)
+                        const fs::ScopedEnv keep("CB_ASM_KEEP_C", second.kept_c.empty() ? std::string("-") : text::join(second.kept_c, ","));
+                        BuildOptions again;
+                        again.call = false;
+                        again.outdir = folder.parent_path() / "first";
+                        const Built split = build(name, again);
+                        const std::string refused = text::join(second.refused_c, ", ");
+                        if (split.linked()) second = microsoft::build(split, tools, folder, at_once);
+                        second.notes.push_back("kept as instructions because this compiler does not take their C: " + refused);
+                    }
+                    cb::out("{}\n", second.report(tools));
+                    bad += second.image ? 0 : 1;
+                }
             }
             return bad != 0 ? 1 : 0;
         },

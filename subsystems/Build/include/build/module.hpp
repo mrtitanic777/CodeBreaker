@@ -327,6 +327,7 @@ struct Services {
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
     toolchain::watcom::OpenWatcom open_watcom{std::filesystem::path()};
+    std::filesystem::path microsoft_compilers;           // the folder of Microsoft's compilers by version (msvc-2.0 ...), for `build --microsoft`
     build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 
     // ---- the corpus and the state
