@@ -116,7 +116,7 @@ CB_TEST("port.command.old_program_runs", [] {
     const process::ProcessResult r = process::run(run);
     // an int of 16 bits: 30000 + 30000 is -5536; the lines' own ends as DOS's library made them
     CB_CHECK_EQ(text::replace_all(std::string(reinterpret_cast<const char*>(r.out.data()), r.out.size()), "\r", ""), std::string("-5536\n6 TWO=2\n10 ONE=-5536\n"));
-    CB_CHECK_EQ(r.exit_code, 3);
+    CB_CHECK_EQ(r.exit_code, 3u);
     CB_CHECK_EQ(fs::read_text(std::filesystem::exists(to / "sub/LIST.TXT") ? to / "sub/LIST.TXT" : to / "sub/list.txt"), std::string("TWO=2\r\nONE=-5536\r\n"));
 });
 
