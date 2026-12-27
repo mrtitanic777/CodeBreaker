@@ -4,7 +4,8 @@
 
 Windows 95 is CodeBreaker's largest real-world test: modules are rebuilt from recovered source, put back into Windows 95 and booted.
 This page says what has been proven, how to repeat it, what stays assembly, how drivers are handled, and what is left.
-The traps met on the way are in [the lessons](lessons.md).
+The traps met on the way are in [the lessons](lessons.md). One file, the encryption provider, is only accepted
+signed: [how that check works and what was done](signed-encryption.md).
 
 ![The Windows 95 proof](../images/architecture/09-windows95-proof.svg)
 
