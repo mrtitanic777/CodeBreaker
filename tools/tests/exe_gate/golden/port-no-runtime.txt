@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: port: no runtime is called none; there are dos_c_early, dos_lattice, dos_msc2, dos_msc3

@@ -55,7 +55,7 @@ exit: 0
   win32    signature                  10712    2058.1 KB  authored 10712               config/symbols/runtime_signatures.json
   win64    signature                  10418    2271.8 KB  authored 10418               config/symbols/runtime_signatures.json
   windows  messages                     130      11.3 KB  authored 130                 config/knowledge/windows/messages.json
-  windows  ordinal_names                  9     249.9 KB  authored 9                   config/symbols/ordinal_names.json
+  windows  ordinal_names                 66     469.0 KB  authored 66                  config/symbols/ordinal_names.json
   wonderswan registers                     78      11.7 KB  authored 78                  config/knowledge/wonderswan/registers.json
   xbox360  ordinals                    2252     289.2 KB  authored 2252                config/knowledge/xbox360/ordinals.json
   zx       registers                     23       3.1 KB  authored 23                  config/knowledge/zx/registers.json

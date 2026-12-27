@@ -312,3 +312,10 @@ drivers: drivers
 namespace-depth: namespace --depth 1
 namespace-missing: namespace \Missing
 version: version
+
+# --- a DOS program's C made to build today: port, port-check -----------------------------------------------------------------------------
+port-usage: port
+port-no-source: port {work}/no_such_folder {out}/p
+port-no-runtime: port {td}/port {out}/p --runtime none
+port-check-usage: port-check
+port-check-missing: port-check {work}/no_such_cases.json

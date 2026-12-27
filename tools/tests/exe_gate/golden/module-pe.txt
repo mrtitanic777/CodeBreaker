@@ -4,5 +4,5 @@ lz32.dll: 41 functions, 41 judged now: VERIFIED 18, VERIFIED (weak) 1, IDENTIFIE
 <work>/out/lz32.c: VERIFIED 18, VERIFIED (weak) 1, IDENTIFIED (runtime library) 19, UNVERIFIED 3
 --- files
 lz32.c 14244 2f24df3cb1da2f65ec075a986b51b3544ff334ef52950f6fb9bf5203315ce0ca
-lz32.h 11925 47169f4139425088e3e9900b6218b35c94ce6d1de4a45ba22a47e323bbedad2f
+lz32.h 12221 62ad32528f3602d3bc2e99eaeda1d4cb6dc08c916285f72b592cd31cc186211c
 --- stderr (not compared)
