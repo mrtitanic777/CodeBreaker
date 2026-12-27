@@ -1,7 +1,7 @@
 // app/window_convert.hpp -- where the lists of the Convert page are: the rows of the batch queue, the file list and code view of the Source card's
 // preview, what a point is over on the page, and what Tab visits. (The Program card's Recent rows and the preview's frame are in window_layout.hpp's
 // Layout, because they depend only on the window's size.) No operating-system API: tested on every system (window_convert_test.cpp); the drawing is
-// window_render_win.cpp and the events are window_win.cpp.
+// window/painter.cpp and the events are window/mouse.cpp and window/keys.cpp.
 #pragma once
 
 #include <vector>

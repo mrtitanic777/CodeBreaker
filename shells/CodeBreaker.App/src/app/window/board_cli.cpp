@@ -1,9 +1,9 @@
-// app/Windows/window_win_board_cli.cpp -- the Board's command line: scan, convert, batch and trace a disc image or a trace without the window.
+// app/window/board_cli.cpp -- the Board's command line: scan, convert, batch and trace a disc image or a trace without the window.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 #include "files/files.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 // `app --board-scan IMAGE [--board-out FOLDER]`: the board with no window (what the window's worker does): extracted or reloaded, with the real counts printed.
 int ww_board_scan(const stdfs::path& image, const std::string& out_folder) {
@@ -315,4 +315,4 @@ int ww_board_trace(const std::string& trace, const std::string& disk, const std:
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

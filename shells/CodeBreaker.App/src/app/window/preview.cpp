@@ -1,8 +1,8 @@
-// app/Windows/window_win_preview.cpp -- Recent, the preview of the converted files, and the Source card's tabs (Functions, Check, Compare).
+// app/window/preview.cpp -- Recent, the preview of the converted files, and the Source card's tabs (Functions, Check, Compare).
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 namespace {
 
@@ -38,7 +38,7 @@ void WwApp::refresh_recent() {
         row.glyph_console = ww_is_console_file(e.name);
         model_.recent.push_back(std::move(row));
     }
-    if (hwnd_ != nullptr) {
+    if (created_) {
         relayout();
         invalidate();
     }
@@ -51,7 +51,7 @@ void WwApp::remember_item(const batch::Item& item) {
     recent::Entry entry;
     entry.name = item.name;
     entry.chip = chip;
-    entry.folder = narrow(item.output.wstring());
+    entry.folder = fs::to_text(item.output);
     entry.files = item.files;
     entry.when = recent::now_seconds();
     recent::add(recent_, std::move(entry));
@@ -233,22 +233,22 @@ void WwApp::open_picker(bool open) {
 }
 
 // Keys while the function drop-down is open.
-void WwApp::picker_key(WPARAM key) {
+void WwApp::picker_key(Key key) {
     const int count = static_cast<int>(model_.functions.size());
     switch (key) {
-        case VK_DOWN: model_.cmp_picker_hot = std::min(count - 1, model_.cmp_picker_hot + 1); break;
-        case VK_UP: model_.cmp_picker_hot = std::max(0, model_.cmp_picker_hot - 1); break;
-        case VK_HOME: model_.cmp_picker_hot = 0; break;
-        case VK_END: model_.cmp_picker_hot = count - 1; break;
-        case VK_RETURN:
-        case VK_SPACE: {
+        case kKeyDown: model_.cmp_picker_hot = std::min(count - 1, model_.cmp_picker_hot + 1); break;
+        case kKeyUp: model_.cmp_picker_hot = std::max(0, model_.cmp_picker_hot - 1); break;
+        case kKeyHome: model_.cmp_picker_hot = 0; break;
+        case kKeyEnd: model_.cmp_picker_hot = count - 1; break;
+        case kKeyEnter:
+        case kKeySpace: {
             const int chosen = model_.cmp_picker_hot;
             open_picker(false);
             open_compare(chosen);
             return;
         }
-        case VK_ESCAPE:
-        case VK_F4: open_picker(false); return;
+        case kKeyEscape:
+        case kKeyF4: open_picker(false); return;
         default: break;
     }
     const int rows = static_cast<int>(kPickerRows);
@@ -265,16 +265,16 @@ void WwApp::cycle_filter() {
 }
 
 // Keys of the Source card's tabs. False when the key is not one of theirs.
-bool WwApp::source_key(WPARAM key) {
+bool WwApp::source_key(Key key) {
     if (model_.source_tab == SourceTab::Files) return false;
     if (model_.cmp_picker_open) {
         picker_key(key);
         return true;
     }
     const bool on_tab = model_.focus == Control::TabFiles || model_.focus == Control::TabFunctions || model_.focus == Control::TabCheck;
-    if (on_tab && (key == VK_LEFT || key == VK_RIGHT)) {   // the arrows move between the tabs
+    if (on_tab && (key == kKeyLeft || key == kKeyRight)) {   // the arrows move between the tabs
         const int at = model_.focus == Control::TabFiles ? 0 : model_.focus == Control::TabFunctions ? 1 : 2;
-        const int to = std::clamp(at + (key == VK_RIGHT ? 1 : -1), 0, 2);
+        const int to = std::clamp(at + (key == kKeyRight ? 1 : -1), 0, 2);
         set_source_tab(static_cast<SourceTab>(to));
         model_.focus = to == 0 ? Control::TabFiles : to == 1 ? Control::TabFunctions : Control::TabCheck;
         model_.focus_index = -1;
@@ -290,12 +290,12 @@ bool WwApp::source_key(WPARAM key) {
             const int page = std::max(1, static_cast<int>(f.list_area.h / kFnRowHeight) - 1);
             int to = at;
             switch (key) {
-                case VK_UP: to = at - 1; break;
-                case VK_DOWN: to = at + 1; break;
-                case VK_PRIOR: to = at - page; break;
-                case VK_NEXT: to = at + page; break;
-                case VK_HOME: to = 0; break;
-                case VK_END: to = static_cast<int>(f.shown.size()) - 1; break;
+                case kKeyUp: to = at - 1; break;
+                case kKeyDown: to = at + 1; break;
+                case kKeyPageUp: to = at - page; break;
+                case kKeyPageDown: to = at + page; break;
+                case kKeyHome: to = 0; break;
+                case kKeyEnd: to = static_cast<int>(f.shown.size()) - 1; break;
                 default: return false;
             }
             to = std::clamp(to, 0, static_cast<int>(f.shown.size()) - 1);
@@ -314,11 +314,11 @@ bool WwApp::source_key(WPARAM key) {
         const float page = static_cast<float>(std::max(1, c.visible_lines - 1));
         float delta = 0;
         switch (key) {
-            case VK_UP: delta = -1; break;
-            case VK_DOWN: delta = 1; break;
-            case VK_PRIOR: delta = -page; break;
-            case VK_NEXT: delta = page; break;
-            case VK_ESCAPE: close_compare(); return true;
+            case kKeyUp: delta = -1; break;
+            case kKeyDown: delta = 1; break;
+            case kKeyPageUp: delta = -page; break;
+            case kKeyPageDown: delta = page; break;
+            case kKeyEscape: close_compare(); return true;
             default: return false;
         }
         model_.cmp_scroll_asm = std::clamp(model_.cmp_scroll_asm + delta, 0.0f, static_cast<float>(compare_max_first_line(model_, c, 0)));
@@ -359,4 +359,4 @@ bool WwApp::scroll_source(float x, float y, int lines) {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

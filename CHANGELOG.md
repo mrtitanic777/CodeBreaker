@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The CodeBreaker window runs on Linux** (2026-12-26), the same one as on Windows: every page, light and dark, its own title bar, files dropped in and
+  the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
+  commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.
 - **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files, a
   quarter of the functions kept as assembly are now C.
   - The pretend objects a function is tried on have methods that lead somewhere, and something before them, as a class's second interface has; the arguments of

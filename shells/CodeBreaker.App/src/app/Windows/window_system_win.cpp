@@ -9,6 +9,7 @@
 #include <shobjidl.h>
 
 #include "app/Windows/window_canvas_win.hpp"
+#include "app/window/painter.hpp"
 #include "core/env.hpp"
 #include "core/win.hpp"
 
@@ -112,15 +113,25 @@ std::vector<std::filesystem::path> chosen_in(IFileOpenDialog* dialog, HWND owner
 
 }  // namespace
 
-std::vector<std::filesystem::path> choose_files(HWND owner, const std::wstring& title, const std::vector<FileKind>& kinds, bool several) {
+std::vector<std::filesystem::path> pick_files(HWND owner, const std::string& title_text, const std::vector<FileKind>& file_kinds, bool several) {
+    const std::wstring title = widen(title_text);
+    struct Kind {
+        std::wstring name, patterns;   // "Disc images", "*.iso;*.img"
+    };
+    std::vector<Kind> kinds;
+    for (const FileKind& k : file_kinds) {
+        std::wstring patterns;
+        for (const std::string& e : k.endings) patterns += (patterns.empty() ? L"*" : L";*") + widen(e);
+        kinds.push_back({widen(k.name), patterns.empty() ? L"*.*" : patterns});
+    }
     if (const ComPtr<IFileOpenDialog> dialog = open_dialog(title, FOS_FILEMUSTEXIST | (several ? FOS_ALLOWMULTISELECT : 0))) {
         std::vector<COMDLG_FILTERSPEC> types;
-        for (const FileKind& k : kinds) types.push_back({k.name.c_str(), k.patterns.c_str()});
+        for (const Kind& k : kinds) types.push_back({k.name.c_str(), k.patterns.c_str()});
         if (!types.empty()) dialog->SetFileTypes(static_cast<UINT>(types.size()), types.data());
         return chosen_in(dialog.get(), owner);
     }
     std::wstring filter;   // each kind's name and its patterns, each ended by a zero, and one more at the end
-    for (const FileKind& k : kinds) filter += k.name + L'\0' + k.patterns + L'\0';
+    for (const Kind& k : kinds) filter += k.name + L'\0' + k.patterns + L'\0';
     std::wstring names(32768, L'\0');
     OPENFILENAMEW ask{};
     ask.lStructSize = sizeof ask;
@@ -139,7 +150,8 @@ std::vector<std::filesystem::path> choose_files(HWND owner, const std::wstring& 
     return files;
 }
 
-std::filesystem::path choose_folder(HWND owner, const std::wstring& title) {
+std::filesystem::path pick_folder(HWND owner, const std::string& title_text) {
+    const std::wstring title = widen(title_text);
     if (const ComPtr<IFileOpenDialog> dialog = open_dialog(title, FOS_PICKFOLDERS)) {
         const std::vector<std::filesystem::path> chosen = chosen_in(dialog.get(), owner);
         return chosen.empty() ? std::filesystem::path() : chosen.front();

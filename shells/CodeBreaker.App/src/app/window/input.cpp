@@ -1,8 +1,8 @@
-// app/Windows/window_win_input.cpp -- the command palette (Ctrl+K), and the wheel, the keys and the drag out of the Convert page.
+// app/window/input.cpp -- the command palette (Ctrl+K), and the wheel, the keys and the drag out of the Convert page.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 void WwApp::palette_refresh() {
     model_.palette_result = palette::search(model_.palette_items, model_.palette_query);
@@ -66,15 +66,15 @@ void WwApp::palette_run(int pick) {
     }
 }
 
-void WwApp::palette_key(WPARAM key) {
+void WwApp::palette_key(Key key) {
     switch (key) {
-        case VK_ESCAPE: close_palette(); return;
-        case VK_RETURN: palette_run(model_.palette_selected); return;
-        case VK_DOWN: model_.palette_selected = palette::move(model_.palette_result, model_.palette_selected, 1); break;
-        case VK_UP: model_.palette_selected = palette::move(model_.palette_result, model_.palette_selected, -1); break;
-        case VK_HOME: model_.palette_selected = 0; break;
-        case VK_END: model_.palette_selected = std::max(0, static_cast<int>(model_.palette_result.picks.size()) - 1); break;
-        case VK_BACK:
+        case kKeyEscape: close_palette(); return;
+        case kKeyEnter: palette_run(model_.palette_selected); return;
+        case kKeyDown: model_.palette_selected = palette::move(model_.palette_result, model_.palette_selected, 1); break;
+        case kKeyUp: model_.palette_selected = palette::move(model_.palette_result, model_.palette_selected, -1); break;
+        case kKeyHome: model_.palette_selected = 0; break;
+        case kKeyEnd: model_.palette_selected = std::max(0, static_cast<int>(model_.palette_result.picks.size()) - 1); break;
+        case kKeyBack:
             while (!model_.palette_query.empty() && (static_cast<unsigned char>(model_.palette_query.back()) & 0xC0) == 0x80) model_.palette_query.pop_back();
             if (!model_.palette_query.empty()) model_.palette_query.pop_back();
             model_.palette_selected = 0;
@@ -115,10 +115,10 @@ bool WwApp::scroll_convert(float x, float y, int lines, bool horizontal) {
 
 // Keys of the Convert page's lists: in the preview the arrows, Page Up / Down, Home and End move through the files (when the list has the keyboard) or the
 // code; Left / Right scroll the code sideways; Ctrl+C copies the file shown. Delete removes the focused Recent row; Esc returns from the Source card.
-bool WwApp::convert_key(WPARAM key, bool ctrl) {
+bool WwApp::convert_key(Key key, bool ctrl) {
     if (model_.page != Page::Convert) return false;
     if (model_.view == View::Idle) {
-        if (key == VK_DELETE && (model_.focus == Control::RecentRow || model_.focus == Control::RecentRemove) && model_.focus_index >= 0) {
+        if (key == kKeyDelete && (model_.focus == Control::RecentRow || model_.focus == Control::RecentRemove) && model_.focus_index >= 0) {
             remove_recent(model_.focus_index);
             return true;
         }
@@ -126,7 +126,7 @@ bool WwApp::convert_key(WPARAM key, bool ctrl) {
     }
     if (model_.view != View::Done) return false;
     if (source_key(key)) return true;
-    if (key == VK_ESCAPE) {
+    if (key == kKeyEscape) {
         back_to_program();
         return true;
     }
@@ -136,29 +136,29 @@ bool WwApp::convert_key(WPARAM key, bool ctrl) {
     const int files = static_cast<int>(model_.preview_files.size());
     const float page = static_cast<float>(std::max(1, p.visible_lines - 1));
     switch (key) {
-        case VK_UP:
+        case kKeyUp:
             if (list) select_preview(std::max(0, model_.preview_selected - 1));
             else scroll_preview_to(model_.preview_scroll - 1);
             return true;
-        case VK_DOWN:
+        case kKeyDown:
             if (list) select_preview(std::min(files - 1, model_.preview_selected + 1));
             else scroll_preview_to(model_.preview_scroll + 1);
             return true;
-        case VK_PRIOR: scroll_preview_to(model_.preview_scroll - page); return true;
-        case VK_NEXT: scroll_preview_to(model_.preview_scroll + page); return true;
-        case VK_HOME:
+        case kKeyPageUp: scroll_preview_to(model_.preview_scroll - page); return true;
+        case kKeyPageDown: scroll_preview_to(model_.preview_scroll + page); return true;
+        case kKeyHome:
             if (list) select_preview(0);
             else scroll_preview_to(0);
             return true;
-        case VK_END:
+        case kKeyEnd:
             if (list) select_preview(files - 1);
             else scroll_preview_to(static_cast<float>(preview_max_first_line(model_, p)));
             return true;
-        case VK_LEFT:
+        case kKeyLeft:
             model_.preview_hscroll = std::max(0.0f, model_.preview_hscroll - 4.0f);
             invalidate();
             return true;
-        case VK_RIGHT:
+        case kKeyRight:
             model_.preview_hscroll = std::min(static_cast<float>(preview_max_hscroll(model_, p)), model_.preview_hscroll + 4.0f);
             invalidate();
             return true;
@@ -173,33 +173,24 @@ bool WwApp::convert_key(WPARAM key, bool ctrl) {
 
 // The lines of the file shown, to the clipboard.
 void WwApp::copy_preview_text() {
-    if (model_.preview_lines.empty() || !OpenClipboard(hwnd_)) return;
+    if (model_.preview_lines.empty()) return;
     std::string text;
-    for (const std::string& line : model_.preview_lines) text += line + "\r\n";
-    const std::wstring wide = widen(text);
-    EmptyClipboard();
-    const HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (wide.size() + 1) * sizeof(wchar_t));
-    if (mem != nullptr) {
-        void* p = GlobalLock(mem);
-        std::memcpy(p, wide.c_str(), (wide.size() + 1) * sizeof(wchar_t));
-        GlobalUnlock(mem);
-        if (SetClipboardData(CF_UNICODETEXT, mem) == nullptr) GlobalFree(mem);
-    }
-    CloseClipboard();
+    for (const std::string& line : model_.preview_lines) text += line + "\n";
+    host_->set_clipboard(text);
 }
 
-// The output box was pressed and the pointer has moved: the folder is dragged out (OLE; copy or link) until it is dropped or Esc is pressed.
+// The output box was pressed and the pointer has moved: the folder is dragged out until it is dropped or Esc is pressed.
 void WwApp::begin_drag_out() {
     drag_pending_ = false;
     if (model_.output_path.empty()) return;
-    if (GetCapture() == hwnd_) ReleaseCapture();
+    host_->capture(false);
     model_.pressed = Control::None;
     model_.pressed_index = -1;
     model_.drag_out = true;
     drag_out_active_ = true;
     invalidate();
-    UpdateWindow(hwnd_);
-    drag_folder(fs::from_text(model_.output_path));
+    host_->draw_now();
+    host_->drag_folder(fs::from_text(model_.output_path));
     drag_out_active_ = false;
     model_.drag_out = false;
     model_.hot = Control::None;
@@ -207,4 +198,4 @@ void WwApp::begin_drag_out() {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

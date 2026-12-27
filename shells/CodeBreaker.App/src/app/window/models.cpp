@@ -1,8 +1,8 @@
-// app/Windows/window_win_models.cpp -- the Tools and Settings pages' models, and the choosers the window uses: what a page shows, made from the tools and the settings.
+// app/window/models.cpp -- the Tools and Settings pages' models, and the choosers the window uses: what a page shows, made from the tools and the settings.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 // The Language list of the window from what the translator says it can write.
 std::vector<LanguageItem> ww_items(const std::vector<translate::capability::Target>& targets) {
@@ -250,7 +250,7 @@ void ww_fill_settings(Model& m, const std::vector<settings::Row>& rows, settings
         ww_fill_advanced(m, rows, cards, catalog);
         return;
     }
-    m.setting_fields.push_back({"Theme", 3, settings::theme_name(theme), {"System", "Light", "Dark"}, false, "", "Follow Windows, or always light or dark."});
+    m.setting_fields.push_back({"Theme", 3, settings::theme_name(theme), {"System", "Light", "Dark"}, false, "", "Follow the system, or always light or dark."});
     m.setting_keys.push_back("");
     for (const char* key : {"converted", "low_load"}) {
         for (const settings::Row& r : rows) {
@@ -273,13 +273,6 @@ void ww_fill_settings(Model& m, const std::vector<settings::Row>& rows, settings
     for (const settings::Capability& c : settings::capabilities(rows)) m.capabilities.push_back({c.label, c.note, c.ready, c.key, c.folder});
 }
 
-// A file or folder the person chooses ("" when they cancel).
-std::string ww_choose_path(HWND owner, bool folder) {
-    if (folder) return fs::to_text(choose_folder(owner, L"Choose a folder"));
-    const std::vector<stdfs::path> file = choose_files(owner, L"Choose a file", {}, false);
-    return file.empty() ? std::string() : fs::to_text(file.front());
-}
-
 // A UTF-8 string one character before / after byte `at`.
 std::size_t ww_prev_char(const std::string& s, std::size_t at) {
     if (at == 0) return 0;
@@ -294,4 +287,4 @@ std::size_t ww_next_char(const std::string& s, std::size_t at) {
     return at;
 }
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "app/window/host.hpp"
+
 namespace cb::app::window {
 
 // Dots per inch of the system and of a window's monitor (before Windows 10 1607: one for the whole desktop).
@@ -28,10 +30,7 @@ bool desktop_composed();
 DWORD read_user_value(const std::wstring& key, const wchar_t* name, DWORD type, void* out, DWORD size);
 
 // The system's pickers; nothing when the person cancels.
-struct FileKind {
-    std::wstring name, patterns;   // "Disc images", "*.iso;*.img"
-};
-std::vector<std::filesystem::path> choose_files(HWND owner, const std::wstring& title, const std::vector<FileKind>& kinds, bool several);
-std::filesystem::path choose_folder(HWND owner, const std::wstring& title);
+std::vector<std::filesystem::path> pick_files(HWND owner, const std::string& title, const std::vector<FileKind>& kinds, bool several);
+std::filesystem::path pick_folder(HWND owner, const std::string& title);
 
 }  // namespace cb::app::window

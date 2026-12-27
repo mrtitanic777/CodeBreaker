@@ -5,26 +5,44 @@
 > [!NOTE]
 > Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL.
 
-The window runs on Windows only, and 64-bit Windows programs can't be checked.
+The window is the same one as on Windows: every page, light and dark, its own title bar. 64-bit Windows programs can't be checked.
 
 ## Build it
 
-You need Git, CMake 3.20 or newer, Ninja, a C++20 compiler (only GCC 13 is tested) and OpenSSL's development files. On Ubuntu:
+You need Git, CMake 3.20 or newer, Ninja, a C++20 compiler (only GCC 13 is tested) and the development files of OpenSSL and,
+for the window, X11, Cairo and Pango. On Ubuntu:
 
 ```bash
-sudo apt-get install git cmake ninja-build g++ libssl-dev
+sudo apt-get install git cmake ninja-build g++ libssl-dev pkg-config libx11-dev libcairo2-dev libpango1.0-dev
 tools/Scripts/src/build_linux.sh
 ```
 
 The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another version and doesn't work
 properly), then `codebreaker`, `cb_tests` and the decompiler programs into `build/linux`. Its argument names another folder under `build`;
-`CB_BUILD_JOBS` sets the jobs (default 8).
+`CB_BUILD_JOBS` sets the jobs (default 8). Without the last three packages the program is built without its window.
 
 ## Run it
 
 ```bash
-build/linux/Migrated/bin/Release/codebreaker --help
+build/linux/Migrated/bin/Release/codebreaker          # the window
+build/linux/Migrated/bin/Release/codebreaker --help   # the commands
 ```
+
+## The window
+
+It is an X11 window, on Wayland desktops through XWayland, drawn with Cairo and Pango. The program opens those libraries only when a window is asked
+for, so its commands run on a computer without a desktop. It uses the desktop's own programs, and does without one that is missing:
+
+| What | With |
+|---|---|
+| Choosing files | GTK 3's dialog (KDE's on KDE), else `kdialog` or `zenity` |
+| Opening a link or a folder | `xdg-open`, `gio` or `wslview`; the file is shown chosen in its folder where the file manager can |
+| A notification | `notify-send`, else `gdbus` |
+| Dark or light, the accent colour, animations | GNOME's settings (`gsettings`) or KDE's; a change shows at once |
+| The size of everything | `Xft.dpi`, which the desktops set, else `GDK_SCALE` |
+
+Its text is in Segoe UI if that is installed, else Selawik, Inter, Noto Sans, Open Sans, Ubuntu Sans or DejaVu Sans. The pages, what a click does and
+the drawing are `shells/CodeBreaker.App/src/app/window`, for every system; `src/app/Posix` and `src/app/Windows` hold each system's frame and canvas.
 
 The knowledge database (SQLite) doesn't work on Windows drives in WSL (`/mnt/c`). If the folder is on one, put working files on a Linux
 drive:
@@ -78,14 +96,13 @@ hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also chan
 
 | What | Why | What it needs |
 |---|---|---|
-| The window | `shells/CodeBreaker.App/src/app/Windows` draws with Direct2D or GDI+ and handles Windows messages | A Linux drawing canvas and input; the pages themselves (`window_*.cpp` outside that folder) are already portable |
 | Judging 16 and 32-bit Windows programs | The compilers it needs are there since 2026-12-25; not yet run | `measure` on both systems, its verdicts compared |
 | Judging 64-bit Windows programs | It needs Visual C++ or MinGW | A MinGW cross-compiler |
 | Porting (`port`) | Its cases run through `cmd.exe` | A shell runner for Linux programs |
 | Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
 | Reading a console's flash over USB (`PicoFlasher`) | The serial port code is written (2026-12-25), never tried on a device | A console and a PicoFlasher |
 | Starting Windows 95 in QEMU | Never tried on Linux | A test |
-| A release package | Releases are for Windows only | A `.tar.gz` made on GitHub, once the window or the command line is worth releasing alone |
+| A release package | Releases are for Windows only | A `.tar.gz` made on GitHub |
 
 A crash is reported as on Windows (what it was, and each caller as a module and an offset, which `addr2line -e <module> <offset>` names), and one in the
 middle of a run costs only the function that was worked on.

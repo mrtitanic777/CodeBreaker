@@ -4,7 +4,7 @@
 //     codebreaker                 no command: the window (app/window.hpp); `app` likewise
 //
 // One program, console subsystem: with arguments it is the command line (output, errors and exit codes as ever, so it pipes); with none it is
-// the Windows app, which hides the console it was started with (window_win.cpp).
+// the Windows app, which hides the console it was started with (Windows/window_host_win.cpp).
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

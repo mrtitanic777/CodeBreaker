@@ -50,6 +50,7 @@ CB_TEST("app.gate_changed.a_window_file_runs_the_app_s_tests_and_no_command_case
     CB_CHECK(!runs({"shells/CodeBreaker.App/src/app/window_win.cpp"}, "info-pe", "info"));
     CB_CHECK(!runs({"shells/CodeBreaker.App/src/app/window_win.cpp"}, "serve-x", "serve"));
     CB_CHECK(!runs({"shells/CodeBreaker.App/src/app/window_win.cpp"}, "convert-x", "convert"));
+    CB_CHECK(!select({"shells/CodeBreaker.App/src/app/window/mouse.cpp"}).everything);
 });
 
 CB_TEST("app.gate_changed.an_area_runs_the_cases_whose_commands_reach_it_and_the_unit_tests_of_what_includes_it", [] {

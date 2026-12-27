@@ -150,8 +150,9 @@ L2 is the typed tree every writer reads. No pass parses C text back. Names are p
 nine verbs (`convert`, `inspect`, `extract`, `build`, `check`, `compare`, `corpus`, `lookup`, `xbox`) and the commands that stay
 as they are; older command names still run but are hidden. The window, the command line and the MCP server use the same table.
 
-**The window.** `codebreaker` with no command opens it (Direct2D, or GDI+ where Windows has none). `codebreaker app
---screenshot FILE.png` draws it to a file.
+**The window.** `codebreaker` with no command opens it. Its pages, events and drawing are one code for every system
+(`shells/CodeBreaker.App/src/app/window`), on a frame and a canvas of the system's: Win32 with Direct2D, or GDI+ where Windows has none;
+X11 with Cairo and Pango on Linux. `codebreaker app --screenshot FILE.png` draws it to a file.
 
 **The service.** `codebreaker serve` is one long-running process per state folder, answering HTTP and JSON on 127.0.0.1 only
 (`/ping`, `/call`, `/stop`). The port is the setting `service_port`, or a number from 20000 to 39999 made from the folder's path.

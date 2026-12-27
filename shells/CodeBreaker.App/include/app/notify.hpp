@@ -1,5 +1,5 @@
 // app/notify.hpp -- what the window says when a conversion (or a batch) finishes while it is not the window the person is looking at: the words of the
-// notification and the toast's XML. No operating-system API here (tested on every system); showing it is window_shell_win.cpp.
+// notification and the toast's XML. No operating-system API here (tested on every system); showing it is Windows/window_shell_win.cpp and Posix/window_shell_posix.cpp.
 #pragma once
 
 #include <cstdint>

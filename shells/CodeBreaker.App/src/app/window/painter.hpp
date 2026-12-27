@@ -1,6 +1,6 @@
-// app/Windows/window_render_win.hpp -- the CodeBreaker window drawn (Windows only).
+// app/window/painter.hpp -- the CodeBreaker window drawn.
 //
-// One Painter draws the whole window from a Model and its Layout onto a Canvas (window_canvas_win.hpp): the window's own and a picture's
+// One Painter draws the whole window from a Model and its Layout onto a Canvas (canvas.hpp): the window's own and a picture's
 // (`codebreaker app --screenshot`) go through the same code, so the screenshots show what the window draws.
 #pragma once
 
@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-#include "app/Windows/window_canvas_win.hpp"
+#include "app/window/canvas.hpp"
 #include "app/window_layout.hpp"
 
 namespace cb::app::window {
@@ -18,7 +18,7 @@ struct Appearance {
     bool dark = false;
     std::uint32_t accent = 0;           // 0xRRGGBB of the filled-accent colour for this theme; 0: the design's default
     bool backdrop = false;              // the Mica backdrop is behind the window: the background is left transparent
-    bool rounded_corners = false;       // draw the window's own rounded outline (a screenshot has no DWM to do it)
+    bool rounded_corners = false;       // draw the window's own rounded outline (a screenshot has no window manager to do it)
 };
 
 class Painter {
@@ -39,7 +39,7 @@ private:
     std::unique_ptr<Graphics> graphics_;
 };
 
-// UTF-8 <-> UTF-16.
+// UTF-8 to the system's wide text (UTF-16 on Windows, else UTF-32) and back.
 std::wstring widen(const std::string& utf8);
 std::string narrow(const std::wstring& wide);
 

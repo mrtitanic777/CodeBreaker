@@ -119,8 +119,8 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - name: Ninja and OpenSSL's development files
-        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libssl-dev
+      - name: Ninja and the development files of OpenSSL and, for the window, X11, Cairo and Pango
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libssl-dev pkg-config libx11-dev libcairo2-dev libpango1.0-dev
       - uses: actions/setup-dotnet@v4   # the .NET 9 runtime the .NET decompiler's goldens resolved their references against
         with:
           dotnet-version: '9.0.x'

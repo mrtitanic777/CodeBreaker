@@ -1,11 +1,11 @@
-// app/Windows/window_win_update.cpp -- a newer CodeBreaker, in the window: asking GitHub once a day (or when a person asks), the box that says what is
-// new, and the update itself. Both run on a worker thread; what they have to say reaches the window by kWmUpdate.
+// app/window/update.cpp -- a newer CodeBreaker, in the window: asking GitHub once a day (or when a person asks), the box that says what is
+// new, and the update itself. Both run on a worker thread; what they have to say reaches the window by Message::Update.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
 #include "core/version.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 namespace {
 
@@ -41,7 +41,7 @@ void WwApp::update_look(bool asked) {
     if (update_worker_busy_) return;   // (its answer is on the way)
     if (update_worker_.joinable()) update_worker_.join();
     update_worker_busy_ = true;
-    update_worker_ = std::thread([this, window = hwnd_] {
+    update_worker_ = std::thread([this] {
         UpdateNews news;
         try {
             news.release = update::look(update_here_, kVersion);
@@ -49,16 +49,16 @@ void WwApp::update_look(bool asked) {
             news.failure = e.what();
         }
         news.kind = UpdateNews::Kind::Looked;
-        update_say(window, std::move(news));
+        update_say(std::move(news));
     });
 }
 
-void WwApp::update_say(HWND window, UpdateNews news) {
+void WwApp::update_say(UpdateNews news) {
     {
         const std::lock_guard<std::mutex> hold(update_lock_);
         update_news_ = std::move(news);
     }
-    PostMessageW(window, kWmUpdate, 0, 0);
+    host_->post(Message::Update);
 }
 
 void WwApp::on_update_news() {
@@ -159,7 +159,7 @@ void WwApp::update_start() {
     if (update_worker_.joinable()) update_worker_.join();
     update_cancel_ = false;
     update_worker_busy_ = true;
-    update_worker_ = std::thread([this, window = hwnd_, release = *update_found_] {
+    update_worker_ = std::thread([this, release = *update_found_] {
         UpdateNews end;
         end.kind = UpdateNews::Kind::Ended;
         try {
@@ -167,19 +167,19 @@ void WwApp::update_start() {
                 UpdateNews news;
                 news.kind = UpdateNews::Kind::Progress;
                 news.report = r;
-                update_say(window, std::move(news));
+                update_say(std::move(news));
                 return !update_cancel_;
             });
         } catch (const std::exception& e) {
             end.failure = e.what();
         }
-        update_say(window, std::move(end));
+        update_say(std::move(end));
     });
 }
 
 // The new program takes over: started from the same place, it is the new file.
 void WwApp::update_restart() {
-    if (!ww_start_detached_copy({}, {}, true)) {
+    if (!start_window_process({.updated = true})) {
         model_.update = {};
         model_.update.open = true;
         model_.update.phase = UpdateBox::Phase::Message;
@@ -189,7 +189,7 @@ void WwApp::update_restart() {
         invalidate();
         return;
     }
-    PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+    host_->close();
 }
 
 void WwApp::update_press(UpdateButton button) {
@@ -204,7 +204,7 @@ void WwApp::update_press(UpdateButton button) {
         case UpdateButton::Later:
         case UpdateButton::Close: box = {}; break;
         case UpdateButton::Page:
-            if (update_found_ && update_found_->page.starts_with("https://")) ShellExecuteW(hwnd_, L"open", widen(update_found_->page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            if (update_found_ && update_found_->page.starts_with("https://")) host_->open(update_found_->page);
             break;
         case UpdateButton::Stop:
             update_cancel_ = true;
@@ -217,10 +217,10 @@ void WwApp::update_press(UpdateButton button) {
     invalidate();
 }
 
-void WwApp::update_key(WPARAM key) {
+void WwApp::update_key(Key key) {
     UpdateBox& box = model_.update;
     switch (key) {
-        case VK_ESCAPE:
+        case kKeyEscape:
             if (box.phase != UpdateBox::Phase::Working) {
                 if (box.phase == UpdateBox::Phase::Installed) update_press(UpdateButton::Restart);
                 else box = {};
@@ -228,11 +228,11 @@ void WwApp::update_key(WPARAM key) {
                 box = {};
             }
             break;
-        case VK_RETURN:
-        case VK_SPACE: update_press(box.focus); break;
-        case VK_TAB: box.focus = update_next_button(box, box.focus, (GetKeyState(VK_SHIFT) & 0x8000) != 0); break;
-        case VK_LEFT: box.focus = update_next_button(box, box.focus, false); break;   // (the first button is at the right)
-        case VK_RIGHT: box.focus = update_next_button(box, box.focus, true); break;
+        case kKeyEnter:
+        case kKeySpace: update_press(box.focus); break;
+        case kKeyTab: box.focus = update_next_button(box, box.focus, host_->shift_down()); break;
+        case kKeyLeft: box.focus = update_next_button(box, box.focus, false); break;   // (the first button is at the right)
+        case kKeyRight: box.focus = update_next_button(box, box.focus, true); break;
         default: break;
     }
     invalidate();
@@ -248,4 +248,4 @@ void WwApp::update_mouse(float x, float y, bool pressed) {
     }
 }
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

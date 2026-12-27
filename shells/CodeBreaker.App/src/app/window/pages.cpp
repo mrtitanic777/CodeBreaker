@@ -1,8 +1,8 @@
-// app/Windows/window_win_pages.cpp -- the rail, the Tools page and the Settings page: text entry, the tools, choosing a file or a folder for a field, and a form's drop-down.
+// app/window/pages.cpp -- the rail, the Tools page and the Settings page: text entry, the tools, choosing a file or a folder for a field, and a form's drop-down.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 PageHit WwApp::hit_at(float x, float y) const {
     if (layout_.rail.contains(x, y)) return hit_test_rail(layout_, x, y);
@@ -13,8 +13,6 @@ PageHit WwApp::hit_at(float x, float y) const {
         default: return hit_test_convert(layout_, model_, x, y);
     }
 }
-
-PageHit WwApp::hit_at(LPARAM lp) const { return hit_at(ww_dip(GET_X_LPARAM(lp), dpi_), ww_dip(GET_Y_LPARAM(lp), dpi_)); }
 
 void WwApp::set_page(Page page) {
     if (model_.page == page) return;
@@ -151,7 +149,7 @@ void WwApp::fill_settings(bool keep_scroll) {
 // Change... or Locate... on a tool's tile, Attach... on a row of the tools that can be attached: the person picks its folder (or its program),
 // and it is attached when it is that tool.
 void WwApp::attach_tool(const ToolTileItem& tile) {
-    const std::string chosen = ww_choose_path(hwnd_, tile.folder);
+    const std::string chosen = choose_path(tile.folder);
     if (chosen.empty()) return;
     const std::string error = settings::attach(settings_config_, tile.id, chosen);
     fill_settings(true);
@@ -174,7 +172,7 @@ void WwApp::open_advanced(bool open) {
 void WwApp::locate_tool(int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= model_.capabilities.size()) return;
     const CapabilityItem c = model_.capabilities[static_cast<std::size_t>(index)];
-    const std::string chosen = ww_choose_path(hwnd_, c.folder);
+    const std::string chosen = choose_path(c.folder);
     if (chosen.empty()) return;
     const std::string error = settings::write(settings_config_, c.key, chosen, settings::Kind::Path);
     fill_settings();
@@ -198,12 +196,12 @@ void WwApp::insert_text(const std::string& utf8) {
 }
 
 // Editing keys for the focused text box. True when the key was one.
-bool WwApp::edit_key(WPARAM key, bool ctrl) {
+bool WwApp::edit_key(Key key, bool ctrl) {
     std::string* text = edit_target();
     if (text == nullptr) return false;
     std::size_t at = std::min(static_cast<std::size_t>(std::max(0, model_.caret)), text->size());
     switch (key) {
-        case VK_BACK:
+        case kKeyBack:
             if (at > 0) {
                 const std::size_t from = ww_prev_char(*text, at);
                 text->erase(from, at - from);
@@ -211,31 +209,23 @@ bool WwApp::edit_key(WPARAM key, bool ctrl) {
                 edited();
             }
             return true;
-        case VK_DELETE:
+        case kKeyDelete:
             if (at < text->size()) {
                 text->erase(at, ww_next_char(*text, at) - at);
                 edited();
             }
             return true;
-        case VK_LEFT: model_.caret = static_cast<int>(ww_prev_char(*text, at)); invalidate(); return true;
-        case VK_RIGHT: model_.caret = static_cast<int>(ww_next_char(*text, at)); invalidate(); return true;
-        case VK_HOME: model_.caret = 0; invalidate(); return true;
-        case VK_END: model_.caret = static_cast<int>(text->size()); invalidate(); return true;
+        case kKeyLeft: model_.caret = static_cast<int>(ww_prev_char(*text, at)); invalidate(); return true;
+        case kKeyRight: model_.caret = static_cast<int>(ww_next_char(*text, at)); invalidate(); return true;
+        case kKeyHome: model_.caret = 0; invalidate(); return true;
+        case kKeyEnd: model_.caret = static_cast<int>(text->size()); invalidate(); return true;
         default: break;
     }
-    if (ctrl && key == 'V' && OpenClipboard(hwnd_)) {   // paste (one line)
-        if (const HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
-            if (const auto* w = static_cast<const wchar_t*>(GlobalLock(h))) {
-                std::string pasted = narrow(w);
-                GlobalUnlock(h);
-                for (char& c : pasted)
-                    if (c == '\r' || c == '\n' || c == '\t') c = ' ';
-                CloseClipboard();
-                insert_text(pasted);
-                return true;
-            }
+    if (ctrl && key == 'V') {   // paste (one line)
+        if (std::optional<std::string> pasted = host_->clipboard()) {
+            std::replace_if(pasted->begin(), pasted->end(), [](char c) { return c == '\r' || c == '\n' || c == '\t'; }, ' ');
+            insert_text(*pasted);
         }
-        CloseClipboard();
         return true;
     }
     if (ctrl && key == 'A') {   // (no selection: select all clears the box, as a reset)
@@ -288,7 +278,7 @@ void WwApp::run_tool() {
     model_.output_scroll = 0;
     model_.activity = true;
     model_.status_text = "Running " + tool.title;
-    SetTimer(hwnd_, kWwRunTimer, 80, nullptr);
+    host_->set_timer(kWwRunTimer, 80);
     relayout();
     invalidate();
 }
@@ -300,7 +290,7 @@ void WwApp::stop_tool() {
 // The timer while a tool runs: its output and percentage into the page, and the end of the run.
 void WwApp::poll_tool() {
     if (run_ == nullptr) {
-        KillTimer(hwnd_, kWwRunTimer);
+        host_->stop_timer(kWwRunTimer);
         return;
     }
     const tools::RunState s = run_->state();
@@ -313,7 +303,7 @@ void WwApp::poll_tool() {
         last_note_ = !s.failure.empty() ? "Could not start" : s.stopped ? "Stopped" : s.exit_code == 0 ? "Finished" : "Exit code " + std::to_string(s.exit_code);
         last_result_ = s.failure.empty() && !s.stopped ? fs::to_text(tools::result_folder(s.output)) : std::string();
         run_.reset();
-        KillTimer(hwnd_, kWwRunTimer);
+        host_->stop_timer(kWwRunTimer);
         model_.activity = false;
         model_.status_text = last_note_ == "Finished" ? "Done" : last_note_;
     }
@@ -331,6 +321,13 @@ void WwApp::poll_tool() {
     invalidate();
 }
 
+// A file or folder the person chooses ("" when they cancel).
+std::string WwApp::choose_path(bool folder) {
+    if (folder) return fs::to_text(host_->choose_folder("Choose a folder"));
+    const std::vector<stdfs::path> file = host_->choose_files("Choose a file", {}, false);
+    return file.empty() ? std::string() : fs::to_text(file.front());
+}
+
 void WwApp::browse_field(int index, bool folder_wanted) {
     std::vector<FieldItem>& fields = model_.page == Page::Settings ? model_.setting_fields : model_.tool_fields;
     if (index < 0 || static_cast<std::size_t>(index) >= fields.size()) return;
@@ -340,7 +337,7 @@ void WwApp::browse_field(int index, bool folder_wanted) {
         std::error_code ec;
         folder = !f.text.empty() && stdfs::is_directory(fs::from_text(f.text), ec);
     }
-    if (const std::string chosen = ww_choose_path(hwnd_, folder); !chosen.empty()) {
+    if (const std::string chosen = choose_path(folder); !chosen.empty()) {
         if (f.kind == 5) {
             set_tool_input(index, chosen);
             return;
@@ -371,10 +368,10 @@ void WwApp::set_tool_input(int field, const std::string& path) {
     invalidate();
 }
 
-// Open folder: the folder a finished run left its result in, in Explorer.
+// Open folder: the folder a finished run left its result in.
 void WwApp::open_result() {
     if (model_.tool_result.empty()) return;
-    ShellExecuteW(hwnd_, L"open", widen(model_.tool_result).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    host_->open(model_.tool_result);
 }
 
 // The work folder's modules, for a module field: the program files of the selected corpus (none when there is no work folder).
@@ -432,21 +429,21 @@ void WwApp::choose_in_popup(int item) {
 }
 
 // Keys while a form's drop-down is open.
-void WwApp::popup_key(WPARAM key) {
+void WwApp::popup_key(Key key) {
     const std::vector<LanguageItem> items = field_popup_items();
     switch (key) {
-        case VK_DOWN: model_.language_hot = language_next_enabled(items, model_.language_hot, 1); break;
-        case VK_UP: model_.language_hot = language_next_enabled(items, model_.language_hot, -1); break;
-        case VK_HOME: model_.language_hot = language_next_enabled(items, -1, 1); break;
-        case VK_END: model_.language_hot = language_next_enabled(items, static_cast<int>(items.size()), -1); break;
-        case VK_RETURN:
-        case VK_SPACE: choose_in_popup(model_.language_hot); break;
-        case VK_ESCAPE:
-        case VK_F4: model_.field_popup = -1; break;
+        case kKeyDown: model_.language_hot = language_next_enabled(items, model_.language_hot, 1); break;
+        case kKeyUp: model_.language_hot = language_next_enabled(items, model_.language_hot, -1); break;
+        case kKeyHome: model_.language_hot = language_next_enabled(items, -1, 1); break;
+        case kKeyEnd: model_.language_hot = language_next_enabled(items, static_cast<int>(items.size()), -1); break;
+        case kKeyEnter:
+        case kKeySpace: choose_in_popup(model_.language_hot); break;
+        case kKeyEscape:
+        case kKeyF4: model_.field_popup = -1; break;
         default: break;
     }
     invalidate();
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

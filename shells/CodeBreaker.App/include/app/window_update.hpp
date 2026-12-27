@@ -1,5 +1,5 @@
 // app/window_update.hpp -- the box that says a newer CodeBreaker is out, over the window: what it holds, where its parts are and what a point is over.
-// No window and no operating-system API (window_update_test.cpp); the events are in window_win_update.cpp, the drawing in window_render_win.cpp.
+// No window and no operating-system API (window_update_test.cpp); the events are in window/update.cpp, the drawing in window/painter.cpp.
 #pragma once
 
 #include <string>

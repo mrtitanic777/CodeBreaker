@@ -1,32 +1,14 @@
-// app/Windows/window_win_entry.cpp -- `codebreaker app`: its command line, and the window (or the picture of it) it makes.
+// app/window/entry.cpp -- `codebreaker app`: its command line, and the window (or the picture of it) it makes.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
 namespace cb::app::window {
 
-namespace native {
+using namespace ui;
 
-// A copy of this program that has no console, running the window.
-bool ww_start_detached_copy(const std::string& file, const std::string& board, bool updated) {
-    wchar_t exe[MAX_PATH * 2] = {};
-    GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
-    std::wstring command = L"\"" + std::wstring(exe) + L"\" app --in-process" + (updated ? L" --updated" : L"") + (board.empty() ? std::wstring() : L" --board \"" + widen(board) + L"\"") + (file.empty() ? std::wstring() : L" \"" + widen(file) + L"\"");
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi)) return false;
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return true;
-}
-
-}  // namespace native
-
-using namespace native;
-
-// The window needs something to draw with: Direct2D or GDI+ (every Windows from XP on).
+// The window needs a screen, and something to draw with.
 bool available() {
-    static const bool there = make_graphics() != nullptr;
+    static const bool there = window_possible() && make_graphics() != nullptr;
     return there;
 }
 
@@ -35,6 +17,7 @@ constexpr const char* kWwAppUsage = "usage: codebreaker app [FILE] [--screenshot
 
 int run(std::span<const std::string> args, bool no_command_given) {
     (void)no_command_given;
+    if (const std::optional<int> done = system_command(args)) return *done;
     WwShot shot;
     bool screenshot = false, in_process = false, updated = false;
     std::string open_file, open_board_image, board_scan, board_out, board_trace, board_trace_disk, board_batch, board_jobs, board_one;
@@ -105,23 +88,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
         }
         return ww_screenshot(shot);
     }
-    {
-        // Started from Explorer or a shortcut (the only process on its console): the console goes away and the window runs here. Started from a
-        // terminal: the window runs in a detached copy and the prompt comes back at once.
-        DWORD ids[4] = {};
-        const DWORD attached = GetConsoleProcessList(ids, static_cast<DWORD>(std::size(ids)));
-        if (attached >= 2 && !in_process) {
-            if (ww_start_detached_copy(open_file, open_board_image)) return kExitOk;
-        } else if (attached == 1) {
-            ShowWindow(GetConsoleWindow(), SW_HIDE);
-            FreeConsole();
-        }
-    }
-    WwApp app;
-    if (updated) app.say_updated();
-    if (!open_file.empty()) app.open_at_start(fs::from_text(open_file));
-    if (!open_board_image.empty()) app.open_board_at_start(fs::from_text(open_board_image));
-    return app.run();
+    return open_window({open_file, open_board_image, in_process, updated});
 }
 
 }  // namespace cb::app::window

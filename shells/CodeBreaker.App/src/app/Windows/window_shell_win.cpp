@@ -12,7 +12,7 @@
 #include <cwchar>
 #include <string>
 
-#include "app/Windows/window_render_win.hpp"
+#include "app/window/painter.hpp"
 #include "app/Windows/window_system_win.hpp"
 #include "core/win.hpp"
 
@@ -35,7 +35,7 @@ namespace {
 constexpr wchar_t kAppUserModelId[] = L"CodeBreaker.Converter";
 
 #ifdef CB_HAVE_TOAST
-// (the window's own ComPtr, window_render_win.hpp, is not WRL's)
+// (the window's own ComPtr, window_canvas_win.hpp, is not WRL's)
 template <class T>
 using WrlPtr = Microsoft::WRL::ComPtr<T>;
 #endif

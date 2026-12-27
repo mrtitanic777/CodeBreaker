@@ -1,6 +1,6 @@
 // app/window_functions.hpp -- where the parts of the Source card's Functions, Check and Compare views are, what a point is over in them, and the
 // words they show; and where the command palette's rows are. The data behind them is Model::functions (function_source.hpp) and palette.hpp. No
-// operating-system API: tested on every system (window_functions_test.cpp); the drawing is window_render_win.cpp, the events window_win.cpp.
+// operating-system API: tested on every system (window_functions_test.cpp); the drawing is window/painter.cpp, the events window/preview.cpp.
 #pragma once
 
 #include <string>

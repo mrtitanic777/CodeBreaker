@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 25103,
-      "publicHeaderLines": 8416,
+      "lines": 25111,
+      "publicHeaderLines": 8421,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -2105,7 +2105,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8690,
+      "lines": 8692,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2324,11 +2324,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 214,
-      "lines": 45739,
-      "publicHeaderLines": 5344,
-      "largestFile": "src/app/Windows/window_render_win.cpp",
-      "largestFileLines": 2501
+      "files": 227,
+      "lines": 48408,
+      "publicHeaderLines": 5346,
+      "largestFile": "src/app/window/painter.cpp",
+      "largestFileLines": 2485
     },
     {
       "binary": "CodeBreaker.Start.exe",
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1639183,
+    "lines": 1641862,
     "exports": 112
   }
 }

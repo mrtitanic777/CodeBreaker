@@ -1,6 +1,6 @@
 // app/window_pages.hpp -- where everything of the Tools and Settings pages is (the design is work/ui-mockup/win11-tools.html): the layout of the two
 // pages in device-independent pixels, the form layout they share, and which part a point is over. No operating-system API here (tested on every system:
-// window_pages_test.cpp); the drawing is window_render_win.cpp and the events are window_win.cpp.
+// window_pages_test.cpp); the drawing is window/painter.cpp and the events are window/pages.cpp.
 //
 // The Tools page is two cards: the list (a title, a search box, every tool in groups, one plain-word row each) and the selected tool (its title, one
 // sentence, a drop box per input (or a module's search), the choice as a row of buttons, Run and Open folder, a thin progress bar and the

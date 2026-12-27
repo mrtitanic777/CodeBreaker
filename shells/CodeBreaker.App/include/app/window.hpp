@@ -9,11 +9,13 @@
 //     codebreaker app --board-batch N --board-out FOLDER    convert the next N binaries, what really ran first, keeping each real result
 //     codebreaker app --board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER   keep a measured run (Win95VM's calltrace) with the board
 //
-// The window is Windows 11 native: plain Win32 with Direct2D and DirectWrite, the DWM caption and Mica backdrop, the system accent colour and
-// theme (window_win.cpp and its parts). It runs the conversion pipeline of convert.hpp on a worker thread, one file after another when several are
+// The window is the same on every system: its pages, its events and its drawing are src/app/window/ (window/app.hpp), on what a system gives it: a
+// frame (window/host.hpp) and something to draw on (window/canvas.hpp). On Windows those are plain Win32 with the DWM caption and Mica backdrop, and
+// Direct2D or GDI+ (src/app/Windows/); on Linux an X11 window drawn with Cairo and Pango (src/app/Posix/). It follows the system's accent colour and
+// theme. It runs the conversion pipeline of convert.hpp on a worker thread, one file after another when several are
 // dropped (batch_queue.hpp); the Source card previews the output folder (source_preview.hpp), the Program card lists recent conversions (recent.hpp), the
-// output folder can be dragged out, and the taskbar button and a notification (notify.hpp) follow a run (window_shell_win.hpp). On other systems there is no window
-// yet: `run` says so and returns 2.
+// output folder can be dragged out, and the taskbar button and a notification (notify.hpp) follow a run. A build
+// without a window (Linux without the desktop libraries) says so and returns 2.
 #pragma once
 
 #include <span>
@@ -21,7 +23,7 @@
 
 namespace cb::app::window {
 
-// Whether this build of the program has a window.
+// Whether there is a window to open here: a build that has one, and a screen.
 bool available();
 
 // The words after `app` (none: the window). The exit code. Started with no command from an Explorer shortcut (the only process on its console)

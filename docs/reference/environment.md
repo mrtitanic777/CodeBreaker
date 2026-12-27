@@ -205,7 +205,7 @@ The output is the same.
 | `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
-| `CB_NO_BACKDROP` | flag | Windows app: no translucent window backdrop |
+| `CB_NO_BACKDROP` | flag | The window: no translucent backdrop (Windows), no clear corners or shadow (Linux) |
 | `CB_NO_WORKERS` | flag | Do not start worker programs; do the work in this process |
 | `CB_OLD_WINDOWS` | flag | Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES, RSA and TLS, and the window drawn with GDI+ (to try both on a newer Windows) |
 | `CB_SHADER_CACHE` | flag | Cache translated shaders on disk (on by default; 0 turns it off) *(game runtime)* |
@@ -486,7 +486,9 @@ Not CodeBreaker's: it reads them to find things.
 | --- | --- | --- |
 | `CL` | text | Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs) |
 | `ComSpec` | path | The command interpreter (cmd.exe) (Windows) |
+| `DISPLAY` | text | The X11 screen the window opens on (Linux) |
 | `FORCE` | text | The Open Watcom compiler's FORCE variable (a file to include first) |
+| `GDK_SCALE` | number | How large the window's things are where the desktop sets no Xft.dpi (Linux) |
 | `HOME` | path | The user's home folder (not Windows) |
 | `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs) |
 | `JAVA_HOME` | path | The Java development kit folder |
@@ -504,9 +506,12 @@ Not CodeBreaker's: it reads them to find things.
 | `TZ` | text | The time zone; the functions tool says when it is set, because its dates are then of that zone |
 | `USERPROFILE` | path | The user's profile folder (Windows) |
 | `WATCOM` | path | The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it for the tools it runs) |
+| `WAYLAND_DISPLAY` | text | Set on a Wayland desktop, where the window can have clear corners and a shadow (Linux) |
 | `WCC` | text | Options the Open Watcom 16-bit C compiler reads from the environment |
 | `WCC386` | text | Options the Open Watcom 32-bit C compiler reads from the environment |
 | `WCGMEMORY` | text | The Open Watcom code generator's memory limit variable |
 | `WINDIR` | path | The Windows folder (Windows) |
 | `WindowsSdkDir` | path | The Windows SDK folder (set by a Visual Studio prompt) |
 | `XDG_CACHE_HOME` | path | The user's cache folder (Linux and macOS) |
+| `XDG_CONFIG_HOME` | path | The user's settings folder (Linux; the window reads KDE's colours from it) |
+| `XDG_CURRENT_DESKTOP` | text | Which desktop this is, as GNOME or KDE (Linux; the window) |

@@ -1,8 +1,8 @@
-// app/Windows/window_win_board.cpp -- the Board page: opening a board, its extraction and its leaders, its cards and the conversion of one.
+// app/window/board.cpp -- the Board page: opening a board, its extraction and its leaders, its cards and the conversion of one.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 // The folder boards are kept in, and the file naming the one open last.
 stdfs::path ww_boards_root() { return config::current().state("boards"); }
@@ -27,7 +27,7 @@ bool WwApp::drop_on_board(const std::vector<stdfs::path>& files) {
 
 void WwApp::browse_board() {
     if (model_.board_busy) return;
-    const std::vector<stdfs::path> image = choose_files(hwnd_, L"Choose a disc image", {{L"Disc images", L"*.iso;*.img;*.ima;*.vfd;*.bin"}, {L"All files", L"*.*"}}, false);
+    const std::vector<stdfs::path> image = host_->choose_files("Choose a disc image", {{"Disc images", {".iso", ".img", ".ima", ".vfd", ".bin"}}, {"All files", {}}}, false);
     if (!image.empty()) open_board(image.front(), {});
 }
 
@@ -52,9 +52,8 @@ void WwApp::open_board(const stdfs::path& image, const stdfs::path& kept) {
     model_.board_detail = fs::to_text(image.filename());
     model_.status_text = "Laying out " + model_.board_detail;
     board_cancel_ = false;
-    HWND window = hwnd_;
-    board_worker_ = std::thread([this, window, image, root] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    board_worker_ = std::thread([this, image, root] {
+        sys::lower_thread_priority();
         std::optional<board::Board> result;
         std::optional<board::Index> index;
         std::optional<board::Signals> signals;
@@ -62,19 +61,19 @@ void WwApp::open_board(const stdfs::path& image, const stdfs::path& kept) {
         try {
             result = board::load(root);
             if (!result && !image.empty()) {
-                result = board::scan(image, root, [this, window](const board::ScanProgress& p) {
+                result = board::scan(image, root, [this](const board::ScanProgress& p) {
                     {
                         std::lock_guard hold(board_lock_);
                         board_latest_ = p;
                     }
-                    if (!board_posted_.exchange(true)) PostMessageW(window, kWmBoardProgress, 0, 0);
+                    if (!board_posted_.exchange(true)) host_->post(Message::BoardProgress);
                 }, board_cancel_);
                 if (result->complete) board::save(*result);
             }
             if (result && result->complete) {   // how the files link: read once, then kept beside the board
                 index = board::load_index(*result);
                 if (!index) {
-                    index = board::build_index(*result, [this, window](const board::IndexProgress& p) {
+                    index = board::build_index(*result, [this](const board::IndexProgress& p) {
                         board::ScanProgress shown;
                         shown.stage = "Linking files: " + p.stage;
                         shown.detail = board::count_words(p.done) + " of " + board::count_words(p.total);
@@ -83,14 +82,14 @@ void WwApp::open_board(const stdfs::path& image, const stdfs::path& kept) {
                             std::lock_guard hold(board_lock_);
                             board_latest_ = shown;
                         }
-                        if (!board_posted_.exchange(true)) PostMessageW(window, kWmBoardProgress, 0, 0);
+                        if (!board_posted_.exchange(true)) host_->post(Message::BoardProgress);
                     }, board_cancel_);
                     if (index) board::save_index(*result, *index);
                 }
                 if (index) {   // the channels the files share: read once, then kept too
                     signals = board::load_signals(*result);
                     if (!signals) {
-                        signals = board::build_signals(*result, *index, [this, window](const board::IndexProgress& p) {
+                        signals = board::build_signals(*result, *index, [this](const board::IndexProgress& p) {
                             board::ScanProgress shown;
                             shown.stage = p.stage;
                             shown.detail = board::count_words(p.done) + " of " + board::count_words(p.total);
@@ -99,7 +98,7 @@ void WwApp::open_board(const stdfs::path& image, const stdfs::path& kept) {
                                 std::lock_guard hold(board_lock_);
                                 board_latest_ = shown;
                             }
-                            if (!board_posted_.exchange(true)) PostMessageW(window, kWmBoardProgress, 0, 0);
+                            if (!board_posted_.exchange(true)) host_->post(Message::BoardProgress);
                         }, board_cancel_);
                         if (signals) board::save_signals(*result, *signals);
                     }
@@ -115,7 +114,7 @@ void WwApp::open_board(const stdfs::path& image, const stdfs::path& kept) {
             board_result_signals_ = std::move(signals);
             board_failure_ = std::move(failure);
         }
-        PostMessageW(window, kWmBoardDone, 0, 0);
+        host_->post(Message::BoardDone);
     });
     relayout();
     invalidate();
@@ -232,11 +231,10 @@ void WwApp::board_open_card(int index) {
     if (!model_.board || index < 0 || static_cast<std::size_t>(index) >= model_.board->cards.size()) return;
     const board::Card& card = model_.board->cards[static_cast<std::size_t>(index)];
     if (card.conv == board::Conv::Done) {
-        ShellExecuteW(hwnd_, L"open", fs::from_text(card.output).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        host_->open(card.output);
         return;
     }
-    const std::wstring select = L"/select,\"" + stdfs::path(model_.board->file_of(card)).make_preferred().wstring() + L"\"";
-    ShellExecuteW(hwnd_, L"open", L"explorer.exe", select.c_str(), nullptr, SW_SHOWNORMAL);
+    host_->show_in_folder(model_.board->file_of(card));
 }
 
 // The cards the board sent to the queue follow it. Only what the queue really says moves a card, and a Done needs its output folder (board::record).
@@ -247,8 +245,8 @@ void WwApp::start_leaders() {
     if (leaders_worker_.joinable()) leaders_worker_.join();
     leaders_cancel_ = false;
     model_.board_leaders_busy = true;
-    leaders_worker_ = std::thread([this, window = hwnd_, scores = model_.board_scores, root = model_.board->root] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    leaders_worker_ = std::thread([this, scores = model_.board_scores, root = model_.board->root] {
+        sys::lower_thread_priority();
         std::optional<board::CLeaders> result;
         try {
             result = board::build_c_leaders(root, *scores, leaders_cancel_);
@@ -258,7 +256,7 @@ void WwApp::start_leaders() {
             leaders_result_ = std::move(result);
             leaders_root_ = root;
         }
-        PostMessageW(window, kWmBoardLeaders, 0, 0);
+        host_->post(Message::BoardLeaders);
     });
 }
 
@@ -311,43 +309,43 @@ void WwApp::board_sync_states() {
 }
 
 // The window's name (the taskbar's and Alt+Tab's) says where on the map it is.
-// The dots move only while a map is on screen, and not at all with Windows' "Animation effects" off.
+// The dots move only while a map is on screen, and not at all with the system's animations off.
 void WwApp::sync_flow_timer() {
-    const bool wanted = model_.page == Page::Board && model_.board_view != 0 && model_.board_projection != nullptr && ww_animations_on();
+    const bool wanted = model_.page == Page::Board && model_.board_view != 0 && model_.board_projection != nullptr && system_animations();
     if (wanted == flow_timer_on_) return;
     flow_timer_on_ = wanted;
     if (wanted) {
         flow_tick_ = std::chrono::steady_clock::now();
-        SetTimer(hwnd_, kWwFlowTimer, kWwFlowFrameMs, nullptr);
+        host_->set_timer(kWwFlowTimer, kWwFlowFrameMs);
     } else {
-        KillTimer(hwnd_, kWwFlowTimer);
+        host_->stop_timer(kWwFlowTimer);
     }
 }
 
 void WwApp::sync_board_title() {
     sync_flow_timer();
     board_sync_inspector(model_);
-    std::wstring title = L"CodeBreaker";
+    std::string title = "CodeBreaker";
     if (model_.page == Page::Board && model_.board_view != 0 && model_.board_graph) {
         const std::vector<std::string> words = board_crumb_words(model_);
-        title += L" - " + widen(words.back());
+        title += " - " + words.back();
         if (model_.board_view == 3 && model_.board_library && model_.board_hover_export >= 0 && static_cast<std::size_t>(model_.board_hover_export) < model_.board_library->right.size()) {
             const board::LibraryChannel& hovered = model_.board_library->right[static_cast<std::size_t>(model_.board_hover_export)];
-            title += L" [" + widen(hovered.label) + L": " + std::to_wstring(hovered.users.size()) + L" files]";
+            title += " [" + hovered.label + ": " + std::to_string(hovered.users.size()) + " files]";
         }
     }
     if (model_.page == Page::Board && model_.board_view == 0 && model_.board_hover && model_.board)
-        title += L" - " + widen(model_.board->cards[model_.board_hover->card].name) + L" [uses " + std::to_wstring(model_.board_hover->uses) + L", used by " + std::to_wstring(model_.board_hover->used_by) + L"]";
+        title += " - " + model_.board->cards[model_.board_hover->card].name + " [uses " + std::to_string(model_.board_hover->uses) + ", used by " + std::to_string(model_.board_hover->used_by) + "]";
     if (model_.page == Page::Board && model_.board_inspecting && model_.board_inspector && model_.board)
-        title += L" (X-Ray: " + widen(model_.board->cards[model_.board_inspector->card].name) + L")";
-    if (model_.page == Page::Board && model_.board_orphans_only) title += L" {orphans}";
+        title += " (X-Ray: " + model_.board->cards[model_.board_inspector->card].name + ")";
+    if (model_.page == Page::Board && model_.board_orphans_only) title += " {orphans}";
     if (model_.page == Page::Board && model_.board_active_deck >= 0 && static_cast<std::size_t>(model_.board_active_deck) < model_.board_decks.size())
-        title += L" {deck: " + widen(model_.board_decks[static_cast<std::size_t>(model_.board_active_deck)].name) + L"}";
-    if (model_.page == Page::Board && model_.board_batch_armed > 0) title += L" {queue " + std::to_wstring(model_.board_batch_armed) + L"?}";
-    if (model_.page == Page::Board && !model_.board_filters.empty()) title += L" {" + std::to_wstring(model_.board_filters.size()) + L" filters}";
+        title += " {deck: " + model_.board_decks[static_cast<std::size_t>(model_.board_active_deck)].name + "}";
+    if (model_.page == Page::Board && model_.board_batch_armed > 0) title += " {queue " + std::to_string(model_.board_batch_armed) + "?}";
+    if (model_.page == Page::Board && !model_.board_filters.empty()) title += " {" + std::to_string(model_.board_filters.size()) + " filters}";
     if (title != board_title_) {
         board_title_ = title;
-        SetWindowTextW(hwnd_, title.c_str());
+        host_->set_title(title);
     }
 }
 
@@ -363,4 +361,4 @@ void WwApp::board_release(float x, float y) {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

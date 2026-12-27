@@ -1,7 +1,7 @@
 // app/palette.hpp -- the command palette (Ctrl+K): what it lists for what has been typed. Three sections, in this order: Tools (every tool of tools::all()),
 // Recent (the conversions kept in Recent) and Go to (the pages of the window, Settings: Advanced, Check for updates). Typing filters them and ranks what is left; the
 // arrow keys move through the result; Enter runs the one chosen. This is only the model (no window, no operating-system API: tested on every system,
-// palette_test.cpp); where the rows sit is window_palette.hpp, the events and the drawing are window_win.cpp and window_render_win.cpp.
+// palette_test.cpp); where the rows sit is window_palette.hpp, the events are window/input.cpp and the drawing is window/painter.cpp.
 //
 //     auto items = palette::make_items(tools::all(), recent);              // once per opening
 //     palette::Result r = palette::search(items, "dis");                   // rows to show: headings and items, best first inside a section

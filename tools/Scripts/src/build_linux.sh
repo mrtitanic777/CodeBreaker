@@ -4,7 +4,8 @@
 #
 #   tools/Scripts/src/build_linux.sh [build folder]        (one under a folder named build; default build/linux; CB_BUILD_JOBS sets the jobs, default 8)
 #
-# Needs git, cmake 3.20 or newer, ninja, a C++20 compiler (GCC 13 is the one tested) and OpenSSL's development files.
+# Needs git, cmake 3.20 or newer, ninja, a C++20 compiler (GCC 13 is the one tested) and OpenSSL's development files; for the window, also
+# pkg-config and the development files of X11, Cairo and Pango.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

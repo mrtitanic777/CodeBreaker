@@ -1,11 +1,11 @@
-// app/Windows/window_win.cpp -- the CodeBreaker window (Windows) drawn into a PNG: `codebreaker app --screenshot OUT.png --state NAME`.
+// app/window/pictures.cpp -- the CodeBreaker window drawn into a PNG: `codebreaker app --screenshot OUT.png --state NAME`.
 //
-// The Win32 shell around the drawing of window_render_win.cpp is the application class of window_win_app.hpp, in the files it names. The states here are
+// The Win32 shell around the drawing of painter.cpp is the application class of app.hpp, in the files it names. The states here are
 // what the window shows in each of them (the Model of each, with the sample board a screenshot draws), made without the system's own window.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 namespace {
 
@@ -413,26 +413,25 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
 }  // namespace
 
 int ww_screenshot(const WwShot& shot) {
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return kWwExitCannotStart;
     Painter painter;
     if (!painter.ok()) {
-        err_text("codebreaker: this computer has neither Direct2D nor GDI+ to draw with\n");
+        err_text("codebreaker: this computer has nothing to draw a window with\n");
         return kWwExitCannotStart;
     }
-    const bool dark = shot.theme.empty() ? ww_system_dark() : shot.theme == "dark";
-    const UINT px_w = static_cast<UINT>(shot.width * shot.scale), px_h = static_cast<UINT>(shot.height * shot.scale);
+    const bool dark = shot.theme.empty() ? system_dark() : shot.theme == "dark";
+    const unsigned px_w = static_cast<unsigned>(shot.width * shot.scale), px_h = static_cast<unsigned>(shot.height * shot.scale);
     const std::unique_ptr<Canvas> canvas = painter.graphics().picture_canvas(px_w, px_h);
     if (!canvas) return kWwExitCannotStart;
     const Model model = ww_model_for(shot.state, dark, shot.board_root, shot.board_focus, shot.board_width);
     const Layout layout = compute_layout(model.view, shot.width, shot.height, kRailWidth, extras_for(model, model.view));
     Appearance look;
     look.dark = dark;
-    look.accent = ww_accent(dark);
+    look.accent = system_accent(dark);
     look.rounded_corners = true;
     canvas->begin(shot.scale);
     painter.paint(canvas.get(), model, layout, look);
     if (!canvas->end()) return kWwExitCannotStart;
-    if (!canvas->save_png(widen(shot.path))) {
+    if (!canvas->save_png(shot.path)) {
         err_text(std::string("codebreaker: cannot write ") + shot.path + "\n");
         return kExitFailed;
     }
@@ -441,4 +440,4 @@ int ww_screenshot(const WwShot& shot) {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

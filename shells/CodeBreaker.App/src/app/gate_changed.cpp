@@ -254,7 +254,7 @@ namespace {
 
 bool is_everything_in_app(std::string_view file) {
     // the window's own files and the convert pipeline are named below; every other file of app/ is the command table, its wiring and the program's start
-    return !(starts(file, "window_") || starts(file, "tools") || starts(file, "settings_edit") || starts(file, "convert") || file == "window.hpp");
+    return !(starts(file, "window_") || starts(file, "window/") || starts(file, "tools") || starts(file, "settings_edit") || starts(file, "convert") || file == "window.hpp");
 }
 
 }  // namespace
@@ -288,7 +288,7 @@ Selection select(const std::vector<std::string>& changed) {
             if (rest.find("/testdata/") != std::string::npos || area == "core" || area == "base" || area == "third_party") {   // (third_party: the libraries every area links)
                 all(path);
             } else if (area == "app") {
-                if (file.find('/') != std::string::npos) all(path);   // app/res/
+                if (file.find('/') != std::string::npos && !starts(file, "window/")) all(path);   // app/res/
                 else if (file == "exe_gate_main.cpp" || starts(file, "gate_changed")) all(path);
                 else if (file.ends_with("_test.cpp") && !starts(file, "commands") && !starts(file, "native_commands")) {
                     // a test file of the window or the convert pipeline: those tests only

@@ -8,13 +8,14 @@
 #include <memory>
 
 #include "app/notify.hpp"
+#include "app/window/host.hpp"
 
 namespace cb::app::window {
 
 // The taskbar button's progress (ITaskbarList3): none, a moving bar, a bar at a percentage, or the red bar of a failure.
 class Taskbar {
 public:
-    enum class State { None, Indeterminate, Normal, Error };
+    using State = TaskbarState;
     Taskbar() = default;
     ~Taskbar();
     Taskbar(const Taskbar&) = delete;
@@ -24,7 +25,6 @@ public:
     // Lets go of the system's taskbar object. Must come before COM is shut down on this thread: its code is unloaded then.
     void release();
     void set(State state, int percent = 0);
-    State state() const { return state_; }
 
 private:
     void apply();

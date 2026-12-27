@@ -17,6 +17,8 @@ using std::min;
 }  // namespace Gdiplus
 #include <gdiplus.h>
 
+#include "core/fs.hpp"
+
 namespace cb::app::window {
 
 namespace {
@@ -139,9 +141,9 @@ public:
     }
 
     void clear() override { g_->Clear(gp::Color(0, 0, 0, 0)); }
-    void set_color(D2D1_COLOR_F color) override { color_ = color; }
+    void set_color(ColorF color) override { color_ = color; }
 
-    void fill_rectangle(const D2D1_RECT_F& r, float radius) override {
+    void fill_rectangle(const EdgesF& r, float radius) override {
         const gp::SolidBrush brush(ink());
         if (radius > 0) {
             gp::GraphicsPath path;
@@ -151,7 +153,7 @@ public:
             g_->FillRectangle(&brush, box(r));
         }
     }
-    void draw_rectangle(const D2D1_RECT_F& r, float radius, float width, Dashes dashes) override {
+    void draw_rectangle(const EdgesF& r, float radius, float width, Dashes dashes) override {
         gp::Pen pen(ink(), width);
         if (dashes) {
             const gp::REAL pattern[2] = {dashes.on, dashes.off};
@@ -162,19 +164,19 @@ public:
         else path.AddRectangle(box(r));
         g_->DrawPath(&pen, &path);
     }
-    void fill_ellipse(D2D1_POINT_2F c, float rx, float ry) override {
+    void fill_ellipse(PointF c, float rx, float ry) override {
         const gp::SolidBrush brush(ink());
         g_->FillEllipse(&brush, c.x - rx, c.y - ry, 2 * rx, 2 * ry);
     }
-    void draw_ellipse(D2D1_POINT_2F c, float rx, float ry, float width) override {
+    void draw_ellipse(PointF c, float rx, float ry, float width) override {
         const gp::Pen pen(ink(), width);
         g_->DrawEllipse(&pen, c.x - rx, c.y - ry, 2 * rx, 2 * ry);
     }
-    void draw_line(D2D1_POINT_2F a, D2D1_POINT_2F b, float width) override {
+    void draw_line(PointF a, PointF b, float width) override {
         const gp::Pen pen(ink(), width);
         g_->DrawLine(&pen, a.x, a.y, b.x, b.y);
     }
-    void draw_arc(D2D1_POINT_2F c, float radius, float from, float to, float width) override {
+    void draw_arc(PointF c, float radius, float from, float to, float width) override {
         const gp::Pen pen(ink(), width);
         g_->DrawArc(&pen, c.x - radius, c.y - radius, 2 * radius, 2 * radius, from - 90, to - from);   // (GDI+ counts from the right)
     }
@@ -191,27 +193,27 @@ public:
         g_->FillPath(&brush, &shape);
     }
 
-    void draw_text(const std::wstring& text, const TextStyle& style, const D2D1_RECT_F& r) override {
+    void draw_text(const std::wstring& text, const TextStyle& style, const EdgesF& r) override {
         if (r.right - r.left < 1 || r.bottom - r.top < 1) return;   // (GDI+ takes no width for no limit)
         const gp::SolidBrush brush(ink());
         std::unique_ptr<gp::StringFormat>& f = formats_[std::make_tuple(static_cast<int>(style.align), static_cast<int>(style.vertical), style.wrap)];
         if (!f) {
             f = Fonts::format(style.wrap);
-            f->SetAlignment(style.align == DWRITE_TEXT_ALIGNMENT_CENTER ? gp::StringAlignmentCenter : style.align == DWRITE_TEXT_ALIGNMENT_TRAILING ? gp::StringAlignmentFar : gp::StringAlignmentNear);
-            f->SetLineAlignment(style.vertical == DWRITE_PARAGRAPH_ALIGNMENT_CENTER ? gp::StringAlignmentCenter : style.vertical == DWRITE_PARAGRAPH_ALIGNMENT_FAR ? gp::StringAlignmentFar : gp::StringAlignmentNear);
+            f->SetAlignment(style.align == TextAlign::Center ? gp::StringAlignmentCenter : style.align == TextAlign::Trailing ? gp::StringAlignmentFar : gp::StringAlignmentNear);
+            f->SetLineAlignment(style.vertical == VerticalAlign::Center ? gp::StringAlignmentCenter : style.vertical == VerticalAlign::Bottom ? gp::StringAlignmentFar : gp::StringAlignmentNear);
         }
-        g_->DrawString(text.c_str(), static_cast<INT>(text.size()), fonts_.get(style.font, style.size, style.weight >= DWRITE_FONT_WEIGHT_SEMI_BOLD), box(r), f.get(), &brush);
+        g_->DrawString(text.c_str(), static_cast<INT>(text.size()), fonts_.get(style.font, style.size, style.weight >= kSemiBoldWeight), box(r), f.get(), &brush);
     }
 
     // Every character of a monospace font is as wide as the next, so each run starts where its characters are.
-    void draw_code(const std::wstring& line, float size, D2D1_POINT_2F at, const std::vector<TextRun>& runs) override {
+    void draw_code(const std::wstring& line, float size, PointF at, const std::vector<TextRun>& runs) override {
         if (advance_size_ != size) {
             advance_ = fonts_.measure(L"MMMMMMMMMM", 3, size, false) / 10;
             advance_size_ = size;
         }
         const auto format = Fonts::format(false);
         format->SetTrimming(gp::StringTrimmingNone);
-        const auto piece = [&](std::size_t from, std::size_t to, const D2D1_COLOR_F& color, bool bold) {
+        const auto piece = [&](std::size_t from, std::size_t to, const ColorF& color, bool bold) {
             while (from < to && line[from] == L' ') ++from;
             if (from >= to) return;
             const gp::SolidBrush brush(ink(color));
@@ -228,7 +230,7 @@ public:
         piece(done, line.size(), color_, false);
     }
 
-    void push_clip(const D2D1_RECT_F& r, float radius) override {
+    void push_clip(const EdgesF& r, float radius) override {
         saved_.push_back({g_->Save(), alpha_});
         if (radius > 0) {
             gp::GraphicsPath path;
@@ -249,9 +251,9 @@ public:
         saved_.pop_back();
     }
 
-    bool save_png(const std::wstring& file) override {
+    bool save_png(const std::string& file) override {
         static constexpr CLSID kPng = {0x557CF406, 0x1A04, 0x11D3, {0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E}};
-        return bitmap_->Save(file.c_str(), &kPng, nullptr) == gp::Ok;
+        return bitmap_->Save(fs::from_text(file).c_str(), &kPng, nullptr) == gp::Ok;
     }
 
 private:
@@ -268,12 +270,12 @@ private:
         before_ = nullptr;
     }
     gp::Color ink() const { return ink(color_); }
-    gp::Color ink(const D2D1_COLOR_F& c) const {
+    gp::Color ink(const ColorF& c) const {
         const auto byte = [](float v) { return static_cast<BYTE>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
         return gp::Color(byte(c.a * alpha_), byte(c.r), byte(c.g), byte(c.b));
     }
-    static gp::RectF box(const D2D1_RECT_F& r) { return gp::RectF(r.left, r.top, r.right - r.left, r.bottom - r.top); }
-    static void rounded(gp::GraphicsPath& path, const D2D1_RECT_F& r, float radius) {
+    static gp::RectF box(const EdgesF& r) { return gp::RectF(r.left, r.top, r.right - r.left, r.bottom - r.top); }
+    static void rounded(gp::GraphicsPath& path, const EdgesF& r, float radius) {
         const float d = 2 * std::min({radius, (r.right - r.left) / 2, (r.bottom - r.top) / 2});
         if (d <= 0) return;
         path.AddArc(r.left, r.top, d, d, 180, 90);
@@ -285,7 +287,7 @@ private:
     static void add(gp::GraphicsPath& out, const Path& path) {
         for (const Path::Figure& f : path.figures) {
             out.StartFigure();
-            D2D1_POINT_2F at = f.start;
+            PointF at = f.start;
             for (const Path::Step& s : f.steps) {
                 if (s.curve) out.AddBezier(at.x, at.y, s.control1.x, s.control1.y, s.control2.x, s.control2.y, s.to.x, s.to.y);
                 else out.AddLine(at.x, at.y, s.to.x, s.to.y);
@@ -305,11 +307,11 @@ private:
     std::unique_ptr<gp::Graphics> g_;
     std::map<std::tuple<int, int, bool>, std::unique_ptr<gp::StringFormat>> formats_;
     std::vector<std::pair<gp::GraphicsState, float>> saved_;
-    D2D1_COLOR_F color_{0, 0, 0, 1};
+    ColorF color_{0, 0, 0, 1};
     float alpha_ = 1, advance_ = 0, advance_size_ = 0;
 };
 
-class GdiPlusGraphics final : public Graphics {
+class GdiPlusGraphics final : public WindowsGraphics {
 public:
     GdiPlusGraphics() {
         gp::GdiplusStartupInput input;
@@ -324,7 +326,7 @@ public:
 
     std::unique_ptr<Canvas> window_canvas(HWND window, UINT width, UINT height) override { return made(window, width, height); }
     std::unique_ptr<Canvas> picture_canvas(UINT width, UINT height) override { return made(nullptr, width, height); }
-    float measure(const std::wstring& text, int font, float size, int weight) override { return fonts_->measure(text, font, size, weight >= DWRITE_FONT_WEIGHT_SEMI_BOLD); }
+    float measure(const std::wstring& text, int font, float size, int weight) override { return fonts_->measure(text, font, size, weight >= kSemiBoldWeight); }
     bool has_icon_font() const override { return false; }   // (GDI+ is for the Windows without one)
     bool see_through() const override { return false; }
 
@@ -340,7 +342,7 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Graphics> make_gdiplus_graphics() {
+std::unique_ptr<WindowsGraphics> make_gdiplus_graphics() {
     if (LoadLibraryW(L"gdiplus.dll") == nullptr) return nullptr;
     auto made = std::make_unique<GdiPlusGraphics>();
     if (!made->ok()) return nullptr;

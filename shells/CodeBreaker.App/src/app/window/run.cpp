@@ -1,8 +1,8 @@
-// app/Windows/window_win_run.cpp -- a conversion: the queue of files, the worker's progress and its end, the notification, the welcome and the fades.
+// app/window/run.cpp -- a conversion: the queue of files, the worker's progress and its end, the notification, the welcome and the fades.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 void WwApp::cancel_conversion() {
     if (!running_) return;
@@ -32,8 +32,8 @@ void WwApp::reset_to_idle(const std::string& status) {
     m.status_text = status;
     model_ = std::move(m);
     stream_.clear();
-    KillTimer(hwnd_, kWwStreamTimer);
-    KillTimer(hwnd_, kWwClockTimer);
+    host_->stop_timer(kWwStreamTimer);
+    host_->stop_timer(kWwClockTimer);
     relayout();
     invalidate();
 }
@@ -79,15 +79,15 @@ void WwApp::begin_run() {
     model_.focus = Control::None;
     model_.queue.clear();
     model_.queue_scroll = 0;
-    taskbar_.set(Taskbar::State::Indeterminate);
-    KillTimer(hwnd_, kWwTaskbarTimer);
+    show_on_taskbar(TaskbarState::Indeterminate);
+    host_->stop_timer(kWwTaskbarTimer);
     run_started_ = std::chrono::steady_clock::now();   // the running clock starts with the work
     model_.elapsed = elapsed_clock(std::chrono::seconds{0});
-    SetTimer(hwnd_, kWwClockTimer, kWwClockMs, nullptr);
-    if (ww_animations_on()) {
+    host_->set_timer(kWwClockTimer, kWwClockMs);
+    if (system_animations()) {
         stream_tick_ = std::chrono::steady_clock::now();
         stream_frames_ = 0;
-        SetTimer(hwnd_, kWwStreamTimer, kWwStreamFrameMs, nullptr);
+        host_->set_timer(kWwStreamTimer, kWwStreamFrameMs);
     }
     run_next();
 }
@@ -119,8 +119,7 @@ void WwApp::run_next() {
     cancel_ = false;   // (before the queue is shown: the status text of several files is not kept while cancelling)
     sync_queue();
     running_ = true;
-    HWND window = hwnd_;
-    worker_ = std::thread([this, file, window, target] {
+    worker_ = std::thread([this, file, target] {
         convert::Request request;
         request.input = file;
         request.converted_root = convert::converted_root();
@@ -128,7 +127,7 @@ void WwApp::run_next() {
         try {
             outcome = convert::convert(
                 request, convert::standard_planner(target),
-                [this, window](const convert::Progress& p) {
+                [this](const convert::Progress& p) {
                     {
                         std::lock_guard hold(lock_);
                         latest_ = p;
@@ -136,7 +135,7 @@ void WwApp::run_next() {
                         if (stream_waiting_.size() > CharStream::kStreamPendingLines)
                             stream_waiting_.erase(stream_waiting_.begin(), stream_waiting_.end() - static_cast<std::ptrdiff_t>(CharStream::kStreamPendingLines));
                     }
-                    if (!progress_posted_.exchange(true)) PostMessageW(window, kWmProgress, 0, 0);
+                    if (!progress_posted_.exchange(true)) host_->post(Message::Progress);
                 },
                 cancel_);
         } catch (const std::exception& e) {
@@ -148,7 +147,7 @@ void WwApp::run_next() {
             outcome_ = std::move(outcome);
         }
         running_ = false;
-        PostMessageW(window, kWmFinished, 0, 0);
+        host_->post(Message::Finished);
     });
 }
 
@@ -182,7 +181,7 @@ void WwApp::sync_queue() {
 void WwApp::update_taskbar() {
     if (!queue_.active()) return;
     const int percent = queue_.total() > 1 ? queue_.overall_percent() : model_.percent;
-    taskbar_.set(percent <= 0 ? Taskbar::State::Indeterminate : Taskbar::State::Normal, percent);
+    show_on_taskbar(percent <= 0 ? TaskbarState::Indeterminate : TaskbarState::Normal, percent);
 }
 
 void WwApp::on_progress() {
@@ -202,7 +201,7 @@ void WwApp::on_progress() {
     if (running_item_ >= 0) queue_.progress(static_cast<std::size_t>(running_item_), p->percent, p->label, p->detail);
     if (!lines.empty()) {
         stream_.push(lines);
-        if (!ww_animations_on()) {   // Windows' "Animation effects" off: the newest lines, still, no typing and no blinking cursor
+        if (!system_animations()) {   // the system's animations off: the newest lines, still, no typing and no blinking cursor
             stream_.show_all();
             model_.stream = stream_.visible(kWwStreamRows);
             model_.stream_cursor = false;
@@ -213,29 +212,27 @@ void WwApp::on_progress() {
 
 // A finished run that the person is not looking at (the window is not in front, or is minimised) says so.
 void WwApp::notify_finished() {
-    if (!notifier_ || run_results_.empty()) return;
-    if (GetForegroundWindow() == hwnd_ && !IsIconic(hwnd_)) return;
-    notifier_->show(notify::compose(run_results_));
+    if (run_results_.empty() || (host_->in_front() && !host_->minimized())) return;
+    host_->notify(notify::compose(run_results_));
 }
 
 // A button or click on the notification: Open folder, or Show (the window comes forward).
-void WwApp::on_toast(WPARAM action) {
-    if (action == 1) {
+void WwApp::on_notification(bool open_folder) {
+    if (open_folder) {
         open_output();
         return;
     }
-    if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-    SetForegroundWindow(hwnd_);
+    host_->come_forward();
 }
 
-// The welcome as the window opens: its words fade in, stay, fade out, then the page fades in. Not when Windows' animations are off.
+// The welcome as the window opens: its words fade in, stay, fade out, then the page fades in. Not when the system's animations are off.
 void WwApp::start_welcome() {
-    if (!ww_animations_on()) return;
+    if (!system_animations()) return;
     model_.welcome = true;
     model_.welcome_alpha = 0;
     model_.chrome_alpha = 0;
     welcome_start_ = std::chrono::steady_clock::now();
-    SetTimer(hwnd_, kWwFadeTimer, kWwFadeFrameMs, nullptr);
+    host_->set_timer(kWwFadeTimer, kWwFadeFrameMs);
 }
 
 // A click or a key during the welcome: straight to the page fading in.
@@ -250,7 +247,7 @@ void WwApp::skip_welcome() {
 // The Convert page's one card changes between Program and Source: the old one fades out, then the new one fades in.
 void WwApp::begin_card_fade(View from) {
     const bool was_source = from == View::Done, is_source = model_.view == View::Done;
-    if (was_source == is_source || !ww_animations_on()) {
+    if (was_source == is_source || !system_animations()) {
         model_.card_alpha = 1;
         model_.fade_from_alpha = 0;
         return;
@@ -260,7 +257,7 @@ void WwApp::begin_card_fade(View from) {
     model_.card_alpha = 0;
     card_fading_ = true;
     fade_start_ = std::chrono::steady_clock::now();
-    SetTimer(hwnd_, kWwFadeTimer, kWwFadeFrameMs, nullptr);
+    host_->set_timer(kWwFadeTimer, kWwFadeFrameMs);
 }
 
 void WwApp::fade_frame() {
@@ -288,14 +285,14 @@ void WwApp::fade_frame() {
             model_.fade_from_alpha = 0;
         }
     }
-    if (!model_.welcome && !card_fading_) KillTimer(hwnd_, kWwFadeTimer);
+    if (!model_.welcome && !card_fading_) host_->stop_timer(kWwFadeTimer);
     invalidate();
 }
 
 // The stream's timer: type on by the time that passed, blink the cursor, draw. It stops when the conversion is no longer running.
 void WwApp::stream_frame() {
     if (model_.view != View::Working) {
-        KillTimer(hwnd_, kWwStreamTimer);
+        host_->stop_timer(kWwStreamTimer);
         return;
     }
     const auto now = std::chrono::steady_clock::now();
@@ -380,8 +377,8 @@ void WwApp::finish_run() {
             model_.info_title = "None of the " + std::to_string(total) + " files could be converted";
         }
     }
-    taskbar_.set(failed ? Taskbar::State::Error : Taskbar::State::None, 100);
-    if (failed && model_.window_active) SetTimer(hwnd_, kWwTaskbarTimer, kWwTaskbarErrorMs, nullptr);
+    show_on_taskbar(failed ? TaskbarState::Error : TaskbarState::None, 100);
+    if (failed && model_.window_active) host_->set_timer(kWwTaskbarTimer, kWwTaskbarErrorMs);
     if (!cancelled) notify_finished();
     queue_.clear();
     running_item_ = -1;
@@ -438,4 +435,4 @@ void WwApp::on_finished() {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

@@ -339,19 +339,19 @@ own: the drawing of its window, the cryptography, secure downloads and the proce
 <td width="50%" align="center"><a href="docs/images/readme/windows-xp.png"><img src="docs/images/readme/windows-xp.gif" alt="Recording of CodeBreaker on a Windows XP desktop: it converts zoo.exe and shows the recovered C++."></a><br><b>Windows XP</b><br><sub>32-bit program, started from the stick. Sped up: it took 5 min 8 s</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><a href="docs/images/readme/linux.png"><img src="docs/images/readme/linux.png" alt="A terminal on Ubuntu 24.04 where CodeBreaker converts zoo.exe."></a><br><b>Linux</b><br><sub>Command line only, experimental</sub></td>
+<td width="50%" align="center"><a href="docs/images/readme/linux.png"><img src="docs/images/readme/linux.png" alt="The CodeBreaker window on Ubuntu 24.04 with the finished conversion of zoo.exe."></a><br><b>Linux</b><br><sub>The same window, experimental</sub></td>
 <td width="50%" align="center"><a href="docs/images/win95-setup-wizard.png"><img src="docs/images/win95-setup-wizard.png" alt="The Windows 95 Setup Wizard, running on modules CodeBreaker rebuilt."></a><br><b>Windows 95</b><br><sub>Not running CodeBreaker: <a href="#tested-with-windows-95">rebuilt by it</a></sub></td>
 </tr>
 </table>
 
-<sub>Click a picture to see it full size. Windows XP and Windows 95 are virtual machines. The Linux picture is drawn from the command's own output, on Ubuntu 24.04 in WSL.</sub>
+<sub>Click a picture to see it full size. Windows XP and Windows 95 are virtual machines. Linux is Ubuntu 24.04 in WSL.</sub>
 
 | Computer | What works | Tested |
 |---|---|---|
 | **Windows 10 and 11, 64-bit** | Everything | Windows 11, every release |
 | **Windows XP** | The window, converting, checking 16- to 64-bit x86 programs and DOS programs, downloads | In a virtual machine, December 2026 |
 | **Windows Vista, 7 and 8** | Should work like Windows XP | Not yet |
-| **Linux, 64-bit** | The command line, [built from source](docs/guides/linux.md). It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
+| **Linux, 64-bit** | The window and the command line, [built from source](docs/guides/linux.md). It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
 
 ## Tested with Windows 95
 

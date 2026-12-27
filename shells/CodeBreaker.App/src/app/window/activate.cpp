@@ -1,8 +1,8 @@
-// app/Windows/window_win_activate.cpp -- what a click on a control of a page does (Tools, Settings, Board) and the wheel on a page.
+// app/window/activate.cpp -- what a click on a control of a page does (Tools, Settings, Board) and the wheel on a page.
 // cb-unity: alone
-#include "app/Windows/window_win_app.hpp"
+#include "app/window/app.hpp"
 
-namespace cb::app::window::native {
+namespace cb::app::window::ui {
 
 // Activating a part of the Tools or Settings page (a click released on it, or Enter or Space on the focused one).
 void WwApp::activate_page(Control c, int index) {
@@ -349,7 +349,7 @@ void WwApp::activate_page(Control c, int index) {
         case Control::SettingsScan: {
             model_.status_text = "Looking on this computer...";
             invalidate();
-            UpdateWindow(hwnd_);
+            host_->draw_now();
             const std::vector<std::string> found = settings::attach_found(settings_config_);
             fill_settings(true);
             model_.status_text = found.empty() ? "Scanned: nothing new found" : "Found and attached: " + text::join(found, ", ");
@@ -365,7 +365,7 @@ void WwApp::activate_page(Control c, int index) {
         case Control::ToolTileGet:
             if (index >= 0 && static_cast<std::size_t>(index) < model_.tool_tiles.size() && !model_.tool_tiles[static_cast<std::size_t>(index)].download.empty()) {
                 const std::string& url = model_.tool_tiles[static_cast<std::size_t>(index)].download;
-                if (url.starts_with("https://")) ShellExecuteW(hwnd_, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                if (url.starts_with("https://")) host_->open(url);
             }
             break;
         case Control::Locate: locate_tool(index); break;
@@ -423,7 +423,7 @@ void WwApp::scroll_page(float x, float y, int lines) {
     } else if (model_.page == Page::Board && model_.board) {
         const BoardLayout b = compute_board_layout(layout_, model_);
         bool scrolled = false;
-        if ((GetKeyState(VK_SHIFT) & 0x8000) == 0) {   // over an expanded column: it scrolls; anywhere else the columns move sideways
+        if (!host_->shift_down()) {   // over an expanded column: it scrolls; anywhere else the columns move sideways
             for (std::size_t i = 0; i < board::kPileCount && !scrolled; ++i) {
                 const BoardColumn c = compute_board_column(b, model_, i);
                 if (!c.expanded || !c.area.contains(x, y)) continue;
@@ -437,4 +437,4 @@ void WwApp::scroll_page(float x, float y, int lines) {
 }
 
 
-}  // namespace cb::app::window::native
+}  // namespace cb::app::window::ui

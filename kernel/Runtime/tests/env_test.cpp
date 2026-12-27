@@ -79,6 +79,7 @@ const std::map<std::string, std::string>& env_test_own_readers() {
         {"app/Windows/allocator_main.cpp", "the allocator test program: no libraries"},
         {"app/Windows/exe_gate_main.cpp", "the exe gate: dependency-free so it can test the built program"},
         {"app/Windows/memcap_main.cpp", "the memory-cap helper program: no libraries"},
+        {"build/swift_program.cpp", "only the name of a function that the Swift programs it makes import"},
         {"decompile/engine/decompiler.cc", "the decompiler engine's own program"},
         {"decompile/engine/governor.cc", "the decompiler engine: its limits"},
         {"decompile/engine/session.cc", "the decompiler engine: its debugging switches"},
@@ -115,6 +116,8 @@ bool env_test_not_a_variable(std::string_view name) {
         // set by tests, for the programs they start or to prove how a value travels
         "CB_JUDGE_OPTIONS_INIT", "CB_PROC_TEST", "CB_PROC_REMOVED", "CB_VERIFY_A", "CB_VERIFY_B", "CB_VERIFY_PROBE", "CB_XENON_TEST", "CB_XENON_EQ",
         "CB_TARGET_EMPTY",
+        // read by the Swift programs CodeBreaker makes (they count what they leave in memory)
+        "CB_SWIFT_LEAKS",
         // settings of settings.json, which CB_<SETTING> overrides (env::family("CB_", key)); tests set them
         "CB_TARGET", "CB_WORKERS", "CB_REFERENCE", "CB_STRUCT_RECOVERY", "CB_WIN95_BOOT", "CB_WIN95_SETUP_ISO", "CB_CONVERTED", "CB_CACHE_MAX_GB",
         "CB_BUILD_CACHE", "CB_BUILD_CACHE_MAX_GB", "CB_SOURCES",
