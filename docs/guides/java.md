@@ -12,7 +12,7 @@ them and `codebreaker java <tool> --help` gives each one's options.
 | What goes in | A jar, a decompiled game folder, a Java source folder or a Minecraft workspace |
 | What comes out | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
 | The main command | `codebreaker java port INPUT` |
-| What you need | A JDK 11 or newer and a C++ compiler; for Xbox 360 also the Xbox 360 SDK |
+| What you need | A JDK 11 or newer and a C++ compiler; for Xbox 360 also the Xbox 360 SDK. A translation has Java 21's character tables: run on a newer JDK, the original can know a few characters more |
 | How well it works | All 87 Indev, Alpha and Beta Minecraft versions ran on all seven PC graphics options (2026-11-27), by a harness that is not in the repository |
 | The biggest limit | No converted Xbox 360 program is recorded as run on a console |
 

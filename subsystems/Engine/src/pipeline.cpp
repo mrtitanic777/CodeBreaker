@@ -8,6 +8,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/sys.hpp"
 #include "decompile/decompiler.hpp"
 #include "formats/dos.hpp"
 #include "jobs/workers.hpp"
@@ -115,6 +116,7 @@ Judging judge_in(World& world, const stdfs::path& program, const JudgeSteps& ste
     out.lane = *kind;
     if (world.kinds().find(*kind) == nullptr) {
         out.why_not = std::format("The tools of the {} judge are not set up on this computer (Settings, Advanced).", *kind);
+        if (*kind == "win64" && !sys::kWindows) out.why_not += " Your system's packages clang and lld are all this one needs.";
         return out;
     }
     if (!steps.progress && !steps.stop) {

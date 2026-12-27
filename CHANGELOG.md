@@ -7,6 +7,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
+  package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
+  the same verdicts there as on Windows.
+- **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
+  files were there. How many bytes of arguments each takes is known everywhere too.
+- **An OpenWatcom installed for Linux works** (2026-12-27): CodeBreaker looked for its Windows programs and said it was not set up.
+- **A JDK chosen in Settings is used by every translation** (2026-12-26): some looked only at `JAVA_HOME` and the `PATH`.
 - **CodeBreaker has a Linux download** (2026-12-26), `CodeBreaker-X.Y.Z-linux-x64.zip`, from the next release on: unpack it and run `./install.sh`, which puts
   CodeBreaker in the applications menu and needs no password. It runs on Ubuntu 22.04, Debian 12, Fedora 36 and newer, and updates itself as on Windows
   ([linux.md](docs/guides/linux.md#install-it)). GitHub makes it of every change that passes the tests.

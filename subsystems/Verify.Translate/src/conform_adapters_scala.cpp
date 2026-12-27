@@ -7,7 +7,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "translate/backends/scala_l2.hpp"
 #include "conform/conform_internal.hpp"
 #include "translate/program_judge.hpp"
@@ -38,7 +38,7 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
         return declined(d);
     }
     const auto scalac = cb::tools::find(cb::tools::Program::scalac);
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (!scalac || !java) return {Verdict::Skipped, "needs scalac (CB_SCALAC or the PATH) and a JDK"};
     const stdfs::path folder = job.work / "scala";
     fs::make_dirs(folder);

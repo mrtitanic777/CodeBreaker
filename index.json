@@ -1069,10 +1069,10 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16604,
+      "lines": 16622,
       "publicHeaderLines": 2354,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 904
+      "largestFileLines": 906
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 32765,
-      "publicHeaderLines": 2660,
+      "lines": 32891,
+      "publicHeaderLines": 2670,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1259,7 +1259,7 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40473,
+      "lines": 40482,
       "publicHeaderLines": 3809,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
@@ -1456,8 +1456,8 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67822,
-      "publicHeaderLines": 8361,
+      "lines": 67886,
+      "publicHeaderLines": 8374,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30916,
+      "lines": 30945,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1909,8 +1909,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16445,
-      "publicHeaderLines": 2770,
+      "lines": 16557,
+      "publicHeaderLines": 2799,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -1941,7 +1941,7 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5271,
+      "lines": 5279,
       "publicHeaderLines": 635,
       "largestFile": "tests/names_test.cpp",
       "largestFileLines": 932
@@ -1978,8 +1978,8 @@
       "exports": [],
       "linked": true,
       "files": 48,
-      "lines": 9278,
-      "publicHeaderLines": 1792,
+      "lines": 9299,
+      "publicHeaderLines": 1794,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
     },
@@ -2018,8 +2018,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30226,
-      "publicHeaderLines": 4989,
+      "lines": 30478,
+      "publicHeaderLines": 5019,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2105,7 +2105,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8692,
+      "lines": 8706,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1641951,
+    "lines": 1642604,
     "exports": 112
   }
 }

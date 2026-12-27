@@ -64,9 +64,11 @@ public:
     const std::filesystem::path& root() const { return root_; }
 
     // The folder of its programs: binnt64, or binnt where Windows is 32-bit or the 64-bit ones are not installed.
+    // On Linux binl64 or binl, where an OpenWatcom for Linux is what is installed.
     std::filesystem::path bin_dir() const;
 
-    // The absolute path of a tool ('wcc', 'wcc386', 'wlink', 'wasm', 'wrc'; `.exe` is added), or empty when
+    // The absolute path of a tool ('wcc', 'wcc386', 'wlink', 'wasm', 'wrc'; `.exe` is added; on Linux
+    // its Linux program first), or empty when
     // OpenWatcom is not built. Absolute because Windows CreateProcess searches the CALLER's PATH, not the
     // environment passed in.
     std::filesystem::path tool(std::string_view name) const;

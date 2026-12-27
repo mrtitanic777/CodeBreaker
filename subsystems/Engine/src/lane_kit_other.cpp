@@ -114,11 +114,11 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win64_lane() {
         if (impl_->win64_) return impl_->win64_;
     }
     Impl& i = *impl_;
-    // Visual C++'s x64 compiler: the setting `msvc_x64` (the folder of its cl.exe and link.exe), else the newest Visual Studio installed
+    // Visual C++'s x64 compiler: the setting `msvc_x64` (the folder of its cl.exe and link.exe, or of clang and lld-link), else the newest
+    // Visual Studio installed, else clang and lld-link of the PATH
     std::optional<build::functions::X64Tools> tools;
     if (const std::optional<stdfs::path> folder = i.config.path("msvc_x64")) {
-        std::error_code ec;
-        if (stdfs::is_regular_file(*folder / "cl.exe", ec) && stdfs::is_regular_file(*folder / "link.exe", ec)) tools = build::functions::X64Tools{*folder / "cl.exe", *folder / "link.exe"};
+        tools = verify::lanes::Win64Lane::tools_in(*folder);
     } else {
         tools = verify::lanes::Win64Lane::find_tools();
     }
@@ -126,6 +126,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win64_lane() {
     knowledge::Knowledge& kb = i.knowledge();
     base::Corpus& corpus = *i.corpus;
     verify::lanes::Win64Lane::Services services{.fingerprints = verify::lane_common::store_of(i.cache())};
+    services.clang = tools->clang;
     if (const LaneMakers* makers = lane_makers()) makers->win64(*this, *tools, services);
     // how many arguments an import takes, as the Windows SDK declares it (a varargs function: the ones before the dots)
     services.import_argc = [&kb](std::string_view name) -> std::optional<int> {

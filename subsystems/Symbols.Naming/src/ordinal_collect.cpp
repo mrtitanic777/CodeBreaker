@@ -155,7 +155,15 @@ private:
 symbols::ordinals::ShippedTables remake_ordinal_table(const base::Corpus& corpus, decompile::environment::CorpusModules& modules,
                                              std::span<const std::filesystem::path> paths, const std::function<void(std::string_view)>& log) {
     const CorpusExportCheck check(corpus, modules);
-    return symbols::ordinals::collect(paths, modules, check, log);
+    symbols::ordinals::ShippedTables tables = symbols::ordinals::collect(paths, modules, check, log);
+    for (auto& [module, table] : tables)   // (how much each export removes, where its code says: Win16Arguments::arg_bytes)
+        for (const auto& [ordinal, name] : table.exports) {
+            const auto found = modules.find(module, ordinal);
+            if (!found || !found->what) continue;
+            if (const auto& how = *found->what; how.forwarded) table.argument_bytes[ordinal] = *how.forwarded;
+            else if (how.far_return && how.pop >= 0) table.argument_bytes[ordinal] = static_cast<std::uint32_t>(how.pop);
+        }
+    return tables;
 }
 
 }  // namespace cb::naming

@@ -235,7 +235,9 @@ private:
 // ---- the sizes ---------------------------------------------------------------------------------------------------------------
 
 struct ArgumentSizes::Impl {
-    Impl(base::Corpus& c, knowledge::Knowledge& k) : corpus(c), kb(k), modules(c), scanner(modules), exports16(c) {}
+    Impl(base::Corpus& c, knowledge::Knowledge& k) : corpus(c), kb(k), modules(c), scanner(modules), exports16(c), or_shipped(exports16, [this](std::string_view module, std::uint32_t ordinal) {
+          return shipped_bytes(module, ordinal);
+      }) {}
 
     base::Corpus& corpus;
     knowledge::Knowledge& kb;
@@ -243,10 +245,33 @@ struct ArgumentSizes::Impl {
     KitModules modules;
     aa::StackScanner scanner;
     KitExports16 exports16;
+    aa::Win16ExportsOrShipped or_shipped;   // (a module the corpus has not got: as ordinal_names.json has it)
     std::unique_ptr<aa::Win32Memory> memory32;
     std::unique_ptr<aa::Win16Memory> memory16;
     std::map<stdfs::path, std::shared_ptr<const aa::ExportingModule>> by_path;
     std::map<stdfs::path, std::vector<std::uint64_t>> stubs;
+
+    // What ordinal_names.json says of a module's exports: `key` is "exports" ({number: name}) or "argument_bytes" ({number: bytes}).
+    std::optional<knowledge::Value> shipped(std::string_view module, std::string_view key) {
+        const std::optional<knowledge::Value> row = kb.known("windows", "ordinal_names", aa::stem(module));
+        const knowledge::Value* table = row ? row->get(key) : nullptr;
+        return table != nullptr ? std::optional(*table) : std::nullopt;
+    }
+    std::optional<std::uint32_t> shipped_bytes(std::string_view module, std::uint32_t ordinal) {
+        const std::optional<knowledge::Value> table = shipped(module, "argument_bytes");
+        const knowledge::Value* bytes = table ? table->get(std::to_string(ordinal)) : nullptr;
+        return bytes != nullptr && bytes->integer() ? std::optional(static_cast<std::uint32_t>(*bytes->integer())) : std::nullopt;
+    }
+    // The number a module exports `name` under: the corpus's module says, else the shipped names.
+    std::optional<std::uint32_t> ordinal_of(std::string_view module, std::string_view name) {
+        if (const auto own = exports16.ordinal_of(module, name)) return own;
+        const std::optional<knowledge::Value> table = shipped(module, "exports");
+        if (!table || table->map() == nullptr) return std::nullopt;
+        const std::string wanted = text::upper(name);
+        for (const auto& [number, known] : *table->map())
+            if (known.text() != nullptr && text::upper(*known.text()) == wanted) return text::parse_int<std::uint32_t>(number, 10);
+        return std::nullopt;
+    }
 
     aa::Win32Memory& m32() {
         if (!memory32) memory32 = symbols::win32_memory(kb);
@@ -260,8 +285,9 @@ struct ArgumentSizes::Impl {
             // (and "3": an export that takes its arguments off by hand or is a far jump to its body -- Windows 1.01 USER's IsWindow and
             // MessageBeep -- is read again, no longer as removing none; "4": a stub whose first move is a number under 10 -- Win95 USER.173;
             // "5": a return address popped into one 32-bit register -- Win95 USER's IsWindow; "6": SetTimer, KillTimer and DestroyIcon as published;
-            // "7": a stub that jumps far to its body in another segment -- Win95 KEYBOARD.1, Inquire)
-            const std::string scope = "7:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // "7": a stub that jumps far to its body in another segment -- Win95 KEYBOARD.1, Inquire;
+            // "8": a module that is not there has the sizes ordinal_names.json gives)
+            const std::string scope = "8:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;
@@ -305,16 +331,16 @@ std::optional<std::uint32_t> ArgumentSizes::win16_bytes(std::string_view api) {
     // (an import by name, `VERX.GETFILEVERSIONINFOSIZE`: SUWIN has five, and its C passed one argument of two)
     std::string by_number(api);
     if (const std::size_t dot = api.find('.'); dot != std::string_view::npos && dot + 1 < api.size() && api[dot + 1] != '@' && (api[dot + 1] < '0' || api[dot + 1] > '9')) {
-        const std::optional<std::uint32_t> ordinal = impl_->exports16.ordinal_of(api.substr(0, dot), api.substr(dot + 1));
+        const std::optional<std::uint32_t> ordinal = impl_->ordinal_of(api.substr(0, dot), api.substr(dot + 1));
         if (!ordinal) return std::nullopt;
         by_number = std::format("{}.@{}", api.substr(0, dot), *ordinal);
     }
-    return aa::Win16Arguments(impl_->m16(), impl_->exports16).of(by_number);
+    return aa::Win16Arguments(impl_->m16(), impl_->or_shipped).of(by_number);
 }
 
 std::string ArgumentSizes::win16_table_text() {
     std::lock_guard hold(impl_->lock);
-    return aa::Win16Arguments(impl_->m16(), impl_->exports16).table_text();
+    return aa::Win16Arguments(impl_->m16(), impl_->or_shipped).table_text();
 }
 
 std::vector<std::uint64_t> ArgumentSizes::flat_thunk_stubs(const stdfs::path& module) {

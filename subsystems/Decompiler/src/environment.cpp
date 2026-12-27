@@ -43,7 +43,7 @@ std::string lower_ascii(std::string_view s) { return text::lower(s); }
 
 // The version of the reading of an export (api_arguments' arg_bytes, describe's returns and forwards): a table made by another reading
 // is not used again. Changed with any of them.
-constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-5";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173; 5: a stub that jumps to another segment: Win95 KEYBOARD.1)
+constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-6";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173; 5: a stub that jumps to another segment: Win95 KEYBOARD.1; 6: a module that is not there: ordinal_names.json)
 
 }  // namespace
 
@@ -220,6 +220,7 @@ std::optional<symbols::ordinals::ModuleExports::Table> CorpusModules::table(std:
         for (std::size_t i = 1; i < nonresident.size(); ++i) out.names[nonresident[i].ordinal] = nonresident[i].name;
         for (std::size_t i = 1; i < resident.size(); ++i) out.names[resident[i].ordinal] = resident[i].name;
         out.file = lower_ascii(fs::to_text(std::filesystem::path(ne->file).filename()));
+        out.sixteen_bit = true;
         return out;
     }
     if (pe_file) {
@@ -306,9 +307,14 @@ symbols::ordinals::ShippedTables shipped_tables(knowledge::Knowledge& knowledge)
             m.checked_yes = static_cast<std::uint32_t>((*checked->list())[0].integer().value_or(0));
             m.checked_no = static_cast<std::uint32_t>((*checked->list())[1].integer().value_or(0));
         }
-        if (const knowledge::Value* names = entry.get("names"); names != nullptr && names->map() != nullptr)
-            for (const auto& [number, name] : *names->map())
-                if (const auto n = text::parse_int<std::uint32_t>(number, 10); n && name.text() != nullptr) m.names[*n] = *name.text();
+        if (const knowledge::Value* from = entry.get("exports_from"); from != nullptr && from->text() != nullptr) m.exports_from = *from->text();
+        for (const auto& [key, into] : {std::pair{"names", &m.names}, std::pair{"exports", &m.exports}})
+            if (const knowledge::Value* names = entry.get(key); names != nullptr && names->map() != nullptr)
+                for (const auto& [number, name] : *names->map())
+                    if (const auto n = text::parse_int<std::uint32_t>(number, 10); n && name.text() != nullptr) (*into)[*n] = *name.text();
+        if (const knowledge::Value* sizes = entry.get("argument_bytes"); sizes != nullptr && sizes->map() != nullptr)
+            for (const auto& [number, bytes] : *sizes->map())
+                if (const auto n = text::parse_int<std::uint32_t>(number, 10); n && bytes.integer()) m.argument_bytes[*n] = static_cast<std::uint32_t>(*bytes.integer());
         out[module] = std::move(m);
     }
     return out;
@@ -348,7 +354,10 @@ struct CorpusEnvironment::Impl {
         explicit Known(Impl& owner) : owner_(owner) {}
         std::optional<std::int64_t> win16_argument_bytes(std::string_view api_name) override {
             std::lock_guard hold(owner_.args_lock);
-            return widen(api::Win16Arguments(owner_.s.win16, *owner_.modules).of(api_name));
+            api::Win16ExportsOrShipped exports(*owner_.modules, [this](std::string_view module, std::uint32_t ordinal) {
+                return owner_.s.ordinals.shipped_argument_bytes(module, ordinal);
+            });
+            return widen(api::Win16Arguments(owner_.s.win16, exports).of(api_name));
         }
         std::optional<std::int64_t> win32_argument_bytes(std::string_view module, std::string_view api_name) override {
             std::lock_guard hold(owner_.args_lock);

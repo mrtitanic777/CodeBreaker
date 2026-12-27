@@ -17,6 +17,9 @@
 //     (`codebreaker names --ordinals FILE...`, collect() below), each entry kept only where the corpus module really
 //     has an export with that number.
 //
+// A computer without the Windows files has no exporting module to read: ordinal_names.json carries the names the modules of ours gave
+// themselves too ("exports"), and they answer where 1. and 2. do not.
+//
 // 16-bit name tables are in capitals; a name is given as the Windows headers spell it when they declare it (the
 // `spelling` function, prototypes::PrototypeTable::spelling). How many bytes of arguments a 16-bit import takes is
 // symbols/api_arguments's business and is not repeated here.
@@ -54,6 +57,7 @@ public:
     struct Table {
         std::map<std::uint32_t, std::string> names;
         std::string file;
+        bool sixteen_bit = false;   // a 16-bit module: its numbers stayed the same from one Windows to the next
     };
     virtual std::optional<Table> table(std::string_view stem) const = 0;
 };
@@ -81,11 +85,16 @@ struct ShippedModule {
     std::uint32_t checked_yes = 0;
     std::uint32_t checked_no = 0;
     std::map<std::uint32_t, std::string> names;
+    std::string exports_from;                        // the exporting module's file ("krnl386.exe")
+    std::map<std::uint32_t, std::string> exports;    // the names its own tables give: for a computer that has not got the module
+    std::map<std::uint32_t, std::uint32_t> argument_bytes;   // the bytes of arguments a 16-bit export removes, as its code was read
 };
 using ShippedTables = std::map<std::string, ShippedModule>;   // by module name, in capitals
 
-// ordinal_names.json: {"MODULE": {"from": "file", "checked": [yes, no], "names": {"number": "name"}}}. ParseError for
-// text that is not that.
+// ordinal_names.json: {"MODULE": {"from": "file", "checked": [yes, no], "names": {"number": "name"},
+// "exports_from": "file", "exports": {"number": "name"}, "argument_bytes": {"number": bytes}}}; a module without exports leaves the last
+// three out. ParseError for text that is
+// not that.
 ShippedTables parse_shipped(std::string_view json_text);
 // The file's text: keys sorted, numbers as text keys.
 std::string format_shipped(const ShippedTables& tables);
@@ -131,10 +140,15 @@ public:
     // Each function of `imports` (a module's imports by number) with its name, once each, in the order first met.
     std::vector<NamedImport> names_of(std::span<const ImportRef> imports) const;
 
+    // The bytes of arguments ordinal_names.json gives a 16-bit export (ShippedModule::argument_bytes).
+    std::optional<std::uint32_t> shipped_argument_bytes(std::string_view module, std::uint32_t ordinal) const;
+
 private:
     struct FromFile {
         const std::map<std::uint32_t, std::string>* names;
         const std::string* from;
+        const std::map<std::uint32_t, std::string>* exports;   // (ShippedModule::exports)
+        const std::string* exports_from;
     };
     std::shared_ptr<const ModuleExports::Table> from_corpus(const std::string& stem) const;
     FromFile from_file(const std::string& stem) const;
@@ -171,7 +185,9 @@ std::vector<std::filesystem::path> library_files(std::span<const std::filesystem
 // Make ordinal_names.json from definition files and import libraries (files or folders; earlier ones win). Kept: names
 // for numbers the corpus module exports without a name, and whole tables of modules the corpus does not hold but its
 // modules import from. Each name is checked against the export it would name (arguments_agree); one that disagrees is
-// dropped, and a table that disagrees for more than one function in twenty is dropped whole. `log` hears of each table
+// dropped, and a table that disagrees for more than one function in twenty is dropped whole. Every module that is imported from by number
+// and whose numbers mean the same in every Windows (the 16-bit ones, OLEAUT32, WSOCK32) gives the names of its own tables besides
+// (ShippedModule::exports). `log` hears of each table
 // used or refused.
 ShippedTables collect(std::span<const std::filesystem::path> paths, const ModuleExports& exports, const ExportCheck& check,
                       const std::function<void(std::string_view)>& log = {});

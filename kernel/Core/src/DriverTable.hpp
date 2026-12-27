@@ -13,7 +13,7 @@
 namespace Core {
 
 // The entry point a driver DLL exports: "Cb" + its name without dots, each part capitalized, + "_DriverEntry".
-// "Formats.NE.dll" -> "CbFormatsNe_DriverEntry".
+// "Formats.Windows.dll" -> "CbFormatsWindows_DriverEntry".
 std::string DriverEntryName(std::string_view dllFileName);
 
 class DriverTable {

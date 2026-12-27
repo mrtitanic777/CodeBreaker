@@ -347,6 +347,16 @@ std::optional<ApiName> parse_api_name(std::string_view api) {
     return ApiName{std::string(module), *ordinal};
 }
 
+std::optional<Win16Exports::Found> Win16ExportsOrShipped::find(std::string_view module, std::uint32_t ordinal) {
+    if (auto found = corpus_.find(module, ordinal)) return found;
+    const std::optional<std::uint32_t> bytes = shipped_(module, ordinal);
+    if (!bytes) return std::nullopt;
+    ExportReturn how;
+    how.far_return = true;
+    how.pop = *bytes;
+    return Found{how, "ordinal_names.json"};
+}
+
 std::optional<std::uint32_t> Win16Arguments::arg_bytes(std::string_view module, std::uint32_t ordinal) {
     const std::string name = aa_text::upper(module);
     const std::string key = std::format("{}.{}", name, ordinal);

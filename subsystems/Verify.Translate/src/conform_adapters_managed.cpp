@@ -5,7 +5,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "java/backends/c_java.hpp"
 #include "translate/backends/java_l2.hpp"
 #include "conform/conform_internal.hpp"
@@ -59,7 +59,7 @@ Outcome ca_csharp_as_java(Job& job) {
     } catch (const Decline& d) {
         return declined(d);
     }
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     const stdfs::path src = job.work / "java" / "src";
     fs::make_dirs(src);
     for (const backends::java_l2::File& f : files) fs::write_text(src / fs::from_text(f.path), f.text);

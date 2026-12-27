@@ -11,7 +11,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "dotnet_client/dotnet_client.hpp"
 #include "java/backends/c_java.hpp"
 #include "translate/backends/go.hpp"
@@ -79,7 +79,7 @@ void copy_out(const stdfs::path& from, const stdfs::path& to, Result& result, co
 Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("translating C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (to == "java" && !java) throw Error("translating C# to Java needs a JDK (java and javac): none found");
     const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
@@ -336,7 +336,7 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
 }
 
 Result c_to_java(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (!java) throw Error("translating C to Java needs a JDK (java and javac): none found");
     const translation_score::Observer& watch = environment.observer;
     if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));
@@ -392,7 +392,7 @@ namespace pme = cb::translate::frontends::python::methods;
 
 // A module's zero-argument run_* functions are what is proved, as judge-py-cpp does: CPython's answers (one line of JSON each) against the translation's.
 Result python_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (to == "java" && !java) throw Error("translating Python to Java needs a JDK (java and javac): none found");
     const translation_score::Observer& watch = environment.observer;
     if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));

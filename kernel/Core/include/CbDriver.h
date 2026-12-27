@@ -1,7 +1,7 @@
-/* CbDriver.h: the contract between Core.dll and a format driver (Formats.NE.dll, Formats.PE.dll, ...).
+/* CbDriver.h: the contract between Core.dll and a format driver (Formats.Windows.dll, Formats.Xbox.dll, ...).
 
    A driver is a DLL that exports one function, its entry point, named for its component: "Cb" + the DLL's name
-   without dots, each part capitalized, + "_DriverEntry" (Formats.NE.dll exports CbFormatsNe_DriverEntry). Core loads
+   without dots, each part capitalized, + "_DriverEntry" (Formats.Windows.dll exports CbFormatsWindows_DriverEntry). Core loads
    the DLL through Platform, calls the entry point, and the driver fills a dispatch table: one function per request,
    as an NT driver fills its major-function table. Core then routes every request about an image to the driver that
    opened it.
@@ -156,7 +156,7 @@ typedef struct CbEntryInfo {
 typedef struct CbDriverDispatch {
     uint32_t size;    /* Core sets sizeof(CbDriverDispatch) before calling the entry point */
     uint32_t version; /* the driver sets CB_DRIVER_VERSION */
-    char name[CB_DRIVER_NAME_LIMIT + 1]; /* the driver sets its DLL's name: "Formats.NE.dll" */
+    char name[CB_DRIVER_NAME_LIMIT + 1]; /* the driver sets its DLL's name: "Formats.Windows.dll" */
     /* How sure the driver is that `bytes` are its format: 0 (not mine) to 100 (certainly mine). */
     CbStatus (CB_CALL *Probe)(const uint8_t* bytes, size_t size, uint32_t* confidence);
     CbStatus (CB_CALL *OpenImage)(const uint8_t* bytes, size_t size, CbDriverImage* image);

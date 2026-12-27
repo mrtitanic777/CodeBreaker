@@ -63,6 +63,7 @@ const std::vector<std::string>& cflags16();
 const std::vector<std::string>& cflags_powerpc();
 // The x64 compiler's: the same, for Visual C++'s x64 cl.
 const std::vector<std::string>& cflags_x64();
+const std::vector<std::string>& cflags_x64_clang();   // (the same for clang in cl.exe's place, and what it must be told besides)
 
 // ---- texts ----------------------------------------------------------------------------------------------------------
 
@@ -205,9 +206,11 @@ struct PowerPcTools {
     std::filesystem::path cl, link, lib;
 };
 
-// Visual C++'s x64 compiler and linker (Hostx64/x64): no library is linked, the rebuilt image reaches the original for the rest.
+// Visual C++'s x64 compiler and linker (Hostx64/x64), or LLVM's (`clang`: clang and lld-link, which every system has): no library is
+// linked, the rebuilt image reaches the original for the rest.
 struct X64Tools {
     std::filesystem::path cl, link;
+    bool clang = false;
 };
 
 // A build with a Microsoft compiler and linker: the tools, the compiler's options, the linker's options of the machine, the library
@@ -221,7 +224,14 @@ struct MsvcBuild {
     // function the compiler rejects is repaired where it names the type it wanted (cpp_repair) and compiled again, and one it
     // still rejects is compiled as the C it was. Otherwise only a method (`Class::member`) is C++.
     bool cplusplus = false;
+    // clang in Visual C++'s place: its errors are read as cl.exe's (clang_errors_as_cl), and what it calls on its own (memcpy for a
+    // structure's copy) is linked, as no library is.
+    bool clang = false;
 };
+
+// What clang wrote with each error said as cl.exe says it: `f.c(3,5): error: assigning to 'T' from incompatible type 'S'` is
+// `f.c(3) : error C2440: '=': cannot convert from 'S' to 'T'` (which cpp_repair reads); any other is `error clang: what`.
+std::string clang_errors_as_cl(std::string_view log);
 
 // A C++ function's text with a cast where the compiler said a value could not be given as the type it wanted: `{line, "C2440:
 // '=': cannot convert from 'A' to 'T'"}` (or 'initializing', 'return') makes that line's statement `lhs = (T)(rhs);` (`return

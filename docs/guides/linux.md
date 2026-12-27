@@ -5,7 +5,8 @@
 > [!NOTE]
 > Linux support is **experimental**. The results below are from Ubuntu 24.04 in WSL.
 
-The window is the same one as on Windows: every page, light and dark, its own title bar. 64-bit Windows programs can't be checked.
+The window is the same one as on Windows: every page, light and dark, its own title bar. Rebuilt Windows programs are
+[checked](#check-windows-programs) against the original here too.
 
 ## Install it
 
@@ -74,6 +75,28 @@ drive:
 export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
 ```
 
+## Check Windows programs
+
+CodeBreaker compiles what it wrote and runs it beside the original in an emulator, so no Windows is needed:
+
+| Program | What it is compiled with |
+|---|---|
+| 64-bit Windows | clang and its linker: `sudo apt-get install clang lld` (Fedora: `dnf`, Arch: `pacman -S`). Without them the code is written, not checked |
+| 32 and 16-bit Windows | OpenWatcom, whose compilers are part of CodeBreaker. It needs an OpenWatcom folder for the headers and libraries (setting `openwatcom`, or `toolchains/`): one installed for Linux, or a copy of a Windows one |
+
+Measured on 2026-12-27 with the same files on both systems, as verified / weak / unverified / does not compile:
+
+| File | Windows | Linux |
+|---|---|---|
+| A 64-bit C++ program (Visual C++) | 27 / 10 / 6 / 0 | 28 / 10 / 5 / 0 |
+| A 64-bit C program (MinGW) | 43 / 23 / 24 / 4 | 39 / 19 / 28 / 8 |
+| dciman32.dll, 32-bit | 37 / 15 / 11 / 0 | the same |
+| wsock32.dll, 32-bit | 17 / 11 / 7 / 0 | the same |
+| lzx16.dll, 16-bit | 31 / 3 / 0 / 0 | the same |
+
+The 64-bit ones differ because the compilers do: Windows uses Visual C++. clang refuses a few functions Visual C++ takes, those whose declaration and
+definition disagree. On Windows without Visual Studio, clang and `lld-link` on the `PATH` are used the same way.
+
 ## Test it
 
 ```bash
@@ -119,8 +142,6 @@ hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also chan
 
 | What | Why | What it needs |
 |---|---|---|
-| Judging 16 and 32-bit Windows programs | The compilers it needs are there since 2026-12-25; not yet run | `measure` on both systems, its verdicts compared |
-| Judging 64-bit Windows programs | It needs Visual C++ or MinGW | A MinGW cross-compiler |
 | Porting (`port`) | Its cases run through `cmd.exe` | A shell runner for Linux programs |
 | Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
 | Reading a console's flash over USB (`PicoFlasher`) | The serial port code is written (2026-12-25), never tried on a device | A console and a PicoFlasher |

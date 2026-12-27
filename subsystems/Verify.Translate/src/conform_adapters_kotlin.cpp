@@ -6,7 +6,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/tools.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "translate/backends/kotlin_l2.hpp"
 #include "conform/conform_internal.hpp"
 #include "translate/program_judge.hpp"
@@ -26,7 +26,7 @@ Outcome ck_run(Job& job, std::span<ir::Node* const> units) {
         return declined(d);
     }
     const auto kotlinc = cb::tools::find(cb::tools::Program::kotlinc);
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (!kotlinc || !java) return {Verdict::Skipped, "needs kotlinc (CB_KOTLINC or the PATH) and a JDK"};
     const stdfs::path folder = job.work / "kotlin";
     fs::make_dirs(folder);

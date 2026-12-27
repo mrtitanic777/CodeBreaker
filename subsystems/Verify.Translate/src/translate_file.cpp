@@ -14,7 +14,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "translate/java/apimap.hpp"
 #include "translate/frontends/java/frontend.hpp"
 #include "dotnet_client/dotnet_client.hpp"
@@ -422,7 +422,7 @@ Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs:
 
 // Java as C, C++17 or C#: the program and its translation are both run, and only a translation that does what the program does is handed over.
 Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (!java) throw Error("translating Java needs a JDK (java and javac): none found");
     const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
     if (!stdfs::is_regular_file(javac)) throw Error("translating Java needs a JDK: no javac beside " + fs::to_text(*java));

@@ -353,6 +353,30 @@ CB_TEST("symbols.ordinals.collect", [] {
     CB_CHECK(log[1].starts_with("COMMCTRL       8 names from commctrl16.lib"));
 });
 
+CB_TEST("symbols.ordinals.a_modules_own_names_are_shipped_for_a_computer_without_it", [] {
+    FakeExports corpus;
+    corpus.imported = {"KERNEL", "WINMM", "WSOCK32"};
+    corpus.tables["KERNEL"] = {{{15, "GLOBALALLOC"}, {17, "GLOBALFREE"}}, "krnl386.exe", true};
+    corpus.tables["WINMM"] = {{{2, "PlaySoundA"}}, "winmm.dll"};   // (another number in another Windows)
+    corpus.tables["WSOCK32"] = {{{1, "accept"}}, "wsock32.dll"};
+    ord::ShippedTables made = ord::collect({}, corpus, corpus);
+    made.at("KERNEL").argument_bytes = {{15, 6}, {17, 2}};
+    CB_CHECK(!made.contains("WINMM") && made.contains("WSOCK32"));
+    CB_CHECK((made.at("KERNEL").exports == Names{{15, "GLOBALALLOC"}, {17, "GLOBALFREE"}}));
+    CB_CHECK_EQ(made.at("KERNEL").exports_from, "krnl386.exe");
+    ord::ShippedTables read = ord::parse_shipped(ord::format_shipped(made));   // (written and read back)
+    read["KERNEL"].names[15] = "from_a_library";
+    const FakeExports none;
+    const ord::Ordinals without(none, read, {});
+    CB_CHECK_EQ(without.name("KERNEL", 17).value_or(""), "GLOBALFREE");
+    CB_CHECK_EQ(without.source("KERNEL", 17), "krnl386.exe");
+    CB_CHECK_EQ(without.name("KERNEL", 15).value_or(""), "from_a_library");   // (a definition file's before it)
+    CB_CHECK((without.table("KERNEL") == Names{{15, "from_a_library"}, {17, "GLOBALFREE"}}));
+    CB_CHECK(!without.name("KERNEL", 99).has_value());
+    CB_CHECK_EQ(without.shipped_argument_bytes("KERNEL", 15).value_or(99), 6u);
+    CB_CHECK(!without.shipped_argument_bytes("KERNEL", 99).has_value() && !without.shipped_argument_bytes("USER", 1).has_value());
+});
+
 CB_TEST("symbols.ordinals.collect_refuses_a_table_the_code_disagrees_with", [] {
     cb::fs::ScopedTempDir tmp("cb-ord");
     cb::fs::copy_tree(cb::testing::data_path("symbols/testdata/ordinals"), tmp.path() / "libs");

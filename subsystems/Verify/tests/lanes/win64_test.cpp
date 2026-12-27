@@ -9,6 +9,7 @@
 #include <span>
 
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "formats/xboxone_test_image.hpp"
 
@@ -318,6 +319,20 @@ CB_TEST("verify.lanes.win64.the_tools_are_found_under_a_visual_studio_folder", [
     CB_CHECK(tools.has_value());
     CB_CHECK(fs::to_text(tools->cl).find("14.51.36231") != std::string::npos);   // the newest
     CB_CHECK_EQ(tools->link.filename().string(), "link.exe");
+});
+
+CB_TEST("verify.lanes.win64.a_folder_with_clang_and_its_linker_serves_too", [] {
+    const fs::ScopedTempDir dir("cbw64");
+    const std::string exe = sys::kWindows ? ".exe" : "";
+    fs::write_text(dir.path() / ("clang" + exe), "");
+    CB_CHECK(!Lane::tools_in(dir.path()).has_value());
+    fs::write_text(dir.path() / ("lld-link" + exe), "");
+    const auto tools = Lane::tools_in(dir.path());
+    CB_CHECK(tools.has_value() && tools->clang && tools->link == dir.path() / ("lld-link" + exe));
+    // Visual C++'s, where the folder has both
+    fs::write_text(dir.path() / "cl.exe", "");
+    fs::write_text(dir.path() / "link.exe", "");
+    CB_CHECK(Lane::tools_in(dir.path()).has_value() && !Lane::tools_in(dir.path())->clang);
 });
 
 CB_TEST("verify.lanes.win64.a_system_call_is_recorded_with_its_number_and_arguments_and_answered", [] {

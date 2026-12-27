@@ -43,7 +43,7 @@ CB_API CbStatus CB_CALL KeInitialize(void);
 CB_API CbStatus CB_CALL KeShutdown(void);
 CB_API CbStatus CB_CALL KeGetVersion(uint32_t* version);
 
-/* Registers an object type, owned by the component `ownerBinary` ("Formats.PE.dll"); it appears as
+/* Registers an object type, owned by the component `ownerBinary` ("Formats.Windows.dll"); it appears as
    \ObjectTypes\<typeName>. */
 CB_API CbStatus CB_CALL ObRegisterObjectType(const char* typeName, const char* ownerBinary);
 

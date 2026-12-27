@@ -13,6 +13,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "core/core16_types.hpp"
@@ -979,6 +980,16 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
 
 // ---- the tools -----------------------------------------------------------------------------------------------------------------
 
+std::optional<build::functions::X64Tools> Win64Lane::tools_in(const stdfs::path& folder) {
+    std::error_code ec;
+    const auto there = [&](const char* name) { return stdfs::is_regular_file(folder / name, ec); };
+    if (there("cl.exe") && there("link.exe")) return build::functions::X64Tools{folder / "cl.exe", folder / "link.exe"};
+    const std::string exe = sys::kWindows ? ".exe" : "";
+    if (there(("clang" + exe).c_str()) && there(("lld-link" + exe).c_str()))
+        return build::functions::X64Tools{folder / ("clang" + exe), folder / ("lld-link" + exe), true};
+    return std::nullopt;
+}
+
 std::optional<build::functions::X64Tools> Win64Lane::find_tools(const std::vector<stdfs::path>& roots) {
     std::vector<stdfs::path> where = roots;
     if (where.empty()) {
@@ -1011,6 +1022,10 @@ std::optional<build::functions::X64Tools> Win64Lane::find_tools(const std::vecto
             }
         }
     }
+    if (!best && roots.empty()) {
+        const auto clang = tools::on_path("clang"), link = tools::on_path("lld-link");
+        if (clang && link) best = build::functions::X64Tools{*clang, *link, true};
+    }
     return best;
 }
 
@@ -1029,7 +1044,7 @@ reconstruct::KindTraits Win64Lane::traits() {
 
 Profile Win64Lane::profile(const stdfs::path&) const {
     std::string settings = std::format("win64 rev {} compare {} options", kRev, compare::kRevision);
-    for (const std::string& o : build::functions::cflags_x64()) settings += " " + o;
+    for (const std::string& o : services_.clang ? build::functions::cflags_x64_clang() : build::functions::cflags_x64()) settings += " " + o;
     settings += " vectors";
     for (const Vector& v : vectors()) settings += " [" + vector_text(v) + "]";
     return {crypto::to_hex(crypto::sha1(as_bytes(settings))).substr(0, 12), settings};

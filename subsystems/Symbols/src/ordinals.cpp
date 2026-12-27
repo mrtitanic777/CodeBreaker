@@ -105,12 +105,26 @@ ShippedTables parse_shipped(std::string_view json_text) {
             m.checked_yes = (*it)[0].get<std::uint32_t>();
             m.checked_no = (*it)[1].get<std::uint32_t>();
         }
-        if (const auto it = entry.find("names"); it != entry.end()) {
-            if (!it->is_object()) throw ParseError(kSource, 0, 0, module + ": \"names\" is not an object");
+        if (const auto it = entry.find("exports_from"); it != entry.end()) {
+            if (!it->is_string()) throw ParseError(kSource, 0, 0, module + ": \"exports_from\" is not text");
+            m.exports_from = it->get<string>();
+        }
+        for (const auto& [key, into] : {std::pair{"names", &m.names}, std::pair{"exports", &m.exports}}) {
+            const auto it = entry.find(key);
+            if (it == entry.end()) continue;
+            if (!it->is_object()) throw ParseError(kSource, 0, 0, std::format("{}: \"{}\" is not an object", module, key));
             for (const auto& [number, name] : it->items()) {
                 const auto n = text::parse_int<std::uint32_t>(number);
                 if (!n || !name.is_string()) throw ParseError(kSource, 0, 0, module + ": bad name entry \"" + number + "\"");
-                m.names[*n] = name.get<string>();
+                (*into)[*n] = name.get<string>();
+            }
+        }
+        if (const auto it = entry.find("argument_bytes"); it != entry.end()) {
+            if (!it->is_object()) throw ParseError(kSource, 0, 0, module + ": \"argument_bytes\" is not an object");
+            for (const auto& [number, bytes] : it->items()) {
+                const auto n = text::parse_int<std::uint32_t>(number);
+                if (!n || !bytes.is_number_unsigned()) throw ParseError(kSource, 0, 0, module + ": bad size of \"" + number + "\"");
+                m.argument_bytes[*n] = bytes.get<std::uint32_t>();
             }
         }
         out[module] = std::move(m);
@@ -119,13 +133,29 @@ ShippedTables parse_shipped(std::string_view json_text) {
 }
 
 std::string format_shipped(const ShippedTables& tables) {
+    const auto by_number = [](const std::map<std::uint32_t, string>& table) {
+        std::map<string, string> names;   // text keys sorted as text
+        for (const auto& [number, name] : table) names[std::to_string(number)] = name;
+        Json out = Json::object();
+        for (const auto& [number, name] : names) out[number] = name;
+        return out;
+    };
     Json doc = Json::object();
     for (const auto& [module, m] : tables) {
-        std::map<string, string> names;   // text keys sorted as text
-        for (const auto& [number, name] : m.names) names[std::to_string(number)] = name;
-        Json jnames = Json::object();
-        for (const auto& [number, name] : names) jnames[number] = name;
-        doc[module] = Json{{"checked", Json::array({m.checked_yes, m.checked_no})}, {"from", m.from}, {"names", jnames}};
+        Json entry = Json::object();
+        if (!m.argument_bytes.empty()) {
+            std::map<string, std::uint32_t> sizes;   // (text keys sorted as text)
+            for (const auto& [number, bytes] : m.argument_bytes) sizes[std::to_string(number)] = bytes;
+            entry["argument_bytes"] = sizes;
+        }
+        entry["checked"] = Json::array({m.checked_yes, m.checked_no});
+        if (!m.exports.empty()) {
+            entry["exports"] = by_number(m.exports);
+            entry["exports_from"] = m.exports_from;
+        }
+        entry["from"] = m.from;
+        entry["names"] = by_number(m.names);
+        doc[module] = std::move(entry);
     }
     return json::dump(doc, json::Style::Pretty) + "\n";
 }
@@ -149,8 +179,8 @@ Ordinals::FromFile Ordinals::from_file(const std::string& stem) const {
     static const string nothing;
     knowledge::record("windows", "ordinal_names", stem);
     const auto it = shipped_.find(stem);
-    if (it == shipped_.end()) return {&no_names(), &nothing};
-    return {&it->second.names, &it->second.from};
+    if (it == shipped_.end()) return {&no_names(), &nothing, &no_names(), &nothing};
+    return {&it->second.names, &it->second.from, &it->second.exports, &it->second.exports_from};
 }
 
 std::optional<std::string> Ordinals::linker_name(std::string_view module, std::uint32_t ordinal) const {
@@ -158,7 +188,8 @@ std::optional<std::string> Ordinals::linker_name(std::string_view module, std::u
     const auto table = from_corpus(stem);
     if (const auto it = table->names.find(ordinal); it != table->names.end() && !it->second.empty()) return it->second;
     const FromFile file = from_file(stem);
-    if (const auto it = file.names->find(ordinal); it != file.names->end() && !it->second.empty()) return it->second;
+    for (const auto* names : {file.names, file.exports})
+        if (const auto it = names->find(ordinal); it != names->end() && !it->second.empty()) return it->second;
     return std::nullopt;
 }
 
@@ -173,13 +204,14 @@ std::string Ordinals::source(std::string_view module, std::uint32_t ordinal) con
     const auto table = from_corpus(stem);
     if (table->names.contains(ordinal)) return table->file;
     const FromFile file = from_file(stem);
-    return file.names->contains(ordinal) ? *file.from : string();
+    return file.names->contains(ordinal) ? *file.from : file.exports->contains(ordinal) ? *file.exports_from : string();
 }
 
 std::map<std::uint32_t, std::string> Ordinals::table(std::string_view module) const {
     const string stem = module_stem(module);
     const FromFile file = from_file(stem);
     std::map<std::uint32_t, string> merged = *file.names;
+    merged.insert(file.exports->begin(), file.exports->end());
     for (const auto& [number, name] : from_corpus(stem)->names) merged[number] = name;   // the corpus's names win
     if (spelling_) {
         for (auto& [number, name] : merged) {
@@ -204,6 +236,15 @@ std::vector<NamedImport> Ordinals::names_of(std::span<const ImportRef> imports) 
         out.push_back({i, name(i.module, i.ordinal)});
     }
     return out;
+}
+
+std::optional<std::uint32_t> Ordinals::shipped_argument_bytes(std::string_view module, std::uint32_t ordinal) const {
+    const string stem = module_stem(module);
+    knowledge::record("windows", "ordinal_names", stem);
+    const auto it = shipped_.find(stem);
+    if (it == shipped_.end()) return std::nullopt;
+    const auto bytes = it->second.argument_bytes.find(ordinal);
+    return bytes == it->second.argument_bytes.end() ? std::nullopt : std::optional(bytes->second);
 }
 
 // ---- definition files -----------------------------------------------------------------------------------------------
@@ -388,8 +429,16 @@ ShippedTables collect(std::span<const std::filesystem::path> paths, const Module
             out[module] = std::move(m);
         }
     }
+    for (const std::string& module : wanted) {
+        const auto own = exports.table(module);
+        if (!own || own->names.empty() || !(own->sixteen_bit || module == "OLEAUT32" || module == "WSOCK32")) continue;
+        out[module].exports = own->names;
+        out[module].exports_from = own->file;
+    }
     if (log) {
         for (const auto& [module, m] : out) {
+            if (!m.exports.empty()) log(std::format("{:<10} {:>5} names of its own, from {}", module, m.exports.size(), m.exports_from));
+            if (m.names.empty()) continue;
             log(std::format("{:<10} {:>5} names from {:<14} ({} checked against the code, {} dropped)", module, m.names.size(), m.from,
                             m.checked_yes, m.checked_no));
         }

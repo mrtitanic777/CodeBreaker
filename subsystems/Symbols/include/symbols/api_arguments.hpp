@@ -24,6 +24,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -182,6 +183,18 @@ public:
         std::string file;
     };
     virtual std::optional<Found> find(std::string_view module, std::uint32_t ordinal) = 0;
+};
+
+// The corpus's 16-bit modules, and for a module it does not have, the sizes CodeBreaker comes with (`shipped`: ordinal_names.json's).
+class Win16ExportsOrShipped final : public Win16Exports {
+public:
+    using Shipped = std::function<std::optional<std::uint32_t>(std::string_view module, std::uint32_t ordinal)>;
+    Win16ExportsOrShipped(Win16Exports& corpus, Shipped shipped) : corpus_(corpus), shipped_(std::move(shipped)) {}
+    std::optional<Found> find(std::string_view module, std::uint32_t ordinal) override;
+
+private:
+    Win16Exports& corpus_;
+    Shipped shipped_;
 };
 
 // The table of 16-bit export sizes found so far for this product and way of reading, keyed "MODULE.ordinal".

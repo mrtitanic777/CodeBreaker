@@ -12,7 +12,7 @@
 #include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/host_cxx.hpp"
 #include "l2/native_l2.hpp"
@@ -71,7 +71,7 @@ bool cap_on_path(std::string_view name) { return tools::on_path(name).has_value(
 
 // A JDK: a java with its javac beside it.
 bool cap_has_jdk() {
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     return java && cap_is_file(java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac"));
 }
 

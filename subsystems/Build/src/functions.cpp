@@ -326,6 +326,33 @@ std::optional<std::string> cpp_repair(std::string_view text, std::span<const std
     return text::join(lines, "\n");
 }
 
+std::string clang_errors_as_cl(std::string_view log) {
+    static const Regex an_error(R"(^([^\r\n(]+)\((\d+)(?:,\d+)?\)\s*:\s*(?:fatal )?error: ([^\r\n]*)$)");
+    static const Regex conversion(
+        R"(^(?:.*\b(assigning to|initializing|returning)|cannot initialize (return object|a variable|a member subobject) of type|assigning to) .*$)");
+    // the two types: the one wanted, then the one given (`(aka '...')` after either says what it stands for)
+    static const Regex wanted_first(R"(^.*?(?:assigning to|object of type|variable of type) '([^']*)'(?: \(aka '[^']*'\))?.*? (?:from|with an? [lrx]value of)(?: incompatible)?(?: type)? '([^']*)'.*$)");
+    static const Regex given_first(R"(^.*?returning '([^']*)'(?: \(aka '[^']*'\))?.*? result type '([^']*)'.*$)");
+    std::vector<std::string> out;
+    for (const std::string_view l : text::split(log, '\n')) {
+        const std::string line(text::trim(l));
+        const auto e = an_error.match(line);
+        if (!e) {
+            out.push_back(line);
+            continue;
+        }
+        const std::string what(e->group(3));
+        std::string said = "clang: " + what;
+        if (conversion.match(what)) {
+            const char* op = what.find("return") != std::string::npos ? "return" : what.find("a variable") != std::string::npos ? "initializing" : "=";
+            if (const auto w = wanted_first.match(what)) said = std::format("C2440: '{}': cannot convert from '{}' to '{}'", op, w->group(2), w->group(1));
+            else if (const auto g = given_first.match(what)) said = std::format("C2440: '{}': cannot convert from '{}' to '{}'", op, g->group(1), g->group(2));
+        }
+        out.push_back(std::format("{}({}) : error {}", e->group(1), e->group(2), said));
+    }
+    return text::join(out, "\n");
+}
+
 std::string cpp_as_c(std::string_view text) {
     std::vector<std::string> kept;
     for (const std::string_view l : text::split(text, '\n'))
@@ -1121,7 +1148,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     // are in the header): without them a helper's call went to 0:0.
     if (!in.interrupts.empty() && tools.interrupt_routines) {
         write_source(outdir / "interrupts.asm", tools.interrupt_routines(in.interrupts));
-        const std::vector<std::string> args = {"-q", "interrupts.asm"};
+        const std::vector<std::string> args = {"-q", "-fo=interrupts.obj", "interrupts.asm"};
         const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
         if (r.exit_code == 0) lines.push_back("file interrupts.obj");
     }
@@ -1389,6 +1416,23 @@ const std::vector<std::string>& cflags_x64() {
     return flags;
 }
 
+// clang given cl.exe's options, and told what Visual C++ takes for granted: a number is a pointer without a cast (in C), a function
+// may return without its value, numbers wrap around, a pointer may be null or of another type than what it points at, a loop that fills memory stays a loop. `-fno-caret-diagnostics`
+// and no limit on errors: each function's own, a line each.
+const std::vector<std::string>& cflags_x64_clang() {
+    static const std::vector<std::string> flags = [] {
+        std::vector<std::string> f = {"--driver-mode=cl", "--target=x86_64-pc-windows-msvc"};
+        f.insert(f.end(), cflags_x64().begin(), cflags_x64().end());
+        for (const char* more : {"-fno-caret-diagnostics", "-ferror-limit=0", "-fno-builtin", "-mno-stack-arg-probe", "-fno-strict-aliasing", "-fwrapv",
+                                 "-fno-delete-null-pointer-checks", "-fno-strict-return", "-Wno-int-conversion",
+                                 "-Wno-incompatible-function-pointer-types", "-Wno-incompatible-pointer-types", "-Wno-return-type", "-Wno-return-mismatch",
+                                 "-Wno-unknown-warning-option"})
+            f.emplace_back(more);
+        return f;
+    }();
+    return flags;
+}
+
 BuiltPowerPc FunctionBuilder::build_powerpc(const PowerPcTools& tools, std::string_view header, const Texts& texts,
                                             std::span<const std::string> order, std::span<const std::string> externs,
                                             const stdfs::path& outdir, std::uint64_t base, std::optional<int> jobs) {
@@ -1398,20 +1442,43 @@ BuiltPowerPc FunctionBuilder::build_powerpc(const PowerPcTools& tools, std::stri
 
 BuiltPowerPc FunctionBuilder::build_x64(const X64Tools& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,
                                         const stdfs::path& outdir, std::uint64_t base, std::optional<int> jobs, bool cplusplus) {
+    if (tools.clang)
+        return build_msvc({tools.cl, tools.link, {}, cflags_x64_clang(), {"/MACHINE:X64"}, "clang-x64-object", cplusplus, true}, header, texts, order, {},
+                          outdir, base, jobs);
     return build_msvc({tools.cl, tools.link, {}, cflags_x64(), {"/MACHINE:X64"}, "cl-x64-object", cplusplus}, header, texts, order, {}, outdir,
                       base, jobs);
 }
 
+// The functions clang calls without the source saying so, and the mark it leaves in an object that has floating-point code. The header
+// of the module is read before them and may give these names a meaning of its own, so each is bound to its name in the object only.
+static constexpr std::string_view kClangCalls = R"(int cb_fltused __asm__("_fltused") = 1;
+void *cb_memcpy(void *to, const void *from, unsigned long long n) __asm__("memcpy");
+void *cb_memcpy(void *to, const void *from, unsigned long long n)
+{ char *t = (char *)to; const char *f = (const char *)from; while (n--) *t++ = *f++; return to; }
+void *cb_memmove(void *to, const void *from, unsigned long long n) __asm__("memmove");
+void *cb_memmove(void *to, const void *from, unsigned long long n)
+{ char *t = (char *)to; const char *f = (const char *)from; if (t <= f) while (n--) *t++ = *f++; else while (n--) t[n] = f[n]; return to; }
+void *cb_memset(void *to, int value, unsigned long long n) __asm__("memset");
+void *cb_memset(void *to, int value, unsigned long long n) { char *t = (char *)to; while (n--) *t++ = (char)value; return to; }
+int cb_memcmp(const void *a, const void *b, unsigned long long n) __asm__("memcmp");
+int cb_memcmp(const void *a, const void *b, unsigned long long n)
+{ const unsigned char *x = (const unsigned char *)a, *y = (const unsigned char *)b; for (; n--; ++x, ++y) if (*x != *y) return *x < *y ? -1 : 1; return 0; }
+)";
+
 BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_view header, const Texts& texts,
                                          std::span<const std::string> order, std::span<const std::string> externs,
                                          const stdfs::path& outdir, std::uint64_t base, std::optional<int> jobs) {
-    static const Regex cl_error(R"(\((\d+)\)\s*:\s*(?:fatal )?error (C\d+: [^\r\n]*))");
+    static const Regex cl_error(R"(\((\d+)\)\s*:\s*(?:fatal )?error ((?:C\d+|clang): [^\r\n]*))");
     BuildCache* cache = impl_->options.cache;
     // cl.exe reads INCLUDE and CL from the environment it is started in
     Compiler ppc{tools.cl, {}};
     for (const char* name : {"INCLUDE", "CL"})
         if (const auto v = env::get(name)) ppc.env[name] = *v;
-    const std::string folder_key = folder_fingerprint(tools.cl.parent_path());
+    // (clang on the PATH is a link into LLVM's own folder: that one says which it is, not /usr/bin)
+    std::error_code no_link;
+    const stdfs::path real_cl = tools.clang ? stdfs::canonical(tools.cl, no_link) : tools.cl;
+    const std::string folder_key = folder_fingerprint((no_link ? tools.cl : real_cl).parent_path());
+    const auto said = [&tools](const process::ProcessResult& r) { return tools.clang ? clang_errors_as_cl(log_of(r)) : log_of(r); };
     // (a C++ method -- its name is `Class::member` -- is compiled as C++: the same options with /TP for /TC, a .cpp file)
     std::vector<std::string> cppflags = tools.cflags;
     for (std::string& f : cppflags)
@@ -1455,7 +1522,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
             return "";
         }
         if (r.timed_out) return "the compiler ran past its time limit and was stopped";
-        const std::string log = log_of(r);
+        const std::string log = said(r);
         if (all != nullptr)
             cl_error.for_each_match(log, [&](const RegexMatch& e) {
                 if (const auto line = text::parse_int<std::size_t>(e.group(1))) all->emplace_back(*line, std::string(e.group(2)));
@@ -1527,7 +1594,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
                 batches.emplace_back(lang == 1, std::vector<std::size_t>(list.begin() + static_cast<std::ptrdiff_t>(at),
                                                                          list.begin() + static_cast<std::ptrdiff_t>(std::min(list.size(), at + size))));
         }
-        static const Regex file_error(R"(^([^\r\n(]+)\((\d+)\)\s*:\s*(?:fatal )?error (C\d+: [^\r\n]*))", RegexFlags::Multiline);
+        static const Regex file_error(R"(^([^\r\n(]+)\((\d+)\)\s*:\s*(?:fatal )?error ((?:C\d+|clang): [^\r\n]*))", RegexFlags::Multiline);
         parallel::ThreadPool pool(std::min(workers, std::max<std::size_t>(1, batches.size())));
         parallel::parallel_for(pool, batches.size(), [&](std::size_t b) {
             const auto& [cpp, members] = batches[b];
@@ -1537,7 +1604,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
             if (r.timed_out) return;   // (each alone, below)
             std::map<std::string, std::string> first_error;   // file name, lowercase -> its first error
             std::map<std::string, Errors> every_error;        // file name, lowercase -> each error with its line
-            const std::string log = log_of(r);
+            const std::string log = said(r);
             file_error.for_each_match(log, [&](const RegexMatch& m) {
                 std::string file = text::lower(fs::to_text(stdfs::path(std::string(text::trim(m.group(1)))).filename()));
                 if (const auto line = text::parse_int<std::size_t>(m.group(2))) every_error[file].emplace_back(*line, std::string(m.group(3)));
@@ -1657,12 +1724,15 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         for (const std::string& n : extern_names) parts.push_back(std::format("#pragma optimize(\"\", off)\nuint8 {}() {{ return {}; }}", n, e++));
         if (!parts.empty()) (void)compile_ppc("externs", text::join(parts, "\n"));
     }
+    // (what clang calls by itself. Last of the objects, so a function of the module by one of these names is the one that is linked)
+    if (tools.clang) (void)compile_ppc("clang_calls", kClangCalls);
     BuiltPowerPc built;
     built.objects = impl_->note_objects(outdir, stems, dropped);
     std::vector<std::string> objects;
     for (const std::string& n : order)
         if (stems.contains(n)) objects.push_back(stems.at(n) + ".obj");
     if (!extern_names.empty()) objects.push_back("externs.obj");
+    if (tools.clang) objects.push_back("clang_calls.obj");
     write_source(outdir / "m.rsp", text::join(objects, "\n") + "\n");
     std::vector<std::string> link_args = {"/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/FIXED", "/OPT:NOREF", "/OPT:NOICF", "/FORCE",
                                           "/IGNORE:4006,4088", "/MAP:m.map", std::format("/BASE:0x{:X}", base), "/OUT:m.dll", "@m.rsp"};

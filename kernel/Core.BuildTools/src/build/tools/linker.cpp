@@ -34,7 +34,7 @@ Run link(const std::vector<std::string>& args, const stdfs::path& folder, const 
     // this program that file is OpenWatcom's, <WATCOM>/binnt64/wlink.lnk, named through WLINK_LNK unless the run names one
     if (!owide::environment_value(environment, "WLINK_LNK")) {
         if (const auto watcom = owide::environment_value(environment, "WATCOM")) {
-            for (const char* bin : {"binnt64", "binnt"}) {
+            for (const char* bin : {"binnt64", "binnt", "binl64", "binl"}) {
                 const stdfs::path lnk = fs::from_text(*watcom) / bin / "wlink.lnk";
                 std::error_code ec;
                 if (stdfs::is_regular_file(lnk, ec)) {

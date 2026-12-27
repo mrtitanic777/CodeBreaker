@@ -4,6 +4,7 @@
 #include <thread>
 
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 
 namespace {
@@ -46,10 +47,22 @@ CB_TEST("toolchain.watcom.tools_and_environment", [] {
     const fs::ScopedEnv path("PATH", "C:\\somewhere");
     const auto env = ow.environment(Target::Win32);
     CB_CHECK(fs::same_path(env.at("WATCOM"), dir.path()));
-    CB_CHECK_EQ(env.at("PATH"), fs::to_text(dir.path() / "binnt64") + ";C:\\somewhere");
+    CB_CHECK_EQ(env.at("PATH"), fs::to_text(dir.path() / "binnt64") + (sys::kWindows ? ";" : ":") + "C:\\somewhere");
     CB_CHECK(env.at("INCLUDE").find(';') != std::string::npos);
     CB_CHECK(fs::same_path(env.at("WLINK_LNK"), dir.path() / "binnt64" / "wlink.lnk"));
     CB_CHECK(env.contains("NoDefaultCurrentDirectoryInExePath"));
+});
+
+CB_TEST("toolchain.watcom.an_openwatcom_for_linux_serves_there", [] {
+    fs::ScopedTempDir dir("watcom");
+    for (const char* file : {"binl64/wcc", "binl64/wlink", "binl64/wlink.lnk", "binnt64/wcc.exe", "binnt64/wlink.exe"}) {
+        fs::make_dirs((dir.path() / file).parent_path());
+        fs::write_file(dir.path() / file, Bytes{1});
+    }
+    const OpenWatcom ow(dir.path());
+    CB_CHECK(fs::same_path(ow.tool("wcc"), dir.path() / (sys::kWindows ? "binnt64/wcc.exe" : "binl64/wcc")));
+    CB_CHECK(fs::same_path(ow.tool("wlink.exe"), dir.path() / (sys::kWindows ? "binnt64/wlink.exe" : "binl64/wlink")));
+    CB_CHECK(ow.tool("wasm").empty());
 });
 
 CB_TEST("toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missing_or_cannot_run", [] {

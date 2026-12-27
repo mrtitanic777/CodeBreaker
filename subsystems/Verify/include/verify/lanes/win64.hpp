@@ -184,6 +184,7 @@ public:
         lane_common::FingerprintStore fingerprints = {};
         std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};
         std::function<std::optional<std::string>(std::string_view import)> import_returns = {};   // the type an import returns, as the SDK says
+        bool clang = false;   // the rebuilt functions are clang's (X64Tools::clang): a verdict is that compiler's, kept under a profile of its own
     };
     // A type the Windows SDK returns that is a pointer or a handle (`LPVOID`, `HANDLE`, `HMODULE`, `PVOID`, `char *`).
     static bool is_pointer_type(std::string_view type);
@@ -192,8 +193,10 @@ public:
     static std::uint64_t answer(const Context& context, const std::string& import, const Vector& v);
 
     // Visual C++'s x64 compiler and linker on this computer: the newest Hostx64/x64 of a Visual Studio under `roots` (default: the
-    // standard places); nullopt when none is installed.
+    // standard places, and with no Visual Studio there, clang and lld-link of the PATH); nullopt when none is installed.
     static std::optional<build::functions::X64Tools> find_tools(const std::vector<std::filesystem::path>& roots = {});
+    // The tools in a folder the settings name: cl.exe and link.exe, else clang and lld-link.
+    static std::optional<build::functions::X64Tools> tools_in(const std::filesystem::path& folder);
 
     explicit Win64Lane(Services services) : services_(std::move(services)) {}
 

@@ -1371,7 +1371,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                                                                                      : ct::interrupt_routines(vectors);
         interrupts_last = self_loading;
         fs::write_text(folder / "interrupts.asm", routines);
-        const ToolRun r = run_tool(c.wasm, {"-q", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
+        const ToolRun r = run_tool(c.wasm, {"-q", "-fo=interrupts.obj", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
         if (r.code == 0) {
             c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines, folder});
             if (!interrupts_last) lines.push_back("file interrupts.obj");
@@ -1538,7 +1538,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         src.push_back("end");
         src.push_back("");
         fs::write_text(folder / "constants.asm", text::join(src, "\n"));
-        if (run_tool(c.wasm, {"-q", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
+        if (run_tool(c.wasm, {"-q", "-fo=constants.obj", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
             c.builder().note_made(folder / "constants.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "constants.asm", text::join(src, "\n"), folder});
             lines.push_back("file constants.obj");
         } else {
@@ -1555,7 +1555,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const char* name : {"FIARQQ", "FISRQQ", "FICRQQ", "FIERQQ", "FIDRQQ", "FIWRQQ"}) src += std::format("public {0}\n{0} equ 0\n", name);
         src += "end\n";
         fs::write_text(folder / "emulator.asm", src);
-        if (run_tool(c.wasm, {"-q", "emulator.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
+        if (run_tool(c.wasm, {"-q", "-fo=emulator.obj", "emulator.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
             c.builder().note_made(folder / "emulator.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "emulator.asm", src, folder});
             lines.push_back("file emulator.obj");
         }

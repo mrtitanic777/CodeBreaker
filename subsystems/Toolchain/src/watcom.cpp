@@ -9,6 +9,7 @@
 #include "core/file_lock.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 
@@ -73,6 +74,9 @@ stdfs::path OpenWatcom::bin_dir() const {
     // (a 32-bit program on 64-bit Windows is told the computer's own processor there)
     static const bool runs_64_bit = sizeof(void*) == 8 || env::get("PROCESSOR_ARCHITEW6432").has_value();
     std::error_code ec;
+    if (!sys::kWindows)   // (an OpenWatcom installed for Linux; a Windows one serves too, for its headers, libraries and wlink.lnk)
+        for (const char* name : {"binl64", "binl"})
+            if (stdfs::exists(root_ / name / "wcc", ec) && stdfs::exists(root_ / name / "wlink.lnk", ec)) return root_ / name;
     if (!runs_64_bit || !stdfs::is_directory(root_ / "binnt64", ec)) {
         if (stdfs::is_directory(root_ / "binnt", ec)) return root_ / "binnt";
     }
@@ -80,11 +84,13 @@ stdfs::path OpenWatcom::bin_dir() const {
 }
 
 stdfs::path OpenWatcom::tool(std::string_view name) const {
-    std::string file(name);
-    if (!text::iends_with(file, ".exe")) file += ".exe";
-    const stdfs::path p = bin_dir() / file;
+    if (root_.empty()) return {};
+    const std::string stem(text::iends_with(name, ".exe") ? name.substr(0, name.size() - 4) : name);
+    const stdfs::path bin = bin_dir();
     std::error_code ec;
-    return !root_.empty() && stdfs::exists(p, ec) ? p : stdfs::path();
+    if (!sys::kWindows && stdfs::is_regular_file(bin / stem, ec)) return bin / stem;
+    const stdfs::path p = bin / (stem + ".exe");
+    return stdfs::exists(p, ec) ? p : stdfs::path();
 }
 
 std::vector<stdfs::path> OpenWatcom::include_dirs(Target target) const {
@@ -108,7 +114,7 @@ std::map<std::string, std::string> OpenWatcom::environment(Target target) const 
     env["WATCOM"] = fs::to_text(root_);
     env["INCLUDE"] = include;
     env["WLINK_LNK"] = fs::to_text(bin_dir() / "wlink.lnk");
-    env["PATH"] = bin + ";" + env::get("PATH").value_or("");
+    env["PATH"] = bin + (sys::kWindows ? ";" : ":") + env::get("PATH").value_or("");
     return env;
 }
 

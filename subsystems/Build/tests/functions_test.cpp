@@ -8,6 +8,7 @@
 #include "core/io.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 using namespace cb;
 using namespace cb::build::functions;
@@ -722,7 +723,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     CB_CHECK(fs::read_text(dir / "data.c").find("CODEBREAKER_SEGMENT_2\")) codebreaker_segment_2[] = {\n1,2,3\n};") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "image01.c").find("codebreaker_code_image_1[] = {\n9,9,9") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "calls.txt").find("-nt=CODE1 image01.c") != std::string::npos);
-    CB_CHECK(fs::read_text(dir / "assembled.txt").find("-q interrupts.asm") != std::string::npos);
+    CB_CHECK(fs::read_text(dir / "assembled.txt").find("-q -fo=interrupts.obj interrupts.asm") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "interrupts.asm").find("interrupts 33") != std::string::npos);
     // the digests of the objects, for the engine: a stand-in is marked
     CB_CHECK(b.objects.at("broken").starts_with("stand-in:"));
@@ -1002,6 +1003,46 @@ CB_TEST("build.functions.a_cache_is_not_needed_to_build", [] {
 });
 
 // ---- a C++ program's functions: the casts the compiler asks for, and the C a function falls back to -------------------------
+
+CB_TEST("build.functions.clang_errors_are_said_as_visual_cpp_says_them", [] {
+    CB_CHECK_EQ(clang_errors_as_cl("f0003.cpp(5,16): error: incompatible integer to pointer conversion assigning to 'int4 *' (aka 'int *') from 'uint8' (aka "
+                                   "'unsigned long long')\n"
+                                   "f0003.cpp(6,10): error: cannot initialize return object of type 'uint8' (aka 'unsigned long long') with an lvalue of type "
+                                   "'int4 *' (aka 'int *')\n"
+                                   "f0003.cpp(7,9): error: cannot initialize a variable of type 'char *' with an rvalue of type 'void *'\n"
+                                   "f0003.cpp(8): error: assigning to 'char *' from incompatible type 'void *'\n"
+                                   "f0001.c(3,10): error: use of undeclared identifier 'nope'\n"
+                                   "2 errors generated."),
+                "f0003.cpp(5) : error C2440: '=': cannot convert from 'uint8' to 'int4 *'\n"
+                "f0003.cpp(6) : error C2440: 'return': cannot convert from 'int4 *' to 'uint8'\n"
+                "f0003.cpp(7) : error C2440: 'initializing': cannot convert from 'void *' to 'char *'\n"
+                "f0003.cpp(8) : error C2440: '=': cannot convert from 'void *' to 'char *'\n"
+                "f0001.c(3) : error clang: use of undeclared identifier 'nope'\n"
+                "2 errors generated.");
+});
+
+// The compiler itself, where it is installed: a function it rejects is dropped with clang's reason, C++ is given the casts it asks for,
+// and what clang calls on its own is linked.
+CB_TEST("build.functions.build_x64_with_clang", [] {
+    const auto clang = tools::on_path("clang"), link = tools::on_path("lld-link");
+    if (!clang || !link) throw testing::Skipped("needs clang and lld-link on the PATH");
+    const fs::ScopedTempDir dir("cbclang");
+    FunctionBuilder builder({});
+    const char* const header = "typedef unsigned long long uint8;\ntypedef int int4;\nstruct big { char b[400]; };\n";
+    const Texts texts = {{"alpha", "uint8 alpha(int4 *p, uint8 n)\n\n{\n  uint8 i;\n  for (i = 0; i < n; i = i + 1) p[i] = 0;\n  return p;\n}"},
+                         {"beta", "void beta(struct big *a, struct big *b)\n\n{\n  *a = *b;\n}"},
+                         {"half", "double half(double a)\n\n{\n  return a / 2.0;\n}"},
+                         {"bare", "uint8 bare(int4 *p)\n\n{\n  *p = 1;\n  return;\n}"},
+                         {"ugly", "uint8 ugly(void)\n\n{\n  return nope;\n}"}};
+    const std::vector<std::string> order = {"alpha", "beta", "half", "bare", "ugly"};
+    const X64Tools tools{*clang, *link, true};
+    const BuiltPowerPc b = builder.build_x64(tools, header, texts, order, dir.path() / "c", 0x150040000, 1);
+    CB_CHECK(b.dll.has_value());
+    CB_CHECK_EQ(b.dropped.size(), 1u);
+    CB_CHECK_EQ(b.dropped.at("ugly"), "clang: use of undeclared identifier 'nope'");
+    for (const char* name : {"alpha", "beta", "half", "bare"}) CB_CHECK(b.where.contains(name) && b.where.at(name) >= 0x150041000u);
+    CB_CHECK(fs::read_text(dir.path() / "c" / "m.map").find("memcpy") != std::string::npos);
+});
 
 CB_TEST("build.functions.cpp_repair_casts_where_the_compiler_named_the_type_it_wanted", [] {
     const std::string text = "uint8 sub_1(int4 *p)\n\n{\n  int4 *a;\n  a = p + 1;\n  b = (c == d);\n  return a;\n}";

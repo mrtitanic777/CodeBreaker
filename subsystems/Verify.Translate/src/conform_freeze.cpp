@@ -15,7 +15,7 @@
 #include "translate/java_judge.hpp"
 #include "translate/program_judge.hpp"
 #include "translate/frontends/java/frontend.hpp"
-#include "translate/frontends/java/jar.hpp"
+#include "java/production.hpp"
 #include "conform/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
@@ -47,7 +47,7 @@ struct Frozen {
 stdfs::path cfz_javac(const stdfs::path& java) { return java.parent_path() / (java.extension() == ".exe" ? "javac.exe" : "javac"); }
 
 Frozen cfz_java(Shared& shared, Arena& arena, const Case& c, const stdfs::path& work) {
-    const auto java = java::jar::find_java({});
+    const auto java = java::production::find_java(config::current());
     if (!java) throw Error("freezing a Java program needs a JDK: none found");
     const stdfs::path javac = cfz_javac(*java);
     const stdfs::path src = work / "src";

@@ -8,10 +8,12 @@
 #include <iostream>
 #include <optional>
 
+#include "base/config.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
 #include "conform/translate_file.hpp"
+#include "java/production.hpp"
 
 namespace {
 
@@ -91,6 +93,16 @@ void capt_write_java(const stdfs::path& work) {
     cb::fs::write_text(work / "Library.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/modernlib/src/000_Library.java")));
 }
 
+// Whether the JDK the programs run on is Java 21, whose character tables a translation has: a newer Java knows characters Java 21 does not
+// (U+0897 is a mark since Java 24), so a program that asks what every character is rightly differs there.
+bool capt_java_21() {
+    const auto java = cb::java::production::find_java(cb::config::current());
+    if (!java) return false;
+    const stdfs::path release = java->parent_path().parent_path() / "release";
+    std::error_code ec;
+    return stdfs::is_regular_file(release, ec) && cb::fs::read_text(release).find("JAVA_VERSION=\"21") != std::string::npos;
+}
+
 // Every eighth of them, from `group`: tests of their own, so the gate's processes share them out by the time each takes.
 void capt_java_group(std::size_t group) {
     const stdfs::path work = capt_work("java-others-" + std::to_string(group));
@@ -99,10 +111,12 @@ void capt_java_group(std::size_t group) {
     for (std::size_t i = group; i < std::size(kCaptJava); i += kCaptJavaGroups) mine.push_back(i);
     // each program translated, built and run by both sides on its own (folders of its own), as many side by side as this process may; checked here after
     std::vector<std::optional<tf::Result>> results(mine.size());
+    const bool java_21 = capt_java_21();
     {
         cb::parallel::ThreadPool pool(static_cast<std::size_t>(std::clamp(cb::parallel::workers(), 1, 4)));
         cb::parallel::parallel_for(pool, mine.size(), [&](std::size_t i) {
             const auto& [to, program] = kCaptJava[mine[i]];
+            if (std::string_view(program) == "Printable" && !java_21) return;
             const cap::Path* path = cap::find_path("java", to);
             if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no JDK, C++ compiler or .NET SDK here)
             const std::string run = std::string(to) + "-" + program;
