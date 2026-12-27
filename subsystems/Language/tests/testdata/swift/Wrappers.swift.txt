@@ -1,0 +1,6 @@
+@propertyWrapper struct Within { var v: Int; let low: Int, high: Int
+ init(wrappedValue: Int, _ low: Int, _ high: Int) { self.low = low; self.high = high; v = min(max(wrappedValue, low), high) }
+ var wrappedValue: Int { get { v } set { v = min(max(newValue, low), high) } } }
+struct Mixer { @Within(0, 11) var left: Int = 5; @Within(-1, 1) var pan = 9 }
+var mix = Mixer(); print(mix.left, mix.pan); mix.left = 50; mix.pan -= 7; print(mix.left, mix.pan)
+var watched = 0 { didSet { print("was", oldValue, "is", watched) } }; watched = 5; watched += 2

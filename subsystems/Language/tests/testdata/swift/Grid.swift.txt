@@ -1,0 +1,19 @@
+struct Point: Hashable, Comparable { var x = 0, y = 0; static func < (a: Point, b: Point) -> Bool { (a.x, a.y) < (b.x, b.y) }; static let zero = Point() }
+struct Grid<T> { let w: Int, h: Int; var cells: [T]; init(w: Int, h: Int, fill: T) { self.w = w; self.h = h; cells = Array(repeating: fill, count: w * h) }
+ subscript(p: Point) -> T { get { cells[p.y * w + p.x] } set { cells[p.y * w + p.x] = newValue } }
+ func contains(_ p: Point) -> Bool { (0..<w).contains(p.x) && 0..<h ~= p.y } }
+var g = Grid(w: 4, h: 3, fill: "."); g[Point(x: 1, y: 1)] = "#"; g[Point(x: 2, y: 1)] = "#"
+func path(from a: Point, to b: Point, in g: Grid<String>) -> Int? { var seen: Set<Point> = [a]; var queue = [(a, 0)]; var head = 0
+ while head < queue.count { let (p, d) = queue[head]; head += 1; if p == b { return d }
+  for (dx, dy) in [(0, 1), (1, 0), (0, -1), (-1, 0)] { let q = Point(x: p.x + dx, y: p.y + dy); if g.contains(q), g[q] != "#", !seen.contains(q) { seen.insert(q); queue.append((q, d + 1)) } } }
+ return nil }
+print(path(from: .zero, to: Point(x: 2, y: 2), in: g) ?? -1, [Point(x: 2), Point(y: 3), .zero].sorted().map { "\($0.x),\($0.y)" })
+for y in 0..<g.h { print((0..<g.w).map { g[Point(x: $0, y: y)] }.joined()) }
+func memo<K: Hashable, V>(_ f: @escaping ((K) -> V, K) -> V) -> (K) -> V { var cache: [K: V] = [:]; func go(_ k: K) -> V { if let v = cache[k] { return v }; let v = f(go, k); cache[k] = v; return v }; return go }
+let fib = memo { (rec: (Int) -> Int, n: Int) in n < 2 ? n : rec(n - 1) + rec(n - 2) }; print(fib(50))
+enum Op: String, CaseIterable { case add = "+", sub = "-"; var f: (Int, Int) -> Int { switch self { case .add: { $0 + $1 }; case .sub: { $0 - $1 } } } }
+for o in Op.allCases { print(o.rawValue, o.f(7, 3), Op(rawValue: "*") == nil) }
+var (a, b) = (1, 2); swap(&a, &b); print(a, b, UInt8.max &+ 1, Int32.max, 7 / 2, -7 % 3, 1 << 5, 0xFF & 0x0F)
+@propertyWrapper struct Clamped { private var v = 0; var wrappedValue: Int { get { v } set { v = min(max(newValue, 0), 10) } }; init(wrappedValue: Int) { self.wrappedValue = wrappedValue } }
+struct Volume { @Clamped var level = 5 }
+var vol = Volume(); vol.level = 99; print(vol.level)

@@ -1,0 +1,20 @@
+import Foundation
+protocol Observer: AnyObject { func changed(_ n: Int) }
+class Model { weak var observer: Observer?; var n = 0 { didSet { observer?.changed(n) } } }
+class Printer: Observer { var seen: [Int] = []; func changed(_ n: Int) { seen.append(n) } }
+let m = Model(), p = Printer(); m.observer = p; m.n = 3; m.n += 4; print(p.seen)
+var actions: [() -> Void] = []; for i in 1...3 { actions.append { print("act", i, terminator: ";") } }; actions.forEach { $0() }; print()
+func risky(_ n: Int) throws -> Int { defer { print("left", n) }; if n > 1 { throw NSError(domain: "x", code: n) }; return n }
+print((try? risky(1)) as Any, (try? risky(2)) as Any)
+extension Array where Element: Numeric { func total() -> Element { reduce(0, +) } }
+print([1.5, 2.5].total(), [1, 2, 3].total())
+extension Collection { var second: Element? { dropFirst().first } }
+print([1, 2].second!, "xyz".second!)
+let opt: Int? = 5; if let opt, opt > 3 { print("big", opt) }
+let mapped = opt.map { $0 * 2 }.flatMap { $0 > 5 ? $0 : nil }; print(mapped as Any)
+func vari(_ xs: Int..., sep: String = "-") -> String { xs.map(String.init).joined(separator: sep) }
+print(vari(1, 2, 3), vari(4, sep: "+"), max(1, 5, 3), abs(-3), sqrt(16.0), pow(2.0, 10))
+switch (3, "x") { case (let n, "x") where n > 2: print("match", n); case (_, _): print("no") }
+print(type(of: 5), type(of: "s"), Int.self)
+let sorted = ["b": 2, "a": 1].sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }; print(sorted)
+var arr = [5, 3, 8]; arr.sort(); arr.insert(0, at: 0); arr.remove(at: 1); arr.removeAll { $0 == 8 }; arr += [9]; print(arr, arr.count, arr.isEmpty, arr[1...])

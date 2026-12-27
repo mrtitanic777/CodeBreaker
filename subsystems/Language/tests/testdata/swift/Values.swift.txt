@@ -1,0 +1,19 @@
+import Foundation
+struct Person: Codable, Equatable { let name: String; var age: Int }
+struct Temp { var c: Double; var f: Double { get { c * 9 / 5 + 32 } set { c = (newValue - 32) * 5 / 9 } } ; lazy var big: String = "T\(c)"; static let boiling = Temp(c: 100); init(c: Double) { self.c = c }; init(f: Double) { self.init(c: (f - 32) * 5 / 9) } }
+var t = Temp(f: 212); print(t.c, t.f); t.f = 32; print(t.c, t.big, Temp.boiling.f)
+struct Flags: OptionSet { let rawValue: Int; static let a = Flags(rawValue: 1), b = Flags(rawValue: 2); static let all: Flags = [.a, .b] }
+var fl: Flags = [.a]; fl.insert(.b); print(fl == .all, fl.contains(.b), fl.rawValue); fl.remove(.a); print(fl.rawValue)
+enum Planet: Int, CaseIterable, Comparable { case mercury = 1, venus, earth; static func < (l: Planet, r: Planet) -> Bool { l.rawValue < r.rawValue } }
+print(Planet.allCases.map { "\($0)" }, Planet.earth > .venus, Planet(rawValue: 2)!, Planet.allCases.max()!)
+func f(_ x: Any) -> String { switch x { case let n as Int where n < 0: "neg"; case is Int: "int"; case let s as String: s; case let (a, b) as (Int, Int): "\(a + b)"; case Optional<Any>.none: "nil"; default: "?" } }
+print(f(-1), f(2), f("s"), f((1, 2)), f(2.0))
+@discardableResult func note(_ s: String = "x", times n: Int = 1) -> Int { print(String(repeating: s, count: n)); return n }
+note(); note("y"); note(times: 3)
+extension String { subscript(i: Int) -> Character { self[index(startIndex, offsetBy: i)] }; var isPalindrome: Bool { let l = lowercased().filter(\.isLetter); return l == String(l.reversed()) } }
+print("hello"[1], "Never odd or even".isPalindrome)
+func div(_ a: Int, _ b: Int) -> Result<Int, DivErr> { b == 0 ? .failure(.zero) : .success(a / b) }
+enum DivErr: String, Error { case zero = "by zero" }
+switch div(1, 0) { case .success(let v): print(v); case .failure(let e): print(e.rawValue) }; print((try? div(6, 3).get()) ?? 0, div(4, 2).map { $0 + 1 })
+let x = 5, y = x > 3 ? (x < 10 ? "mid" : "high") : "low"; print(y); assert(x == 5); precondition(x > 0, "x")
+var opt: String? = "a"; opt?.append("b"); print(opt!, opt?.count ?? 0, opt.map { $0 + "c" } ?? "", opt == "ab", opt != nil); opt = nil; print(opt ?? "none", opt?.count as Any)

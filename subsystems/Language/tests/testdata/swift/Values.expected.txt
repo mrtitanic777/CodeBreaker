@@ -1,0 +1,15 @@
+100.0 212.0
+0.0 T0.0 212.0
+true true 3
+2
+["mercury", "venus", "earth"] true venus earth
+neg int s 3 ?
+x
+y
+xxx
+e true
+by zero
+2 success(3)
+mid
+ab 2 abc true true
+none nil

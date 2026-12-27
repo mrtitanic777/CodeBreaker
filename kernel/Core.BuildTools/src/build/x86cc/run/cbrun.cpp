@@ -102,16 +102,16 @@ std::size_t Held::fwrite(const void* from, std::size_t size, std::FILE* file) {
     return size;
 }
 
-int Held::fseek(std::FILE* file, long offset) {
+int Held::fseek(std::FILE* file, std::ptrdiff_t offset) {   // (not `long`: off Windows it is OpenWatcom's, 32 bits, in one file and not in the other)
     MemoryFile* const m = in_memory(file);
-    if (m == nullptr) return std::fseek(file, offset, SEEK_SET);
+    if (m == nullptr) return std::fseek(file, static_cast<long>(offset), SEEK_SET);
     m->reading.at = static_cast<std::size_t>(offset);
     return 0;
 }
 
-long Held::ftell(std::FILE* file) {
+std::ptrdiff_t Held::ftell(std::FILE* file) {
     MemoryFile* const m = in_memory(file);
-    return m != nullptr ? static_cast<long>(m->reading.at) : std::ftell(file);
+    return m != nullptr ? static_cast<std::ptrdiff_t>(m->reading.at) : std::ftell(file);
 }
 
 int Held::ferror(std::FILE* file) { return in_memory(file) != nullptr ? 0 : std::ferror(file); }

@@ -14,6 +14,7 @@
     "Formats.Windows.dll",
     "Formats.lib",
     "Language.L2.lib",
+    "Language.Swift.lib",
     "Runtime.lib",
     "Symbols.lib",
     "Toolchain.lib",

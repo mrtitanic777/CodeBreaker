@@ -52,7 +52,7 @@ CB_TEST("translate.swift_parser.operators_group_as_swift_groups_them", [] {
     refuse("a < b < c", "do not group");
     refuse("a << b << c", "do not group");
     refuse("a +b", "a space on one side only");
-    refuse("a <> b", "not one of Swift's own");
+    refuse("a <> b", "is not declared");
     refuse("!!a", "a value expected");
 });
 
@@ -104,7 +104,7 @@ CB_TEST("translate.swift_parser.calls_types_and_closures", [] {
     check("x as [Box<T>?]", "(as x [Box<T>?])");
     check("v.first(where: { $0 == e })", "(call v.first where: (closure {(== $0 e)}))");
     check("v.map { $0 + 1 }", "(call v.map (closure {(+ $0 1)}))");
-    check("v.reduce(0, +)", "(call v.reduce 0 +)");
+    check("v.reduce(0, +)", "(call v.reduce 0 (closure {(+ $0 $1)}))");
     check("f(1) { x in x } done: { }", "(call f 1 (closure (x) {x}) done: (closure {}))");
     check("{ (a: Int32, b: Int32) -> Int32 in return a &+ b }", "(closure (a: Int32, b: Int32) -> Int32 {(return (&+ a b))})");
     check("{ [weak self, n = 2] in self?.go(n) }", "(closure [weak self] [n = 2] () {(call self?.go n)})");
@@ -131,8 +131,8 @@ CB_TEST("translate.swift_parser.statements_and_patterns", [] {
     check("return\nx", "(return)\nx");
     refuse("if a { b", "not closed");
     refuse("a b", "the end of the statement expected");
-    refuse("let y = if a { 1 } else { 2 }", "not read yet");
-    refuse("#if DEBUG", "not read yet");
+    check("let y = if a { 1 } else { 2 }", "(let y = (if a {1} {2}))");
+    refuse("#selector(a)", "not read yet");
 });
 
 CB_TEST("translate.swift_parser.declarations", [] {
@@ -152,7 +152,30 @@ CB_TEST("translate.swift_parser.declarations", [] {
     check("@discardableResult func f() { }", "@discardableResult (func f () {})");
     check("func `class`() { `init`() }", "(func class () {(call init)})");
     refuse("struct A { f() }", "a member expected");
-    refuse("infix operator <>", "not read yet");
+    check("struct A { var x, y: Double }", "(struct A (var x: Double y: Double))");
+    check("struct A { @Within(0, 9) var n = 5 }",
+          "(struct A private (var _n = (call Within wrappedValue: 5 0 9)) (var n = 5 (get {(return _n.wrappedValue)}) (set {(= _n.wrappedValue newValue)})))");
+    refuse("@Within func f() { }", "is for a type's 'var'");
+});
+
+// Of a program the parts for a 32-bit Windows program are read, not its debug ones.
+CB_TEST("translate.swift_parser.conditional_compilation", [] {
+    check("#if os(Windows)\na\n#elseif os(Linux)\nb\n#else\nc\n#endif", "a");
+    check("#if DEBUG && !os(macOS)\na\n#else\nb\n#endif\nd", "b\nd");
+    check("#if os(Linux)\n#if true\na\n#else\nb\n#endif\n#elseif swift(>=5.5) && !(arch(arm64) || swift(>=6))\nc\n#endif", "c");
+    refuse("#if DEBUG", "without its #endif");
+});
+
+CB_TEST("translate.swift_parser.operators_a_program_declares", [] {
+    check("a ** b * c\ninfix operator **: Power\nprecedencegroup Power { associativity: right higherThan: MultiplicationPrecedence }", "(* (** a b) c)\ninfix (operator **)\n(operator Power)");
+    check("infix operator ~>\na ~> b + c ? d : e", "infix (operator ~>)\n(?: (~> a (+ b c)) d e)");
+    check("infix operator |>: Pipe\nprecedencegroup Pipe { associativity: left lowerThan: TernaryPrecedence }\na ? b : c |> d |> e", "infix (operator |>)\n(operator Pipe)\n(|> (|> (?: a b c) d) e)");
+    refuse("a ** b", "not declared");
+});
+
+CB_TEST("translate.swift_parser.a_key_path_is_the_closure_that_reads_it", [] {
+    check("a.map(\\.b.c)", "(call a.map (closure {$0.b.c}))");
+    check("p[keyPath: k]", "(call k p)");
 });
 
 CB_TEST("translate.swift_parser.an_error_names_its_place_and_deep_nesting_is_refused", [] {

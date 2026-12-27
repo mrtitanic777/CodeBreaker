@@ -4,6 +4,7 @@
 //     codebreaker disassemble FILE --cpu NAME [--offset N] [--base A]    ROM or raw bytes as the processor it names (--list: them all)
 //     codebreaker assemble SOURCE --cpu NAME [-o OUT]                    source for any processor to its bytes
 //     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (OpenWatcom's wcc / wcc386, in this program)
+//     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
 //     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
 //     codebreaker decompile FILE                                          any program to source (a module to C; anything else as `convert`)
 //
@@ -29,6 +30,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "toolchain/watcom.hpp"
+#include "build/swift_program.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
@@ -274,9 +276,34 @@ std::map<std::string, std::string> watcom_environment(toolchain::watcom::Target 
     return env;
 }
 
+// Swift needs no other tool: what is read, typed and written as C goes through the C compiler and the linker of this program.
+int compile_swift(std::span<const std::string> args) {
+    const Words w = take(args, {"-o", "--out", "--c"}, {});
+    std::vector<build::swift::SourceText> sources;
+    for (const std::string& a : w.rest) {
+        const stdfs::path file = fs::from_text(a);
+        if (file.extension() != ".swift") throw UsageError(std::format("compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]: what is '{}'?", a));
+        sources.push_back({fs::read_text(file), fs::to_text(file.filename())});
+    }
+    const std::optional<std::string> c = value(w, "--c");
+    if (c) fs::write_text(fs::from_text(*c), translate::frontends::swift::to_c(sources));
+    const std::optional<std::string> named = value(w, "-o", "--out");
+    if (c && !named) return kExitOk;
+    const stdfs::path exe = named ? fs::from_text(*named) : fs::from_text(w.rest.front()).filename().replace_extension(".exe");
+    const build::swift::Built built = build::swift::build(sources, exe);
+    if (!built.ok) {
+        err_text(built.log + "\n");
+        return 1;
+    }
+    out_text(std::format("{}: {} bytes\n", fs::to_text(exe), stdfs::file_size(exe)));
+    return kExitOk;
+}
+
 int compile(std::span<const std::string> args) {
+    if (std::ranges::any_of(args, [](const std::string& a) { return a.ends_with(".swift"); })) return compile_swift(args);
     const Words w = take(args, {"--target"}, {"--help"});
-    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)";
+    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)\n"
+                                  "compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]   (Swift, made into a Windows program, or written as C)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
         return kExitOk;

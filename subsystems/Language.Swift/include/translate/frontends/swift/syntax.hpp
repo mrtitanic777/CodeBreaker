@@ -135,11 +135,12 @@ struct ClosureExpr {
 struct ArrayLiteral { std::vector<const Expr*> elements; };
 struct DictionaryLiteral { std::vector<std::pair<const Expr*, const Expr*>> entries; };
 struct TupleExpr { std::vector<Argument> elements; };
+struct BranchExpr { const Stmt* of = nullptr; };                                  // an `if` or a `switch` that gives a value
 struct Expr {
     Position at;
     std::variant<IntegerLiteral, FloatLiteral, BooleanLiteral, NilLiteral, StringLiteral, NameExpr, ImplicitMember, MemberExpr, CallExpr, SubscriptExpr, ForceUnwrap,
                  OptionalChain, PrefixExpr, PostfixExpr, InOutExpr, BinaryExpr, AssignExpr, TernaryExpr, CastExpr, TryExpr, AwaitExpr, ClosureExpr, ArrayLiteral,
-                 DictionaryLiteral, TupleExpr>
+                 DictionaryLiteral, TupleExpr, BranchExpr>
         form;
 };
 
@@ -265,6 +266,7 @@ struct Accessor {
     std::optional<Body> body;        // none: a protocol's `{ get set }`
 };
 struct ImportDecl { std::string module; };
+struct OperatorDecl { std::string text; };   // `infix operator **`, `precedencegroup Power`: read by the parser, nothing to anyone else
 struct VariableBinding {
     const Pattern* pattern = nullptr;
     const Type* type = nullptr;
@@ -283,6 +285,7 @@ struct FunctionDecl {
     std::vector<Param> params;
     const Type* result = nullptr;
     bool throws = false, async = false;
+    bool rethrows = false;             // it throws only what a function given to it does
     std::optional<Body> body;
     std::vector<Accessor> accessors;   // a subscript's
 };
@@ -309,7 +312,7 @@ struct AliasDecl {   // `typealias A = B`, `associatedtype A: P`
 struct Decl {
     Position at;
     std::vector<std::string> modifiers;   // "static", "override", "private(set)", "@discardableResult" ...
-    std::variant<ImportDecl, VariableDecl, FunctionDecl, TypeDecl, EnumCaseDecl, AliasDecl> form;
+    std::variant<ImportDecl, OperatorDecl, VariableDecl, FunctionDecl, TypeDecl, EnumCaseDecl, AliasDecl> form;
 };
 
 // The tree as text, one form in brackets after its name: `(+ a (* b c))`. For tests and messages.

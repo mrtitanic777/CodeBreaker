@@ -31,6 +31,9 @@ struct Token {
 // The tokens of `source`, an End last. Throws ParseError ("file:line:column: message") where the text is not Swift.
 std::vector<Token> tokens(std::string_view source, std::string_view file);
 
+// The same without what a `#if` leaves out of the program that is built (conditional.cpp).
+std::vector<Token> for_this_build(std::vector<Token> list, std::string_view file);
+
 [[noreturn]] void syntax_error(std::string_view file, Position at, const std::string& message);
 
 }  // namespace cb::translate::frontends::swift

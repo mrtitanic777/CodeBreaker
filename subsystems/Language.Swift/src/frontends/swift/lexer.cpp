@@ -150,7 +150,7 @@ private:
         if (digit(c)) return number(std::move(t));
         if (c == '"' || (c == '#' && (peek(1) == '"' || peek(1) == '#'))) return string(std::move(t));
         if (operator_char(c) || (c == '.' && peek(1) == '.')) return oper(std::move(t));
-        if (std::string_view("()[]{},;:.@#").find(c) != std::string_view::npos) {
+        if (std::string_view("()[]{},;:.@#\\").find(c) != std::string_view::npos) {
             t.kind = TokenKind::Mark;
             t.text = c;
             t.touches_left = left_touches(i_);

@@ -1,0 +1,20 @@
+let text = "the quick brown fox jumps over the lazy dog the end"
+let words = text.split(separator: " ").map(String.init)
+var counts: [String: Int] = [:]
+for w in words { counts[w, default: 0] += 1 }
+for (w, n) in counts.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).prefix(3) { print(w, n) }
+let groups = Dictionary(grouping: words, by: { $0.count })
+print(groups.keys.sorted(), groups[5]!.sorted())
+print(words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " "))
+print(String(text.reversed().prefix(5)), text.hasPrefix("the"), text.contains("fox"))
+print(String(format: "%05.2f|%3d|%@", 3.14159, 42, "x"), String(255, radix: 16), Int("7f", radix: 16)!)
+let matrix = [[1, 2, 3], [4, 5, 6]]
+let turned = (0..<3).map { c in matrix.map { $0[c] } }
+print(turned, matrix.flatMap { $0 }, zip([1, 2], ["a", "b"]).map { "\($0)\($1)" })
+var s: Set<Character> = []; let firsts = words.compactMap { w -> Character? in guard let c = w.first, s.insert(c).inserted else { return nil }; return c }; print(String(firsts))
+print(stride(from: 0, to: 10, by: 3).map { $0 * $0 }, Array("héllo").count, "a,b,,c".components(separatedBy: ","))
+let nested: [String: [String: Int]] = ["a": ["x": 1]]; print(nested["a"]?["x"] ?? 0, nested["b"]?["x"] as Any)
+print("""
+  Hi \(words.count)
+    there
+  """)

@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "base/config.hpp"
+#include "build/swift_program.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
@@ -91,6 +92,7 @@ std::string cap_check_tool(const std::string& tool) {
         const bool found = cb::tools::visual_studio_llvm("clang").has_value() || tools::find(tools::Program::mingw_clang).has_value();
         return found ? std::string() : "clang (for the C program the translation is compared with)";
     }
+    if (tool == "swiftc" && build::swift::runs_here()) return std::string();   // (CodeBreaker's own Swift compiler does it)
     if (const auto phrase = phrases.find(tool); phrase != phrases.end()) {
         const tools::ProgramSpec* spec = tools::spec_named(tool);
         return spec != nullptr && tools::find(spec->program) ? std::string() : phrase->second;

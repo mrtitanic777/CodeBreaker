@@ -1,0 +1,28 @@
+enum Token: Equatable { case num(Double), op(Character), open, close }
+struct Lexer { let text: [Character]; var at = 0
+ init(_ s: String) { text = Array(s) }
+ mutating func all() throws -> [Token] { var out: [Token] = []
+  while at < text.count { let c = text[at]
+   switch c {
+   case " ": at += 1
+   case "0"..."9", ".": var s = ""; while at < text.count, text[at].isNumber || text[at] == "." { s.append(text[at]); at += 1 }; out.append(.num(Double(s)!))
+   case "+", "-", "*", "/": out.append(.op(c)); at += 1
+   case "(": out.append(.open); at += 1
+   case ")": out.append(.close); at += 1
+   default: throw Bad.character(c, at: at) } }
+  return out } }
+enum Bad: Error, CustomStringConvertible { case character(Character, at: Int), end
+ var description: String { switch self { case .character(let c, let at): return "'\(c)' at \(at)"; case .end: return "end" } } }
+struct Parser { var t: [Token]; var i = 0
+ init(_ t: [Token]) { self.t = t }
+ var now: Token? { i < t.count ? t[i] : nil }
+ mutating func sum() throws -> Double { var v = try product()
+  while case .op(let o)? = now, o == "+" || o == "-" { i += 1; let r = try product(); v = o == "+" ? v + r : v - r }
+  return v }
+ mutating func product() throws -> Double { var v = try one()
+  while case let .op(o)? = now, "*/".contains(o) { i += 1; let r = try one(); if o == "*" { v *= r } else { v /= r } }
+  return v }
+ mutating func one() throws -> Double { guard let n = now else { throw Bad.end }; i += 1
+  switch n { case .num(let d): return d; case .op("-"): return -(try one()); case .open: let v = try sum(); guard now == .close else { throw Bad.end }; i += 1; return v; default: throw Bad.end } } }
+for s in ["1 + 2 * 3", "(1+2)*3 - -4", "8 / 0.5", "2 *", "4 $ 4"] {
+ do { var l = Lexer(s); var p = Parser(try l.all()); print(s, "=", try p.sum()) } catch let e as Bad { print(s, "->", e) } catch { print("other") } }

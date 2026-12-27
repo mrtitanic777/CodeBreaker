@@ -12,31 +12,7 @@ namespace cb::translate::frontends::swift {
 
 namespace {
 
-// How Swift groups its binary operators: a higher level holds tighter.
-enum Level : int { kNoLevel = 0, kTernary = 2, kOr, kAnd, kCompare, kCoalesce, kCastLevel, kRange, kAdd, kMultiply, kShift };
-enum class Side : std::uint8_t { Left, Right, Neither };
-struct Operator {
-    std::string_view text;
-    int level;
-    Side side;
-};
-constexpr std::array kOperators = std::to_array<Operator>({
-    {"||", kOr, Side::Left}, {"&&", kAnd, Side::Left},
-    {"==", kCompare, Side::Neither}, {"!=", kCompare, Side::Neither}, {"===", kCompare, Side::Neither}, {"!==", kCompare, Side::Neither}, {"<", kCompare, Side::Neither},
-    {"<=", kCompare, Side::Neither}, {">", kCompare, Side::Neither}, {">=", kCompare, Side::Neither}, {"~=", kCompare, Side::Neither},
-    {"??", kCoalesce, Side::Right}, {"...", kRange, Side::Neither}, {"..<", kRange, Side::Neither},
-    {"+", kAdd, Side::Left}, {"-", kAdd, Side::Left}, {"&+", kAdd, Side::Left}, {"&-", kAdd, Side::Left}, {"|", kAdd, Side::Left}, {"^", kAdd, Side::Left},
-    {"*", kMultiply, Side::Left}, {"/", kMultiply, Side::Left}, {"%", kMultiply, Side::Left}, {"&*", kMultiply, Side::Left}, {"&", kMultiply, Side::Left},
-    {"<<", kShift, Side::Neither}, {">>", kShift, Side::Neither}, {"&<<", kShift, Side::Neither}, {"&>>", kShift, Side::Neither},
-});
-constexpr std::array<std::string_view, 15> kAssignments = {"+=", "-=", "*=", "/=", "%=", "&+=", "&-=", "&*=", "&=", "|=", "^=", "<<=", ">>=", "&<<=", "&>>="};
-
 constexpr int kLongest = 1000;   // `a + b + c ...`, `a.b.c ...`: each makes the tree one deeper, and what walks it recurses
-
-const Operator* find_operator(const std::string& text) {
-    const auto it = std::ranges::find(kOperators, text, &Operator::text);
-    return it == kOperators.end() ? nullptr : &*it;
-}
 
 }  // namespace
 
@@ -241,14 +217,29 @@ const Expr* Parser::expression() {
     const Deeper deeper(*this);
     const Position at = now().at;
     const Expr* left = operand();
-    if (mark("=") || (now().kind == TokenKind::Operator && std::ranges::find(kAssignments, now().text) != kAssignments.end())) {
+    if (mark("=") || (now().kind == TokenKind::Operator && operators_->assigns(now().text))) {
         const std::string op = now().text;
         take();
         return expr_at(at, AssignExpr{op, left, expression()});
     }
     return left;
 }
-const Expr* Parser::operand() {
+// (an operator that a program declares may group looser than `? :`)
+const Expr* Parser::operand(int least) {
+    const Expr* left = conditional();
+    for (int links = 0;; ++links) {
+        if (links > kLongest) fail("the expression goes on too long");
+        const Operators::Binary* op = now().kind == TokenKind::Operator ? operators_->binary(now().text) : nullptr;
+        if (op == nullptr || op->level >= kTernary || op->level < least || now().touches_left != now().touches_right) return left;
+        const Position at = now().at;
+        const std::string text = now().text;
+        const int right = op->side == Side::Right ? op->level : op->level + 1;
+        const Deeper deeper(*this);
+        take();
+        left = expr_at(at, BinaryExpr{text, left, operand(right)});
+    }
+}
+const Expr* Parser::conditional() {
     const Position at = now().at;
     // `try` and `await` hold everything to their right, an assignment left out
     if (word("try")) {
@@ -267,7 +258,7 @@ const Expr* Parser::operand() {
         const Deeper deeper(*this);
         return expr_at(at, AwaitExpr{operand()});
     }
-    const Expr* e = climb(prefixed(), kOr);
+    const Expr* e = climb(prefixed(), kTernary + 1);   // (a declared operator may group looser than `||`)
     if (oper("?") && !now().touches_left) {
         take();
         const Expr* then = nullptr;
@@ -277,7 +268,7 @@ const Expr* Parser::operand() {
         }
         want_mark(":");
         const Deeper deeper(*this);
-        return expr_at(at, TernaryExpr{e, then, operand()});
+        return expr_at(at, TernaryExpr{e, then, conditional()});
     }
     return e;
 }
@@ -304,10 +295,11 @@ const Expr* Parser::climb(const Expr* left, int least) {
             continue;
         }
         if (now().kind != TokenKind::Operator) return left;
-        const Operator* op = find_operator(now().text);
+        const Operators::Binary* op = operators_->binary(now().text);
+        const std::string text = now().text;
         if (op == nullptr) {
-            if (now().text == "?" || std::ranges::find(kAssignments, now().text) != kAssignments.end()) return left;
-            fail("the operator " + now().text + " is not one of Swift's own: operators a program declares are not read yet");
+            if (now().text == "?" || operators_->assigns(now().text)) return left;
+            fail("the operator " + now().text + " is not declared");
         }
         if (now().touches_left != now().touches_right) {
             // (against what follows only: a new statement's prefix operator on a line of its own)
@@ -318,7 +310,7 @@ const Expr* Parser::climb(const Expr* left, int least) {
         if (op->level == not_again) fail("the operators here do not group by themselves: brackets are needed at " + now().text);
         take();
         const Expr* right = to_the_right(op->side == Side::Right ? op->level : op->level + 1);
-        left = expr_at(at, BinaryExpr{std::string(op->text), left, right});
+        left = expr_at(at, BinaryExpr{text, left, right});
         not_again = op->side == Side::Neither ? op->level : kNoLevel;
     }
 }
@@ -337,7 +329,7 @@ const Expr* Parser::prefixed() {
             return expr_at(at, PrefixExpr{op, climb(prefixed(), kAdd)});
         }
         // (`!!x` and `-~x` would be operators of their own names: Swift asks for brackets)
-        if (op != "-" && op != "+" && op != "!" && op != "~") fail("a value expected, not " + shown());
+        if (op != "-" && op != "+" && op != "!" && op != "~" && !operators_->prefix(op)) fail("a value expected, not " + shown());
         take();
         return expr_at(at, PrefixExpr{op, prefixed()});
     }
@@ -387,7 +379,9 @@ const Expr* Parser::postfixed(const Expr* e) {
             continue;
         }
         if (mark("[") && !now().on_new_line) {
-            e = expr_at(at, SubscriptExpr{e, arguments("]")});
+            std::vector<Argument> args = arguments("]");
+            if (args.size() == 1 && args[0].label == "keyPath") e = expr_at(at, CallExpr{args[0].value, {{std::nullopt, e}}, 0});   // (a key path is a function: key_path)
+            else e = expr_at(at, SubscriptExpr{e, std::move(args)});
             continue;
         }
         if (closure_follows() && !now().on_new_line && (std::holds_alternative<NameExpr>(e->form) || std::holds_alternative<MemberExpr>(e->form) || std::holds_alternative<ImplicitMember>(e->form))) {
@@ -406,6 +400,12 @@ const Expr* Parser::postfixed(const Expr* e) {
             if (op == "?") {
                 take();
                 e = expr_at(at, OptionalChain{e});
+                continue;
+            }
+            if (operators_->postfix(op)) {
+                const std::string text = op;
+                take();
+                e = expr_at(at, PostfixExpr{text, e});
                 continue;
             }
             if (op == "..." && !now().touches_right) {   // (`x...`: a range open to the right)
@@ -440,8 +440,13 @@ std::vector<Argument> Parser::arguments(std::string_view close) {
             a.label = any_name("a label");
             take();
         }
-        if (now().kind == TokenKind::Operator && !now().touches_right && (is_mark(ahead(), ",") || is_mark(ahead(), ")")) && find_operator(now().text) != nullptr) {
-            a.value = expr_at(now().at, NameExpr{now().text, {}});   // (an operator given as a function: `reduce(0, +)`)
+        if (now().kind == TokenKind::Operator && !now().touches_right && (is_mark(ahead(), ",") || is_mark(ahead(), ")")) && operators_->binary(now().text) != nullptr) {
+            // an operator given as a function, `reduce(0, +)`, is `{ $0 + $1 }`
+            const Position at = now().at;
+            const Expr* both = expr_at(at, BinaryExpr{now().text, expr_at(at, NameExpr{"$0", {}}), expr_at(at, NameExpr{"$1", {}})});
+            ClosureExpr c;
+            c.body.push_back(stmt_at(at, ExprStmt{both}));
+            a.value = expr_at(at, std::move(c));
             take();
         } else a.value = expression();
         out.push_back(std::move(a));
@@ -455,7 +460,7 @@ const Expr* Parser::string(const Token& t) {
     for (const auto& part : t.parts) {
         if (const auto* text = std::get_if<std::string>(&part)) s.parts.emplace_back(*text);
         else {
-            Parser inner(arena_, std::get<Interpolation>(part).tokens, file_);
+            Parser inner(arena_, std::get<Interpolation>(part).tokens, file_, operators_);
             inner.depth_ = depth_ + 1;
             s.parts.emplace_back(inner.whole_expression());
         }
@@ -479,7 +484,10 @@ const Expr* Parser::primary() {
                     take();
                     return expr_at(t.at, NilLiteral{});
                 }
-                if (t.text == "if" || t.text == "switch") fail("'" + t.text + "' used as a value is not read yet");
+                if (t.text == "if" || t.text == "switch") {
+                    const Closures inside(*this, true);
+                    return expr_at(t.at, BranchExpr{t.text == "if" ? if_statement() : switch_statement()});
+                }
             }
             NameExpr n{name("a value"), {}};
             n.args = name_generic_args();
@@ -496,11 +504,77 @@ const Expr* Parser::primary() {
                 take();
                 return expr_at(t.at, ImplicitMember{any_name("a member's name")});
             }
+            if (t.text == "\\") return key_path();
+            if (t.text == "#" && is_word(ahead(), "line")) {
+                take();
+                take();
+                return expr_at(t.at, IntegerLiteral{t.at.line});
+            }
+            if (t.text == "#" && (is_word(ahead(), "file") || is_word(ahead(), "fileID") || is_word(ahead(), "filePath"))) {
+                const bool id = is_word(ahead(), "fileID");
+                take();
+                take();
+                return expr_at(t.at, StringLiteral{{(id ? "main/" : "") + std::string(file_)}});
+            }
+            if (t.text == "#" && is_word(ahead(), "available")) {   // (of other systems than this one)
+                take();
+                take();
+                (void)arguments_as_text();
+                return expr_at(t.at, BooleanLiteral{true});
+            }
             if (t.text == "#") fail("#" + ahead().text + " is not read yet");
             break;
         default: break;
     }
     fail("a value expected, not " + shown());
+}
+// `\Person.name` is `{ (x: Person) in x.name }`, and `\.name`, whose type its place says, `{ $0.name }`
+const Expr* Parser::key_path() {
+    const Position at = now().at;
+    take();
+    ClosureExpr c;
+    std::string from = "$0";
+    if (!mark(".")) {
+        from = "root";
+        c.has_signature = true;
+        NamedType t{nullptr, any_name("a type's name"), {}};
+        if (oper("<") && take_less()) t.args = generic_args();
+        c.params.push_back({from, type_at(at, std::move(t))});
+    }
+    const Expr* e = expr_at(at, NameExpr{from, {}});
+    while (!now().on_new_line) {
+        if (mark(".")) {
+            take();
+            if (now().kind == TokenKind::Integer) {
+                e = expr_at(at, MemberExpr{e, now().text, {}});
+                take();
+            } else if (const std::string member = any_name("a member's name"); member != "self") e = expr_at(at, MemberExpr{e, member, {}});
+        } else if (mark("[")) e = expr_at(at, SubscriptExpr{e, arguments("]")});
+        else if (oper("?") && now().touches_left) {
+            take();
+            e = expr_at(at, OptionalChain{e});
+        } else if (oper("!") && now().touches_left) {
+            take();
+            e = expr_at(at, ForceUnwrap{e});
+        } else break;
+    }
+    c.body.push_back(stmt_at(at, ExprStmt{e}));
+    return expr_at(at, std::move(c));
+}
+// what is in brackets, as its tokens
+std::string Parser::arguments_as_text() {
+    std::string text;
+    int depth = 0;
+    do {
+        if (now().kind == TokenKind::End) fail("')' expected");
+        if (mark("(")) ++depth;
+        if (mark(")")) --depth;
+        text += now().text;
+        for (const auto& part : now().parts)   // (a string)
+            if (const auto* s = std::get_if<std::string>(&part)) text += *s;
+        take();
+    } while (depth > 0);
+    return text;
 }
 // `[a, b]`, `[k: v]`, `[]`, `[:]`; `[Int]` before `(` is a type, which reads as a list of one name (or, `[Int?]`, of one chain)
 const Expr* Parser::bracketed() {
@@ -569,6 +643,7 @@ const Expr* Parser::closure() {
     const Closures inside(*this, true);
     const Position at = now().at;
     want_mark("{");
+    const Inside code(code_, code_ + 1);
     ClosureExpr c;
     if (const auto with = attempt([&]() -> std::optional<ClosureExpr> {
             ClosureExpr s;
@@ -585,6 +660,15 @@ const Expr* Parser::closure() {
     return expr_at(at, std::move(c));
 }
 
-Body parse(Arena& arena, std::string_view source, std::string_view file) { return Parser(arena, tokens(source, file), file).file(); }
+Body parse(Arena& arena, std::string_view source, std::string_view file, std::vector<const Decl*>& types) {
+    Parser p(arena, for_this_build(tokens(source, file), file), file);
+    Body out = p.file();
+    types = p.local_types();
+    return out;
+}
+Body parse(Arena& arena, std::string_view source, std::string_view file) {
+    std::vector<const Decl*> types;
+    return parse(arena, source, file, types);
+}
 
 }  // namespace cb::translate::frontends::swift

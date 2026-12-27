@@ -158,7 +158,7 @@ void register_scala_back_end(Registry& r) {
 }
 
 // Java, C# and C as Objective-C (backends/objc_l2) and as Swift (backends/swift_l2). Objective-C is built with clang against a stand-in for Foundation and GNUstep's libobjc2 (the
-// project's toolchains/msys2) and run; Swift is built with swiftc (toolchains/swift) under Visual Studio's linker and run. The proof is `translate conform`.
+// project's toolchains/msys2) and run; Swift is built with swiftc (toolchains/swift) under Visual Studio's linker, or with CodeBreaker's own compiler, and run. The proof is `translate conform`.
 void register_objc_back_end(Registry& r) {
     r.add(BackEnd{"objc",
                   "backends/objc_l2",
@@ -170,9 +170,9 @@ void register_objc_back_end(Registry& r) {
 void register_swift_back_end(Registry& r) {
     r.add(BackEnd{"swift",
                   "backends/swift_l2",
-                  {{"csharp", "translate conform", "writes the program as Swift, builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false},
-                   {"java", "translate conform", "writes the program as Swift, builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false},
-                   {"c", "translate conform", "writes the pointer-free C program as Swift (through the rule set c), builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false}}});
+                  {{"csharp", "translate conform", "writes the program as Swift, builds it with swiftc, or with CodeBreaker's own Swift compiler, and compares what it prints with the reference", {"swiftc"}, false},
+                   {"java", "translate conform", "writes the program as Swift, builds it with swiftc, or with CodeBreaker's own Swift compiler, and compares what it prints with the reference", {"swiftc"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Swift (through the rule set c), builds it with swiftc, or with CodeBreaker's own Swift compiler, and compares what it prints with the reference", {"swiftc"}, false}}});
 }
 
 // D (backends/d_l2: classes, interfaces, structs) and Fortran, Ada and Zig (backends/proc_l2: the static, pointer-free part) from Java, C# and C (docs/design/languages.md

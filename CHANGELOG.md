@@ -14,8 +14,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - A run cut off at the step limit counts against a function only where it reached code that no finished run did.
   - A C function called through a pointer is called as one. It was called as a Windows function, which left the stack wrong, and the check did not see it.
 
-- **Swift is read, the first step of a Swift compiler of CodeBreaker's own** (2026-12-26): `translate/frontends/swift` turns Swift source into a syntax tree.
-  It reads back every program of the conformance suite that the Swift back end writes. Nothing is built from it yet.
+- **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
+  Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday
+  parts of Swift's library. What it does not take yet, such as `async` and macros, it names with its place
+  ([compiler-tools.md](docs/design/compiler-tools.md#the-swift-compiler)).
+- **The Swift that CodeBreaker writes is checked on every Windows PC** (2026-12-26): it was built and run only where Swift was installed.
+- **CodeBreaker builds on Linux again** (2026-12-26): a file of the C compiler and the rest of it disagreed on the size of a number there.
 - **Swift written by CodeBreaker keeps the brackets Swift needs** (2026-12-26): Swift groups `&`, `|`, `^` and shifts otherwise than C, so `(a + b) & c`
   written as `a + b & c` meant something else; and `!(!a)` was written `!!a`, which Swift refuses.
 - **Building a 32-bit program takes about half the processor time** (2026-12-26): WordPad 108 seconds before and 56 now, Paint 176 and 94, with the same

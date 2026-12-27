@@ -3,7 +3,7 @@
   "kind": "lib",
   "layer": "subsystem",
   "prefix": "",
-  "description": "Swift: the front end that reads Swift source into a syntax tree.",
+  "description": "Swift: the front end of the Swift compiler: source to a syntax tree, to types, to C.",
   "dependencies": [
     "Core.Base.lib",
     "Language.L2.lib",

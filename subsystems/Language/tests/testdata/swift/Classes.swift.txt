@@ -1,0 +1,18 @@
+class Account { let id: Int; private(set) var balance: Int { didSet { log.append("\(oldValue)->\(balance)") } }; var log: [String] = []
+ static var made = 0
+ init(id: Int, balance: Int = 0) { self.id = id; self.balance = balance; Account.made += 1 }
+ func deposit(_ n: Int) { balance += n }
+ func withdraw(_ n: Int) throws { guard n <= balance else { throw Trouble.short(by: n - balance) }; balance -= n } }
+enum Trouble: Error { case short(by: Int) }
+final class Savings: Account { var rate = 0.5; override func deposit(_ n: Int) { super.deposit(n + Int(Double(n) * rate)) } }
+do { let a = Account(id: 1, balance: 10); let b: Account = Savings(id: 2)
+ a.deposit(5); b.deposit(10); print(a.balance, b.balance, Account.made)
+ do { try a.withdraw(100) } catch Trouble.short(let n) where n > 50 { print("short by", n) } catch { print(error) }
+ print(a.log, b is Savings, (b as? Savings)?.rate ?? 0)
+ let r = Result { try a.withdraw(1) }; if case .success = r { print("fine", a.balance) } }
+class Node { let v: Int; weak var parent: Node?; var kids: [Node] = []; init(_ v: Int) { self.v = v }; func add(_ n: Node) -> Self { n.parent = self; kids.append(n); return self }
+ func sum() -> Int { v + kids.map { $0.sum() }.reduce(0, +) } }
+let root = Node(1).add(Node(2).add(Node(3))).add(Node(4)); print(root.sum(), root.kids[0].parent!.v)
+struct Stack<Element> { private var items: [Element] = []; mutating func push(_ e: Element) { items.append(e) }; mutating func pop() -> Element? { items.popLast() }; var top: Element? { items.last } }
+extension Stack where Element == Int { func total() -> Int { var s = self; var t = 0; while let x = s.pop() { t += x }; return t } }
+var st = Stack<Int>(); (1...5).forEach { st.push($0) }; print(st.total(), st.top ?? 0)

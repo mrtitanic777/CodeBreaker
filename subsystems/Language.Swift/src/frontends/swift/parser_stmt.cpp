@@ -90,6 +90,7 @@ Body Parser::file() {
 }
 Body Parser::block() {
     const Deeper deeper(*this);
+    const Inside code(code_, code_ + 1);
     const Closures inside(*this, true);
     Body out;
     want_mark("{");
@@ -231,7 +232,7 @@ const Stmt* Parser::statement() {
     }
     const Position at = now().at;
     if (declaration_starts()) return stmt_at(at, DeclStmt{declaration()});
-    if (mark("#")) fail("#" + ahead().text + " is not read yet");
+    if (mark("#") && !is_word(ahead(), "line") && !is_word(ahead(), "file")) fail("#" + ahead().text + " is not read yet");
     if (now().kind != TokenKind::Word || now().quoted) return stmt_at(at, ExprStmt{expression()});
     if (word("if")) return if_statement();
     if (word("switch")) return switch_statement();
@@ -295,16 +296,12 @@ std::vector<std::string> Parser::modifiers() {
     for (;;) {
         if (take_mark("@")) {
             std::string text = "@" + any_name("the attribute's name");
-            if (mark("(") && now().touches_left) {   // (what is in the brackets is kept as its tokens)
-                int depth = 0;
-                do {
-                    if (now().kind == TokenKind::End) fail("an attribute is not closed");
-                    if (mark("(")) ++depth;
-                    if (mark(")")) --depth;
-                    text += now().text;
-                    take();
-                } while (depth > 0);
+            if (text[1] >= 'A' && text[1] <= 'Z' && text != "@MainActor" && text != "@Sendable") {   // a property's wrapper
+                wrapper_ = CallExpr{expr_at(now().at, NameExpr{text.substr(1), {}}), {}, 0};
+                if (mark("(") && now().touches_left) wrapper_->args = arguments(")");
+                continue;
             }
+            if (mark("(") && now().touches_left) text += arguments_as_text();
             out.push_back(std::move(text));
             continue;
         }
@@ -330,7 +327,9 @@ std::vector<std::string> Parser::modifiers() {
 const Decl* Parser::declaration() {
     const Deeper deeper(*this);
     const Closures inside(*this, true);
+    wrapper_.reset();
     Decl d{now().at, modifiers(), {}};
+    if (wrapper_ && !word("var")) fail("the wrapper '" + std::get<NameExpr>(wrapper_->callee->form).name + "' is for a type's 'var'");
     const Token t = now();
     if (t.kind != TokenKind::Word) fail("a declaration expected, not " + shown());
     const std::string& w = t.text;
@@ -351,12 +350,29 @@ const Decl* Parser::declaration() {
         d.form = alias(w == "associatedtype");
     } else if (w == "class" || w == "struct" || w == "enum" || w == "protocol" || w == "extension" || w == "actor") {
         take();
+        const Inside type(code_, 0);
         d.form = type_declaration(w == "class" ? TypeKind::Class : w == "struct" ? TypeKind::Struct : w == "enum" ? TypeKind::Enum : w == "protocol" ? TypeKind::Protocol
                                                                                                                  : w == "extension" ? TypeKind::Extension
                                                                                                                                     : TypeKind::Actor);
-    } else if (w == "operator" || w == "precedencegroup") fail("operators and precedences a program declares are not read yet");
+    } else if (w == "operator") {   // (what it says is known already: operators.hpp)
+        take();
+        if (now().kind != TokenKind::Operator) fail("an operator expected, not " + shown());
+        d.form = OperatorDecl{now().text};
+        take();
+        if (take_mark(":")) (void)any_name("a precedence's name");
+    } else if (w == "precedencegroup") {
+        take();
+        d.form = OperatorDecl{any_name("a precedence's name")};
+        want_mark("{");
+        while (!take_mark("}")) {
+            if (now().kind == TokenKind::End) fail("a '{' is not closed");
+            take();
+        }
+    }
     else fail("a declaration expected, not " + shown());
-    return arena_.make<Decl>(std::move(d));
+    const Decl* made = arena_.make<Decl>(std::move(d));
+    if (code_ > 0 && std::holds_alternative<TypeDecl>(made->form)) local_types_.push_back(made);
+    return made;
 }
 
 // whether the `{` here holds accessors by name; otherwise it is the body of a read-only property
@@ -365,7 +381,7 @@ bool Parser::accessors_start() const {
     while (is_mark(ahead(n), "@")) n += 2;
     if (is_word(ahead(n), "mutating") || is_word(ahead(n), "nonmutating") || is_word(ahead(n), "private")) ++n;
     const Token& t = ahead(n);
-    if (!(is_word(t, "get") || is_word(t, "set") || is_word(t, "willSet") || is_word(t, "didSet"))) return false;
+    if (!(is_word(t, "get") || is_word(t, "set") || is_word(t, "willSet") || is_word(t, "didSet") || is_word(t, "unsafeAddress"))) return false;
     const Token& u = ahead(n + 1);
     return is_mark(u, "{") || is_mark(u, "}") || is_mark(u, "(") || is_word(u, "set") || is_word(u, "get") || is_word(u, "throws") || is_word(u, "async");
 }
@@ -379,7 +395,7 @@ std::vector<Accessor> Parser::accessors() {
     while (!take_mark("}")) {
         (void)modifiers();
         Accessor a{any_name("get or set"), std::nullopt, std::nullopt};
-        if (a.kind != "get" && a.kind != "set" && a.kind != "willSet" && a.kind != "didSet") fail("get, set, willSet or didSet expected, not '" + a.kind + "'");
+        if (a.kind != "get" && a.kind != "set" && a.kind != "willSet" && a.kind != "didSet" && a.kind != "unsafeAddress") fail("get, set, willSet or didSet expected, not '" + a.kind + "'");
         if (take_mark("(")) {
             a.param = name("a parameter");
             want_mark(")");
@@ -406,6 +422,8 @@ VariableDecl Parser::variables() {
         if (mark("{") && (b.type != nullptr || b.initial != nullptr) && !now().on_new_line) b.accessors = accessors();
         v.bindings.push_back(std::move(b));
     } while (take_mark(","));
+    for (std::size_t i = v.bindings.size(); i-- > 1;)   // `var x, y: Double`: both
+        if (VariableBinding& b = v.bindings[i - 1]; b.type == nullptr && b.initial == nullptr && v.bindings[i].initial == nullptr) b.type = v.bindings[i].type;
     return v;
 }
 void Parser::generic_params(Generics& g) {
@@ -490,6 +508,7 @@ FunctionDecl Parser::function(std::string_view word_) {
     } else f.kind = FunctionKind::Subscript;
     generic_params(f.generics);
     f.params = params(false);
+    f.rethrows = word("rethrows");
     effects(f.async, f.throws);
     if (take_mark("->")) f.result = type();
     requirements(f.generics);
@@ -515,11 +534,37 @@ TypeDecl Parser::type_declaration(TypeKind kind) {
     while (!mark("}")) {
         if (now().kind == TokenKind::End) fail("a type's '{' is not closed");
         if (!declaration_starts()) fail("a member expected, not " + shown());
-        d.members.push_back(declaration());
+        const Decl* m = declaration();
+        if (wrapper_) wrapped(*m, d.members);
+        else d.members.push_back(m);
         end_of_statement();
     }
     take();
     return d;
+}
+// `@Clamped(0, 10) var level = 5` is `var _level = Clamped(wrappedValue: 5, 0, 10)` and a `level` that reads and writes its `wrappedValue`.
+void Parser::wrapped(const Decl& d, std::vector<const Decl*>& out) {
+    CallExpr make = std::move(*wrapper_);
+    wrapper_.reset();
+    const auto& v = std::get<VariableDecl>(d.form);
+    const auto* name = v.bindings.size() == 1 ? std::get_if<BindPattern>(&v.bindings[0].pattern->form) : nullptr;
+    if (name == nullptr || !v.bindings[0].accessors.empty()) syntax_error(file_, d.at, "a wrapper is for one plain 'var'");
+    const VariableBinding& b = v.bindings[0];
+    if (b.initial != nullptr) make.args.insert(make.args.begin(), Argument{"wrappedValue", b.type != nullptr ? expr_at(d.at, CastExpr{CastKind::As, b.initial, b.type}) : b.initial});
+    const std::string held = "_" + name->name;
+    VariableDecl store;
+    store.bindings.push_back({pattern_at(d.at, BindPattern{held, true}), nullptr, expr_at(d.at, std::move(make)), {}});
+    std::vector<std::string> modifiers_{"private"};
+    for (const std::string& m : d.modifiers)
+        if (m == "static") modifiers_.push_back(m);
+    out.push_back(arena_.make<Decl>(Decl{d.at, modifiers_, std::move(store)}));
+    const Expr* value = expr_at(d.at, MemberExpr{expr_at(d.at, NameExpr{held, {}}), "wrappedValue", {}});
+    VariableBinding seen{b.pattern, b.type, b.initial, {}};
+    seen.accessors.push_back({"get", std::nullopt, Body{stmt_at(d.at, ReturnStmt{value})}});
+    seen.accessors.push_back({"set", std::nullopt, Body{stmt_at(d.at, ExprStmt{expr_at(d.at, AssignExpr{"=", value, expr_at(d.at, NameExpr{"newValue", {}})})})}});
+    VariableDecl shown_;
+    shown_.bindings.push_back(std::move(seen));
+    out.push_back(arena_.make<Decl>(Decl{d.at, d.modifiers, std::move(shown_)}));
 }
 EnumCaseDecl Parser::enum_cases() {
     EnumCaseDecl d;

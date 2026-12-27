@@ -1,0 +1,94 @@
+import Foundation
+
+// ---- values, optionals, strings
+let name = "World"
+print("Hello, \(name)!")
+var numbers = [5, 3, 8, 1, 9, 2]
+numbers.sort()
+print(numbers)
+print(numbers.map { $0 * 2 }, numbers.filter { $0 % 2 == 1 }, numbers.reduce(0, +))
+print(numbers.sorted(by: >), numbers.max()!, numbers.min() ?? 0)
+print(numbers.first as Any, numbers.last!, numbers.firstIndex(of: 8) ?? -1)
+var ages: [String: Int] = ["ann": 31, "bob": 25]
+ages["cid"] = 40
+ages["bob"]! += 1
+for key in ages.keys.sorted() { print(key, ages[key]!) }
+print(ages.count, ages["zed"] == nil)
+if let removed = ages.removeValue(forKey: "ann") { print("removed", removed) }
+var seen: Set<Int> = [1, 2, 3, 3]
+seen.insert(4)
+print(seen.contains(4), seen.count)
+let a: Int? = nil
+let b: Int? = 7
+print(a as Any, b as Any, a ?? 1, b!)
+print(3.0, 0.1 + 0.2, 1e20, 1.5e-7, Float(0.1), 100000000.0, -0.0, 1.0 / 3.0)
+print(Double("3.25")!, Int("42")!, Int("x") as Any, Double.pi)
+print("héllo".count, "héllo".uppercased(), "a,b,,c".split(separator: ","))
+print("one two three".components(separatedBy: " "), "abc".reversed().map { String($0) }.joined())
+let text = "The quick brown fox"
+print(text.hasPrefix("The"), text.contains("quick"), text.replacingOccurrences(of: "quick", with: "slow"))
+print(String(format: "%05.2f|%d|%@|%x|%-5d|", 3.14159, 42, "hi", 255, 7))
+for (i, c) in "xyz".enumerated() { print(i, c, terminator: " ") }
+print()
+
+// ---- structs, protocols, generics
+protocol Shape { var area: Double { get }; func name() -> String }
+extension Shape { func describe() -> String { return "\(name()) of \(area)" } }
+struct Square: Shape { var side: Double; var area: Double { side * side }; func name() -> String { "square" } }
+struct Circle: Shape { let r: Double; var area: Double { return 3 * r * r }; func name() -> String { "circle" } }
+let shapes: [Shape] = [Square(side: 2), Circle(r: 1)]
+for s in shapes { print(s.describe()) }
+print(shapes.map { $0.area }.reduce(0, +))
+struct Stack<T> { private var items = [T](); mutating func push(_ x: T) { items.append(x) }; mutating func pop() -> T? { items.popLast() }; var count: Int { items.count } }
+var st = Stack<String>()
+st.push("a"); st.push("b")
+print(st.pop()!, st.count, st)
+func largest<T: Comparable>(_ list: [T]) -> T? { guard var m = list.first else { return nil }; for x in list where x > m { m = x }; return m }
+print(largest([3, 9, 4])!, largest(["b", "z", "a"])!, largest([Int]()) as Any)
+struct Point: Hashable, CustomStringConvertible { var x = 0, y = 0; var description: String { "(\(x), \(y))" } }
+var p = Point(x: 1, y: 2); let q = p; p.x = 9
+print(p, q, p == q, Set([p, q, p]).count, [q: "q"][q]!)
+print([Point(x: 3, y: 4)], (1, "two"), (a: 1, b: 2.5))
+
+// ---- enums
+enum Expr { case number(Double); indirect case add(Expr, Expr); indirect case mul(Expr, Expr) }
+func eval(_ e: Expr) -> Double { switch e { case .number(let n): return n; case .add(let a, let b): return eval(a) + eval(b); case let .mul(a, b): return eval(a) * eval(b) } }
+print(eval(.add(.number(2), .mul(.number(3), .number(4)))))
+enum Suit: String, CaseIterable { case hearts, spades = "S" }
+print(Suit.allCases, Suit.hearts.rawValue, Suit(rawValue: "S")!, Suit(rawValue: "q") as Any)
+enum Level: Int { case low = 1, mid, high }
+print(Level.high.rawValue, Level(rawValue: 2)!)
+
+// ---- classes, closures, errors
+class Animal { let name: String; init(name: String) { self.name = name }; func sound() -> String { "..." }; deinit { print("bye", name) } }
+class Dog: Animal { override func sound() -> String { "Woof" }; var tricks = [String]() }
+do {
+    let d = Dog(name: "Rex"); d.tricks.append("sit")
+    let an: Animal = d
+    print(an.sound(), an is Dog, (an as? Dog)?.tricks.count ?? 0)
+}
+func counter() -> () -> Int { var n = 0; return { n += 1; return n } }
+let c1 = counter(), c2 = counter()
+print(c1(), c1(), c2())
+enum Oops: Error { case bad(Int), worse }
+func risky(_ n: Int) throws -> Int { if n > 2 { throw Oops.bad(n) }; if n < 0 { throw Oops.worse }; return n * 10 }
+for n in [1, 5, -1] { do { print(try risky(n)) } catch Oops.bad(let k) { print("bad", k) } catch { print("other", error) } }
+print((try? risky(9)) as Any, (try? risky(2)) as Any)
+func work() { defer { print("deferred") }; print("working") }
+work()
+class Node { var next: Node?; weak var back: Node?; let v: Int; init(_ v: Int) { self.v = v } }
+do { let n1 = Node(1), n2 = Node(2); n1.next = n2; n2.back = n1; print(n2.back!.v, n1.next!.v) }
+var i = 0
+outer: while true { for j in 0..<5 { i += j; if i > 12 { break outer } } }
+print(i)
+switch i { case 0..<10: print("small"); case 10...20: print("medium"); default: print("big") }
+let tuple = (3, "x")
+switch tuple { case (let n, "x") where n > 2: print("match", n); default: print("none") }
+for k in stride(from: 10, to: 0, by: -3) { print(k, terminator: ",") }
+print()
+print(zip([1, 2, 3], ["a", "b", "c"]).map { "\($0)\($1)" })
+print(Array("hello").sorted(), String("hello".reversed()), Int.max, UInt8.max, Int8.min)
+var matrix = [[Int]](repeating: [Int](repeating: 0, count: 3), count: 2)
+matrix[1][2] = 7
+print(matrix, matrix.flatMap { $0 }.count)
+print(max(1, 2, 3), abs(-4), 7 / 2, -7 / 2, -7 % 3, 1 << 10, 0xff & 0x0f, sqrt(2.0), pow(2.0, 10))

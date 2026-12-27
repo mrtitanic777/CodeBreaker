@@ -155,6 +155,7 @@ struct ExprText {
         if (e.result != nullptr) f.add("->").add(e.result);
         return f.add(body(e.body)).done();
     }
+    std::string operator()(const BranchExpr& e) const { return to_text(*e.of); }
     std::string operator()(const ArrayLiteral& e) const {
         std::string out;
         for (const Expr* x : e.elements) out += (out.empty() ? "" : ", ") + to_text(*x);
@@ -213,6 +214,7 @@ struct StmtText {
 };
 
 struct DeclText {
+    std::string operator()(const OperatorDecl& d) const { return Form("operator").add(d.text).done(); }
     std::string operator()(const ImportDecl& d) const { return Form("import").add(d.module).done(); }
     std::string operator()(const VariableDecl& d) const {
         Form f(d.constant ? "let" : "var");

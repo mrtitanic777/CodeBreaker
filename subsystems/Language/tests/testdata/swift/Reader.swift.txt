@@ -1,0 +1,28 @@
+enum JSON: CustomStringConvertible { case null, bool(Bool), number(Double), text(String), list([JSON]), object([(String, JSON)])
+ var description: String { switch self {
+  case .null: return "null"
+  case .bool(let b): return "\(b)"
+  case .number(let n): return n == n.rounded() ? String(Int(n)) : String(n)
+  case .text(let s): return "\"\(s)\""
+  case .list(let l): return "[" + l.map(\.description).joined(separator: ",") + "]"
+  case .object(let o): return "{" + o.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ",") + "}" } } }
+struct JSONError: Error { let message: String; let offset: Int }
+struct Reader { private let s: [UInt8]; private var i = 0
+ init(_ t: String) { s = Array(t.utf8) }
+ mutating func skip() { while i < s.count, s[i] == 32 || s[i] == 10 { i += 1 } }
+ mutating func value() throws -> JSON { skip(); guard i < s.count else { throw JSONError(message: "end", offset: i) }
+  switch s[i] {
+  case UInt8(ascii: "{"): i += 1; var out: [(String, JSON)] = []; skip()
+   while s[i] != UInt8(ascii: "}") { guard case .text(let k) = try value() else { throw JSONError(message: "key", offset: i) }; skip(); i += 1; out.append((k, try value())); skip(); if s[i] == UInt8(ascii: ",") { i += 1; skip() } }
+   i += 1; return .object(out)
+  case UInt8(ascii: "["): i += 1; var out: [JSON] = []; skip()
+   while s[i] != UInt8(ascii: "]") { out.append(try value()); skip(); if s[i] == UInt8(ascii: ",") { i += 1 } }
+   i += 1; return .list(out)
+  case UInt8(ascii: "\""): i += 1; let from = i; while s[i] != UInt8(ascii: "\"") { i += 1 }; i += 1; return .text(String(decoding: s[from..<(i - 1)], as: UTF8.self))
+  case UInt8(ascii: "t"): i += 4; return .bool(true)
+  case UInt8(ascii: "f"): i += 5; return .bool(false)
+  case UInt8(ascii: "n"): i += 4; return .null
+  case 45, 48...57: let from = i; while i < s.count, "+-.eE0123456789".utf8.contains(s[i]) { i += 1 }; return .number(Double(String(decoding: s[from..<i], as: UTF8.self))!)
+  default: throw JSONError(message: "what is this", offset: i) } } }
+do { var r = Reader("{\"a\": [1, 2.5, -3], \"b\": {\"c\": null, \"d\": true}, \"e\": \"hi\"}"); print(try r.value()); var bad = Reader("[1, ?]"); print(try bad.value()) }
+catch let e as JSONError { print(e.message, e.offset) }

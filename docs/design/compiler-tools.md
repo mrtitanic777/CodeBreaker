@@ -248,6 +248,24 @@ expression it stands for.
   stamps).
 - **Speed:** 10 to 40% slower than the text path (lzexpand's 43 functions 411 ms against 363 ms; a shared machine, so noisy).
 
+## The Swift compiler
+
+`codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]` makes a 32-bit Windows program from Swift. It needs neither Swift
+nor Visual Studio: the program uses only `kernel32.dll`, and `--c` writes it as C to look at.
+
+1. `Language.Swift` reads the source and works out every type. A generic function is made once for each set of types it is used with.
+2. The typed program becomes a C-shaped L2 unit, and that C text (`backends/c_l2`).
+3. x86cc compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
+
+Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say what it did not let go of; the tests require nothing.
+
+- **Taken:** structs, classes, enums, protocols with their extensions and associated types, generics, closures, optionals, errors,
+  pattern matching, property wrappers, key paths that read, operators a program declares, `if` and `switch` as values, `lazy`, `weak`,
+  `defer`, and the usual parts of Swift's library and of Foundation's text functions.
+- **Refused, with its place in the source:** `async` and actors, macros, regular expressions, protocols with their types in brackets,
+  key paths that write, observed or computed variables inside a function, two types of one name where one is inside a function.
+- **Differs:** `some P` as a result is held as `any P`. Texts are equal when their bytes are.
+
 ## Limits
 
 - x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm

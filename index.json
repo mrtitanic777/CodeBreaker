@@ -1167,6 +1167,7 @@
         "Formats.Windows.dll",
         "Formats.lib",
         "Language.L2.lib",
+        "Language.Swift.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib",
@@ -1175,13 +1176,14 @@
       "usedBy": [
         "Engine.lib",
         "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 97,
-      "lines": 32525,
-      "publicHeaderLines": 2632,
+      "files": 100,
+      "lines": 32765,
+      "publicHeaderLines": 2660,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1257,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40407,
-      "publicHeaderLines": 3797,
+      "lines": 40473,
+      "publicHeaderLines": 3809,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1454,8 +1456,8 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67809,
-      "publicHeaderLines": 8354,
+      "lines": 67822,
+      "publicHeaderLines": 8361,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
     },
@@ -1502,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30908,
+      "lines": 30916,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1591,9 +1593,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 123,
-      "lines": 30583,
-      "publicHeaderLines": 1592,
+      "files": 125,
+      "lines": 30873,
+      "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
     },
@@ -1758,7 +1760,7 @@
       "folder": "subsystems/Language.Swift",
       "layer": "subsystem",
       "kind": "lib",
-      "description": "Swift: the front end that reads Swift source into a syntax tree.",
+      "description": "Swift: the front end of the Swift compiler: source to a syntax tree, to types, to C.",
       "dependencies": [
         "Core.Base.lib",
         "Language.L2.lib",
@@ -1766,15 +1768,16 @@
         "Runtime.lib"
       ],
       "usedBy": [
+        "Build.lib",
         "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 9,
-      "lines": 2453,
-      "publicHeaderLines": 378,
-      "largestFile": "src/frontends/swift/parser.cpp",
-      "largestFileLines": 590
+      "files": 27,
+      "lines": 11186,
+      "publicHeaderLines": 898,
+      "largestFile": "src/frontends/swift/sema_expr.cpp",
+      "largestFileLines": 1359
     },
     {
       "binary": "Port.lib",
@@ -2015,8 +2018,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30110,
-      "publicHeaderLines": 4971,
+      "lines": 30226,
+      "publicHeaderLines": 4989,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2081,6 +2084,7 @@
       "kind": "lib",
       "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
       "dependencies": [
+        "Build.lib",
         "Core.Base.lib",
         "DotNet.Client.lib",
         "Java.lib",
@@ -2101,7 +2105,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8669,
+      "lines": 8690,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2321,7 +2325,7 @@
       "exports": [],
       "linked": true,
       "files": 214,
-      "lines": 45712,
+      "lines": 45739,
       "publicHeaderLines": 5344,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2427,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1629669,
+    "lines": 1639183,
     "exports": 112
   }
 }

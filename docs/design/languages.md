@@ -291,7 +291,8 @@ Both write interfaces as `protocol`, default methods in each class that does not
   `mutating`, a `var` copy of a changed struct parameter, arrays as a reference box (`CBArray<T>`), lambdas as closures.
 - **Refuses:** exceptions, multi-dimensional arrays and arrays of arrays, generics, labelled loops, library members outside the
   table, a `for` that continues and a switch that falls through.
-- **Checked with:** Swift for Windows 6.4.3 under Visual Studio's linker.
+- **Checked with:** Swift for Windows 6.4.3 under Visual Studio's linker, and, where that is not installed, CodeBreaker's own Swift
+  compiler ([compiler-tools.md](compiler-tools.md)).
 
 ## 4.5 Kotlin and Scala
 

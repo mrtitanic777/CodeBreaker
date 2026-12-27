@@ -5,6 +5,7 @@
   "prefix": "",
   "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
   "dependencies": [
+    "Build.lib",
     "Core.Base.lib",
     "DotNet.Client.lib",
     "Java.lib",

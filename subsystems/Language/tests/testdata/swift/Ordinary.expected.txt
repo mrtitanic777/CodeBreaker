@@ -1,0 +1,43 @@
+odd
+few
+zero some
+windows
+["Al", "Bo"] 4
+3
+["Bo", "Al"]
+5
+true false y
+7
+9
+16
+was 0 is 5
+A.x 9
+B.x 9
+TS
+int 1
+str two
+dbl
+arr 2
+?
+[[0, 0, 0], [0, 0, 7]]
+["a": [1, 2]]
+1 b (x: 1, y: "b")
+3 2
+0 0
+0 1
+1 0
+1 1
+0
+[3, 2, 1] true 2 true
+true true true
+<9.0, 3.0> <-9.0, -3.0> true 3.0
+1025
+hey,hey,hey,25
+n 3
+n
+4 3 2 1 4
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34] [0, 2, 8, 34]
+["a", "c", "m", "x"]
+12
+bad("x")
+5

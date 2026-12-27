@@ -1,0 +1,14 @@
+[3, 7]
+act 1;act 2;act 3;
+left 1
+left 2
+Optional(1) nil
+4.0 6
+2 y
+big 5
+Optional(10)
+1-2-3 4 5 3 4.0 1024.0
+match 3
+Int String Int
+["a=1", "b=2"]
+[0, 5, 9] 3 false [5, 9]

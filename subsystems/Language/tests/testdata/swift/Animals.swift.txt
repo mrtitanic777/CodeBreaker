@@ -1,0 +1,18 @@
+protocol Animal { var name: String { get }; func speak() -> String }
+extension Animal { func twice() -> String { speak() + speak() } }
+struct Dog: Animal { var name = "Rex"; func speak() -> String { "Woof" } }
+struct Cat: Animal { var name = "Tom"; func speak() -> String { "Meow" }; func twice() -> String { "no" } }
+func loud<A: Animal>(_ a: A) -> String { a.speak().uppercased() }
+let zoo: [Animal] = [Dog(), Cat()]; for a in zoo { print(a.name, a.twice(), loud(a)) }
+if let d = zoo.first(where: { $0 is Dog }) as? Dog { print("dog", d.name) }
+protocol Container { associatedtype Item; var items: [Item] { get set }; mutating func add(_ i: Item) }
+extension Container { mutating func add(_ i: Item) { items.append(i) }; var count: Int { items.count } }
+struct Box<T>: Container { var items: [T] = [] }
+var bx = Box<String>(); bx.add("a"); bx.add("b"); print(bx.count, bx.items)
+func same<C: Container>(_ a: C, _ b: C) -> Bool where C.Item: Equatable { a.items == b.items }
+print(same(bx, bx))
+class Base { func who() -> String { "base" }; class func kind() -> String { "B" }; required init() {} }
+class Derived: Base { override func who() -> String { "derived+" + super.who() }; override class func kind() -> String { "D" } }
+print(Base.kind(), Derived.kind(), Derived().who())
+struct Matrix { var d: [[Double]]; static func * (a: Matrix, b: Matrix) -> Matrix { Matrix(d: a.d.map { row in b.d[0].indices.map { c in zip(row, b.d).reduce(0) { $0 + $1.0 * $1.1[c] } } }) } }
+print((Matrix(d: [[1, 2], [3, 4]]) * Matrix(d: [[0, 1], [1, 0]])).d)

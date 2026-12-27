@@ -11,10 +11,12 @@ The C compilers and the linker are the kernel's (`Core.BuildTools`): `build/x86c
 compiler and linker the version in its header says, MASM for what was kept as instructions, and the resource compiler of the same kit.
 It says how many functions have the original's bytes again. The OpenWatcom build comes first and stays the one that is judged.
 
+`swift_program.hpp` makes a Windows program from Swift source, with these same tools and nothing else (`codebreaker compile PROGRAM.swift`).
+
 ## Exports
 
 Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Core.BuildTools.lib, Core.dll, Decompiler.lib, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.lib, Language.L2.lib, Runtime.lib, Toolchain.lib, Verify.Exact.lib
+Core.Base.lib, Core.BuildTools.lib, Core.dll, Decompiler.lib, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.lib, Language.L2.lib, Language.Swift.lib, Runtime.lib, Symbols.lib, Toolchain.lib, Verify.Exact.lib

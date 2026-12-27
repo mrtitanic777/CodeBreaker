@@ -172,3 +172,15 @@ CB_TEST("translate.swift_l2.every_program_written_reads_back", [] {
     }
     CB_CHECK(programs >= 20);
 });
+
+// Built with swiftc where there is one, else with CodeBreaker's own Swift compiler, and run: each prints what the original does.
+CB_TEST("translate.swift_l2.every_program_behaves_as_the_reference", [] {
+    std::size_t same = 0;
+    for (const cf::Result& r : conform({}, {"c", "csharp", "java"})) {
+        if (r.verdict == cf::Verdict::Skipped) throw cb::testing::Skipped(r.detail);
+        if (r.verdict == cf::Verdict::Refused) continue;
+        if (r.verdict == cf::Verdict::Agrees) ++same;
+        else cb::testing::record_failure(__FILE__, __LINE__, r.case_id + ": " + std::string(cf::word(r.verdict)) + " " + r.detail.substr(0, 400));
+    }
+    CB_CHECK(same >= 22);
+});

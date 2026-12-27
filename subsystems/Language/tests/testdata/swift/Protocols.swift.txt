@@ -1,0 +1,14 @@
+protocol Shape { func area() -> Double; var name: String { get } }
+extension Shape { var name: String { "shape" }; func describe() -> String { "\(name) of \(area())" } }
+struct Circle: Shape { let r: Double; func area() -> Double { 3 * r * r }; var name: String { "circle" } }
+struct Square: Shape { let s: Double; func area() -> Double { s * s } }
+func make(_ big: Bool) -> some Shape { Square(s: big ? 10 : 1) }
+let all: [any Shape] = [Circle(r: 1), Square(s: 2), make(true)]
+for s in all { print(s.describe()) }
+print(all.map { $0.area() }.max()!)
+let total = all.reduce(0.0) { $0 + $1.area() }
+print("total", total)
+typealias Handler = (Int) -> Int
+var handlers: [String: Handler] = ["dbl": { $0 * 2 }, "neg": { -$0 }]
+handlers["inc"] = { $0 + 1 }
+for k in handlers.keys.sorted() { print(k, handlers[k]!(5)) }

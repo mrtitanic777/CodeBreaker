@@ -1,0 +1,88 @@
+let n = 7
+let kind = if n % 2 == 0 { "even" } else { "odd" }
+print(kind)
+let word = switch n { case 0: "none"; case 1...9: "few"; default: "many" }
+print(word)
+func size(_ n: Int) -> String { switch n { case 0: "zero"; default: "some" } }
+print(size(0), size(3))
+#if os(Windows)
+print("windows")
+#elseif os(Linux)
+print("linux")
+#else
+print("other")
+#endif
+#if DEBUG && !os(macOS)
+print("debug")
+#endif
+struct P { var name: String; var age: Int }
+let ps = [P(name: "Al", age: 3), P(name: "Bo", age: 1)]
+print(ps.map(\.name), ps.map(\.age).reduce(0, +))
+let k = \P.age
+print(ps[0][keyPath: k])
+print(ps.sorted { $0.age < $1.age }.map(\.name))
+func twice<T>(_ x: T, _ f: (T) -> T) -> T { f(f(x)) }
+func inc(_ n: Int) -> Int { n + 1 }
+print(twice(3, inc))
+func outer() -> Int {
+    struct Pair { var a = 1; var b = 2; func sum() -> Int { a + b } }
+    enum E { case x, y }
+    let e = E.y
+    func same<T: Equatable>(_ p: T, _ q: T) -> Bool { p == q }
+    print(same(1, 1), same("a", "b"), e)
+    return Pair(a: 5).sum()
+}
+print(outer())
+var side = 3
+var area: Int { side * side }
+print(area); side = 4; print(area)
+var watched = 0 { didSet { print("was", oldValue, "is", watched) } }
+watched = 5
+class A { var x = 1 { didSet { print("A.x", x) } } }
+class B: A { override var x: Int { didSet { print("B.x", x) } } }
+let b = B(); b.x = 9
+class S { var name: String { "S" } }
+class T: S { override var name: String { "T" + super.name } }
+print((T() as S).name)
+let xs: [Any] = [1, "two", 3.0, [4, 5], true]
+for x in xs { switch x { case let i as Int: print("int", i); case let s as String: print("str", s); case is Double: print("dbl"); case let a as [Int]: print("arr", a.count); default: print("?") } }
+var grid = Array(repeating: Array(repeating: 0, count: 3), count: 2)
+grid[1][2] = 7; print(grid)
+var d = [String: [Int]](); d["a", default: []].append(1); d["a", default: []].append(2); print(d)
+let both = (x: 1, y: "b"); print(both.x, both.y, both)
+let (q, r) = 17.quotientAndRemainder(dividingBy: 5); print(q, r)
+outer: for i in 0..<3 { for j in 0..<3 { if j == 2 { continue outer }; if i == 2 { break outer }; print(i, j) } }
+var left = 3; repeat { left -= 1 } while left > 0; print(left)
+print([3,1,2].sorted(by: >), [1,2,3].contains { $0 > 2 }, [1,2,3,4].firstIndex(of: 3)!, [1,2,3].allSatisfy { $0 > 0 })
+print([1,2,3] == [1,2,3], ["a": 1] == ["a": 1], Set([1,2]) == Set([2,1]))
+struct Vec: Equatable, Hashable, CustomStringConvertible { var x, y: Double
+ static func + (a: Vec, b: Vec) -> Vec { Vec(x: a.x + b.x, y: a.y + b.y) }
+ static prefix func - (a: Vec) -> Vec { Vec(x: -a.x, y: -a.y) }
+ static func += (a: inout Vec, b: Vec) { a = a + b }
+ subscript(i: Int) -> Double { get { i == 0 ? x : y } set { if i == 0 { x = newValue } else { y = newValue } } }
+ var description: String { "<\(x), \(y)>" } }
+var v = Vec(x: 1, y: 2); v += Vec(x: 1, y: 1); v[0] = 9; print(v, -v, v == v, v[1])
+infix operator **: MultiplicationPrecedence
+func ** (a: Int, b: Int) -> Int { (0..<b).reduce(1) { r, _ in r * a } }
+print(2 ** 10 + 1)
+extension Int { var squared: Int { self * self }; func times(_ f: () -> Void) { for _ in 0..<self { f() } } }
+3.times { print("hey", terminator: ",") }; print(5.squared)
+protocol Named { var name: String { get }; static var count: Int { get } }
+struct N: Named { let name = "n"; static var count = 3 }
+func show<T: Named>(_ t: T) { print(t.name, T.count) }; show(N())
+func anyone(_ x: some Named) -> any Named { x }; print(anyone(N()).name)
+class LinkedList<T> { class Node { var value: T; var next: Node?; init(_ v: T) { value = v } }
+ private(set) var head: Node?; private(set) var count = 0
+ func push(_ v: T) { let n = Node(v); n.next = head; head = n; count += 1 }
+ func forEach(_ f: (T) -> Void) { var c = head; while let n = c { f(n.value); c = n.next } } }
+let l = LinkedList<Int>(); for i in 1...4 { l.push(i) }; l.forEach { print($0, terminator: " ") }; print(l.count)
+struct Fib: Sequence, IteratorProtocol { var a = 0, b = 1; mutating func next() -> Int? { defer { (a, b) = (b, a + b) }; return a } }
+print(Array(Fib().prefix(10)), Array(Fib().lazy.filter { $0 % 2 == 0 }.prefix(4).map { $0 }))
+enum Tree<T: Comparable> { case leaf; indirect case node(Tree, T, Tree)
+ func inserting(_ v: T) -> Tree { switch self { case .leaf: return .node(.leaf, v, .leaf); case .node(let l, let x, let r): return v < x ? .node(l.inserting(v), x, r) : .node(l, x, r.inserting(v)) } }
+ var list: [T] { if case .node(let l, let x, let r) = self { return l.list + [x] + r.list }; return [] } }
+var tree = Tree<String>.leaf; for w in ["m", "c", "x", "a"] { tree = tree.inserting(w) }; print(tree.list)
+func parse(_ s: String) -> Result<Int, ParseErr> { if let n = Int(s) { return .success(n) }; return .failure(.bad(s)) }
+enum ParseErr: Error { case bad(String) }
+for s in ["12", "x"] { switch parse(s) { case .success(let n): print(n); case .failure(let e): print(e) } }
+print((try? parse("5").get()) ?? -1)

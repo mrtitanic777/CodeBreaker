@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "operators.hpp"
 #include "translate/frontends/swift/lexer.hpp"
 #include "translate/frontends/swift/syntax.hpp"
 
@@ -17,15 +19,21 @@ namespace cb::translate::frontends::swift {
 
 class Parser {
 public:
-    Parser(Arena& arena, std::vector<Token> list, std::string_view file) : arena_(arena), list_(std::move(list)), file_(file) {}
+    Parser(Arena& arena, std::vector<Token> list, std::string_view file, std::shared_ptr<const Operators> operators = nullptr)
+        : arena_(arena), list_(std::move(list)), file_(file), operators_(operators != nullptr ? std::move(operators) : std::make_shared<const Operators>(list_)) {}
 
     Body file();
     const Expr* whole_expression();   // of an interpolation: all its tokens
+    const std::vector<const Decl*>& local_types() const { return local_types_; }
 
 private:
     Arena& arena_;
     std::vector<Token> list_;
     std::string_view file_;
+    std::shared_ptr<const Operators> operators_;
+    std::vector<const Decl*> local_types_;   // the types declared inside functions
+    std::optional<CallExpr> wrapper_;        // `@Clamped(0, 10)` before the declaration just read
+    int code_ = 0;                           // how many bodies of functions this is in, the type around it left out
     std::size_t i_ = 0;
     bool closures_ = true;     // whether a `{` after an expression is a closure (not in `if x {`)
     std::vector<std::pair<std::size_t, Token>> cuts_;   // the tokens `take_greater` cut, as they were
@@ -97,7 +105,8 @@ private:
 
     // ---- expressions
     const Expr* expression();
-    const Expr* operand();
+    const Expr* operand(int least = kAssign + 1);
+    const Expr* conditional();
     const Expr* prefixed();
     const Expr* postfixed(const Expr* e);
     const Expr* primary();
@@ -106,6 +115,16 @@ private:
     const Expr* closure();
     void closure_signature(ClosureExpr& c);
     const Expr* bracketed();
+    const Expr* key_path();
+    std::string arguments_as_text();
+    struct Inside {   // sets a count until it goes
+        Inside(int& count, int value) : count_(count), before_(std::exchange(count, value)) {}
+        ~Inside() { count_ = before_; }
+        Inside(const Inside&) = delete;
+        Inside& operator=(const Inside&) = delete;
+        int& count_;
+        int before_;
+    };
     std::vector<Argument> arguments(std::string_view close);
     std::vector<const Type*> name_generic_args();
     bool closure_follows() const;
@@ -117,6 +136,7 @@ private:
     TuplePattern tuple_pattern(Binding binding);
     std::vector<Condition> conditions();
     std::vector<CaseItem> case_items();
+    void wrapped(const Decl& d, std::vector<const Decl*>& out);
     Body block();
     Body statements_to_case();
     const Stmt* statement();

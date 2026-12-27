@@ -46,8 +46,8 @@ struct Held {
     int fclose(std::FILE* file);
     std::size_t fread(void* to, std::size_t size, std::FILE* file);
     std::size_t fwrite(const void* from, std::size_t size, std::FILE* file);
-    int fseek(std::FILE* file, long offset);   /* from the start */
-    long ftell(std::FILE* file);
+    int fseek(std::FILE* file, std::ptrdiff_t offset);   /* from the start */
+    std::ptrdiff_t ftell(std::FILE* file);
     int ferror(std::FILE* file);
     std::FILE* keep(MemoryFile* file);
     MemoryFile* in_memory(std::FILE* file);    /* null: a file of the disk */

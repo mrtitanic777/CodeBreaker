@@ -1,0 +1,12 @@
+infix operator ~>
+func ~> (a: Int, f: (Int) -> Int) -> Int { f(a) }
+print(5 ~> { $0 + 1 }, 2 + 3 ~> { $0 * 2 })
+struct Tag: ExpressibleByStringLiteral, Hashable { let v: String; init(stringLiteral v: String) { self.v = v } }
+struct Bag: ExpressibleByArrayLiteral { var n: [Int]; init(arrayLiteral e: Int...) { n = e } }
+struct Env: ExpressibleByDictionaryLiteral { var k: [String]; init(dictionaryLiteral e: (String, Int)...) { k = e.map { $0.0 } } }
+func use(_ t: Tag) -> String { t.v }
+let g: Bag = [3, 4]; let v: Env = ["a": 1, "b": 2]; print(use("hey"), g.n, v.k, (["x", "y"] as Set<Tag>).count)
+precedencegroup Pipe { associativity: left; higherThan: AssignmentPrecedence }
+infix operator |>: Pipe
+func |> <A, B>(x: A, f: (A) -> B) -> B { f(x) }
+let shown = 3 |> { $0 * 2 } |> { "n\($0)" }; print(shown, [1, 2] |> { $0.count })
