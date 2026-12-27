@@ -20,6 +20,19 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The CodeBreaker window runs on Linux** (2026-12-26), the same one as on Windows: every page, light and dark, its own title bar, files dropped in and
   the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
   commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.
+- **Seven faults in rebuilt Windows files** (2026-12-27), found by using Windows 95 with all of its rebuilt files:
+  - a record that says its own size holds everything that lies in it: Whiteboard crashed in USER's `GetMenuString`;
+  - a call through a pointer gets its arguments when other calls lie between pushing them and the call: SETUPX crashed in the Network settings;
+  - a pointer compared with the address of a local in a library compares the offsets, as the original does: a network card's Resources page stayed empty;
+  - a far address that is pushed is in the segment pushed before it: VER, SHELL and two more stopped Windows at its first start;
+  - Microsoft's 64-bit arithmetic (`_allmul`, `_aulldiv` and the others) stays the assembly it was written in: as C it gave back half of the result, in 62 of
+    Windows 95's 32-bit files. So does any function whose caller uses the upper half (EDX): KERNEL32's own product and difference put file times off, and
+    Windows said its files had been replaced with older ones;
+  - a function that goes by the processor's flags as a call left them stays assembly, with the functions that set them: C has no words for it, and Windows 95
+    stopped at its start;
+  - a record in a function's frame with an odd size keeps the places of what follows it: `VerQueryValue` read two bytes off, and Setup reported an error.
+- **`regress install --replace LIST`** (2026-12-26) puts more rebuilt files on the Windows 95 CD it makes: each line is `original=ours`, and every file on the CD
+  with the original's bytes becomes ours, whatever its name or cabinet.
 - **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files,
   670 functions were kept as assembly and about 380 are now.
   - The pretend objects a function is tried on have methods that lead somewhere, and something before them, as a class's second interface has; the arguments of

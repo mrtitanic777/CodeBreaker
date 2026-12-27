@@ -276,6 +276,19 @@ Report run(Tier tier, const Services& s, const Options& o) {
             r.notes.push_back("Setup's programs built from C (with the gate): " + text::join(as_c, ", "));
         }
     }
+    setup16::Replace more;
+    if (o.replace) {
+        const std::string list = fs::read_text(*o.replace);
+        for (const std::string_view raw : text::split(list, '\n')) {
+            const std::string_view line = text::trim(raw);
+            if (line.empty() || line.front() == '#') continue;
+            const std::size_t at = line.rfind('=');
+            const stdfs::path original = fs::from_text(line.substr(0, at)), ours = at == std::string_view::npos ? stdfs::path() : fs::from_text(line.substr(at + 1));
+            if (!stdfs::is_regular_file(original) || !stdfs::is_regular_file(ours)) throw UsageError(std::format("--replace: not two files: {}", line));
+            more[setup16::by_content(fs::read_file(original))] = ours;
+        }
+        r.notes.push_back(std::format("--replace {}: {} more files, put where the CD has their originals", fs::to_text(*o.replace), more.size()));
+    }
     if (o.only.empty()) {
         for (const Expected& e : kStatusNumbers) {
             for (const Built& b : r.built) {
@@ -291,6 +304,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
         stdfs::create_directories(*o.keep_built, ec);
         for (const auto& [name, image] : replace) stdfs::copy_file(image, *o.keep_built / (name), stdfs::copy_options::overwrite_existing, ec);
     }
+    replace.insert(more.begin(), more.end());
     build_lock.release();
     if (!all_linked) {
         r.notes.push_back("a module did not link: nothing was booted");
@@ -589,6 +603,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},
                     cli::Option{"--only", "", "rebuild only these modules, the rest stay the originals (a look, not the regression)", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
+                    cli::Option{"--replace", "", "more files for Setup's CD: a list of original=ours lines; every file with the original's bytes becomes ours", cli::Arg::Value, "LIST"},
                     cli::Option{"--built", "", "build nothing: boot the images kept in this folder by --keep-built (those --only names, or all)", cli::Arg::Value, "DIR"},
                     cli::Option{"--to-page", "", "install: end each run at this page of Setup's wizard (License 1 ... Start Copying 10), PASS when it shows", cli::Arg::Value, "N"},
                     cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL", cli::Arg::Value, "NAME,..."},
@@ -616,6 +631,7 @@ cli::Command command(const config::Config& config) {
             for (const std::string_view part : text::split_trim(list, ',')) o.only.push_back(text::upper(part));
         if (const auto v = args.value("keep-built")) o.keep_built = fs::from_text(*v);
         if (const auto v = args.value("built")) o.built = fs::from_text(*v);
+        if (const auto v = args.value("replace")) o.replace = fs::from_text(*v);
         if (const auto v = args.integer<int>("to-page")) o.to_page = *v;
         for (const std::string& list : args.values("c"))
             for (const std::string_view part : text::split_trim(list, ',')) o.from_c.push_back(text::upper(part));

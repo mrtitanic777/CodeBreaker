@@ -992,6 +992,32 @@ CB_TEST("decompile.describe.arguments_pushed_before_a_call_for_the_others", [] {
     CB_CHECK(choice(4).find("\t4\t__stdcall16far") != string::npos);   // (the ways disagree)
 });
 
+// A call through a pointer whose caller takes the arguments off itself: `add sp, n` says how many, those pushed before the calls that find the pointer
+// too (SETUPX's FCEGETOTHERVALUE). Not where a call between left its own there for the same `add sp`.
+CB_TEST("decompile.describe.arguments_pushed_before_the_calls_that_find_the_pointer", [] {
+    const auto line = [](bool cleaned, std::uint8_t takes_off) {
+        Bytes code{0x55, 0x8B, 0xEC, 0x90, 0x6A, 1, 0x6A, 2, 0x6A, 3, 0x0E, 0xE8, 0x12, 0x00};       // push 1 / push 2 / push 3 / push cs / call 20h (a word, left)
+        if (cleaned) code.insert(code.end(), {0x83, 0xC4, 0x02});                                // add sp, 2
+        code.insert(code.end(), {0x8B, 0xD8, 0xFF, 0x9F, 0x54, 0x0E, 0x83, 0xC4, takes_off, 0xC9, 0xC3});   // mov bx, ax / call far [bx+0E54h] / add sp, n
+        code.resize(0x20, 0x90);
+        code.insert(code.end(), {0x33, 0xC0, 0xCB});
+        dsc::NeDescription d;
+        d.images[1] = d.segment_bytes[1] = code;
+        d.code[1] = static_cast<std::int64_t>(code.size());
+        for (const std::int64_t at : {0x00, 0x20}) {
+            d.names[dsc::address(1, at)] = "f" + std::to_string(at);
+            d.where_map[dsc::address(1, at)] = {1, static_cast<std::uint32_t>(at)};
+        }
+        const string call = std::format("O\t{:x}\t", dsc::address(1, cleaned ? 0x13 : 0x10));
+        for (const string& l : dsc::call_overrides(d))
+            if (l.starts_with(call)) return l;
+        return string();
+    };
+    CB_CHECK(line(true, 4).find("\t4\t__cdecl16far") != string::npos);
+    CB_CHECK_EQ(line(false, 6), "");   // (the called function's word is among the six)
+    CB_CHECK_EQ(line(true, 8), "");    // (more than was pushed)
+});
+
 // Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.
 CB_TEST("decompile.describe.a_dos_service_that_keeps_the_segments", [] {
     const auto keeps = [](const Bytes& code, const std::set<std::int64_t>& joins = {}) {

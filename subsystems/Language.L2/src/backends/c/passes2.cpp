@@ -995,7 +995,7 @@ bool calls_with(const std::string& text, const std::string& arr) {
 
 int64_t elem16(const std::string& typ0) {
     std::string typ = py::strip(typ0);
-    if (py::endswith(typ, "*")) return 2;
+    if (py::endswith(typ, "*")) return typ.find("__far") != std::string::npos || typ.find("__near32") != std::string::npos ? 4 : 2;
     char last = typ.empty() ? 0 : typ.back();
     if (last == '1') return 1;
     if (last == '2') return 2;
@@ -1532,6 +1532,22 @@ static std::map<std::string, bool> kept_places(const Nodes& nodes) {
     return out;
 }
 
+// The locals set to a number by themselves, or an array's first element, and the number: `x = 0x1e`, `x[0] = 0x1e`.
+static std::map<std::string, std::int64_t> numbers_set(const Nodes& nodes) {
+    std::map<std::string, std::int64_t> out;
+    for (const auto& np : nodes) {
+        const X& a = np.e;
+        if (a.get("node") != "Assign" || py::truthy(a.get("op"))) continue;
+        X target = a.get("target");
+        if (target.get("node") == "Index" && target.get("index").get("node") == "Lit" && lit(target.get("index")) == "0") target = target.get("arr");
+        if (target.get("node") != "Name") continue;
+        X value = a.get("value");
+        while (value.get("node") == "Paren" || value.get("node") == "Cast") value = value.get("x");
+        if (value.get("node") == "Lit" && value.get("value").is_int()) out.emplace(name_of(target), value.get("value").as_int());
+    }
+    return out;
+}
+
 void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__(?:far|near32)\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
     std::vector<X> locs = live_locals();
@@ -1673,6 +1689,14 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             widen(n, name, d.off - place);
             break;
         }
+    }
+    // A record that says its own size: its first field is set to a number, and that many bytes from it are in the frame (Windows' `cbSize`).
+    std::vector<std::pair<int64_t, int64_t>> sized;   // (its place and its end)
+    for (const auto& [name, bytes] : numbers_set(nodes)) {
+        const D* const d = dfind(name);
+        constexpr std::int64_t kSmallest = 8, kSavedBp = 2;
+        if (!d || d->size < 2 || bytes < kSmallest || bytes <= d->size || bytes > d->off - kSavedBp || !lv.passed(name) || !(d->is_array || lv.addressed(name))) continue;
+        sized.push_back({d->off, d->off - bytes});
     }
     // A local a loop walks from is as long as the loop goes: what lies in that is part of it, and what is just before it (the record's first word, set
     // beside the loop) one record with it, where its address is passed on. Kept as locals of their own, the compiler laid them out where it liked, and the loop
@@ -1968,6 +1992,24 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             after = next != decl.end() ? &*next : nullptr;
         }
     }
+    // All that lies in a record that says its size is of it, whether it is read, set or both: USER's GetMenuString gives a menu item of 1Eh bytes whose last word
+    // holds the text's room, set before the call and read after it. Kept apart, the callee wrote the length over the saved SI, and Whiteboard died of it.
+    int64_t sized_end = -1;   // (the last one's end, where a field of it that nothing names may lie)
+    for (const auto& [place, end] : sized) {
+        std::vector<std::pair<std::string, D>> run;
+        bool begins = false, whole = true;
+        for (const auto& nd : decl) {
+            const D& d = nd.second;
+            if (d.size <= 0 || d.off <= end || d.off - d.size >= place) continue;
+            begins |= d.off == place;
+            whole &= d.off <= place && d.off - d.size >= end;
+            run.push_back(nd);
+        }
+        if (!begins || !whole) continue;
+        for (const auto& r : run)
+            if (!in_arrays(r.first)) arrays.push_back(r);
+        sized_end = sized_end < 0 ? end : std::min(sized_end, end);
+    }
     for (size_t k = arrays.size(); k-- > 0;)   // (one found by two of these ways is there once)
         if (std::find_if(arrays.begin(), arrays.begin() + k, [&](const auto& x) { return x.first == arrays[k].first; }) != arrays.begin() + k) arrays.erase(arrays.begin() + k);
     if (arrays.empty()) {
@@ -2073,7 +2115,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             arrays.insert(arrays.end(), run.begin(), run.end());
         }
     }
-    if (arrays.size() >= 2 || (to_the_top && !arrays.empty())) {
+    if (arrays.size() >= 2 || ((to_the_top || sized_end >= 0) && !arrays.empty())) {
         auto ord = arrays;
         std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
             return -a.second.off < -b.second.off;
@@ -2088,10 +2130,17 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
                 ok = false;
                 break;
             }
-            fields.push_back("  " + py::strip(d.line));
+            // (an array of no whole number of elements ends in bytes: VER's VerQueryValue has a record it names the first four bytes of, and a word at 0Ah in it;
+            // three doublewords there put that word at 0Ch, and what VerQueryValue gave back was two bytes off)
+            const int64_t each = d.is_array ? elem_size(d.typ) : 1, over = each > 1 ? d.size % each : 0;
+            if (over > 0 && d.size > each) {
+                fields.push_back("  " + py::strip(resized(d.line, d.size / each)));
+                fields.push_back("    uint1 codebreaker_gap" + std::to_string(k) + "b [" + std::to_string(over) + "];");
+            } else fields.push_back("  " + py::strip(d.line));
             atb = d.off - d.size;
         }
         if (room_after > 0 && !to_the_top && atb) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(room_after) + "];");
+        else if (!to_the_top && sized_end >= 0 && atb && *atb > sized_end) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(*atb - sized_end) + "];");
         if (to_the_top && atb && *atb > 0) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(*atb) + "];");
         if (ok) {
             for (auto& x : ord) replace(x.second.line, "");
@@ -2307,6 +2356,53 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>&) {
         if (ptr[0] != ptr[1])
             for (int k = 0; k < 2; k++)
                 if (ptr[k]) rewrite(sides[k], [](const X& x) { return "(uint4)" + raw_now(x); });
+    }
+}
+
+// A library's stack is not in its data segment. A near pointer compared with the address of a local as pointers has DS compared with SS too, and they are
+// never the same; the original compares the offsets (NETDI's 17:0CB2, `strstr(name, prefix) == name`: a network card's page of resources stayed empty).
+void p_stack_compares(Nodes& nodes, const std::set<std::string>&) {
+    if (!now->sixteen || !now->f.stack_apart) return;
+    // whether it is the address of something on the stack (`&xStack_94`, `&a3`, an array's name), or a near pointer that is none.
+    std::set<std::string> on_stack, stack_arrays, ptrs;
+    for (auto& v : now->locals)
+        if (const std::string name = sym_name_of(v).value_or(""); !name.empty()) {
+            on_stack.insert(name);
+            if (v.get("type").get("kind") == "array") stack_arrays.insert(name);
+            else if (v.get("type").get("kind") == "ptr") ptrs.insert(name);
+        }
+    for (auto& p : stmts(now->doc.get("params"))) {
+        on_stack.insert(param_name(p));
+        if (p.get("type").get("kind") == "ptr") ptrs.insert(param_name(p));
+    }
+    std::function<bool(const X&)> stack_address = [&](const X& n) -> bool {
+        const X node = n.get("node");
+        if (node == "Paren") return stack_address(at(n, "x"));
+        if (node == "Name") return !field_sym(n) && stack_arrays.count(name_of(n)) != 0;
+        if (node == "Binary" && (n.get("op") == "+" || n.get("op") == "-")) return stack_address(at(n, "left"));
+        if (node != "Unary" || n.get("op") != "&" || py::truthy(n.get("postfix"))) return false;
+        X base = at(n, "x");
+        while (base.get("node") == "Paren") base = at(base, "x");
+        return base.get("node") == "Name" && !field_sym(base) && on_stack.count(name_of(base)) != 0;
+    };
+    std::function<bool(const X&)> near_pointer = [&](const X& n) -> bool {
+        const X node = n.get("node");
+        if (node == "Paren") return near_pointer(at(n, "x"));
+        if (node == "Binary" && (n.get("op") == "+" || n.get("op") == "-")) return near_pointer(at(n, "left"));
+        if (node == "Cast") {
+            const std::string type = cast_type(n);
+            return py::endswith(py::replace(type, " ", ""), "*") && type.find("__far") == std::string::npos && !py::startswith(type, "code");
+        }
+        return node == "Name" && !field_sym(n) && ptrs.count(name_of(n)) != 0 && now->far.count(name_of(n)) == 0;
+    };
+    const IdSet seen = seen_now();
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X op = e.get("op");
+        if (at(e, "node") != "Binary" || !(op == "<=" || op == ">=" || op == "<" || op == ">" || op == "==" || op == "!=") || in_whole(e) || !seen.count(id(e))) continue;
+        const X sides[2] = {at(e, "left"), at(e, "right")};
+        if (!(stack_address(sides[0]) && near_pointer(sides[1])) && !(stack_address(sides[1]) && near_pointer(sides[0]))) continue;
+        for (const X& side : sides) rewrite(side, [](const X& x) { return x.get("node") == "Binary" ? "(uint2)(" + raw_now(x) + ")" : "(uint2)" + raw_now(x); });
     }
 }
 

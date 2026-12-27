@@ -380,6 +380,67 @@ CB_TEST("verify.gate16.setup16.make_cd_replaces_a_file_of_another_cabinet_and_ke
     CB_CHECK_EQ(Cd::files_of(out, "MINI.CAB", scratch).size(), 2u);
 });
 
+// An installed Windows' files go back where they came from by their bytes: in any cabinet, loose, and in MINI.CAB; a file of the same name with other bytes stays.
+CB_TEST("verify.gate16.setup16.make_cd_replaces_files_by_their_content", [] {
+    Cd cd;
+    const stdfs::path plain = cd.dir.path() / "plain.iso", out = cd.dir.path() / "out.iso", scratch = cd.dir.path() / "scratch";
+    fs::make_dirs(scratch);
+    make_cd(cd.config, plain, {});
+    const Bytes b = Cd::files_of(plain, "PRECOPY1.CAB", scratch).at("B.EXE"), setup = formats::iso9660::Volume(plain).read("/WIN95/SETUP.EXE");
+    const Bytes mini = fs::read_file(testdata("original/MINI2.DLL"));
+    make_cd(cd.config, out, {{by_content(b), cd.file("installed-b", "OUR B")}, {by_content(setup), cd.file("installed-setup", "OUR SETUP")},
+                             {by_content(mini), cd.file("installed-mini", "OUR MINI")}, {by_content(as_bytes("A.EXE")), cd.file("a.exe", "NOT ON THE CD")}});
+    const auto pre1 = Cd::files_of(out, "PRECOPY1.CAB", scratch);
+    CB_CHECK_EQ(text_of(pre1.at("B.EXE")), "OUR B");
+    CB_CHECK(text_of(pre1.at("A.EXE")).starts_with("a-original-"));
+    CB_CHECK(text_of(Cd::files_of(out, "PRECOPY2.CAB", scratch).at("C.EXE")).starts_with("c-original-"));
+    CB_CHECK_EQ(text_of(formats::iso9660::Volume(out).read("/WIN95/SETUP.EXE")), "OUR SETUP");
+    CB_CHECK_EQ(text_of(Cd::files_of(out, "MINI.CAB", scratch).at("MINI2.DLL")), "OUR MINI");
+    // (a name given as well comes first)
+    make_cd(cd.config, out, {{by_content(b), cd.file("installed-b", "OUR B")}, {"B.EXE", cd.file("setups-b", "SETUP'S B")}});
+    CB_CHECK_EQ(text_of(Cd::files_of(out, "PRECOPY1.CAB", scratch).at("B.EXE")), "SETUP'S B");
+});
+
+// A set's first cabinet may name one of another set before it, which does not name it as its next: Windows 95's WIN95_02 names PRECOPY2. All of WIN95_02 to
+// WIN95_28 stayed as they were, and the install that passed had 20 of our 482 files.
+CB_TEST("verify.gate16.setup16.make_cd_replaces_a_file_of_a_set_that_names_another_before_it", [] {
+    Cd cd;
+    const stdfs::path two = cd.dir.path() / "two.iso", out = cd.dir.path() / "out.iso", scratch = cd.dir.path() / "scratch";
+    fs::make_dirs(scratch);
+    stdfs::copy_file(cd.config.setup_iso, two);
+    {
+        formats::iso9660::Volume iso(two, formats::iso9660::Access::ReadWrite);
+        const std::vector<formats::cab::SourceFile> c{{"C.EXE", as_bytes("c alone")}}, ab{{"A.EXE", as_bytes("a here")}, {"B.EXE", as_bytes("b here")}};
+        formats::cab::WriteOptions first, second;
+        first.set_id = 77;
+        second.set_id = 78;
+        second.index = 2;
+        second.prev = {.cabinet = "PRECOPY2.CAB", .disk = "2"};
+        iso.replace("/WIN95/PRECOPY2.CAB", formats::cab::build(c, first));
+        iso.replace("/WIN95/PRECOPY1.CAB", formats::cab::build(ab, second));
+    }
+    cd.config.setup_iso = two;
+    make_cd(cd.config, out, {{by_content(as_bytes("b here")), cd.file("installed-b", "OUR B")}});
+    const auto files = Cd::files_of(out, "PRECOPY1.CAB", scratch);
+    CB_CHECK_EQ(text_of(files.at("B.EXE")), "OUR B");
+    CB_CHECK_EQ(text_of(files.at("A.EXE")), "a here");
+    CB_CHECK_EQ(text_of(Cd::files_of(out, "PRECOPY2.CAB", scratch).at("C.EXE")), "c alone");
+});
+
+// Setup marks some files with its own Windows' version as it installs them: they are the CD's all the same.
+CB_TEST("verify.gate16.setup16.a_file_marked_by_setup_is_the_one_on_the_cd", [] {
+    Bytes on_cd(0x100, 0);
+    on_cd[0] = 'M', on_cd[1] = 'Z', on_cd[0x3C] = 0x80, on_cd[0x80] = 'N', on_cd[0x81] = 'E', on_cd[0xBE] = 0x0A, on_cd[0xBF] = 0x03;
+    Bytes installed = on_cd, other = on_cd;
+    installed[0xBE] = 0x00, installed[0xBF] = 0x04;
+    other[0xC0] = 1;
+    CB_CHECK_EQ(by_content(installed), by_content(on_cd));
+    CB_CHECK(by_content(other) != by_content(on_cd));
+    Bytes cut = on_cd;
+    cut[0x3C] = 0xF0;   // (a header beyond the file's end is none)
+    CB_CHECK(by_content(cut) != by_content(on_cd));
+});
+
 CB_TEST("verify.gate16.setup16.make_cd_replaces_a_loose_file", [] {
     Cd cd;
     const stdfs::path out = cd.dir.path() / "out.iso";

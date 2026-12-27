@@ -4,6 +4,7 @@
 // and the linker is told the original's base, subsystem, imports (by name, by ordinal, or by a name C cannot spell) and exports.
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <map>
 #include <set>
@@ -111,6 +112,23 @@ std::map<std::string, std::string> decorated(const std::set<std::string>& names,
 }
 
 }  // namespace
+
+bool internal::long_arithmetic(std::optional<ByteView> code) {
+    using namespace std::string_view_literals;
+    static constexpr std::array kBeginnings = {
+        "\x8B\x44\x24\x08\x8B\x4C\x24\x10\x0B\xC8\x8B\x4C\x24\x0C\x75\x09\x8B\x44\x24\x04\xF7\xE1\xC2\x10"sv,   // _allmul
+        "\x53\x56\x8B\x44\x24\x18\x0B\xC0\x75\x18\x8B\x4C\x24\x14"sv,                                       // _aulldiv
+        "\x53\x8B\x44\x24\x14\x0B\xC0\x75\x18\x8B\x4C\x24\x10"sv,                                           // _aullrem
+        "\x57\x56\x53\x33\xFF\x8B\x44\x24\x14\x0B\xC0\x7D\x14"sv,                                           // _alldiv
+        "\x53\x57\x33\xFF\x8B\x44\x24\x10\x0B\xC0\x7D\x14"sv,                                               // _allrem
+        "\x80\xF9\x40\x73\x15\x80\xF9\x20\x73\x06\x0F\xA5"sv,                                               // _allshl
+        "\x80\xF9\x40\x73\x16\x80\xF9\x20\x73\x06\x0F\xAD"sv,                                               // _allshr
+        "\x80\xF9\x40\x73\x15\x80\xF9\x20\x73\x06\x0F\xAD"sv,                                               // _aullshr
+    };
+    if (!code) return false;
+    const std::string_view bytes(reinterpret_cast<const char*>(code->data()), code->size());
+    return std::ranges::any_of(kBeginnings, [&](std::string_view beginning) { return bytes.starts_with(beginning); });
+}
 
 static constexpr std::uint32_t kShared = 0x10000000, kWritable = 0x80000000;   // of a section's characteristics
 
@@ -232,6 +250,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                     std::string_view(m.preamble).substr(p, m.preamble.find(" value", p) - p).find("[edx]") != std::string_view::npos)
                     by_code.try_emplace(start, "it is given registers and calls through a pointer, which may take them as well");
             if (uses.segments) by_code.try_emplace(start, "it loads a segment register");
+            if (internal::long_arithmetic(pe.read_rva(start - image_base, 24))) by_code.try_emplace(start, "the compiler's 64-bit arithmetic, written as assembly: its result is in EDX and EAX");
             if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
         }
         for (const std::uint64_t start : starts) {
@@ -240,6 +259,47 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (!uses.hands_eax.empty()) by_code.try_emplace(start, "it hands a value on in EAX");
             for (const std::uint64_t to : uses.hands_eax) by_code.try_emplace(to, "it is handed a value in EAX");
             for (const std::uint64_t to : uses.entered) by_code.try_emplace(to, "it is entered in the middle, a distance from its beginning");
+        }
+        // (KERNEL32 multiplies and subtracts 64 bits in functions of its own. As C they gave 32: every time of a file was off by the time zone's upper half)
+        const auto gives_64 = [&](std::uint64_t function) {
+            const auto name = at.find(function);
+            const std::string* text = name == at.end() ? nullptr : m.texts.find(name->second);
+            if (text == nullptr) return false;
+            static const Regex wide(R"((?:^|\n)(?:int8|uint8|undefined8|xunknown8|__int64|unsigned __int64)\s)");
+            return wide.test(*text);
+        };
+        // (KERNEL32's sub_0046F4 calls through a table and goes on by the zero flag that comes back: C gave USER a pointer to nothing)
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            if (uses.flags) by_code.try_emplace(start, "it goes by the flags a function it calls leaves");
+            for (std::uint64_t to : uses.gives_flags) {
+                static constexpr const char* kWhy = "its caller goes by the flags it leaves";
+                if (std::ranges::binary_search(starts, to)) {
+                    by_code.try_emplace(to, kWhy);
+                    continue;
+                }
+                for (; to >= image_base; to += 4) {   // (a table: as long as it names functions)
+                    const std::optional<ByteView> word = pe.read_rva(to - image_base, 4);
+                    if (!word || word->size() < 4) break;
+                    const std::uint64_t function = (*word)[0] | std::uint64_t((*word)[1]) << 8 | std::uint64_t((*word)[2]) << 16 | std::uint64_t((*word)[3]) << 24;
+                    if (!std::ranges::binary_search(starts, function)) break;
+                    by_code.try_emplace(function, kWhy);
+                }
+            }
+        }
+        std::set<std::uint64_t> wide;
+        for (const std::uint64_t start : starts)
+            for (const std::uint64_t to : pieces->uses(start).wide) {
+                if (gives_64(to)) continue;
+                wide.insert(to);
+                by_code.try_emplace(start, "it uses the upper half of a function's 64 bits, which its C has as 32");
+            }
+        for (std::vector<std::uint64_t> left(wide.begin(), wide.end()); !left.empty();) {
+            const std::uint64_t function = left.back();
+            left.pop_back();
+            by_code.try_emplace(function, "its caller reads EDX as it left it, and its C says 32 bits");
+            for (const std::uint64_t to : pieces->uses(function).passes)
+                if (!gives_64(to) && wide.insert(to).second) left.push_back(to);
         }
         // What the module takes off the stack behind a call says how many arguments that function has at least: C that gives it fewer lost one (CS3KIT opened
         // its own file with two of four, MSVCRT40's iswpunct asked iswctype for no kind).

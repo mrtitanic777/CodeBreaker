@@ -797,6 +797,17 @@ CB_TEST("build.module.a_drivers_service_is_asked_with_its_number_in_ax", [] {
     CB_CHECK_EQ(service_asked("int2 f()\n{\n  return g();\n}", 1), "int2 f()\n{\n  return g();\n}");
 });
 
+CB_TEST("build.module.microsofts_64_bit_arithmetic_is_known_by_its_beginning", [] {
+    // ADVAPI32's _aulldiv as C gave back the lower half of a quotient: its check of a signature never ended
+    const Bytes aulldiv = {0x53, 0x56, 0x8B, 0x44, 0x24, 0x18, 0x0B, 0xC0, 0x75, 0x18, 0x8B, 0x4C, 0x24, 0x14, 0x8B, 0x44};
+    const Bytes allshl = {0x80, 0xF9, 0x40, 0x73, 0x15, 0x80, 0xF9, 0x20, 0x73, 0x06, 0x0F, 0xA5, 0xC2};
+    CB_CHECK(internal::long_arithmetic(ByteView(aulldiv)));
+    CB_CHECK(internal::long_arithmetic(ByteView(allshl)));
+    CB_CHECK(!internal::long_arithmetic(ByteView(aulldiv).subspan(1)));   // (from inside it)
+    CB_CHECK(!internal::long_arithmetic(ByteView(aulldiv).first(13)));    // (cut off)
+    CB_CHECK(!internal::long_arithmetic(std::nullopt));
+});
+
 CB_TEST("build.module.a_function_that_reads_its_callers_stack_has_a_frame", [] {
     // SUWIN's 1:1AFC: its fifth and sixth words, no other
     CB_CHECK_EQ(frame_for_stack_reads("int2 __cdecl16near f()\n{\n  return codebreaker_stack(int2, 0xa);\n}"),

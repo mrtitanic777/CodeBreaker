@@ -118,6 +118,9 @@ struct Options {
     // Nothing is built: the images of this folder (an earlier run's keep_built) are booted, those of them `only` names or all; a module with no
     // image there stays the original. The way to find which module of a failed run breaks it, a boot at a time.
     std::optional<std::filesystem::path> built;
+    // More files put on the CD: a text file of `original=ours` lines, two paths. Every file of the CD with the original's bytes becomes ours, whatever
+    // its name and cabinet (setup16::by_content): a whole installed Windows goes back on its CD. Setup's own programs still come from `built` or a build.
+    std::optional<std::filesystem::path> replace;
     // Setup's programs to build from C, gated as MINI.CAB's are, instead of all assembly (setup and install): the way to win their C
     // back a module at a time
     std::vector<std::string> from_c;

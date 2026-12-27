@@ -313,6 +313,44 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             return std::string(w);
         });
     }
+    // (KERNEL32's own 64-bit product and difference, which its caller keeps as `mov [ecx], eax / mov [ecx+4], edx`)
+    static const Regex puts_edx(R"(^\s*(?:(?:mov\w*|lea|pop|imul)\s+(?:edx|dx|dl|dh)\b|(?:xor|sub|sbb)\s+edx,\s*edx\b|or\s+edx,\s*(?:-1|0xffffffff)|(?:cdq|cwd|rdtsc)\b|i?mul\s[^,]*$))");
+    static const Regex behind_comma(R"(,.*\b(?:edx|dx|dl|dh)\b)"), divides(R"(^\s*i?div\b)");
+    std::optional<std::uint64_t> called;   // the function called last, while EDX is as it left it
+    const std::string* flags_of = nullptr;   // the call whose flags are still there (moving, pushing and popping leave them)
+    for (std::size_t k = first; k < end; ++k) {
+        const Assembly32::Line& line = listing_.lines[k];
+        if (line.label) continue;
+        const std::string_view m = mnemonic_of(line.text);
+        const bool on_flags = m.starts_with("set") || m.starts_with("cmov") || m == "adc" || m == "sbb" || m == "lahf" || m == "pushf" || m == "pushfd" || m == "into" ||
+                              (m.starts_with('j') && m != "jmp" && m != "jecxz" && m != "jcxz");
+        if (flags_of != nullptr && on_flags) {
+            out.flags = true;
+            (void)each_word(*flags_of, [&](std::string_view w) {
+                if (const auto a = label_address(w)) out.gives_flags.insert(*a);
+                return std::string(w);
+            });
+        }
+        if (m == "call" || (m == "db" && line.text.find("; call ") != std::string::npos)) flags_of = &line.text;
+        else if (m == "dd" && flags_of != nullptr && mnemonic_of(*flags_of) == "db") flags_of = &line.text;   // (`db 2Eh, 0FFh, 14h, 8Dh ; call cs:[ecx*4 + ..] / dd the table`)
+        else if (!m.starts_with("mov") && m != "push" && m != "pop" && m != "lea" && m != "xchg" && m != "nop" && m != "not") flags_of = nullptr;
+        std::string_view operands = text::trim(std::string_view(line.text).substr(line.text.find(m) + m.size()));
+        for (const std::string_view distance : {std::string_view("near "), std::string_view("short ")})
+            if (operands.starts_with(distance)) operands.remove_prefix(distance.size());
+        if (m == "call") {
+            called = label_address(operands);
+            continue;
+        }
+        if (m == "jmp")
+            if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to)) out.passes.insert(*to);
+        if (called && m.starts_with("ret")) out.passes.insert(*called);
+        if (m == "jmp" || m.starts_with("ret") || m == "db" || m == "dd" || m == "dw" || m == "int3") called.reset();
+        if (!called) continue;
+        const bool put = puts_edx.test(line.text);
+        const bool own = line.text.find("edx, edx") != std::string::npos && m != "mov";   // (`xor edx, edx` reads nothing)
+        if (put ? !own && behind_comma.test(line.text) : names_edx.test(line.text) || divides.test(line.text)) out.wide.insert(*called);
+        if (put || out.wide.contains(*called)) called.reset();
+    }
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     bool eax = false;
     for (std::size_t k = first; k < end; ++k) {

@@ -277,6 +277,77 @@ CB_TEST("build.module_asm32.a_value_handed_on_in_eax_is_seen", [] {
     CB_CHECK(p.uses(0x1020).hands_eax.empty());
 });
 
+// KERNEL32's own 64-bit product, and the function that keeps both its halves.
+CB_TEST("build.module_asm32.a_function_whose_edx_the_caller_reads_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call L1030");
+    line(0x1005, "    mov ecx, dword [ebp + 0xc]");
+    line(0x1008, "    mov dword [ecx + 0x4], edx");
+    line(0x100b, "    call L1040");
+    line(0x1010, "    xor edx, edx");
+    line(0x1012, "    push edx");
+    line(0x1013, "    call L1040");
+    line(0x1018, "    cdq");
+    line(0x1019, "    push edx");
+    line(0x101a, "    call L1040");
+    line(0x101f, "    mov dl, byte [eax]");
+    line(0x1021, "    ret");
+    line(0x1030, "L1030:");
+    line(0x1030, "    call L1050");
+    line(0x1035, "    ret");
+    line(0x1040, "L1040:");
+    line(0x1040, "    call L1050");
+    line(0x1045, "    imul dword [esp + 0x8]");
+    line(0x1049, "    jmp near L1000");
+    line(0x1050, "L1050:");
+    line(0x1050, "    call L1040");
+    line(0x1055, "    mov edx, dword [edx + 0x4]");
+    line(0x1058, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1030, 0x1040, 0x1050}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1000).wide == (std::set<std::uint64_t>{0x1030}));
+    CB_CHECK(p.uses(0x1000).passes.empty());
+    CB_CHECK(p.uses(0x1030).passes == (std::set<std::uint64_t>{0x1050}));
+    CB_CHECK(p.uses(0x1040).wide.empty());
+    CB_CHECK(p.uses(0x1040).passes == (std::set<std::uint64_t>{0x1000}));
+    CB_CHECK(p.uses(0x1050).wide == (std::set<std::uint64_t>{0x1040}));
+});
+
+// KERNEL32's sub_0046F4, whose C tested its own number in place of what the called function found.
+CB_TEST("build.module_asm32.a_function_that_goes_by_a_calls_flags_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call L1020");
+    line(0x1005, "    mov ecx, dword [ebp + 0x14]");
+    line(0x1008, "    jz short L100c");
+    line(0x100a, "    xor eax, eax");
+    line(0x100c, "L100c:");
+    line(0x100c, "    ret");
+    line(0x1010, "L1010:");
+    line(0x1010, "    call L1000");
+    line(0x1015, "    or eax, eax");
+    line(0x1017, "    jz short L1019");
+    line(0x1019, "L1019:");
+    line(0x1019, "    call L1000");
+    line(0x101e, "    jecxz L101f");
+    line(0x101f, "L101f:");
+    line(0x101f, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    db 0x2e,0xff,0x14,0x8d                  ; call dword ptr cs:[ecx*4 + 0x1040]");
+    line(0x1020, "    dd D1040");
+    line(0x1028, "    jz short L102a");
+    line(0x102a, "L102a:");
+    line(0x102a, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1010, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1020).flags);
+    CB_CHECK(p.uses(0x1020).gives_flags == (std::set<std::uint64_t>{0x1040}));
+    CB_CHECK(p.uses(0x1000).flags);
+    CB_CHECK(p.uses(0x1000).gives_flags == (std::set<std::uint64_t>{0x1020}));
+    CB_CHECK(!p.uses(0x1010).flags);
+});
+
 // KERNEL32's row of returns behind its handler of a fault: only the first was kept, and RealAudio Player crashed.
 CB_TEST("build.module_asm32.a_function_entered_at_a_distance_is_seen_and_kept_whole", [] {
     Assembly32 a;

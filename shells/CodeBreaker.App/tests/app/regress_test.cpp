@@ -224,6 +224,28 @@ CB_TEST("app.regress.built_boots_kept_images_and_builds_nothing", [] {
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, s, {.built = f.dir.path() / "nothing"}));
 });
 
+CB_TEST("app.regress.replace_puts_more_files_on_the_cd_by_their_originals_bytes", [] {
+    RegressFake f;
+    const rsfs::path keep = f.dir.path() / "kept", list = f.dir.path() / "files.txt", original = f.dir.path() / "o.dll", ours = f.dir.path() / "n.dll";
+    CB_CHECK(run(Tier::All15, f.services(), {.runs = 1, .keep_built = keep}).pass);
+    fs::write_text(original, "microsoft's");
+    fs::write_text(ours, "ours");
+    fs::write_text(list, "# an installed Windows\r\n" + fs::to_text(original) + "=" + fs::to_text(ours) + "\r\n");
+    setup16::Replace got;
+    Services s = f.services();
+    s.boot = [&](const setup16::Replace& replace, const std::string&) {
+        got = replace;
+        return setup16::Outcome{setup16::Verdict::Pass, {}};
+    };
+    const Report r = run(Tier::All15, s, {.runs = 1, .built = keep, .replace = list});
+    CB_CHECK(r.pass);
+    CB_CHECK_EQ(got.size(), std::size_t{16});
+    CB_CHECK(got.contains(setup16::by_content(as_bytes("microsoft's"))));
+    CB_CHECK(has(r.text(), "1 more files"));
+    fs::write_text(list, "nothing=here");
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, s, {.runs = 1, .built = keep, .replace = list}));
+});
+
 CB_TEST("app.regress.slow_cases_pass_on_exit_and_output_and_skip_what_is_not_there", [] {
     RegressFake f;
     const rsfs::path cases = f.dir.path() / "slow.json";

@@ -12,6 +12,8 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/socket.hpp"
 #include "core/text.hpp"
@@ -209,9 +211,33 @@ Bytes write_cabinet(const std::vector<std::pair<std::string, Bytes>>& files, con
     return cab::build(sources, options);
 }
 
-// Put the files of `rest` (upper-case names) in place on the open CD under /WIN95: a loose file replaced, a file in a
-// cabinet by the cabinet written again.
-void replace_on_cd(iso::Volume& cd, const Replace& rest, const stdfs::path& out) {
+constexpr std::string_view kByContent = "SHA256:";
+
+// The files to put in place: by name (upper case), and by the content of the one they replace.
+struct Wanted {
+    Replace names, contents;
+    std::set<std::string> used;   // (of the contents: those found on the CD)
+
+    explicit Wanted(const Replace& replace) {
+        for (const auto& [name, path] : replace) (name.starts_with(kByContent) ? contents : names).emplace(name, path);
+    }
+    bool has_name(std::string_view name) const { return names.contains(text::upper(name)); }
+    // What goes in place of the CD's file, if anything does.
+    std::optional<stdfs::path> of(std::string_view name, ByteView data) {
+        if (const auto it = names.find(text::upper(name)); it != names.end()) return it->second;
+        if (contents.empty()) return std::nullopt;
+        const auto it = contents.find(by_content(data));
+        if (it == contents.end()) return std::nullopt;
+        used.insert(it->first);
+        return it->second;
+    }
+};
+
+// Put the wanted files in place on the open CD under /WIN95: a loose file replaced, a file in a cabinet by the cabinet written again. `taken`:
+// the names that are in place already (MINI.CAB's), which here are other files of the same name.
+void replace_on_cd(iso::Volume& cd, Wanted& rest, const std::set<std::string>& taken, const stdfs::path& out) {
+    for (const std::string& name : taken) rest.names.erase(name);
+    if (rest.names.empty() && rest.contents.empty()) return;
     fs::ScopedTempDir work("cd", out.parent_path().empty() ? stdfs::path(".") : out.parent_path());   // (no copies left behind)
     std::set<std::string> loose;                         // every name in /WIN95
     for (const iso::Entry& e : cd.list(kCdFolder))
@@ -225,60 +251,108 @@ void replace_on_cd(iso::Volume& cd, const Replace& rest, const stdfs::path& out)
             cabs.emplace(name, cab::read(work.path() / name));
         }
     std::map<std::string, Bytes> replacements;           // /WIN95 name -> what to put there (sorted: replaced in order)
-    for (const auto& [name, path] : rest)
-        if (loose.contains(name))
-            replacements[name] = fs::read_file(path);    // (a loose file: SETUP.EXE)
+    for (const std::string& name : loose) {              // (a loose file: SETUP.EXE)
+        if (name.ends_with(".CAB") || (rest.contents.empty() && !rest.has_name(name))) continue;
+        if (const auto ours = rest.of(name, cd.read(std::format("{}/{}", kCdFolder, name)))) replacements[name] = fs::read_file(*ours);
+    }
+    // (by content: every cabinet's files are read, each once -- a continued one where it starts)
+    std::map<std::string, std::map<std::string, stdfs::path>> extracted;   // cabinet -> its files, by name
+    const auto files_of = [&](const std::string& name) -> const std::map<std::string, stdfs::path>& { return extracted.at(name); };
+    const auto extract = [&](const std::vector<std::string>& names) {
+        for (const std::string& name : names) extracted[name];
+        parallel::parallel_for(names.size(), [&](std::size_t k) {
+            for (const cab::Extracted& e : cab::extract(work.path() / names[k], work.path() / (names[k] + ".d"))) extracted.at(names[k])[e.name] = e.path;
+        });
+    };
+    const auto starts_here = [](const cab::FileEntry& e) { return e.folder != cab::kFromPrev && e.folder != cab::kPrevAndNext; };
+    std::map<std::pair<std::string, std::string>, stdfs::path> ours;       // (cabinet, file) -> what goes in its place
+    if (!rest.contents.empty()) {
+        std::vector<std::string> all;
+        for (const auto& [name, c] : cabs) if (name != "MINI.CAB") all.push_back(name);
+        extract(all);
+    }
+    for (const auto& [name, c] : cabs) {
+        if (name == "MINI.CAB") continue;                // (make_cd's)
+        for (const cab::FileEntry& e : c.files) {
+            if (!starts_here(e) || (rest.contents.empty() && !rest.has_name(e.name))) continue;
+            if (const auto path = rest.of(e.name, rest.contents.empty() ? Bytes{} : fs::read_file(files_of(name).at(e.name)))) ours[{name, e.name}] = *path;
+        }
+    }
     // A cabinet holding one of ours is written again -- with the whole set it belongs to: PRECOPY1's last three files run
     // on into PRECOPY2, and PRECOPY2 rewritten alone left PRECOPY1 pointing into a cabinet that no longer continued them
     // ("Could not decompress this Setup (.CAB) file"). Each file is now whole in the cabinet it starts in.
     std::set<std::string> todo;
     for (const auto& [name, c] : cabs) {
-        const bool holds_one = std::any_of(c.files.begin(), c.files.end(), [&](const cab::FileEntry& e) { return rest.contains(text::upper(e.name)); });
+        const bool holds_one = std::any_of(c.files.begin(), c.files.end(), [&](const cab::FileEntry& e) { return ours.contains({name, e.name}); });
         if (!holds_one)
             continue;
+        // (WIN95_02 names PRECOPY2 as the one before it, which names no next: another set, and the walk on from there never came to WIN95_02)
+        const auto before = [&](const std::string& at) -> std::optional<std::string> {
+            if (!cabs.at(at).prev) return std::nullopt;
+            const auto it = cabs.find(text::upper(cabs.at(at).prev->cabinet));
+            if (it == cabs.end() || !it->second.next || text::upper(it->second.next->cabinet) != at) return std::nullopt;
+            return it->first;
+        };
         std::string k = name;
         std::set<std::string> walked;                    // (a set that names itself: stop)
-        while (cabs.contains(k) && cabs.at(k).prev && walked.insert(k).second)
-            k = text::upper(cabs.at(k).prev->cabinet);
+        while (walked.insert(k).second)
+            if (const std::optional<std::string> one = before(k)) k = *one;
         walked.clear();
         while (cabs.contains(k) && walked.insert(k).second) {
             todo.insert(k);
             k = cabs.at(k).next ? text::upper(cabs.at(k).next->cabinet) : std::string();
         }
     }
-    for (const std::string& name : todo) {
+    const std::vector<std::string> writes(todo.begin(), todo.end());
+    if (std::vector<std::string> left; true) {
+        for (const std::string& name : writes) if (!extracted.contains(name)) left.push_back(name);
+        extract(left);
+    }
+    for (const std::string& name : writes) replacements[name];
+    parallel::parallel_for(writes.size(), [&](std::size_t k) {
+        const std::string& name = writes[k];
         const cab::Cabinet& c = cabs.at(name);
-        std::map<std::string, stdfs::path> got;          // every file of the cabinet, extracted (continued ones from its neighbours)
-        for (const cab::Extracted& e : cab::extract(work.path() / name, work.path() / (name + ".d")))
-            got[e.name] = e.path;
+        const std::map<std::string, stdfs::path>& got = files_of(name);   // (continued ones from its neighbours)
         std::vector<std::pair<std::string, Bytes>> files;
         for (const cab::FileEntry& e : c.files) {
-            if (e.folder == cab::kFromPrev || e.folder == cab::kPrevAndNext)
-                continue;                                // (continued: in the one before)
-            const auto ours = rest.find(text::upper(e.name));
-            files.emplace_back(e.name, fs::read_file(ours != rest.end() ? ours->second : got.at(e.name)));
+            if (!starts_here(e)) continue;               // (continued: in the one before)
+            const auto one = ours.find({name, e.name});
+            files.emplace_back(e.name, fs::read_file(one != ours.end() ? one->second : got.at(e.name)));
         }
         cab::WriteOptions options;
         options.set_id = c.set_id;
         options.index = c.index;
         options.prev = c.prev;
         options.next = c.next;
-        replacements[name] = write_cabinet(files, options);
-    }
+        replacements.at(name) = write_cabinet(files, options);
+    });
     for (const auto& [name, data] : replacements)
         cd.replace(std::format("{}/{}", kCdFolder, name), data);
 }
 
 }  // namespace
 
+std::string by_content(ByteView original) {
+    // Setup marks some 16-bit files as written for the Windows it installs (DLCNDI.DLL and USER.EXE say 3.10 on the CD and 4.00 on the disk): that word does not count.
+    constexpr std::size_t kHeaderAt = 0x3C, kExpectedWindows = 0x3E, kNeHeader = 0x40;
+    Bytes data(original.begin(), original.end());
+    if (data.size() >= kNeHeader && data[0] == 'M' && data[1] == 'Z') {
+        const std::size_t ne = data[kHeaderAt] | std::size_t{data[kHeaderAt + 1]} << 8 | std::size_t{data[kHeaderAt + 2]} << 16 | std::size_t{data[kHeaderAt + 3]} << 24;
+        if (ne <= data.size() - kNeHeader && data[ne] == 'N' && data[ne + 1] == 'E') data[ne + kExpectedWindows] = data[ne + kExpectedWindows + 1] = 0;
+    }
+    return std::string(kByContent) + text::upper(crypto::to_hex(crypto::sha256(data)));
+}
+
 void make_cd(const Config& config, const stdfs::path& out, const Replace& replace) {
-    const Replace up = upper_names(replace);
+    Wanted wanted(upper_names(replace));
     const cab::Cabinet mini = cab::read(config.cabinet());
     std::vector<std::pair<std::string, Bytes>> files;
     std::set<std::string> in_mini;
     for (const cab::FileEntry& e : mini.files) {
-        const auto ours = up.find(text::upper(e.name));
-        files.emplace_back(e.name, fs::read_file(ours != up.end() ? ours->second : config.original() / e.name));
+        const bool named = wanted.has_name(e.name);
+        Bytes data = named && wanted.contents.empty() ? Bytes{} : fs::read_file(config.original() / e.name);
+        if (const auto ours = wanted.of(e.name, data)) data = fs::read_file(*ours);
+        files.emplace_back(e.name, std::move(data));
         in_mini.insert(text::upper(e.name));
     }
     cab::WriteOptions options;
@@ -290,12 +364,13 @@ void make_cd(const Config& config, const stdfs::path& out, const Replace& replac
     cd.replace(std::format("{}/MINI.CAB", kCdFolder), cabinet);
     // The rest of Setup's own programs -- SUWIN, SETUPX and the others, in PRECOPY2.CAB, and SETUP.EXE loose beside the
     // cabinets -- rebuilt from ours where `replace` names them.
-    Replace rest;
-    for (const auto& [name, path] : up)
-        if (!in_mini.contains(name))
-            rest.emplace(name, path);
-    if (!rest.empty())
-        replace_on_cd(cd, rest, out);
+    replace_on_cd(cd, wanted, in_mini, out);
+    std::string missing;
+    for (const auto& [content, path] : wanted.contents)
+        if (!wanted.used.contains(content)) missing += (missing.empty() ? "" : ", ") + fs::to_text(path.filename());
+    if (!wanted.contents.empty())
+        log::warn(std::format("Setup's CD: {} of {} files put in place by their content{}{}", wanted.used.size(), wanted.contents.size(),
+                              missing.empty() ? "" : "; the CD has no such file outside its installers for: ", missing));
 }
 
 std::map<std::string, std::string> cabinet_originals(const stdfs::path& setup_iso, const std::set<std::string>& names, const stdfs::path& base) {

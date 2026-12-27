@@ -2361,6 +2361,7 @@ void p_near_to_far(Nodes& nodes, const std::set<std::string>& arrays);
 void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>& arrays);
 void p_code_pointers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
+void p_stack_compares(Nodes& nodes, const std::set<std::string>& arrays);
 void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2429,6 +2430,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"heading_facts", p_heading_facts},
         {"code_pointers", p_code_pointers},
         {"compare_as_numbers", p_compare_as_numbers},
+        {"stack_segment_stores", p_stack_compares},
         {"keep_frame", p_keep_frame},
         {"globals_through", p_globals_through},
         {"same_cast", p_same_cast},

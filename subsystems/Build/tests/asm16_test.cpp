@@ -481,6 +481,24 @@ CB_TEST("build.asm16.the_segment_of_a_far_address_is_its_functions", [] {
     CB_CHECK(!has(*g.text(), "seg _seg1"));
 });
 
+// A number pushed right after a selector is an offset in that selector's segment, whatever other selectors are near: VER's `push seg DGROUP; push 10h` is
+// data its 32-bit side connects to, and not the function at 10h of the code segment in the table before it.
+CB_TEST("build.asm16.a_pushed_far_address_is_in_the_segment_pushed_before_it", [] {
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 13;
+    r.publics = {{0, "_f1_0"}};
+    // push seg 1 / push 20h / push seg 2 / push 10h / retf: 1:0010 is a function, 2:0010 is none
+    const Bytes code{0x68, 0xFF, 0xFF, 0x68, 0x20, 0x00, 0x68, 0xFF, 0xFF, 0x68, 0x10, 0x00, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {{2, 0, 1, 1, 0}, {2, 0, 7, 2, 0}}));
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(*f.text(), "offset _f1_20"));
+    CB_CHECK(!has(*f.text(), "_f1_10"));
+});
+
 // A jump into the middle of a call written by name (one read from the middle of another instruction: USER's 28:1200) is its bytes, not a jump to a label
 // nothing defines.
 CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {

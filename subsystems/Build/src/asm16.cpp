@@ -880,11 +880,15 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
         if (!imm16_form) continue;   // (an imm16 form: push, mov reg / mem)
         const std::uint16_t value = static_cast<std::uint16_t>(data[data.size() - 2] | (data[data.size() - 1] << 8));
         if (!value) continue;
+        // (in the exact shape of a far pointer its selector says whose offset it is: VER's `push seg DGROUP; push 10h` is the data its 32-bit side
+        // connects to, not the function at 4:0010, whose selector is in the table before -- Windows' first start died in ThunkConnect16)
+        const std::optional<std::uint16_t> its_own = pointer_selector(md, at, i, selectors);
         std::set<std::uint16_t> segs;
+        if (its_own) segs.insert(*its_own);
         for (const auto& [o, t] : selectors) {
-            if (near_to(o, at)) segs.insert(t);
+            if (!its_own && near_to(o, at)) segs.insert(t);
         }
-        if (std::any_of(own.begin(), own.end(), [&](std::uint32_t a) { return near_to(a, at); })) segs.insert(seg);
+        if (!its_own && std::any_of(own.begin(), own.end(), [&](std::uint32_t a) { return near_to(a, at); })) segs.insert(seg);
         std::set<std::string> names;
         for (const std::uint16_t t : segs) {
             if (const auto n = named(symbol_for(FunctionRef{t, value}))) names.insert(*n);
@@ -895,10 +899,9 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
             // with it when that was rebuilt from C): that place is an entry of its own. Only in the exact shapes of a
             // far pointer -- a number merely near a selector is not one (taken loosely, 126 of USER's functions went
             // back to assembly for constants)
-            const auto t = pointer_selector(md, at, i, selectors);
-            if (t) {
-                const auto limit = code_segments_.find(*t);
-                if (value < (limit == code_segments_.end() ? 0u : limit->second)) raw_far_entries_.insert({*t, value});
+            if (its_own) {
+                const auto limit = code_segments_.find(*its_own);
+                if (value < (limit == code_segments_.end() ? 0u : limit->second)) raw_far_entries_.insert({*its_own, value});
             }
             continue;
         }

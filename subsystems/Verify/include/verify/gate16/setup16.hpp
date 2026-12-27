@@ -132,8 +132,11 @@ std::filesystem::path qemu_for(const std::filesystem::path& qemu, std::string_vi
 std::string available_accel(const std::filesystem::path& qemu);
 
 // The files to put in place of Setup's own, by name (case does not matter): MINI.CAB's modules, or SUWIN, SETUPX and
-// the others of PRECOPY2.CAB, or SETUP.EXE beside the cabinets.
+// the others of PRECOPY2.CAB, or SETUP.EXE beside the cabinets. A name may be a file's content instead, `by_content(original)`: every file of
+// the CD with those bytes, whatever its name and wherever it is, MINI.CAB's too. That is how the files of an installed Windows go back to where
+// they came from: Setup's own USER.EXE is another file than the installed one, and both have the name. A name given as well comes first.
 using Replace = std::map<std::string, std::filesystem::path>;
+std::string by_content(ByteView original);
 
 // Setup's CD at `out`, with MINI.CAB rebuilt from the original's files, `replace` in place of some. The rest of
 // `replace` -- files of the other cabinets, and SETUP.EXE loose beside them -- goes in place on the CD too: a loose file

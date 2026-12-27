@@ -159,6 +159,10 @@ public:
         std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
         std::set<std::uint64_t> hands_eax;        // the functions it goes on into (by a jump, or by running on into the next) right after giving EAX a value
         std::set<std::uint64_t> entered;          // the functions it goes to a distance into, `lea ecx, [ecx + function] / jmp ecx`
+        std::set<std::uint64_t> wide;             // the functions whose EDX it reads behind a call of them: they give 64 bits, or leave EDX as it was
+        bool flags = false;                       // it goes by the flags as a call left them: `call [ecx*4 + table] / jz`
+        std::set<std::uint64_t> gives_flags;      // the functions it calls so, and the tables of them
+        std::set<std::uint64_t> passes;           // the functions whose EDX it gives back as its own: called right before it ends, or gone on into
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
@@ -196,6 +200,9 @@ private:
 };
 // Whether a C text calls `name` with fewer arguments than `words`.
 bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words);
+// Whether a 32-bit function begins as one of Microsoft's 64-bit helpers does (_allmul, _aulldiv ..., with no name in the program): written as assembly, their
+// result in EDX and EAX. C of one gives back the lower half alone.
+bool long_arithmetic(std::optional<ByteView> code);
 // What a program carries behind its last section, put behind the built one too, and the numbers of its resources that say where that begins and how long the
 // file is moved along: an installer reads its archive from there. (Not the debugging records and signatures of the original.) -> how many bytes.
 std::size_t carry_attached(const stdfs::path& built, const formats::pe::Image& original);

@@ -894,6 +894,37 @@ public:
         return later && *known->second >= *later ? std::optional(*known->second - *later) : std::nullopt;
     }
 
+    // Whether the `bytes` the caller takes off after the call ins[j] (`add sp, n`) were all pushed for it, some before the calls that compute the rest: the
+    // pushes back from it come to exactly that many, and each call between was given its own, seen taken off (by it, or right after it). A call that
+    // left its own there would have them in the same `add sp`: then nothing is said.
+    bool takes_off_its_own(std::size_t j, std::int64_t bytes) const {
+        std::int64_t pushed = 0, owed = 0;
+        for (std::size_t q = j; q-- > 0;) {
+            const Insn& p = ins_[q];
+            if (p.mn == "push") {
+                if (pushes_return_segment(ins_, q)) continue;
+                (owed > 0 ? owed : pushed) += owed > 0 ? -push_size(p) : push_size(p);
+                if (owed < 0 || pushed > bytes) return false;
+                if (pushed == bytes) return true;
+            } else if (const auto n = added_to_sp(p)) {
+                if (q == 0 || !ins_[q - 1].in_group(kGroupCall)) return false;
+                owed += *n;
+            } else if (p.in_group(kGroupCall)) {
+                if (added_to_sp(ins_[q + 1])) {
+                    if (targets_.contains(ins_[q + 1].address)) return false;
+                } else if (!taken_[q] || *taken_[q] <= 0) {
+                    return false;
+                } else {
+                    owed += *taken_[q];
+                }
+            } else if (p.in_group(kGroupJump) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) || !p.regs_ok || writes_sp(p)) {
+                return false;
+            }
+            if (targets_.contains(p.address)) return false;
+        }
+        return false;
+    }
+
 private:
     static constexpr std::int64_t kUnknown = -1;
 
@@ -1249,6 +1280,11 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 if (!caller_pops) {
                     if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
                     pushed = std::max(pushed, for_pointers->of(j).value_or(0));
+                } else if (const std::int64_t took = caller_cleanup(ins, j); took > pushed) {
+                    // (SETUPX's FCEGETOTHERVALUE pushes five words for the resource's own function, makes two calls to find it, and takes off the seven: its C
+                    // passed none, and a network card's Resources page ended in "An error has occurred in your program")
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                    if (for_pointers->takes_off_its_own(j, took)) pushed = took;
                 }
                 if (!pushed) continue;
                 lines.push_back(std::format("O\t{}\t{}\t{}\t{}{}", hx(address(sg, i.address)), hx(va), pushed,
