@@ -221,6 +221,9 @@ inline constexpr std::string_view kCodeVersion = "arith16-1";
 // kind declared before anything else uses the cache.
 void declare_cache(base::cache::Cache& cache);
 
+// How many files of so many are read at once: a tree holds the system's headers too, so four at most.
+std::size_t trees_at_once(std::size_t files);
+
 // The names a file `#include`s (in "" or <>), in the order they stand.
 std::vector<std::string> included_names(std::string_view text);
 

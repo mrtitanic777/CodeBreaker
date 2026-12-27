@@ -14,6 +14,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "conform/conform.hpp"
 #include "l2/l2.hpp"
@@ -63,7 +64,7 @@ cf::Environment environment() { return {cb::config::Config::load(cb::testing::da
 std::vector<cf::Result> conform(const std::string& backend) {
     cf::Options options;
     options.backends = {backend};
-    options.work = cb::testing::data_path("../work/conform-tests/" + backend);
+    options.work = cb::testing::work_path("conform-tests/" + backend);
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
     return cf::run(environment(), corpus, cb::translate::registry::standard(), options);

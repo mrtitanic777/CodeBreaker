@@ -12,6 +12,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   the same verdicts there as on Windows.
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.
+- **`port` is back, on Windows and Linux** (2026-12-27): it makes the C of a DOS program of the 1980s build and run today, and `port-check` compares the
+  result with the original ([port.md](docs/guides/port.md)). Its parts were all here since Python was retired, but no command ran them. It reads names as DOS
+  disks have them (`MAIN.C`), and works on several files at once.
+- **The Linux download starts on Fedora 45 and Arch** (2026-12-27), which have OpenSSL 4: it uses the version the computer has, 3 or 4.
 - **An OpenWatcom installed for Linux works** (2026-12-27): CodeBreaker looked for its Windows programs and said it was not set up.
 - **A JDK chosen in Settings is used by every translation** (2026-12-26): some looked only at `JAVA_HOME` and the `PATH`.
 - **CodeBreaker has a Linux download** (2026-12-26), `CodeBreaker-X.Y.Z-linux-x64.zip`, from the next release on: unpack it and run `./install.sh`, which puts

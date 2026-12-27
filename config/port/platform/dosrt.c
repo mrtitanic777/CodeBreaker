@@ -1,7 +1,11 @@
 /* dosrt.c -- the calls of a DOS program's own runtime, over the C library of today (see dosrt.h). */
+#ifndef _WIN32
+#define _GNU_SOURCE			/* (fopencookie: a stream with DOS's line ends) */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -10,6 +14,7 @@
 #define O_FLAGS	O_BINARY
 #else
 #include <unistd.h>
+#include <dirent.h>
 #define O_FLAGS	0
 #endif
 #define DOSRT_IMPL			/* (today's O_ numbers here, not the old ones) */
@@ -30,10 +35,205 @@
 #undef unlink
 #undef isatty
 #undef fopen
+#undef fdopen
+#undef fileno
 #undef exit
 
 #ifndef DOSRT_EXIT_STATUS
 #define DOSRT_EXIT_STATUS 1		/* (0: the old library's exit gave DOS no code - Lattice's) */
+#endif
+
+#ifdef _WIN32
+#define dos_path(name)	(name)
+#else
+/* a file's name as DOS took it: no drive, \ between folders, any case - the file there is, whatever case it
+   has, or the name as it was given when there is none; NUL and CON the devices */
+static const char *dos_path(const char *name)
+{
+	static char paths[4][1024];		/* (a few at a time: a call may be given two) */
+	static int turn;
+	char *out = paths[turn++ & 3], *part;
+	size_t n;
+	struct stat st;
+	if (!name) return name;
+	if (dos_strcmpi(name, "NUL") == 0 || dos_strcmpi(name, "NUL:") == 0) return "/dev/null";
+	if (dos_strcmpi(name, "CON") == 0 || dos_strcmpi(name, "CON:") == 0) return "/dev/tty";
+	if (isalpha((unsigned char)name[0]) && name[1] == ':') name += 2;
+	for (n = 0; name[n] && n < sizeof paths[0] - 1; n++) out[n] = name[n] == '\\' ? '/' : name[n];
+	out[n] = 0;
+	if (stat(out, &st) == 0) return out;
+	for (part = out; part; ) {			/* (each folder's name, and the file's, as the disk has it) */
+		char *end = strchr(part, '/'), *slash = part > out ? part - 1 : 0;
+		if (end) *end = 0;
+		if (*part && stat(out, &st) != 0) {
+			char was = slash ? slash[1] : 0;
+			DIR *d;
+			struct dirent *e;
+			if (slash) slash[1] = 0;
+			d = opendir(slash ? out : ".");
+			if (slash) slash[1] = was;
+			while (d && (e = readdir(d)) != 0)
+				if (dos_strcmpi(e->d_name, part) == 0) { strcpy(part, e->d_name); break; }
+			if (d) closedir(d);
+		}
+		if (end) *end = '/';
+		part = end ? end + 1 : 0;
+	}
+	return out;
+}
+
+/* text mode, which the library of a system without it does not have: \n is \r\n in the file, and a Ctrl-Z its
+   end; which handles are in it */
+#define TEXT_HANDLES 256
+static unsigned char in_text[TEXT_HANDLES];
+#define IS_TEXT(fd)	((fd) >= 0 && (fd) < TEXT_HANDLES && in_text[fd])
+
+static int handle_made(int fd, int text)
+{
+	if (fd >= 0 && fd < TEXT_HANDLES) in_text[fd] = (unsigned char)text;
+	return fd;
+}
+
+static int text_read(int fd, char *buf, unsigned n)
+{
+	int got = (int)read(fd, buf, n), i, k = 0;
+	for (i = 0; i < got; i++) {
+		if (buf[i] == 0x1A) {
+			lseek(fd, i - got, SEEK_CUR);
+			break;
+		}
+		if (buf[i] == '\r') {
+			char after = 0;
+			if (i + 1 < got) {
+				if (buf[i + 1] == '\n') continue;
+			} else if (read(fd, &after, 1) == 1) {
+				if (after == '\n') { buf[k++] = '\n'; continue; }
+				lseek(fd, -1, SEEK_CUR);
+			}
+		}
+		buf[k++] = buf[i];
+	}
+	return got < 0 ? got : k;
+}
+
+static int text_write(int fd, const char *buf, unsigned n)
+{
+	char out[1024];
+	unsigned i, k = 0;
+	for (i = 0; i < n; i++) {
+		if (buf[i] == '\n') out[k++] = '\r';
+		out[k++] = buf[i];
+		if (k >= sizeof out - 2 || i + 1 == n) {
+			if (write(fd, out, k) != (ssize_t)k) return -1;
+			k = 0;
+		}
+	}
+	return (int)n;
+}
+#endif
+
+#if defined(__GLIBC__)
+/* a stream over a handle, its text mode the handle's: the library's own buffer off, so that its place in the
+   file is known to the byte */
+struct dos_stream { FILE *f; int fd; int at, have; char buf[2048]; };
+static struct dos_stream *streams[TEXT_HANDLES];
+
+static ssize_t stream_read(void *of, char *buf, size_t n)
+{
+	struct dos_stream *s = of;
+	size_t k = 0;
+	while (k < n) {
+		char c;
+		if (s->at == s->have) {
+			s->at = 0;
+			s->have = (int)read(s->fd, s->buf, sizeof s->buf);
+			if (s->have <= 0) { int bad = s->have < 0; s->have = 0; return k ? (ssize_t)k : bad ? -1 : 0; }
+		}
+		c = s->buf[s->at];
+		if (IS_TEXT(s->fd)) {
+			if (c == 0x1A) break;
+			if (c == '\r') {
+				if (s->at + 1 == s->have && s->have < (int)sizeof s->buf) {
+					int more = (int)read(s->fd, s->buf + s->have, 1);
+					if (more > 0) s->have += more;
+				} else if (s->at + 1 == s->have) {
+					int more = (int)read(s->fd, s->buf + 1, sizeof s->buf - 1);
+					s->buf[0] = c;
+					s->at = 0;
+					s->have = 1 + (more > 0 ? more : 0);
+				}
+				if (s->at + 1 < s->have && s->buf[s->at + 1] == '\n') { s->at++; continue; }
+			}
+		}
+		s->at++;
+		buf[k++] = c;
+	}
+	return (ssize_t)k;
+}
+
+static int stream_seek(void *of, off64_t *to, int how)
+{
+	struct dos_stream *s = of;
+	off_t at;
+	if (how == SEEK_CUR) *to -= s->have - s->at;	/* (what was read ahead is not yet the program's) */
+	at = lseek(s->fd, (off_t)*to, how);
+	if (at < 0) return -1;
+	s->at = s->have = 0;
+	*to = at;
+	return 0;
+}
+
+static ssize_t stream_write(void *of, const char *buf, size_t n)
+{
+	struct dos_stream *s = of;
+	if (s->at < s->have) lseek(s->fd, s->at - s->have, SEEK_CUR);
+	s->at = s->have = 0;
+	if (IS_TEXT(s->fd)) return text_write(s->fd, buf, (unsigned)n) < 0 ? 0 : (ssize_t)n;
+	return write(s->fd, buf, n);
+}
+
+static int stream_close(void *of)
+{
+	struct dos_stream *s = of;
+	int fd = s->fd;
+	streams[fd] = 0;
+	free(s);
+	return close(handle_made(fd, 0));
+}
+
+static FILE *stream_over(int fd, const char *mode, int text)
+{
+	static const cookie_io_functions_t calls = { stream_read, stream_write, stream_seek, stream_close };
+	struct dos_stream *s;
+	if (fd < 0) return 0;
+	if (fd >= TEXT_HANDLES || !(s = calloc(1, sizeof *s))) return fdopen(fd, mode);
+	s->fd = fd;
+	if (!(s->f = fopencookie(s, mode, calls))) { free(s); return 0; }
+	setvbuf(s->f, NULL, _IONBF, 0);
+	handle_made(fd, text);
+	streams[fd] = s;
+	return s->f;
+}
+#endif
+
+#ifndef _WIN32
+int dos_fileno(FILE *f)
+{
+#if defined(__GLIBC__)
+	int i;
+	for (i = 0; i < TEXT_HANDLES; i++)
+		if (streams[i] && streams[i]->f == f) return i;
+#endif
+	return fileno(f);
+}
+
+FILE *dos_fdopen(int fd, const char *mode)
+{
+#if defined(__GLIBC__)
+	if (DOSRT_TEXT_MODE && !strchr(mode, 'b')) return stream_over(fd, mode, strchr(mode, 't') || IS_TEXT(fd));
+#endif
+	return fdopen(fd, mode);
+}
 #endif
 
 void dos_exit(int code)
@@ -53,7 +253,15 @@ FILE *dos_fopen(const char *name, const char *mode)
 	}
 	m[n++] = bin ? 'b' : 't';			/* (a text file: \n is \r\n in it, as DOS's library made it) */
 	m[n] = 0;
-	return fopen(name, m);
+#if defined(__GLIBC__)
+	if (DOSRT_TEXT_MODE) {
+		int both = strchr(m, '+') != 0, f = both ? O_RDWR : m[0] == 'r' ? O_RDONLY : O_WRONLY;
+		if (m[0] != 'r') f |= O_CREAT | (m[0] == 'a' ? O_APPEND : O_TRUNC);
+		m[n - 1] = 0;
+		return stream_over(open(dos_path(name), f, 0666), m, !bin);
+	}
+#endif
+	return fopen(dos_path(name), m);
 }
 
 /* the console as DOS's was: what the program writes goes out as it is written (no buffer, no line ends
@@ -68,13 +276,19 @@ static void dos_console(void)
 		_setmode(_fileno(stdout), O_BINARY);
 		_setmode(_fileno(stderr), O_BINARY);
 	}
+#elif defined(__GLIBC__)
+	if (DOSRT_CONSOLE_TEXT) {
+		stdin = stream_over(0, "r", 1);
+		stdout = stream_over(1, "w", 1);
+		stderr = stream_over(2, "w", 1);
+	}
 #endif
 }
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma section(".CRT$XCU", read)
 __declspec(allocate(".CRT$XCU")) static void (*dos_console_at_start)(void) = dos_console;
 #else
-__attribute__((constructor)) static void dos_console_at_start(void) { dos_console(); }
+__attribute__((constructor(101))) static void dos_console_at_start(void) { dos_console(); }
 #endif
 
 /* mode: 0 read, 1 write, 2 both - and Microsoft C's own bits above them, as its fcntl.h numbered them (8 append,
@@ -91,20 +305,33 @@ int dos_open(const char *name, int mode, ...)
 #ifdef _WIN32
 	if (DOSRT_TEXT_MODE && !(mode & 0x8000)) f = (f & ~O_BINARY) | O_TEXT;	/* (text, unless 8000h: binary) */
 #endif
+#ifdef _WIN32
 	return (f & O_CREAT) ? open(name, f, 0666) : open(name, f);
+#else
+	return handle_made(open(dos_path(name), f, 0666), DOSRT_TEXT_MODE && !(mode & 0x8000));
+#endif
 }
 
 int dos_creat(const char *name, int mode)
 {
 	(void)mode;			/* (DOS made it with no attributes, whatever was asked) */
-	return open(name, O_CREAT | O_TRUNC | O_RDWR | O_FLAGS, 0666);
+	return open(dos_path(name), O_CREAT | O_TRUNC | O_RDWR | O_FLAGS, 0666);
 }
 
+#ifdef _WIN32
 int dos_read(int fd, void *buf, unsigned n)	{ return read(fd, buf, n); }
 int dos_write(int fd, const void *buf, unsigned n)	{ return write(fd, buf, n); }
+#else
+int dos_read(int fd, void *buf, unsigned n)	{ return IS_TEXT(fd) ? text_read(fd, buf, n) : (int)read(fd, buf, n); }
+int dos_write(int fd, const void *buf, unsigned n)	{ return IS_TEXT(fd) ? text_write(fd, buf, n) : (int)write(fd, buf, n); }
+#endif
 int32_t dos_lseek(int fd, int32_t off, int how)	{ return (int32_t)lseek(fd, off, how); }
+#ifdef _WIN32
 int dos_close(int fd)			{ return close(fd); }
-int dos_unlink(const char *name)		{ return unlink(name); }
+#else
+int dos_close(int fd)			{ return close(handle_made(fd, 0)); }
+#endif
+int dos_unlink(const char *name)		{ return unlink(dos_path(name)); }
 int dos_isatty(int fd)			{ return isatty(fd) ? -1 : 0; }
 
 void movbytes(unsigned n, const char *from, char *to)
@@ -168,7 +395,6 @@ void coreout(unsigned ipn, char *buf)	{ memcpy(core + (size_t)ipn * 512, buf, 51
 
 /* ---- DOS's own calls: intdos and INT 21h ---- */
 #include <time.h>
-#include <ctype.h>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -343,6 +569,32 @@ int dos_strcmpi(const char *a, const char *b)
 	}
 }
 
+#ifndef _WIN32
+/* (weak: a program with a routine of its own of the name keeps it) */
+__attribute__((weak)) char *dos_strlwr(char *s)
+{
+	char *p;
+	for (p = s; *p; p++) *p = (char)tolower((unsigned char)*p);
+	return s;
+}
+
+__attribute__((weak)) char *dos_strupr(char *s)
+{
+	char *p;
+	for (p = s; *p; p++) *p = (char)toupper((unsigned char)*p);
+	return s;
+}
+
+__attribute__((weak)) int dos_strnicmp(const char *a, const char *b, size_t n)
+{
+	for (; n; n--, a++, b++) {
+		int x = tolower((unsigned char)*a), y = tolower((unsigned char)*b);
+		if (x != y || !x) return x - y;
+	}
+	return 0;
+}
+#endif
+
 int dos_memicmp(const void *a, const void *b, size_t n)
 {
 	const unsigned char *p = a, *q = b;
@@ -389,7 +641,7 @@ uint16_t dos_ph(const void *p)
 {
 	uintptr_t v = (uintptr_t)p;
 	unsigned i;
-	if (v < DOS_HANDLES || (intptr_t)v >= -0x100 && (intptr_t)v < 0)
+	if (v < DOS_HANDLES || ((intptr_t)v >= -0x100 && (intptr_t)v < 0))
 		return (uint16_t)v;			/* (no address: a number, as it was - -1 too) */
 	i = (unsigned)((v >> 3) ^ (v >> 19)) & (2 * DOS_HANDLES - 1);
 	while (handle_hash[i]) {
@@ -455,8 +707,9 @@ int dos_setmode(int fd, int mode)
 	int was = _setmode(fd, (mode & 0x4000) ? O_TEXT : O_BINARY);
 	return was == O_TEXT ? 0x4000 : 0x8000;
 #else
-	(void)fd; (void)mode;
-	return 0x8000;
+	int was = IS_TEXT(fd);
+	handle_made(fd, (mode & 0x4000) != 0);
+	return was ? 0x4000 : 0x8000;
 #endif
 }
 

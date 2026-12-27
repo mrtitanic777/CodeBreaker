@@ -16,6 +16,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/c_text_internal.hpp"
@@ -181,7 +182,7 @@ void run_corpus(const std::string& id, const std::string& jsonl, x86cc::Target t
         }
         docs.push_back(std::move(d));
     }
-    const stdfs::path base = cb::testing::data_path("../work/l2cc-corpus") / id;
+    const stdfs::path base = cb::testing::work_path("l2cc-corpus") / id;
     std::error_code ec;
     stdfs::remove_all(base, ec);
     const bool keep = cb::env::flag("CB_L2CC_KEEP");

@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "translate/capability.hpp"
 #include "l2/l2.hpp"
 #include "conform/translate_file.hpp"
@@ -25,7 +26,7 @@ namespace rj = cb::translate::backends::rust_java;
 namespace ir = cb::translate::ir;
 
 stdfs::path rj_work(const std::string& name) {
-    const stdfs::path p = cb::testing::data_path("../work/translate-file-tests") / ("rust-" + name);
+    const stdfs::path p = cb::testing::work_path("translate-file-tests") / ("rust-" + name);
     std::error_code ec;
     stdfs::remove_all(p, ec);
     cb::fs::make_dirs(p);

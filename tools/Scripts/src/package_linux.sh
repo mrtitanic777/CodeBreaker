@@ -43,7 +43,7 @@ for file in "${programs[@]}"; do
     [ "$(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34 ] || fail "$file needs $newest: see linux/older_glibc.c"
     while read -r library; do
         case "$library" in
-            libc.so.6 | libm.so.6 | libpthread.so.0 | libdl.so.2 | librt.so.1 | libgcc_s.so.1 | ld-linux-x86-64.so.2 | libssl.so.3 | libcrypto.so.3) ;;
+            libc.so.6 | libm.so.6 | libpthread.so.0 | libdl.so.2 | librt.so.1 | libgcc_s.so.1 | ld-linux-x86-64.so.2) ;;
             *) [[ " ${programs[*]} " == *" $library "* ]] || fail "$file needs $library, which is not in the package" ;;
         esac
     done < <(awk '$1 == "NEEDED" {print $2}' <<<"$needs")

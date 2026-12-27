@@ -30,6 +30,7 @@ struct SourceTree {
 };
 
 // Reads the tree. A name met in two folders is the later folder's (src/ over the folder), in the earlier one's place.
+// Names all in capitals become small letters (MAIN.C: main.c), and every #include names its file as it is here.
 SourceTree read_tree(const std::filesystem::path& source_dir);
 
 // The text with CRLF and lone CR made LF (how a text file is read).

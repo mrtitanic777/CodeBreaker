@@ -15,6 +15,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 
@@ -751,26 +752,32 @@ std::string pass_key(const std::filesystem::path& clang, const std::filesystem::
     return base::cache::key({base::cache::tool_id(clang), kind, code_version, extras, reach_key(folder, file)});
 }
 
+std::size_t trees_at_once(std::size_t files) {
+    return std::clamp<std::size_t>(std::min<std::size_t>(files, static_cast<std::size_t>(parallel::workers())), 1, 4);
+}
+
 std::map<std::string, std::string> run(base::cache::Cache& cache, const std::filesystem::path& clang,
                                        const std::filesystem::path& folder, std::span<const std::string> files) {
     using Result = std::optional<std::string>;   // the file's text with the casts; nothing when it needs none
     declare_cache(cache);   // (a kind already in use keeps the declaration it had)
-    std::map<std::string, std::string> out;
-    for (const std::string& f : files) {
+    const auto one = [&](const std::string& f) -> Result {
         const std::string key = pass_key(clang, folder, f, "arith16", kCodeVersion);
-        if (const std::optional<Result> kept = cache.value<Result>(kCacheKind, key)) {
-            if (*kept) out[f] = **kept;
-            continue;
-        }
+        if (std::optional<Result> kept = cache.value<Result>(kCacheKind, key)) return std::move(*kept);
         const std::optional<Tree> tree = dump(clang, f, folder);
-        if (!tree) continue;
+        if (!tree) return std::nullopt;
         const std::string text = fs::read_text(folder / fs::from_text(f));
         const std::vector<Edit> edits = edits_of(*tree, text, tree->find_file(f));
         Result made;
         if (!edits.empty()) made = apply_edits(text, edits);
-        if (made) out[f] = *made;
         cache.keep(kCacheKind, key, made);
-    }
+        return made;
+    };
+    parallel::ThreadPool pool(trees_at_once(files.size()));
+    const std::vector<std::string> names(files.begin(), files.end());
+    std::vector<Result> made = parallel::parallel_map(pool, names, one);
+    std::map<std::string, std::string> out;
+    for (std::size_t i = 0; i < names.size(); ++i)
+        if (made[i]) out[names[i]] = std::move(*made[i]);
     return out;
 }
 

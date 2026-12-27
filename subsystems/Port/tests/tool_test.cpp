@@ -180,9 +180,9 @@ CB_TEST("port.tool.read_tree", [] {
     const SourceTree t = read_tree(tmp.path());
     std::vector<std::string> names;
     for (const auto& [n, text] : t.c) names.push_back(n);
-    CB_CHECK((names == std::vector<std::string>{"a.H", "b.c", "z.c"}));   // b.c keeps its place, src/'s text
+    CB_CHECK((names == std::vector<std::string>{"a.h", "b.c", "z.c"}));   // b.c keeps its place, src/'s text
     CB_CHECK_EQ(t.c.at("b.c"), "int b2;\n");
-    CB_CHECK_EQ(t.c.at("a.H"), "#define A 1\n");                          // a lone CR is a line end too
+    CB_CHECK_EQ(t.c.at("a.h"), "#define A 1\n");                          // a lone CR is a line end too
     CB_CHECK_EQ(t.assembler.at("m.asm"), "PUBLIC _x\n");
     CB_CHECK_EQ(t.assembler.size(), std::size_t{2});
     CB_CHECK(t.assembler_paths.at("m.asm") == tmp.path() / "asm" / "m.asm");
@@ -636,7 +636,7 @@ CB_TEST("port.tool.the_report", [] {
                 "## Run under AddressSanitizer (the verify cases)\n\n- round 1: no fault\n\n"
                 "## Behaviour that may differ\n\n- **binmode**: files open binary by default\n"
                 "- **int** is 16 bits in the original and 32 here: arithmetic that relied on 16-bit wrap-around differs "
-                "(structure members keep 16 bits); the verifier (verify.py) is what shows it.\n\n"
+                "(structure members keep 16 bits); the verifier (port-check) is what shows it.\n\n"
                 "## What the compiler still says (3)\n\n- 2 x '..' undeclared\n- 1 x unused variable '..'\n\n"
                 "## Build\n\n```\nlink failed\n```\n");
 });

@@ -16,6 +16,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "conform/conform.hpp"
 #include "l2/l2.hpp"
@@ -68,7 +69,7 @@ std::vector<cf::Result> conform(const std::vector<std::string>& constructs, cons
     options.backends = {"swift"};
     options.constructs = constructs;
     options.langs = langs;
-    options.work = cb::testing::data_path("../work/conform-tests/swift");
+    options.work = cb::testing::work_path("conform-tests/swift");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
     return cf::run(environment(), corpus, cb::translate::registry::standard(), options);

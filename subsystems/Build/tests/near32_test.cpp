@@ -6,6 +6,7 @@
 #include "build/x86cc/x86cc.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 
 namespace stdfs = std::filesystem;
 namespace x86cc = cb::build::x86cc;
@@ -13,7 +14,7 @@ namespace x86cc = cb::build::x86cc;
 namespace {
 
 x86cc::Run compiled(const std::string& id, const std::string& text, std::string* object = nullptr) {
-    const stdfs::path folder = cb::testing::data_path("../work/near32-test") / id;
+    const stdfs::path folder = cb::testing::work_path("near32-test") / id;
     std::error_code ec;
     stdfs::remove_all(folder, ec);
     stdfs::create_directories(folder);
@@ -89,7 +90,7 @@ CB_TEST("build.x86cc.a_parameter_declared_the_old_way_keeps_its_volatile", [] {
 // OpenWatcom's own xtoa has it, and no assembler or linker took the name
 CB_TEST("build.x86cc.a_stdcall_name_counts_a_hundred_bytes_of_arguments", [] {
     if (!x86cc::available()) return;
-    const stdfs::path folder = cb::testing::data_path("../work/near32-test/stdcall");
+    const stdfs::path folder = cb::testing::work_path("near32-test/stdcall");
     std::error_code ec;
     stdfs::create_directories(folder);
     cb::fs::write_text(folder / "t.c", "struct s { char b[104]; };\nint __stdcall f(struct s a) { return a.b[3]; }\nint __stdcall g(struct s a, int b) { return b; }\n");

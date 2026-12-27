@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "exact/emu/native_dosexec.hpp"
@@ -20,9 +21,59 @@ namespace v = cb::port::verify;
 namespace stdfs = std::filesystem;
 using cb::Bytes;
 
-// The port in these tests is cmd.exe: a program every machine this runs on has, whose behaviour with `/c ...` is the
-// command's own. (`cmd` of a case is its command line.)
+// cmd.exe's /c in shell, for the systems without one.
+constexpr const char* kCmdInShell = R"SH(#!/bin/sh
+# cmd.exe's /c, as far as these tests use it: echo, exit, type, findstr, rem, ping; `&`, `>` and `1>&2`; %VARIABLES%
+shift
+rest="$*"
+status=0
+while [ -n "$rest" ]; do
+    part=
+    while :; do
+        case "$rest" in
+        *"&"*) head=${rest%%&*}; rest=${rest#*&}; part="$part$head"
+               case "$head" in *">") part="$part&" ;; *) break ;; esac ;;
+        *) part="$part$rest"; rest=; break ;;
+        esac
+    done
+    part=${part#"${part%%[! ]*}"}
+    to=/dev/stdout
+    case "$part" in
+    *"1>&2"*) part=${part%"1>&2"*}; to=/dev/stderr ;;
+    *">"*) after=${part#*>}; part=${part%%>*}; after=${after#"${after%%[! ]*}"}; to=${after%% *}; part="$part${after#"$to"}"; : > "$to" ;;
+    esac
+    while :; do
+        case "$part" in *%*%*) ;; *) break ;; esac
+        before=${part%%"%"*}; after=${part#*"%"}; name=${after%%"%"*}; after=${after#*"%"}
+        eval "part=\$before\${$name}\$after"
+    done
+    case "$part" in
+    "echo "*) text="${part#echo }"; if [ "$to" = /dev/stderr ]; then printf '%s\r\n' "$text" >&2; elif [ "$to" = /dev/stdout ]; then printf '%s\r\n' "$text"; else printf '%s\r\n' "$text" > "$to"; fi; status=0 ;;
+    echo) printf 'ECHO is on.\r\n' ;;
+    "exit "*) exit "${part#exit }" ;;
+    "type "*) if [ -f "${part#type }" ]; then cat "${part#type }"; else printf 'The system cannot find the file specified.\r\n'; status=1; fi ;;
+    "findstr "*) grep "${part#findstr }"; status=$? ;;
+    "ping "*) exec sleep 20 ;;
+    esac
+done
+exit $status
+)SH";
+
+stdfs::path cmd_in_shell() {
+    static const cb::fs::ScopedTempDir dir("cb-verify-cmd");
+    static const stdfs::path made = [] {
+        const stdfs::path file = dir.path() / "cmd";
+        cb::fs::write_text(file, kCmdInShell);
+        stdfs::permissions(file, stdfs::perms::owner_all);
+        return file;
+    }();
+    return made;
+}
+
+// The port in these tests is cmd.exe: a program every machine this runs on has (or its stand-in in shell), whose behaviour
+// with `/c ...` is the command's own. (`cmd` of a case is its command line.)
 stdfs::path cmd_exe() {
+    if (!cb::sys::kWindows) return cmd_in_shell();
     const std::optional<std::string> spec = cb::env::get("ComSpec");
     return spec ? cb::fs::from_text(*spec) : stdfs::path("C:/Windows/System32/cmd.exe");
 }
@@ -263,7 +314,6 @@ CB_TEST("port.verify.config_errors", [] {
 // ---- running the port ---------------------------------------------------------------------------------------------
 
 CB_TEST("port.verify.run_port", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     cb::fs::ScopedTempDir dir("cb-verify-port");
     const auto run = [&](std::string_view cmd, std::string_view in = "", const std::map<std::string, std::string>& env = {},
                          std::chrono::milliseconds timeout = std::chrono::seconds(20)) {
@@ -292,7 +342,6 @@ CB_TEST("port.verify.run_port", [] {
 // ---- comparing ------------------------------------------------------------------------------------------------------
 
 CB_TEST("port.verify.compare_same_console_and_files", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([
         {"name":"hello","cmd":"/c echo hi"},
@@ -315,7 +364,6 @@ CB_TEST("port.verify.compare_same_console_and_files", [] {
 });
 
 CB_TEST("port.verify.compare_names_every_kind_of_difference", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([
         {"name":"console","cmd":"/c echo hi"},
@@ -361,7 +409,6 @@ CB_TEST("port.verify.compare_names_every_kind_of_difference", [] {
 });
 
 CB_TEST("port.verify.compare_runs_a_case_and_what_follows_in_the_same_folders", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([
         {"name":"write","cmd":"/c echo kept> OUT.TXT","then":[
@@ -397,7 +444,6 @@ CB_TEST("port.verify.compare_runs_a_case_and_what_follows_in_the_same_folders", 
 });
 
 CB_TEST("port.verify.compare_masks_what_depends_on_the_machine", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([{"name":"t","cmd":"/c echo time 34> T.TXT & echo time 56"},
                                            {"name":"u","cmd":"/c echo time 34> U.DAT"}])",
@@ -417,7 +463,6 @@ CB_TEST("port.verify.compare_masks_what_depends_on_the_machine", [] {
 });
 
 CB_TEST("port.verify.compare_a_port_that_does_not_end", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([{"name":"hang","cmd":"/c ping -n 30 127.0.0.1"}])");
     const FakeOriginal original([](const stdfs::path&, const stdfs::path&, std::string_view, cb::ByteView) { return shown("", 0); });
@@ -430,7 +475,6 @@ CB_TEST("port.verify.compare_a_port_that_does_not_end", [] {
 });
 
 CB_TEST("port.verify.compare_another_program_of_the_set", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([{"name":"one","cmd":"/c echo one"},{"name":"two","program":"second","cmd":"/c echo two"}])",
                                        std::format(R"("programs":{{"second":{{"original":"orig2.exe","port":"{}"}}}})", cmd_exe_text()));
@@ -443,7 +487,6 @@ CB_TEST("port.verify.compare_another_program_of_the_set", [] {
 });
 
 CB_TEST("port.verify.report_text", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([{"name":"hello","cmd":"/c echo hi"},{"name":"bare","cmd":""},{"name":"bad","cmd":"/c echo hi> OUT.TXT"}])");
     const FakeOriginal original([](const stdfs::path&, const stdfs::path& folder, std::string_view cmd, cb::ByteView) {
@@ -467,7 +510,6 @@ CB_TEST("port.verify.compare_needs_an_emulator", [] {
 // ---- the port alone -----------------------------------------------------------------------------------------------------
 
 CB_TEST("port.verify.run_cases", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const v::Config config = f.config(R"([
         {"name":"hello","cmd":"/c echo hi","then":[{"name":"after","cmd":"/c type OUT.TXT"}]},
@@ -572,7 +614,6 @@ CB_TEST("port.verify.files_of_names_files_in_upper_case", [] {
 // ---- the command --------------------------------------------------------------------------------------------------------
 
 CB_TEST("port.verify.command", [] {
-    CB_WINDOWS_ONLY("it runs cmd.exe batch files as the ported programs");
     const Fixture f;
     const std::string cases = R"([{"name":"hello","cmd":"/c echo hi"}])";
     cb::fs::write_text(f.base() / "good.json", std::format(R"({{"original":"orig.exe","port":"{}","cases":{}}})", cmd_exe_text(), cases));
@@ -637,7 +678,6 @@ CB_TEST("port.verify.cbdos_runs_dos_programs", [] {
 });
 
 CB_TEST("port.verify.cbdos_original_against_a_port_in_cases", [] {
-    CB_WINDOWS_ONLY("its port is cmd.exe");
     const std::unique_ptr<v::CbdosRunner> dos = real_emulator();
     if (!dos) throw cb::testing::Skipped("needs the DOS executive on unicorn.dll");
     cb::fs::ScopedTempDir dir("cb-verify-dos2");

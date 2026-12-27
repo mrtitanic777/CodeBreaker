@@ -14,6 +14,7 @@
 #include "translate/program_judge.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "conform/conform.hpp"
@@ -94,7 +95,7 @@ std::string st_build_compare(const std::string& name, const char* source) {
         return std::string("declined: ") + d.what();
     }
     const stdfs::path input = cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source);
-    const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/scala-run-" + name);
+    const stdfs::path work = cb::testing::work_path("translate-file-tests/scala-run-" + name);
     std::error_code ec;
     stdfs::remove_all(work, ec);
     cb::process::ProcessSpec build;
@@ -212,7 +213,7 @@ CB_TEST("translate.scala_l2.the_conformance_suite_has_rows", [] {
     options.backends = {"scala"};
     options.jobs = 2;
     options.refresh = true;
-    options.work = cb::testing::data_path("../work/translate-file-tests/conform-scala");
+    options.work = cb::testing::work_path("translate-file-tests/conform-scala");
     const std::vector<cf::Result> results = cf::run(environment, corpus, cb::translate::registry::standard(), options);
     std::size_t agrees = 0, total = 0;
     for (const cf::Result& r : results) {

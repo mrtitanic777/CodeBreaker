@@ -4,6 +4,7 @@
 
 #include "core/arena.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -36,7 +37,7 @@ CB_TEST("build.l2cc.measure_compares_the_tree_with_what_the_build_compiled", [] 
     CB_CHECK(text.find("a + 1") != std::string::npos);
     const std::string header = "typedef int int4;\n";
     const std::vector<std::string> flags = {"-bt=nt", "-zq"};
-    const stdfs::path folder = cb::testing::data_path("../work/l2cc-measure-test");
+    const stdfs::path folder = cb::testing::work_path("l2cc-measure-test");
     l2cc::BuiltFunction same{.name = "f", .tree = f, .tree_text = text, .passed_text = text, .text = text, .flags = flags};
     l2cc::BuiltFunction headed = same;   // (the build's own head: its statements are the tree's)
     headed.text = mt_replace(text, "f(", "__cdecl f(");

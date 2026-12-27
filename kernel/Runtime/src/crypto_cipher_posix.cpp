@@ -1,6 +1,6 @@
 // cb-unity: alone
-// The POSIX implementation of cb::crypto's random bytes, block ciphers and RSA (crypto.hpp): OpenSSL's libcrypto (3.x; the
-// EVP interface only). Windows uses CNG (crypto_cipher_win.cpp).
+// The POSIX implementation of cb::crypto's random bytes, block ciphers and RSA (crypto.hpp): OpenSSL's libcrypto (3 or 4,
+// found by openssl_posix.hpp; the EVP interface only). Windows uses CNG (crypto_cipher_win.cpp).
 #ifndef _WIN32
 
 #include <openssl/bn.h>
@@ -13,6 +13,8 @@
 
 #include <memory>
 #include <vector>
+
+#include "openssl_posix.hpp"
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"

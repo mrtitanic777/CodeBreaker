@@ -10,6 +10,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "translate/capability.hpp"
 #include "conform/conform.hpp"
 #include "translate/registry.hpp"
@@ -21,7 +22,7 @@ namespace tf = cb::translate::translate_file;
 namespace stdfs = std::filesystem;
 
 stdfs::path mt_work(const std::string& name) {
-    const stdfs::path p = cb::testing::data_path("../work/translate-file-tests") / name;
+    const stdfs::path p = cb::testing::work_path("translate-file-tests") / name;
     std::error_code ec;
     stdfs::remove_all(p, ec);
     cb::fs::make_dirs(p);

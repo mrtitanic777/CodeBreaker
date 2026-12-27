@@ -9,6 +9,7 @@ New here? The [main README](../README.md) shows what CodeBreaker does, how to ge
 | [Platforms](guides/platforms.md) | What CodeBreaker reads, what it writes back, how far each is checked |
 | [C++ output](guides/cpp-output.md) | Compiled C++ programs back as C++ |
 | [Java](guides/java.md) | Decompiling and converting Java programs, and how converted programs manage memory |
+| [Porting an old C program](guides/port.md) | A DOS program's C made to build and run today |
 | [Exact rebuilds](guides/exact-rebuilds.md) | Rebuilding an old program byte for byte |
 | [Names](guides/naming.md) | Finding, suggesting and reviewing function names |
 | [MCP server](guides/mcp.md) | Using CodeBreaker from an AI assistant |

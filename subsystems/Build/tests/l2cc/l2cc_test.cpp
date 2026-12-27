@@ -7,6 +7,7 @@
 #include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 
 namespace stdfs = std::filesystem;
 namespace ir = cb::translate::ir;
@@ -49,7 +50,7 @@ const ir::TypeP i64 = ir::prim_type(ir::Prim::I64);
 // the source by its full path and carries its time): the objects must be the same bytes.
 void same_object(const std::string& id, x86cc::Target target, const std::string& c_text, const l2cc::Unit& unit,
                  const std::vector<std::string>& args, bool expect_same = true) {
-    const stdfs::path folder = cb::testing::data_path("../work/l2cc-test") / id;
+    const stdfs::path folder = cb::testing::work_path("l2cc-test") / id;
     std::error_code ec;
     stdfs::remove_all(folder, ec);
     stdfs::create_directories(folder);

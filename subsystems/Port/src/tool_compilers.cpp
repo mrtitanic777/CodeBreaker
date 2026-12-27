@@ -73,7 +73,7 @@ std::optional<stdfs::path> on_path(const std::string& name) {
     };
     if (name.find_first_of("/\\") != std::string::npos) return try_in(stdfs::path());
     const std::string path = env::get("PATH").value_or("");
-    for (const std::string_view dir : text::split(path, ';')) {
+    for (const std::string_view dir : text::split(path, fs::kPathListSeparator)) {
         if (dir.empty()) continue;
         if (const auto found = try_in(fs::from_text(dir))) return found;
     }
@@ -192,7 +192,8 @@ Run run(const Compiler& spec, std::vector<std::string> argv, const stdfs::path& 
     p.cwd = cwd;
     // a compiler's own DLLs beside it, on the path
     const std::string existing = env::get("PATH").value_or("");
-    p.env["PATH"] = fs::to_text(stdfs::absolute(cc).parent_path()) + ";" + existing;
+    p.env["LC_ALL"] = "C";   // (its complaints in plain English and plain quotes, as the mending reads them)
+    p.env["PATH"] = fs::to_text(stdfs::absolute(cc).parent_path()) + fs::kPathListSeparator + existing;
     const process::ProcessResult r = process::run(p);
     return Run{r.exit_code, std::string(as_text(r.out)), std::string(as_text(r.err))};
 }

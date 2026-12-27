@@ -101,7 +101,7 @@ std::optional<std::vector<Diagnostic>> diagnostics_of(const Bytes& data) {
 }
 
 void declare_kinds(cache::Cache& cache) {
-    cache.declare_kind(kChecks, {.scope = cache::Scope::Shared, .generation = "1"});
+    cache.declare_kind(kChecks, {.scope = cache::Scope::Shared, .generation = "2"});
     cache.declare_kind(kObjects, {.scope = cache::Scope::Shared, .generation = "1"});
     cache.declare_kind(kObjectLogs, {.scope = cache::Scope::Shared, .generation = "1"});
 }

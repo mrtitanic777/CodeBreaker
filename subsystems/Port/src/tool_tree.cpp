@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 
 namespace cb::port::tool {
@@ -51,6 +53,38 @@ std::optional<stdfs::path> list_file(const stdfs::path& source_dir, std::string_
     return std::nullopt;
 }
 
+// A file's name as the port writes it: a name all in capitals (as DOS kept them) in small letters, the extension always.
+std::string port_name(const stdfs::path& file) {
+    const std::string name = fs::to_text(file.filename());
+    if (text::upper(name) == name) return text::lower(name);
+    return fs::to_text(file.stem()) + text::lower(fs::to_text(file.extension()));
+}
+
+// A source's text: its line ends \n, and nothing from a Ctrl-Z on (the end of a text file under DOS).
+std::string source_text(const stdfs::path& file) {
+    const std::string all = fs::read_text(file);
+    return normalize_newlines(std::string_view(all).substr(0, all.find('\x1A')));
+}
+
+// Every #include names its file as the port has it: DOS found DEFS.H for "defs.h" and "INC\\DEFS.H", Linux does not.
+void name_includes(SourceTree& tree) {
+    std::map<std::string, std::string> by_small;
+    for (const auto& [name, unused] : tree.c) by_small.emplace(text::lower(name), name);
+    static const Regex kInclude(R"((?m)^([ \t]*#[ \t]*include[ \t]*)([<"])([^>"\n]+)([>"]))");
+    for (auto&& [file, content] : tree.c) {
+        content = kInclude.replace_all(content, [&](const RegexMatch& m) {
+            const std::string given(m.group(3));
+            const std::string last = given.substr(given.find_last_of("/\\") + 1);
+            std::string name = given;
+            if (!tree.c.contains(given)) {
+                if (const auto own = by_small.find(text::lower(last)); own != by_small.end()) name = own->second;
+                else if (text::upper(given) == given) name = text::replace_all(text::lower(given), "\\", "/");
+            }
+            return std::format("{}{}{}{}", m.group(1), m.group(2), name, m.group(4));
+        });
+    }
+}
+
 std::string bare(std::string_view name) { return std::string(name.starts_with("_") ? name.substr(1) : name); }
 
 }  // namespace
@@ -73,12 +107,13 @@ SourceTree read_tree(const stdfs::path& source_dir) {
     SourceTree tree;
     for (const stdfs::path& d : {source_dir, source_dir / "src"}) {
         for (const stdfs::path& p : files_with(d, {".c", ".h"}))
-            tree.c.insert_or_assign(fs::to_text(p.filename()), normalize_newlines(fs::read_text(p)));
+            tree.c.insert_or_assign(port_name(p), source_text(p));
     }
+    name_includes(tree);
     for (const stdfs::path& d : {source_dir, source_dir / "asm", source_dir / "src"}) {
         for (const stdfs::path& p : files_with(d, {".asm"})) {
-            const std::string name = fs::to_text(p.filename());
-            tree.assembler.insert_or_assign(name, normalize_newlines(fs::read_text(p)));
+            const std::string name = port_name(p);
+            tree.assembler.insert_or_assign(name, source_text(p));
             tree.assembler_paths[name] = p;
         }
     }

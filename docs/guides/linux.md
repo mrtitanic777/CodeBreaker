@@ -10,7 +10,7 @@ The window is the same one as on Windows: every page, light and dark, its own ti
 
 ## Install it
 
-For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3: Ubuntu 22.04, Debian 12, Fedora 36, or newer. The first release with a
+For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3 or 4: Ubuntu 22.04, Debian 12, Fedora 36, or newer. The first release with a
 Linux download is the one after 4.0.1; until then, [build it](#build-it).
 
 1. Download `CodeBreaker-X.Y.Z-linux-x64.zip` from the [releases](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unpack it where
@@ -142,7 +142,6 @@ hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also chan
 
 | What | Why | What it needs |
 |---|---|---|
-| Porting (`port`) | Its cases run through `cmd.exe` | A shell runner for Linux programs |
 | Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
 | Reading a console's flash over USB (`PicoFlasher`) | The serial port code is written (2026-12-25), never tried on a device | A console and a PicoFlasher |
 | Starting Windows 95 in QEMU | Never tried on Linux | A test |

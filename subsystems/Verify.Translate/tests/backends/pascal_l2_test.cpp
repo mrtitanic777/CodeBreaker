@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "base/config.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "conform/conform.hpp"
 #include "translate/registry.hpp"
 #include "core/text.hpp"
@@ -147,7 +148,7 @@ std::vector<cf::Result> pascal_conform(const std::vector<std::string>& construct
     options.backends = {"pascal"};
     options.constructs = constructs;
     options.langs = langs;
-    options.work = cb::testing::data_path("../work/conform-tests/pascal-run");
+    options.work = cb::testing::work_path("conform-tests/pascal-run");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     return cf::run(environment, corpus, cb::translate::registry::standard(), options);

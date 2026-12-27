@@ -596,7 +596,7 @@ else()
   find_package(Threads REQUIRED)
   target_link_libraries(cb_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS})   # (std::thread; dlopen for the engine libraries)
   find_package(OpenSSL REQUIRED)
-  target_link_libraries(cb_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)   # (core/crypto_cipher_posix.cpp: random bytes, AES/DES, RSA; Windows uses CNG. SSL: core/http_posix.cpp)
+  target_include_directories(cb_core PRIVATE ${OPENSSL_INCLUDE_DIR})   # (its headers only: openssl_posix.cpp finds the libraries, 3 or 4, when the program runs. core/crypto_cipher_posix.cpp: random bytes, AES/DES, RSA; Windows uses CNG. SSL: core/http_posix.cpp)
 endif()
 # A test file is named only where it exists: the release's source archive leaves the tests out (.gitattributes), and it must still configure.
 function(cb_add_test_source file)

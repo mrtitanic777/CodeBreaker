@@ -14,6 +14,7 @@
 #include "translate/program_judge.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "conform/pairs.hpp"
@@ -77,7 +78,7 @@ std::vector<kir::Node*> kt_frozen(cb::Arena& arena, const std::string& name, con
         const cb::config::Config config = cb::config::Config::load(cb::testing::data_path(".."));
         const cb::translate::frontends::csharp::Frontend frontend(*sdk, config.checkout_root() / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", config.state());
         cb::translate::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
-        const auto program = pairs.units({cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source)}, cb::testing::data_path("../work/kotlin-freeze/" + name));
+        const auto program = pairs.units({cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source)}, cb::testing::work_path("kotlin-freeze/" + name));
         const auto lowered = cb::translate::rules::csharp_java::lower(arena, program.units);
         CB_CHECK(lowered.declined.empty());
         cb::Json docs = cb::Json::array();
@@ -109,7 +110,7 @@ std::string kt_build_compare(const std::string& name, const char* source) {
         return std::string("declined: ") + d.what();
     }
     const stdfs::path input = cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source);
-    const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/kotlin-run-" + name);
+    const stdfs::path work = cb::testing::work_path("translate-file-tests/kotlin-run-" + name);
     std::error_code ec;
     stdfs::remove_all(work, ec);
     cb::process::ProcessSpec build;
@@ -215,7 +216,7 @@ CB_TEST("translate.kotlin_l2.the_conformance_suite_has_rows", [] {
     options.backends = {"kotlin"};
     options.jobs = 2;
     options.refresh = true;
-    options.work = cb::testing::data_path("../work/translate-file-tests/conform-kotlin");
+    options.work = cb::testing::work_path("translate-file-tests/conform-kotlin");
     const std::vector<cf::Result> results = cf::run(environment, corpus, cb::translate::registry::standard(), options);
     std::size_t agrees = 0, total = 0;
     for (const cf::Result& r : results) {

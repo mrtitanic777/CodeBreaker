@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
 #include "l2/l2.hpp"
 #include "translate/host_cxx.hpp"
@@ -27,7 +28,7 @@ using cb::Json;
 jcc::Environment jcct_environment() { return {cb::config::Config::load(cb::testing::data_path(".."))}; }
 
 stdfs::path jcct_work(const std::string& name) {
-    const stdfs::path p = cb::testing::data_path("../work/judge-cs-cpp-tests") / name;
+    const stdfs::path p = cb::testing::work_path("judge-cs-cpp-tests") / name;
     std::error_code ec;
     stdfs::remove_all(p, ec);
     cb::fs::make_dirs(p);

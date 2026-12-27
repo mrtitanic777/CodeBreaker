@@ -20,6 +20,7 @@
 #include "core/dos_name.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/tools.hpp"
 #include "formats/ne.hpp"
 
@@ -31,7 +32,7 @@ namespace tf = tool_folder;
 
 // A folder of its own for a test, new and empty.
 stdfs::path fresh(const std::string& name) {
-    const stdfs::path folder = testing::data_path("../work/tool-folder-test") / name;
+    const stdfs::path folder = testing::work_path("tool-folder-test") / name;
     std::error_code ec;
     stdfs::remove_all(folder, ec);
     stdfs::create_directories(folder);

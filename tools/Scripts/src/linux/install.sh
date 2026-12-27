@@ -39,7 +39,7 @@ if [ "$(uname -m)" != x86_64 ]; then
 fi
 chmod +x "$here/bin/"* 2>/dev/null || true   # (some unpackers forget which files are programs)
 if ! "$here/bin/codebreaker" version >/dev/null; then
-    echo "CodeBreaker does not start here. It needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and OpenSSL 3." >&2
+    echo "CodeBreaker does not start here. It needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 36)." >&2
     exit 1
 fi
 if [ -e "$command" ] && [ ! -L "$command" ]; then

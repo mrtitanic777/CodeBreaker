@@ -12,6 +12,7 @@
 #include "base/ctext.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "core/ascii.hpp"
@@ -667,21 +668,21 @@ Conversions run(base::cache::Cache& cache, const std::filesystem::path& clang, c
            std::span<const std::string> files, const PointerParams& pointer_params) {
     cache.declare_kind(kCacheKind, {.scope = base::cache::Scope::State, .generation = std::string(kCodeVersion)});
     Conversions out;
-    // one file's tree at a time: a tree holds the system's headers too - all of them at once were gigabytes
-    for (const std::string& f : files) {
+    // a few files' trees at a time: a tree holds the system's headers too - all of them at once were gigabytes
+    parallel::ThreadPool pool(arith16::trees_at_once(files.size()));
+    const std::vector<std::string> names(files.begin(), files.end());
+    const auto records_of = [&](const std::string& f) {
         const std::string key = arith16::pass_key(clang, folder, f, "records", kCodeVersion);
-        if (const std::optional<std::vector<std::string>> kept = cache.value<std::vector<std::string>>(kCacheKind, key)) {
-            out.olds.insert(kept->begin(), kept->end());
-            continue;
-        }
+        if (std::optional<std::vector<std::string>> kept = cache.value<std::vector<std::string>>(kCacheKind, key)) return std::move(*kept);
         std::vector<std::string> mine;
         if (const std::optional<arith16::Tree> tree = arith16::dump(clang, f, folder)) {
             const RecordSet found = byte_records(*tree);
             mine.assign(found.begin(), found.end());
-            out.olds.insert(found.begin(), found.end());
         }
         cache.keep(kCacheKind, key, mine);
-    }
+        return mine;
+    };
+    for (const std::vector<std::string>& mine : parallel::parallel_map(pool, names, records_of)) out.olds.insert(mine.begin(), mine.end());
     if (out.olds.empty()) return out;
     std::vector<std::string> tags;
     for (const std::string& rec : out.olds) tags.push_back(rec.substr(rec.rfind(' ') + 1));
@@ -691,15 +692,15 @@ Conversions run(base::cache::Cache& cache, const std::filesystem::path& clang, c
         for (const bool p : ptrs) item += p ? 'p' : '-';
         extra.push_back(std::move(item));
     }
-    for (const std::string& f : files) {
-        if (!mentions(folder, f, tags)) continue;   // (a file that never names them, nor its headers: none)
+    const auto convert = [&](const std::string& f) {
+        if (!mentions(folder, f, tags)) return cached::FileOutcome{};   // (a file that never names them, nor its headers: none)
         const std::string key = arith16::pass_key(clang, folder, f, "oldlayout", kCodeVersion, extra);
         cached::FileOutcome got;
         if (const std::optional<cached::FileOutcome> kept = cache.value<cached::FileOutcome>(kCacheKind, key)) {
             got = *kept;
         } else {
             const std::optional<arith16::Tree> tree = arith16::dump(clang, f, folder);
-            if (!tree) continue;
+            if (!tree) return got;
             const std::string text = fs::read_text(folder / fs::from_text(f));
             const Analysis a = analyse(*tree, text, tree->find_file(f), out.olds, pointer_params);
             if (!a.splices.empty()) got.converted = oldlayout::apply(text, a.splices);
@@ -707,6 +708,12 @@ Conversions run(base::cache::Cache& cache, const std::filesystem::path& clang, c
             for (const Refusal& r : a.refused) got.refused.push_back({r.at, r.op});
             cache.keep(kCacheKind, key, got);
         }
+        return got;
+    };
+    std::vector<cached::FileOutcome> outcomes = parallel::parallel_map(pool, names, convert);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const std::string& f = names[i];
+        cached::FileOutcome& got = outcomes[i];
         for (const auto& [record, member_type] : got.found) out.found[{record, member_type.first}] = member_type.second;
         for (const auto& [at, op] : got.refused) out.refused.push_back({f, at, op});
         if (got.converted) out.texts[f] = std::move(*got.converted);

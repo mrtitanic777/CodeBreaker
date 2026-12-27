@@ -16,6 +16,7 @@
 #include "core/process.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "conform/conform.hpp"
@@ -68,7 +69,7 @@ std::vector<cf::Result> conform(const std::vector<std::string>& constructs, cons
     options.backends = {"d"};
     options.constructs = constructs;
     options.langs = langs;
-    options.work = cb::testing::data_path("../work/conform-tests/swift");
+    options.work = cb::testing::work_path("conform-tests/swift");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
     return cf::run(environment(), corpus, cb::translate::registry::standard(), options);
@@ -151,7 +152,7 @@ CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
         body += std::string("    writeln(") + r.call + ");" + nl;
         expected += std::string(r.expected) + nl;
     }
-    const stdfs::path dir = cb::testing::data_path("../work/d-float-test");
+    const stdfs::path dir = cb::testing::work_path("d-float-test");
     stdfs::remove_all(dir);
     cb::fs::make_dirs(dir);
     cb::fs::write_text(dir / "app.d", "import std.stdio;" + nl + "import std.conv;" + nl + "import std.string;" + nl + nl + vl::float_helpers() + "void main() {" + nl + body + "}" + nl);

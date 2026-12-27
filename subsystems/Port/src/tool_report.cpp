@@ -73,7 +73,7 @@ std::string render_report(const ReportInput& in) {
     L.insert(L.end(), {"", "## Behaviour that may differ", ""});
     for (const auto& [k, v] : in.behaviour) L.push_back(std::format("- **{}**: {}", k, v));
     L.push_back(std::format("- **int** is {} bits in the original and 32 here: arithmetic that relied on 16-bit wrap-around differs "
-                            "(structure members keep 16 bits); the verifier (verify.py) is what shows it.", in.int_bits));
+                            "(structure members keep 16 bits); the verifier (port-check) is what shows it.", in.int_bits));
     if (in.char_signed) L.push_back("- **char** was signed: built with -fsigned-char where the compiler has it.");
 
     std::vector<const Diagnostic*> left_say;

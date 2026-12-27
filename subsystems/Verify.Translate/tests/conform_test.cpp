@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "l2/l2.hpp"
 
 namespace {
@@ -97,7 +98,7 @@ CB_TEST("translate.conform.the_back_ends_come_from_the_registry", [] {
     options.backends = {"go"};
     options.constructs = {"inheritance"};
     options.langs = {"python"};
-    options.work = cb::testing::data_path("../work/conform-tests/registry");
+    options.work = cb::testing::work_path("conform-tests/registry");
     const std::vector<cf::Result> results = cf::run(cft_environment(), cf::Corpus::load(cft_corpus()), r, options);
     CB_CHECK_EQ(results.size(), std::size_t{1});
     CB_CHECK(results[0].verdict == cf::Verdict::NotWired);
@@ -109,7 +110,7 @@ CB_TEST("translate.conform.a_back_end_with_no_rule_for_the_language_is_not_wired
     options.backends = {"java"};   // Java is written from C programs only
     options.constructs = {"recursion"};
     options.langs = {"java"};
-    options.work = cb::testing::data_path("../work/conform-tests/norule");
+    options.work = cb::testing::work_path("conform-tests/norule");
     const std::vector<cf::Result> results = cf::run(cft_environment(), cf::Corpus::load(cft_corpus()), cb::translate::registry::standard(), options);
     CB_CHECK_EQ(results.size(), std::size_t{1});
     CB_CHECK(results[0].verdict == cf::Verdict::NotWired);
@@ -149,7 +150,7 @@ CB_TEST("translate.conform.a_program_goes_through_a_back_end_and_the_result_is_c
     options.backends = {"cpp17"};
     options.constructs = {"recursion"};
     options.langs = {"java"};
-    options.work = cb::testing::data_path("../work/conform-tests/run");
+    options.work = cb::testing::work_path("conform-tests/run");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cft_corpus());
     const std::vector<cf::Result> first = cf::run(cft_environment(), corpus, cb::translate::registry::standard(), options);
@@ -180,7 +181,7 @@ CB_TEST("translate.conform.the_fixed_miscompiles_agree", [] {
         options.backends = {w.backend};
         options.constructs = {w.construct};
         options.langs = {"csharp"};
-        options.work = cb::testing::data_path("../work/conform-tests/fixed");
+        options.work = cb::testing::work_path("conform-tests/fixed");
         const std::vector<cf::Result> results = cf::run(cft_environment(), corpus, cb::translate::registry::standard(), options);
         CB_CHECK_EQ(results.size(), std::size_t{1});
         CB_CHECK_EQ(std::string(w.construct) + " -> " + w.backend + ": " + std::string(cf::word(results[0].verdict)) + " " + results[0].detail,
@@ -193,7 +194,7 @@ CB_TEST("translate.conform.pascal_is_a_back_end_with_adapters_and_waits_for_free
     options.backends = {"pascal"};
     options.constructs = {"inheritance"};
     options.langs = {"java"};
-    options.work = cb::testing::data_path("../work/conform-tests/pascal");
+    options.work = cb::testing::work_path("conform-tests/pascal");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cft_corpus());
     const std::vector<cf::Result> r = cf::run(cft_environment(), corpus, cb::translate::registry::standard(), options);

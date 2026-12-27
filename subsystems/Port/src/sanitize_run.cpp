@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "port/tool_build.hpp"
 
@@ -106,7 +107,7 @@ std::vector<std::string> sanitize_loop(const SanitizeSetup& setup, const Sanitiz
         const auto it = setup.compilers->find(n);
         if (it == setup.compilers->end()) continue;
         const std::optional<stdfs::path> found = find_compiler(it->second.find);
-        if (found && !(n == "gcc")) {   // (this is Windows: gcc has no sanitizer runtime here)
+        if (found && !(sys::kWindows && n == "gcc")) {
             cc = found;
             spec = &it->second;
             name = n;
@@ -118,7 +119,7 @@ std::vector<std::string> sanitize_loop(const SanitizeSetup& setup, const Sanitiz
     const std::optional<stdfs::path> runtime = sanitize::runtime_dir(*cc);
     const stdfs::path work = setup.out / ".sanitize";
     stdfs::create_directories(work);
-    const stdfs::path exe = work / "program.exe";
+    const stdfs::path exe = work / (sys::kWindows ? "program.exe" : "program");
     std::vector<std::string> notes;
     hooks.write();
     // all it would build and run: as the last time, what it found then, not run again
@@ -149,7 +150,7 @@ std::vector<std::string> sanitize_loop(const SanitizeSetup& setup, const Sanitiz
             break;
         }
         std::map<std::string, std::string> env = {{"ASAN_OPTIONS", "detect_leaks=0"}};
-        env["PATH"] = (runtime ? fs::to_text(*runtime) + ";" : std::string()) + env::get("PATH").value_or("");
+        env["PATH"] = (runtime ? fs::to_text(*runtime) + fs::kPathListSeparator : std::string()) + env::get("PATH").value_or("");
         std::vector<sanitize::Report> reports;
         for (const verify::CaseConsole& c : verify::run_cases(config, base, exe, env, *setup.services)) reports.push_back({c.name, c.console});
         const std::vector<sanitize::Mended> done = hooks.mend(reports);

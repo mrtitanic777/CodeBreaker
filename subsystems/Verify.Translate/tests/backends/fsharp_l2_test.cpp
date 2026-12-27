@@ -7,6 +7,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "translate/backends/fsharp_build.hpp"
 #include "conform/conform.hpp"
@@ -29,7 +30,7 @@ std::string fl_compare(const std::string& file) {
     const auto sdk = cb::translate::dotnet::Sdk::find();
     if (!sdk || !fl::available(*sdk)) return "";   // (no .NET SDK with F#)
     const stdfs::path input = cb::testing::data_path("../tools/tests/translate/corpus/" + file);
-    const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/fsharp-" + input.stem().string());
+    const stdfs::path work = cb::testing::work_path("translate-file-tests/fsharp-" + input.stem().string());
     std::error_code ec;
     stdfs::remove_all(work, ec);
     cb::fs::make_dirs(work);
@@ -93,7 +94,7 @@ CB_TEST("translate.fsharp_l2.the_conformance_suite_has_rows", [] {
     options.backends = {"fsharp"};
     options.jobs = 4;
     options.refresh = true;
-    options.work = cb::testing::data_path("../work/translate-file-tests/conform-fsharp");
+    options.work = cb::testing::work_path("translate-file-tests/conform-fsharp");
     const std::vector<cf::Result> results = cf::run(environment, corpus, cb::translate::registry::standard(), options);
     std::size_t agrees = 0, total = 0;
     for (const cf::Result& r : results) {

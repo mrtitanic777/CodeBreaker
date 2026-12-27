@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "conform/conform.hpp"
@@ -67,7 +68,7 @@ std::vector<cf::Result> conform(const std::vector<std::string>& constructs, cons
     options.backends = {"objc"};
     options.constructs = constructs;
     options.langs = langs;
-    options.work = cb::testing::data_path("../work/conform-tests/objc");
+    options.work = cb::testing::work_path("conform-tests/objc");
     options.refresh = true;
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
     return cf::run(environment(), corpus, cb::translate::registry::standard(), options);
@@ -134,7 +135,7 @@ CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
     cb::Arena arena;
     std::vector<l2ir::Node*> units;
     for (const Json& doc : cb::json::load(cb::testing::data_path("translate/testdata/vb6/Sample.l2.json"))) units.push_back(cb::translate::l2::from_json(arena, doc));
-    const stdfs::path dir = cb::testing::data_path("../work/objc-check");
+    const stdfs::path dir = cb::testing::work_path("objc-check");
     stdfs::remove_all(dir);
     cb::fs::make_dirs(dir / "Foundation");
     cb::fs::write_text(dir / "Foundation" / "Foundation.h", vl::stub_foundation_header());

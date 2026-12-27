@@ -1,4 +1,5 @@
 #include "port/oldlayout.hpp"
+#include "port/tool_compilers.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -18,8 +19,11 @@ namespace a16 = cb::port::arith16;
 namespace old = cb::port::oldlayout;
 namespace stdfs = std::filesystem;
 
-// Visual Studio's clang (empty where there is none: the tests that need it skip).
-stdfs::path clang_exe() { return cb::tools::visual_studio_llvm("clang").value_or(stdfs::path()); }
+// Visual Studio's clang, elsewhere the PATH's (empty where there is none: the tests that need it skip).
+stdfs::path clang_exe() {
+    if (const auto found = cb::tools::visual_studio_llvm("clang")) return *found;
+    return cb::port::tool::find_compiler(std::vector<std::string>{"clang"}).value_or(stdfs::path());
+}
 
 stdfs::path data(std::string_view name) { return cb::testing::data_path("port/testdata/oldlayout/" + std::string(name)); }
 

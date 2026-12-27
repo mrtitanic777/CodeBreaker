@@ -10,11 +10,11 @@ fail() {
 }
 if command -v apt-get >/dev/null; then
     apt-get update -q >/dev/null
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends unzip openssl libpangocairo-1.0-0 fonts-dejavu-core desktop-file-utils >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends unzip openssl ca-certificates libpangocairo-1.0-0 fonts-dejavu-core desktop-file-utils >/dev/null
 elif command -v dnf >/dev/null; then
-    dnf install -y -q unzip openssl-libs pango dejavu-sans-fonts desktop-file-utils >/dev/null
+    dnf install -y -q unzip openssl-libs ca-certificates pango dejavu-sans-fonts desktop-file-utils >/dev/null
 elif command -v pacman >/dev/null; then
-    pacman -Syu --noconfirm --quiet unzip openssl pango ttf-dejavu desktop-file-utils >/dev/null
+    pacman -Syu --noconfirm --quiet unzip openssl ca-certificates pango ttf-dejavu desktop-file-utils >/dev/null
 fi
 grep PRETTY_NAME /etc/os-release
 
@@ -27,6 +27,7 @@ desktop-file-validate "$home/.local/share/applications/codebreaker.desktop"
 
 cd "$home"
 codebreaker version
+codebreaker update --check || fail "it cannot ask GitHub for a newer version (HTTPS, over the system's OpenSSL)"
 cp "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" .   # (a conversion keeps its cache beside the program)
 codebreaker convert mingw_cpp.exe --out "$home/converted" >"$home/convert.log" 2>&1 || {
     cat "$home/convert.log"

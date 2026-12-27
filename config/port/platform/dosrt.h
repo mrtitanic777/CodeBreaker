@@ -68,6 +68,12 @@ void dos_exit();			/* (Lattice's programs call exit() with none: an old declarat
 #include <stdio.h>
 #define fopen	dos_fopen
 FILE *dos_fopen(const char *name, const char *mode);
+#ifndef _WIN32			/* (a stream with DOS's line ends is the layer's own, so its handle is asked of the layer) */
+#define fileno	dos_fileno
+#define fdopen	dos_fdopen
+int dos_fileno(FILE *f);
+FILE *dos_fdopen(int fd, const char *mode);
+#endif
 
 /* movbytes(count, from, to): the bytes moved one at a time from the first up (REP MOVSB: an overlap
    repeats, as memmove would not) */
@@ -135,6 +141,15 @@ char *dos_itoa(int v, char *buf, int radix);
 #define strcmpi	dos_strcmpi
 #define stricmp	dos_strcmpi
 int dos_strcmpi(const char *a, const char *b);
+#ifndef _WIN32			/* (names of the old libraries that Windows' still has) */
+#define strlwr	dos_strlwr
+#define strupr	dos_strupr
+#define strnicmp	dos_strnicmp
+char *dos_strlwr(char *s);
+char *dos_strupr(char *s);
+int dos_strnicmp(const char *a, const char *b, size_t n);
+char *strdup(const char *s);
+#endif
 #define memicmp	dos_memicmp
 int dos_memicmp(const void *a, const void *b, size_t n);
 
@@ -171,7 +186,7 @@ int dos_memicmp(const void *a, const void *b, size_t n);
 #endif
 /* sopen(name, mode, share[, permission]): open() - the sharing is DOS's business; setmode(handle, O_TEXT or
    O_BINARY): the mode it had; _freect(size): how many blocks of size bytes the near heap had room for */
-/* a pointer kept in two bytes, in a record the program keeps as bytes (port/oldlayout.py): its handle, and back.
+/* a pointer kept in two bytes, in a record the program keeps as bytes: its handle, and back.
    Below 8000h a value stays itself (a number the program put where a pointer was) */
 uint16_t dos_ph(const void *p);
 void *dos_hp(unsigned h);

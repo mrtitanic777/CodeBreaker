@@ -1,4 +1,5 @@
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 
 
 #include "core/env.hpp"
@@ -456,6 +457,7 @@ int run_all(int argc, char** argv) {
         std::ofstream out(xml_path, std::ios::binary);
         out << xml;
     }
+    finish_work(failed != 0);
     return failed == 0 ? 0 : 1;
 }
 

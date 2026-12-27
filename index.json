@@ -179,9 +179,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 136,
-      "lines": 25120,
-      "publicHeaderLines": 8421,
+      "files": 140,
+      "lines": 25395,
+      "publicHeaderLines": 8438,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 32891,
-      "publicHeaderLines": 2670,
+      "lines": 33104,
+      "publicHeaderLines": 2677,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40482,
-      "publicHeaderLines": 3809,
+      "lines": 40586,
+      "publicHeaderLines": 3810,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1456,8 +1456,8 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67886,
-      "publicHeaderLines": 8374,
+      "lines": 67972,
+      "publicHeaderLines": 8404,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
     },
@@ -1562,7 +1562,7 @@
       "exports": [],
       "linked": true,
       "files": 772,
-      "lines": 101133,
+      "lines": 101134,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1594,7 +1594,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 30873,
+      "lines": 30915,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1619,7 +1619,7 @@
       "exports": [],
       "linked": true,
       "files": 39,
-      "lines": 11454,
+      "lines": 11455,
       "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
@@ -1703,10 +1703,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27603,
+      "lines": 27701,
       "publicHeaderLines": 3820,
       "largestFile": "src/backends/c/passes2.cpp",
-      "largestFileLines": 2639
+      "largestFileLines": 2735
     },
     {
       "binary": "Language.Python.lib",
@@ -1727,7 +1727,7 @@
       "exports": [],
       "linked": true,
       "files": 67,
-      "lines": 18994,
+      "lines": 18995,
       "publicHeaderLines": 2152,
       "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
       "largestFileLines": 1979
@@ -1795,9 +1795,9 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 754,
-      "lines": 44543,
-      "publicHeaderLines": 4180,
+      "files": 760,
+      "lines": 45769,
+      "publicHeaderLines": 4344,
       "largestFile": "src/mend.cpp",
       "largestFileLines": 1617
     },
@@ -2018,8 +2018,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30478,
-      "publicHeaderLines": 5019,
+      "lines": 30822,
+      "publicHeaderLines": 5031,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2105,7 +2105,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8706,
+      "lines": 8721,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2325,8 +2325,8 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48439,
-      "publicHeaderLines": 5347,
+      "lines": 48482,
+      "publicHeaderLines": 5350,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
     },
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1642604,
+    "lines": 1645053,
     "exports": 112
   }
 }
