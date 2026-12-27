@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <vector>
 
 namespace cb::analyze::pointer_calls {
@@ -50,6 +51,151 @@ public:
 private:
     std::vector<std::size_t> parent_;
     std::vector<std::int64_t> above_;
+};
+
+// Which registers hold the same value, at every instruction: followed along every way through the function, and where ways meet only what holds on all of
+// them is kept. It answers one question: is the object whose table a call goes through still in ECX? (OLEAUT32's 7FEFA2DD is entered with its object in ECX,
+// compares, jumps, and calls `mov eax, [esi] / call [eax]` with ESI the copy: nothing near the call sets ECX, and the call was written without an object.)
+class SameValues {
+public:
+    explicit SameValues(const Function& fn) : fn_(fn), in_(fn.insns.size()) {
+        std::map<Va, std::size_t> index;
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) index[fn.insns[i].addr] = i;
+        std::vector<std::size_t> left;
+        const auto reach = [&](Va va, const State& with) {
+            if (const auto it = index.find(va); it != index.end() && meet(it->second, with)) left.push_back(it->second);
+        };
+        State entry{};
+        for (std::size_t r = 0; r < kSlots; ++r) entry[r] = value({Kind::Entry, 0, static_cast<std::int64_t>(r)});
+        entry[kPushed] = kNothing;
+        reach(fn.start, entry);
+        while (!left.empty()) {
+            const std::size_t i = left.back();
+            left.pop_back();
+            const Instruction& in = fn.insns[i];
+            const State after = step(i, *in_[i]);
+            if (in.flow == Flow::Return) continue;
+            if (in.flow != Flow::Call && in.target) reach(*in.target, after);
+            if (in.flow == Flow::Jump) {
+                for (const JumpTable& t : fn.tables)
+                    if (t.site == in.addr)
+                        for (const Va target : t.targets) reach(target, after);
+                continue;
+            }
+            reach(in.addr + in.size, after);
+        }
+    }
+
+    enum class Object { No, Yes, PushedToo };   // PushedToo: what was pushed last is the object as well, a COM method's first argument
+    Object handed_over(std::size_t i) {
+        if (!in_[i] || fn_.insns[i].operands.empty()) return Object::No;
+        const State& at = *in_[i];
+        const std::int64_t to = read(fn_.insns[i].operands[0], at);
+        if (to < 0 || values_[static_cast<std::size_t>(to)].kind != Kind::Load) return Object::No;
+        const std::int64_t table = values_[static_cast<std::size_t>(to)].a;
+        if (table != value({Kind::Load, at[kEcx], 0})) return Object::No;
+        return at[kPushed] == at[kEcx] ? Object::PushedToo : Object::Yes;
+    }
+
+private:
+    static constexpr std::array<std::string_view, 8> kNames = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
+    static constexpr std::size_t kEcx = 1, kPushed = 8, kSlots = 9;
+    static constexpr std::int64_t kNothing = -1;
+    using State = std::array<std::int64_t, kSlots>;   // the registers, and what was pushed last since the call before
+    enum class Kind { Entry, Set, Met, Older, Load };   // Load: what memory holds at {value, distance}; the others: {the instruction, the register}
+    struct Value {
+        Kind kind;
+        std::int64_t a, b;
+        auto operator<=>(const Value&) const = default;
+    };
+
+    std::int64_t value(const Value& v) {
+        const auto [it, added] = known_.emplace(v, static_cast<std::int64_t>(values_.size()));
+        if (added) values_.push_back(v);
+        return it->second;
+    }
+    static std::optional<std::size_t> slot(std::string_view name) {
+        const auto it = std::ranges::find(kNames, name);
+        return it == kNames.end() ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(it - kNames.begin()));
+    }
+    // What a four-byte operand holds; kNothing when that has no name here.
+    std::int64_t read(const Operand& o, const State& at) {
+        if (o.kind == Operand::Kind::Register) {
+            const auto r = slot(o.reg);
+            return r ? at[*r] : kNothing;
+        }
+        if (o.kind != Operand::Kind::Memory || !o.index.empty() || !(o.seg.empty() || o.seg == "ds" || o.seg == "ss")) return kNothing;
+        const auto r = slot(o.base);
+        if (!r || o.base == "esp" || depth(at[*r]) > 6) return kNothing;   // (a list walked in a loop has no end of such names)
+        return value({Kind::Load, at[*r], static_cast<std::int64_t>(static_cast<std::int32_t>(o.value))});
+    }
+    int depth(std::int64_t v) const {
+        int n = 0;
+        for (; v >= 0 && values_[static_cast<std::size_t>(v)].kind == Kind::Load; v = values_[static_cast<std::size_t>(v)].a) ++n;
+        return n;
+    }
+    bool comes_from(std::int64_t v, std::int64_t from) const {
+        for (; v >= 0; v = values_[static_cast<std::size_t>(v)].a) {
+            if (v == from) return true;
+            if (values_[static_cast<std::size_t>(v)].kind != Kind::Load) return false;
+        }
+        return false;
+    }
+
+    State step(std::size_t i, const State& before) {
+        const Instruction& in = fn_.insns[i];
+        State out = before;
+        const auto set = [&](std::size_t r) {
+            const std::int64_t mine = value({Kind::Set, static_cast<std::int64_t>(i), static_cast<std::int64_t>(r)});
+            for (std::size_t k = 0; k < kSlots; ++k)   // (the time before round a loop: another value under the same name)
+                if (k != r && comes_from(before[k], mine)) out[k] = value({Kind::Older, static_cast<std::int64_t>(i), static_cast<std::int64_t>(k)});
+            out[r] = mine;
+        };
+        if (in.flow == Flow::Call) {
+            for (const std::size_t r : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) set(r);
+            out[kPushed] = kNothing;
+            return out;
+        }
+        if (in.mnemonic == "push") {
+            if (!in.operands.empty()) out[kPushed] = in.operands[0].size == 4 || in.operands[0].kind == Operand::Kind::Register ? read(in.operands[0], before) : kNothing;
+            return out;
+        }
+        const bool copies = in.mnemonic == "mov" && in.operands.size() == 2 && in.operands[0].kind == Operand::Kind::Register && slot(in.operands[0].reg);
+        const std::int64_t copied = copies ? read(in.operands[1], before) : kNothing;
+        if (copied != kNothing) {
+            out[*slot(in.operands[0].reg)] = copied;
+            return out;
+        }
+        for (const std::string& w : in.writes)
+            if (const auto r = slot(w); r && w != "esp") set(*r);
+        return out;
+    }
+
+    // What holds at instruction i on this way too. -> whether less holds than before.
+    bool meet(std::size_t i, const State& with) {
+        if (!in_[i]) {
+            in_[i] = with;
+            return true;
+        }
+        const State old = *in_[i];
+        State& now = *in_[i];
+        for (std::size_t r = 0; r < kSlots; ++r) {
+            if (old[r] == with[r]) continue;
+            if (r == kPushed && (old[r] == kNothing || with[r] == kNothing)) {
+                now[r] = kNothing;
+                continue;
+            }
+            std::size_t first = 0;   // (registers that are the same as each other on both ways stay so)
+            while (old[first] != old[r] || with[first] != with[r]) ++first;
+            now[r] = value({Kind::Met, static_cast<std::int64_t>(i), static_cast<std::int64_t>(first)});
+        }
+        return now != old;
+    }
+
+    const Function& fn_;
+    std::vector<std::optional<State>> in_;
+    std::vector<Value> values_;
+    std::map<Value, std::int64_t> known_;
 };
 
 struct Unknown {
@@ -244,8 +390,19 @@ struct Solver {
             to(after, in.addr + in.size);
         }
         std::map<Va, Call> out;
-        for (const Unknown& u : unknown)
-            if (u.ask) out[code[u.at].addr] = {-1, false, false, takes_ecx(u.at)};
+        std::set<Va> left_there, pushed_too;   // the calls whose object is still in ECX from long before; those that push it as well
+        if (std::ranges::any_of(unknown, &Unknown::ask)) {
+            SameValues same(fn);
+            for (const Unknown& u : unknown) {
+                if (!u.ask) continue;
+                const Va at = code[u.at].addr;
+                const bool near = takes_ecx(u.at);
+                const SameValues::Object object = near ? SameValues::Object::No : same.handed_over(u.at);
+                if (object == SameValues::Object::Yes) left_there.insert(at);
+                if (object == SameValues::Object::PushedToo) pushed_too.insert(at);
+                out[at] = {-1, false, false, near || object == SameValues::Object::Yes};
+            }
+        }
         if (!sound) return out;
         if (arguments != nullptr) *arguments = reached(depths, entry);
         if (unknown.empty()) return out;
@@ -316,6 +473,10 @@ struct Solver {
                         call.caller_removes = true;
                     }
             if (call.bytes < 0 && u.pushed == 0) call.bytes = 0;
+        }
+        for (auto& [at, call] : out) {
+            if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
+            if (pushed_too.contains(at) && call.bytes == 0) call.object = true;         // (what was pushed made room for a local, and is no argument)
         }
         return out;
     }

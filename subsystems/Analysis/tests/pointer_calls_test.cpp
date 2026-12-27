@@ -135,4 +135,55 @@ CB_TEST("analyze.pointer_calls.a_c_function_and_a_method_that_takes_its_object_i
     CB_CHECK(found.at(two).object);
 });
 
+// OLEAUT32's 7FEFA2DD: written without the object, the call gave the method an address on the stack, and REGSVR32 crashed.
+CB_TEST("analyze.pointer_calls.an_object_in_ecx_since_the_entry_is_handed_over", [] {
+    test::Asm a(kCode);
+    a.raw({0x83, 0xEC, 0x04, 0x56});        // sub esp, 4 / push esi
+    a.raw({0x8B, 0xF1});                    // mov esi, ecx
+    a.raw({0x83, 0x79, 0x5C, 0x01});        // cmp [ecx + 5Ch], 1
+    a.raw({0x7D, 0x09});                    // jge out
+    a.raw({0x8D, 0x44, 0x24, 0x04, 0x50});  // lea eax, [esp + 4] / push eax
+    a.raw({0x8B, 0x06});                    // mov eax, [esi]
+    const Va one = a.here();
+    a.raw({0xFF, 0x10});                    // call [eax]
+    a.raw({0x5E, 0x83, 0xC4, 0x04});        // out: pop esi / add esp, 4
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 4);
+    CB_CHECK(found.at(one).object);
+});
+
+CB_TEST("analyze.pointer_calls.an_object_that_is_pushed_or_no_longer_in_ecx_is_not_handed_over_there", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x8B, 0xF1});              // push esi / mov esi, ecx
+    a.raw({0x85, 0xF6, 0x74, 0x0B});        // test esi, esi / je out
+    a.raw({0x56, 0x8B, 0x06});              // push esi / mov eax, [esi]       (a COM method: its object is the first argument)
+    const Va one = a.here();
+    a.raw({0xFF, 0x50, 0x04});              // call [eax + 4]
+    a.raw({0x8B, 0x06});                    // mov eax, [esi]                  (the call left something else in ECX)
+    const Va two = a.here();
+    a.raw({0xFF, 0x50, 0x08});              // call [eax + 8]
+    a.raw({0x5E});                          // out: pop esi
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 4);
+    CB_CHECK(!found.at(one).object);
+    CB_CHECK(!found.at(two).object);
+});
+
+CB_TEST("analyze.pointer_calls.what_holds_on_one_way_only_is_not_taken_for_the_object", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x8B, 0xF1});              // push esi / mov esi, ecx
+    a.raw({0x85, 0xD2, 0x74, 0x04});        // test edx, edx / je on
+    a.raw({0x8B, 0x74, 0x24, 0x08});        // mov esi, [esp + 8]
+    a.raw({0x85, 0xF6});                    // on: test esi, esi
+    a.raw({0x74, 0x04});                    // je out
+    a.raw({0x8B, 0x06});                    // mov eax, [esi]
+    const Va one = a.here();
+    a.raw({0xFF, 0x10});                    // call [eax]
+    a.raw({0x5E});                          // out: pop esi
+    a.ret();
+    CB_CHECK(!calls(a).at(one).object);
+});
+
 }  // namespace pointer_calls_test

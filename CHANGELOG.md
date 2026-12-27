@@ -66,6 +66,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - A compare of a fixed number of bytes (`repe cmpsb`) no longer seems to take a flag from the caller, calls through a pointer in functions that nothing
     names no longer lose the stack position, and a yes-or-no result is given as the whole of EAX.
   - A small array on the stack read as one number is read, where the C gave its address (D3DIM, OLEAUT32, KERNEL32).
+  - A method called with the object that has been in ECX since the function began is seen. Such a call was written without its object, and Windows 95's
+    REGSVR32 crashed in the rebuilt OLEAUT32; 120 functions of 19 files had one (MFC40 54). They stay assembly.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday
