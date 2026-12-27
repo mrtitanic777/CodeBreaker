@@ -47,6 +47,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"assemble", "it needs the processor the source is for, typed (the command line has it; Rebuild from source assembles a source folder)"},
     {"compile", "it takes the compiler's own options, typed (the command line has it; Rebuild from source compiles a source folder)"},
     {"link", "it takes the linker's own directives, typed (the command line has it; Rebuild from source links a source folder)"},
+    {"port-check", "it reads a list of cases a person writes: what to run and with which files (the command line has it)"},
     {"dos-run", "it runs a DOS program with the program's own command line, for scripts and checks"},
     {"demangle", "it reads a C++ name a person types, not a file (the command line and the assistant tools have it)"},
     {"dos-interrupts", "it names a service from numbers a person types, not a file (the command line has it)"},

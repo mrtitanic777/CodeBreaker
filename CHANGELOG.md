@@ -13,7 +13,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.
 - **`port` is back, on Windows and Linux** (2026-12-27): it makes the C of a DOS program of the 1980s build and run today, and `port-check` compares the
-  result with the original ([port.md](docs/guides/port.md)). Its parts were all here since Python was retired, but no command ran them. It reads names as DOS
+  result with the original ([port.md](docs/guides/port.md)). Its parts were all here since Python was retired, but no command ran them. In the window it is a tool,
+  *Old DOS source to today's C*: drop the folder and press Run. It reads names as DOS
   disks have them (`MAIN.C`), and works on several files at once.
 - **Java takes far less memory** (2026-12-27): each Java that CodeBreaker started claimed a 64th of the computer's memory at once (2 GB of 128), and many
   together could use it all up.

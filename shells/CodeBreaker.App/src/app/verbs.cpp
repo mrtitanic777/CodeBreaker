@@ -44,6 +44,7 @@ constexpr Mode kModes[] = {
     {"convert", "--project",     "recompile-project", std::nullopt},
     {"convert", "--xna",         "xna",               std::nullopt},
     {"convert", "--java",        "java",              std::nullopt},
+    {"convert", "--port",        "port",              std::nullopt},   // convert OLD NEW --port: an old DOS program's C to C of today
     // inspect FILE: what it is and holds
     {"inspect", "",                "info",            std::nullopt},
     {"inspect", "--names",         "names",           std::nullopt},
@@ -85,6 +86,7 @@ constexpr Mode kModes[] = {
     {"check", "--bytes",         "match",             std::nullopt},
     {"check", "--exact",         "exact",             std::nullopt},
     {"check", "--dos-run",       "dos-run",           std::nullopt},
+    {"check", "--dos-port",      "port-check",        std::nullopt},   // check CASES --dos-port: a DOS program against its port
     {"check", "--repair",        "repair",            std::nullopt},
     {"check", "--teeth",         "teeth",             std::nullopt},
     {"check", "--drivers",       "driver-judge",      std::nullopt},

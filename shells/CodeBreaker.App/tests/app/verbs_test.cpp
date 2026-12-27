@@ -146,6 +146,8 @@ CB_TEST("app.verbs.convert_picks_the_program_kind_for_assembly", [] {
     CB_CHECK(routed("convert", {"a.exe", "--check"}) == (Route{step("convert", {"a.exe"}), step("measure", {"a.exe"})}));
     CB_CHECK(routed("convert", {"S.cs", "--to", "cpp17", "--check"}) == Route{step("convert", {"S.cs", "--to", "cpp17"})});
     CB_CHECK(routed("convert", {"a.exe", "--asm", "--check"}) == Route{step("pe-source", {"a.exe"})});
+    CB_CHECK(routed("convert", {"old", "new", "--port"}) == Route{step("port", {"old", "new"})});
+    CB_CHECK(routed("check", {"cases.json", "--dos-port", "--port", "p.exe"}) == Route{step("port-check", {"cases.json", "--port", "p.exe"})});
     CB_CHECK(routed("convert", {"g.xex", "--project", "--check"}) == Route{step("recompile-project", {"g.xex", "--check"})});
 });
 

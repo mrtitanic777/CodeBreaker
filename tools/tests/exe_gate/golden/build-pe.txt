@@ -5,7 +5,7 @@ lz32.dll: compiling 41 functions, data and resources
 lz32.dll: linked, 6144 bytes (the original is 5632: 109%)
   functions   41 in the module, 41 with reconstructed C, 41 compiled, 0 rejected by the compiler (stand-ins)
               0 called but not reconstructed (stand-ins), 0 left unresolved
-              33 linked as the module's own instructions
+              32 linked as the module's own instructions
   data        547 bytes as C, 4 pointers written as pointers, 0 left as numbers, 0 addresses used by the code not placed
   entry       sub_001000, the function at the original's entry point
   format      same as the original

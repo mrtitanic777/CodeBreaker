@@ -6,6 +6,7 @@
     {"xbox-game", "Xbox 360 game to PC", "Convert", "Turns a whole Xbox 360 game into a project beside it that builds and runs on a PC.", "E Game: an .xex, a package, a disc image or a game folder", "", "recompile-project {1} -o {dir1}/{stem1}-converted --build", false},
     {"xna", "XNA game to C#", "Convert", "Turns an XNA game into C# source for its code and PNG and JSON for its content.", "E Game: a package, a game folder or the game's .exe", "", "xna {1}", false},
     {"decompile", "Decompile to C", "Convert", "Turns any program (32-bit, 16-bit or PowerPC) back into one C file beside it. Nothing is built or changed.", "F Program: .exe, .dll, .xex and other programs", "", "decompile {1} --out {dir1}/{stem1}.c", false},
+    {"port", "Old DOS source to today's C", "Convert", "Turns the C source of a DOS program of the 1980s into C that builds and runs today, in a folder beside it.", "D Source folder: the program's .c and .h files", "", "port {1} {dir1}/{name1}-today", false},
     // ---- Look inside
     {"info", "What is this file?", "Look inside", "Says what an executable is and what is inside it: headers, imports, exports and resources.", "F File", "", "info {1}", false},
     {"reach", "Which platform is it for?", "Look inside", "Says what any file or folder is, which platform it is for and how far CodeBreaker gets with it.", "E File or folder", "", "reach {1}", false},

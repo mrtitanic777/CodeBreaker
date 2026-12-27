@@ -10,6 +10,9 @@ codebreaker port OLD NEW
 `OLD` is only read. `NEW` gets the source as today's C, a layer that stands in for DOS and the old C library (`dosrt.c`, `dosrt.h`), a build script
 (`build.sh`), the program built, and `PORT.md`: every change made and why, and what is left to look at.
 
+`codebreaker convert OLD NEW --port` is the same. In the window it is *Tools*, *Old DOS source to today's C*: drop the folder and press Run; the port goes
+in a folder beside it, named like it with `-today` behind.
+
 ## What it needs
 
 - The program's `*.c` and `*.h`, in the folder or its `src`; its `*.asm`, if any, in the folder, `asm` or `src`. Names in capitals, as DOS kept them, are fine.

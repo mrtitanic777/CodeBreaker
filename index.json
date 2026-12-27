@@ -1069,10 +1069,10 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16622,
+      "lines": 16645,
       "publicHeaderLines": 2354,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 906
+      "largestFileLines": 925
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1146,10 +1146,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14101,
+      "lines": 14165,
       "publicHeaderLines": 2321,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1052
+      "largestFileLines": 1084
     },
     {
       "binary": "Build.lib",
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33104,
-      "publicHeaderLines": 2677,
+      "lines": 33404,
+      "publicHeaderLines": 2685,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40586,
-      "publicHeaderLines": 3810,
+      "lines": 40607,
+      "publicHeaderLines": 3813,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30945,
+      "lines": 30946,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1703,7 +1703,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27701,
+      "lines": 27703,
       "publicHeaderLines": 3820,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2735
@@ -1872,8 +1872,8 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58417,
-      "publicHeaderLines": 8141,
+      "lines": 58455,
+      "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -2018,8 +2018,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30822,
-      "publicHeaderLines": 5031,
+      "lines": 30850,
+      "publicHeaderLines": 5036,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2325,8 +2325,8 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48482,
-      "publicHeaderLines": 5350,
+      "lines": 48488,
+      "publicHeaderLines": 5351,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
     },
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1645078,
+    "lines": 1645561,
     "exports": 112
   }
 }
