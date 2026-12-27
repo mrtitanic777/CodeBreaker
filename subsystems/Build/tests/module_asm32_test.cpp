@@ -391,6 +391,8 @@ CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_to
     CB_CHECK(object({"mov eax, dword [ecx]", "jmp dword [eax + 8]"}));   // (what it was called with)
     CB_CHECK(!object({"mov ecx, dword [eax]", "push eax", "call dword [ecx + 8]"}));   // (COM: the table)
     CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "push ecx", "call dword [D2000]"}));
+    CB_CHECK(!object({"push ebp", "mov_ ebp, esp", "mov ecx, dword [ebp + 8]", "add ecx, 24", "mov edx, 1", "push 1", "call dword [ebp + 28]"}));   // (a function it is given: IMAGEHLP's readers)
+    CB_CHECK(object({"mov ebp, dword [esi]", "mov_ ecx, esi", "call dword [ebp + 28]"}));   // (EBP is no frame: the table)
     CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "call dword [__imp_Beep]", "call esi"}));
     CB_CHECK(!object({"mov ecx, 5", "rep movsd", "call esi"}));
     CB_CHECK(!object({"call dword [D2000]"}));

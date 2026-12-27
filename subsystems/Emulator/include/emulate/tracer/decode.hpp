@@ -34,7 +34,9 @@ void straight_run(const uint8_t *p, size_t n, uint64_t address, Straight &out);
 
 // _callee_pops: bytes of arguments the call returning to `ret` pushed, when its caller does not
 // take them off itself; 0 when the code does not say.
-int64_t callee_pops(uc_engine *uc, uint64_t ret);
+// (a register saved at the beginning of the function the call is in is none)
+struct Run;
+int64_t callee_pops(const Run *r, uint64_t ret);
 
 // _decode_branchy's answer for one instruction.
 enum { OP_NONE = 0, OP_REG, OP_IMM, OP_MEM };

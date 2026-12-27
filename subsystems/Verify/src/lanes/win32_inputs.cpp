@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "core/text.hpp"
+
 #include "verify/lanes/win32_internal.hpp"
 
 namespace cb::verify::lanes {
@@ -134,6 +136,12 @@ std::vector<Vector> Win32Lane::confirm_vectors() {
 
 // ---- to and from the guided search's inputs --------------------------------------------------------------------------------------
 
+bool Win32Lane::gives_memory(std::string_view import) {
+    static const std::set<std::string, std::less<>> names = {"globalalloc", "globallock", "globalrealloc", "localalloc", "locallock", "localrealloc", "heapalloc", "heaprealloc",
+                                                             "virtualalloc", "mapviewoffile", "cotaskmemalloc", "malloc", "calloc", "realloc", "??2@yapaxi@z"};
+    return names.contains(text::lower(import));
+}
+
 guided::Input Win32Lane::to_guided(const Vector& v) {
     guided::Input g;
     for (const std::int64_t a : v.args) g.args.push_back(static_cast<std::uint64_t>(a));
@@ -143,6 +151,7 @@ guided::Input Win32Lane::to_guided(const Vector& v) {
     if (v.edx) g.extra["edx"] = static_cast<std::int64_t>(*v.edx);
     if (v.given) g.extra["given"] = *v.given;
     if (v.room) g.extra["room"] = *v.room;
+    if (v.memory) g.extra["memory"] = std::int64_t{1};
     if (v.sentinels) g.extra["sentinels"] = std::vector<std::int64_t>(v.sentinels->begin(), v.sentinels->end());
     return g;
 }
@@ -166,6 +175,7 @@ Vector Win32Lane::from_guided(const guided::Input& g) {
     if (const auto edx = number("edx")) v.edx = static_cast<std::uint32_t>(*edx);
     v.given = list("given");
     v.room = number("room");
+    v.memory = number("memory").has_value();
     if (const auto s = list("sentinels"); s && s->size() == 4) {
         v.sentinels = std::array<std::uint32_t, 4>{static_cast<std::uint32_t>((*s)[0]), static_cast<std::uint32_t>((*s)[1]),
                                                    static_cast<std::uint32_t>((*s)[2]), static_cast<std::uint32_t>((*s)[3])};

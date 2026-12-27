@@ -200,12 +200,19 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         for (const auto& [name, item] : items)
             if (const std::string& digest = all->of(item.va).digest; !digest.empty()) built.footprints[name] = digest;
     built.handed = handed_over(ctx->stubs, ctx->pointer_calls, items);
+    place_originals(*ctx, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }
 
-Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
-    auto ctx = std::make_shared<Context>(services_, module_path);
+void Win32Lane::place_originals(Context& context, const std::map<std::string, Item>& items) {
+    if (items.empty()) return;
+    const std::uint64_t base = context.image_span(items.begin()->second.dll).first;
+    for (const auto& [name, item] : items) context.original_of[item.entry < base ? base + item.entry : item.entry] = item.va;
+}
+
+std::map<std::string, Win32Lane::Item> Win32Lane::read_handed(const std::string& handed, Context& context, std::vector<std::string>& order) {
+    Context* const ctx = &context;
     jobs::TokenReader in(handed);
     for (std::int64_t n = in.integer(); n > 0; --n) {
         const auto va = static_cast<std::uint64_t>(in.integer());
@@ -218,7 +225,6 @@ Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_pat
         const auto site = static_cast<std::uint64_t>(in.integer());
         ctx->pointer_calls[site] = in.integer();
     }
-    Built built;
     std::map<std::string, Item> items;
     for (std::int64_t n = in.integer(); n > 0; --n) {
         std::string name = in.text();
@@ -229,10 +235,66 @@ Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_pat
         item.entry = static_cast<std::uint64_t>(in.integer());
         item.regs = static_cast<int>(in.integer());
         item.result = static_cast<Result>(in.integer());
-        built.items.push_back(name);
+        order.push_back(name);
         items.emplace(std::move(name), std::move(item));
     }
+    return items;
+}
+
+Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    auto ctx = std::make_shared<Context>(services_, module_path);
+    Built built;
+    std::map<std::string, Item> items = read_handed(handed, *ctx, built.items);
     built.handed = handed;
+    place_originals(*ctx, items);
+    built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
+    return built;
+}
+
+std::optional<Built> Win32Lane::with_originals(const Built& made, const std::set<std::string>& names, const stdfs::path& module_path) const {
+    if (made.handed.empty()) return std::nullopt;
+    auto ctx = std::make_shared<Context>(services_, module_path);
+    Built built;
+    std::map<std::string, Item> items = read_handed(made.handed, *ctx, built.items);
+    if (items.empty()) return std::nullopt;
+    const stdfs::path dll = items.begin()->second.dll;
+    const formats::pe::Image image = formats::pe::Image::open(dll);
+    const std::uint64_t base = image.header().image_base;
+    std::map<std::uint32_t, std::uint32_t> original_of;   // of `names`: where a function is in the rebuild -> in the original
+    std::set<std::uint32_t> entries;
+    for (const auto& [name, item] : items) {
+        const auto at = static_cast<std::uint32_t>(item.entry < base ? base + item.entry : item.entry);
+        entries.insert(at);
+        if (names.contains(name)) original_of[at] = item.va;
+    }
+    if (original_of.empty()) return std::nullopt;
+    // Each `call` and `jmp` of the code whose target is the first byte of one of them, but in the function itself. (Four bytes of anything else
+    // that read as such a target are one chance in millions; a run they spoilt would differ, and the function stay as it is.)
+    Bytes bytes(image.data().begin(), image.data().end());
+    for (const formats::pe::Section& section : image.sections()) {
+        if (!section.is_code() || section.raw_ptr >= bytes.size()) continue;
+        const std::size_t size = std::min<std::size_t>(section.raw_size, bytes.size() - section.raw_ptr);
+        const auto start = static_cast<std::uint32_t>(base + section.virtual_address);
+        for (std::size_t i = 0; i + 5 <= size; ++i) {
+            std::uint8_t* const p = bytes.data() + section.raw_ptr + i;
+            if (p[0] != 0xE8 && p[0] != 0xE9) continue;
+            const std::uint32_t next = start + static_cast<std::uint32_t>(i) + 5;
+            const std::uint32_t target = next + (std::uint32_t(p[1]) | std::uint32_t(p[2]) << 8 | std::uint32_t(p[3]) << 16 | std::uint32_t(p[4]) << 24);
+            const auto there = original_of.find(target);
+            if (there == original_of.end()) continue;
+            const auto after = entries.upper_bound(next - 5);
+            if (after != entries.begin() && *std::prev(after) == target) continue;   // (its own)
+            const std::uint32_t distance = there->second - next;
+            for (int b = 0; b < 4; ++b) p[1 + b] = static_cast<std::uint8_t>(distance >> (8 * b));
+            i += 4;
+        }
+    }
+    stdfs::path beside = dll;
+    beside.replace_filename(dll.stem().native() + stdfs::path(".originals").native() + dll.extension().native());
+    fs::write_file(beside, bytes);
+    for (auto& [name, item] : items) item.dll = beside;
+    place_originals(*ctx, items);
+    built.handed = handed_over(ctx->stubs, ctx->pointer_calls, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }

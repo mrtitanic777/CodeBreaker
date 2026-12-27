@@ -362,6 +362,7 @@ std::string describe_vector(const Vector& v) {
     }
     if (v.ecx) out += std::format(" ecx {:x}", *v.ecx);
     if (v.edx) out += std::format(" edx {:x}", *v.edx);
+    if (v.memory) out += " memory";
     if (v.room) out += std::format(" room {}", *v.room);
     if (v.result != Win32Lane::Result::Word) out += std::format(" result {}", static_cast<int>(v.result));
     return out;
@@ -382,6 +383,9 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.insn_cap = v.room.value_or(emu::kMaxInsns);
     o.stub_externals = true;
     o.stub_ret = v.stub_ret.value_or(0);
+    if (v.memory)
+        o.memory = emulate::native_trace::GivenMemory{[](const emulate::native_trace::ImportName& n) { return Win32Lane::gives_memory(n.name); }, Win32Lane::kBlocks,
+                                                      Win32Lane::kBlock, Win32Lane::kBlockCount};
     if (overlay) o.overlay = fs::to_text(*overlay);
     o.sentinels = v.sentinels;
     o.reads = false;
@@ -392,7 +396,7 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.lean = !plain();
     o.ecx = v.ecx;
     o.edx = v.edx;
-    o.pads = emulate::native_trace::AddressRange{Win32Lane::kSafe, Win32Lane::kSafe + 0x1000};
+    o.pads = emulate::native_trace::AddressRange{emu::kScratchBase, emu::kScratchBase + emu::kScratchSize};   // (an argument that points at an object may be called too)
     if (v.pads) {   // a rebuild: what the original's calls took, in their order (its own code is laid out by another compiler, and nothing was worked out of it)
         o.pad_count = [&pads = *v.pads, next = std::size_t{0}](std::uint64_t, std::int64_t pad) mutable -> std::int64_t {
             if (next < pads.size()) return pads[next++].second;
@@ -517,7 +521,10 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
         return fp;
     }
     std::optional<std::pair<std::uint64_t, std::uint64_t>> own;
-    if (rebuild_of) own = context.image_span(module);
+    if (rebuild_of) {
+        own = context.image_span(module);
+        name_functions_as_the_original(run, context.original_of);
+    }
     const std::vector<std::int64_t> inputs = spec.given ? *spec.given : spec.args;
     lane_common::FingerprintParts parts;
     if (const emulate::Register* eax = run.results.find("EAX"); eax != nullptr && std::holds_alternative<std::uint64_t>(*eax))
@@ -545,6 +552,26 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
 }  // namespace
 
 std::string vector_text(const Vector& v) { return describe_vector(v); }
+
+void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of) {
+    const auto original = [&](std::uint64_t value) -> std::optional<std::uint32_t> {
+        const auto at = original_of.find(value & 0xFFFFFFFFu);
+        return at == original_of.end() ? std::nullopt : std::optional<std::uint32_t>(at->second);
+    };
+    for (emulate::MemoryWrite& w : run.writes) {
+        if (w.size != 4) continue;
+        if (const auto va = original(w.value)) w.value = *va;
+    }
+    for (emulate::Call& call : run.calls) {
+        if (!call.args) continue;
+        for (std::int64_t& a : *call.args) {
+            if (const auto va = original(static_cast<std::uint64_t>(a))) a = *va;
+        }
+    }
+    if (emulate::Register* const eax = run.results.find("EAX"); eax != nullptr && std::holds_alternative<std::uint64_t>(*eax)) {
+        if (const auto va = original(std::get<std::uint64_t>(*eax))) *eax = std::uint64_t{*va};
+    }
+}
 
 std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fingerprint& original) {
     std::vector<std::pair<std::string, std::int64_t>> out;

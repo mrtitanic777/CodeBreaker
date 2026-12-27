@@ -10,7 +10,7 @@
    "verdict": "divergent",
    "reason": "exit-differs",
    "limits": [],
-   "detail": "exit ret vs wild-call  [input 206000,1,206080,2060c0 ret=1]"
+   "detail": "exit ret vs wild-call  [input 206000,1,206080,2060c0,206100,206140,206180,2061c0 ret=1]"
   },
   "sub_001057": {
    "key": "bfea1057",
@@ -21,7 +21,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4294967288 bytes on return vs 4  [input 0,0,0,0]"
+   "detail": "removes 4294967288 bytes on return vs 4  [input 0,0,0,0,0,0,0,0]"
   },
   "GetExpandedNameW": {
    "key": "bfea1198",
@@ -32,7 +32,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 12  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 12  [input 0,0,0,0,0,0,0,0]"
   },
   "LZOpenFileW": {
    "key": "bfea11a1",
@@ -43,7 +43,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 16  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 16  [input 0,0,0,0,0,0,0,0]"
   },
   "LZCopy": {
    "key": "bfea11aa",
@@ -51,10 +51,15 @@
    "entry": 1845497963,
    "regs": 0,
    "dll": "m.dll",
-   "verdict": "divergent",
-   "reason": "exit-differs",
-   "limits": [],
-   "detail": "exit truncated vs fault  [input 206000,206040,206080,2060c0]"
+   "verdict": "equivalent",
+   "reason": "",
+   "limits": [
+    "argc-unknown",
+    "coverage=100",
+    "paths=2",
+    "paths-all"
+   ],
+   "detail": ""
   },
   "LZClose": {
    "key": "bfea11dd",
@@ -62,10 +67,15 @@
    "entry": 1845498029,
    "regs": 0,
    "dll": "m.dll",
-   "verdict": "divergent",
-   "reason": "exit-differs",
-   "limits": [],
-   "detail": "exit truncated vs fault  [input 206000,206040,206080,2060c0]"
+   "verdict": "equivalent",
+   "reason": "",
+   "limits": [
+    "argc-unknown",
+    "coverage=100",
+    "paths=2",
+    "paths-all"
+   ],
+   "detail": ""
   },
   "LZInit": {
    "key": "bfea1201",
@@ -94,7 +104,7 @@
    "limits": [
     "argc-unknown",
     "coverage=100",
-    "paths=6",
+    "paths=7",
     "paths-all"
    ],
    "detail": ""
@@ -109,7 +119,7 @@
    "reason": "",
    "limits": [
     "coverage=100",
-    "paths=3",
+    "paths=4",
     "paths-all"
    ],
    "detail": ""
@@ -120,10 +130,15 @@
    "entry": 1845498391,
    "regs": 0,
    "dll": "m.dll",
-   "verdict": "divergent",
-   "reason": "exit-differs",
-   "limits": [],
-   "detail": "exit truncated vs fault  [input 206000,206040,206080,2060c0]"
+   "verdict": "equivalent",
+   "reason": "",
+   "limits": [
+    "argc-unknown",
+    "coverage=100",
+    "paths=2",
+    "paths-all"
+   ],
+   "detail": ""
   },
   "LZRead": {
    "key": "bfea1363",
@@ -132,9 +147,9 @@
    "regs": 0,
    "dll": "m.dll",
    "verdict": "divergent",
-   "reason": "writes-differ",
+   "reason": "ret-differs",
    "limits": [],
-   "detail": "writes 10 vs 10  [input 206000,206040,206080,2060c0,0,0,7001 ret=7000]"
+   "detail": "ret 9002 vs aaab0aac  [input 206000,206040,5555f557,2060c0,206100,206140,206180,2061c0 ret=55558556]"
   },
   "LZSeek": {
    "key": "bfea13d4",

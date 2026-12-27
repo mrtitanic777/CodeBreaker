@@ -731,13 +731,11 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
         if (stopping())
             throw Stopped();
         tell(Step::Judging, 0, to_judge.size());
-        std::map<std::string, store::Judgement> judged;
-        std::optional<std::map<std::string, store::Judgement>> batch;
-        if (services_.judge_batch)
-            batch = services_.judge_batch({kind, built, to_judge, module_path});
-        if (batch) {
-            judged = std::move(*batch);
-        } else {
+        const auto judge_all = [&](const lanes::Built& with, const std::vector<std::string>& those, bool telling) {
+            if (services_.judge_batch)
+                if (auto batch = services_.judge_batch({kind, with, those, module_path}))
+                    return std::move(*batch);
+            std::map<std::string, store::Judgement> verdicts;
             // One function's judge failing alone is that function's "not run"; the others go on.
             std::atomic<std::size_t> finished = 0;
             const auto judge_one = [&](const std::string& n) {
@@ -745,22 +743,56 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
                     return store::not_run();   // (nothing is recorded: the run leaves by Stopped below)
                 store::Judgement j;
                 try {
-                    j = built.judge(n);
+                    j = with.judge(n);
                 } catch (const std::exception& e) {   // isolation boundary: one function of a batch
                     log::warn(std::format("reconstruct: judging {} in {} failed: {}", n, name, e.what()));
                     j = store::not_run();
                 }
-                tell(Step::Judging, ++finished, to_judge.size());
+                if (telling)
+                    tell(Step::Judging, ++finished, those.size());
                 return j;
             };
             if (services_.judge_threads <= 1) {
-                for (const std::string& n : to_judge)
-                    judged.emplace(n, judge_one(n));
+                for (const std::string& n : those)
+                    verdicts.emplace(n, judge_one(n));
             } else {
-                const std::vector<store::Judgement> answers = jobs::threads(to_judge, judge_one, services_.judge_threads);
-                for (std::size_t i = 0; i < to_judge.size(); ++i)
-                    judged.emplace(to_judge[i], answers[i]);
+                const std::vector<store::Judgement> answers = jobs::threads(those, judge_one, services_.judge_threads);
+                for (std::size_t i = 0; i < those.size(); ++i)
+                    verdicts.emplace(those[i], answers[i]);
             }
+            return verdicts;
+        };
+        std::map<std::string, store::Judgement> judged = judge_all(built, to_judge, true);
+
+        // A function found different may be right, and call one whose C is wrong. Where the program is put together that one is not C: those that
+        // reach one are judged again with the calls of all that differ going to the original's.
+        std::set<std::string> beside_originals;   // found right that way
+        std::set<std::string> different;
+        for (const auto& [n, j] : judged)
+            if (j.verdict == store::Verdict::Divergent)
+                different.insert(n);
+        if (!different.empty() && !stopped) {
+            std::map<std::string, std::string> name_of;   // (those judged before count too)
+            for (const std::string& n : built.items)
+                name_of[m.key.at(n)] = n;
+            for (const store::Candidate& c : store.candidates(sha, profile.digest, kSource))
+                if (const auto n = name_of.find(c.addr); n != name_of.end() && !judged.contains(n->second) && c.verdict == store::word(store::Verdict::Divergent))
+                    different.insert(n->second);
+            for (const store::Record& r : rows)
+                if (const auto n = name_of.find(r.addr); n != name_of.end() && !judged.contains(n->second) && r.verdict == store::word(store::Verdict::Divergent))
+                    different.insert(n->second);
+            const std::set<std::string> reach_one = reaches(m.texts, built.items, different);
+            std::vector<std::string> again;
+            for (const std::string& n : to_judge)
+                if (different.contains(n) && reach_one.contains(n))
+                    again.push_back(n);
+            if (!again.empty())
+                if (const std::optional<lanes::Built> beside = kind.with_originals(built, different, module_path))
+                    for (auto& [n, j] : judge_all(*beside, again, false))
+                        if (store::is_good(j.verdict)) {
+                            judged[n] = std::move(j);
+                            beside_originals.insert(n);
+                        }
         }
         if (stopped)
             throw Stopped();
@@ -768,7 +800,7 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
         for (const std::string& n : to_judge) {
             const auto got = judged.find(n);
             const store::Judgement j = got == judged.end() ? store::not_run() : got->second;
-            const std::string limits = tainted.contains(n) && store::is_good(j.verdict) ? with_stub_callee(j.limits) : j.limits_joined();
+            const std::string limits = (tainted.contains(n) || beside_originals.contains(n)) && store::is_good(j.verdict) ? with_stub_callee(j.limits) : j.limits_joined();
             rows.push_back(row(m.key.at(n), sig.at(n), n, m.texts.at(n), j.verdict, j.reason, limits, j.detail));
             if (const auto now = built_now.find(n); now != built_now.end() && j.reason != store::not_run().reason) {
                 reached_on[m.key.at(n)] = now->second;

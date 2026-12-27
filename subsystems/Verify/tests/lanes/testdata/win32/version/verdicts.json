@@ -10,7 +10,7 @@
    "verdict": "divergent",
    "reason": "exit-differs",
    "limits": [],
-   "detail": "exit ret vs wild-call  [input 0,0,0,0]"
+   "detail": "exit ret vs wild-call  [input 0,0,0,0,0,0,0,0]"
   },
   "GetFileVersionInfoSizeW": {
    "key": "bfeb1044",
@@ -21,7 +21,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 12  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 12  [input 0,0,0,0,0,0,0,0]"
   },
   "VerLanguageNameW": {
    "key": "bfeb104d",
@@ -32,7 +32,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 16  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 16  [input 0,0,0,0,0,0,0,0]"
   },
   "GetFileVersionInfoW": {
    "key": "bfeb1056",
@@ -43,7 +43,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 20  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 20  [input 0,0,0,0,0,0,0,0]"
   },
   "VerFindFileW": {
    "key": "bfeb105f",
@@ -54,7 +54,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4 bytes on return vs 36  [input 0,0,0,0]"
+   "detail": "removes 4 bytes on return vs 36  [input 0,0,0,0,0,0,0,0]"
   },
   "sub_001068": {
    "key": "bfeb1068",
@@ -65,7 +65,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4294967292 bytes on return vs 4  [input 0,0,0,0]"
+   "detail": "removes 4294967292 bytes on return vs 4  [input 0,0,0,0,0,0,0,0]"
   },
   "sub_0012E1": {
    "key": "bfeb12e1",
@@ -76,7 +76,7 @@
    "verdict": "divergent",
    "reason": "stack-differs",
    "limits": [],
-   "detail": "removes 4294967292 bytes on return vs 4  [input 0,0,0,0]"
+   "detail": "removes 4294967292 bytes on return vs 4  [input 0,0,0,0,0,0,0,0]"
   },
   "sub_0013B3": {
    "key": "bfeb13b3",
@@ -103,8 +103,8 @@
    "reason": "",
    "limits": [
     "argc-unknown",
-    "coverage=97",
-    "paths=2",
+    "coverage=100",
+    "paths=3",
     "paths-all"
    ],
    "detail": ""
@@ -119,7 +119,7 @@
    "reason": "",
    "limits": [
     "coverage=100",
-    "paths=8",
+    "paths=9",
     "paths-all"
    ],
    "detail": ""
@@ -134,7 +134,7 @@
    "reason": "",
    "limits": [
     "coverage=100",
-    "paths=4",
+    "paths=5",
     "paths-all"
    ],
    "detail": ""
@@ -163,8 +163,8 @@
    "verdict": "equivalent",
    "reason": "",
    "limits": [
-    "coverage=72",
-    "paths=3",
+    "coverage=93",
+    "paths=5",
     "paths-all"
    ],
    "detail": ""

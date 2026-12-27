@@ -45,7 +45,6 @@ Did did(const compare::Fingerprint& f) { return {f.exit, f.ret, f.deps, f.writes
 std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func, const std::set<std::int64_t>& reached, const Shape& shape) {
     const Context::Harvest& harvest = context.harvest(func);
     const std::vector<guided::MemInit>& filled = context.data_filled();
-    if (harvest.constants.empty() && harvest.globals.empty() && filled.empty()) return {};
     const std::size_t n = Win32Lane::kArity;
     const std::vector<guided::MemInit> provisioned = Win32Lane::provisioned_memory();
     std::vector<std::uint64_t> object;
@@ -67,6 +66,22 @@ std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func,
     }
 
     std::vector<Vector> candidates;
+    // Of a function seen to ask for memory: the same with memory given. (With one answer for every import, "nothing kept yet, so allocate it" never got
+    // past the allocation: the answer that says nothing is kept says there is no memory.)
+    {
+        std::vector<Vector> known = {vector_of(object, provisioned), vector_of(object, provisioned, 1), vector_of(ints, {}, std::nullopt, false), vector_of(ints, {}, 1, false)};
+        if (!filled.empty()) known.push_back(vector_of(object, joined(provisioned, filled)));
+        for (Vector& v : known) {
+            const compare::Fingerprint f = fingerprint(context, context.original, func, shape ? shape(v) : v);
+            if (f.err || std::ranges::none_of(f.deps, [](std::string_view call) {
+                    const std::string_view name = call.substr(0, call.find('('));
+                    return Win32Lane::gives_memory(name.substr(name.find('.') + 1));
+                }))
+                continue;
+            v.memory = true;
+            candidates.push_back(std::move(v));
+        }
+    }
     if (!filled.empty()) {
         candidates.push_back(vector_of(object, joined(provisioned, filled), 1));
         candidates.push_back(vector_of(ints, joined(provisioned, filled)));
@@ -78,7 +93,7 @@ std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func,
     // (Every position is tried, also past the arguments the function removes on return: a function does sometimes read further up the
     // stack, and one difference was only found so.)
     for (const std::uint32_t k : harvest.constants) {
-        for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t i = 0; i < Win32Lane::kVaried; ++i) {
             std::vector<std::uint64_t> a = object;
             a[i] = k;
             candidates.push_back(vector_of(a, provisioned, 1));
@@ -130,7 +145,7 @@ std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func,
     std::vector<Vector> edges;
     for (const std::uint32_t k : harvest.constants) {
         for (const std::uint32_t near : {(k - 1) & kLow32, (k + 1) & kLow32, k}) {
-            for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t i = 0; i < Win32Lane::kVaried; ++i) {
                 std::vector<std::uint64_t> a = ints;
                 a[i] = near;
                 edges.push_back(vector_of(a, {}, std::nullopt, false));

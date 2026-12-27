@@ -140,6 +140,13 @@ public:
 // How many dwords the callee of a call into the pads takes off, by the address the call returns to and the pad's number; -1: not known.
 using PadCount = std::function<std::int64_t(std::uint64_t ret, std::int64_t pad)>;
 
+// Memory for the imports that give some out: the n-th call of one returns the n-th block, the last block once they are used up.
+struct GivenMemory {
+    std::function<bool(const ImportName&)> gives;   // is it such an import?
+    std::uint64_t base = 0, block = 0;              // where the first is, and the size of each
+    std::int64_t blocks = 0;
+};
+
 struct Options {
     TraceCache* cache = nullptr;             // required
     std::vector<StaticId> statics;           // code ranges, in trace_function's order
@@ -161,6 +168,7 @@ struct Options {
     bool branches = false;                   // log the function's conditional jumps
     std::optional<AddressRange> quiet;       // writes into it count but are not recorded
     std::optional<AddressRange> pads;        // calls into it are callbacks
+    std::optional<GivenMemory> memory;       // none: such an import returns stub_ret as the others do
     PadCount pad_count;                      // how many dwords each takes off; none: what was pushed before the call is counted
     std::optional<AddressRange> watch;       // reads in it are noted by place (TraceRecord::watched), with or without `reads`
 

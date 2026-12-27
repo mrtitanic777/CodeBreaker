@@ -190,6 +190,13 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
         r.pads_hi = o.pads->hi;
         r.pad_count = o.pad_count;
     }
+    if (o.memory && o.memory->blocks > 0)
+        r.memory_of = [this, given = std::int64_t{0}](std::int64_t place) mutable -> std::int64_t {
+            const GivenMemory& m = *impl_->options.memory;
+            if (!m.gives(impl_->name_at(place))) return -1;
+            const std::int64_t n = std::min(given++, m.blocks - 1);
+            return static_cast<std::int64_t>(m.base + m.block * static_cast<std::uint64_t>(n));
+        };
     if (o.watch) {
         r.watch_lo = o.watch->lo;
         r.watch_hi = o.watch->hi;

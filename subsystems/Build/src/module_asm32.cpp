@@ -227,6 +227,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     bool pushed = false;
     std::set<std::string, std::less<>> saved;   // the registers its first push of saves
     bool ecx = true;   // (a method that goes on to its class's base hands over what it was given)
+    bool framed = false;   // `mov ebp, esp` was met: [ebp + n] is one of its arguments, and a function given as an argument is no method
     bool edx = false;   // EDX was given a value that nothing has read since: at a call through a pointer it is an argument (OPENGL32's `mov edx, [edx+18h] / call [ecx+0E90h]`)
     static const Regex sets_edx(R"(^\s*(?:mov\w*|lea|xor|sub)\s+edx,)"), names_edx(R"(\b(?:edx|dx|dl|dh)\b)"), takes_edx(R"(^\s*(?:div|idiv|mul|imul|cdq|cwd|shld|shrd|rep\w*)\b)");
     for (std::size_t i = first; i < end; ++i) {
@@ -238,11 +239,13 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         const std::size_t given = operands.find_first_not_of(' ');
         const std::string_view first_operand = given == std::string_view::npos ? std::string_view() : operands.substr(given);
         const std::size_t comma = first_operand.find(',');
+        if (m.starts_with("mov") && first_operand.starts_with("ebp, esp")) framed = true;
         if (const std::size_t open = operands.find('['); (m == "call" || m == "jmp") && operands.find("__imp_") == std::string_view::npos && operands.find('*') == std::string_view::npos &&
                                                          (open != std::string_view::npos || (first_operand.size() == 3 && first_operand[0] == 'e'))) {
+            const bool argument = framed && open != std::string_view::npos && operands.substr(open + 1).starts_with("ebp + ");
             const std::string_view base = open == std::string_view::npos ? first_operand : operands.substr(open + 1, 3);
-            if (base != "ecx" && !used && (written || (!table.empty() && base == table))) out.object = true;
-            if (edx && !names_edx.test(operands)) out.object = true;
+            if (!argument && base != "ecx" && !used && (written || (!table.empty() && base == table))) out.object = true;
+            if (!argument && edx && !names_edx.test(operands)) out.object = true;
             out.pointer = true;
         } else if (m == "call" || m == "jmp" || m == "test") {
         } else if (m == "push" || m == "cmp" || m.starts_with("rep") || operands.find(" cl") != std::string_view::npos) {

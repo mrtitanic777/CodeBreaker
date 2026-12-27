@@ -106,6 +106,8 @@ struct Run {
     std::function<int(int32_t index, int64_t *out, int32_t cap)> resolver;   // an import entered (see cbtrace.h cbt_resolver)
     // what a call of a landing pad takes off the stack, in dwords, by the address it returns to and the pad's number; -1: not known (what was pushed is counted)
     std::function<int64_t(uint64_t ret, int64_t pad)> pad_count;
+    // what an import that gives out memory returns, by its place; -1: it is none (stub_ret is)
+    std::function<int64_t(int64_t hit)> memory_of;
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;

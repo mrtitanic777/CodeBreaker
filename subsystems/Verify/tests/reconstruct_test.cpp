@@ -89,13 +89,19 @@ public:
         b.judge = judge();
         return b;
     }
+    std::optional<lanes::Built> with_originals(const lanes::Built& built, const std::set<std::string>& names, const std::filesystem::path&) const override {
+        lanes::Built b;
+        b.items = built.items;
+        b.judge = judge(names);
+        return b;
+    }
 
 private:
-    std::function<Judgement(const std::string&)> judge() const {
-        return [this](const std::string& n) {
+    std::function<Judgement(const std::string&)> judge(std::set<std::string> originals = {}) const {
+        return [this, originals = std::move(originals)](const std::string& n) {
             ++counters_.judged;
             store::Judgement j;
-            if (n == "bad") {
+            if (n == "bad" || (n == "calls_bad" && !originals.contains("bad")) || n == "bad_and_calls_bad") {
                 j.verdict = store::Verdict::Divergent;
                 j.reason = "ret-differs";
             } else if (n == "boom") {
@@ -314,6 +320,20 @@ CB_TEST("verify.reconstruct.a_stand_in_callee_weakens_a_match", [] {
     const auto best = f.best();
     CB_CHECK_EQ(best.at("key:caller").cls, Class::Weak);
     CB_CHECK(best.at("key:caller").weak.contains(WeakLimit::StubCallee));
+});
+
+CB_TEST("verify.reconstruct.a_function_is_not_blamed_for_one_it_calls", [] {
+    Fixture f({{"calls_bad", "bad", "bad_and_calls_bad", "ok"},
+               {{"calls_bad", "int calls_bad(void) { return bad(); }"}, {"bad", "int bad(void) { return 2; }"},
+                {"bad_and_calls_bad", "int bad_and_calls_bad(void) { return bad() + 1; }"}, {"ok", "int ok(void) { return 1; }"}}});
+    (void)f.rec->run("m.fk");
+    const auto best = f.best();
+    CB_CHECK_EQ(best.at("key:calls_bad").cls, Class::Weak);   // right beside the original's, which its limits say
+    CB_CHECK(best.at("key:calls_bad").weak.contains(WeakLimit::StubCallee));
+    CB_CHECK_EQ(best.at("key:bad").cls, Class::Unverified);
+    CB_CHECK_EQ(best.at("key:bad_and_calls_bad").cls, Class::Unverified);
+    CB_CHECK_EQ(best.at("key:ok").cls, Class::Verified);
+    CB_CHECK_EQ(f.counters.judged.load(), 6);   // the four, and the two that call one that differs again
 });
 
 CB_TEST("verify.reconstruct.judging_on_threads_and_through_a_batch", [] {

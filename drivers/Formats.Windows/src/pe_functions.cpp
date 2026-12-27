@@ -158,9 +158,11 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
     std::vector<Va> places;
     for (const std::uint64_t rva : address_words(image)) places.push_back(base + static_cast<Va>(rva));
     std::ranges::sort(places);
-    std::set<Va> jumps;   // the tables `jmp [reg*4 + table]` reads
+    std::set<Va> jumps;   // the tables `jmp [reg*4 + table]` reads, or `shl reg, 2 / jmp [reg + table]` (Visual C++ 2.x: WSOCK32's)
     for (const Va at : places)
-        if (const CodeSection* s = section_holding(sections, at); s != nullptr && at >= s->va + 3 && byte_at(at - 3) == 0xFF && byte_at(at - 2) == 0x24 && (byte_at(at - 1) & 0xC7) == 0x85)
+        if (const CodeSection* s = section_holding(sections, at); s != nullptr && at >= s->va + 3 &&
+                                                                  ((byte_at(at - 3) == 0xFF && byte_at(at - 2) == 0x24 && (byte_at(at - 1) & 0xC7) == 0x85) ||
+                                                                   (byte_at(at - 2) == 0xFF && (byte_at(at - 1) & 0xF8) == 0xA0 && (byte_at(at - 1) & 7) != 4)))
             if (const auto table = word(at)) jumps.insert(*table);
     const auto a_jump_table = [&](Va at) {   // (its first cases may not be there: the table's address is then some words before it)
         const auto j = jumps.upper_bound(at);

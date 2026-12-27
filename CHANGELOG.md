@@ -13,12 +13,18 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The CodeBreaker window runs on Linux** (2026-12-26), the same one as on Windows: every page, light and dark, its own title bar, files dropped in and
   the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
   commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.
-- **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files, a
-  quarter of the functions kept as assembly are now C.
+- **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files,
+  670 functions were kept as assembly and 386 are now.
   - The pretend objects a function is tried on have methods that lead somewhere, and something before them, as a class's second interface has; the arguments of
     each such call are compared.
+  - Registers a function saves at its start are no longer taken for arguments of the first import it calls, which left the stack wrong in both runs.
   - A run cut off at the step limit counts against a function only where it reached code that no finished run did.
   - A C function called through a pointer is called as one. It was called as a Windows function, which left the stack wrong, and the check did not see it.
+  - A function is not blamed for one it calls: where both came out different, it is tried again with the original of the other.
+  - A function is tried with eight arguments, not four; one it is given as an argument can be called; and Windows gives it memory when it asks for some.
+  - The address of a function of the module, stored or handed to Windows, counts as the same one in both programs.
+  - The cases of a `switch` that Visual C++ 2 wrote as `shl eax, 2 / jmp [eax + table]` are no longer taken for functions (WSOCK32 had 43).
+  - Calling a function that was given as an argument is no longer taken for calling a method of a class.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

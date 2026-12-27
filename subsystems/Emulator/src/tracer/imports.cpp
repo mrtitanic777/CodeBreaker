@@ -49,7 +49,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
             const int64_t told = callback && r->pad_count ? r->pad_count(ret, -hit - 1) : -1;
-            int64_t pops = told >= 0 ? 4 * told : callee_pops(uc, ret);
+            int64_t pops = told >= 0 ? 4 * told : callee_pops(r, ret);
             if (pops || told >= 0)
                 cleanup = pops;
         }
@@ -104,11 +104,14 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     }
     int64_t nstub = r->stubbed < 0 ? 0 : r->stubbed;
     int64_t rv = r->unique ? int64_t(RETSENT_BASE) + nstub : r->stub_ret;
+    const int64_t block = !callback && r->memory_of ? r->memory_of(hit) : -1;
+    if (block >= 0)
+        rv = block;
     set_reg(uc, UC_X86_REG_EAX, uint64_t(rv) & 0xFFFFFFFFull);
     set_reg(uc, UC_X86_REG_EIP, ret_addr);
     r->stubbed = nstub + 1;
     if (r->shadow)                             // (its result: stub_ret, an input of the run)
-        sh_after_call(r->shadow, uc, !r->unique, uint64_t(rv));
+        sh_after_call(r->shadow, uc, !r->unique && block < 0, uint64_t(rv));
     if (r->pending >= 0) {                     // annotate the call record, if via CALL
         Call &cr = r->calls[size_t(r->pending)];
         cr.state = 2;

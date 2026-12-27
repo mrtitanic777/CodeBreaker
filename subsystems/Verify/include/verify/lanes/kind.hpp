@@ -25,6 +25,8 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
+#include <optional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -85,6 +87,12 @@ public:
                         const std::filesystem::path& work) const = 0;
     // The build another process made, while its files are there: the same items and the same judge (`missing` is not carried).
     virtual Built reopen(const std::string&, const std::filesystem::path&) const { throw UsageError("a build of the kind '" + name() + "' is not handed over"); }
+    // The same build in which the calls of the functions `names` go to the original's instead (a function's own calls of itself stay): what a function whose
+    // C is right does in a program where those are not C. nullopt: this kind has no such build.
+    virtual std::optional<Built> with_originals(const Built&, const std::set<std::string>& names, const std::filesystem::path&) const {
+        (void)names;
+        return std::nullopt;
+    }
 };
 
 // What a platform's writer says of the module it wrote back as source and rebuilt (the packager of

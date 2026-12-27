@@ -63,8 +63,11 @@ public:
     // kept machine, so a run depended on those before it). 52: a landing pad holds its own address, so a call through an object's table of methods lands
     // on a pad too, with the arguments it was given, as many as the module's code says (it went to C3C3C3C3h, and a method that calls another was never judged);
     // a run cut off is a limit only where it got to code no finished run did.
-    static constexpr int kRev = 52;
-    static constexpr std::size_t kArity = 4;                        // the arguments every function is given
+    // 53: a function found different is judged again with the calls of others found different going to the original's (with_originals); an allocation
+    // gives memory, in inputs of their own.
+    static constexpr int kRev = 53;
+    static constexpr std::size_t kArity = 8;                        // the arguments every function is given
+    static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
     static constexpr std::size_t kMaxDirected = 16;                 // directed inputs kept per body
     static constexpr std::size_t kHarvestDepth = 2;                 // how far into callees to look for what branches test
@@ -79,6 +82,11 @@ public:
     // a clean return instead of a null fault. Both live inside the tracer's scratch window (0x200000..0x210000).
     static constexpr std::uint32_t kObject = 0x206000, kSafe = 0x207800;
     static constexpr std::uint32_t kBefore = 0x100;   // bytes of the first object before the address a function is given
+    // The blocks imports give out: in the scratch window too, past the landing pads.
+    static constexpr std::uint32_t kBlocks = 0x209000, kBlock = 0x1000;
+    static constexpr std::int64_t kBlockCount = 7;
+    // Does the import return memory it gives out ("GlobalAlloc", in any case)?
+    static bool gives_memory(std::string_view import);
     // The oracle's stack (and the RET landing pad just under it): writes there are the function's own frame, laid out differently by every
     // compiler.
     static constexpr std::uint32_t kStackLow = emulate::emulator::kStackBase;
@@ -99,6 +107,7 @@ public:
         std::optional<std::uint32_t> ecx, edx;
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
+        bool memory = false;                     // imports that give out memory do (kBlocks), whatever the others return
         std::optional<std::array<std::uint32_t, 4>> sentinels;
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
         Result result = Result::Word;            // which registers the run's result is read from
@@ -194,6 +203,7 @@ public:
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
 
     Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
+    std::optional<Built> with_originals(const Built& built, const std::set<std::string>& names, const std::filesystem::path& module_path) const override;
 
     struct PreparedModule final : Prepared {
         decompile::c_text::Compilable32 module;
@@ -212,6 +222,10 @@ public:
 
     // The verdict of one function. Safe to call from several threads at once.
     static store::Judgement judge_function(const Context& context, const Item& item);
+
+    // What `Built::handed` says: the functions, their names in the build's order, and what the context is told.
+    static void place_originals(Context& context, const std::map<std::string, Item>& items);   // fills Context::original_of
+    static std::map<std::string, Item> read_handed(const std::string& handed, Context& context, std::vector<std::string>& order);
 
 private:
     Services services_;

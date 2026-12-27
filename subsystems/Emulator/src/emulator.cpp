@@ -593,6 +593,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.branches = options.branches;
     o.pads = options.pads;
     o.pad_count = options.pad_count;
+    o.memory = options.memory;
     o.watch = options.watch;
     o.insn_cap = options.insn_cap;
     o.stub_ret = options.stub_ret;

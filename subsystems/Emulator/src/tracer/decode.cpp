@@ -1,5 +1,6 @@
 // decode.cc -- Capstone, asked the questions the recorder needs (see decode.h).
 #include "emulate/tracer/decode.hpp"
+#include "emulate/tracer/run.hpp"
 #include "core/text.hpp"
 
 #include <cctype>
@@ -73,9 +74,28 @@ static bool starts(const char *s, const char *prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0;
 }
 
-static int64_t callee_pops_at(const uint8_t *before, uint64_t ret);
+// What the pushes before a call come to: all of them, those that save a register if a function begins `entry` bytes before the return address, and that (0: no
+// function can).
+struct Pushes {
+    int64_t all = 0, saved = 0;
+    uint64_t entry = 0;
+};
+static Pushes callee_pops_at(const uint8_t *before, uint64_t ret);
 
-int64_t callee_pops(uc_engine *uc, uint64_t ret) {
+// Whether the function that called with `pushed` bytes on the stack since it was entered began at `entry`: it is the one the run is of, or its own return
+// address, above those bytes, is behind a call of it.
+static bool entered(const Run *r, uint64_t entry, int64_t pushed) {
+    if (entry == r->func_lo)
+        return true;
+    uint32_t back = 0, distance = 0;
+    uint8_t call = 0;
+    if (!read32(r->uc, reg(r->uc, UC_X86_REG_ESP) + 4 + uint64_t(pushed), back) || back < 5)
+        return false;
+    return ucl().mem_read(r->uc, back - 5, &call, 1) == UC_ERR_OK && call == 0xE8 && read32(r->uc, back - 4, distance) && uint32_t(back + distance) == uint32_t(entry);
+}
+
+int64_t callee_pops(const Run *r, uint64_t ret) {
+    uc_engine *uc = r->uc;
     uint8_t after[3], before[64];
     if (ucl().mem_read(uc, ret, after, 3) != UC_ERR_OK)
         return 0;
@@ -84,18 +104,19 @@ int64_t callee_pops(uc_engine *uc, uint64_t ret) {
     if (ret < 64 || ucl().mem_read(uc, ret - 64, before, 64) != UC_ERR_OK)
         return 0;
     // Every run asks it again of the same calls, and finding where the instructions before one start takes up to 60 decodes.
-    thread_local std::unordered_map<std::string, int64_t> known;
-    const auto [it, fresh] = known.try_emplace(std::string(reinterpret_cast<const char *>(before), 64), 0);
-    if (!fresh)
-        return it->second;
-    const int64_t pops = it->second = callee_pops_at(before, ret);
+    thread_local std::unordered_map<std::string, Pushes> known;
+    const auto [it, fresh] = known.try_emplace(std::string(reinterpret_cast<const char *>(before), 64), Pushes());
+    if (fresh)
+        it->second = callee_pops_at(before, ret);
+    const Pushes p = it->second;
     if (known.size() > 20000)
         known.clear();
-    return pops;
+    const int64_t given = p.saved && entered(r, ret - p.entry, p.all) ? p.all - p.saved : p.all;
+    return given <= 64 ? given : 0;
 }
 
 // What a call that ends at `ret` was given on the stack, by the 64 bytes before that.
-static int64_t callee_pops_at(const uint8_t *before, uint64_t ret) {
+static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
     csh h = decoder();
     for (int start = 0; start < 60; start++) {
         cs_insn *insn = nullptr;
@@ -107,22 +128,41 @@ static int64_t callee_pops_at(const uint8_t *before, uint64_t ret) {
             csl().free(insn, got);
             continue;
         }
-        int64_t pushed = 0;
+        Pushes out;
+        size_t entry = got;                    // where the function may begin (`entered` says)
         for (size_t k = got - 1; k-- > 0;) {
             const char *mn = insn[k].mnemonic;
             if (strcmp(mn, "push") == 0) {
-                pushed += 4;
+                out.all += 4;
                 continue;
             }
-            if (!strcmp(mn, "call") || !strcmp(mn, "ret") || !strcmp(mn, "pop") || !strcmp(mn, "leave") ||
+            if (!strcmp(mn, "ret") || !strcmp(mn, "int3") || !strcmp(mn, "call") || !strcmp(mn, "pop") || !strcmp(mn, "leave") ||
                 !strcmp(mn, "enter") || !strcmp(mn, "pushal") || !strcmp(mn, "popal") || mn[0] == 'j' ||
-                starts(insn[k].op_str, "esp"))
+                starts(insn[k].op_str, "esp")) {
+                entry = k + 1;
                 break;
+            }
         }
+        // A register it keeps for its caller, pushed before it has a value of its own there, is saved, not given (LZ32's LZRead saves four).
+        bool own[4] = {false, false, false, false};
+        static const char *const kept[4] = {"ebx", "esi", "edi", "ebp"};
+        for (size_t k = entry; k + 1 < got; k++) {
+            const bool push = strcmp(insn[k].mnemonic, "push") == 0;
+            for (int r = 0; r < 4; r++) {
+                if (!starts(insn[k].op_str, kept[r]))
+                    continue;
+                if (!push)
+                    own[r] = own[r] || (strcmp(insn[k].mnemonic, "cmp") != 0 && strcmp(insn[k].mnemonic, "test") != 0);
+                else if (!own[r])
+                    out.saved += 4;
+            }
+        }
+        if (entry < got)
+            out.entry = ret - insn[entry].address;
         csl().free(insn, got);
-        return pushed <= 64 ? pushed : 0;
+        return out;
     }
-    return 0;
+    return {};
 }
 
 // ---- register names -------------------------------------------------------------------------
