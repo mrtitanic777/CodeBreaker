@@ -69,6 +69,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - A small array on the stack read as one number is read, where the C gave its address (D3DIM, OLEAUT32, KERNEL32).
   - A method called with the object that has been in ECX since the function began is seen. Such a call was written without its object, and Windows 95's
     REGSVR32 crashed in the rebuilt OLEAUT32; 120 functions of 19 files had one (MFC40 54). They stay assembly.
+  - An address taken away from a pointer (`(stream - _iob) / 32`) stays that address. It was turned into a number of elements, so the rebuilt CRTDLL still took
+    the original's address away and Windows 95's Lights and Guide crashed (CRTDLL, MSVCRT20, SHELL32, RA32, DUNZIPNT, RAGUI32).
+  - A place inside a function that no list has as a function of its own is written once. FM20's assembly had one twice and was refused as a whole: 531 of its
+    functions were missing and none was checked; now none is missing.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

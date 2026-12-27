@@ -87,6 +87,7 @@ public:
   virtual void getReadonly(RangeList &list) const; ///< Return list of \e readonly address ranges
   virtual string getArchType(void) const=0; ///< Get a string indicating the architecture type
   virtual void adjustVma(long adjust)=0; ///< Adjust load addresses with a global offset
+  virtual bool spans(uintb) const { return false; } ///< Does this offset lie between the image's first and last byte
   uint1 *load(int4 size,const Address &addr);	///< Load a chunk of image
 };
 

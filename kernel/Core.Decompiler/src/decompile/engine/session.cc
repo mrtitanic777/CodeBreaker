@@ -99,6 +99,15 @@ class Image : public LoadImage {
       if (va >= s.va && va - s.va < s.data.size()) return true;
     return false;
   }
+  bool spans(uintb va) const override {
+    uint64_t first = ~(uint64_t)0, end = 0;
+    for (const auto& s : *spans_) {
+      if (s.data.empty()) continue;
+      first = std::min<uint64_t>(first, s.va);
+      end = std::max<uint64_t>(end, s.va + s.data.size());
+    }
+    return va >= first && va < end;
+  }
   // The last instruction was read where the program has no bytes (they read as zeros).
   bool ranOut() const { return !holds(last_code_); }
   void loadFill(uint1* ptr, int4 size, const Address& addr) override {

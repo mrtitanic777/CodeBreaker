@@ -591,11 +591,13 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
         slots.clear();
         labels = middles;
         std::vector<std::uint64_t> pending;
-        for (const auto& [start, symbol] : wanted)
-            if (!out.refused.contains(start)) {
-                as.emplace(start, symbol);
-                pending.push_back(start);
-            }
+        for (const auto& [start, symbol] : wanted) {
+            // (a place inside a function that no list has as one of its own, FM20's behind a table: written by itself it would stand there twice)
+            const bool begins = std::ranges::binary_search(starts_, start);
+            const std::uint64_t whose = begins ? start : holder(start).value_or(start);
+            if (whose != start) labels.insert(start);
+            if (!out.refused.contains(whose) && as.try_emplace(whose, begins ? symbol : std::string()).second) pending.push_back(whose);
+        }
         while (!pending.empty()) {
             const std::uint64_t start = pending.back();
             pending.pop_back();

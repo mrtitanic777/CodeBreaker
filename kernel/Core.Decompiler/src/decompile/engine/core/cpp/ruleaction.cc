@@ -6104,6 +6104,13 @@ bool AddTreeState::checkTerm(Varnode *vn,uint8 treeCoeff)
   if (vn == ptr) return false;
   if (vn->isConstant()) {
     val = vn->getOffset() * treeCoeff;
+    // An address of the program taken away from the pointer (`stream - _iob`) is no index: scaled by the element's size the
+    // address would be gone from the text, and a program that is linked elsewhere would still take the old one away.
+    uintb taken = (uintb)(-val) & ptrmask;
+    if (ptrsize >= 4 && taken >= 0x10000 && data.getArch()->loader->spans(taken)) {
+      valid = false;
+      return false;
+    }
     intb sval = sign_extend(val,vn->getSize()*8-1);
     intb rem = (size == 0) ? sval : (sval % size);
     if (rem!=0) {		// constant is not multiple of size

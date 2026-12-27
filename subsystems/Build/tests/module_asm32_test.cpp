@@ -563,3 +563,31 @@ CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_to
     CB_CHECK(!object({"mov edx, 7", "push edx", "call esi"}));
     CB_CHECK(!object({"xor edx, edx", "div ecx", "push eax", "call esi"}));
 });
+
+// A place that is no function of the list belongs to the function around it: written by itself as well, its labels stood there twice and the module's
+// assembly was refused as a whole (FM20, a function behind another one's table)
+CB_TEST("build.module_asm32.a_place_inside_a_function_is_written_with_it_and_once", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    ret");
+    line(0x1010, "L1010:");
+    line(0x1010, "    dec esi");
+    line(0x1011, "    jne short L1010");
+    line(0x1013, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const auto name = [](std::uint64_t at) { return at == 0x1000 ? std::optional<std::string>("_first") : std::nullopt; };
+    const auto none = [](std::uint64_t) { return std::optional<std::string>(); };
+    for (const bool both : {false, true}) {
+        std::map<std::uint64_t, std::string> wanted{{0x1010, ""}};
+        if (both) wanted[0x1000] = "_first";
+        const auto made = p.write(wanted, {}, name, none);
+        CB_CHECK(made.refused.empty());
+        CB_CHECK(made.symbols.contains(0x1000));
+        const std::size_t at = made.source.find("L1010:");
+        CB_CHECK(at != std::string::npos && made.source.find("L1010:", at + 1) == std::string::npos);
+        CB_CHECK(made.source.find("L1020:") == std::string::npos);
+    }
+});

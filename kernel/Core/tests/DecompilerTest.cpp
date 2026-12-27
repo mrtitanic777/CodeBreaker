@@ -126,6 +126,18 @@ void TestRunsPastTheEnd(const std::string& cut) {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// An address of the program taken away from a pointer (`stream - _iob`) stays that address: as a number of elements it could not be
+// told from any other, and a program linked elsewhere would still take the old one away.
+void TestAddressTakenAway() {
+    // mov edx,[esp+4]; mov ecx,[edx]; mov eax,edx; sub eax,401000h; sar eax,5; add eax,ecx; ret
+    const CodeFile file(std::string("\x8b\x54\x24\x04\x8b\x0a\x8b\xc2\x2d\x00\x10\x40\x00\xc1\xf8\x05\x03\xc1\xc3", 19));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("away", "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + file.path.generic_string() + "\t0\t13\nF\t401000\tnumber\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    EXPECT(Has(Decompiled(program, 0), "-0x401000"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 }  // namespace
 
 int RunDecompilerTests() {
@@ -146,6 +158,7 @@ int RunDecompilerTests() {
     EXPECT(DcInitialize(languages.c_str(), uint64_t{4} << 30, 60) == CB_STATUS_SUCCESS);
     TestProgram(flat, real);
     TestRunsPastTheEnd("arch\tx86:LE:32:default:windows\nbytes\t401000\t" + path + "\t0\t8\nF\t401000\tcut\t0\n");   // (without its ret)
+    TestAddressTakenAway();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }
