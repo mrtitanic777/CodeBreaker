@@ -37,6 +37,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Language.L2/include
   ${CB_REPO}/subsystems/Language/include
   ${CB_REPO}/subsystems/Language.Go/include
+  ${CB_REPO}/subsystems/Language.Swift/include
   ${CB_REPO}/subsystems/Language.Rust/include
   ${CB_REPO}/subsystems/Language.CSharp/include
   ${CB_REPO}/subsystems/Language.Python/include
@@ -93,6 +94,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Language.L2/src
   ${CB_REPO}/subsystems/Language/src
   ${CB_REPO}/subsystems/Language.Go/src
+  ${CB_REPO}/subsystems/Language.Swift/src
   ${CB_REPO}/subsystems/Language.Rust/src
   ${CB_REPO}/subsystems/Language.CSharp/src
   ${CB_REPO}/subsystems/Language.Python/src
@@ -188,10 +190,11 @@ set(CB_ONE_AREA_Emulator "emulate")
 set(CB_SRC_l2 "${CB_REPO}/subsystems/Language.L2/src")
 set(CB_TESTS_l2 "${CB_REPO}/subsystems/Language.L2/tests")
 set(CB_ONE_AREA_Language.L2 "l2")
-set(CB_SRC_translate "${CB_REPO}/subsystems/Language/src" "${CB_REPO}/subsystems/Language.Go/src" "${CB_REPO}/subsystems/Language.Rust/src" "${CB_REPO}/subsystems/Language.CSharp/src" "${CB_REPO}/subsystems/Language.Python/src" "${CB_REPO}/subsystems/Language.Java/src")   # (and its driver folders)
-set(CB_TESTS_translate "${CB_REPO}/subsystems/Language/tests" "${CB_REPO}/subsystems/Language.Go/tests" "${CB_REPO}/subsystems/Language.Rust/tests" "${CB_REPO}/subsystems/Language.CSharp/tests" "${CB_REPO}/subsystems/Language.Python/tests" "${CB_REPO}/subsystems/Language.Java/tests")
+set(CB_SRC_translate "${CB_REPO}/subsystems/Language/src" "${CB_REPO}/subsystems/Language.Go/src" "${CB_REPO}/subsystems/Language.Rust/src" "${CB_REPO}/subsystems/Language.CSharp/src" "${CB_REPO}/subsystems/Language.Python/src" "${CB_REPO}/subsystems/Language.Java/src" "${CB_REPO}/subsystems/Language.Swift/src")   # (and its driver folders)
+set(CB_TESTS_translate "${CB_REPO}/subsystems/Language/tests" "${CB_REPO}/subsystems/Language.Go/tests" "${CB_REPO}/subsystems/Language.Rust/tests" "${CB_REPO}/subsystems/Language.CSharp/tests" "${CB_REPO}/subsystems/Language.Python/tests" "${CB_REPO}/subsystems/Language.Java/tests" "${CB_REPO}/subsystems/Language.Swift/tests")
 set(CB_ONE_AREA_Language "translate")
 set(CB_ONE_AREA_Language.Go "translate")
+set(CB_ONE_AREA_Language.Swift "translate")
 set(CB_ONE_AREA_Language.Rust "translate")
 set(CB_ONE_AREA_Language.CSharp "translate")
 set(CB_ONE_AREA_Language.Python "translate")

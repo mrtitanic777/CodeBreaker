@@ -159,6 +159,7 @@
         "Language.L2.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
+        "Language.Swift.lib",
         "Port.lib",
         "Recompile.lib",
         "Source.lib",
@@ -601,6 +602,7 @@
         "Language.Go.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
+        "Language.Swift.lib",
         "Port.lib",
         "Recompile.lib",
         "Source.lib",
@@ -1144,10 +1146,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14057,
+      "lines": 14101,
       "publicHeaderLines": 2321,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1027
+      "largestFileLines": 1052
     },
     {
       "binary": "Build.lib",
@@ -1178,8 +1180,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 32391,
-      "publicHeaderLines": 2624,
+      "lines": 32525,
+      "publicHeaderLines": 2632,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1581,6 +1583,7 @@
         "Language.Java.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
+        "Language.Swift.lib",
         "Port.lib",
         "Source.lib",
         "Verify.Translate.lib",
@@ -1589,7 +1592,7 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 30581,
+      "lines": 30583,
       "publicHeaderLines": 1592,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1689,6 +1692,7 @@
         "Language.Java.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
+        "Language.Swift.lib",
         "Source.lib",
         "Verify.lib",
         "Verify.Translate.lib",
@@ -1748,6 +1752,29 @@
       "publicHeaderLines": 633,
       "largestFile": "src/backends/rust_java_stmt.cpp",
       "largestFileLines": 742
+    },
+    {
+      "binary": "Language.Swift.lib",
+      "folder": "subsystems/Language.Swift",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Swift: the front end that reads Swift source into a syntax tree.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Language.L2.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Verify.Translate.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 9,
+      "lines": 2453,
+      "publicHeaderLines": 378,
+      "largestFile": "src/frontends/swift/parser.cpp",
+      "largestFileLines": 590
     },
     {
       "binary": "Port.lib",
@@ -1842,7 +1869,7 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58368,
+      "lines": 58417,
       "publicHeaderLines": 8141,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2063,6 +2090,7 @@
         "Language.L2.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
+        "Language.Swift.lib",
         "Language.lib",
         "Runtime.lib"
       ],
@@ -2073,7 +2101,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8647,
+      "lines": 8669,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2398,8 +2426,8 @@
     }
   ],
   "totals": {
-    "components": 64,
-    "lines": 1626965,
+    "components": 65,
+    "lines": 1629669,
     "exports": 112
   }
 }

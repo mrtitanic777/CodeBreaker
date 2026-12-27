@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Swift is read, the first step of a Swift compiler of CodeBreaker's own** (2026-12-26): `translate/frontends/swift` turns Swift source into a syntax tree.
+  It reads back every program of the conformance suite that the Swift back end writes. Nothing is built from it yet.
+- **Swift written by CodeBreaker keeps the brackets Swift needs** (2026-12-26): Swift groups `&`, `|`, `^` and shifts otherwise than C, so `(a + b) & c`
+  written as `a + b & c` meant something else; and `!(!a)` was written `!!a`, which Swift refuses.
 - **Building a 32-bit program takes about half the processor time** (2026-12-26): WordPad 108 seconds before and 56 now, Paint 176 and 94, with the same
   results. Its thousands of small sources and objects stay in memory, so a virus scanner no longer reads each of them (Windows Defender spent about 20 seconds
   more on WordPad). `CB_BUILD_FILES=1` writes them to the build folder, to look at.

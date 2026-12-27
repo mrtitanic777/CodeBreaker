@@ -1,0 +1,17 @@
+{
+  "name": "Language.Swift",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Swift: the front end that reads Swift source into a syntax tree.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Language.L2.lib",
+    "Language.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_translate"
+  }
+}

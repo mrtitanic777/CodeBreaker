@@ -23,7 +23,9 @@ using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, 
       l2_kit::sanitized;   // (l2_kit.hpp)
 using l2_kit::each_class, l2_kit::is_root_class, l2_kit::inherit_exceptions;   // (l2_kit.hpp)
 
-constexpr int kAssign = 1, kCond = 2, kOr = 3, kAnd = 4, kBitOr = 5, kXor = 6, kBitAnd = 7, kEq = 8, kRel = 9, kShift = 10, kAdd = 11, kMul = 12, kUnary = 13, kPost = 14, kAtom = 15;
+// How Swift groups its operators, which is not C's: `&` is with `*`, `|` and `^` are with `+`, a shift holds tighter than all of them; comparisons, and shifts, do not
+// group among themselves.
+constexpr int kCond = 2, kOr = 3, kAnd = 4, kEq = 5, kRel = 5, kAdd = 6, kBitOr = 6, kXor = 6, kMul = 7, kBitAnd = 7, kShift = 8, kUnary = 9, kPost = 10, kAtom = 11;
 
 struct Ex {
     std::string code;
@@ -464,17 +466,17 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {tmp, kAtom};
         }
         const Ex x = expr(u.x);
-        if (u.op == "!") return {"!" + x.at(kUnary), kUnary};
+        if (u.op == "!") return {"!" + x.at(kPost), kUnary};   // (Swift reads `!!x` as an operator named `!!`: the brackets stay)
         if (u.op == "~") {
             // a literal has no type of its own in Swift: ~0 would be an Int (-1) where the source's is an unsigned 32-bit value
             if (is_literal(u.x) && prim_of(n->type) != nullptr && prim_of(n->type)->prim != ir::Prim::I32) return {"~" + ty(n->type) + "(" + x.code + ")", kUnary};
-            return {"~" + x.at(kUnary), kUnary};
+            return {"~" + x.at(kPost), kUnary};
         }
         if (u.op == "+") return x;
         if (u.op == "-") {
             const auto* p = prim_of(n->type);
             if (p != nullptr && integral(p->prim) && !is_literal(u.x)) return {"0 &- " + x.at(kAdd + 1), kAdd};
-            return {"-" + x.at(kUnary), kUnary};
+            return {"-" + x.at(kPost), kUnary};
         }
         decline("the unary operator " + u.op + " (" + where_ + ")");
     }
@@ -516,7 +518,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {coerce(l, common).at(level + 1) + " " + op + " " + coerce(r, common).at(level + 1), level};
         }
         if (is_string(result) && op == "+") return {expr(l).at(kAdd) + " + " + expr(r).at(kAdd + 1), kAdd};
-        if (op == "<<" || op == ">>") return {coerce(l, result).at(kShift) + " &" + op + " " + expr(r).at(kShift + 1), kShift};   // (the masking shifts: the count is taken modulo the width, as in the sources)
+        if (op == "<<" || op == ">>") return {coerce(l, result).at(kShift + 1) + " &" + op + " " + expr(r).at(kShift + 1), kShift};   // (the masking shifts: the count is taken modulo the width, as in the sources)
         const bool bit = op == "&" || op == "|" || op == "^";
         const Ex a = coerce(l, result), b = coerce(r, result);
         const bool wrap = rp != nullptr && integral(rp->prim) && !bit;
@@ -705,7 +707,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {"print(" + text + (nl ? "" : ", terminator: \"\"") + ")", kAtom};
         }
         if (owner == "java.lang.Integer" && name == "hashCode" && c.args.size() == 1) return {expr(c.args[0]).code, kAtom};
-        if (owner == "java.lang.Long" && name == "hashCode" && c.args.size() == 1) return {"Int32(truncatingIfNeeded: " + expr(c.args[0]).at(kXor) + " ^ (" + expr(c.args[0]).at(kShift) + " >> 32))", kAtom};
+        if (owner == "java.lang.Long" && name == "hashCode" && c.args.size() == 1) return {"Int32(truncatingIfNeeded: " + expr(c.args[0]).at(kXor) + " ^ (" + expr(c.args[0]).at(kShift + 1) + " >> 32))", kAtom};
         if (owner == "java.lang.Boolean" && name == "hashCode" && c.args.size() == 1) return {"(" + expr(c.args[0]).at(kOr) + " ? 1231 : 1237)", kAtom};
         if (owner == "java.util.Objects" && c.args.size() == 1 && name == "hashCode") {
             const ir::TypeP t = c.args[0]->type;
@@ -721,7 +723,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             const ir::TypeP t = c.args[0]->type;
             const auto* oc = class_type_of(t);
             const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
-            if (is_string(t) || prim_of(t) != nullptr) return {expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1), kEq};
+            if (is_string(t) || prim_of(t) != nullptr) return {expr(c.args[0]).at(kEq + 1) + " == " + expr(c.args[1]).at(kEq + 1), kEq};
             if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
         }
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target) && ((owner.starts_with("java.util.function.") && (name == "apply" || name == "get" || name == "accept" || name == "test")) ||

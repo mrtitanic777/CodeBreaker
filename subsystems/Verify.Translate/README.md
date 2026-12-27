@@ -12,4 +12,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, DotNet.lib, Java.lib, Language.CSharp.lib, Language.Go.lib, Language.Java.lib, Language.L2.lib, Language.Python.lib, Language.Rust.lib, Language.lib, Runtime.lib
+Core.Base.lib, DotNet.lib, Java.lib, Language.CSharp.lib, Language.Go.lib, Language.Java.lib, Language.L2.lib, Language.Python.lib, Language.Rust.lib, Language.Swift.lib, Language.lib, Runtime.lib

@@ -10,12 +10,14 @@
 
 #include "base/config.hpp"
 #include "core/arena.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "conform/conform.hpp"
 #include "l2/l2.hpp"
+#include "translate/frontends/swift/parser.hpp"
 #include "translate/registry.hpp"
 #include "translate/rules/c_csharp.hpp"
 
@@ -149,4 +151,24 @@ CB_TEST("translate.swift_l2.enums_are_classes_with_a_name_and_an_ordinal", [] {
     if (!w.ok || w.text.find("cb_values") == std::string::npos || w.text.find("cb_ordinal") == std::string::npos)
         cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "EnumsBasic: no values array or no ordinal" : "EnumsBasic: declined: " + w.why);
     if (write("java", "Enums").ok) cb::testing::record_failure(__FILE__, __LINE__, "Enums: constants with bodies of their own and compareTo are not written yet, expected a refusal");
+});
+
+// Everything the back end writes reads back through CodeBreaker's own Swift reader.
+CB_TEST("translate.swift_l2.every_program_written_reads_back", [] {
+    std::size_t programs = 0;
+    for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
+        const std::string name = c["name"];
+        const Written w = write(c["lang"], name);
+        if (!w.ok) continue;
+        ++programs;
+        try {
+            cb::Arena arena;
+            const std::string text = w.text.substr(w.text.find('\n') + 1);   // (without the `==== main.swift` line)
+            const auto file = cb::translate::frontends::swift::parse(arena, text, name + ".swift");
+            CB_CHECK(file.size() > 1);
+        } catch (const cb::ParseError& e) {
+            cb::testing::record_failure(__FILE__, __LINE__, e.what());
+        }
+    }
+    CB_CHECK(programs >= 20);
 });

@@ -345,6 +345,17 @@
     },
     {
       "group": "subsystems",
+      "name": "Language.Swift",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "subsystems/Language"
+    },
+    {
+      "group": "subsystems",
       "name": "Language.Rust",
       "layer": "subsystem",
       "areas": [
