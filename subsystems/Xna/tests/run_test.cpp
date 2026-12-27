@@ -83,13 +83,13 @@ struct JrtTools {
     run::Tools tools;
     explicit JrtTools(bool with_de4dot) {
         jrt_write(dir.path() / "Sample.cs", "class A : B {\n    public A(int x)\n    {\n        base._002Ector(x);\n    }\n}\n");
-        jrt_write(dir.path() / "fake_ilspy.cmd",
-                  "@echo off\r\nmkdir \"%~5\" 2>nul\r\ncopy /y \"%~dp0Sample.cs\" \"%~5\\Game.cs\" >nul\r\nexit /b 0\r\n");
-        tools.ilspycmd = dir.path() / "fake_ilspy.cmd";
+        tools.ilspycmd = cb::testing::write_stand_in(dir.path() / "fake_ilspy",
+                  "@echo off\r\nmkdir \"%~5\" 2>nul\r\ncopy /y \"%~dp0Sample.cs\" \"%~5\\Game.cs\" >nul\r\nexit /b 0\r\n",
+                  "mkdir -p \"$5\"\ncp \"$(dirname \"$0\")/Sample.cs\" \"$5/Game.cs\"\n");
         if (with_de4dot) {
-            jrt_write(dir.path() / "fake_de4dot.cmd",
-                      "@echo off\r\nif \"%~1\"==\"-d\" goto detect\r\ncopy /y \"%~1\" \"%~3\" >nul\r\nexit /b 0\r\n:detect\r\necho Detected Fake Obfuscator (1.0)\r\nexit /b 0\r\n");
-            tools.de4dot = dir.path() / "fake_de4dot.cmd";
+            tools.de4dot = cb::testing::write_stand_in(dir.path() / "fake_de4dot",
+                      "@echo off\r\nif \"%~1\"==\"-d\" goto detect\r\ncopy /y \"%~1\" \"%~3\" >nul\r\nexit /b 0\r\n:detect\r\necho Detected Fake Obfuscator (1.0)\r\nexit /b 0\r\n",
+                      "if [ \"$1\" = -d ]; then echo 'Detected Fake Obfuscator (1.0)'; else cp \"$1\" \"$3\"; fi\n");
         }
         tools.checkout_root = dir.path() / "checkout";
         tools.state = dir.path() / "state";
@@ -146,7 +146,6 @@ CB_TEST("xna.run.the_tools_are_found", [] {
 });
 
 CB_TEST("xna.run.deobfuscation", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     JrtTools t(true);
     const stdfs::path asm_path = t.dir.path() / "Game.exe";
     jrt_write_bytes(asm_path, jrt_pe(true));
@@ -167,14 +166,12 @@ CB_TEST("xna.run.deobfuscation", [] {
 });
 
 CB_TEST("xna.run.decompile_runs_ilspy_and_reports_its_failure", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     JrtTools t(false);
     const stdfs::path out = t.dir.path() / "out";
     run::decompile(t.dir.path() / "Game.exe", out, t.tools);
     CB_CHECK(stdfs::is_regular_file(out / "Game.cs"));
     // a decompiler that fails: ToolError with its exit code
-    jrt_write(t.dir.path() / "failing.cmd", "@echo off\r\necho boom 1>&2\r\nexit /b 3\r\n");
-    t.tools.ilspycmd = t.dir.path() / "failing.cmd";
+    t.tools.ilspycmd = cb::testing::write_stand_in(t.dir.path() / "failing", "@echo off\r\necho boom 1>&2\r\nexit /b 3\r\n", "echo boom >&2\nexit 3\n");
     try {
         run::decompile(t.dir.path() / "Game.exe", t.dir.path() / "out2", t.tools);
         CB_CHECK(false);
@@ -185,7 +182,6 @@ CB_TEST("xna.run.decompile_runs_ilspy_and_reports_its_failure", [] {
 });
 
 CB_TEST("xna.run.convert_a_game_folder", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     JrtTools t(true);
     cb::fs::ScopedTempDir game("cbxnagame");
     jrt_make_game(game.path());
@@ -229,7 +225,6 @@ CB_TEST("xna.run.convert_a_game_folder", [] {
 });
 
 CB_TEST("xna.run.without_content_and_run_again", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     JrtTools t(false);
     cb::fs::ScopedTempDir game("cbxnagame");
     jrt_make_game(game.path());
@@ -249,7 +244,6 @@ CB_TEST("xna.run.without_content_and_run_again", [] {
 });
 
 CB_TEST("xna.run.what_cannot_be_converted_is_said", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     JrtTools t(false);
     run::Environment env{.tools = t.tools, .store = converted::Store(t.dir.path() / "Converted")};
     // a folder with no .NET assembly in it
@@ -263,7 +257,6 @@ CB_TEST("xna.run.what_cannot_be_converted_is_said", [] {
 });
 
 CB_TEST("xna.run.main_prints_the_report", [] {
-    CB_WINDOWS_ONLY("it runs .cmd stand-ins");
     JrtTools t(false);
     cb::fs::ScopedTempDir game("cbxnagame");
     jrt_make_game(game.path());

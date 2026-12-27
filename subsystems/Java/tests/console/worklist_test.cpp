@@ -9,15 +9,17 @@ using namespace cb;
 using namespace cb::java::console;
 namespace stdfs = std::filesystem;
 
-// The stand-in compiler of testdata/worklist: its stderr is the text of the "source" file it is given.
+// A stand-in compiler: its stderr is the text of the "source" file it is given.
 worklist::Options fake_compiler() {
     worklist::Options options;
-    options.compiler = fs::to_text(test::data("worklist/fakecc.cmd"));
+    static const fs::ScopedTempDir dir("cbwlcc");
+    static const stdfs::path compiler = cb::testing::write_stand_in(dir.path() / "fakecc", fs::read_text(test::data("worklist/fakecc.cmd")),
+                                                                    "for a in \"$@\"; do last=$a; done\ncat \"$last\" >&2\n");
+    options.compiler = fs::to_text(compiler);
     return options;
 }
 
 CB_TEST("java.console.worklist.matches_the_original", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     const stdfs::path out = test::data("worklist/out");
     const worklist::Worklist w = worklist::check(out, fake_compiler());
     CB_CHECK_EQ(w.total, std::size_t{7});     // the .cpp files in the folder; header.h is not compiled
@@ -34,7 +36,6 @@ CB_TEST("java.console.worklist.matches_the_original", [] {
 });
 
 CB_TEST("java.console.worklist.order_and_jobs", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     const stdfs::path out = test::data("worklist/out");
     worklist::Options options = fake_compiler();
     options.jobs = 4;   // the same answer however many compiles run at once
@@ -66,7 +67,6 @@ CB_TEST("java.console.worklist.categories", [] {
 });
 
 CB_TEST("java.console.worklist.run_writes_the_file", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cbwl");
     fs::write_text(tmp.path() / "out" / "bad.cpp", "bad.cpp:1: error: boom\n");
     fs::write_text(tmp.path() / "out" / "good.cpp", "fine\n");

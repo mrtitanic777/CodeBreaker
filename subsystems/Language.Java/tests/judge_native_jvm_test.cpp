@@ -16,6 +16,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -30,6 +31,12 @@ Bytes bytes_of(std::string_view s) { return Bytes(s.begin(), s.end()); }
 
 jj::Run run_of(std::string_view out, std::string_view err = "", std::optional<std::int64_t> code = 0) { return {bytes_of(out), bytes_of(err), code}; }
 
+// A command line for the system's own shell.
+std::vector<std::string> in_a_shell(const std::string& cmd, const std::string& shell) {
+    if constexpr (cb::sys::kWindows) return {"cmd", "/c", cmd};
+    else return {"/bin/sh", "-c", shell};
+}
+
 std::string hostname_exe() { return cb::env::get("SystemRoot").value_or("C:\\Windows") + "\\System32\\hostname.exe"; }
 
 // The stand-in tools and the host that uses them.
@@ -41,6 +48,7 @@ struct World {
     bool refuses_to_lower = false;
 
     stdfs::path file(const char* name) const { return dir.path() / name; }
+    stdfs::path clang;   // (the stand-in)
     std::string log_of(const char* name) const { return stdfs::exists(file(name)) ? cb::fs::read_text(file(name)) : std::string(); }
 
     // javac_mode: 0 compiles everything, 1 fails everything, 2 fails only the program (a source under `\\java\\`: the judge's), not the runtime
@@ -48,21 +56,29 @@ struct World {
         cb::fs::make_dirs(dir.path() / "runtime" / "crt");
         cb::fs::write_text(dir.path() / "runtime" / "crt" / "LibC.java", "package crt; public class LibC {}\n");
         // clang: -o <exe> gets a copy of hostname.exe (a program that prints one line and ends with 0); otherwise it complains
-        cb::fs::write_text(file("clang.cmd"),
+        clang = cb::testing::write_stand_in(file("clang"),
                            clang_ok ? std::format("@echo off\r\n:next\r\nif \"%~1\"==\"\" exit /b 0\r\nif \"%~1\"==\"-o\" (copy /y \"{}\" \"%~2\" >nul & exit /b 0)\r\nshift\r\ngoto next\r\n", hostname_exe())
-                                    : std::string("@echo off\r\necho prog.c:3:1: error: unknown type name 'foo' 1>&2\r\necho and a second line 1>&2\r\nexit /b 1\r\n"));
+                                    : std::string("@echo off\r\necho prog.c:3:1: error: unknown type name 'foo' 1>&2\r\necho and a second line 1>&2\r\nexit /b 1\r\n"),
+                           clang_ok ? "while [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then cp \"$(command -v hostname)\" \"$2\"; exit; fi; shift; done\n"
+                                    : "echo \"prog.c:3:1: error: unknown type name 'foo'\" >&2\necho 'and a second line' >&2\nexit 1\n");
         // javac: counts its runs; -d <folder> gets the runtime's class; or it fails with javac's kind of message
         const std::string fails = "echo Prog.java:7: error: cannot find symbol\r\necho   more detail\r\nexit /b 1\r\n";
         const std::string compiles = ":next\r\nif \"%~1\"==\"\" exit /b 0\r\nif \"%~1\"==\"-d\" (mkdir \"%~2\\crt\" 2>nul & echo x > \"%~2\\crt\\LibC.class\" & exit /b 0)\r\nshift\r\ngoto next\r\n";
-        cb::fs::write_text(file("javac.cmd"), "@echo off\r\necho run >> \"%~dp0javac.log\"\r\n" +
+        const std::string fails_shell = "echo 'Prog.java:7: error: cannot find symbol'; echo '  more detail'; exit 1";
+        const std::string compiles_shell = "while [ $# -gt 0 ]; do if [ \"$1\" = -d ]; then mkdir -p \"$2/crt\"; echo x > \"$2/crt/LibC.class\"; exit 0; fi; shift; done";
+        const stdfs::path javac = cb::testing::write_stand_in(file("javac"), "@echo off\r\necho run >> \"%~dp0javac.log\"\r\n" +
                                                   (javac_mode == 1 ? fails
                                                    : javac_mode == 2 ? "echo %* | findstr /c:\"-cp\" >nul && (\r\n" + fails + ")\r\n" + compiles
-                                                                     : compiles));
-        cb::fs::write_text(file("java.cmd"), std::format("@echo off\r\n{}\r\n", java_prints));
-        host.jdk = {file("javac.cmd"), file("java.cmd")};
+                                                                     : compiles),
+                                                              "echo run >> \"$(dirname \"$0\")/javac.log\"\n" +
+                                                                  (javac_mode == 1   ? fails_shell
+                                                                   : javac_mode == 2 ? "case \" $* \" in *' -cp '*) " + fails_shell + " ;; esac\n" + compiles_shell
+                                                                                     : compiles_shell) + "\n");
+        const stdfs::path java = cb::testing::write_stand_in(file("java"), std::format("@echo off\r\n{}\r\n", java_prints), std::string(java_prints).substr(1) + "\n");
+        host.jdk = {javac, java};
         host.runtime_sources = dir.path() / "runtime";
         host.state_folder = dir.path() / "state";
-        host.clang = [this]() -> std::optional<stdfs::path> { return file("clang.cmd"); };
+        host.clang = [this]() -> std::optional<stdfs::path> { return clang; };
         host.language_of = [](const stdfs::path& p) { return p.extension() == ".c" ? std::string("c") : std::string("c++"); };
         host.flags = [](const std::string& language, const std::optional<std::string>&, const std::vector<std::string>&, const std::vector<std::string>&,
                         const std::vector<std::string>&) { return std::vector<std::string>{"-x", language}; };
@@ -154,22 +170,21 @@ CB_TEST("translate.judge_native_jvm.two_runs_compared", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.running_a_program", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     cb::fs::ScopedTempDir dir("cbrun");
-    const jj::Run done = jj::run_program({"cmd", "/c", "echo hello&exit /b 3"}, {}, dir.path());
+    const jj::Run done = jj::run_program(in_a_shell("echo hello&exit /b 3", "echo hello; exit 3"), {}, dir.path());
     const std::string done_out = cb::text::from_latin1(done.out);   // (trim views its argument: keep the text alive)
     CB_CHECK_EQ(cb::text::trim(done_out), "hello");
     CB_CHECK_EQ(done.exit_code.value_or(-1), 3);
     CB_CHECK(!done.timed_out());
     // stdin reaches the program
-    const jj::Run echoed = jj::run_program({"findstr", "."}, cb::as_bytes("from stdin\r\n"), dir.path());
+    const jj::Run echoed = jj::run_program(in_a_shell("findstr .", "cat"), cb::as_bytes("from stdin\r\n"), dir.path());
     const std::string echoed_out = cb::text::from_latin1(echoed.out);
     CB_CHECK_EQ(cb::text::trim(echoed_out), "from stdin");
     // the working folder is the one given
-    const jj::Run where = jj::run_program({"cmd", "/c", "cd"}, {}, dir.path());
+    const jj::Run where = jj::run_program(in_a_shell("cd", "pwd"), {}, dir.path());
     CB_CHECK(cb::text::from_latin1(where.out).find(cb::fs::to_text(dir.path().filename())) != std::string::npos);
     // a program that takes too long: no exit code, and a word for stderr
-    const jj::Run slow = jj::run_program({"cmd", "/c", "ping -n 8 127.0.0.1 >nul"}, {}, dir.path(), std::chrono::seconds(1));
+    const jj::Run slow = jj::run_program(in_a_shell("ping -n 8 127.0.0.1 >nul", "sleep 8"), {}, dir.path(), std::chrono::seconds(1));
     CB_CHECK(slow.timed_out());
     CB_CHECK_EQ(cb::text::from_latin1(slow.err), "(timed out)");
     CB_CHECK(slow.out.empty());
@@ -178,7 +193,6 @@ CB_TEST("translate.judge_native_jvm.running_a_program", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.the_original_is_built_with_clang", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     World world;
     const std::vector<stdfs::path> files = {world.file("prog.c")};
     const jj::Compiled built = jj::build_native(world.host, files, world.file("prog.exe"), "c", std::nullopt, {}, {});
@@ -197,7 +211,6 @@ CB_TEST("translate.judge_native_jvm.the_original_is_built_with_clang", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.the_runtime_is_compiled_once", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     World world;
     const stdfs::path first = jj::runtime_classes(world.host);
     CB_CHECK(stdfs::exists(first / "crt" / "LibC.class"));
@@ -215,7 +228,6 @@ CB_TEST("translate.judge_native_jvm.the_runtime_is_compiled_once", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.a_program_that_does_not_build_has_no_original", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     World world(0, "@hostname", false);
     const std::vector<stdfs::path> files = {world.file("prog.c")};
     const jj::Verdict v = jj::judge(world.host, files, world.dir.path() / "work");
@@ -227,7 +239,6 @@ CB_TEST("translate.judge_native_jvm.a_program_that_does_not_build_has_no_origina
 });
 
 CB_TEST("translate.judge_native_jvm.a_front_end_that_declines_refuses_the_program", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     World world;
     world.refuses_to_lower = true;
     const std::vector<stdfs::path> files = {world.file("prog.c")};
@@ -247,7 +258,6 @@ CB_TEST("translate.judge_native_jvm.a_front_end_that_declines_refuses_the_progra
 });
 
 CB_TEST("translate.judge_native_jvm.a_program_javac_rejects_is_no_compile", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     World world(1);   // javac fails for the runtime too: the judge cannot get that far
     const std::vector<stdfs::path> files = {world.file("prog.c")};
     CB_CHECK_THROWS_AS(cb::ToolError, (void)jj::judge(world.host, files, world.dir.path() / "work"));
@@ -260,7 +270,6 @@ CB_TEST("translate.judge_native_jvm.a_program_javac_rejects_is_no_compile", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.the_judge_compares_the_two_runs", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     // the program prints the host's name; so does the stand-in java: equivalent
     {
         World world;
@@ -306,7 +315,6 @@ CB_TEST("translate.judge_native_jvm.the_judge_compares_the_two_runs", [] {
 });
 
 CB_TEST("translate.judge_native_jvm.the_round_trip_stops_where_a_stage_does", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     // the original Java does not compile: no original
     {
         World world(1);

@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25420,
-      "publicHeaderLines": 8443,
+      "lines": 25438,
+      "publicHeaderLines": 8447,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -739,10 +739,10 @@
       "exports": [],
       "linked": true,
       "files": 7,
-      "lines": 1502,
+      "lines": 1507,
       "publicHeaderLines": 463,
       "largestFile": "tests/pool_test.cpp",
-      "largestFileLines": 361
+      "largestFileLines": 366
     },
     {
       "binary": "Core.Knowledge.lib",
@@ -1182,7 +1182,7 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33404,
+      "lines": 33440,
       "publicHeaderLines": 2685,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30946,
+      "lines": 30940,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1667,7 +1667,7 @@
       "exports": [],
       "linked": true,
       "files": 32,
-      "lines": 11837,
+      "lines": 11845,
       "publicHeaderLines": 1389,
       "largestFile": "src/backends/java_fn.cpp",
       "largestFileLines": 1460
@@ -1796,7 +1796,7 @@
       "exports": [],
       "linked": true,
       "files": 760,
-      "lines": 45769,
+      "lines": 45771,
       "publicHeaderLines": 4344,
       "largestFile": "src/mend.cpp",
       "largestFileLines": 1617
@@ -1872,7 +1872,7 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58455,
+      "lines": 58454,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1978,7 +1978,7 @@
       "exports": [],
       "linked": true,
       "files": 48,
-      "lines": 9299,
+      "lines": 9306,
       "publicHeaderLines": 1794,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
@@ -2044,7 +2044,7 @@
       "exports": [],
       "linked": true,
       "files": 10,
-      "lines": 2866,
+      "lines": 2871,
       "publicHeaderLines": 342,
       "largestFile": "src/reach.cpp",
       "largestFileLines": 670
@@ -2150,10 +2150,10 @@
       "exports": [],
       "linked": true,
       "files": 27,
-      "lines": 6689,
+      "lines": 6698,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
-      "largestFileLines": 1033
+      "largestFileLines": 1034
     },
     {
       "binary": "CodeBreaker.dll",
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1645778,
+    "lines": 1645861,
     "exports": 112
   }
 }

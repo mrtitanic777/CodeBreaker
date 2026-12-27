@@ -115,6 +115,10 @@ std::filesystem::path local_input(std::string_view relative);
 // without running. (It stands in for a test that cannot run there, not for a test that fails.)
 bool windows_only(std::string_view reason);
 
+// A stand-in for a tool: a small script the code under test runs in its place. `name` has no extension; on Windows `cmd` is written to
+// <name>.cmd, elsewhere `shell` (for /bin/sh, without its first line) to <name>, made to run. Gives back the file written.
+std::filesystem::path write_stand_in(const std::filesystem::path& name, std::string_view cmd, std::string_view shell);
+
 // An absolute path that exists nowhere, spelled with forward slashes, for a test that needs a path of that shape and no
 // more: rooted("work/state") is "C:/work/state" on Windows and "/work/state" elsewhere.
 std::string rooted(std::string_view relative);

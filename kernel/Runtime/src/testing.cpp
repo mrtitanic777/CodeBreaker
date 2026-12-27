@@ -265,6 +265,20 @@ std::string rooted(std::string_view relative) {
 #endif
 }
 
+std::filesystem::path write_stand_in(const std::filesystem::path& name, std::string_view cmd, std::string_view shell) {
+    std::filesystem::path file = name;
+#ifdef _WIN32
+    (void)shell;
+    file += ".cmd";
+    fs::write_text(file, std::string(cmd));
+#else
+    (void)cmd;
+    fs::write_text(file, "#!/bin/sh\n" + std::string(shell));
+    std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+#endif
+    return file;
+}
+
 bool windows_only(std::string_view reason) {
 #ifdef _WIN32
     (void)reason;

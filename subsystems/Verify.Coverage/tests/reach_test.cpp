@@ -8,6 +8,7 @@
 
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -254,8 +255,13 @@ CB_TEST("coverage.reach.programs_walks_folders_and_opens_containers", [] {
     CB_CHECK_EQ(found[3].origin, "");
 });
 
+// A command line for the system's own shell.
+std::vector<std::string> in_a_shell(const std::string& cmd, const std::string& shell) {
+    if constexpr (cb::sys::kWindows) return {"cmd", "/c", cmd};
+    else return {"/bin/sh", "-c", shell};
+}
+
 CB_TEST("coverage.reach.judge_reports_what_the_measure_did", [] {
-    CB_WINDOWS_ONLY("its measure is a .cmd stand-in");
     fs::ScopedTempDir tmp("reach-judge");
     r::Services s = services_in(tmp.path() / "state");
     s.tally = [](const stdfs::path&) { return r::Tally{{"verified", 3}, {"weak", 1}}; };
@@ -264,7 +270,7 @@ CB_TEST("coverage.reach.judge_reports_what_the_measure_did", [] {
     s.clock = [&] { return clock; };
     s.measure_command = [&](const stdfs::path&) {
         clock = 102.26;   // the measure took 2.26 s of the harness's time
-        return std::vector<std::string>{"cmd", "/c", "exit 0"};
+        return in_a_shell("exit 0", "exit 0");
     };
     r::Judged ok = r::judge("p.nes", 60, s);
     CB_CHECK_EQ(ok.stopped, "");
@@ -273,10 +279,10 @@ CB_TEST("coverage.reach.judge_reports_what_the_measure_did", [] {
 
     // a failing measure: the last line it wrote says why, to 160 characters
     s.measure_command = [](const stdfs::path&) {
-        return std::vector<std::string>{"cmd", "/c", "echo first & echo the last words & exit 3"};
+        return in_a_shell("echo first & echo the last words & exit 3", "echo first; echo the last words; exit 3");
     };
     CB_CHECK_EQ(r::judge("p.nes", 60, s).stopped, "the last words");
-    s.measure_command = [](const stdfs::path&) { return std::vector<std::string>{"cmd", "/c", "exit 5"}; };
+    s.measure_command = [](const stdfs::path&) { return in_a_shell("exit 5", "exit 5"); };
     CB_CHECK_EQ(r::judge("p.nes", 60, s).stopped, "exit 5");
 
     // a program that cannot be started
@@ -284,7 +290,7 @@ CB_TEST("coverage.reach.judge_reports_what_the_measure_did", [] {
     CB_CHECK(!r::judge("p.nes", 60, s).stopped.empty());
 
     // no tally: the run says why, and the tally is empty
-    s.measure_command = [](const stdfs::path&) { return std::vector<std::string>{"cmd", "/c", "exit 0"}; };
+    s.measure_command = [](const stdfs::path&) { return in_a_shell("exit 0", "exit 0"); };
     s.tally = [](const stdfs::path&) -> r::Tally { throw UsageError("no store"); };
     const r::Judged none = r::judge("p.nes", 60, s);
     CB_CHECK(none.tally.empty());
@@ -292,11 +298,10 @@ CB_TEST("coverage.reach.judge_reports_what_the_measure_did", [] {
 });
 
 CB_TEST("coverage.reach.judge_stops_a_measure_at_its_time_limit", [] {
-    CB_WINDOWS_ONLY("its measure is a .cmd stand-in");
     fs::ScopedTempDir tmp("reach-timeout");
     r::Services s = services_in(tmp.path() / "state");
     s.tally = [](const stdfs::path&) { return r::Tally{}; };
-    s.measure_command = [](const stdfs::path&) { return std::vector<std::string>{"cmd", "/c", "ping -n 30 127.0.0.1 >nul"}; };
+    s.measure_command = [](const stdfs::path&) { return in_a_shell("ping -n 30 127.0.0.1 >nul", "sleep 30"); };
     const r::Judged j = r::judge("p.nes", 1, s);
     CB_CHECK_EQ(j.stopped, "timed out after 1 s");
 });
@@ -351,7 +356,7 @@ CB_TEST("coverage.reach.run_files_results_and_measures_each_program_once", [] {
     int measured = 0, tallied = 0;
     s.measure_command = [&](const stdfs::path&) {
         ++measured;
-        return std::vector<std::string>{"cmd", "/c", "exit 0"};
+        return in_a_shell("exit 0", "exit 0");
     };
     s.tally = [&](const stdfs::path&) {
         ++tallied;

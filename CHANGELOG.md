@@ -10,6 +10,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.
+- **XNA games port on Linux** (2026-12-27): the errors of the C# compiler are read there, and mended, as on Windows, and the program built is found.
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.
 - **`port` is back, on Windows and Linux** (2026-12-27): it makes the C of a DOS program of the 1980s build and run today, and `port-check` compares the

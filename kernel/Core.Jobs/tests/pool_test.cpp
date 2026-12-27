@@ -259,20 +259,29 @@ constexpr const char* kChild =
     "echo {not json\r\n"
     "exit /b 0\r\n";
 
+constexpr const char* kChildShell = R"SH(
+case $1 in
+    crash) exit 3 ;;
+    slow) sleep 30 ;;
+    err) echo '{"error":"boom"}'; exit 0 ;;
+    junk) echo '{not json'; exit 0 ;;
+esac
+echo noise
+echo "{\"item\":\"$1\",\"n\":$2}"
+)SH";
+
 std::vector<IsolatedItem> sweep(const std::filesystem::path& script, std::initializer_list<std::string> names) {
     std::vector<IsolatedItem> items;
     for (const std::string& n : names)
-        items.push_back({n, {"cmd", "/c", fs::to_text(script), n, std::to_string(n.size())}});
+        items.push_back({n, {fs::to_text(script), n, std::to_string(n.size())}});
     return items;
 }
 
 }  // namespace
 
 CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
-    CB_WINDOWS_ONLY("its child process is a .cmd file");
     const fs::ScopedTempDir dir("cbpool");
-    const std::filesystem::path script = dir.path() / "child.cmd";
-    fs::write_file(script, as_bytes(kChild));
+    const std::filesystem::path script = testing::write_stand_in(dir.path() / "child", kChild, kChildShell);
     const std::filesystem::path state = dir.path() / "state.json";
 
     IsolatedOptions o;
@@ -321,10 +330,8 @@ CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
 });
 
 CB_TEST("jobs.pool.isolated_bounds_a_hang", [] {
-    CB_WINDOWS_ONLY("its child process is a .cmd file");
     const fs::ScopedTempDir dir("cbpool");
-    const std::filesystem::path script = dir.path() / "child.cmd";
-    fs::write_file(script, as_bytes(kChild));
+    const std::filesystem::path script = testing::write_stand_in(dir.path() / "child", kChild, kChildShell);
     IsolatedOptions o;
     o.timeout = std::chrono::seconds(2);
     const Isolated out = isolated(sweep(script, {"slow"}), o);
@@ -334,10 +341,8 @@ CB_TEST("jobs.pool.isolated_bounds_a_hang", [] {
 });
 
 CB_TEST("jobs.pool.isolated_without_a_state_file_and_odd_outputs", [] {
-    CB_WINDOWS_ONLY("its child process is a .cmd file");
     const fs::ScopedTempDir dir("cbpool");
-    const std::filesystem::path script = dir.path() / "child.cmd";
-    fs::write_file(script, as_bytes(kChild));
+    const std::filesystem::path script = testing::write_stand_in(dir.path() / "child", kChild, kChildShell);
     IsolatedOptions o;
     o.jobs = 2;
     o.timeout = std::chrono::seconds(60);

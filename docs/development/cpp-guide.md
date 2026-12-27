@@ -219,7 +219,7 @@ CB_TEST("formats.pe.exports", [] {
 - A proof or benchmark that runs only on request reads its input with `testing::opt_in("CB_...", "what to set it to")`; `--strict` doesn't
   fail these.
 - Use `fs::ScopedTempDir`, `testing::CapturedStd` for output, `testing::rooted` for a path that only needs the right shape, and
-  `CB_WINDOWS_ONLY("why")`.
+  `CB_WINDOWS_ONLY("why")`. A stand-in for a tool is no reason: `write_stand_in` takes its text for cmd.exe and for `/bin/sh`.
 - A result that differs on purpose from the code it replaced gets a `// DIVERGES:` comment in the test.
 - Compare the speed of anything that runs often before and after ([Speed](speed.md)).
 

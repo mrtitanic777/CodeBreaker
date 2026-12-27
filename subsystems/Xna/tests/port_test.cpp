@@ -20,6 +20,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -462,7 +463,7 @@ CB_TEST("xna.port.prepare_writes_the_project", [] {
 
 // A dotnet that fails the first build with one error the port knows the fix for, and passes the second.
 void write_fake_dotnet(const stdfs::path& folder, const stdfs::path& error_file) {
-    cfs::write_text(folder / "dotnet.cmd",
+    cb::testing::write_stand_in(folder / "dotnet",
                     "@echo off\r\n"
                     "if exist \"%~dp0second.flag\" goto ok\r\n"
                     "echo.>\"%~dp0second.flag\"\r\n"
@@ -470,21 +471,25 @@ void write_fake_dotnet(const stdfs::path& folder, const stdfs::path& error_file)
                     "exit /b 1\r\n"
                     ":ok\r\n"
                     "echo Build succeeded.\r\n"
-                    "exit /b 0\r\n");
+                    "exit /b 0\r\n",
+                    "HERE=$(dirname \"$0\")\n"
+                    "if [ -f \"$HERE/second.flag\" ]; then echo 'Build succeeded.'; exit 0; fi\n"
+                    ": > \"$HERE/second.flag\"\n"
+                    "echo \"" + error_file.string() + "(1,28): error CS1620: Argument 1 must be passed with the 'out' keyword [x.csproj]\"\n"
+                    "exit 1\n");
 }
 
 CB_TEST("xna.port.build_fixes_and_builds_again", [] {
-    CB_WINDOWS_ONLY("its stand-in build tools are .cmd files");
     PortProject p;
     const stdfs::path util = p.root() / "build" / "port" / "src" / "Tetris" / "Util.cs";
     const stdfs::path bin = p.dir.path() / "bin";
     write_fake_dotnet(bin, util);
     const std::string old_path = cb::env::get("PATH").value_or("");
-    cfs::ScopedEnv path("PATH", bin.string() + ";" + old_path);
+    cfs::ScopedEnv path("PATH", bin.string() + cfs::kPathListSeparator + old_path);
     const cb::store::converted::Project project(p.root());
     const port::BuildResult r = port::build(project, p.tools, p.hooks);
     CB_CHECK(r.ok);
-    CB_CHECK(r.exe.has_value() && r.exe->filename() == "TetrisGame.exe");
+    CB_CHECK(r.exe.has_value() && r.exe->filename() == (cb::sys::kWindows ? "TetrisGame.exe" : "TetrisGame"));
     CB_CHECK_EQ(r.rounds.size(), std::size_t{2});
     CB_CHECK_EQ(r.rounds[0].errors, std::size_t{1});
     CB_CHECK_EQ(r.rounds[0].fixed, std::size_t{1});   // `ref x` was `out x`'s... CS1620 flipped it
@@ -500,16 +505,22 @@ CB_TEST("xna.port.build_fixes_and_builds_again", [] {
 });
 
 CB_TEST("xna.port.build_that_cannot_be_fixed_lists_the_errors", [] {
-    CB_WINDOWS_ONLY("its stand-in build tools are .cmd files");
     PortProject p;
     const stdfs::path bin = p.dir.path() / "bin";
-    cfs::write_text(bin / "dotnet.cmd",
+    cb::testing::write_stand_in(bin / "dotnet",
                     "@echo off\r\n"
                     "echo C:\\p\\A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]\r\n"
                     "echo C:\\p\\B.cs(2,2): error CS0103: The name 'y' does not exist [x.csproj]\r\n"
                     "echo C:\\p\\B.cs(3,3): error CS0246: The type 'Z' was not found [x.csproj]\r\n"
-                    "exit /b 1\r\n");
-    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::env::get("PATH").value_or(""));
+                    "exit /b 1\r\n",
+                    R"SH(cat <<'END'
+/p/A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]
+/p/B.cs(2,2): error CS0103: The name 'y' does not exist [x.csproj]
+/p/B.cs(3,3): error CS0246: The type 'Z' was not found [x.csproj]
+END
+exit 1
+)SH");
+    cfs::ScopedEnv path("PATH", bin.string() + cfs::kPathListSeparator + cb::env::get("PATH").value_or(""));
     const cb::store::converted::Project project(p.root());
     const port::BuildResult r = port::build(project, p.tools, p.hooks);
     CB_CHECK(!r.ok && !r.exe);
@@ -517,20 +528,25 @@ CB_TEST("xna.port.build_that_cannot_be_fixed_lists_the_errors", [] {
     CB_CHECK_EQ(r.errors.at("CS0103"), std::size_t{2});
     CB_CHECK_EQ(r.errors.at("CS0246"), std::size_t{1});
     CB_CHECK_EQ(r.first.size(), std::size_t{3});
-    CB_CHECK_EQ(r.first[0], std::string("C:/p/A.cs(1): CS0103 The name 'x' does not exist"));
+    CB_CHECK_EQ(r.first[0], cb::testing::rooted("p/A.cs(1): CS0103 The name 'x' does not exist"));
     CB_CHECK(r.build_output_tail.empty());   // the errors are there to read
     // no error line at all: the tail of the output instead
-    cfs::write_text(bin / "dotnet.cmd", "@echo off\r\necho MSBUILD : error MSB1009: Project file does not exist.\r\nexit /b 1\r\n");
+    cb::testing::write_stand_in(bin / "dotnet", "@echo off\r\necho MSBUILD : error MSB1009: Project file does not exist.\r\nexit /b 1\r\n",
+                                "echo 'MSBUILD : error MSB1009: Project file does not exist.'\nexit 1\n");
     const port::BuildResult t = port::build(project, p.tools, p.hooks);
     CB_CHECK(!t.ok && t.errors.empty() && has(t.build_output_tail, "MSB1009"));
 });
 
 CB_TEST("xna.port.main_prints_what_happened", [] {
-    CB_WINDOWS_ONLY("its stand-in build tools are .cmd files");
     PortProject p;
     const stdfs::path bin = p.dir.path() / "bin";
-    cfs::write_text(bin / "dotnet.cmd", "@echo off\r\necho C:\\p\\A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]\r\nexit /b 1\r\n");
-    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::env::get("PATH").value_or(""));
+    cb::testing::write_stand_in(bin / "dotnet", "@echo off\r\necho C:\\p\\A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]\r\nexit /b 1\r\n",
+                                R"SH(cat <<'END'
+/p/A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]
+END
+exit 1
+)SH");
+    cfs::ScopedEnv path("PATH", bin.string() + cfs::kPathListSeparator + cb::env::get("PATH").value_or(""));
     const cb::store::converted::Store store(p.dir.path() / "Converted");
     {
         cb::testing::CapturedStd cap;
@@ -538,7 +554,7 @@ CB_TEST("xna.port.main_prints_what_happened", [] {
         CB_CHECK_EQ(port::main(args, store, p.tools, p.hooks), 1);
         const std::string out = cap.out();
         CB_CHECK(has(out, "not built: 1 errors (CS0103 1); reports/port.json lists them"));
-        CB_CHECK(has(out, "  C:/p/A.cs(1): CS0103 The name 'x' does not exist"));
+        CB_CHECK(has(out, "  " + cb::testing::rooted("p/A.cs(1): CS0103 The name 'x' does not exist")));
     }
     {
         cb::testing::CapturedStd cap;
@@ -556,33 +572,32 @@ CB_TEST("xna.port.main_prints_what_happened", [] {
 });
 
 CB_TEST("xna.port.run_for_ends_a_program_that_does_not_stop", [] {
-    CB_WINDOWS_ONLY("its stand-in build tools are .cmd files");
     cfs::ScopedTempDir dir("cbxnaport");
-    cfs::write_text(dir.path() / "quick.cmd", "@echo off\r\necho started\r\necho written> xnaport.log\r\nexit /b 3\r\n");
-    const port::RunResult quick = port::run_for(dir.path() / "quick.cmd", std::chrono::seconds(30));
+    const stdfs::path starts = cb::testing::write_stand_in(dir.path() / "quick", "@echo off\r\necho started\r\necho written> xnaport.log\r\nexit /b 3\r\n",
+                                                           "echo started\necho written > xnaport.log\nexit 3\n");
+    const port::RunResult quick = port::run_for(starts, std::chrono::seconds(30));
     CB_CHECK(quick.exit == std::optional<int>(3));
     CB_CHECK(has(quick.output, "started"));
     CB_CHECK(has(quick.log, "written"));
     // a program that outlasts the time is ended, and says it was still running
-    cfs::write_text(dir.path() / "slow.cmd", "@echo off\r\necho going\r\nping -n 30 127.0.0.1 >nul\r\n");
+    const stdfs::path stays = cb::testing::write_stand_in(dir.path() / "slow", "@echo off\r\necho going\r\nping -n 30 127.0.0.1 >nul\r\n", "echo going\nsleep 30\n");
     const auto t0 = std::chrono::steady_clock::now();
-    const port::RunResult slow = port::run_for(dir.path() / "slow.cmd", std::chrono::seconds(2));
+    const port::RunResult slow = port::run_for(stays, std::chrono::seconds(2));
     CB_CHECK(!slow.exit.has_value());
     CB_CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20));
 });
 
 CB_TEST("xna.port.check_content_reads_what_the_program_wrote", [] {
-    CB_WINDOWS_ONLY("its stand-in build tools are .cmd files");
     cfs::ScopedTempDir dir("cbxnaport");
-    cfs::write_text(dir.path() / "game.cmd",
-                    "@echo off\r\nif \"%XNAPORT_CHECK_CONTENT%\"==\"1\" echo {\"a.xnb\": \"Texture2D\", \"b.xnb\": \"error: boom\"}> content_check.json\r\nexit /b 0\r\n");
-    const auto checked = port::check_content(dir.path() / "game.cmd", std::chrono::seconds(30));
+    const stdfs::path game = cb::testing::write_stand_in(dir.path() / "game",
+                    "@echo off\r\nif \"%XNAPORT_CHECK_CONTENT%\"==\"1\" echo {\"a.xnb\": \"Texture2D\", \"b.xnb\": \"error: boom\"}> content_check.json\r\nexit /b 0\r\n",
+                    "if [ \"$XNAPORT_CHECK_CONTENT\" = 1 ]; then echo '{\"a.xnb\": \"Texture2D\", \"b.xnb\": \"error: boom\"}' > content_check.json; fi\n");
+    const auto checked = port::check_content(game, std::chrono::seconds(30));
     CB_CHECK(checked.has_value());
     CB_CHECK_EQ(checked->at("a.xnb"), std::string("Texture2D"));
     CB_CHECK_EQ(checked->at("b.xnb"), std::string("error: boom"));
     // a program that wrote nothing
-    cfs::write_text(dir.path() / "quiet.cmd", "@echo off\r\nexit /b 0\r\n");
-    CB_CHECK(!port::check_content(dir.path() / "quiet.cmd", std::chrono::seconds(30)));
+    CB_CHECK(!port::check_content(cb::testing::write_stand_in(dir.path() / "quiet", "@echo off\r\nexit /b 0\r\n", "exit 0\n"), std::chrono::seconds(30)));
 });
 
 }  // namespace

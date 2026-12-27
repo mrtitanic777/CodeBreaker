@@ -233,7 +233,7 @@ struct FakeTools {
     Tools tools;
 
     FakeTools() {
-        fs::write_text(dir.path() / "wasm.bat",
+        tools.wasm = testing::write_stand_in(dir.path() / "wasm",
                        "@echo off\r\n"
                        "set o=%~3\r\n"   // (cmd takes the = of -fo=<object> for a separator: the object is argument 3, the source 4)
                        "findstr /C:\"BADINSN\" \"%~4\" >nul\r\n"
@@ -242,16 +242,27 @@ struct FakeTools {
                        "exit /b 0\r\n"
                        ":bad\r\n"
                        "for /f \"tokens=1 delims=:\" %%a in ('findstr /N /C:\"BADINSN\" \"%~4\"') do echo %~nx4(%%a): Error! E032: cannot encode\r\n"
-                       "exit /b 1\r\n");
-        fs::write_text(dir.path() / "wlink.bat",
+                       "exit /b 1\r\n",
+                       R"SH(
+for a in "$@"; do case $a in -fo=*) o=${a#-fo=} ;; esac; src=$a; done
+if grep -qF BADINSN "$src"; then
+    grep -nF BADINSN "$src" | while IFS=: read -r line rest; do echo "$(basename "$src")($line): Error! E032: cannot encode"; done
+    exit 1
+fi
+cp "$(dirname "$0")/canned.obj" "$o"
+)SH");
+        tools.wlink = testing::write_stand_in(dir.path() / "wlink",
                        "@echo off\r\n"
                        "set s=%~1\r\n"
                        "set s=%s:~1%\r\n"
                        "for /f \"tokens=1,*\" %%a in ('findstr /B /C:\"name \" \"%s%\"') do copy /Y \"%s%\" \"%%b\" >nul\r\n"
                        "echo linked\r\n"
-                       "exit /b 0\r\n");
-        tools.wasm = dir.path() / "wasm.bat";
-        tools.wlink = dir.path() / "wlink.bat";
+                       "exit /b 0\r\n",
+                       R"SH(
+s=${1#@}
+cp "$s" "$(sed -n 's/^name *//p' "$s" | tr -d '\r')"
+echo linked
+)SH");
         tools.timeout = std::chrono::seconds(60);
     }
     // The object the "assembler" writes: two segments (the probe file's PD and PC), the last one holding what each
@@ -268,7 +279,6 @@ struct FakeTools {
 }  // namespace
 
 CB_TEST("build.assembly.the_assembler_is_run_and_its_object_found", [] {
-    CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     fake.canned({bytes_of({0x90})});
     fs::write_text(fake.dir.path() / "a.asm", "nop\n");
@@ -296,7 +306,6 @@ CB_TEST("build.assembly.the_assembler_is_run_and_its_object_found", [] {
 });
 
 CB_TEST("build.assembly.the_linker_gets_its_directives_in_a_script", [] {
-    CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     const std::vector<std::string> lines = {"system nt", "file a.obj"};
     const Made made = link(fake.tools, lines, fake.dir.path() / "out.dll", fake.dir.path());
@@ -312,7 +321,6 @@ CB_TEST("build.assembly.the_linker_gets_its_directives_in_a_script", [] {
 });
 
 CB_TEST("build.assembly.probe_says_which_texts_assemble_back", [] {
-    CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     const stdfs::path known_file = fake.dir.path() / "state" / "assembly_probes.json";
     // candidates sort by text: BADINSN, "mov ax, 1", nop -- slots 0, 1, 2
@@ -350,7 +358,6 @@ CB_TEST("build.assembly.probe_says_which_texts_assemble_back", [] {
 });
 
 CB_TEST("build.assembly.probe_compares_only_the_bytes_outside_patched_fields", [] {
-    CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     // mov eax, label: B8 + four patched bytes. The assembler wrote zeros there; the original has the loader's value.
     fake.canned({bytes_of({0xB8, 0, 0, 0, 0}), bytes_of({0xB8, 0, 0, 0, 0})});

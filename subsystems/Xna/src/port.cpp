@@ -17,6 +17,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/regex.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "xna/mgfx.hpp"
 #include "xna/run.hpp"
@@ -164,7 +165,7 @@ const Regex& get_state_pattern() {
     return re;
 }
 const Regex& error_pattern() {
-    static const Regex re(R"(^(?<file>[A-Za-z]:[^(]+\.cs)\((?<line>\d+),(?<col>\d+)\): error (?<code>CS\d+): (?<text>.*?)(?: \[.*\])?$)");
+    static const Regex re(R"(^(?<file>(?:[A-Za-z]:|/)[^(]+\.cs)\((?<line>\d+),(?<col>\d+)\): error (?<code>CS\d+): (?<text>.*?)(?: \[.*\])?$)");
     return re;
 }
 
@@ -895,7 +896,7 @@ BuildResult build(const store::converted::Project& project, const Tools& tools, 
         if (ok || !fixed) break;
     }
     for (const BuildError& e : errors) ++result.errors[e.code];
-    const fs::path exe = port / "bin" / "Release" / "net8.0" / (prepared.name + ".exe");
+    const fs::path exe = port / "bin" / "Release" / "net8.0" / (sys::kWindows ? prepared.name + ".exe" : prepared.name);
     result.ok = ok;
     if (ok) result.exe = exe;
     for (std::size_t i = 0; i < errors.size() && i < 60; ++i)

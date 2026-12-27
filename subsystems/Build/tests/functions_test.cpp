@@ -60,6 +60,28 @@ const char* const kFakeCompiler =
     "echo %SRC%(7): Warning! W200: 'in_BX' has been referenced but never assigned a value\r\n"
     "exit /b 0\r\n";
 
+// The same for /bin/sh.
+const char* const kFakeCompilerShell = R"SH(
+for a in "$@"; do SRC=$a; done
+OBJ=${SRC%.c}.obj
+HERE=$(dirname "$0")
+echo "$*" >> calls.txt
+says() { grep -qF "$1" "$SRC"; }
+if says SLOW; then sleep 5; fi
+if says FAIL_WITH_LINE; then echo "$SRC(3): Error! E1002: bad thing"; exit 1; fi
+if says FAIL_NO_LINE; then echo "the compiler fell over"; exit 1; fi
+if says UNSET; then
+    echo "$SRC(5): Warning! W200: 'in_BX' has been referenced but never assigned a value"
+    echo "$SRC(6): Warning! W200: 'in_AX' has been referenced but never assigned a value"
+    echo "$SRC(7): Warning! W200: 'in_BX' has been referenced but never assigned a value"
+    exit 0
+fi
+if [ -f "$HERE/template.obj" ]; then cp "$HERE/template.obj" "$OBJ"
+elif says "return 0;"; then echo STANDIN > "$OBJ"
+else echo REAL > "$OBJ"
+fi
+)SH";
+
 // The linker, run as `wlink @m.lnk` in the build folder. Its behaviour is set by files beside the script:
 // map.txt is the map it writes; fail_near.txt makes it refuse a link in which f0001.obj is not a stand-in (a function
 // that reaches near across segments); fail_64k.txt makes it refuse while any function is not a stand-in (a segment over
@@ -88,6 +110,27 @@ const char* const kFakeLinker =
     "echo and another line\r\n"
     "exit /b 1\r\n";
 
+const char* const kFakeLinkerShell = R"SH(
+HERE=$(dirname "$0")
+echo "$*" >> links.txt
+if [ -f "$HERE/nolink.txt" ]; then echo "Error! E3000: cannot open something"; echo "and another line"; exit 1; fi
+if [ -f "$HERE/fail_near.txt" ] && [ -f f0001.obj ] && grep -qF REAL f0001.obj; then
+    echo "Error! E2028: file f0001.obj(f0001.c): not in the same segment"; exit 1
+fi
+if [ -f "$HERE/fail_64k.txt" ] && cat f0000.obj f0001.obj f0002.obj 2>/dev/null | grep -qF REAL; then
+    echo "Error! E2038: size of segment CODE1 exceeds 64k by 100 bytes"; exit 1
+fi
+echo DLL > m.dll
+if [ -f "$HERE/map.txt" ]; then cp "$HERE/map.txt" m.map; fi
+if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning! W1028: _missing is an undefined reference"; fi
+exit 0
+)SH";
+
+const char* const kFakeAssemblerShell = R"SH(
+echo "$*" >> assembled.txt
+echo ASM > original.obj
+)SH";
+
 const char* const kFakeAssembler =
     "@echo off\r\n"
     "echo %*>> assembled.txt\r\n"
@@ -100,12 +143,9 @@ struct Kit {
     Compiler compiler;
     fs::ScopedEnv no_tz{"TZ", std::nullopt};
     Kit() {
-        cc = dir.path() / "fakecc.cmd";
-        wlink = dir.path() / "fakelink.cmd";
-        wasm = dir.path() / "fakeasm.cmd";
-        fs::write_text(cc, kFakeCompiler);
-        fs::write_text(wlink, kFakeLinker);
-        fs::write_text(wasm, kFakeAssembler);
+        cc = testing::write_stand_in(dir.path() / "fakecc", kFakeCompiler, kFakeCompilerShell);
+        wlink = testing::write_stand_in(dir.path() / "fakelink", kFakeLinker, kFakeLinkerShell);
+        wasm = testing::write_stand_in(dir.path() / "fakeasm", kFakeAssembler, kFakeAssemblerShell);
         compiler.exe = cc;
     }
     stdfs::path work(const char* name) {
@@ -414,7 +454,6 @@ CB_TEST("build.functions.an_objects_digest_does_not_know_what_a_labelled_functio
 // ---- the compiler -----------------------------------------------------------------------------------------------------
 
 CB_TEST("build.functions.run_compile_makes_the_object_or_names_the_error", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     const stdfs::path dir = k.work("out");
     const std::vector<std::string> flags = {"-zq", "-w0"};
@@ -442,7 +481,6 @@ CB_TEST("build.functions.run_compile_makes_the_object_or_names_the_error", [] {
 });
 
 CB_TEST("build.functions.a_compiler_that_runs_too_long_is_stopped_and_the_function_rejected", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     const stdfs::path dir = k.work("out");
     const auto start = std::chrono::steady_clock::now();
@@ -453,7 +491,6 @@ CB_TEST("build.functions.a_compiler_that_runs_too_long_is_stopped_and_the_functi
 });
 
 CB_TEST("build.functions.run_never_set_lists_each_variable_once_sorted", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     const stdfs::path dir = k.work("out");
     const std::vector<std::string> flags = {"-zq", "-w0", "-bt=windows"};
@@ -467,7 +504,6 @@ CB_TEST("build.functions.run_never_set_lists_each_variable_once_sorted", [] {
 });
 
 CB_TEST("build.functions.a_compile_is_made_once_and_remembered", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     MemoryCache cache;
     FunctionBuilder builder({.cache = &cache});
@@ -500,7 +536,6 @@ CB_TEST("build.functions.a_compile_is_made_once_and_remembered", [] {
 });
 
 CB_TEST("build.functions.a_rejection_is_remembered_but_a_compiler_that_fell_over_is_not", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     MemoryCache cache;
     FunctionBuilder builder({.cache = &cache});
@@ -525,7 +560,6 @@ CB_TEST("build.functions.a_rejection_is_remembered_but_a_compiler_that_fell_over
 });
 
 CB_TEST("build.functions.without_a_header_key_or_a_cache_everything_is_compiled", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     MemoryCache cache;
     FunctionBuilder with_cache({.cache = &cache});
@@ -545,7 +579,6 @@ CB_TEST("build.functions.without_a_header_key_or_a_cache_everything_is_compiled"
 });
 
 CB_TEST("build.functions.flow_checks_are_kept_too", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     MemoryCache cache;
     FunctionBuilder builder({.cache = &cache});
@@ -564,7 +597,6 @@ CB_TEST("build.functions.flow_checks_are_kept_too", [] {
 });
 
 CB_TEST("build.functions.what_the_engine_served_answers_before_the_compiler", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");
@@ -591,7 +623,7 @@ CB_TEST("build.functions.what_the_engine_served_answers_before_the_compiler", []
     // the facts go when the serving ends
     builder.unserve();
     CB_CHECK(builder.compile(k.compiler, flags, dir, "f0005", fn("a")).empty());
-    CB_CHECK_EQ(fs::read_text(dir / "f0005.obj"), "REAL\r\n");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0005.obj")), "REAL");
     CB_CHECK_EQ(k.lines_of(dir / "calls.txt"), 3);
     // calls nest: it goes on until the last one is undone
     builder.serve({{key, ServedObject{"", Bytes{'X'}}}}, {});
@@ -601,11 +633,10 @@ CB_TEST("build.functions.what_the_engine_served_answers_before_the_compiler", []
     CB_CHECK_EQ(fs::read_text(dir / "f0006.obj"), "X");
     builder.unserve();
     CB_CHECK(builder.compile(k.compiler, flags, dir, "f0007", fn("a")).empty());
-    CB_CHECK_EQ(fs::read_text(dir / "f0007.obj"), "REAL\r\n");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0007.obj")), "REAL");
 });
 
 CB_TEST("build.functions.every_function_is_compiled_and_a_rejected_one_is_stood_in_for", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     FunctionBuilder builder({.workers = {.workers = 3}});
     const stdfs::path dir = k.work("out");
@@ -627,13 +658,12 @@ CB_TEST("build.functions.every_function_is_compiled_and_a_rejected_one_is_stood_
     CB_CHECK_EQ(c.dropped.begin()->first, "broken");   // in the order the functions were given
     CB_CHECK_EQ((c.dropped.begin() + 1)->first, "hopeless");
     CB_CHECK(c.dropped.at("broken").starts_with("E1002: bad thing"));
-    CB_CHECK_EQ(fs::read_text(dir / "f0001.obj"), "STANDIN\r\n");
-    CB_CHECK_EQ(fs::read_text(dir / "f0000.obj"), "REAL\r\n");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0001.obj")), "STANDIN");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0000.obj")), "REAL");
     CB_CHECK(!stdfs::exists(dir / "f0002.obj"));
 });
 
 CB_TEST("build.functions.groups_share_a_pool_and_keep_their_own_folders_and_options", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     FunctionBuilder builder({});
     const stdfs::path a = k.work("seg1"), b = k.work("seg2");
@@ -673,7 +703,6 @@ Tools16 tools16(Kit& k) {
 }  // namespace
 
 CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt",
@@ -731,7 +760,6 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
 });
 
 CB_TEST("build.functions.build16_failing_to_link_blames_every_function_that_was_built", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("nolink.txt");
     FunctionBuilder builder({});
@@ -750,7 +778,6 @@ CB_TEST("build.functions.build16_failing_to_link_blames_every_function_that_was_
 });
 
 CB_TEST("build.functions.build16_stands_in_for_a_function_that_reaches_near_across_segments", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("fail_near.txt");
     k.flag("map.txt");
@@ -764,11 +791,10 @@ CB_TEST("build.functions.build16_stands_in_for_a_function_that_reaches_near_acro
     CB_CHECK_EQ(built.dropped.size(), 1u);
     CB_CHECK_EQ(built.dropped.at("b"), "reaches near for something in another segment");
     CB_CHECK(built.where.contains("a") && built.where.contains("c") && !built.where.contains("b"));
-    CB_CHECK_EQ(fs::read_text(dir / "f0001.obj"), "STANDIN\r\n");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0001.obj")), "STANDIN");
 });
 
 CB_TEST("build.functions.build16_drops_the_largest_functions_of_a_segment_over_64k", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("fail_64k.txt");
     k.flag("map.txt");
@@ -789,7 +815,6 @@ CB_TEST("build.functions.build16_drops_the_largest_functions_of_a_segment_over_6
 });
 
 CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original_for_what_it_lacks", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("undefined.txt");
     FunctionBuilder builder({});
@@ -846,7 +871,6 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
 });
 
 CB_TEST("build.functions.build_powerpc_compiles_links_at_a_base_and_reads_the_map", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt",
@@ -886,12 +910,14 @@ CB_TEST("build.functions.build_powerpc_compiles_links_at_a_base_and_reads_the_ma
 // A linker that stops once its image is written and its map is not (the Xbox 360's, when two programs link at once) is run again; one that always
 // does is a failed link, not a build that lacks every function.
 CB_TEST("build.functions.a_link_that_left_no_map_is_done_again", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
-    const stdfs::path dir = k.work("out"), linker = k.dir.path() / "halflink.cmd";
-    fs::write_text(linker, "@echo off\r\necho link>>tries.txt\r\necho dll>m.dll\r\ntype nul>m.map\r\n"
+    const stdfs::path dir = k.work("out");
+    const stdfs::path linker = testing::write_stand_in(k.dir.path() / "halflink", "@echo off\r\necho link>>tries.txt\r\necho dll>m.dll\r\ntype nul>m.map\r\n"
                            "if not exist first.txt (\r\necho x>first.txt\r\nexit /b 5\r\n)\r\nif exist never.txt exit /b 5\r\n"
-                           "echo  0001:00000000       alpha                      82010000 f   f0000.obj>m.map\r\n");
+                           "echo  0001:00000000       alpha                      82010000 f   f0000.obj>m.map\r\n",
+                           "echo link >> tries.txt\necho dll > m.dll\n: > m.map\n"
+                           "if [ ! -f first.txt ]; then echo x > first.txt; exit 5; fi\nif [ -f never.txt ]; then exit 5; fi\n"
+                           "echo ' 0001:00000000       alpha                      82010000 f   f0000.obj' > m.map\n");
     FunctionBuilder builder({});
     Texts texts = {{"alpha", fn("alpha")}};
     const PowerPcTools tools{k.cc, linker, "C:/xdk/lib/xboxkrnl.lib"};
@@ -911,7 +937,6 @@ CB_TEST("build.functions.a_link_that_left_no_map_is_done_again", [] {
 // x64: Visual C++'s x64 options (an undeclared call refused), the linker told the machine, no library and no externs, and the map's
 // 16-digit addresses read.
 CB_TEST("build.functions.build_x64_compiles_links_at_a_base_and_reads_16_digit_addresses", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt",
@@ -957,13 +982,25 @@ const char* const kFakeCl =
     "echo REAL> %~n1.obj\r\n"
     "goto :eof\r\n";
 
+const char* const kFakeClShell = R"SH(
+echo "$*" >> calls.txt
+RC=0
+for a in "$@"; do
+    case $a in *.c|*.cpp) ;; *) continue ;; esac
+    if grep -qF FAIL_WITH_LINE "$a"; then echo "$a(3) : error C2065: 'nope': undeclared identifier"; RC=2
+    elif grep -qF BREAKS_THE_HEADER "$a"; then echo "m.h(1) : fatal error C1004: unexpected end-of-file found"; RC=2
+    elif grep -qF "return 0;" "$a"; then echo STANDIN > "${a%.*}.obj"
+    else echo REAL > "${a%.*}.obj"
+    fi
+done
+exit $RC
+)SH";
+
 // Many functions to one cl.exe: each error is the function's whose file it names; a function the batch left with no object
 // and no error of its own is compiled alone; the stand-ins for the rejected ones are a batch of their own.
 CB_TEST("build.functions.build_x64_compiles_many_functions_in_one_compiler_run", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
-    const stdfs::path cl = k.dir.path() / "fakecl.cmd";
-    fs::write_text(cl, kFakeCl);
+    const stdfs::path cl = testing::write_stand_in(k.dir.path() / "fakecl", kFakeCl, kFakeClShell);
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt", " 0001:00000000       alpha                      0000000150041000 f   f0000.obj\r\n");
     FunctionBuilder builder({});
@@ -989,7 +1026,6 @@ CB_TEST("build.functions.build_x64_compiles_many_functions_in_one_compiler_run",
 });
 
 CB_TEST("build.functions.a_cache_is_not_needed_to_build", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     Kit k;
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");

@@ -14,6 +14,7 @@
 #include "base/cache.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "port/sanitize_run.hpp"
 #include "port/tool_asm.hpp"
@@ -31,10 +32,17 @@ namespace {
 
 std::filesystem::path tool_checkout() { return std::filesystem::path(CB_SOURCE_DIR).parent_path(); }
 
-// A compiler that is `cmd /c type FILE`: its "complaints" are the file's own lines, so a test writes the complaints it wants.
+// A command of cmd.exe's own, or what does the same elsewhere.
+std::vector<std::string> in_shell_words(std::vector<std::string> cmd, std::vector<std::string> elsewhere) {
+    if constexpr (!sys::kWindows) return elsewhere;
+    cmd.insert(cmd.begin(), {"cmd", "/c"});
+    return cmd;
+}
+
+// A compiler that is `cmd /c type FILE` (`cat FILE` off Windows): its "complaints" are the file's own lines, so a test writes the complaints it wants.
 Compiler type_compiler() {
     Compiler c;
-    c.check = {"cmd", "/c", "type", "{src}"};
+    c.check = in_shell_words({"type", "{src}"}, {"cat", "{src}"});
     c.diag = R"(^(?<file>[^:\n]+?):(?<line>\d+):(?<col>\d+): (?<kind>error|warning): (?<text>.*)$)";
     c.diag_regex = std::make_shared<const Regex>(c.diag);
     return c;
@@ -156,14 +164,13 @@ CB_TEST("port.tool.finding_a_compiler", [] {
 });
 
 CB_TEST("port.tool.a_command_runs_with_the_compilers_folder_on_the_path", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     const Compiler c = type_compiler();
     fs::write_text(tmp.path() / "t.txt", "hello\n");
-    const Run r = run(c, {"cmd", "/c", "type", "t.txt"}, tmp.path(), tmp.path() / "bin" / "gcc.exe");
+    const Run r = run(c, in_shell_words({"type", "t.txt"}, {"cat", "t.txt"}), tmp.path(), tmp.path() / "bin" / "gcc.exe");
     CB_CHECK(r.ok());
     CB_CHECK(r.output().find("hello") != std::string::npos);
-    CB_CHECK(!run(c, {"cmd", "/c", "type", "nothing.txt"}, tmp.path(), tmp.path() / "bin" / "gcc.exe").ok());
+    CB_CHECK(!run(c, in_shell_words({"type", "nothing.txt"}, {"cat", "nothing.txt"}), tmp.path(), tmp.path() / "bin" / "gcc.exe").ok());
 });
 
 // ---- the tree ------------------------------------------------------------------------------------------------------------------
@@ -385,7 +392,6 @@ CB_TEST("port.tool.changed_files_are_the_changed_and_those_that_reach_a_changed_
 });
 
 CB_TEST("port.tool.a_check_is_kept_by_what_it_depended_on", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     cache::Cache cache = tool_test_cache(tmp.path());
     const Compiler spec = type_compiler();
@@ -410,12 +416,11 @@ CB_TEST("port.tool.a_check_is_kept_by_what_it_depended_on", [] {
 });
 
 CB_TEST("port.tool.a_build_with_one_command", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     cache::Cache cache = tool_test_cache(tmp.path());
     const Compiler spec = type_compiler();
     fs::write_text(tmp.path() / "a.c", "int a;\n");
-    const std::vector<std::string> tpl = {"cmd", "/c", "copy", "/y", "{srcs}", "{out}"};
+    const std::vector<std::string> tpl = in_shell_words({"copy", "/y", "{srcs}", "{out}"}, {"cp", "{srcs}", "{out}"});
     const BuildResult ok = build(cache, spec, "C:/gcc/bin/gcc.exe", tpl, tmp.path(), {"a.c"}, "program.exe", 2);
     CB_CHECK(ok.ok);
     CB_CHECK(std::filesystem::is_regular_file(tmp.path() / "program.exe"));
@@ -483,7 +488,6 @@ struct RoundsPort {
 }  // namespace
 
 CB_TEST("port.tool.check_rounds_go_until_the_compiler_has_nothing_to_say", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     cache::Cache cache = tool_test_cache(tmp.path());
     const Compiler spec = type_compiler();
@@ -502,7 +506,6 @@ CB_TEST("port.tool.check_rounds_go_until_the_compiler_has_nothing_to_say", [] {
 });
 
 CB_TEST("port.tool.check_rounds_stop_when_the_rules_have_nothing_more", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     cache::Cache cache = tool_test_cache(tmp.path());
     const Compiler spec = type_compiler();
@@ -522,7 +525,6 @@ CB_TEST("port.tool.check_rounds_stop_when_the_rules_have_nothing_more", [] {
 });
 
 CB_TEST("port.tool.a_second_compilers_errors_only_count", [] {
-    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
     fs::ScopedTempDir tmp("cb-tool");
     cache::Cache cache = tool_test_cache(tmp.path());
     const Compiler spec = type_compiler();
