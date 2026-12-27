@@ -90,6 +90,11 @@ void add_in_process(InProcess hook);
 // The first hook's answer for `spec` (nullopt: no hook takes this program). run() calls it.
 std::optional<ProcessResult> run_in_process(const ProcessSpec& spec);
 
+// The arguments a program is started with: `argv`, and for java and javac a small heap to begin with (-Xms16m) unless argv sizes the heap
+// itself. Java otherwise claims 1/64 of the computer's memory at once -- 2 GB of 128 -- and a few dozen of them at work use up what
+// Windows can promise, so that they, or other programs, stop. The heap still grows as the program needs.
+std::vector<std::string> as_started(std::vector<std::string> argv);
+
 // A watcher of every run (the capture of a tool's cases, for whoever studies them): `before` may keep a note of a run (a null note: this
 // run is not watched), `after` is handed that note and the result. Watchers are added at startup by the program that wants one; with none,
 // run() does nothing of the kind. A watcher must not throw: watching never changes what the run does.

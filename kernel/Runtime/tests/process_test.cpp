@@ -51,6 +51,15 @@ CB_TEST("core.process.quote_arg", [] {
     CB_CHECK_EQ(command_line({"cmd", "/c", "echo hi"}), "cmd /c \"echo hi\"");
 });
 
+CB_TEST("core.process.java_starts_with_a_small_heap", [] {
+    using V = std::vector<std::string>;
+    CB_CHECK((as_started({"C:\\jdk\\bin\\Java.exe", "-cp", "x", "Main"}) == V{"C:\\jdk\\bin\\Java.exe", "-Xms16m", "-cp", "x", "Main"}));
+    CB_CHECK((as_started({"/usr/bin/javac", "A.java"}) == V{"/usr/bin/javac", "-J-Xms16m", "A.java"}));
+    CB_CHECK((as_started({"java", "-Xmx512m", "Main"}) == V{"java", "-Xmx512m", "Main"}));   // (sized by whoever starts it)
+    CB_CHECK((as_started({"javap", "A"}) == V{"javap", "A"}));
+    CB_CHECK(as_started({}).empty());
+});
+
 CB_TEST("core.process.run_collects_output_and_exit_code", [] {
     ProcessResult r = run({.argv = shell("echo hello")});
     CB_CHECK(r.ok());

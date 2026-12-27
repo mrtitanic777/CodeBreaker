@@ -104,6 +104,17 @@ std::optional<ProcessResult> run_in_process(const ProcessSpec& spec) {
     return r;
 }
 
+std::vector<std::string> as_started(std::vector<std::string> argv) {
+    if (argv.empty()) return argv;
+    std::string name = text::lower(argv[0].substr(argv[0].find_last_of("/\\") + 1));
+    if (name.ends_with(".exe")) name.resize(name.size() - 4);
+    if (name != "java" && name != "javac") return argv;
+    for (const std::string& a : argv)
+        if (a.starts_with("-Xm") || a.starts_with("-J-Xm") || a.starts_with("-XX:InitialHeap")) return argv;
+    argv.insert(argv.begin() + 1, name == "java" ? "-Xms16m" : "-J-Xms16m");
+    return argv;
+}
+
 std::string command_line(const std::vector<std::string>& argv) {
     std::string out;
     for (const auto& a : argv) {

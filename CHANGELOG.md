@@ -15,6 +15,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`port` is back, on Windows and Linux** (2026-12-27): it makes the C of a DOS program of the 1980s build and run today, and `port-check` compares the
   result with the original ([port.md](docs/guides/port.md)). Its parts were all here since Python was retired, but no command ran them. It reads names as DOS
   disks have them (`MAIN.C`), and works on several files at once.
+- **Java takes far less memory** (2026-12-27): each Java that CodeBreaker started claimed a 64th of the computer's memory at once (2 GB of 128), and many
+  together could use it all up.
 - **The Linux download starts on Fedora 45 and Arch** (2026-12-27), which have OpenSSL 4: it uses the version the computer has, 3 or 4.
 - **An OpenWatcom installed for Linux works** (2026-12-27): CodeBreaker looked for its Windows programs and said it was not set up.
 - **A JDK chosen in Settings is used by every translation** (2026-12-26): some looked only at `JAVA_HOME` and the `PATH`.
