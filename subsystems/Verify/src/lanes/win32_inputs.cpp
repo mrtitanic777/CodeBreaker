@@ -152,6 +152,12 @@ guided::Input Win32Lane::to_guided(const Vector& v) {
     if (v.given) g.extra["given"] = *v.given;
     if (v.room) g.extra["room"] = *v.room;
     if (v.memory) g.extra["memory"] = std::int64_t{1};
+    if (!v.answers.empty()) g.extra["answers"] = v.answers;
+    if (v.given_back) {   // (place and value in turn)
+        std::vector<std::int64_t> pairs;
+        for (const auto& [place, value] : *v.given_back) pairs.insert(pairs.end(), {place, static_cast<std::int64_t>(value)});
+        g.extra["given back"] = std::move(pairs);
+    }
     if (v.sentinels) g.extra["sentinels"] = std::vector<std::int64_t>(v.sentinels->begin(), v.sentinels->end());
     return g;
 }
@@ -176,6 +182,11 @@ Vector Win32Lane::from_guided(const guided::Input& g) {
     v.given = list("given");
     v.room = number("room");
     v.memory = number("memory").has_value();
+    v.answers = list("answers").value_or(std::vector<std::int64_t>());
+    if (const auto pairs = list("given back")) {
+        v.given_back.emplace();
+        for (std::size_t i = 0; i + 1 < pairs->size(); i += 2) v.given_back->emplace((*pairs)[i], static_cast<std::uint32_t>((*pairs)[i + 1]));
+    }
     if (const auto s = list("sentinels"); s && s->size() == 4) {
         v.sentinels = std::array<std::uint32_t, 4>{static_cast<std::uint32_t>((*s)[0]), static_cast<std::uint32_t>((*s)[1]),
                                                    static_cast<std::uint32_t>((*s)[2]), static_cast<std::uint32_t>((*s)[3])};
@@ -188,6 +199,7 @@ Vector Win32Lane::from_guided(const guided::Input& g) {
 std::optional<Vector> Win32Lane::derive(const Vector& v, const concolic::Values& values, const concolic::Vars& names, const Shape& shape) {
     Vector w = shape ? shape(v) : v;
     std::map<std::uint64_t, std::uint8_t> memory;   // bytes of memory the values set, by address
+    std::map<std::int64_t, std::int64_t> answers;   // what a call returns, by its turn from 1 (0: every call that has none)
     bool changed = false;
     for (const auto& [name, raw_value] : values) {
         const auto found = names.find(name);
@@ -211,8 +223,12 @@ std::optional<Vector> Win32Lane::derive(const Vector& v, const concolic::Values&
             break;
         }
         case concolic::InputVar::Place::Ret:
-            changed |= w.stub_ret.value_or(0) != static_cast<std::int64_t>(value & kLow32);
-            w.stub_ret = static_cast<std::int64_t>(value & kLow32);
+            if (var.where > emulate::native_trace::kTurns) {
+                if (w.given_back) (*w.given_back)[var.where] = static_cast<std::uint32_t>(value & kLow32);
+            } else {
+                answers[var.where] = static_cast<std::int64_t>(value & kLow32);
+            }
+            changed |= (static_cast<std::uint64_t>(var.value) & kLow32) != (value & kLow32);
             break;
         case concolic::InputVar::Place::Mem:
             changed |= static_cast<std::uint64_t>(var.value) != (value & 0xFF);
@@ -221,6 +237,11 @@ std::optional<Vector> Win32Lane::derive(const Vector& v, const concolic::Values&
         }
     }
     if (!changed) return std::nullopt;
+    if (!answers.empty()) {   // (those before the last that is set keep what they returned)
+        const std::size_t turns = answers.contains(0) ? static_cast<std::size_t>(emulate::native_trace::kTurns) : static_cast<std::size_t>(answers.rbegin()->first);
+        if (w.answers.size() < turns) w.answers.resize(turns, w.stub_ret.value_or(0));
+        for (const auto& [turn, answer] : answers) (turn > 0 ? w.answers[static_cast<std::size_t>(turn) - 1] : w.stub_ret.emplace()) = answer;
+    }
     if (w.given) {   // (what the calls' arguments are named by)
         std::vector<std::int64_t> given;
         if (w.ecx) given.push_back(*w.ecx);
@@ -264,6 +285,21 @@ std::uint32_t Win32Lane::undefined_ret_bits(const RunOriginal& original, const V
     // its last instructions left there
     if ((flips & 0xFFFF0000u) == 0xFFFF0000u && (flips & 0xFFFFu) != 0) return 0xFFFFFFFFu;
     return 0;
+}
+
+bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d) {
+    constexpr std::uint32_t kBelow = 0x3000, kAbove = 0x800;   // how much of the stack, below the return address and past the arguments
+    Vector other = v;
+    std::array<std::uint32_t, 4> alt{};
+    for (std::size_t i = 0; i < 4; ++i) alt[i] = emulate::emulator::kSavedSentinels[i] ^ 0xFFFFFFFFu;
+    other.sentinels = alt;
+    if (!other.mem_init) other.mem_init.emplace();
+    const std::uint32_t esp = emulate::emulator::kStackTop - 4 * static_cast<std::uint32_t>(v.args.size() + 1);
+    other.mem_init->push_back({esp - kBelow, Bytes(kBelow, 0xA5)});
+    other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, 0xA5)});
+    const compare::Fingerprint c = original(other);
+    const compare::Difference own = c.err ? compare::Difference::Exit : compare::first_difference(a, c);
+    return own != compare::Difference::None && static_cast<int>(own) <= static_cast<int>(d);   // (they are declared in the order they are looked at)
 }
 
 // ---- names of imports -----------------------------------------------------------------------------------------------------------

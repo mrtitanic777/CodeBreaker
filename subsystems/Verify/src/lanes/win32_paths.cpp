@@ -82,6 +82,11 @@ std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func,
             candidates.push_back(std::move(v));
         }
     }
+    // ...and with what a call gives back through a pointer to a local: the object it made, the count it was asked for.
+    for (Vector v : {vector_of(object, provisioned), vector_of(object, provisioned, 1), vector_of(ints, {}, std::nullopt, false)}) {
+        v.given_back.emplace();
+        candidates.push_back(std::move(v));
+    }
     if (!filled.empty()) {
         candidates.push_back(vector_of(object, joined(provisioned, filled), 1));
         candidates.push_back(vector_of(ints, joined(provisioned, filled)));
@@ -261,7 +266,8 @@ std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors
                 const bool is_edx = reg == "edx" || reg == "EDX";
                 if (is_ecx || is_edx) ob.vars[var_name] = {Place::Reg, is_ecx ? 1 : 2, var.bits, value};
             } else if (var.kind == emulate::native_shadow::VarKind::Ret) {
-                ob.vars[var_name] = {Place::Ret, 0, var.bits, value};   // what the imports the emulator answers return
+                const std::uint64_t* turn = std::get_if<std::uint64_t>(&var.where);   // (the n-th call answered, from 1; none: all after the last with a turn)
+                ob.vars[var_name] = {Place::Ret, turn != nullptr ? static_cast<std::int64_t>(*turn) : 0, var.bits, value};   // what the imports the emulator answers return
             } else if (var.kind == emulate::native_shadow::VarKind::Mem && std::holds_alternative<std::uint64_t>(var.where)) {
                 ob.vars[var_name] = {Place::Mem, static_cast<std::int64_t>(std::get<std::uint64_t>(var.where)), var.bits, value};
             }

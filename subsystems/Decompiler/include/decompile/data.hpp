@@ -126,6 +126,7 @@ struct Part {
     std::uint32_t section = 0; // the section's number
     bool shared = false;       // of a shared section
     bool apart = false;        // a range of a code section, on its own: nothing says where it lies beside the others
+    bool alone = false;        // a variable the linker put in the imports' section: written, and on its own too
 };
 // A pointer left as a number: where it is and why.
 struct Unresolved {

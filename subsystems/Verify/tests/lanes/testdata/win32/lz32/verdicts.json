@@ -56,7 +56,7 @@
    "limits": [
     "argc-unknown",
     "coverage=100",
-    "paths=2",
+    "paths=3",
     "paths-all"
    ],
    "detail": ""
@@ -88,7 +88,7 @@
    "limits": [
     "argc-unknown",
     "coverage=100",
-    "paths=3",
+    "paths=4",
     "paths-all"
    ],
    "detail": ""
@@ -104,7 +104,7 @@
    "limits": [
     "argc-unknown",
     "coverage=100",
-    "paths=7",
+    "paths=9",
     "paths-all"
    ],
    "detail": ""
@@ -135,7 +135,7 @@
    "limits": [
     "argc-unknown",
     "coverage=100",
-    "paths=2",
+    "paths=3",
     "paths-all"
    ],
    "detail": ""
@@ -149,7 +149,7 @@
    "verdict": "divergent",
    "reason": "ret-differs",
    "limits": [],
-   "detail": "ret 9002 vs aaab0aac  [input 206000,206040,5555f557,2060c0,206100,206140,206180,2061c0 ret=55558556]"
+   "detail": "ret 51006 vs 21c028  [input 206000,206040,22003,2060c0,206100,206140,206180,2061c0 ret=1b002 answers=205555,206800,206800,206800,206800,206800,206800,206800,206800,206800,206800,206800]"
   },
   "LZSeek": {
    "key": "bfea13d4",

@@ -346,6 +346,11 @@ CB_TEST("emulate.emulator.imports_are_stood_in_for_and_their_calls_recorded", []
     const Trace dflt = tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, plain);
     CB_CHECK_EQ(dflt.ret.value_or(0), 5u);
     CB_CHECK_EQ(dflt.record.api_calls->size(), std::size_t{1});
+    // the first call answered can have an answer of its own, unless its import is not of the order
+    plain.answers = {8};
+    CB_CHECK_EQ(tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, plain).ret.value_or(0), 8u);
+    plain.uncounted = [](const cb::emulate::native_trace::ImportName& n) { return n.name == "Sleep"; };
+    CB_CHECK_EQ(tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, plain).ret.value_or(0), 5u);
     // and an explicit no overrides it: the call goes through the table's own address (the file's name entry, which is not code)
     TraceOptions off;
     off.args = std::vector<std::uint32_t>{0};

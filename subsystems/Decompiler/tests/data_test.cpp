@@ -259,6 +259,21 @@ CB_TEST("decompile.data.data32_carries_what_the_code_section_holds", [] {
     CB_CHECK(!d.place(lo + 0x100).has_value());
 });
 
+// DESK.CPL keeps its module handle in .idata, in front of the imports: the linker that makes the imports anew would leave it out.
+CB_TEST("decompile.data.data32_carries_a_variable_in_front_of_the_imports", [] {
+    const pe::Image img = image("desk.cpl");
+    const ReadOnly used;
+    const Data plain = data32(img, "desk.cpl", nullptr), d = data32(img, "desk.cpl", nullptr, {}, &used);
+    const auto part = std::find_if(d.parts.begin(), d.parts.end(), [](const Part& p) { return p.alone; });
+    CB_CHECK(part != d.parts.end());
+    if (part == d.parts.end()) return;
+    const std::uint64_t handle = img.header().image_base + 0x3000;
+    CB_CHECK_EQ(part->va, handle);
+    CB_CHECK(!plain.place(handle).has_value());
+    CB_CHECK(d.place(handle).has_value());
+    for (const pe::Import& i : img.imports()) CB_CHECK(!d.place(i.slot_va).has_value());   // (the imports themselves are the linker's)
+});
+
 // SHDOCVW's `mov [ebx*4 + 7153af54h], eax` names a place behind its code, in what fills the file's last page up: carried with the code, it could not be written.
 CB_TEST("decompile.data.data32_carries_nothing_from_behind_a_code_sections_end", [] {
     const pe::Image img = image("lz32.dll");

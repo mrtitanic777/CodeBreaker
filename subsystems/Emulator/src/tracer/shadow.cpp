@@ -29,6 +29,7 @@
 
 #include "core/wide_multiply.hpp"
 #include "emulate/tracer/cbtrace.h"
+#include "emulate/native_trace.hpp"
 #include "emulate/tracer/shadow.hpp"
 
 namespace cb::emulate::tracer {
@@ -506,7 +507,7 @@ struct Shadow {
     }
 
     void after_call(uc_engine *, bool symbolic, uint64_t value, bool has_args_at, uint64_t args_at, int64_t nargs,
-                    const char *why, int word, uint64_t carry) {
+                    const char *why, int word, uint64_t carry, int64_t turn) {
         has_pending = false;
         bases.clear();
         if (off)
@@ -521,7 +522,8 @@ struct Shadow {
         for (auto &n : clobbered)
             forget_regs(n);
         if (symbolic) {
-            const Expr *r = var("ret", ret_bits, 3, 0, 0, "", value & mask_bits(ret_bits).lo);
+            const bool own = turn >= 0 && turn < native_trace::kTurns;
+            const Expr *r = var(own ? "ret" + std::to_string(turn) : std::string("ret"), ret_bits, 3, own ? 1 : 0, own ? uint64_t(turn) + 1 : 0, "", value & mask_bits(ret_bits).lo);
             for (auto &res : result) {
                 int32_t i = reg_index(res.reg);
                 reg[uint64_t(reg_off[size_t(i)] + res.k)] = Entry(r, res.j);
@@ -1174,9 +1176,20 @@ void sh_step(Shadow *s, uc_engine *uc, uint64_t address, uint64_t cs_base) {
         safely(s, [&] { s->step(uc, address, cs_base); });
 }
 void sh_after_call(Shadow *s, uc_engine *uc, bool symbolic, uint64_t value, bool has_args_at, uint64_t args_at,
-                   int64_t nargs, const char *why, int word, uint64_t carry) {
-    safely(s, [&] { s->after_call(uc, symbolic, value, has_args_at, args_at, nargs, why, word, carry); });
+                   int64_t nargs, const char *why, int word, uint64_t carry, int64_t turn) {
+    safely(s, [&] { s->after_call(uc, symbolic, value, has_args_at, args_at, nargs, why, word, carry, turn); });
 }
+void sh_given(Shadow *s, uint64_t at, uint32_t value, int64_t place) {
+    sh_written(s, at, 4);
+    if (s->off)
+        return;
+    safely(s, [&] {
+        const Expr *given = s->var("given" + std::to_string(place), 32, 3, 1, uint64_t(place), "", value);
+        for (int32_t k = 0; k < 4; k++)
+            s->mem[at + uint64_t(k)] = Entry(given, k);
+    });
+}
+
 void sh_written(Shadow *s, uint64_t at, uint64_t size) {
     for (uint64_t b = at; b < at + size; b++) {
         s->mem.erase(b);

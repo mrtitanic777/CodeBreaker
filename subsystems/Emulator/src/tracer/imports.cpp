@@ -7,6 +7,7 @@
 // through a pointer given, EAX the stand-in's value; and the call is recorded with its arguments.
 #include <algorithm>
 
+#include "emulate/native_trace.hpp"
 #include "emulate/tracer/run.hpp"
 
 namespace cb::emulate::tracer {
@@ -107,11 +108,36 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     const int64_t block = !callback && r->memory_of ? r->memory_of(hit) : -1;
     if (block >= 0)
         rv = block;
+    int64_t turn = -1;                         // which of the answered calls it is
+    if (!r->unique && block < 0 && (callback || !r->uncounted || !r->uncounted(hit))) {
+        turn = r->counted++;
+        if (turn < int64_t(r->in_order.size()))
+            rv = r->in_order[size_t(turn)];
+    }
     set_reg(uc, UC_X86_REG_EAX, uint64_t(rv) & 0xFFFFFFFFull);
     set_reg(uc, UC_X86_REG_EIP, ret_addr);
     r->stubbed = nstub + 1;
-    if (r->shadow)                             // (its result: stub_ret, an input of the run)
-        sh_after_call(r->shadow, uc, !r->unique && block < 0, uint64_t(rv));
+    if (r->gives_back && turn >= 0 && turn < native_trace::kTurns) {
+        const uint64_t above = esp_now + 4 + uint64_t(cleanup);   // (the caller's own: past what the call was given)
+        for (int64_t i = 0; i < cleanup / 4 && i < native_trace::GivenBack::kArguments; i++) {
+            bool declared = false;
+            for (int64_t k = 0; !callback && k < answer[1] && k < 64; k++)
+                declared = declared || answer[2 + 2 * k] == i;
+            uint32_t p;
+            if (declared || !read32(uc, esp_now + 4 + 4 * uint64_t(i), p) || p < above || uint64_t(p) + 4 > r->quiet_hi)
+                continue;
+            const auto [value, place] = r->gives_back(turn, i);
+            if (r->saving) {
+                r->save_page(p & ~(PAGE - 1));
+                r->save_page((uint64_t(p) + 3) & ~(PAGE - 1));
+            }
+            const uint8_t b[4] = {uint8_t(value), uint8_t(value >> 8), uint8_t(value >> 16), uint8_t(value >> 24)};
+            if (ucl().mem_write(uc, p, b, 4) == UC_ERR_OK && r->shadow)
+                sh_given(r->shadow, p, value, place);
+        }
+    }
+    if (r->shadow)                             // (its result: an input of the run)
+        sh_after_call(r->shadow, uc, !r->unique && block < 0, uint64_t(rv), false, 0, 0, nullptr, 2, 0, turn);
     if (r->pending >= 0) {                     // annotate the call record, if via CALL
         Call &cr = r->calls[size_t(r->pending)];
         cr.state = 2;

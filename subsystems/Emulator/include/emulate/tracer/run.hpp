@@ -108,6 +108,12 @@ struct Run {
     std::function<int64_t(uint64_t ret, int64_t pad)> pad_count;
     // what an import that gives out memory returns, by its place; -1: it is none (stub_ret is)
     std::function<int64_t(int64_t hit)> memory_of;
+    // what the first stand-ins return, in order, and how many were called; those `uncounted` says are not of the order
+    std::vector<int64_t> in_order;
+    int64_t counted = 0;
+    std::function<bool(int64_t hit)> uncounted;
+    // the dword given back through a pointer to a local, by the call's turn and the argument's number, and its place (none: nothing is)
+    std::function<std::pair<uint32_t, int64_t>(int64_t turn, int64_t argument)> gives_back;
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;

@@ -125,6 +125,9 @@ struct TraceOptions {
     // call is recorded as a dependency. Absent: the Tracer's default.
     std::optional<bool> stub_externals;
     std::int64_t stub_ret = 0;
+    std::vector<std::int64_t> answers;                   // what the first of them return instead, in order (native_trace::Options)
+    std::function<bool(const native_trace::ImportName&)> uncounted;
+    std::optional<native_trace::GivenBack> given_back;   // what they give back through pointers to local variables
     std::int64_t stub_cleanup = 0;
     ImportArgc argc;                                     // empty: the Tracer's default
     bool stub_ret_unique = false;                        // each stand-in returns its own marker

@@ -314,6 +314,24 @@ CB_TEST("verify.compare.coverage_is_a_share_of_the_originals_instructions", [] {
     CB_CHECK(o.coverage == 100);
 });
 
+CB_TEST("verify.compare.what_only_ran_up_to_a_fault_can_be_left_out_of_the_coverage", [] {
+    const Run run = [](const TestInput& v) {
+        Fingerprint f = returned(v.id);
+        f.cov = {1};
+        if (v.id == 2) {
+            f.exit = "fault";
+            f.ret.reset();
+            f.cov = {1, 2, 3, 4};
+        }
+        return f;
+    };
+    const std::vector<TestInput> inputs = {input(1), input(2)};
+    CB_CHECK(compare::compare<TestInput>(run, run, inputs, {}, {.insns = 4}).coverage == 100);
+    const compare::Outcome o = compare::compare<TestInput>(run, run, inputs, {}, {.insns = 4, .only_ended = true});
+    CB_CHECK(o.coverage == 25);
+    CB_CHECK(o.limits.contains(WeakLimit::LowCoverage));
+});
+
 CB_TEST("verify.compare.inputs_that_could_not_be_traced_are_not_a_judgement", [] {
     Run broken = [](const TestInput&) {
         Fingerprint f;

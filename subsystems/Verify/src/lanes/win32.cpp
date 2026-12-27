@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <iterator>
 
 #include "core/crypto.hpp"
@@ -23,6 +24,39 @@ namespace cb::verify::lanes {
 namespace stdfs = std::filesystem;
 
 namespace {
+
+std::uint32_t dword_at(const Bytes& b, std::size_t at) { return std::uint32_t(b.at(at)) | std::uint32_t(b.at(at + 1)) << 8 | std::uint32_t(b.at(at + 2)) << 16 | std::uint32_t(b.at(at + 3)) << 24; }
+void put_dword(Bytes& b, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) b.at(at + i) = static_cast<std::uint8_t>(v >> (8 * i));
+}
+
+// Adds a section of code at the end of a 32-bit program's file: what `make` gives for the address it gets. Its address, or none where the headers have no
+// room for one more.
+std::optional<std::uint32_t> add_code(Bytes& file, const std::function<Bytes(std::uint32_t)>& make) {
+    const std::size_t pe = dword_at(file, 0x3C), optional = pe + 24;
+    const std::size_t count = file.at(pe + 6) | std::size_t(file.at(pe + 7)) << 8, table = optional + (file.at(pe + 20) | std::size_t(file.at(pe + 21)) << 8);
+    const std::size_t row = table + 40 * count;
+    const std::uint32_t align = dword_at(file, optional + 32), file_align = dword_at(file, optional + 36);
+    if (align == 0 || file_align == 0 || row + 40 > dword_at(file, optional + 60)) return std::nullopt;
+    for (std::size_t i = row; i < row + 40; ++i)
+        if (file.at(i) != 0) return std::nullopt;
+    const auto up = [](std::uint64_t n, std::uint32_t to) { return static_cast<std::uint32_t>((n + to - 1) / to * to); };
+    const std::uint32_t rva = up(dword_at(file, optional + 56), align), at = dword_at(file, optional + 28) + rva;
+    const Bytes code = make(at);
+    const std::uint32_t raw = up(file.size(), file_align), size = up(code.size(), file_align);
+    file.resize(std::size_t(raw) + size);
+    std::ranges::copy(code, file.begin() + raw);
+    std::ranges::copy(std::string_view(".judge"), file.begin() + static_cast<std::ptrdiff_t>(row));
+    put_dword(file, row + 8, static_cast<std::uint32_t>(code.size()));
+    put_dword(file, row + 12, rva);
+    put_dword(file, row + 16, size);
+    put_dword(file, row + 20, raw);
+    put_dword(file, row + 36, 0x60000020);   // code, may be read and run
+    file[pe + 6] = static_cast<std::uint8_t>(count + 1);
+    file[pe + 7] = static_cast<std::uint8_t>((count + 1) >> 8);
+    put_dword(file, optional + 56, up(std::uint64_t(rva) + code.size(), align));
+    return at;
+}
 
 // The file's size and modification time: what tells one build of a tool from another.
 std::string file_stamp(const stdfs::path& file) {
@@ -262,15 +296,36 @@ std::optional<Built> Win32Lane::with_originals(const Built& made, const std::set
     const std::uint64_t base = image.header().image_base;
     std::map<std::uint32_t, std::uint32_t> original_of;   // of `names`: where a function is in the rebuild -> in the original
     std::set<std::uint32_t> entries;
+    std::map<std::uint32_t, int> registers;   // how many of ECX and EDX hold arguments of it
     for (const auto& [name, item] : items) {
         const auto at = static_cast<std::uint32_t>(item.entry < base ? base + item.entry : item.entry);
         entries.insert(at);
-        if (names.contains(name)) original_of[at] = item.va;
+        if (names.contains(name)) original_of[at] = item.va, registers[at] = item.regs;
     }
     if (original_of.empty()) return std::nullopt;
     // Each `call` and `jmp` of the code whose target is the first byte of one of them, but in the function itself. (Four bytes of anything else
     // that read as such a target are one chance in millions; a run they spoilt would differ, and the function stay as it is.)
     Bytes bytes(image.data().begin(), image.data().end());
+    // What C calls gets nothing in EAX, nor in ECX and EDX but its own arguments: the calls go there by way of code that fills these with values of no
+    // meaning. (KERNEL32's bff7426d gives back the EAX it was called with. C that returns "its result" was right wherever the compiler had left that in EAX.)
+    std::map<std::uint32_t, std::uint32_t> by_way_of;
+    const bool filled = add_code(bytes, [&](std::uint32_t start) {
+        Bytes code;
+        for (const auto& [at, original] : original_of) {
+            by_way_of[at] = start + static_cast<std::uint32_t>(code.size());
+            const auto fill = [&](std::uint8_t mov, std::uint32_t value) {
+                code.push_back(mov);
+                code.resize(code.size() + 4);
+                put_dword(code, code.size() - 4, value);
+            };
+            fill(0xB8, 0x5EA5C0DE);                               // mov eax, ...
+            if (registers.at(at) < 1) fill(0xB9, 0x6EA5C0DE);     // mov ecx, ...
+            if (registers.at(at) < 2) fill(0xBA, 0x7EA5C0DE);     // mov edx, ...
+            fill(0xE9, original - (start + static_cast<std::uint32_t>(code.size()) + 5));   // jmp
+        }
+        return code;
+    }).has_value();
+    if (!filled) return std::nullopt;
     for (const formats::pe::Section& section : image.sections()) {
         if (!section.is_code() || section.raw_ptr >= bytes.size()) continue;
         const std::size_t size = std::min<std::size_t>(section.raw_size, bytes.size() - section.raw_ptr);
@@ -284,8 +339,7 @@ std::optional<Built> Win32Lane::with_originals(const Built& made, const std::set
             if (there == original_of.end()) continue;
             const auto after = entries.upper_bound(next - 5);
             if (after != entries.begin() && *std::prev(after) == target) continue;   // (its own)
-            const std::uint32_t distance = there->second - next;
-            for (int b = 0; b < 4; ++b) p[1 + b] = static_cast<std::uint8_t>(distance >> (8 * b));
+            put_dword(bytes, section.raw_ptr + i + 1, by_way_of.at(target) - next);
             i += 4;
         }
     }
@@ -333,6 +387,9 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                     b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
                 }
             }
+            // (a count that a call was made to give back can lead the original past the end of its own buffer, into what each compiler lays out its own way)
+            if ((v.given_back || !v.answers.empty()) && !a.err && !b.err)
+                if (const compare::Difference d = compare::first_difference(a, b); d != compare::Difference::None && follows_leftovers(original, v, a, d)) b.err = "reads what nothing gave";
             return b;
         };
 
@@ -340,7 +397,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         const std::vector<Vector> fixed = vectors();
         const std::vector<Vector> confirm = confirm_vectors();
         const compare::Outcome outcome = compare::compare<Vector>(
-            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true},
+            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true, .only_ended = true},
             [&](const std::set<std::int64_t>&, const std::set<std::int64_t>& reached) { return win32::directed_and_guided(context, item.va, reached, shape, &found); },
             [](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) { return undefined_ret_bits(retail, v, a); });
         std::vector<std::string> limits = outcome.limit_codes();

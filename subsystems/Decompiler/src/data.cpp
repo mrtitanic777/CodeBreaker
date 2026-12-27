@@ -338,6 +338,20 @@ std::map<std::uint64_t, std::uint64_t> data_in_code(const pe::Image& image, cons
     return out;
 }
 
+// Where a section begins with something else than the imports it is there for: up to where they begin (all of it, when they are not in it).
+std::uint64_t before_the_imports(const pe::Image& image, const pe::Section& s) {
+    const std::uint64_t from = s.virtual_address, end = from + std::max(s.virtual_size, s.raw_size);
+    std::uint64_t first = end;
+    const auto met = [&](std::uint64_t rva) {
+        if (from <= rva && rva < first) first = rva;
+    };
+    const auto directories = image.data_directories();
+    for (const std::size_t i : kRemadeDirectories)
+        if (i < directories.size() && directories[i].rva != 0) met(directories[i].rva);
+    for (const pe::Import& i : image.imports()) met(i.slot_va - image.header().image_base);
+    return first;
+}
+
 } // namespace
 
 Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt32& function_at,
@@ -386,6 +400,18 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
 
     const RelocatedWords words = relocated_words(image);
     if (read_only != nullptr && d.movable) {
+        // (MAIN.CPL and DESK.CPL keep their module handle in front of the imports, in .idata)
+        std::set<std::uint64_t> targets;
+        for (const auto& [at, target] : words) targets.insert(target);
+        for (std::size_t n = 0; n < sections.size(); ++n) {
+            const pe::Section& s = sections[n];
+            if (s.name != ".idata" || (s.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
+            const std::uint64_t start = base + s.virtual_address, end = base + before_the_imports(image, s);
+            const auto named = targets.lower_bound(start);
+            if (named == targets.end() || *named >= end) continue;
+            const auto section = static_cast<std::uint32_t>(n + 1);
+            d.parts.push_back({std::format("codebreaker_data_{}", section), start, static_cast<std::uint32_t>(end - start), section, false, false, true});
+        }
         for (const auto& [lo, hi] : data_in_code(image, function_at, *read_only, words, d)) {
             for (std::size_t n = 0; n < sections.size(); ++n) {
                 const std::uint64_t start = base + sections[n].virtual_address;
@@ -468,7 +494,7 @@ bool layout_holds(ByteView omf_object, const Data& d) {
         const auto it = where.find("_" + part.symbol);
         if (it == where.end())
             return false;
-        if (part.apart)
+        if (part.apart || part.alone)
             continue;
         const formats::omf::Public& at = *it->second;
         const auto [found, inserted] = first.try_emplace(part.section, First{at.segment, at.offset, part.va});

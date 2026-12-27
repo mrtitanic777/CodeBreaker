@@ -597,6 +597,9 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.watch = options.watch;
     o.insn_cap = options.insn_cap;
     o.stub_ret = options.stub_ret;
+    o.answers = options.answers;
+    o.uncounted = options.uncounted;
+    o.given_back = options.given_back;
     o.stub_cleanup = options.stub_cleanup;
     o.func = {fva, rf.end_va()};
     o.image = {secbase, secbase + image_size};

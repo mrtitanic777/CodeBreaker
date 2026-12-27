@@ -141,8 +141,11 @@ std::string difference_detail(const Fingerprint& a, const Fingerprint& b, const 
     if (input != nullptr) {
         std::vector<std::string> args;
         for (std::int64_t x : input->args) args.push_back(std::format("{:x}", x));
-        out += std::format("  [input {}{}]", text::join(args, ","),
-                           input->stub_ret.value_or(0) != 0 ? std::format(" ret={:x}", *input->stub_ret) : std::string());
+        std::vector<std::string> answers;
+        for (std::int64_t x : input->answers) answers.push_back(std::format("{:x}", x));
+        out += std::format("  [input {}{}{}]", text::join(args, ","),
+                           input->stub_ret.value_or(0) != 0 ? std::format(" ret={:x}", *input->stub_ret) : std::string(),
+                           answers.empty() ? std::string() : " answers=" + text::join(answers, ","));
     }
     if (out.size() > 300) out.resize(300);
     return out;
@@ -212,7 +215,7 @@ Outcome Tally::finish(Options options) && {
     }
     if (cut_off_ && !(options.cut_off_counts_for_new_code && finished_ == covered_)) limits_.insert(store::WeakLimit::Truncated);   // (finished_ is part of covered_)
     if (options.insns != 0) {
-        const std::int64_t pct = std::min<std::int64_t>(100, 100 * static_cast<std::int64_t>(covered_.size()) / options.insns);
+        const std::int64_t pct = std::min<std::int64_t>(100, 100 * static_cast<std::int64_t>((options.only_ended ? finished_ : covered_).size()) / options.insns);
         if (pct < 50) limits_.insert(store::WeakLimit::LowCoverage);
         o.coverage = static_cast<int>(pct);
     }

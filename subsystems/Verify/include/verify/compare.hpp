@@ -82,6 +82,7 @@ struct Fingerprint {
 struct Input {
     std::vector<std::int64_t> args;
     std::optional<std::int64_t> stub_ret;   // what imported calls return; absent or 0: nothing set
+    std::vector<std::int64_t> answers;      // what the first of them return instead, in order
 };
 
 // ---- two fingerprints of the same input ------------------------------------------------------------------------
@@ -121,6 +122,8 @@ struct Options {
     // A run cut off at the step limit is a limit of the verdict only where it got to code that no run made to its end did: a copy given a length of
     // two million says no less about a function whose every instruction was also seen in runs that returned.
     bool cut_off_counts_for_new_code = false;
+    // The coverage is that of the runs that returned: of a function whose work was only ever seen up to a fault, neither its result nor its last writes were.
+    bool only_ended = false;
 };
 
 // The evidence gathered across the inputs of one judgement. compare() is its only user; it is a class so that the

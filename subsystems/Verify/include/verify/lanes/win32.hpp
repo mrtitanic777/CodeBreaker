@@ -64,8 +64,10 @@ public:
     // on a pad too, with the arguments it was given, as many as the module's code says (it went to C3C3C3C3h, and a method that calls another was never judged);
     // a run cut off is a limit only where it got to code no finished run did.
     // 53: a function found different is judged again with the calls of others found different going to the original's (with_originals); an allocation
-    // gives memory, in inputs of their own.
-    static constexpr int kRev = 53;
+    // gives memory, in inputs of their own. 54: each of the first calls a run answers can have an answer of its own, and give values back through pointers to
+    // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
+    // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
+    static constexpr int kRev = 54;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -107,6 +109,7 @@ public:
         std::optional<std::uint32_t> ecx, edx;
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
+        std::optional<std::map<std::int64_t, std::uint32_t>> given_back;   // calls give kSafe back through pointers to locals, or these (native_trace::GivenBack's places)
         bool memory = false;                     // imports that give out memory do (kBlocks), whatever the others return
         std::optional<std::array<std::uint32_t, 4>> sentinels;
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
@@ -141,6 +144,9 @@ public:
     // was, often a copy of a register the caller owns. 0, 0xFFFF0000, 0xFFFFFF00 or 0xFFFFFFFF.
     using RunOriginal = std::function<compare::Fingerprint(const Vector&)>;
     static std::uint32_t undefined_ret_bits(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a);
+    // Whether the original itself (whose run on `v` was `a`) comes out different in `d`, or in something before it, when the saved registers and the stack it
+    // has not written hold something else: what it does on `v` is then no more a rebuild's business than its own.
+    static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d);
 
     // The import-call part of a fingerprint's name for an import: upper case, the module's extension dropped, one separator, so that the two
     // builds' import-table spellings of the same import compare equal ("KERNEL32.dll!#21" and "KERNEL32!#21").

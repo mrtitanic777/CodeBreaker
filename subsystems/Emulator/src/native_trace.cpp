@@ -178,6 +178,15 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     r.sha_id = r.cache->intern_sha(o.module_hash);
     r.insn_cap = o.insn_cap;
     r.stub_ret = o.stub_ret;
+    r.in_order = o.answers;
+    if (o.given_back)
+        r.gives_back = [this](std::int64_t turn, std::int64_t argument) {
+            const GivenBack& g = *impl_->options.given_back;
+            const std::int64_t place = GivenBack::place_of(turn, argument);
+            const auto own = g.by_place.find(place);
+            return std::pair(own != g.by_place.end() ? own->second : g.value, place);
+        };
+    if (o.uncounted) r.uncounted = [this](std::int64_t place) { return impl_->options.uncounted(impl_->name_at(place)); };
     r.stub_cleanup = o.stub_cleanup;
     r.gov_n = o.governor->n;
     r.gov_ceil = o.governor->ceil;

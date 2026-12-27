@@ -36,6 +36,8 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/unicorn_api.hpp"
+#include "formats/pe.hpp"
+#include "jobs/workers.hpp"
 #include "core/text.hpp"
 #include "emulate/pcode.hpp"
 #include "formats/pe.hpp"
@@ -172,6 +174,28 @@ CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     v.memory = true;
     CB_CHECK(Win32Lane::from_guided(Win32Lane::to_guided(v)).memory);
     CB_CHECK(!Win32Lane::from_guided(Win32Lane::to_guided(Win32Lane::vectors().front())).memory);
+});
+
+CB_TEST("verify.win32.each_call_a_run_answers_has_an_answer_of_its_own", [] {
+    using cb::verify::concolic::InputVar;
+    using cb::emulate::native_trace::GivenBack;
+    Vector v;
+    v.args = {1, 2};
+    v.stub_ret = 9;
+    v.given_back.emplace();
+    const std::int64_t place = GivenBack::place_of(1, 2);
+    cb::verify::concolic::Vars names;
+    names["ret1"] = {InputVar::Place::Ret, 2, 32, 9};
+    names["given"] = {InputVar::Place::Ret, place, 32, Win32Lane::kSafe};
+    CB_CHECK(!Win32Lane::derive(v, {{"ret1", 9}, {"given", Win32Lane::kSafe}}, names, {}));
+    const auto w = Win32Lane::derive(v, {{"ret1", 5}, {"given", 3}}, names, {});
+    CB_CHECK(w.has_value());
+    if (!w) return;
+    CB_CHECK(w->answers == (std::vector<std::int64_t>{9, 5}));   // (the first call answers what it did)
+    CB_CHECK_EQ(w->stub_ret.value_or(0), std::int64_t(9));
+    CB_CHECK(w->given_back && w->given_back->at(place) == 3u);
+    const Vector back = Win32Lane::from_guided(Win32Lane::to_guided(*w));
+    CB_CHECK(back.answers == w->answers && back.given_back == w->given_back);
 });
 
 CB_TEST("verify.win32.import_names", [] {
@@ -373,6 +397,50 @@ CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
     CB_CHECK(!context.import_argc("USER32", "CloseHandle").has_value() || asked == 3);   // (the module is part of the question)
 });
 
+// A call that is sent to the original's function gets there with nothing of the caller's in EAX (KERNEL32's bff7426d gives back the EAX it was called with).
+CB_TEST("verify.win32.what_is_called_in_place_of_a_wrong_function_finds_nothing_in_eax", [] {
+    using cb::formats::pe::Image;
+    const cb::fs::ScopedTempDir dir("cb_win32_originals");
+    const std::filesystem::path original = cb::testing::data_path("formats/testdata/lz32.dll"), rebuilt = dir.path() / "m.dll";
+    std::filesystem::copy_file(original, rebuilt);
+    // the first call from one function of it to another
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(original);
+    const Image image = Image::open(original);
+    const auto word = [](std::span<const std::uint8_t> b, std::size_t at) { return std::uint32_t(b[at]) | std::uint32_t(b[at + 1]) << 8 | std::uint32_t(b[at + 2]) << 16 | std::uint32_t(b[at + 3]) << 24; };
+    std::size_t site = 0;
+    std::uint32_t called = 0, after = 0;
+    for (const cb::formats::pe::Section& s : image.sections()) {
+        if (!s.is_code()) continue;
+        for (std::size_t i = 0; i + 5 <= s.raw_size && called == 0; ++i) {
+            const auto next = static_cast<std::uint32_t>(image.header().image_base + s.virtual_address + i + 5);
+            const std::uint32_t target = next + word(image.data(), s.raw_ptr + i + 1);
+            const auto in = std::ranges::upper_bound(functions, next - 5);
+            if (image.data()[s.raw_ptr + i] == 0xE8 && std::ranges::binary_search(functions, target) && in != functions.begin() && *std::prev(in) != target)
+                site = s.raw_ptr + i, called = target, after = next;
+        }
+    }
+    CB_CHECK(called != 0);
+    if (called == 0) return;
+    cb::jobs::TokenWriter handed;
+    handed.integer(0).integer(0).integer(static_cast<std::int64_t>(functions.size()));
+    for (const std::uint32_t f : functions)
+        handed.text(std::format("f_{:x}", f)).text(std::format("{:x}", f)).integer(f == called ? 0x12345678 : f).text(cb::fs::to_text(rebuilt)).integer(f).integer(f == called ? 1 : 0).integer(0);
+    cb::verify::lanes::Built made;
+    made.handed = handed.str();
+    const Win32Lane lane(Win32Lane::Services{.lifters = nullptr});
+    CB_CHECK(lane.with_originals(made, {std::format("f_{:x}", called)}, original).has_value());
+    const Image beside = Image::open(dir.path() / "m.originals.dll");
+    CB_CHECK_EQ(beside.sections().size(), image.sections().size() + 1);
+    const cb::formats::pe::Section& added = beside.sections().back();
+    const auto start = static_cast<std::uint32_t>(beside.header().image_base + added.virtual_address);
+    CB_CHECK_EQ(after + word(beside.data(), site + 1), start);
+    const std::span<const std::uint8_t> code = std::span<const std::uint8_t>(beside.data()).subspan(added.raw_ptr);
+    CB_CHECK_EQ(int(code[0]), 0xB8);    // mov eax, ...
+    CB_CHECK_EQ(int(code[5]), 0xBA);    // mov edx, ... (ECX holds its argument)
+    CB_CHECK_EQ(int(code[10]), 0xE9);   // jmp
+    CB_CHECK_EQ(start + 15 + word(code, 11), 0x12345678u);
+});
+
 // What the registry is told, and the profile every verdict's signature carries.
 CB_TEST("verify.win32.the_kind", [] {
     Win32Lane::Services services{.lifters = nullptr};
@@ -382,7 +450,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 53 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 54 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);

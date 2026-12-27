@@ -357,12 +357,17 @@ std::string describe_vector(const Vector& v) {
         for (const guided::MemInit& m : *v.mem_init) out += std::format(" mem {:x}:{}:{}", m.address, m.data.size(), bytes_hex(m.data));
     }
     out += std::format(" ret {}", v.stub_ret.value_or(0));
+    for (const std::int64_t a : v.answers) out += std::format(" answer {}", a);
     if (v.sentinels) {
         for (const std::uint32_t s : *v.sentinels) out += std::format(" sentinel {:x}", s);
     }
     if (v.ecx) out += std::format(" ecx {:x}", *v.ecx);
     if (v.edx) out += std::format(" edx {:x}", *v.edx);
     if (v.memory) out += " memory";
+    if (v.given_back) {
+        out += " gives back";
+        for (const auto& [place, value] : *v.given_back) out += std::format(" {}={:x}", place, value);
+    }
     if (v.room) out += std::format(" room {}", *v.room);
     if (v.result != Win32Lane::Result::Word) out += std::format(" result {}", static_cast<int>(v.result));
     return out;
@@ -383,6 +388,9 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.insn_cap = v.room.value_or(emu::kMaxInsns);
     o.stub_externals = true;
     o.stub_ret = v.stub_ret.value_or(0);
+    o.answers = v.answers;
+    if (v.given_back) o.given_back = emulate::native_trace::GivenBack{Win32Lane::kSafe, *v.given_back};
+    o.uncounted = [](const emulate::native_trace::ImportName& n) { return Win32Lane::is_noise(n.dll + "!" + n.name); };
     if (v.memory)
         o.memory = emulate::native_trace::GivenMemory{[](const emulate::native_trace::ImportName& n) { return Win32Lane::gives_memory(n.name); }, Win32Lane::kBlocks,
                                                       Win32Lane::kBlock, Win32Lane::kBlockCount};

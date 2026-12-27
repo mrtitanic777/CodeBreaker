@@ -21,7 +21,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
   commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.
 - **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files,
-  670 functions were kept as assembly and 386 are now.
+  670 functions were kept as assembly and about 380 are now.
   - The pretend objects a function is tried on have methods that lead somewhere, and something before them, as a class's second interface has; the arguments of
     each such call are compared.
   - Registers a function saves at its start are no longer taken for arguments of the first import it calls, which left the stack wrong in both runs.
@@ -32,6 +32,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - The address of a function of the module, stored or handed to Windows, counts as the same one in both programs.
   - The cases of a `switch` that Visual C++ 2 wrote as `shl eax, 2 / jmp [eax + table]` are no longer taken for functions (WSOCK32 had 43).
   - Calling a function that was given as an argument is no longer taken for calling a method of a class.
+  - The calls a run answers for Windows have answers of their own (the first fails, the second works) and give values back through pointers, so the code
+    after them is tried too.
+  - The check is stricter where it passed wrong C: a function no longer passes on a value it happened to find in a register (KERNEL32 had one), and code
+    that only ran in tries that ended in a fault does not count as tried.
+  - A variable that lies in front of a file's imports is carried with the rebuilt file, which had the original's address as a plain number (MAIN.CPL,
+    DESK.CPL).
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

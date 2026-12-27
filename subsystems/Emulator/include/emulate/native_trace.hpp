@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -73,6 +74,18 @@ private:
 struct AddressRange {
     std::uint64_t lo = 0;
     std::uint64_t hi = 0;                    // exclusive
+};
+
+// Of the calls a run answers, how many of the first have a result of their own for the path explorer; the others share one.
+constexpr std::int64_t kTurns = 12;
+
+// What a stand-in gives back through each pointer to a local variable it is given (`&result`): a dword, `value` or what `by_place` says for the
+// call's turn and the argument's number (place_of). Each is an input of the run for the path explorer, as the call's result is.
+struct GivenBack {
+    std::uint32_t value = 0;
+    std::map<std::int64_t, std::uint32_t> by_place;
+    static constexpr std::int64_t kArguments = 8;            // the first of a call's that are looked at
+    static constexpr std::int64_t place_of(std::int64_t turn, std::int64_t argument) { return kTurns + 1 + turn * kArguments + argument; }   // (past the turns of the results)
 };
 
 // An import's landing place and who it is: a call (or jump) that reaches `address` entered `import`.
@@ -174,6 +187,11 @@ struct Options {
 
     std::int64_t insn_cap = 0;
     std::int64_t stub_ret = 0;               // what a stand-in returns
+    // What the first stand-ins return instead, in the order they are called, each an input of the run for the path explorer. `uncounted` names those
+    // that are not of the order (a compiler's own helpers, which another build of the same source does not call): they return stub_ret.
+    std::vector<std::int64_t> answers;
+    std::function<bool(const ImportName&)> uncounted;
+    std::optional<GivenBack> given_back;     // none: only what an import's declaration says it gives back
     std::int64_t stub_cleanup = 0;           // bytes a stand-in pops
     AddressRange func;                       // the function: calls into it, and the branch log's range
     AddressRange image;                      // the module image: a call landing outside it is external
