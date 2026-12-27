@@ -39,19 +39,11 @@ struct Identifier::Impl {
         for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
         return out;
     }};
-    std::optional<rl::SignatureTable> table32, table16, table64;
 
     explicit Impl(Sources sources) : s(sources) {}
 
-    // The signatures of one width, indexed once (the knowledge base's rows of the platform, in the order it holds them).
-    const rl::SignatureTable& table(rl::Bits bits) {
-        std::optional<rl::SignatureTable>& slot = bits == rl::Bits::X32 ? table32 : bits == rl::Bits::X64 ? table64 : table16;
-        if (!slot) {
-            const std::vector<rl::SignatureRow> rows = symbols::signatures(s.knowledge, knowledge::platform(static_cast<int>(bits)));
-            slot = rl::SignatureTable::from_rows(rows);
-        }
-        return *slot;
-    }
+    // The signatures of one width (the knowledge base's own table).
+    const rl::SignatureTable& table(rl::Bits bits) { return symbols::signature_table(s.knowledge, knowledge::platform(static_cast<int>(bits))); }
 
     static bool is_i386(const std::filesystem::path& module) { return formats::pe::Image::open(module).header().machine == formats::pe::kMachineI386; }
     static bool is_x64(const std::filesystem::path& module) { return formats::pe::Image::open(module).header().machine == formats::pe::kMachineX64; }

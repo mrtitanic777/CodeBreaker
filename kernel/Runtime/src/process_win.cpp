@@ -435,6 +435,8 @@ ProcessResult run(const ProcessSpec& spec) {
     if (impl->job.valid() && QueryInformationJobObject(impl->job.get(), JobObjectBasicAccountingInformation, &accounting, sizeof accounting, nullptr)) {
         result.cpu = std::chrono::milliseconds((accounting.TotalUserTime.QuadPart + accounting.TotalKernelTime.QuadPart) / 10000);
     }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION held{};
+    if (impl->job.valid() && QueryInformationJobObject(impl->job.get(), JobObjectExtendedLimitInformation, &held, sizeof held, nullptr)) result.peak_bytes = held.PeakJobMemoryUsed;
     helpers.clear();   // joins
 
     DWORD code = 0;

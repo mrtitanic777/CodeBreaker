@@ -344,6 +344,19 @@ std::string Cache::tool_bytes_id(const stdfs::path& tool) {
     return digest;
 }
 
+std::string Cache::program_id(const stdfs::path& tool) {
+    std::error_code ec;
+    const std::uint64_t size = stdfs::file_size(tool, ec);
+    if (ec) return cache::program_id(tool);
+    const std::int64_t mtime = cb::fs::last_write_time(tool, ec).time_since_epoch().count();
+    if (ec) return cache::program_id(tool);
+    const std::string of = key({text::lower(fs::to_text(stdfs::absolute(tool).lexically_normal())), size, mtime});
+    if (const std::optional<Bytes> kept = get("program_ids", of)) return std::string(as_text(*kept));
+    const std::string id = cache::program_id(tool);
+    put("program_ids", of, as_bytes(id));
+    return id;
+}
+
 std::string Cache::files_bytes_id(std::span<const stdfs::path> folders) {
     std::vector<std::string> parts;
     for (const stdfs::path& top : folders) {

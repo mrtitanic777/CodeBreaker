@@ -80,7 +80,8 @@ double min_free_gb(const Limits& limits) {
 
 std::chrono::milliseconds wait_for_memory(const Limits& limits, std::string_view label, std::chrono::milliseconds poll,
                                           std::chrono::milliseconds limit) {
-    const double need = min_free_gb(limits);
+    // (a computer that has less than the reserve in all would wait for ever; what the environment asks for is waited for as it is)
+    const double need = env::get("CB_MIN_FREE_GB") ? min_free_gb(limits) : reserve_gb(limits);
     std::chrono::milliseconds waited{0};
     while (true) {
         const double available = core::available_gb();

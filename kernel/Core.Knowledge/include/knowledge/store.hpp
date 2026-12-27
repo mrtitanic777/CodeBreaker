@@ -105,6 +105,10 @@ public:
     // {key: value} of a kind: authored and derived rows in the order they were made, then the others in the order
     // they came.
     Rows table(std::string_view platform, std::string_view kind);
+    // The same rows in the same order, told one at a time and not kept: for whoever makes something smaller of a large kind.
+    using RowTold = std::function<void(std::string_view key, const Value& value)>;
+    void each(std::string_view platform, std::string_view kind, const RowTold& tell);
+    void each_authored(const KindId& kind, const RowTold& tell);
     // The kind's authored file loaded again first when it changed, then the rows.
     Rows authored_table(const KindId& kind);
     // One value of such a kind, brought up to date the same way: the whole kind is read only when its file has changed.
@@ -120,6 +124,8 @@ public:
                 std::string_view source) override {
         return ensure(kind, stamp, make, source, Origin::Authored);
     }
+    // The same without reading the rows: for a kind of thousands that is asked for a piece at a time (get).
+    void ensure_made(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source, Origin origin);
     void forget_ensured(const KindId& kind) override;
 
     // What a step reading a piece has as its input: the piece's hash, "absent" when there is none; a whole kind: a hash of

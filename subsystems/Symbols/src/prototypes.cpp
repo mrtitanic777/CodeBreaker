@@ -494,22 +494,67 @@ Headers read_headers(const HeaderFolders& folders) {
 
 PrototypeMap read_headers64(const HeaderFolders& folders) { return read_folders(folders.w64); }
 
-PrototypeTable::PrototypeTable(Headers headers) : headers_(std::move(headers)) {
-    for (const auto& [name, proto] : headers_.w32) spelling_[text::upper(name)] = name;
-    for (const auto& [name, proto] : headers_.w16) spelling_[text::upper(name)] = name;   // the 16-bit spelling wins: that is where it is needed
+namespace {
+
+// Declarations held whole.
+class HeldHeaders : public PrototypeSource {
+public:
+    explicit HeldHeaders(Headers headers) : headers_(std::move(headers)) {
+        for (const auto& [name, proto] : headers_.w32) spelling_[text::upper(name)] = name;
+        for (const auto& [name, proto] : headers_.w16) spelling_[text::upper(name)] = name;   // the 16-bit spelling wins: that is where it is needed
+    }
+    std::optional<Prototype> find(const string& name, Bits bits) const override {
+        const Prototype* p = (bits == Bits::W16 ? headers_.w16 : bits == Bits::W64 ? headers_.w64 : headers_.w32).find(name);
+        return p != nullptr ? std::optional(*p) : std::nullopt;
+    }
+    std::optional<string> spelling(const string& capitals) const override {
+        const auto it = spelling_.find(capitals);
+        return it != spelling_.end() ? std::optional(it->second) : std::nullopt;
+    }
+    Headers all() const override { return headers_; }
+
+private:
+    Headers headers_;
+    std::unordered_map<string, string> spelling_;   // lookup only: {NAME: name}
+};
+
+}  // namespace
+
+PrototypeTable::PrototypeTable(Headers headers) : PrototypeTable(std::make_unique<HeldHeaders>(std::move(headers))) {}
+PrototypeTable::PrototypeTable(std::unique_ptr<const PrototypeSource> source) : source_(std::move(source)) {}
+
+const Headers& PrototypeTable::headers() const {
+    const std::lock_guard hold(lock_);
+    if (!headers_) headers_ = std::make_unique<const Headers>(source_->all());
+    return *headers_;
+}
+
+const Prototype* PrototypeTable::find(const string& name, Bits bits) const {
+    const std::lock_guard hold(lock_);
+    auto& found = found_[bits == Bits::W16 ? 0 : bits == Bits::W32 ? 1 : 2];
+    auto it = found.find(name);
+    if (it == found.end()) {
+        std::optional<Prototype> p = source_->find(name, bits);
+        it = found.emplace(name, p ? std::make_unique<const Prototype>(std::move(*p)) : nullptr).first;
+    }
+    return it->second.get();
+}
+
+std::optional<string> PrototypeTable::spelled(const string& capitals) const {
+    const std::lock_guard hold(lock_);
+    auto it = spelling_.find(capitals);
+    if (it == spelling_.end()) it = spelling_.emplace(capitals, source_->spelling(capitals)).first;
+    return it->second;
 }
 
 const Prototype* PrototypeTable::of(std::string_view name, Bits bits) const {
     const string_view platform = bits == Bits::W16 ? "win16" : bits == Bits::W64 ? "win64" : "win32";
-    const PrototypeMap& protos = map(bits);
-    const string key(name);
-    const Prototype* found = protos.find(key);
+    const Prototype* found = find(string(name), bits);
     knowledge::record(platform, "prototype", name);   // (the step asking is made from it)
     if (found == nullptr) {
-        const auto it = spelling_.find(text::upper(name));
-        if (it != spelling_.end() && it->second != name) {
-            knowledge::record(platform, "prototype", it->second);
-            found = protos.find(it->second);
+        if (const std::optional<string> written = spelled(text::upper(name)); written && *written != name) {
+            knowledge::record(platform, "prototype", *written);
+            found = find(*written, bits);
         }
     }
     return found;
@@ -517,9 +562,9 @@ const Prototype* PrototypeTable::of(std::string_view name, Bits bits) const {
 
 std::string PrototypeTable::spelling(std::string_view name) const {
     if (name.empty() || !is_upper_text(name)) return string(name);
-    if (const auto it = spelling_.find(string(name)); it != spelling_.end()) return it->second;
+    if (std::optional<string> written = spelled(string(name))) return *std::move(written);
     if (name.starts_with('_')) {
-        if (const auto it = spelling_.find(string(name.substr(1))); it != spelling_.end()) return it->second;
+        if (std::optional<string> written = spelled(string(name.substr(1)))) return *std::move(written);
     }
     return string(name);
 }
@@ -532,8 +577,8 @@ std::optional<std::string> PrototypeTable::declaration(std::string_view name, Bi
     string joined = text::join(params, ", ");
     if (joined.empty()) joined = "void";
     string real(name);
-    if (!map(bits).contains(real)) {
-        if (const auto it = spelling_.find(text::upper(name)); it != spelling_.end()) real = it->second;
+    if (find(real, bits) == nullptr) {
+        if (std::optional<string> written = spelled(text::upper(name))) real = *std::move(written);
     }
     return p->returns + " " + p->marker + " " + real + "(" + joined + ")";
 }

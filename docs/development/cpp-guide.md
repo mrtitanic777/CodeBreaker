@@ -165,7 +165,7 @@ std::string log = text::from_latin1(r.out);
 
 - **No mutable globals.** State lives in an object the caller creates and passes down. Constant tables are fine.
 - Use `ThreadPool`, `parallel_for` and `parallel_map` (`core/parallel.hpp`).
-- `workers()` sets how many jobs run at once (`CB_JOBS`, the `workers` setting, else processors minus two; `low_load` holds it to four).
+- `workers()` sets how many jobs run at once (`CB_JOBS`, the `workers` setting, else processors minus two that the memory carries; `low_load` holds it to four).
   CodeBreaker processes share the computer's job slots (`base/budget`).
 - One thread owns each emulator.
 - Use a separate process when isolation matters: code that could crash its host, a memory limit, an engine that can't share a process.

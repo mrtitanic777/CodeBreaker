@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -148,17 +149,24 @@ struct Process::Impl {
     bool reaped = false;
     bool own_session = true;   // false for a terminal child, which shares ours
     std::uint32_t exit_code = 0;
+    std::uint64_t peak_bytes = 0;
+    std::chrono::milliseconds cpu{0};
 
     // Collect the child's status if it has ended (block: wait for it); true once it has.
     bool reap(bool block) {
         if (reaped) return true;
         int status = 0;
+        struct rusage used{};   // (of the child and of what it waited for)
         pid_t r;
         do {
-            r = ::waitpid(pid, &status, block ? 0 : WNOHANG);
+            r = ::wait4(pid, &status, block ? 0 : WNOHANG, &used);
         } while (r < 0 && errno == EINTR);
         if (r == 0) return false;
         reaped = true;
+        if (r > 0) {
+            peak_bytes = static_cast<std::uint64_t>(used.ru_maxrss) * 1024;
+            cpu = std::chrono::milliseconds((used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000);
+        }
         if (r < 0) exit_code = 1;
         else if (WIFEXITED(status)) exit_code = static_cast<std::uint32_t>(WEXITSTATUS(status));
         else exit_code = 128u + static_cast<std::uint32_t>(WTERMSIG(status));
@@ -353,6 +361,8 @@ ProcessResult run(const ProcessSpec& spec) {
     helpers.clear();   // joins
 
     result.exit_code = result.timed_out ? 1u : impl->exit_code;
+    result.cpu = impl->cpu;
+    result.peak_bytes = impl->peak_bytes;
     result.out = std::move(out_bytes);
     result.err = std::move(err_bytes);
     result.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - impl->started);

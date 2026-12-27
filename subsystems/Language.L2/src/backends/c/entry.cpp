@@ -345,34 +345,55 @@ auto deep(F&& f) -> decltype(f()) {
 std::string signature(std::string_view doc) {
     return guarded([&] { return ctree::signature(tree_of(doc)); });
 }
+std::string signature(ir::Node& tree) {
+    return guarded([&] { return ctree::signature(X::node(&tree)); });
+}
+
+namespace {
+
+ModuleNames names_as_sets(const ModuleNames32& r) { return {r.names.as_set(), r.calls.as_set(), r.called_through.as_set(), r.arity}; }
+
+}  // namespace
 
 ModuleNames module_names32(std::string_view doc) {
-    return guarded([&] {
-        const ModuleNames32 r = ctree::module_names32(tree_of(doc));
-        return ModuleNames{r.names.as_set(), r.calls.as_set(), r.called_through.as_set(), r.arity};
-    });
+    return guarded([&] { return names_as_sets(ctree::module_names32(tree_of(doc))); });
+}
+ModuleNames module_names32(ir::Node& tree) {
+    return guarded([&] { return names_as_sets(ctree::module_names32(X::node(&tree))); });
 }
 
 std::set<std::string> type_names(std::string_view doc) {
     return guarded([&] { return ctree::type_names(tree_of(doc)).as_set(); });
 }
+std::set<std::string> type_names(ir::Node& tree) {
+    return guarded([&] { return ctree::type_names(X::node(&tree)).as_set(); });
+}
 
 std::vector<std::string> parameter_names(std::string_view doc) {
     return guarded([&] { return ctree::parameter_names(tree_of(doc)); });
+}
+std::vector<std::string> parameter_names(ir::Node& tree) {
+    return guarded([&] { return ctree::parameter_names(X::node(&tree)); });
 }
 
 std::vector<StructAccess> struct_accesses(std::string_view doc, const std::string& param) {
     return guarded([&] { return ctree::struct_accesses(tree_of(doc), param); });
 }
+std::vector<StructAccess> struct_accesses(ir::Node& tree, const std::string& param) {
+    return guarded([&] { return ctree::struct_accesses(X::node(&tree), param); });
+}
 
-std::string function_text(std::string_view doc, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
-                          const Given* given, Left* left, std::vector<Handed>* handed) {
-    // (as the writer is called: on a large stack, outside a Scope -- it makes its own)
+namespace {
+
+// (as the writer is called: on a large stack, outside a Scope -- it makes its own; `tree` gives the function's tree there)
+template <class Tree>
+std::string text_of_tree(const Tree& tree_given, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far, const Given* given,
+                         Left* left, std::vector<Handed>* handed) {
     std::string out;
     std::exception_ptr failed;
     run_on_big_stack([&] {
         try {
-            const X tree = tree_of(doc);
+            const X tree = tree_given();
             Facts facts;
             if (given != nullptr) facts_from(*given, facts);
             Wrote wrote;
@@ -388,6 +409,17 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
     });
     if (failed) std::rethrow_exception(failed);
     return out;
+}
+
+}  // namespace
+
+std::string function_text(std::string_view doc, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
+                          const Given* given, Left* left, std::vector<Handed>* handed) {
+    return text_of_tree([&] { return tree_of(doc); }, moved, far, given, left, handed);
+}
+std::string function_text(ir::Node& tree, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
+                          const Given* given, Left* left, std::vector<Handed>* handed) {
+    return text_of_tree([&] { return X::node(&tree); }, moved, far, given, left, handed);
 }
 
 std::set<std::string> flags(std::string_view doc, const Given* given) {

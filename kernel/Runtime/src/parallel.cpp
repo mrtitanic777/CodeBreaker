@@ -15,12 +15,21 @@ int cpu_count() {
     return n == 0 ? 4 : static_cast<int>(n);
 }
 
+int fitting_workers(int processors, double total_gb) {
+    int n = processors - 2;   // (two left for the machine's owner and the process handing out work)
+    if (total_gb >= 0) n = std::min(n, static_cast<int>(total_gb * 3 / 4 / 0.5));
+    return std::max(1, n);
+}
+
 int workers(const WorkerPolicy& policy) {
     int n = policy.workers;
     if (auto v = env::get("CB_JOBS")) {
         if (auto parsed = text::parse_int<int>(text::trim(*v))) n = *parsed;
     }
-    if (n <= 0) n = std::max(1, cpu_count() - 2);   // (two left for the machine's owner and the process handing out work)
+    if (n <= 0) {
+        static const int fitting = fitting_workers(cpu_count(), sys::total_memory_gb().value_or(-1));
+        n = fitting;
+    }
     const bool low = env::flag("CB_LOW_LOAD", policy.low_load);
     return low ? std::min(n, kLowLoad) : n;
 }

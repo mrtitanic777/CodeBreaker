@@ -116,6 +116,8 @@ public:
     // {key: value} of a kind (an authored kind is loaded from its file first when the file changed). A step reading it
     // reads the whole kind.
     Rows table(std::string_view platform, std::string_view kind);
+    // The same, told one at a time and not kept (Store::each).
+    void each(std::string_view platform, std::string_view kind, const Store::RowTold& tell);
     // What the emulator's stand-in for a system function does ({ax, dx, pop} for win16, with "arg<N>" and "heap" as
     // knowledge/models/win16.json says; {argc} for win32; {answers_in} for a ring-0 service), as a map without the keys
     // that start with "_"; nullopt when it is not modelled.

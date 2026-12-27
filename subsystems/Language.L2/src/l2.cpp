@@ -4,7 +4,9 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <map>
 #include <nlohmann/json.hpp>
+#include <tuple>
 #include <unordered_map>
 
 namespace cb::translate::l2 {
@@ -158,8 +160,21 @@ struct DocContext {
     std::vector<ir::EntityP> entities_in;
     std::vector<ir::SymP> vars_in;
     const ir::EntityScope* scope = nullptr;
+    // The simple types read so far, each made once: a document writes a type whole at every use of a value of it, and a copy for every
+    // use was most of what a function's tree took. Types never change, so its nodes share them. By what the type is made from; an element
+    // or pointed-at type by its object (one with facts or an entity of its own is an object of its own).
+    std::map<std::tuple<int, const ir::Type*, std::uint64_t, std::string>, ir::TypeP> types_in;
 };
 thread_local DocContext* g_doc = nullptr;
+
+// The type `make` makes, or the one it made before in this document.
+template <class Make>
+ir::TypeP type_once(int kind, const ir::TypeP& of, std::uint64_t what, std::string name, Make&& make) {
+    if (g_doc == nullptr) return make();
+    ir::TypeP& t = g_doc->types_in[{kind, of.get(), what, std::move(name)}];
+    if (!t) t = make();
+    return t;
+}
 
 class DocScope {
 public:
@@ -567,6 +582,7 @@ ir::TypeP type_core_from_json(const Json& d) {
         if (const Json* v = member(d, "record")) t.record = bool_of(*v);
         if (const Json* v = member(d, "ref")) t.ref = bool_of(*v);
         if (const Json* v = member(d, "exception")) t.exception = bool_of(*v);
+        if (t == ir::ClassType{.name = t.name}) return type_once(0, {}, 0, t.name, [&] { return ir::make_type(std::move(t)); });
         return ir::make_type(std::move(t));
     }
     if (kind == "typevar") {
@@ -592,6 +608,7 @@ ir::TypeP type_core_from_json(const Json& d) {
         t.elem = type_from_json(need(d, "elem", "an array type"));
         if (const Json* c = member(d, "count")) t.count = uint_of(*c, "array count");
         if (const Json* r = member(d, "rank")) t.rank = static_cast<std::uint32_t>(uint_of(*r, "array rank"));
+        if (t.rank == 1 && t.count) return type_once(1, t.elem, *t.count, {}, [&] { return ir::make_type(t); });
         return ir::make_type(std::move(t));
     }
     if (kind == "ptr") {
@@ -604,6 +621,7 @@ ir::TypeP type_core_from_json(const Json& d) {
         if (const Json* g = member(d, "seg")) t.seg = segment_from(*g);
         if (const Json* r = member(d, "ref")) t.ref = bool_of(*r);
         if (const Json* m = member(d, "managed")) t.managed = bool_of(*m);
+        if (!t.seg) return type_once(2, t.to, static_cast<std::uint64_t>(t.space) * 4 + (t.ref ? 2 : 0) + (t.managed ? 1 : 0), {}, [&] { return ir::make_type(t); });
         return ir::make_type(std::move(t));
     }
     if (kind == "selector") {

@@ -261,6 +261,7 @@ struct NativeText {
     std::size_t errors = 0;        // lines of errors that remain in the C++ and the companion (in no function that can move)
     std::size_t members_failing = 0;
     std::string compiler;
+    bool unchecked = false;        // a compiler is there and did not read the text
 };
 
 std::vector<cpp_check::Part> lanes_parts(const std::vector<translate::cpp17tree::native::Span>& spans) {
@@ -337,7 +338,10 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
                     if (!cc.log.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.log", cc.log);
                 }
             if (trace) std::fprintf(stderr, "lanes: round %d: %s, C++ %zu error lines%s, companion %zu%s (%zu in C, %zu raw)\n", round, cv.compiler.c_str(), cv.error_lines.size(), cv.complete ? "" : " (more behind)", cc.error_lines.size(), cc.complete ? "" : " (more behind)", out.in_c.size(), out.as_text.size());
-            if (!cv.ran) break;
+            if (!cv.ran) {
+                result.unchecked = cpp_check::compiler_identity(x86) != "none";
+                break;
+            }
             result.errors = cv.error_lines.size() + cc.error_lines.size();
             result.members_failing = 0;
             bool more = false;
@@ -867,7 +871,7 @@ c_text::Decompiled Decompiler::raw(const std::filesystem::path& module, std::spa
         for (const Va va : starts)
             if (!identified.contains(va)) own.push_back(va);
         Run r = run(d.path, own, RunOptions{.l2 = true, .write = false});
-        out.arena = arena_;
+        out.arena = trees_home();
         out.texts = std::move(r.texts);
         out.order = std::move(r.order);
         out.by_va = std::move(r.by_va);
@@ -877,7 +881,7 @@ c_text::Decompiled Decompiler::raw(const std::filesystem::path& module, std::spa
         return out;
     }
     ModuleRun r = run_module(module, starts, outdir, RunOptions{.l2 = true, .write = false});
-    out.arena = arena_;
+    out.arena = trees_home();
     out.texts = std::move(r.run.texts);
     out.order = std::move(r.run.order);
     out.by_va = std::move(r.run.by_va);
@@ -937,7 +941,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     }
     Run r = run(described->description.path, functions, RunOptions{.l2 = true, .write = false});
     c_text::Decompiled out;
-    out.arena = arena_;
+    out.arena = trees_home();
     out.texts = std::move(r.texts);
     out.order = std::move(r.order);
     out.by_va = std::move(r.by_va);
@@ -1065,6 +1069,7 @@ struct AsCParts {
     std::vector<std::string> native_omitted;             // ... and the engine's functions it leaves out, each with its reason
     std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
     std::string stem;                                   // the module's file name in lower case
+    bool unchecked = false;                             // a C++ program whose text the compiler did not read this time
 };
 
 namespace {
@@ -1107,6 +1112,7 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
         if (l2.unit != nullptr) {
             {
                 NativeText made = lanes_native_text(l2.unit, false, check_scratch);
+                p.unchecked = made.unchecked;
                 native_text = std::move(made.text);
                 native_written = made.functions;
                 native_kept_c = made.kept_as_c;
@@ -1242,6 +1248,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     if (l2.unit == nullptr) return false;
     {
         NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
+        p.unchecked = made.unchecked;
         native_text = std::move(made.text);
         native_written = made.functions;
         native_kept_c = made.kept_as_c;
@@ -1444,6 +1451,7 @@ void Decompiler::as_c_dos(AsCParts& p, const std::filesystem::path& module) {
 
 // The text of the one .c file from the steps' functions, and the files a program's source comes as.
 AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
+    if (p.unchecked) cut_short_ = true;
     auto& texts = p.texts;
     auto& order = p.order;
     auto& header = p.header;
@@ -1496,7 +1504,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
 
 // Any executable as C: the text, the functions decompiled, the functions found. UnsupportedError for a file that is not an
 // executable this can read.
-AsC Decompiler::as_c(const std::filesystem::path& module) {
+AsC Decompiler::make_c(const std::filesystem::path& module) {
     AsCParts parts;
     parts.stem = text::lower(fs::to_text(module.filename()));
     const bool nes = formats::nes::probe(module);

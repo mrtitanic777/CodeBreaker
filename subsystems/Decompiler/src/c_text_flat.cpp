@@ -27,8 +27,16 @@ Json document_json(const FunctionNotes& notes) {
 
 namespace {
 
+// `ask(tree)`: what the C back end says of a function, asked of its tree as it is in memory. Of its document instead when that holds a
+// number the tree has no room for.
+template <class Ask>
+auto of_function(const FunctionNotes& notes, Ask&& ask) {
+    if (notes.l2_exact_json) return ask(json::parse(*notes.l2_exact_json));
+    CB_ASSERT(notes.l2 != nullptr, "a function without an L2 document has none to give");
+    return ask(*notes.l2);
+}
+
 using internal::by_size;
-using internal::document_json;
 using internal::is_by_size_type;
 using internal::ram_type;
 
@@ -115,18 +123,13 @@ std::string flat_pointee(const Json& type) {
 }
 
 // The globals of a tree that hold pointers (`pxRam00403000`), and what each points to there: the name says neither how wide it is nor, of an unknown, anything.
-void flat_pointees(const Json& node, std::map<std::string, std::set<std::string>>& out) {
-    if (node.is_array()) {
-        for (const Json& n : node) flat_pointees(n, out);
-        return;
+void flat_pointees(translate::ir::Node* tree, std::map<std::string, std::set<std::string>>& out) {
+    for (translate::ir::Node* node : translate::ir::walk(tree)) {
+        const auto* name = translate::ir::get<translate::ir::Name>(node);
+        if (name == nullptr || !name->sym || !node->type) continue;
+        if (const auto ram = internal::parse_ram_name(name->sym->name); ram && ram->first.size() > 1 && ram->first[0] == 'p')
+            out[name->sym->name].insert(flat_pointee(translate::l2::type_to_json(node->type)));
     }
-    if (!node.is_object()) return;
-    if (node.value("node", "") == "Name" && node.contains("sym") && node["sym"].is_object() && node.contains("type")) {
-        const std::string name = node["sym"].value("name", "");
-        if (const auto ram = internal::parse_ram_name(name); ram && ram->first.size() > 1 && ram->first[0] == 'p') out[name].insert(flat_pointee(node["type"]));
-    }
-    for (const auto& [key, value] : node.items())
-        if (key != "type" && key != "sym") flat_pointees(value, out);
 }
 
 // The calls through a pointer of a function's C, `(*p)(x)`, as calls of C functions: `(*(ccode *)p)(x)`. `code` is a function that removes its own
@@ -174,8 +177,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     std::set<std::string> in_ecx, in_edx;
     std::map<std::string, std::map<Va, std::set<std::int64_t>>> own;   // function -> address of a global -> bytes of its uses there
     std::vector<StructNote> struct_notes;                              // the structures the decompiler recovered (its facts)
-    std::map<std::string, std::map<std::string, std::int64_t>> sizes_of_structs;   // function -> the sizes of those recovered up to it
-    std::map<std::string, translate::native_l2::ModuleNames> named;   // function -> what its tree names
+    // What the module decides over all of its functions, from their trees before any is written: a global the code calls
+    // through holds a function pointer, whatever else it is compared with.
+    std::set<std::string> called_through, names, called;
     std::map<std::string, std::string> heading_of_doc;                 // function -> its signature, from the tree before it is written
     auto notes_of = [&](const std::string& n) -> FunctionNotes* {
         const auto it = got.notes.find(n);
@@ -186,31 +190,29 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& n : order) {
         FunctionNotes* facts = notes_of(n);
         if (facts != nullptr) struct_notes.insert(struct_notes.end(), facts->structs.begin(), facts->structs.end());
-        sizes_of_structs[n] = internal::struct_sizes(struct_notes);
         if (facts == nullptr) continue;
         for (const core16::GlobalNote& g : facts->globals) {
             sizes[g.address].insert(g.bytes);
             own[n][g.address].insert(g.bytes);
         }
         if (facts->l2 != nullptr) {
-            const Json doc = document_json(*facts);
-            named[n] = library.module_names32(doc);
+            translate::native_l2::ModuleNames x = of_function(*facts, [&](auto&& tree) { return library.module_names32(tree); });
+            called_through.merge(x.called_through);
+            names.merge(x.names);
+            called.merge(x.calls);
             std::map<std::string, std::set<std::string>> pointees;
-            flat_pointees(doc, pointees);
+            if (facts->l2_exact_json) {   // (the document says it exactly)
+                Arena arena;
+                flat_pointees(translate::l2::from_json(arena, json::parse(*facts->l2_exact_json)), pointees);
+            } else {
+                flat_pointees(facts->l2, pointees);
+            }
             for (const auto& [global, types] : pointees)
                 if (types.size() == 1 && !types.begin()->empty()) points_to[global][n] = *types.begin();
             // (how many arguments each function's definition takes, of those not __cdecl: a call that passes another number is
             // made through a pointer)
-            takes_of[n] = library.takes32(library.signature(doc));
+            takes_of[n] = library.takes32(of_function(*facts, [&](auto&& tree) { return library.signature(tree); }));
         }
-    }
-    // What the module decides over all of its functions, from their trees before any is written: a global the code calls
-    // through holds a function pointer, whatever else it is compared with.
-    std::set<std::string> called_through, names, called;
-    for (const auto& [function, x] : named) {
-        called_through.insert(x.called_through.begin(), x.called_through.end());
-        names.insert(x.names.begin(), x.names.end());
-        called.insert(x.calls.begin(), x.calls.end());
     }
     std::set<std::string> underscored;
     for (const std::string& n : names)
@@ -296,7 +298,13 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     shared->pointer_globals = pointers;
     shared->takes = takes;
     const std::shared_ptr<const FlatShared> shared_facts = shared;
+    std::map<std::string, std::int64_t> sizes_so_far;   // {structure: bytes} of those recovered up to the function being written: lent to its facts, not copied
+    const auto recovered_in = [&](const std::string& n) {
+        if (const FunctionNotes* f = notes_of(n); f != nullptr)
+            for (const StructNote& s : f->structs) sizes_so_far.try_emplace(s.name, s.bytes);
+    };
     for (const std::string& n : order) {
+        recovered_in(n);
         FunctionNotes none;
         FunctionNotes& facts = notes_of(n) != nullptr ? *notes_of(n) : none;
         // (each function's C written from its L2 document here, with the module's facts: the back end's passes of the 32-bit path
@@ -304,10 +312,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         ModuleFacts written;
         written.path = ModuleFacts::Path::Flat32;
         written.shared = shared_facts;
-        written.struct_sizes = sizes_of_structs[n];
         written.without_notes = true;
         if (const auto it = aliases.find(n); it != aliases.end()) written.aliases = it->second;
+        written.struct_sizes.swap(sizes_so_far);
         if (facts.l2 != nullptr) out.insert_or_assign(n, services.c_from_l2(out.at(n), facts, std::nullopt, &written).value_or(out.at(n)));
+        written.struct_sizes.swap(sizes_so_far);
         if (facts.l2 != nullptr && !facts.from_l2) {
             // (a function the back end declines -- a node it does not write -- is one the decompiler could not make, as one whose
             // decompile failed: no C, so no declaration, and the build stands something in for it)
@@ -323,10 +332,6 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         else if (written.registers && *written.registers == "edx") in_edx.insert(n);
         written_of[n] = std::move(written);
     }
-    // The documents as the back end left them (its passes rewrite the tree): the names of the types they use, and the parameters.
-    std::map<std::string, Json> documents;
-    for (const auto& [n, text] : declared) documents.emplace(n, document_json(got.notes.at(n)));
-
     std::vector<std::string> used;
     {
         std::vector<std::string> wanted(called.begin(), called.end());   // (sorted)
@@ -367,10 +372,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     // the module.
     std::vector<std::string> odd;
     std::set<std::string> types;
-    for (const auto& [n, doc] : documents) {
-        const std::set<std::string> of_one = library.type_names(doc);
-        types.insert(of_one.begin(), of_one.end());
-    }
+    for (const auto& [n, text] : declared) types.merge(of_function(got.notes.at(n), [&](auto&& tree) { return library.type_names(tree); }));
     for (const std::string& name : types) {
         if (!flat_is_odd_type_name(name) || flat_declares_type(internal::types_text(), name)) continue;
         const std::size_t digits_at = name.find_first_of("0123456789");
@@ -407,23 +409,27 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const auto& [va, n] : got.by_va) by_address.emplace(static_cast<std::uint64_t>(va), n);
     struct_text::Analysis analysis;
     analysis.recover = [&](std::string_view) { return services.recover_structures(module); };
-    analysis.parameter_names = [&](const std::string& fn) { return library.parameter_names(documents.at(fn)); };
+    analysis.parameter_names = [&](const std::string& fn) { return of_function(got.notes.at(fn), [&](auto&& tree) { return library.parameter_names(tree); }); };
     analysis.struct_accesses = [&](const std::string& fn, const std::string& param) {
         std::vector<struct_text::Access> accesses;
-        for (const translate::native_l2::StructAccess& a : library.struct_accesses(documents.at(fn), param))
+        for (const translate::native_l2::StructAccess& a : of_function(got.notes.at(fn), [&](auto&& tree) { return library.struct_accesses(tree, param); }))
             accesses.push_back({a.base, a.stars.size(), a.offset});
         return accesses;
     };
     const struct_text::Plan planned = struct_text::plan(module.generic_string(), declared_names, by_address, declared, analysis);
     std::set<std::string> used_structs;
     std::map<std::string, std::string> final_declared = declared;   // (each heading as last written: with its fields)
+    sizes_so_far.clear();
     for (const std::string& n : order) {
+        recovered_in(n);
         const auto it = planned.find(n);
         if (it == planned.end()) continue;
         ModuleFacts written = written_of.at(n);
         written.struct_fields = it->second;
+        written.struct_sizes.swap(sizes_so_far);
         FunctionNotes& facts = got.notes.at(n);
         out.insert_or_assign(n, flat_trimmed(services.c_from_l2(out.at(n), facts, std::nullopt, &written).value_or(out.at(n))));
+        written.struct_sizes.swap(sizes_so_far);
         used_structs.insert(written.structs_used.begin(), written.structs_used.end());
         if (written.declared && !written.declared->empty()) final_declared[n] = *written.declared;
     }
@@ -486,7 +492,7 @@ ModulePPC compilable_powerpc(Services& services, const std::filesystem::path& mo
             out.insert_or_assign(n, flat_trimmed(out.at(n)));
             continue;
         }
-        named[n] = library.module_names32(document_json(facts));   // (what its tree names, as its text does)
+        named[n] = of_function(facts, [&](auto&& tree) { return library.module_names32(tree); });   // (what its tree names, as its text does)
         if (written.declared) declared[n] = *written.declared;
         out.insert_or_assign(n, flat_trimmed(out.at(n)));
         if (written.novalue) novalue.insert(n);   // (every function leaves something in r3 and callers are free to use it: a `void` result is uint8)

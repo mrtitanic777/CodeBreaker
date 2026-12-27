@@ -193,6 +193,17 @@ public:
     std::vector<std::string> parameter_names(const Json& doc) const;
     // Every read through `param`.
     std::vector<StructAccess> struct_accesses(const Json& doc, std::string_view param) const;
+
+    // The same of a function's tree, for a caller that holds it: nothing is written out and read back, which is most of the time and
+    // memory of asking. The tree stays as it is.
+    std::string function(translate::ir::Node& tree, std::span<const std::string> moved = {}) const;
+    std::string function(translate::ir::Node& tree, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left) const;
+    std::string signature(translate::ir::Node& tree) const;
+    ModuleNames module_names32(translate::ir::Node& tree) const;
+    std::set<std::string> type_names(translate::ir::Node& tree) const;
+    std::vector<std::string> parameter_names(translate::ir::Node& tree) const;
+    std::vector<StructAccess> struct_accesses(translate::ir::Node& tree, std::string_view param) const;
+
     // {name: a declaration with its parameters}, in the order of `headings`: (name, the heading of the function's writing; null: none).
     OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const;
     // The module planners (translate/backends/c/entry.hpp): what each function is given, by function and key.

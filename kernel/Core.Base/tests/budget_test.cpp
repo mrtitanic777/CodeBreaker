@@ -74,7 +74,8 @@ CB_TEST("base.budget.wait_for_memory_returns_at_once_when_there_is_room_and_give
     budget::Limits l;
     l.min_free_gb = 0;
     CB_CHECK_EQ(budget::wait_for_memory(l).count(), 0);
-    l.min_free_gb = 1e9;   // never enough
+    CB_CHECK(budget::reserve_gb(budget::Limits{.min_free_gb = 1e9}) <= *budget::total_gb());   // (the setting never asks for more than the computer has)
+    const fs::ScopedEnv never("CB_MIN_FREE_GB", "1000000000");   // never enough
     testing::CapturedStd cap;
     const auto waited = budget::wait_for_memory(l, "verify", 10ms, 35ms);
     CB_CHECK(waited >= 35ms);

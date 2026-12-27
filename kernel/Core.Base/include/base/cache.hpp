@@ -201,6 +201,9 @@ public:
     // digest of a file is remembered by (path, size, modification time), so asking again is cheap.
     std::string tool_bytes_id(const std::filesystem::path& tool);
     std::string files_bytes_id(std::span<const std::filesystem::path> folders);
+    // cache::program_id, remembered between runs by (path, size, modification time): reading a program of many megabytes to name it
+    // is a good part of a short command.
+    std::string program_id(const std::filesystem::path& tool);
 
     // Bring each scope back under its cap: past it, the results used longest ago go first, from any kind, until
     // four fifths of it is used. Returns the bytes freed (as the entries counted them). `state_cap` replaces the

@@ -31,6 +31,15 @@ CB_TEST("core.parallel.workers_policy", [] {
     CB_CHECK(available_gb() > 0.0);
 });
 
+CB_TEST("core.parallel.workers_fit_the_computer", [] {
+    CB_CHECK_EQ(fitting_workers(1, 0.25), 1);    // an old computer: one thing at a time
+    CB_CHECK_EQ(fitting_workers(2, 1.0), 1);
+    CB_CHECK_EQ(fitting_workers(8, 2.0), 3);     // many processors, little memory: what the memory carries
+    CB_CHECK_EQ(fitting_workers(8, 16.0), 6);    // enough memory: every processor but two
+    CB_CHECK_EQ(fitting_workers(64, 128.0), 62);
+    CB_CHECK_EQ(fitting_workers(8, -1), 6);      // (the system does not say how much there is)
+});
+
 CB_TEST("core.parallel.pool_submit", [] {
     ThreadPool pool(3);
     CB_CHECK_EQ(pool.size(), 3u);

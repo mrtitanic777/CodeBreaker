@@ -93,23 +93,31 @@ class SignatureTable {
 public:
     // FormatError for a lead that is not hex or a mask that is not runs.
     static SignatureTable from_rows(std::span<const SignatureRow> rows);
+    // The same of rows told one at a time: `rows` is given what takes each.
+    static SignatureTable from(const std::function<void(const std::function<void(const SignatureRow&)>&)>& rows);
 
     // The library function `code` starts with: the longest leading bytes first, rows of one lead in the order given.
     std::optional<Identified> match(ByteView code) const;
     // Every library function `code` starts with, longest leading bytes first: the same code is often in several compilers'
     // libraries (a routine Microsoft carried from C 4.0 to Visual C++ 1.5 unchanged), each its own row.
     std::vector<Identified> match_all(ByteView code) const;
-    std::size_t size() const { return rows_; }
+    std::size_t size() const { return entries_.size(); }
 
 private:
+    // (a table has ten thousand rows and more, and a program matches a few dozen: a row is kept as small as it can be and read when it is asked for)
     struct Entry {
-        std::size_t size = 0;
-        std::vector<std::uint32_t> masked;
-        std::string digest;
-        Identified what;
+        std::uint64_t lead = 0;        // the leading bytes, first one highest, and how many in the lowest byte: entries are in this order
+        std::uint64_t digest = 0;      // the 16 hex digits
+        std::uint32_t size = 0;
+        std::uint32_t mask = 0, mask_size = 0;   // where text_ has the mask's runs
+        std::uint32_t name = 0, name_size = 0;   // ... and the name, with a wrapper's callee
+        std::uint32_t library = 0;     // of libraries_
     };
-    std::unordered_map<std::string, std::vector<Entry>> by_lead_;   // lookup only: the leading bytes
-    std::size_t rows_ = 0;
+    std::span<const Entry> of_lead(ByteView lead) const;
+    std::optional<Identified> matched(const Entry& entry, ByteView code) const;
+    std::vector<Entry> entries_;       // sorted by lead, those of one lead in the order given
+    std::string text_;
+    std::vector<std::string> libraries_;
 };
 
 // ---- identifying ----------------------------------------------------------------------------------------------------

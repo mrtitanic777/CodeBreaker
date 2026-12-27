@@ -176,9 +176,6 @@ struct KitEnvironment::Impl {
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
     std::optional<translate::native_l2::Library> library;
-    std::optional<symbols::runtime_library::SignatureTable> signatures;   // the runtime library's functions by their leading bytes, from the knowledge base
-    std::optional<symbols::runtime_library::SignatureTable> signatures16;   // the same of a 16-bit module's
-    std::optional<symbols::runtime_library::SignatureTable> signatures64;   // and of an x64 module's
     std::map<stdfs::path, std::unordered_map<std::string, toolchain::watcom::NumberedImport>> numbered;   // by module: what the description said
 
     // PowerPC images read (the last few: the facts, the functions and the names are asked in turn for one), and what names their functions.
@@ -304,6 +301,26 @@ void KitEnvironment::described(const stdfs::path& module, const decompile::descr
     impl_->numbered[module] = std::move(numbered);
 }
 
+// The settings, the data folder and the corpus (each file by its size and time), the headers, and the names given to the module.
+std::optional<std::string> KitEnvironment::answers_from(const stdfs::path& module) {
+    std::vector<std::string> parts;
+    for (const std::string& key : impl_->config.keys()) parts.push_back(key + "=" + impl_->config.text(key));
+    parts.push_back(base::cache::folder_id(impl_->config.checkout_root() / "config"));
+    try {
+        const stdfs::path root = impl_->corpus.root();
+        parts.push_back(fs::to_text(root) + "=" + base::cache::folder_id(root));
+    } catch (const Error&) {   // (no corpus: nothing is asked of one)
+        parts.emplace_back("no corpus");
+    }
+    const knowledge::HeaderFolders& headers = impl_->kb.header_folders();
+    parts.push_back(symbols::prototypes::stamp(headers));
+    parts.push_back(symbols::prototypes::stamp64(headers));
+    for (const auto& [address, name] : program_names(module)) parts.push_back(std::to_string(address) + "=" + name);
+    return base::cache::key({parts});
+}
+
+std::string KitEnvironment::digest(const knowledge::Read& read) { return impl_->kb.store().digest(read); }
+
 // The functions of a real-mode program that came with its compiler, by signature. The 16-bit table is shared with the Windows 3 modules': a library's
 // bytes are the same wherever the function was linked, and the rows name the library each came from.
 std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitEnvironment::dos_library(
@@ -317,8 +334,7 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
     std::sort(image.function_starts.begin(), image.function_starts.end());
     std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> out;
     std::lock_guard hold(impl_->lock);
-    if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win16"));
-    for (const auto& [offset, found] : symbols::runtime_library::identify_dos(*impl_->signatures16, image)) out[base + offset] = {found.name, found.library, found.bytes};
+    for (const auto& [offset, found] : symbols::runtime_library::identify_dos(symbols::signature_table(impl_->kb, "win16"), image)) out[base + offset] = {found.name, found.library, found.bytes};
     return out;
 }
 
@@ -373,8 +389,7 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
         }
         if (image.header().machine != formats::pe::kMachineX64) return out;
         std::lock_guard hold(impl_->lock);
-        if (!impl_->signatures64) impl_->signatures64 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win64"));
-        for (const auto& [va, found] : naming::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), *impl_->signatures64))
+        for (const auto& [va, found] : naming::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), symbols::signature_table(impl_->kb, "win64")))
             out[static_cast<decompile::decompiler::Va>(va)] = {found.name, found.library, found.bytes};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
         out.clear();
@@ -428,8 +443,7 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
                 m.entries.push_back({static_cast<std::uint16_t>(e.ordinal), e.segment, e.offset});
             }
             std::lock_guard hold(impl_->lock);
-            if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win16"));
-            for (const auto& [at, found] : symbols::runtime_library::identify_ne(*impl_->signatures16, m)) out[std::format("{}:{:04x}", at.segment, at.offset)] = {found.name, found.library};
+            for (const auto& [at, found] : symbols::runtime_library::identify_ne(symbols::signature_table(impl_->kb, "win16"), m)) out[std::format("{}:{:04x}", at.segment, at.offset)] = {found.name, found.library};
         } catch (const Error&) {   // (a module that does not read as an NE has nothing identified)
             out.clear();
         }
@@ -451,9 +465,8 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
         m.flat_thunk = build::flat_thunk::classify(module).subtype == build::flat_thunk::Subtype::FlatThunk;
         for (const formats::pe::Import& imported : carve.image().imports()) m.import_slots[imported.slot_va] = imported.name;
         std::lock_guard hold(impl_->lock);
-        if (!impl_->signatures) impl_->signatures = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win32"));
         platforms::DecoderSet decoders;
-        for (const auto& [va, found] : symbols::runtime_library::identify_pe(*impl_->signatures, m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
+        for (const auto& [va, found] : symbols::runtime_library::identify_pe(symbols::signature_table(impl_->kb, "win32"), m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
         out.clear();
     }

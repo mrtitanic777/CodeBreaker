@@ -65,6 +65,10 @@
 #include "l2/ir.hpp"
 #include "l2/native_l2.hpp"
 
+namespace cb::knowledge {
+struct Read;
+}
+
 namespace cb::decompile::decompiler {
 
 using core16::FunctionNotes;
@@ -159,6 +163,18 @@ public:
     virtual void described(const std::filesystem::path& module, const describe::PeDescription& description) {
         (void)module;
         (void)description;
+    }
+    // Everything the answers about `module` are made from besides the module and the pieces of the knowledge base that are read, as text
+    // that is another when any of it is (the data folder, the corpus, the headers): a finished source is saved under it. nullopt: it
+    // cannot be said, and nothing is saved.
+    virtual std::optional<std::string> answers_from(const std::filesystem::path& module) {
+        (void)module;
+        return std::nullopt;
+    }
+    // The digest a piece of the knowledge base has now (Store::digest).
+    virtual std::string digest(const knowledge::Read& read) {
+        (void)read;
+        return {};
     }
 };
 
@@ -282,6 +298,7 @@ public:
         std::string program;     // the program's identity by its code (base::cache::program_id): a relink of the same code is the same
         std::string languages;   // the language files' (CB_LANGUAGES_DIR does not change it: a comparison run shares it)
     };
+    std::string program_named() const;   // the native program, by what it does (cache::program_id)
     Generation generation() const;
     // The language files' folder digest.
     const std::string& language_stamp() const;
@@ -345,7 +362,8 @@ public:
     std::vector<LeMember> decompile_le(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir = std::nullopt);
     // A DOS program.
     DosProgramC decompile_dos(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir = std::nullopt);
-    // Any executable as C. UsageError for a file that is not an executable this can read.
+    // Any executable as C. UsageError for a file that is not an executable this can read. The same source again, saved, while the module and all it
+    // is made from are as they were (decompiler_saved.cpp).
     AsC as_c(const std::filesystem::path& module);
 
     // The arena the L2 documents of everything this made are nodes of.
@@ -404,10 +422,17 @@ private:
     void as_c_le(AsCParts& parts, const std::filesystem::path& module);
     void as_c_dos(AsCParts& parts, const std::filesystem::path& module);
     AsC as_c_finish(AsCParts& parts, const std::filesystem::path& module);
+    AsC make_c(const std::filesystem::path& module);
+
+    mutable std::atomic<bool> cut_short_{false};   // something of the module being made was stopped by the clock or by memory, or was not checked
 
     Context context_;
     std::shared_ptr<Arena> arena_ = std::make_shared<Arena>();
-    std::mutex arena_lock_;
+    // arena_, for a result that holds nodes of it; and the end of one: with a module's source made and no such result left, the nodes made so
+    // far are let go. A decompiler lives as long as its program, and the window's and the server's do many modules.
+    std::shared_ptr<Arena> trees_home() const;
+    void let_trees_go();
+    mutable std::mutex arena_lock_;
     // The modules functions32 has described: the last used first.
     struct Described {
         std::string module;   // its path, size and time
@@ -421,6 +446,7 @@ private:
     std::function<void(std::string_view)> phase_;
     mutable std::atomic<std::uint64_t> progress_runs_{0};   // (each run of the native program its own folder of progress notes)
     std::once_flag kinds_once_;
+    void declare_kinds();   // (of the cache: once)
     mutable std::mutex stamp_lock_;
     mutable std::optional<std::string> language_stamp_;
 };

@@ -48,7 +48,7 @@
 {"CB_MEMFS", F, R, "Exact toolchains: run the DOS compilers on an in-memory disk (on by default; 0 uses real folders)"},
 {"CB_STAGE_TAG", T, R, "Exact toolchains: a tag added to the names of staged build files"},
 {"CB_NATIVE_DOSEXEC", F, R, "Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback)"},
-{"CB_MIN_FREE_GB", N, R, "Smallest free disk space, in GB, a build waits for before it starts (overrides the setting)"},
+{"CB_MIN_FREE_GB", N, R, "Free memory, in GB, a heavy job waits for before it starts (overrides the setting, which never asks for more than a quarter of the computer's)"},
 {"CB_DECOMPILER_PROCESS", F, S, "Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same)"},
 {"CB_THREADS", N, R, "Decompiler engine: how many functions it works on at once (default 1)", "engine"},
 {"CB_MEMORY_MB", N, R, "Decompiler engine: memory it may use, in MB (default 1536); a function that needs more is left undecompiled", "engine"},
@@ -115,7 +115,7 @@
 {"XEDK", P, W, "The Xbox 360 SDK folder (read when a game's SDK headers are needed)"},
 
 // ===== speed, and the game runtime (its rows carry their own effect) =====================================================
-{"CB_JOBS", N, S, "How many jobs run at once (default: the processor count less two)"},
+{"CB_JOBS", N, S, "How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each)"},
 {"CB_LOW_LOAD", F, S, "Keep the machine usable: cap parallel jobs and lower their priority"},
 {"CB_NO_WORKERS", F, S, "Do not start worker programs; do the work in this process"},
 {"CB_NORMAL_PRIORITY", F, S, "Do not raise the game runtime's process priority", "runtime"},

@@ -33,7 +33,7 @@ learned, and what is open.
   `CB_BENCH_SOURCE`), `CB_P2_TIME` (old-C port passes), and `cb_sdk_bench` (each SDK call against the internal one: the SDK may add no
   measurable cost).
 - **Noise:** other builds usually share the machine, so one number is good to about 20%. Compare back to back under the same load.
-- The gate runs 8 jobs (`CB_GATE_JOBS`); parallel work in the program follows `CB_JOBS`, else processors minus two, and `low_load`
+- The gate runs 8 jobs (`CB_GATE_JOBS`); parallel work in the program follows `CB_JOBS`, else processors minus two that the memory carries, and `low_load`
   (`CB_LOW_LOAD`) holds it to four.
 
 ## What a speed change must prove
@@ -100,6 +100,25 @@ stops where the last pass made its last change.
 (`Store::authored_value` reads one), and the system's hash provider was opened for every hash.
 
 Reading instructions was 1 to 9% of the program's own time in `decompile` and `pe-source`, so a faster first `at()` would not show there.
+
+### `decompile`, memory and a second run (2026-12-27)
+
+A whole `decompile` command, the same output byte for byte (17 files: 32- and 64-bit, 16-bit Windows, DOS, a VxD, C++). A first run of `vmouse.vxd` was not helped: 371 MB, now 385:
+
+| File | First run, memory | Again, processor time | Again, memory |
+|---|---:|---:|---:|
+| `avifil32.dll` (775 functions) | 420 MB, now 223 MB | 9.8 s, now 0.35 s | 420 MB, now 36 MB |
+| `tracert.exe`, 32-bit | 176 MB, now 149 MB | 0.92 s, now 0.35 s | 164 MB, now 32 MB |
+| `CLOCK.EXE`, Windows 1.01 | 199 MB, now 147 MB | 0.58 s, now 0.32 s | 134 MB, now 28 MB |
+
+- **A finished source is saved** (`decompiler_saved.cpp`) under everything it was made from, with the digest of each fact read from the
+  knowledge base; a run that was cut short is not saved. A kind of answer an `Environment` gives that is made from something new has to be
+  named in `answers_from`, or be a recorded read.
+- **A tree is asked itself, not written as JSON and read again** (`native_l2::Library` takes a node), and a tree read from a document shares
+  its types: a type was a copy at every use, most of a tree's size.
+- **A table is read where it is asked:** a prototype by its name (`KeptPrototypes`), the 10,000 runtime signatures a row at a time into 40
+  bytes each (`Store::each`, `SignatureTable`).
+- **The guard:** `@most=MB,SECONDS` in `tools/tests/exe_gate/cases.txt` fails a command that takes more than about twice what it does now.
 
 ### Modules, writers, emulators
 
@@ -193,8 +212,8 @@ From the last profile of the 32-bit judge, by expected gain (not checked again s
 2. **Fewer runs:** the path explorer's observed run repeats the original's run on the same input. One run could give both, at the cost of the
    branch hook in the fingerprint run (measure first).
 3. **Start the judging workers while the build runs** (the serial part is 5 to 10 s of a 50 s `measure`).
-4. **Cache the decompile of an unchanged module** (1 to 2.5 s per warm run, 10 to 20 minutes over a 566-module sweep). The key needs the
-   knowledge base's version.
+4. **Cache the decompile of an unchanged module in the judge's lanes** too (1 to 2.5 s per warm run, 10 to 20 minutes over a 566-module
+   sweep): `decompile` does since 2026-12-27.
 5. **Writers:** the A64 assembler's passes, the text check and the listing; the ARM and MIPS assemblers' passes are still serial.
 
 Not worth doing: the runs cut at the instruction cap (the cap is part of the verdict).

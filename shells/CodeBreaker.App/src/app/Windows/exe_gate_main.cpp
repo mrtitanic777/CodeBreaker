@@ -37,6 +37,9 @@
 //     @sort              compare stdout as sorted lines     @head=N   compare only its first N lines
 //     @stderr            compare stderr too (otherwise it is kept in the golden for reading, not compared)
 //     @cwd=work          run in {work} (default: the repo)
+//     @most=MB,SECONDS   fail when the program (with all it starts) held more memory at once than this, or used more processor time:
+//                        about twice what it takes, so that only a change that makes CodeBreaker heavier is caught
+//     @twice             run it once before, in the same state folder: what is compared and measured is the second run, which finds the first one's work saved
 // What is compared: exit code, stdout, the files under {out} (text with paths normalised, else bytes), and stderr if
 // asked. Absolute paths (the repo, the program's checkout, the corpus, the scratch folder, the home folder) and
 // ISO timestamps are replaced by fixed names so a golden is the same on any checkout.
@@ -132,6 +135,9 @@ struct Case {
     std::vector<std::string> drops;
     bool compare_stderr = false;
     bool cwd_work = false;
+    int most_mb = 0;           // the most memory the program may hold at once (0: any)
+    double most_cpu_s = 0;     // ... and the most processor time it may take
+    bool twice = false;
     bool sort_lines = false;   // stdout compared as a sorted set of lines (output a pool of workers orders as it likes)
     std::vector<std::string> size_only;   // extensions of output files whose bytes carry a build time (objects, maps, linked images): name and size only
     int head = 0;              // compare only the first N stdout lines (output that grows with the corpus)
@@ -219,6 +225,13 @@ std::vector<Case> load_cases(const stdfs::path& file, Vars& vars) {
             else if (w.rfind("@drop=", 0) == 0) c.drops.push_back(w.substr(6));
             else if (w == "@stderr") c.compare_stderr = true;
             else if (w == "@cwd=work") c.cwd_work = true;
+            else if (w == "@twice") c.twice = true;
+            else if (w.rfind("@most=", 0) == 0) {
+                const std::size_t comma = w.find(',');
+                if (comma == std::string::npos) throw ParseError(fs::to_text(file), lineno, 1, w + " is not @most=MB,SECONDS");
+                c.most_mb = std::stoi(w.substr(6, comma - 6));
+                c.most_cpu_s = std::stod(w.substr(comma + 1));
+            }
             else if (w == "@sort") c.sort_lines = true;
             else if (w.rfind("@sizeonly=", 0) == 0) {
                 for (std::string_view e : text::split(std::string_view(w).substr(10), ',')) c.size_only.emplace_back(text::lower(e));
@@ -309,6 +322,7 @@ struct Outcome {
     std::string recorded;   // compared + stderr for reading
     bool timed_out = false;
     double seconds = 0;
+    std::string too_much;   // what it took more of than the case allows
 };
 
 Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::path& work) {
@@ -349,6 +363,11 @@ Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::p
         f = text::replace_all(f, "{repo}", repo_s);
         spec.stdin_data = fs::read_file(fs::from_text(f));
     }
+    if (c.twice) {
+        (void)process::run(spec);
+        fs::remove_tree(work_abs / "out");
+        fs::make_dirs(work_abs / "out");
+    }
     const process::ProcessResult r = process::run(spec);
     // A command may have started the background service of the case's state folder (the MCP server does: it outlives the program that started it and
     // keeps the knowledge database open). It is the case's own, so it ends with the case: asked to stop, and waited for, before the folder is removed.
@@ -377,6 +396,10 @@ Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::p
     Outcome o;
     o.timed_out = r.timed_out;
     o.seconds = std::chrono::duration<double>(r.elapsed).count();
+    if (const double mb = static_cast<double>(r.peak_bytes) / (1 << 20); c.most_mb > 0 && mb > c.most_mb)
+        o.too_much += std::format("it held {:.0f} MB of memory, and may hold {}\n", mb, c.most_mb);
+    if (const double cpu = std::chrono::duration<double>(r.cpu).count(); c.most_cpu_s > 0 && cpu > c.most_cpu_s)
+        o.too_much += std::format("it took {:.2f} s of processor time, and may take {}\n", cpu, c.most_cpu_s);
     std::string s = "exit: " + (r.timed_out ? std::string("TIMEOUT") : std::to_string(static_cast<std::int32_t>(r.exit_code))) + "\n";
     std::string shown = n.apply(as_string(r.out));
     if (c.sort_lines || c.head > 0) {
@@ -817,7 +840,10 @@ int main(int argc, char** argv) {
                         res.detail = "no golden (run with --update)";
                     } else {
                         const std::string want = compared_part(text::replace_all(fs::read_text(gfile), "\r\n", "\n"));
-                        if (want == o.compared) res.verdict = Verdict::Pass;
+                        if (want == o.compared && !o.too_much.empty()) {
+                            res.verdict = Verdict::Fail;
+                            res.detail = o.too_much + "(a change made CodeBreaker heavier: docs/development/speed.md)\n";
+                        } else if (want == o.compared) res.verdict = Verdict::Pass;
                         else {
                             res.verdict = Verdict::Fail;
                             res.detail = o.timed_out ? "timed out\n" : first_differences(want, o.compared);

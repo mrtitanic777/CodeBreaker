@@ -11,7 +11,7 @@
 // ThreadPool runs submitted tasks on a fixed set of threads; parallel_for / parallel_map spread a range over a
 // pool (the calling thread helps, so calling them from inside a pool task cannot deadlock). The first
 // exception a task throws is rethrown to the caller once the range has finished. workers() is the one number
-// that says how many things run at once: CB_JOBS, or the `workers` setting, otherwise every processor but two,
+// that says how many things run at once: CB_JOBS, or the `workers` setting, otherwise every processor but two that the memory carries,
 // and never more than kLowLoad when low_load is on. Each Unicorn engine or DOS executive belongs to ONE
 // thread; instances share nothing mutable except through a ShardedCache.
 // See docs/development/cpp-guide.md, section 11.
@@ -44,10 +44,13 @@ struct WorkerPolicy {
 
 inline constexpr int kLowLoad = 4;   // what low_load holds everything to
 
-// How many things run side by side: CB_JOBS, else policy.workers, else (processors - 2, at least 1); under
+// How many things run side by side: CB_JOBS, else policy.workers, else what the computer carries (fitting_workers); under
 // low_load (CB_LOW_LOAD or the policy) at most kLowLoad.
 int workers(const WorkerPolicy& policy = {});
 int cpu_count();
+// How many things a computer with `processors` and `total_gb` of memory (negative: not known) runs side by side when nobody says: every
+// processor but two, and no more than three quarters of the memory carry at half a gigabyte each -- at least 1.
+int fitting_workers(int processors, double total_gb);
 
 // Memory the system can still give out without paging, in GB (RAM free and commit left, whichever is less);
 // negative if unknown.

@@ -19,6 +19,10 @@
 #include "core/json_fwd.hpp"
 #include "l2/backends/c/facts.hpp"
 
+namespace cb::translate::ir {
+struct Node;
+}
+
 namespace cb::translate::ctree {
 
 // An entry's failure, as the library names it ("Decline", "missing" ...): native_l2 throws it as its own (Declined, LibraryError).
@@ -51,6 +55,14 @@ std::vector<std::string> parameter_names(std::string_view doc);
 std::vector<StructAccess> struct_accesses(std::string_view doc, const std::string& param);
 // the function's flags in the module, from the facts it was given (null: none);
 std::set<std::string> flags(std::string_view doc, const Given* given);
+// ... and of its tree, for a caller that holds it: nothing is written out or read back, and the tree stays as it is.
+std::string function_text(ir::Node& tree, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
+                          const Given* given, Left* left, std::vector<Handed>* handed);
+std::string signature(ir::Node& tree);
+ModuleNames module_names32(ir::Node& tree);
+std::set<std::string> type_names(ir::Node& tree);
+std::vector<std::string> parameter_names(ir::Node& tree);
+std::vector<StructAccess> struct_accesses(ir::Node& tree, const std::string& param);
 // the arguments a 32-bit definition with this heading takes (none: it does not say).
 std::optional<std::int64_t> takes_of(const std::string& heading);
 

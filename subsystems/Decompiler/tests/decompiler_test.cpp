@@ -14,6 +14,7 @@
 // the asm-blocks pass is run through asm_blocks::place with its own decoder; a function
 // that dies with the governor's note and no block written before it is skipped.
 #include "decompile/decompiler.hpp"
+#include "knowledge/reads.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -97,6 +98,11 @@ public:
     vector<dc::Va> powerpc_functions(const stdfs::path&) override { return {}; }
     // what a test says a real-mode program has of its compiler's library (none by default)
     std::function<std::map<dc::Va, dc::LibraryFunction>(std::span<const dc::Va>)> dos_library_of;
+    // what its answers are made from (none by default: a finished source is then not saved), and the pieces of a knowledge base
+    std::optional<string> made_from;
+    std::map<string, string> pieces;
+    std::optional<string> answers_from(const stdfs::path&) override { return made_from; }
+    string digest(const cb::knowledge::Read& read) override { return pieces[read.text()]; }
     std::map<dc::Va, dc::LibraryFunction> dos_library(const cb::formats::dos::Program&, std::span<const dc::Va> starts) override {
         return dos_library_of ? dos_library_of(starts) : std::map<dc::Va, dc::LibraryFunction>{};
     }
@@ -1165,6 +1171,89 @@ CB_TEST("decompile.decompiler.dos_program_as_c", [] {
     CB_CHECK_EQ(d.functions.order.size(), std::size_t{1});
     CB_CHECK(dt_has(d.functions.texts.at(d.functions.order[0]), "DOS_Exit(AL = return code)"));   // (the interrupt's service named: AH=4Ch)
     CB_CHECK(!d.description->lines.empty());
+});
+
+CB_TEST("decompile.decompiler.a_finished_source_is_saved_until_anything_it_is_made_from_changes", [] {
+    Fixture f;
+    const cb::knowledge::Read fact{"win16", "argument_bytes", "KERNEL.1"};
+    int made = 0;   // (how often the program is made C again: its library is asked for once each time)
+    f.environment.dos_library_of = [&](std::span<const dc::Va>) {
+        ++made;
+        cb::knowledge::record(fact.platform, fact.kind, fact.key);
+        return std::map<dc::Va, dc::LibraryFunction>{};
+    };
+    f.environment.pieces[fact.text()] = "2";
+    const stdfs::path program = f.dir.path() / "TINY.COM";
+    cb::fs::write_file(program, cb::Bytes{0xB4, 0x4C, 0xCD, 0x21});
+    // whether `text` was made again, and what it is
+    const auto again = [&](const stdfs::path& file) {
+        const int before = made;
+        const dc::AsC c = f.decompiler.as_c(file);
+        return std::pair(made > before, c);
+    };
+    // nobody says what the answers are made from: nothing is saved
+    CB_CHECK(again(program).first);
+    CB_CHECK(again(program).first);
+    f.environment.made_from = "the data as it is";
+    const auto [first_made, first] = again(program);
+    CB_CHECK(first_made);
+    const auto [second_made, second] = again(program);
+    CB_CHECK(!second_made);
+    CB_CHECK_EQ(second.text, first.text);
+    CB_CHECK(second.files == first.files && second.omitted == first.omitted && second.class_files == first.class_files);
+    CB_CHECK_EQ(second.decompiled, first.decompiled);
+    CB_CHECK_EQ(second.found, first.found);
+    CB_CHECK_EQ(second.library, first.library);
+    CB_CHECK_EQ(second.written, first.written);
+    CB_CHECK_EQ(second.kept_as_c, first.kept_as_c);
+    CB_CHECK_EQ(second.kept_raw, first.kept_raw);
+    {   // whoever asked is made from the same facts, whether or not the source was saved
+        const cb::knowledge::Recording recording;
+        CB_CHECK(!again(program).first);
+        const vector<cb::knowledge::Read> reads = recording.reads()->sorted();
+        CB_CHECK(std::any_of(reads.begin(), reads.end(), [&](const cb::knowledge::Read& read) { return read.text() == fact.text(); }));
+    }
+    // a fact that is another now
+    f.environment.pieces[fact.text()] = "4";
+    CB_CHECK(again(program).first);
+    CB_CHECK(!again(program).first);
+    // the data it is made from
+    f.environment.made_from = "the data changed";
+    CB_CHECK(again(program).first);
+    CB_CHECK(!again(program).first);
+    // a setting that changes results
+    {
+        const cb::fs::ScopedEnv setting("CB_CPP_CHECK", "0");
+        CB_CHECK(again(program).first);
+    }
+    CB_CHECK(!again(program).first);
+    // the program itself, and its name (the source says it)
+    const stdfs::path other = f.dir.path() / "OTHER.COM";
+    stdfs::copy_file(program, other);
+    CB_CHECK(again(other).first);
+    cb::fs::write_file(program, cb::Bytes{0x90, 0xB4, 0x4C, 0xCD, 0x21});
+    CB_CHECK(again(program).first);
+    CB_CHECK(!again(program).first);
+    CB_CHECK(!again(other).first);
+});
+
+CB_TEST("decompile.decompiler.a_source_cut_short_is_not_saved", [] {
+    Fixture f;
+    f.environment.made_from = "the data as it is";
+    int made = 0;
+    f.environment.dos_library_of = [&](std::span<const dc::Va>) {
+        ++made;
+        return std::map<dc::Va, dc::LibraryFunction>{};
+    };
+    const stdfs::path program = f.dir.path() / "TINY.COM";
+    cb::fs::write_file(program, cb::Bytes{0xB4, 0x4C, 0xCD, 0x21});
+    cb::fs::set_env("FAKE_DECOMPILER_DIE", "10100");   // the engine ends in the middle of it
+    CB_CHECK_EQ(f.decompiler.as_c(program).decompiled, std::size_t{0});
+    cb::fs::set_env("FAKE_DECOMPILER_DIE", std::nullopt);
+    CB_CHECK_EQ(f.decompiler.as_c(program).decompiled, std::size_t{1});
+    CB_CHECK_EQ(made, 2);
+    CB_CHECK_EQ(f.decompiler.as_c(program).decompiled, std::size_t{1});
+    CB_CHECK_EQ(made, 2);
 });
 
 CB_TEST("decompile.decompiler.dos_library_is_named_and_not_decompiled", [] {

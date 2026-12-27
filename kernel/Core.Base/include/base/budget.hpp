@@ -40,7 +40,7 @@ struct Limits {
 // The memory below which no new heavy job starts: CB_MIN_FREE_GB, else limits.min_free_gb.
 double min_free_gb(const Limits& limits);
 
-// Before a heavy job: wait while the system has less than min_free_gb() free -- the machine first, the work after --
+// Before a heavy job: wait while the system has less than reserve_gb() free (all of CB_MIN_FREE_GB when that is set) -- the machine first, the work after --
 // polling every `poll`, giving up after `limit`. Writes one "(waiting ...)" line to stderr when it starts to wait.
 // Returns the time waited.
 std::chrono::milliseconds wait_for_memory(const Limits& limits, std::string_view label = "",

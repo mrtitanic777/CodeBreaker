@@ -415,24 +415,35 @@ std::optional<show::Provenance> Store::provenance(std::string_view platform, std
 }
 
 Rows Store::table(std::string_view platform, std::string_view kind) {
+    Rows rows;
+    each(platform, kind, [&](std::string_view key, const Value& value) { rows.insert_or_assign(std::string(key), value); });
+    return rows;
+}
+
+void Store::each(std::string_view platform, std::string_view kind, const RowTold& tell) {
     // Each value is made as it is told: a whole kind is read often, and keeping the pieces first would copy every one.
     struct Reading {
-        Rows rows;
+        const RowTold& tell;
         std::exception_ptr failed;   // (nothing may be thrown through the kernel)
-    } reading;
+    } reading{tell, nullptr};
     const auto keep = [](void* context, const CbKnowledgeValue* v) {
         Reading& r = *static_cast<Reading*>(context);
         if (r.failed) return;
         try {
             if (v->value == nullptr) throw FormatError("knowledge store", 0, "a piece has no value");
-            r.rows.insert_or_assign(v->key, Value::decode({static_cast<const std::uint8_t*>(v->value), v->valueSize}));
+            r.tell(v->key, Value::decode({static_cast<const std::uint8_t*>(v->value), v->valueSize}));
         } catch (...) {
             r.failed = std::current_exception();
         }
     };
     db_->done(calls().values(db_->handle, std::string(platform).c_str(), std::string(kind).c_str(), nullptr, keep, &reading));
     if (reading.failed) std::rethrow_exception(reading.failed);
-    return std::move(reading.rows);
+}
+
+void Store::each_authored(const KindId& kind, const RowTold& tell) {
+    if (const std::optional<AuthoredKind> authored = sources_.lookup(kind); authored && stamp_of(kind.platform, kind.kind) != sources_.stamp(*authored))
+        (void)sources_.authored(kind, *this);   // (its file changed: loaded again)
+    each(kind.platform, kind.kind, tell);
 }
 
 Rows Store::authored_table(const KindId& kind) {
@@ -454,15 +465,19 @@ std::optional<std::string> Store::stamp_of(std::string_view platform, std::strin
 
 Rows Store::ensure(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source,
                    Origin origin) {
+    ensure_made(kind, stamp, make, source, origin);
+    return table(kind.platform, kind.kind);
+}
+
+void Store::ensure_made(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source, Origin origin) {
     std::lock_guard lock(mutex_);   // (one thread makes a kind; the others find it made)
-    if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) return table(kind.platform, kind.kind);
+    if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) return;
     const Rows made = make();
     Writing writing;
     for (const auto& [key, value] : made) writing.add(kind.platform, kind.kind, key, value, source, origin);
     const auto values = writing.values();
     db_->done(calls().replace(db_->handle, kind.platform.c_str(), kind.kind.c_str(), std::string(stamp).c_str(), std::string(source).c_str(), values.data(),
                               values.size()));
-    return table(kind.platform, kind.kind);
 }
 
 // A kind is compared by its stamp at every ensure(), so there is nothing remembered that could go stale.

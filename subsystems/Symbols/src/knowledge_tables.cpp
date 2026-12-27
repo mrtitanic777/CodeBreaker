@@ -6,6 +6,7 @@
 #include <set>
 
 #include "core/error.hpp"
+#include "core/text.hpp"
 #include "knowledge/reads.hpp"
 
 namespace cb::symbols {
@@ -159,6 +160,38 @@ private:
 };
 
 
+// The base's declarations, a name at a time.
+class KeptPrototypes : public prototypes::PrototypeSource {
+public:
+    KeptPrototypes(Store& store, bool w64) : store_(store), w64_(w64) {}
+    std::optional<prototypes::Prototype> find(const std::string& name, prototypes::Bits bits) const override {
+        if (bits == prototypes::Bits::W64 && !w64_) return std::nullopt;
+        const std::optional<Value> row = store_.get(bits == prototypes::Bits::W16 ? "win16" : bits == prototypes::Bits::W64 ? "win64" : "win32", "prototype", name);
+        return row ? std::optional(prototype_of(*row)) : std::nullopt;
+    }
+    std::optional<std::string> spelling(const std::string& capitals) const override {
+        const std::optional<Value> name = store_.get("windows", "prototype.spelling", capitals);
+        const std::string* text = name ? name->text() : nullptr;
+        return text != nullptr ? std::optional(*text) : std::nullopt;
+    }
+    prototypes::Headers all() const override {
+        return {map_of(store_.table("win32", "prototype")), map_of(store_.table("win16", "prototype")),
+                w64_ ? map_of(store_.table("win64", "prototype")) : prototypes::PrototypeMap()};
+    }
+
+private:
+    Store& store_;
+    bool w64_;
+};
+
+// {NAME: as the headers write it}: the 16-bit headers' before the 32-bit ones'.
+Rows spellings(const prototypes::Headers& headers) {
+    Rows out;
+    for (const prototypes::PrototypeMap* map : {&headers.w32, &headers.w16})
+        for (const auto& [name, p] : *map) out.insert_or_assign(text::upper(name), Value(name));
+    return out;
+}
+
 }  // namespace
 
 // ---- prototypes -------------------------------------------------------------------------------------------------------------
@@ -174,13 +207,14 @@ const prototypes::PrototypeTable& prototypes_of(knowledge::Knowledge& kb) {
             if (!read) read = prototypes::read_headers(folders);
             return *read;
         };
-        const Rows w32 = store.ensure({"win32", "prototype"}, stamp, [&] { return rows_of(headers().w32); }, "the headers", Origin::Derived);
-        const Rows w16 = store.ensure({"win16", "prototype"}, stamp, [&] { return rows_of(headers().w16); }, "the headers", Origin::Derived);
+        store.ensure_made({"win32", "prototype"}, stamp, [&] { return rows_of(headers().w32); }, "the headers", Origin::Derived);
+        store.ensure_made({"win16", "prototype"}, stamp, [&] { return rows_of(headers().w16); }, "the headers", Origin::Derived);
+        store.ensure_made({"windows", "prototype.spelling"}, stamp, [&] { return spellings(headers()); }, "the headers", Origin::Derived);
         // (the Windows SDK's declarations, for 64-bit modules, kept apart: read only when the SDK changes, and never with the period headers)
-        const Rows w64 = folders.w64.empty() ? Rows{}
-                                             : store.ensure({"win64", "prototype"}, prototypes::stamp64(folders),
-                                                            [&] { return rows_of(prototypes::read_headers64(folders)); }, "the Windows SDK", Origin::Derived);
-        return std::make_shared<prototypes::PrototypeTable>(prototypes::Headers{map_of(w32), map_of(w16), map_of(w64)});
+        if (!folders.w64.empty())
+            store.ensure_made({"win64", "prototype"}, prototypes::stamp64(folders), [&] { return rows_of(prototypes::read_headers64(folders)); }, "the Windows SDK",
+                              Origin::Derived);
+        return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, !folders.w64.empty()));
     });
     return *static_cast<const prototypes::PrototypeTable*>(made.get());
 }
@@ -199,24 +233,36 @@ std::string spelling(knowledge::Knowledge& kb, std::string_view name) { return p
 
 // ---- signatures -------------------------------------------------------------------------------------------------------------
 
+namespace {
+
+void each_signature(knowledge::Knowledge& kb, std::string_view platform_name, const std::function<void(const runtime_library::SignatureRow&)>& take) {
+    kb.each(platform_name, "signature", [&](std::string_view key, const Value& row) {
+        const Value::List* f = row.list();
+        if (f == nullptr || f->size() != 6) throw FormatError("knowledge signature", 0, std::format("row {} is not six fields", key));
+        const std::optional<std::int64_t> size = (*f)[1].integer();
+        take({text_cell(row, 0), size && *size > 0 ? static_cast<std::size_t>(*size) : 0, text_cell(row, 2), text_cell(row, 3), text_cell(row, 4), text_cell(row, 5)});
+    });
+}
+
+}  // namespace
+
 std::vector<runtime_library::SignatureRow> signatures(knowledge::Knowledge& kb, std::string_view platform_name) {
     std::vector<runtime_library::SignatureRow> out;
-    for (const auto& [key, row] : kb.table(platform_name, "signature")) {
-        const Value::List* f = row.list();
-        if (f == nullptr || f->size() != 6) throw FormatError("knowledge signature", 0, "row " + key + " is not six fields");
-        const std::optional<std::int64_t> size = (*f)[1].integer();
-        out.push_back({text_cell(row, 0), size && *size > 0 ? static_cast<std::size_t>(*size) : 0, text_cell(row, 2),
-                       text_cell(row, 3), text_cell(row, 4), text_cell(row, 5)});
-    }
+    each_signature(kb, platform_name, [&](const runtime_library::SignatureRow& row) { out.push_back(row); });
     return out;
 }
 
-std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge& kb, std::string_view platform_name, ByteView code) {
+const runtime_library::SignatureTable& signature_table(knowledge::Knowledge& kb, std::string_view platform_name) {
     const std::string p = knowledge::platform(platform_name);
     const std::shared_ptr<void> made = kb.cached("symbols:signatures:" + p, [&]() -> std::shared_ptr<void> {
-        return std::make_shared<runtime_library::SignatureTable>(runtime_library::SignatureTable::from_rows(signatures(kb, p)));
+        return std::make_shared<runtime_library::SignatureTable>(
+            runtime_library::SignatureTable::from([&](const auto& take) { each_signature(kb, p, take); }));
     });
-    return static_cast<const runtime_library::SignatureTable*>(made.get())->match(code);
+    return *static_cast<const runtime_library::SignatureTable*>(made.get());
+}
+
+std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge& kb, std::string_view platform_name, ByteView code) {
+    return signature_table(kb, platform_name).match(code);
 }
 
 // ---- what the argument-size readers remember --------------------------------------------------------------------------------

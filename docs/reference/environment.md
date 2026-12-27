@@ -72,7 +72,7 @@ Set them the same way in the runs you compare.
 | `CB_MCP_TOKEN` | text | MCP server: the access token for the HTTP server (else the one stored in the state folder) |
 | `CB_MEMFS` | flag | Exact toolchains: run the DOS compilers on an in-memory disk (on by default; 0 uses real folders) |
 | `CB_MEMORY_MB` | number | Decompiler engine: memory it may use, in MB (default 1536); a function that needs more is left undecompiled *(decompiler engine)* |
-| `CB_MIN_FREE_GB` | number | Smallest free disk space, in GB, a build waits for before it starts (overrides the setting) |
+| `CB_MIN_FREE_GB` | number | Free memory, in GB, a heavy job waits for before it starts (overrides the setting, which never asks for more than a quarter of the computer's) |
 | `CB_MOUSE_SENSITIVITY` | number | Game runtime: mouse sensitivity for the pad's right stick *(game runtime)* |
 | `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
@@ -201,7 +201,7 @@ The output is the same.
 | `CB_DXC` | flag | Compile shaders with DXC (on by default; 0 uses the older compiler) *(game runtime)* |
 | `CB_GATE_JOBS` | number | How many gate cases run at once (default 8) *(helper program)* |
 | `CB_HOST_1X` | flag | Render at one sample per pixel instead of the title's multisampling *(game runtime)* |
-| `CB_JOBS` | number | How many jobs run at once (default: the processor count less two) |
+| `CB_JOBS` | number | How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each) |
 | `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |

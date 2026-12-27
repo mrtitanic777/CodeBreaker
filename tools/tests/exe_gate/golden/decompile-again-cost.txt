@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+mingw_cpp.exe: 48 of 48 functions -> <work>/out/cost.c
+--- files
+cost.c  (content not compared)
+--- stderr (not compared)

@@ -555,7 +555,7 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
     for (const auto& [va, name] : by_va) result.order.push_back(name);
     result.by_va = std::move(by_va);
     result.description = d;
-    result.arena = arena_;
+    result.arena = trees_home();
     return result;
 }
 

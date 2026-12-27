@@ -32,6 +32,10 @@ demangle-method: demangle "?Run@Widget@@QAEHPBDH@Z"
 demangle-plain: demangle plain_name
 decompile-pe: decompile {fmt}/lz32.dll --out {out}/lz32.c
 decompile-ne: decompile {fmt}/lzexpand.dll --out {out}/lzexpand.c
+# What CodeBreaker takes of the computer: a first run and a run again of the same file (saved: a second and little memory).
+decompile-cost: decompile {fmt}/language/mingw_cpp.exe --out {out}/cost.c @sizeonly=.c,.cpp,.h,.hpp @most=260,20
+decompile-again-cost: decompile {fmt}/language/mingw_cpp.exe --out {out}/cost.c @sizeonly=.c,.cpp,.h,.hpp @twice @most=70,2
+decompile-pe-again: decompile {fmt}/lz32.dll --out {out}/lz32.c @twice @most=70,2
 decompile-missing: decompile {work}/no_such_file.dll
 decompile-help: decompile --help
 decompile-unknown: decompile {fmt}/lz32.dll --output {out}/lz32.c

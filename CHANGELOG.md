@@ -10,6 +10,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.
+- **CodeBreaker takes far less of the computer** (2026-12-27): decompiling a file again that has not changed takes half a second and about 30 MB, for the
+  finished source is saved until the file, CodeBreaker, its data or a setting changes; a first run of a Windows program holds up to 47% less memory. How much runs at once
+  now goes by the computer's memory too, so that an old one with little is not overloaded, and it no longer waits for more free memory than it has.
 - **XNA games port on Linux** (2026-12-27): the errors of the C# compiler are read there, and mended, as on Windows, and the program built is found.
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.

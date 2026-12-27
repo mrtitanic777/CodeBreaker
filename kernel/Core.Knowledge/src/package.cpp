@@ -110,6 +110,12 @@ Rows Knowledge::table(std::string_view platform_name, std::string_view kind) {
     return store_.authored_table({p, std::string(kind)});
 }
 
+void Knowledge::each(std::string_view platform_name, std::string_view kind, const Store::RowTold& tell) {
+    const std::string p = platform(platform_name);
+    record_kind(p, kind);
+    store_.each_authored({p, std::string(kind)}, tell);
+}
+
 std::optional<Value> Knowledge::entry(std::string_view platform_name, std::string_view domain, std::string_view id) {
     return known(platform_name, domain, id);
 }

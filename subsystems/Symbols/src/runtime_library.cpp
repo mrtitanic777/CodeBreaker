@@ -26,7 +26,35 @@ namespace rl_text = cb::text;
 
 std::string sha1_prefix(ByteView bytes) { return crypto::to_hex(crypto::sha1(bytes)).substr(0, 16); }
 
-std::string lead_key(ByteView bytes) { return std::string(as_text(bytes)); }
+// The first 8 bytes of the digest `sha1_prefix` writes as text.
+std::uint64_t sha1_start(ByteView bytes) {
+    const crypto::Sha1Digest digest = crypto::sha1(bytes);
+    std::uint64_t out = 0;
+    for (std::size_t i = 0; i < 8; ++i) out = out << 8 | digest[i];
+    return out;
+}
+
+// Up to kLead leading bytes and their count, as one number.
+std::uint64_t lead_key(ByteView bytes) {
+    static_assert(kLead < 8);
+    std::uint64_t key = 0;
+    for (std::size_t i = 0; i < 7; ++i) key = key << 8 | (i < bytes.size() ? bytes[i] : 0);
+    return key << 8 | bytes.size();
+}
+
+// A wrapper's name in a row, "name -> callee @offset": the parts, or nullopt for a plain name.
+struct WrapperName {
+    std::string_view name, callee;
+    std::uint32_t call_at = 0;
+};
+std::optional<WrapperName> wrapper_name(std::string_view row_name) {
+    const std::size_t arrow = row_name.find(" -> ");
+    if (arrow == std::string_view::npos) return std::nullopt;
+    const std::size_t at = row_name.rfind(" @");
+    const auto call_at = at == std::string_view::npos || at < arrow + 4 ? std::nullopt : rl_text::parse_int<std::uint32_t>(row_name.substr(at + 2), 16);
+    if (!call_at) throw FormatError("runtime signatures", 0, std::format("\"{}\" is not a name -> callee @ offset", row_name));
+    return WrapperName{row_name.substr(0, arrow), row_name.substr(arrow + 4, at - arrow - 4), *call_at};
+}
 
 }  // namespace
 
@@ -79,61 +107,78 @@ std::vector<std::uint32_t> mask_offsets(std::string_view mask_text) {
 }
 
 SignatureTable SignatureTable::from_rows(std::span<const SignatureRow> rows) {
+    return from([rows](const auto& take) { std::for_each(rows.begin(), rows.end(), take); });
+}
+
+SignatureTable SignatureTable::from(const std::function<void(const std::function<void(const SignatureRow&)>&)>& rows) {
     SignatureTable table;
-    for (const SignatureRow& row : rows) {
+    std::unordered_map<std::string, std::uint32_t> library_at, mask_at;   // (thousands of rows say the same few)
+    rows([&](const SignatureRow& row) {
         Entry e;
-        e.size = row.size;
-        e.masked = mask_offsets(row.mask_text);
-        e.digest = row.digest;
-        e.what = {row.name, row.library};
-        if (const std::size_t arrow = row.name.find(" -> "); arrow != std::string::npos) {   // a thin wrapper: told from its look-alikes by its callee
-            const std::size_t at = row.name.rfind(" @");
-            const auto call_at = at == std::string::npos || at < arrow + 4 ? std::nullopt : rl_text::parse_int<std::uint32_t>(std::string_view(row.name).substr(at + 2), 16);
-            if (!call_at) throw FormatError("runtime signatures", 0, std::format("\"{}\" is not a name -> callee @ offset", row.name));
-            e.what.name = row.name.substr(0, arrow);
-            e.what.callee = row.name.substr(arrow + 4, at - arrow - 4);
-            e.what.call_at = *call_at;
-        }
+        (void)mask_offsets(row.mask_text);   // (what is wrong with a row is said here, once)
+        (void)wrapper_name(row.name);
         Bytes lead;
         try {
             lead = crypto::from_hex(row.lead_hex);
         } catch (const FormatError& err) {
             throw FormatError("runtime signatures", 0, std::format("lead \"{}\": {}", row.lead_hex, err.what()));
         }
-        table.by_lead_[lead_key(lead)].push_back(std::move(e));
-        ++table.rows_;
-    }
+        if (lead.size() > kLead) throw FormatError("runtime signatures", 0, std::format("lead \"{}\" is longer than {} bytes", row.lead_hex, kLead));
+        const auto digest = row.digest.size() == 16 ? rl_text::parse_int<std::uint64_t>(row.digest, 16) : std::nullopt;
+        if (!digest) throw FormatError("runtime signatures", 0, std::format("digest \"{}\" is not 16 hex digits", row.digest));
+        e.lead = lead_key(lead);
+        e.digest = *digest;
+        e.size = static_cast<std::uint32_t>(row.size);
+        const auto [mask, new_mask] = mask_at.try_emplace(row.mask_text, static_cast<std::uint32_t>(table.text_.size()));
+        if (new_mask) table.text_ += row.mask_text;
+        e.mask = mask->second;
+        e.mask_size = static_cast<std::uint32_t>(row.mask_text.size());
+        e.name = static_cast<std::uint32_t>(table.text_.size());
+        e.name_size = static_cast<std::uint32_t>(row.name.size());
+        table.text_ += row.name;
+        const auto [library, new_library] = library_at.try_emplace(row.library, static_cast<std::uint32_t>(table.libraries_.size()));
+        if (new_library) table.libraries_.push_back(row.library);
+        e.library = library->second;
+        table.entries_.push_back(e);
+    });
+    std::stable_sort(table.entries_.begin(), table.entries_.end(), [](const Entry& a, const Entry& b) { return a.lead < b.lead; });
+    table.entries_.shrink_to_fit();
+    table.text_.shrink_to_fit();
     return table;
 }
 
-std::optional<Identified> SignatureTable::match(ByteView code) const {
-    for (std::size_t n = std::min(kLead, code.size()); n > 0; --n) {
-        const auto hit = by_lead_.find(lead_key(code.first(n)));
-        if (hit == by_lead_.end()) continue;
-        for (const Entry& e : hit->second) {
-            if (e.size > code.size()) continue;
-            if (sha1_prefix(symbols::mask::blank(code.first(e.size), e.masked)) == e.digest) {
-                Identified what = e.what;
-                what.bytes = e.size;
-                return what;
-            }
-        }
+std::span<const SignatureTable::Entry> SignatureTable::of_lead(ByteView lead) const {
+    const auto [from, to] = std::ranges::equal_range(entries_, lead_key(lead), {}, &Entry::lead);
+    return {from, to};
+}
+
+// The function of `entry` when `code` starts with it.
+std::optional<Identified> SignatureTable::matched(const Entry& entry, ByteView code) const {
+    if (entry.size > code.size()) return std::nullopt;
+    const std::string_view text = text_;
+    if (sha1_start(symbols::mask::blank(code.first(entry.size), mask_offsets(text.substr(entry.mask, entry.mask_size)))) != entry.digest) return std::nullopt;
+    const std::string_view name = text.substr(entry.name, entry.name_size);
+    Identified what{std::string(name), libraries_[entry.library], entry.size};
+    if (const std::optional<WrapperName> wrapper = wrapper_name(name)) {   // a thin wrapper: told from its look-alikes by its callee
+        what.name = wrapper->name;
+        what.callee = wrapper->callee;
+        what.call_at = wrapper->call_at;
     }
+    return what;
+}
+
+std::optional<Identified> SignatureTable::match(ByteView code) const {
+    for (std::size_t n = std::min(kLead, code.size()); n > 0; --n)
+        for (const Entry& e : of_lead(code.first(n)))
+            if (std::optional<Identified> what = matched(e, code)) return what;
     return std::nullopt;
 }
 
 std::vector<Identified> SignatureTable::match_all(ByteView code) const {
     std::vector<Identified> out;
-    for (std::size_t n = std::min(kLead, code.size()); n > 0; --n) {
-        const auto hit = by_lead_.find(lead_key(code.first(n)));
-        if (hit == by_lead_.end()) continue;
-        for (const Entry& e : hit->second) {
-            if (e.size > code.size() || sha1_prefix(symbols::mask::blank(code.first(e.size), e.masked)) != e.digest) continue;
-            Identified what = e.what;
-            what.bytes = e.size;
-            if (std::find(out.begin(), out.end(), what) == out.end()) out.push_back(std::move(what));
-        }
-    }
+    for (std::size_t n = std::min(kLead, code.size()); n > 0; --n)
+        for (const Entry& e : of_lead(code.first(n)))
+            if (std::optional<Identified> what = matched(e, code); what && std::find(out.begin(), out.end(), *what) == out.end()) out.push_back(std::move(*what));
     return out;
 }
 

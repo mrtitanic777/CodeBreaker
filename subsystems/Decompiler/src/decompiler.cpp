@@ -11,6 +11,7 @@
 #include <exception>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -310,9 +311,13 @@ const std::string& Decompiler::language_stamp() const {
     return *language_stamp_;
 }
 
+std::string Decompiler::program_named() const {
+    return context_.cache != nullptr ? context_.cache->program_id(context_.settings.program) : base::cache::program_id(context_.settings.program);
+}
+
 Decompiler::Generation Decompiler::generation() const {
     Generation g;
-    g.program = base::cache::program_id(context_.settings.program);
+    g.program = program_named();
     // (not the folder of CB_LANGUAGES_DIR: a run that compares another folder of them shares the generation of now)
     const std::filesystem::path own = own_languages(context_.settings.checkout);
     g.languages = fs::same_path(own, context_.settings.languages) ? language_stamp() : base::cache::folder_id(own);
@@ -358,6 +363,17 @@ c_text::SegmentImages images_in_description(const std::filesystem::path& descrip
 }
 
 c_text::SegmentImages Decompiler::segment_images(const describe::NeDescription& description) { return images_in_description(description.path); }
+
+std::shared_ptr<Arena> Decompiler::trees_home() const {
+    std::lock_guard<std::mutex> hold(arena_lock_);
+    return arena_;
+}
+
+void Decompiler::let_trees_go() {
+    std::shared_ptr<Arena> old;   // (emptied after the lock is given back)
+    std::lock_guard<std::mutex> hold(arena_lock_);
+    if (arena_.use_count() == 1) old = std::exchange(arena_, std::make_shared<Arena>());
+}
 
 translate::ir::Node* Decompiler::node_of(const Json& l2_document) {
     std::lock_guard<std::mutex> hold(arena_lock_);
@@ -795,7 +811,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     std::string out, err;
     bool had = false;
     if (cache != nullptr) {
-        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::program_id(context_.settings.program), language_stamp(), keyed_text(description_text), only_hex,
+        std::vector<base::cache::KeyPart> parts{kRevision, program_named(), language_stamp(), keyed_text(description_text), only_hex,
                                                 max_instructions && *max_instructions ? std::to_string(*max_instructions) : std::string(), structs_for(description)};
         for (base::cache::KeyPart& p : l2_key(l2)) parts.push_back(std::move(p));
         key = base::cache::key(parts);
@@ -811,6 +827,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     }
     if (!had) {
         const NativeOutput made = run_native(description, only, max_instructions, l2);
+        if (!made.whole) cut_short_ = true;
         out = made.out;
         err = made.err;
         if (cache != nullptr && made.whole && !out.empty()) {
@@ -825,7 +842,9 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
         const std::string_view t = text::trim(std::string_view(out).substr(b.body, b.end - b.body));
         if (t.starts_with(kTooLong)) large.push_back(b.va);
         if (t.empty() || t.starts_with(kBlockOfNothing)) {
-            if (!(retried && t.starts_with(kTooLong)) && failure_repeats(t, context_.settings.threads.empty() || context_.settings.threads == "1")) result.failed.try_emplace(b.va, b.name);
+            const bool repeats = failure_repeats(t, context_.settings.threads.empty() || context_.settings.threads == "1");
+            if (!repeats) cut_short_ = true;
+            if (!(retried && t.starts_with(kTooLong)) && repeats) result.failed.try_emplace(b.va, b.name);
             continue;
         }
         if (!result.texts.contains(b.name)) {
@@ -887,7 +906,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     base::cache::Cache* cache = context_.cache;
     std::string common;
     if (cache != nullptr) {
-        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::program_id(context_.settings.program), language_stamp(), base_lines,
+        std::vector<base::cache::KeyPart> parts{kRevision, program_named(), language_stamp(), base_lines,
                                                 max_instructions && *max_instructions ? std::to_string(*max_instructions) : std::string(), structs_for(description)};
         for (base::cache::KeyPart& p : l2_key(l2)) parts.push_back(std::move(p));   // (with the L2 notes: another text)
         common = base::cache::key(parts);
@@ -1048,21 +1067,26 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
 
 // ---- run() ------------------------------------------------------------------------------------------------------------------
 
-Run Decompiler::run(const std::filesystem::path& description, std::span<const Va> only, const RunOptions& options) {
+void Decompiler::declare_kinds() {
     std::call_once(kinds_once_, [this] {
         if (context_.cache == nullptr) return;
         // (the kinds this makes: results of another revision, program or language files are not asked for again)
         const Generation g = generation();
         const std::string generation_text = base::cache::key({std::to_string(g.revision), g.program, g.languages});
         context_.cache->declare_kind("decompiled", {.scope = base::cache::Scope::State, .generation = generation_text});
+        context_.cache->declare_kind("decompiled_source", {.scope = base::cache::Scope::State, .generation = generation_text});
         context_.cache->declare_kind("decompiled_fn", {.scope = base::cache::Scope::State, .generation = generation_text});
     });
+}
+
+Run Decompiler::run(const std::filesystem::path& description, std::span<const Va> only, const RunOptions& options) {
+    declare_kinds();
     const bool l2 = options.l2.value_or(context_.policy.c_from_l2);
     const Texts made = run_functions(description, only, options.max_instructions, l2);
     std::optional<c_text::SegmentImages> images;
     if (l2 && context_.policy.tree_images()) images = images_in_description(description);
     Run out;
-    out.arena = arena_;
+    out.arena = trees_home();
     out.order = made.order;
     out.by_va = made.by_va;
     out.stderr_text = made.err;
@@ -1115,7 +1139,21 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     }();
     const nl2::Library& lib = library();
     std::string body;
+    // (a 32-bit or PowerPC function, and one written without a module's facts: the C back end reads its tree as it is, and no document is made)
+    const bool as_it_is = !notes.l2_exact_json && (module == nullptr || module->path == c_text::ModuleFacts::Path::Flat32 || module->path == c_text::ModuleFacts::Path::PowerPc);
     try {
+        if (as_it_is && module == nullptr) {
+            body = lib.function(*notes.l2, kMoved);
+            notes.from_l2 = true;
+            return "\n" + body;
+        }
+        if (as_it_is) {
+            translate::ctree::Left left;
+            body = lib.function(*notes.l2, kMoved, c_text::given_of(*module), &left);
+            c_text::apply_left(*module, std::move(left));
+            notes.from_l2 = true;
+            return "\n" + body;
+        }
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
         if (module != nullptr && module->ds_globals) {   // (the data segment's globals by name, a far pointer held to one first its place)
             globals16::fold_pointers(doc);

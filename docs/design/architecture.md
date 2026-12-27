@@ -163,7 +163,8 @@ Each start makes a new token that every request must carry (`X-CodeBreaker-Token
 - A client that cannot reach it answers in process, so nothing depends on it. `CB_SERVICE=0` forces in-process answers.
 - It runs the long jobs for the MCP server as child processes below normal priority. See [MCP](../guides/mcp.md).
 
-**Threads and workers.** The number of threads is `CB_JOBS`, else the `workers` setting, else processors minus two; `low_load`
+**Threads and workers.** The number of threads is `CB_JOBS`, else the `workers` setting, else what the computer carries
+(`parallel::fitting_workers`: processors minus two, and no more than three quarters of its memory hold at half a gigabyte each); `low_load`
 (or `CB_LOW_LOAD`) caps it. Emulator work goes to worker processes (`codebreaker.exe --cb-worker <kind>`), each in a Job Object,
 because Unicorn and the tracer keep state per process and a guest that crashes should take only its own process.
 

@@ -79,6 +79,7 @@ struct ProcessResult {
     bool timed_out = false;
     std::chrono::milliseconds elapsed{0};
     std::chrono::milliseconds cpu{0};                 // the CPU time of the program and what it started (Windows: its job's), 0 where unknown
+    std::uint64_t peak_bytes = 0;                     // the most memory it and what it started held at once (elsewhere than Windows: the largest one of them), 0 where unknown
     bool ok() const { return exit_code == 0 && !timed_out; }
 };
 

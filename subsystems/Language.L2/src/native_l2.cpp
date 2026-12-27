@@ -171,6 +171,43 @@ std::vector<StructAccess> Library::struct_accesses(const Json& doc, std::string_
     return called([&] { return ctree::struct_accesses(text_of_doc(doc), std::string(param)); });
 }
 
+// ... of a tree (a stand-in is told its document)
+
+std::string Library::function(ir::Node& tree, std::span<const std::string> moved) const {
+    if (impl_->stand_in) return impl_->stand_in->function(l2::to_json(tree), nullptr, nullptr);
+    return called([&] { return ctree::function_text(tree, moved, std::nullopt, nullptr, nullptr, nullptr); });
+}
+
+std::string Library::function(ir::Node& tree, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left) const {
+    if (impl_->stand_in) return impl_->stand_in->function(l2::to_json(tree), &given, left);
+    return called([&] { return ctree::function_text(tree, moved, std::nullopt, &given, left, nullptr); });
+}
+
+std::string Library::signature(ir::Node& tree) const {
+    if (impl_->stand_in) return impl_->stand_in->signature(l2::to_json(tree));
+    return called([&] { return ctree::signature(tree); });
+}
+
+ModuleNames Library::module_names32(ir::Node& tree) const {
+    if (impl_->stand_in) return impl_->stand_in->module_names32(l2::to_json(tree));
+    return called([&] { return ctree::module_names32(tree); });
+}
+
+std::set<std::string> Library::type_names(ir::Node& tree) const {
+    if (impl_->stand_in) return impl_->stand_in->type_names(l2::to_json(tree));
+    return called([&] { return ctree::type_names(tree); });
+}
+
+std::vector<std::string> Library::parameter_names(ir::Node& tree) const {
+    if (impl_->stand_in) return impl_->stand_in->parameter_names(l2::to_json(tree));
+    return called([&] { return ctree::parameter_names(tree); });
+}
+
+std::vector<StructAccess> Library::struct_accesses(ir::Node& tree, std::string_view param) const {
+    if (impl_->stand_in) return impl_->stand_in->struct_accesses(l2::to_json(tree), param);
+    return called([&] { return ctree::struct_accesses(tree, std::string(param)); });
+}
+
 OrderedMap<std::string, std::string> Library::prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const {
     if (impl_->stand_in) return impl_->stand_in->prototypes(headings);
     return called([&] { return ctree::prototypes(headings); });

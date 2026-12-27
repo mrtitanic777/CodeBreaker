@@ -23,6 +23,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -82,12 +85,28 @@ std::string stamp64(const HeaderFolders& folders);
 Headers read_headers(const HeaderFolders& folders);
 // The Win64 folders' declarations.
 PrototypeMap read_headers64(const HeaderFolders& folders);
+
+// Where a PrototypeTable finds a declaration it has not been asked for before: the knowledge base holds many thousands, and a program
+// uses some dozens. Asked from any thread, one at a time.
+class PrototypeSource {
+public:
+    virtual ~PrototypeSource() = default;
+    virtual std::optional<Prototype> find(const std::string& name, Bits bits) const = 0;
+    // How the headers write a name given in capitals (the 16-bit headers' spelling before the 32-bit ones'), or nullopt.
+    virtual std::optional<std::string> spelling(const std::string& capitals) const = 0;
+    // Every declaration.
+    virtual Headers all() const = 0;
+};
+
 // The declarations, found by name.
 class PrototypeTable {
 public:
     explicit PrototypeTable(Headers headers);
+    // One that reads each declaration from `source` when it is first asked for, and keeps those.
+    explicit PrototypeTable(std::unique_ptr<const PrototypeSource> source);
 
-    const Headers& headers() const { return headers_; }
+    // Every declaration (read whole at the first ask: `of` where a name is known).
+    const Headers& headers() const;
 
     // The prototype of a Windows function, or nullptr. Capitals do not matter (the headers' spelling is tried).
     const Prototype* of(std::string_view name, Bits bits = Bits::W32) const;
@@ -100,10 +119,14 @@ public:
     std::optional<std::string> declaration(std::string_view name, Bits bits = Bits::W32) const;
 
 private:
-    const PrototypeMap& map(Bits bits) const { return bits == Bits::W16 ? headers_.w16 : bits == Bits::W64 ? headers_.w64 : headers_.w32; }
+    const Prototype* find(const std::string& name, Bits bits) const;
+    std::optional<std::string> spelled(const std::string& capitals) const;
 
-    Headers headers_;
-    std::unordered_map<std::string, std::string> spelling_;   // lookup only: {NAME: name}, the 16-bit spelling wins
+    std::unique_ptr<const PrototypeSource> source_;
+    mutable std::mutex lock_;   // (of the three below: what was asked for so far, and what was not there)
+    mutable std::unordered_map<std::string, std::unique_ptr<const Prototype>> found_[3];
+    mutable std::unordered_map<std::string, std::optional<std::string>> spelling_;
+    mutable std::unique_ptr<const Headers> headers_;
 };
 
 }  // namespace cb::symbols::prototypes
