@@ -84,6 +84,25 @@ CB_TEST("analyze.pointer_calls.calls_that_share_a_sum_take_what_is_pushed_before
     CB_CHECK_EQ(found.at(two).bytes, 4);
 });
 
+CB_TEST("analyze.pointer_calls.a_kept_register_pushed_as_an_argument_is_one_and_the_ways_out_may_lie_apart", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x8B, 0x74, 0x24, 0x0C});  // push esi / mov esi, [esp + 0Ch]
+    a.raw({0x85, 0xF6, 0x74, 0x14});        // test esi, esi / je none
+    a.raw({0x56, 0x8B, 0x06});              // push esi / mov eax, [esi]
+    const Va one = a.here();
+    a.raw({0xFF, 0x50, 0x04});              // call [eax + 4]
+    a.raw({0x8B, 0x44, 0x24, 0x08});        // mov eax, [esp + 8]
+    a.raw({0x50, 0x8B, 0x30});              // push eax / mov esi, [eax]
+    const Va two = a.here();
+    a.raw({0xFF, 0x56, 0x1C});              // call [esi + 1Ch]
+    a.raw({0x5E, 0xC2, 0x08, 0x00});        // pop esi / ret 8
+    a.raw({0x5E, 0xC2, 0x08, 0x00});        // none: pop esi / ret 8
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 4);
+    CB_CHECK_EQ(found.at(two).bytes, 4);
+    CB_CHECK(!found.at(one).object);
+});
+
 CB_TEST("analyze.pointer_calls.an_argument_read_by_esp_behind_a_call_is_one_of_the_function_s_own", [] {
     test::Asm a(kCode);
     a.raw({0x56});                          // push esi

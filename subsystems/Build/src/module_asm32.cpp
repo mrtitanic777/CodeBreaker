@@ -85,6 +85,98 @@ Pieces32::Pieces32(Assembly32 listing, std::vector<std::uint64_t> starts, Read b
         if (line.label) at_.try_emplace(line.at, i);
         else if (const auto call = call_in_bytes(line); call && std::ranges::binary_search(starts_, call->second)) line.text = std::format("    {} L{:x}", call->first, call->second);
     }
+    set_apart();
+}
+
+// Microsoft moved what a program seldom does behind all of its functions (OLEAUT32: `je` to 380 pieces behind the last one, each going back by a `jmp`).
+// By its place such a piece is the last function's, and 240 functions were refused for going on into that one. It is a piece of its own, and of whoever
+// goes to it. A place the function around it never reaches, behind an instruction that does not go on, which another function goes to, is the first of them;
+// from there on each place something goes to, behind such an instruction, is another.
+void Pieces32::set_apart() {
+    const auto goes_on = [](std::string_view m) { return m != "jmp" && !m.starts_with("ret") && !m.starts_with("iret") && m != "int3"; };
+    const auto is_data = [](std::string_view m) { return m == "dd" || m == "dw"; };
+    std::map<std::uint64_t, std::set<std::uint64_t>> from;   // {a place: the functions that jump there}
+    for (const std::uint64_t start : starts_) {
+        const auto [first, end] = lines(start);
+        for (std::size_t i = first; i < end; ++i) {
+            const Assembly32::Line& line = listing_.lines[i];
+            if (line.label || !mnemonic_of(line.text).starts_with('j') || line.text.find('[') != std::string::npos) continue;
+            (void)each_word(line.text, [&](std::string_view w) {
+                if (const auto a = label_address(w)) from[*a].insert(start);
+                return std::string(w);
+            });
+        }
+    }
+    std::vector<std::uint64_t> found;
+    for (const std::uint64_t start : starts_) {
+        const auto [first, end] = lines(start);
+        const auto inside = [&, first = first, end = end](std::uint64_t a) {
+            const auto it = at_.find(a);
+            return it != at_.end() && it->second >= first && it->second < end ? std::optional<std::size_t>(it->second) : std::nullopt;
+        };
+        const auto others = [&](std::uint64_t a) {
+            const auto it = from.find(a);
+            return it != from.end() && (it->second.size() > 1 || !it->second.contains(start));
+        };
+        bool any = false;
+        for (std::size_t i = first + 1; i < end && !any; ++i) any = listing_.lines[i].label && listing_.lines[i].at != start && others(listing_.lines[i].at);
+        if (!any) continue;
+        std::set<std::size_t> seen;   // the lines the function itself reaches; whatever a reached line names inside it is reached too, a table's cases with it
+        for (std::vector<std::size_t> left{first}; !left.empty();) {
+            std::size_t i = left.back();
+            left.pop_back();
+            for (; i < end && seen.insert(i).second; ++i) {
+                const Assembly32::Line& line = listing_.lines[i];
+                if (line.label) continue;
+                (void)each_word(line.text, [&](std::string_view w) {
+                    if (const auto a = label_address(w))
+                        if (const auto there = inside(*a)) left.push_back(*there);
+                    return std::string(w);
+                });
+                if (!goes_on(mnemonic_of(line.text))) break;
+            }
+        }
+        bool apart = false;
+        std::string_view before;
+        for (std::size_t i = first; i < end; ++i) {
+            const Assembly32::Line& line = listing_.lines[i];
+            if (!line.label) {
+                before = mnemonic_of(line.text);
+                continue;
+            }
+            if (line.at == start || line.text[0] != 'L' || before.empty() || goes_on(before) || is_data(before)) continue;
+            if (!apart && (seen.contains(i) || !others(line.at))) continue;
+            if (apart && !from.contains(line.at) && !seen.contains(i)) continue;
+            apart = true;
+            found.push_back(line.at);
+        }
+    }
+    std::ranges::sort(found);
+    found.erase(std::ranges::unique(found).begin(), found.end());
+    apart_.insert(found.begin(), found.end());
+    starts_.insert(starts_.end(), found.begin(), found.end());
+    std::ranges::sort(starts_);
+}
+
+std::vector<Assembly32::Line> Pieces32::whole(std::uint64_t start) const {
+    std::vector<Assembly32::Line> out;
+    std::set<std::uint64_t> taken{start};
+    for (std::vector<std::uint64_t> left{start}; !left.empty();) {
+        const auto [first, end] = lines(left.back());
+        left.pop_back();
+        for (std::size_t i = first; i < end; ++i) {
+            out.push_back(listing_.lines[i]);
+            if (apart_.empty() || listing_.lines[i].label) continue;
+            (void)each_word(listing_.lines[i].text, [&](std::string_view w) {
+                if (const auto a = label_address(w)) {
+                    const auto in = holder(*a);
+                    if (in && apart_.contains(*in) && taken.insert(*in).second) left.push_back(*in);
+                }
+                return std::string(w);
+            });
+        }
+    }
+    return out;
 }
 
 bool Pieces32::in_table(std::uint64_t a) const {
@@ -174,7 +266,7 @@ void Pieces32::table_ends(std::size_t first, std::size_t end, Uses& out) const {
 
 // What becomes of the value each function it calls leaves in EAX: read before another is put there, or left there as this one ends. Both ways of a
 // conditional jump are followed. An instruction that names EAX and does not begin by replacing the whole of it counts as reading it.
-void Pieces32::values_read(std::size_t first, std::size_t end, Uses& out) const {
+void Pieces32::values_read(const std::vector<Assembly32::Line>& body, Uses& out) const {
     static const Regex names(R"(\b(?:eax|ax|al|ah)\b)"), replaces(R"(^(?:(?:mov\w*|lea|imul)\s+eax,|pop\s+eax\b|(?:xor|sub)_?\s+eax,\s*eax\b|or\s+eax,\s*(?:-1|0xffffffff)\b))"), itself(R"(^(?:xor|sub)_?\s+eax,\s*eax\b)");
     static const std::set<std::string_view> takes{"cdq", "cwd", "cwde", "cbw", "mul", "div", "idiv", "stosb", "stosw", "stosd", "scasb", "scasw", "scasd", "sahf", "lahf", "pushad", "pushal", "xlatb", "out", "cmpxchg", "db"};
     // The instruction of a line: written, or in the comment beside its bytes. Empty: data.
@@ -189,9 +281,13 @@ void Pieces32::values_read(std::size_t first, std::size_t end, Uses& out) const 
             if (operands.starts_with(distance)) operands.remove_prefix(distance.size());
         return label_address(operands);
     };
-    for (std::size_t k = first; k < end; ++k) {
-        if (listing_.lines[k].label) continue;
-        const std::string_view call = instruction(listing_.lines[k]);
+    const std::size_t end = body.size();
+    std::map<std::uint64_t, std::size_t> at;   // its labels
+    for (std::size_t i = 0; i < end; ++i)
+        if (body[i].label) at.try_emplace(body[i].at, i);
+    for (std::size_t k = 0; k < end; ++k) {
+        if (body[k].label) continue;
+        const std::string_view call = instruction(body[k]);
         const std::string_view m = mnemonic_of(call);
         if (m != "call" && m != "jmp") continue;
         const auto called = target_of(text::trim(call.substr(m.size())));
@@ -209,9 +305,9 @@ void Pieces32::values_read(std::size_t first, std::size_t end, Uses& out) const 
                     out.leaves.insert(*called);
                     break;
                 }
-                if (listing_.lines[i].label) continue;
+                if (body[i].label) continue;
                 if (!seen.insert(i).second) break;
-                const std::string_view text = instruction(listing_.lines[i]);
+                const std::string_view text = instruction(body[i]);
                 const std::string_view what = mnemonic_of(text);
                 if (text.starts_with("ret")) {
                     out.leaves.insert(*called);
@@ -231,8 +327,8 @@ void Pieces32::values_read(std::size_t first, std::size_t end, Uses& out) const 
                 if (what == "call" || what.starts_with("lods")) break;
                 if (what[0] != 'j' && !what.starts_with("loop")) continue;
                 const auto to = target_of(operands);
-                const auto there = to ? at_.find(*to) : at_.end();
-                if (there != at_.end() && there->second >= first && there->second < end) left.push_back(there->second);
+                const auto there = to ? at.find(*to) : at.end();
+                if (there != at.end()) left.push_back(there->second);
                 else if (to) out.leaves.insert(*called);
                 else out.reads.insert(*called);   // (through a table: any of its cases)
                 if (what == "jmp") break;
@@ -286,10 +382,19 @@ bool Pieces32::takes_floats(std::uint64_t start) const {
 
 Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     Uses out;
-    const auto [first, end] = lines(start);
-    if (first == end) return out;
+    const auto [own_first, own_end] = lines(start);
+    if (own_first == own_end) return out;
     const auto next = std::ranges::upper_bound(starts_, start);
-    table_ends(first, end, out);
+    const std::vector<Assembly32::Line> body = whole(start);   // (with the pieces of it that stand somewhere else)
+    static constexpr std::size_t first = 0;
+    const std::size_t end = body.size();
+    std::set<std::uint64_t> ranges;   // its own beginning and those of its pieces
+    for (const Assembly32::Line& line : body)
+        if (line.label && (line.at == start || apart_.contains(line.at))) ranges.insert(line.at);
+    for (const std::uint64_t range : ranges) {
+        const auto [from, to] = lines(range);
+        table_ends(from, to, out);
+    }
     // What ECX holds at a call through a pointer: the object, unless it is the pointer's own base, was pushed (an argument on its way) or was used as a
     // number. What it held at the start says something only where the method's table is read through it.
     bool written = false, used = false;
@@ -301,7 +406,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     bool edx = false;   // EDX was given a value that nothing has read since: at a call through a pointer it is an argument (OPENGL32's `mov edx, [edx+18h] / call [ecx+0E90h]`)
     static const Regex sets_edx(R"(^\s*(?:mov\w*|lea|xor|sub)\s+edx,)"), names_edx(R"(\b(?:edx|dx|dl|dh)\b)"), takes_edx(R"(^\s*(?:div|idiv|mul|imul|cdq|cwd|shld|shrd|rep\w*)\b)");
     for (std::size_t i = first; i < end; ++i) {
-        const Assembly32::Line& line = listing_.lines[i];
+        const Assembly32::Line& line = body[i];
         if (line.label) continue;
         const std::string_view m = mnemonic_of(line.text);
         if (const std::size_t at = line.text.find(" ecx"); at != std::string::npos && m != "push" && m != "cmp" && m != "test" && line.text.find_first_not_of(' ', line.text.find(m) + m.size()) == at + 1) ecx = true;
@@ -358,8 +463,8 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             ecx = false;
             if (const auto called = label_address(text::trim(operands)); called) {
                 std::size_t behind = i + 1;
-                while (behind < end && listing_.lines[behind].label) ++behind;
-                const std::string_view next_text = behind < end ? text::trim(listing_.lines[behind].text) : std::string_view();
+                while (behind < end && body[behind].label) ++behind;
+                const std::string_view next_text = behind < end ? text::trim(body[behind].text) : std::string_view();
                 std::uint32_t words = 0;
                 if (next_text == "pop ecx") words = 1;
                 else if (next_text.starts_with("add esp, ")) {
@@ -378,7 +483,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             line.text.find("mov es,") != std::string::npos || line.text.find("mov ss,") != std::string::npos)
             out.segments = true;
         (void)each_word(line.text, [&](std::string_view w) {
-            if (const auto a = label_address(w); a && (*a < start || (next != starts_.end() && *a >= *next)) && !(m == "cmp" && out.ends.contains(*a))) (branch ? out.branches : out.data).insert(*a);
+            if (const auto a = label_address(w); a && !ranges.contains(holder(*a).value_or(0)) && !(m == "cmp" && out.ends.contains(*a))) (branch ? out.branches : out.data).insert(*a);
             if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
             return std::string(w);
         });
@@ -389,7 +494,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     std::optional<std::uint64_t> called;   // the function called last, while EDX is as it left it
     const std::string* flags_of = nullptr;   // the call whose flags are still there (moving, pushing and popping leave them)
     for (std::size_t k = first; k < end; ++k) {
-        const Assembly32::Line& line = listing_.lines[k];
+        const Assembly32::Line& line = body[k];
         if (line.label) continue;
         const std::string_view m = mnemonic_of(line.text);
         const bool on_flags = m.starts_with("set") || m.starts_with("cmov") || m == "adc" || m == "sbb" || m == "lahf" || m == "pushf" || m == "pushfd" || m == "into" ||
@@ -421,11 +526,11 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (put ? !own && behind_comma.test(line.text) : names_edx.test(line.text) || divides.test(line.text)) out.wide.insert(*called);
         if (put || out.wide.contains(*called)) called.reset();
     }
-    values_read(first, end, out);
+    values_read(body, out);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
-    bool eax = false;
+    bool eax = false, runs_on = false;
     for (std::size_t k = first; k < end; ++k) {
-        const Assembly32::Line& line = listing_.lines[k];
+        const Assembly32::Line& line = body[k];
         if (line.label) continue;   // (every instruction has one)
         const std::string_view m = mnemonic_of(line.text);
         std::string_view operands = text::trim(std::string_view(line.text).substr(line.text.find(m) + m.size()));
@@ -434,26 +539,27 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (m == "jmp" && eax)
             if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to)) out.hands_eax.insert(*to);
         eax = m == "mov" && operands.starts_with("eax,");
+        if (k < own_end - own_first) runs_on = eax;
         // (KERNEL32's handler of a fault goes back by a row of returns, one for each number of arguments: `ret / ret 4 / ret 8 ..`. As C the row was its
         // first, and a program that gave lstrlenA a bad pointer crashed, RAPLAYER)
         const std::size_t comment = m == "db" ? line.text.find("; lea ") : std::string::npos;
         const std::string_view lea = m == "lea" ? operands : comment != std::string::npos ? std::string_view(line.text).substr(comment + 6) : std::string_view();
         const std::size_t open = lea.find('[');
         if (open == std::string_view::npos || lea.find('*') != std::string_view::npos || open + 1 >= lea.size() || lea[open + 1] != 'e') continue;
-        const std::string_view names = m == "lea" ? std::string_view(line.text) : k + 1 < end ? std::string_view(listing_.lines[k + 1].text) : std::string_view();
+        const std::string_view names = m == "lea" ? std::string_view(line.text) : k + 1 < end ? std::string_view(body[k + 1].text) : std::string_view();
         (void)each_word(names, [&](std::string_view w) {
             if (const auto to = label_address(w); to && code(*to) && std::ranges::binary_search(starts_, *to)) out.entered.insert(*to);
             return std::string(w);
         });
     }
-    if (eax && next != starts_.end() && end < listing_.lines.size() && listing_.lines[end].at == *next) out.hands_eax.insert(*next);
+    if (runs_on && next != starts_.end() && own_end < listing_.lines.size() && listing_.lines[own_end].at == *next) out.hands_eax.insert(*next);
     // (`jmp [slot]` and nothing else: an import's stub)
     std::size_t i = first;
-    while (i < end && listing_.lines[i].label) ++i;
-    out.stub = i < end && listing_.lines[i].text.find("jmp dword [__imp_") != std::string::npos;
+    while (i < end && body[i].label) ++i;
+    out.stub = i < end && body[i].text.find("jmp dword [__imp_") != std::string::npos;
     if (out.stub) {   // (that import alone: stubs nothing names follow it, and are no functions of their own -- MSPAINT's of CWnd::Default)
         out.imports.clear();
-        (void)each_word(listing_.lines[i].text, [&](std::string_view w) {
+        (void)each_word(body[i].text, [&](std::string_view w) {
             if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
             return std::string(w);
         });

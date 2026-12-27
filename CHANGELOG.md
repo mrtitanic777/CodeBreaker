@@ -60,6 +60,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - No rebuilt file of those checked keeps an address of the original as a plain number: tables in front of a file's code that read as instructions are
     carried as data (OLEAUT32, HLINK), code that reads as a text stays code (JOY.CPL, CDPLAYER, D3DIM), and an address written `0x40d368U` is seen (PACKAGER).
   - A function whose C gives no value is no longer refused for what the original happens to leave in EAX, unless something may read it.
+  - Code Microsoft moved behind all of a file's functions, because it seldom runs, belongs to the functions that go there. It was taken for part of the last
+    function, and 240 functions of OLEAUT32 were refused for its sake (1368 of its functions were assembly, 1064 are).
+  - A compare of a fixed number of bytes (`repe cmpsb`) no longer seems to take a flag from the caller, calls through a pointer in functions that nothing
+    names no longer lose the stack position, and a yes-or-no result is given as the whole of EAX.
+  - A small array on the stack read as one number is read, where the C gave its address (D3DIM, OLEAUT32, KERNEL32).
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

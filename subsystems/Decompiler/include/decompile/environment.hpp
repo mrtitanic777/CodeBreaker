@@ -117,6 +117,9 @@ symbols::driver_services::Table driver_table(knowledge::Knowledge& knowledge);
 // The methods a 32-bit C++ program's classes' tables hold (by its run-time type information): functions whether or not anything
 // calls them directly -- the starts the analyses add to the ones they find (analyze::image::load_pe).
 std::set<std::int64_t> table_methods(const formats::pe::Image& pe);
+// Where a module's functions start: the methods its classes' tables hold, and all the carve finds, which are the ones that are decompiled. (A function
+// only a pointer in the data leads to had no convention and none of its calls through a pointer counted: OLEAUT32's methods read their caller's registers.)
+std::set<std::int64_t> function_starts(const formats::pe::Image& pe);
 // What the description says of each function's convention, from the analysis's facts: takes `this` in ECX, takes two arguments
 // in ECX and EDX, returns a float in ST0.
 describe::Knowledge::Conventions conventions_of(const analyze::conventions::Facts& facts);

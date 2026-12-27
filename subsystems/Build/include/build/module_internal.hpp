@@ -168,7 +168,7 @@ public:
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
-    void values_read(std::size_t first, std::size_t end, Uses& out) const;   // `reads` and `leaves`, of the lines from `first` to `end`
+    void values_read(const std::vector<Assembly32::Line>& body, Uses& out) const;   // `reads` and `leaves`, of a function's lines
     // Whether it takes a number off the floating-point stack that it did not put there: what C calls it with is on the other stack.
     bool takes_floats(std::uint64_t start) const;
     // The functions at `wanted` ({start: the symbol others call it by}) as one source. `middles`: places inside them that data points at, each public as
@@ -197,7 +197,10 @@ private:
     void table_ends(std::size_t first, std::size_t end, Uses& out) const;
     int section(std::uint64_t address) const;
     Assembly32 listing_;
-    std::vector<std::uint64_t> starts_;
+    void set_apart();
+    std::vector<Assembly32::Line> whole(std::uint64_t start) const;   // a function's lines, and those of its pieces that stand somewhere else
+    std::vector<std::uint64_t> starts_;                               // the functions, and those pieces
+    std::set<std::uint64_t> apart_;                                   // the pieces: seldom used code, which Microsoft moved behind all the functions
     Read bytes_;
     std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
 };

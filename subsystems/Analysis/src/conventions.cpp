@@ -288,6 +288,37 @@ bool any_edx_does(const Function& fn, const std::unordered_map<Va, std::size_t>&
     return any && !register_inputs(without, index, clobbers).contains("edx");
 }
 
+// Whether the zero flag a function is entered with is never looked at although a repeated compare seems to: `mov ecx, 10h / repe cmpsb / jne` leaves the flag
+// as it was only for a count of 0. True for a function with such compares, each behind its own count in the straight line before it, the first of them before
+// anything goes by the flags.
+bool any_zero_flag_does(const Function& fn) {
+    static constexpr std::string_view kSets[] = {"cmp", "test", "add", "sub", "and", "or", "xor", "inc", "dec", "neg"};
+    const auto repeated = [](const Instruction& in) {
+        return in.mnemonic.starts_with("rep") && (in.mnemonic.find("cmps") != std::string::npos || in.mnemonic.find("scas") != std::string::npos);
+    };
+    bool any = false, set = false;   // (set: the flags are the function's own by now)
+    for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+        const Instruction& ins = fn.insns[i];
+        if (repeated(ins)) {
+            bool counted = false;
+            for (std::size_t k = i; k > 0 && !counted;) {
+                const Instruction& before = fn.insns[--k];
+                if (before.flow != Flow::None || before.addr + before.size != fn.insns[k + 1].addr) break;
+                if (!before.writes.contains("ecx")) continue;
+                counted = before.operands.size() == 2 && is_register(before.operands[0]) && before.operands[0].reg == "ecx" && is_immediate(before.operands[1]) &&
+                          ((before.mnemonic == "mov" && before.operands[1].value != 0) || (before.mnemonic == "or" && static_cast<std::int8_t>(before.operands[1].value) == -1));
+                if (!counted) break;
+            }
+            if (!counted) return false;
+            any = set = true;
+        } else if (!set) {
+            if (std::ranges::find(kSets, ins.mnemonic) != std::end(kSets)) set = true;
+            else if (ins.flow != Flow::None || ins.mnemonic.starts_with("set") || ins.mnemonic.starts_with("cmov") || ins.mnemonic == "pushfd" || ins.mnemonic == "lahf") return false;
+        }
+    }
+    return any;
+}
+
 // What a return leaves in eax, as far as the code before it says.
 enum class Sets { Unknown, Call, Value, Constant };
 struct ReturnKind {
@@ -634,6 +665,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             registers.erase("edx");
             fact.any_value.push_back("edx");
         }
+        if (image.bits() == 32 && any_zero_flag_does(fn)) fact.any_value.push_back("zf");
         for (const std::string& s : frame.saved) registers.erase(s);
         registers.erase("ebp");
         registers.erase("esp");

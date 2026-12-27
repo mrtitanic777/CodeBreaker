@@ -550,9 +550,9 @@ void setUp(Analysis& a, const Description& d) {
       PrintC::dataSegment = (uintb)r.second;
     }
   }
-  for (const Description::RegAt& r : d.regsAt) {   // (at a function's entry only: the default's, and this one)
+  for (const Description::RegAt& r : d.regsAt) {   // (at a function's entry only: what holds there already -- the direction flag is clear -- and this one)
     const Address at(m.getDefaultCodeSpace(), r.va);
-    TrackedSet set = m.context->getTrackedDefault();
+    TrackedSet set = m.context->getTrackedSet(at);
     set.emplace_back();
     set.back().loc = m.translate->getRegister(r.reg);
     set.back().val = (uintb)r.value;

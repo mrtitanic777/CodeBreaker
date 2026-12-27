@@ -245,6 +245,19 @@ CB_TEST("analyze.conventions.a_register_where_any_value_does_is_no_argument", []
     CB_CHECK(facts.at(0x401020).reg_args == std::vector<std::string>{"edx"});
 });
 
+CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
+    test::Asm a(0x401000);
+    a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret
+    a.raw({0x8B, 0xCA, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401020);            // mov ecx, edx: it may be 0
+    a.raw({0x0F, 0x94, 0xC0, 0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0xC3}).pad_to(0x401030);   // sete al first
+    Image image = program(a, {0x401000, 0x401010, 0x401020}, 0x401030);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).any_value == std::vector<std::string>{"zf"});
+    CB_CHECK(facts.at(0x401010).any_value.empty());
+    CB_CHECK(facts.at(0x401020).any_value.empty());
+});
+
 CB_TEST("analyze.conventions.names_are_the_functions_or_their_address", [] {
     test::Sample sample;
     ImageSpec spec = sample.spec();

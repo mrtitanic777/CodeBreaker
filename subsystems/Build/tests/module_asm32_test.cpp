@@ -394,6 +394,51 @@ CB_TEST("build.module_asm32.who_reads_what_a_function_leaves_in_eax_is_seen", []
     CB_CHECK(p.uses(0x1040).reads == (std::set<std::uint64_t>{0x1000}));
 });
 
+// OLEAUT32's seldom used code stands behind its last function, and 240 functions that go there and back were refused for that function's sake.
+CB_TEST("build.module_asm32.a_piece_of_a_function_behind_the_last_one_is_not_the_last_ones", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    test eax, eax");
+    line(0x1002, "L1002:");
+    line(0x1002, "    jz near L1040");
+    line(0x1008, "L1008:");
+    line(0x1008, "    ret");
+    line(0x1010, "L1010:");
+    line(0x1010, "    call L1020");
+    line(0x1015, "L1015:");
+    line(0x1015, "    ret");
+    line(0x1020, "L1020:");                  // (the last function, with a piece of its own behind the first one's)
+    line(0x1020, "    jz near L1050");
+    line(0x1026, "L1026:");
+    line(0x1026, "    call dword [eax + 0x4]");
+    line(0x1029, "L1029:");
+    line(0x1029, "    ret");
+    line(0x1040, "L1040:");
+    line(0x1040, "    call L1010");
+    line(0x1045, "L1045:");
+    line(0x1045, "    jmp near L1008");
+    line(0x1050, "L1050:");
+    line(0x1050, "    mov eax, [fs:0x0]");
+    line(0x1056, "L1056:");
+    line(0x1056, "    jmp near L1029");
+    const Pieces32 p(a, {0x1000, 0x1010, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.holder(0x1045) == std::optional<std::uint64_t>(0x1040));
+    CB_CHECK(p.uses(0x1000).branches == (std::set<std::uint64_t>{0x1010}));   // (what its piece calls, and no more)
+    CB_CHECK(!p.uses(0x1000).pointer);
+    CB_CHECK(!p.uses(0x1000).frame_chain);
+    CB_CHECK(p.uses(0x1020).branches.empty());
+    CB_CHECK(p.uses(0x1020).pointer);
+    CB_CHECK(p.uses(0x1020).frame_chain);
+    const auto none = [](std::uint64_t) { return std::optional<std::string>(); };
+    const auto called = [](std::uint64_t at) { return at == 0x1010 ? std::optional<std::string>("_other") : std::nullopt; };
+    const Pieces32::Object o = p.write({{0x1000, "_first"}}, {}, called, none);   // (as assembly it takes its piece along, and not the last function)
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(o.source.find("L1040:") != std::string::npos);
+    CB_CHECK(o.source.find("call _other") != std::string::npos);
+    CB_CHECK(o.source.find("L1020:") == std::string::npos);
+});
+
 // KERNEL32's row of returns behind its handler of a fault: only the first was kept, and RealAudio Player crashed.
 CB_TEST("build.module_asm32.a_function_entered_at_a_distance_is_seen_and_kept_whole", [] {
     Assembly32 a;

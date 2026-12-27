@@ -483,6 +483,19 @@ void PrintC::opTypeCast(const PcodeOp *op)
       return;
     }
   }
+  // CodeBreaker: a small array read whole as one number (`char head[2]`, read as a short). Its name alone is its address in C: what is there is read
+  // through a pointer. (D3DIM's _fltout gave the place of its buffer for the exponent in it.)
+  const Varnode *in = op->getIn(0);
+  const Symbol *whole = (in->isConstant() || in->isImplied()) ? (const Symbol *)0 : in->getHigh()->getSymbol();
+  if (whole != (const Symbol *)0 && whole->getType()->getMetatype() == TYPE_ARRAY && whole->getType()->getSize() == in->getSize() &&
+      dt->getMetatype() != TYPE_ARRAY && dt->getMetatype() != TYPE_STRUCT && dt->getSize() == in->getSize()) {
+    AddrSpace *spc = glb->getDefaultDataSpace();
+    pushOp(&dereference,op);
+    pushOp(&typecast,op);
+    pushType(glb->types->getTypePointer(spc->getAddrSize(),dt,spc->getWordSize()));
+    pushVn(in,op,mods);
+    return;
+  }
   if (!option_nocasts) {
     pushOp(&typecast,op);
     pushType(dt);

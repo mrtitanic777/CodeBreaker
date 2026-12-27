@@ -118,7 +118,7 @@ public:
     }
     Conventions conventions(const stdfs::path& module) override {
         const formats::pe::Image pe = formats::pe::Image::open(module);
-        analyze::Image image = analyze::image::load_pe(pe, decompile::environment::table_methods(pe));
+        analyze::Image image = analyze::image::load_pe(pe, decompile::environment::function_starts(pe));
         const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
         const analyze::conventions::Facts facts = analyze::conventions::functions(image, graph);
         return decompile::environment::conventions_of(image, facts, *this);

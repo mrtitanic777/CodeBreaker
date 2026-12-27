@@ -15,6 +15,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "formats/pe_functions.hpp"
 #include "formats/powerpc_image.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "symbols/name_data.hpp"
@@ -245,6 +246,16 @@ std::set<std::int64_t> table_methods(const formats::pe::Image& pe) {
     return out;
 }
 
+std::set<std::int64_t> function_starts(const formats::pe::Image& pe) {
+    std::set<std::int64_t> out = table_methods(pe);
+    try {
+        const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::from_image(pe);
+        for (const auto& [start, function] : carve.functions()) out.insert(static_cast<std::int64_t>(start));
+    } catch (const Error&) {   // (code the carve cannot read: the analysis finds its own)
+    }
+    return out;
+}
+
 describe::Knowledge::Conventions conventions_of(const analyze::conventions::Facts& facts) {
     describe::Knowledge::Conventions out;
     for (const auto& [va, fact] : facts) {
@@ -341,7 +352,7 @@ struct Analysis {
     analyze::call_graph::Graph graph;
     analyze::conventions::Facts facts;
     explicit Analysis(const formats::pe::Image& pe)
-        : image(analyze::image::load_pe(pe, table_methods(pe))), graph(analyze::call_graph::build(image)),
+        : image(analyze::image::load_pe(pe, function_starts(pe))), graph(analyze::call_graph::build(image)),
           facts(analyze::conventions::functions(image, graph)) {}
 };
 

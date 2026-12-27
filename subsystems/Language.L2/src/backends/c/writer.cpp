@@ -1184,6 +1184,8 @@ std::string result_shown_base(const ir::Type* ret, bool& has) {
     TypeStack ts = type_stack(ret);
     has = true;
     if (ts.base == "void" && now->has("int_result")) return "int";
+    // (a truth value or an unsigned byte fills all of EAX, as a BOOL does: `sbb eax, eax / neg eax`; to a C caller the value is the same)
+    if (ts.mods.empty() && (ts.base == "bool" || ts.base == "uint1") && now->has("int_result")) return "int";
     if (ts.base == "void" && now->has("uint8_result")) {
         now->out.novalue = true;
         return "uint8";
