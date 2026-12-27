@@ -405,7 +405,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
         // What reaches one of them with values in registers is one too: a jump into its middle (`mov cl, 2 / mov edx, 71000h / jmp` into the thunks'
         // common end), a call of one that reads registers its C says nothing set.
-        static const Regex given(R"(\b(?:in_(?!EAX\b|FS_OFFSET\b)[A-Z]\w*|unaff_\w+)\b)");
+        // (The segment registers are nobody's to give: they hold the same everywhere, and one that loads them is one of these itself.)
+        static const Regex given(R"(\b(?:in_(?!(?:EAX|[C-G]S|SS|[FG]S_OFFSET)\b)[A-Z]\w*|unaff_(?![FG]S_OFFSET\b)\w+)\b)");
         std::map<std::uint64_t, bool> reads;
         const auto reads_registers = [&](std::uint64_t start) {
             const auto [it, first] = reads.try_emplace(start, false);

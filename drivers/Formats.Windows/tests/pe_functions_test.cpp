@@ -352,6 +352,40 @@ CB_TEST("formats.pe_functions.an_identifier_and_a_table_the_code_pushes_are_no_f
     CB_CHECK(!begins({0x68, 0x36, 0x52, 0, 0, 0xA1, 0x80, 0x10, 0x40, 0, 0x50, 0xFF, 0xD0, 0xC3}, 0));
 });
 
+// KERNEL32's checks of what a program hands over end with a jump to the function itself, which nothing else goes to: a function, and not the check's.
+CB_TEST("formats.pe_functions.the_function_behind_a_check_of_its_arguments_is_one", [] {
+    const auto begins = [](std::vector<std::uint8_t> end) {
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint32_t rva = image.exports().front().rva;
+        const std::size_t at = static_cast<std::size_t>(image.file_offset(rva).value());
+        // sub edx, edx / push 10001000h / push fs:[edx] / mov fs:[edx], esp / mov ecx, [esp+0Ch] / mov al, [ecx]
+        std::vector<std::uint8_t> code = {0x2B, 0xD2, 0x68, 0, 0x10, 0, 0x10, 0x64, 0xFF, 0x32, 0x64, 0x89, 0x22, 0x8B, 0x4C, 0x24, 0x0C, 0x8A, 0x01};
+        code.insert(code.end(), end.begin(), end.end());
+        const std::uint32_t behind = static_cast<std::uint32_t>(code.size()) + 1;
+        code.insert(code.end(), {0x90, 0x33, 0xC0, 0x8B, 0x4C, 0x24, 0x04, 0xC2, 4, 0});   // nop / xor eax, eax / mov ecx, [esp+4] / ret 4
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(at));
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(static_cast<pf::Va>(image.header().image_base + rva + behind));
+    };
+    CB_CHECK(begins({0x64, 0x8F, 0x02, 0x83, 0xC4, 4, 0xEB, 1}));                       // pop fs:[edx] / add esp, 4 / jmp
+    CB_CHECK(begins({0x64, 0x8F, 0x02, 0x83, 0xC4, 8, 0x5F, 0xE9, 1, 0, 0, 0}));        // ... with a register taken off as well
+    CB_CHECK(!begins({0x64, 0x8F, 0x02, 0x90, 0x90, 0x90, 0xEB, 1}));
+});
+
+// Visual C++ 2 has a function with a `__try` read the chain of handlers before it makes its frame: one function, not two.
+CB_TEST("formats.pe_functions.a_function_that_reads_the_handlers_before_its_frame_is_one", [] {
+    Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+    const pe::Image image = pe::Image::parse(file);
+    const std::uint32_t rva = image.exports().front().rva;
+    // xor eax, eax / ret / mov eax, fs:[0] / push ebp / mov ebp, esp / push -1 / mov esp, ebp / pop ebp / ret
+    const std::vector<std::uint8_t> code = {0x33, 0xC0, 0xC3, 0x64, 0xA1, 0, 0, 0, 0, 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x8B, 0xE5, 0x5D, 0xC3};
+    std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
+    const pf::PeCarve carve = pf::PeCarve::from_image(pe::Image::parse(file));
+    const pf::Va at = static_cast<pf::Va>(image.header().image_base + rva);
+    CB_CHECK(carve.functions().contains(at + 3));
+    CB_CHECK(!carve.functions().contains(at + 9));
+});
+
 // AVIFIL32 exports identifiers that lie among its code.
 CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));

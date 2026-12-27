@@ -28,22 +28,22 @@
  ],
  "code": {
   "added": 35,
-  "changed": 2095,
-  "identical": 116,
+  "changed": 2101,
+  "identical": 110,
   "to_bytes": 2246
  },
  "counts": {
   "added": 5,
   "changed": 7,
-  "identical": 13,
-  "identical_bytes": 13,
+  "identical": 12,
+  "identical_bytes": 12,
   "identical_text": 0,
   "removed": 9
  },
  "from": {
   "bytes": 2334,
   "code": 3584,
-  "functions": 29,
+  "functions": 28,
   "kind": "pe",
   "name": "tracert.exe"
  },
@@ -96,7 +96,7 @@
    "from_name": "sub_001240",
    "how": "bytes",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     44,
     44
@@ -152,7 +152,7 @@
    "from_name": "sub_001832",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -166,7 +166,7 @@
    "from_name": "sub_001838",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -180,7 +180,7 @@
    "from_name": "sub_00183E",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -194,7 +194,7 @@
    "from_name": "sub_001844",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -208,7 +208,7 @@
    "from_name": "sub_00184A",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -222,7 +222,7 @@
    "from_name": "sub_001850",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -236,7 +236,7 @@
    "from_name": "sub_001856",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -250,7 +250,7 @@
    "from_name": "sub_00185C",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -264,7 +264,7 @@
    "from_name": "sub_001862",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -276,37 +276,23 @@
   {
    "from": "1f81868",
    "from_name": "sub_001868",
-   "how": "position",
-   "level": "bytes",
-   "score": 1.0,
-   "sizes": [
-    6,
-    6
-   ],
-   "status": "identical",
-   "to": "1001860",
-   "to_name": "sub_001860"
-  },
-  {
-   "from": "1f8186e",
-   "from_name": "sub_00186E",
    "how": "calls",
    "level": "",
-   "score": 0.541,
+   "score": 0.547,
    "sizes": [
-    199,
-    324
+    205,
+    330
    ],
    "status": "changed",
-   "to": "1001866",
-   "to_name": "sub_001866"
+   "to": "1001860",
+   "to_name": "sub_001860"
   },
   {
    "from": "1f8194e",
    "from_name": "sub_00194E",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -320,7 +306,7 @@
    "from_name": "sub_00195A",
    "how": "calls",
    "level": "bytes",
-   "score": 1.0,
+   "score": 1,
    "sizes": [
     6,
     6
@@ -380,7 +366,7 @@
  "to": {
   "bytes": 2246,
   "code": 3584,
-  "functions": 25,
+  "functions": 24,
   "kind": "pe",
   "name": "tracert.exe"
  }

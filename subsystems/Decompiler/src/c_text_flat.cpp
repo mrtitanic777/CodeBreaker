@@ -102,6 +102,33 @@ std::string flat_trimmed(std::string_view s) { return std::string(text::trim(s))
 
 std::string flat_name_of_alias(const std::string& name, std::int64_t width) { return name + "_" + std::to_string(width); }
 
+// What a tree's type says a pointer points to, of the numbers: "int2", "uint1", "xunknown4", "float8"; empty for the rest.
+std::string flat_pointee(const Json& type) {
+    if (!type.is_object() || type.value("kind", "") != "ptr" || !type.contains("to") || !type["to"].is_object()) return "";
+    const Json& to = type["to"];
+    const std::string kind = to.value("kind", "");
+    static const std::map<std::string, std::string, std::less<>> kNumbers{{"i8", "int1"}, {"i16", "int2"}, {"i32", "int4"}, {"i64", "int8"}, {"u8", "uint1"},
+                                                                          {"u16", "uint2"}, {"u32", "uint4"}, {"u64", "uint8"}, {"f32", "float4"}, {"f64", "float8"}};
+    if (const auto number = kNumbers.find(kind); number != kNumbers.end()) return number->second;
+    const std::string name = kind == "class" ? to.value("name", "") : "";
+    return name == "xunknown1" || name == "xunknown2" || name == "xunknown4" || name == "xunknown8" ? name : "";
+}
+
+// The globals of a tree that hold pointers (`pxRam00403000`), and what each points to there: the name says neither how wide it is nor, of an unknown, anything.
+void flat_pointees(const Json& node, std::map<std::string, std::set<std::string>>& out) {
+    if (node.is_array()) {
+        for (const Json& n : node) flat_pointees(n, out);
+        return;
+    }
+    if (!node.is_object()) return;
+    if (node.value("node", "") == "Name" && node.contains("sym") && node["sym"].is_object() && node.contains("type")) {
+        const std::string name = node["sym"].value("name", "");
+        if (const auto ram = internal::parse_ram_name(name); ram && ram->first.size() > 1 && ram->first[0] == 'p') out[name].insert(flat_pointee(node["type"]));
+    }
+    for (const auto& [key, value] : node.items())
+        if (key != "type" && key != "sym") flat_pointees(value, out);
+}
+
 // The calls through a pointer of a function's C, `(*p)(x)`, as calls of C functions: `(*(ccode *)p)(x)`. `code` is a function that removes its own
 // arguments, as Windows' are; called as one, a C function left them on the stack, and what the caller saved there came back wrong.
 std::string flat_as_c_calls(std::string_view text) {
@@ -155,6 +182,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         return it == got.notes.end() ? nullptr : &it->second;
     };
     std::map<std::string, std::optional<std::int64_t>> takes_of;
+    std::map<std::string, std::map<std::string, std::string>> points_to;   // a global that holds a pointer -> function -> what it points to there
     for (const std::string& n : order) {
         FunctionNotes* facts = notes_of(n);
         if (facts != nullptr) struct_notes.insert(struct_notes.end(), facts->structs.begin(), facts->structs.end());
@@ -167,6 +195,10 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (facts->l2 != nullptr) {
             const Json doc = document_json(*facts);
             named[n] = library.module_names32(doc);
+            std::map<std::string, std::set<std::string>> pointees;
+            flat_pointees(doc, pointees);
+            for (const auto& [global, types] : pointees)
+                if (types.size() == 1 && !types.begin()->empty()) points_to[global][n] = *types.begin();
             // (how many arguments each function's definition takes, of those not __cdecl: a call that passes another number is
             // made through a pointer)
             takes_of[n] = library.takes32(library.signature(doc));
@@ -209,6 +241,22 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         std::string ty = called_through.contains(key) ? "code *" : pre == "pc" ? "char *" : (pre[0] == 'i' ? "int" + std::to_string(size) : by_size(size));
         if (pre[0] == 'p' && pre.size() > 1 && ty != "code *") ty = ram_type(pre, size, false);   // a pointer, by the decompiler's own naming (piRam: int *)
         const bool is_pointer = ty.ends_with("*");
+        // ... to what most functions have it point to: a byte stored through `pxRam00403000` was four, declared by its name alone. One that has it point to
+        // something else uses a name of its own.
+        if (const auto to = points_to.find(key); to != points_to.end() && is_pointer && ty != "code *" && ty != "char *") {
+            std::map<std::string, std::size_t> count;
+            for (const auto& [function, type] : to->second) ++count[type];
+            const std::string most = std::ranges::max_element(count, {}, [](const auto& c) { return c.second; })->first;
+            ty = most + " *";
+            for (const auto& [function, type] : to->second) {
+                if (type == most) continue;
+                const std::string alias = key + "_" + type;
+                aliases[function].try_emplace(key, alias);
+                pointers.insert(alias);
+                const std::string macro = "#define " + alias + " (*(" + type + " * *)0x" + addr + ")";
+                if (std::ranges::find(macros, macro) == macros.end()) macros.push_back(macro);
+            }
+        }
         macros.push_back("#define " + key + " (*(" + ty + " *)0x" + addr + ")");
         if (is_pointer) pointers.insert(key);
         if (underscored.contains("_" + key)) {
@@ -236,6 +284,8 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     std::map<std::string, std::int64_t> takes;
     for (const std::string& n : order)
         if (const auto it = takes_of.find(n); it != takes_of.end() && it->second) takes[n] = *it->second;
+    for (const Va va : services.hand_on(module))   // (each call with its own count: no one number is right)
+        if (const auto it = got.by_va.find(va); it != got.by_va.end()) takes[it->second] = -1;
 
     std::map<std::string, std::string> declared;
     std::map<std::string, ModuleFacts> written_of;

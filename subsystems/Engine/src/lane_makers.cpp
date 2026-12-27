@@ -70,6 +70,10 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
     services.compilable = [&decompiler](const stdfs::path& module, const std::vector<decompile::c_text::Va>& functions, const stdfs::path& work) {
         return decompile::c_text::compilable32(decompiler, module, functions, work);
     };
+    services.hand_on = [&env](const stdfs::path& module) {
+        const std::set<decompile::c_text::Va> found = env.knowledge().conventions(module).hand_on;
+        return std::vector<std::uint64_t>(found.begin(), found.end());
+    };
     services.pointer_calls = [&env](const stdfs::path& module) {
         std::map<std::uint64_t, std::int64_t> out;
         for (const auto& [site, call] : env.knowledge().conventions(module).pointer_calls)

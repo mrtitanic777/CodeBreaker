@@ -291,6 +291,7 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         return at == std::string::npos ? std::nullopt : knowledge.win32_argument_bytes(name.substr(0, at), name.substr(at + 1));
     };
     for (const analyze::Va start : std::vector<analyze::Va>(image.functions())) {
+        if (image.bits() == 32 && analyze::pointer_calls::hands_on(image.function(start))) out.hand_on.insert(start);
         std::int64_t arguments = 0;
         for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes, &arguments))
             out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start};

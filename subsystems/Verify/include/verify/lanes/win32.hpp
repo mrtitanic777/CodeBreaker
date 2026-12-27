@@ -67,7 +67,8 @@ public:
     // gives memory, in inputs of their own. 54: each of the first calls a run answers can have an answer of its own, and give values back through pointers to
     // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
-    static constexpr int kRev = 55;
+    // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
+    static constexpr int kRev = 56;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -190,6 +191,8 @@ public:
         std::function<std::optional<std::int64_t>(std::string_view dll, std::string_view name)> import_argc = {};
         // The starts of the functions the thunk compiler generated in a flat-thunk module: not C, not rebuilt, and entered as imports.
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs = {};
+        // The functions of a module that hand their call on to code outside it, which takes off the arguments of each call.
+        std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> hand_on = {};
         // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (0 where the caller does). Those
         // nothing says it of are left out.
         std::function<std::map<std::uint64_t, std::int64_t>(const std::filesystem::path& module)> pointer_calls = {};

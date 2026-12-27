@@ -54,6 +54,10 @@ struct Win32Stubs {
     std::map<std::string, std::optional<std::int64_t>> argc;          // name -> arguments its `ret N` removes (none: not a whole number)
 };
 
+// What a function that hands its call on is entered as (Services::hand_on): an import of this module's. (Not "THUNK": those calls are no part of what a
+// function does, is_noise; these are, with their arguments.)
+inline constexpr std::string_view kHandsOn = "GATE";
+
 // What of the original program each function's runs can depend on: the code it leads to, and what every run is given of the program. Two programs in
 // which a function has the same footprint run it alike -- as far as the runs stay inside it, which is asked of each (`holds`).
 class Win32Footprints {

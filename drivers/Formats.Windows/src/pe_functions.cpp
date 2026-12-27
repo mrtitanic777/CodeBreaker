@@ -373,13 +373,27 @@ bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std
     return false;
 }
 
+// KERNEL32 looks at what a program hands over before the function itself does, in assembly: `push handler / push fs:[edx] / mov fs:[edx], esp`, a read of
+// each place, `pop fs:[edx] / add esp, n / pop edi / jmp function`. -> the function, where the instruction at `at` is that `pop`.
+std::optional<Va> checked_function(const CodeSection& s, std::size_t at) {
+    static constexpr std::array<std::uint8_t, 5> kTakenOff = {0x64, 0x8F, 0x02, 0x83, 0xC4};   // pop fs:[edx]; add esp, n
+    const std::span<const std::uint8_t> d = s.data;
+    if (at + kTakenOff.size() > d.size() || !std::ranges::equal(d.subspan(at, kTakenOff.size()), kTakenOff)) return std::nullopt;
+    std::size_t k = at + kTakenOff.size() + 1;
+    while (k < d.size() && d[k] >= 0x58 && d[k] <= 0x5F) ++k;   // pop register
+    if (k + 5 > d.size()) return std::nullopt;
+    if (d[k] == 0xEB) return s.va + static_cast<Va>(k + 2) + static_cast<Va>(static_cast<std::int32_t>(static_cast<std::int8_t>(d[k + 1])));
+    if (d[k] != 0xE9) return std::nullopt;
+    return s.va + static_cast<Va>(k + 5) + (d[k + 1] | (d[k + 2] << 8) | (d[k + 3] << 16) | (static_cast<Va>(d[k + 4]) << 24));
+}
+
 // The linear sweep, the function starts (exports, the entry point, direct-call targets in code, standard prologues) and
 // the extents start-to-next-start. `detail`: read call targets from Capstone's operand detail (and keep the lists of
 // decoded addresses and call targets); without it only the functions are wanted and the target is read off the operand text.
 Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, std::string>& exports,
                       std::optional<Va> entry, bool detail, const Kept& kept, const std::set<Va>& also = {}) {
     Decoder decoder(detail);
-    std::unordered_set<Va> decoded, called, constants;
+    std::unordered_set<Va> decoded, called, constants, checked;
 
     // The sweep: every section from its start; a byte that does not decode is stepped over.
     for (const CodeSection& s : sections) {
@@ -395,6 +409,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
                 continue;
             }
             decoded.insert(static_cast<Va>(ins->address));
+            if (const auto behind = checked_function(s, static_cast<std::size_t>(ins->address - s.va))) checked.insert(*behind);
             if (auto t = call_target_of(*ins, detail)) called.insert(*t);
             else if (auto k = constant_of(*ins)) {
                 // (not the handler a frame installs: `push -1 / push handler / mov eax, fs:[0]` -- it is the function's own)
@@ -416,6 +431,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (section_holding(sections, a) != nullptr) starts.insert(a);
     for (Va t : called)
         if (section_holding(sections, t) != nullptr) starts.insert(t);
+    for (Va t : checked)
+        if (section_holding(sections, t) != nullptr && decoded.contains(t)) starts.insert(t);
     // a code address the code pushes as a constant, at an instruction just after one that ends a function: a function no call reaches,
     // whose address is handed on (a constructor for the runtime's array loops). A return address kept as a number follows a call.
     const auto first_word = [&](Va k) {
@@ -460,11 +477,17 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         starts.insert(k);
         followed.insert(k);
     }
+    // (Visual C++ 2 reads the chain of handlers before it makes the frame of a function with a `__try`: `mov eax, fs:[0] / push ebp / mov ebp, esp` begins there)
+    static constexpr std::array<std::uint8_t, 6> kReadsChain = {0x64, 0xA1, 0, 0, 0, 0};
     for (const CodeSection& s : sections) {
         const std::size_t n = s.data.size();
         const std::uint8_t* d = s.data.data();
         for (std::size_t i = 0; i + 4 < n; ++i) {   // a prologue starts at an index with four bytes behind it
-            if (d[i] == 0x55 && d[i + 1] == 0x8b && d[i + 2] == 0xec) starts.insert(s.va + static_cast<Va>(i));
+            if (d[i] == 0x55 && d[i + 1] == 0x8b && d[i + 2] == 0xec) {
+                const bool behind = i >= kReadsChain.size() && std::equal(kReadsChain.begin(), kReadsChain.end(), d + (i - kReadsChain.size())) &&
+                                    decoded.contains(s.va + static_cast<Va>(i - kReadsChain.size()));
+                starts.insert(s.va + static_cast<Va>(behind ? i - kReadsChain.size() : i));
+            }
             else if (d[i] == 0x8b && d[i + 1] == 0xff && d[i + 2] == 0x55 && d[i + 3] == 0x8b && d[i + 4] == 0xec)
                 starts.insert(s.va + static_cast<Va>(i));
         }

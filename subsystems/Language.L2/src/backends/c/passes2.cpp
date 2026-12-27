@@ -2594,7 +2594,8 @@ void p_fit_calls(Nodes& nodes, const std::set<std::string>&) {
         const X t = e.get("target");
         if (!t.is_none() && t.get("node") == "Name" && !in_whole(t) && takes->count(name_of(t)) &&
             static_cast<std::int64_t>(py::truthy(e.get("args")) ? e.get("args").size() : 0) != takes->at(name_of(t)))
-            rewrite(t, [](const X& x) { return "((int4 (*)())" + name_of(x) + ")"; });
+            // (-1: a function that hands on, and what it hands on to takes off the arguments of each call)
+            rewrite(t, [own = takes->at(name_of(t)) < 0](const X& x) { return (own ? "((int4 (__stdcall *)())" : "((int4 (*)())") + name_of(x) + ")"; });
     }
 }
 

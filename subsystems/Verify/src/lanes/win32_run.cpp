@@ -390,6 +390,7 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.stub_ret = v.stub_ret.value_or(0);
     o.answers = v.answers;
     if (v.given_back) o.given_back = emulate::native_trace::GivenBack{Win32Lane::kSafe, *v.given_back};
+    o.counted_by_call = [](const emulate::native_trace::ImportName& n) { return n.dll == kHandsOn; };
     o.uncounted = [](const emulate::native_trace::ImportName& n) { return Win32Lane::is_noise(n.dll + "!" + n.name); };
     if (v.memory)
         o.memory = emulate::native_trace::GivenMemory{[](const emulate::native_trace::ImportName& n) { return Win32Lane::gives_memory(n.name); }, Win32Lane::kBlocks,
@@ -408,14 +409,14 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     if (v.pads) {   // a rebuild: what the original's calls took, in their order (its own code is laid out by another compiler, and nothing was worked out of it)
         o.pad_count = [&pads = *v.pads, next = std::size_t{0}](std::uint64_t, std::int64_t pad) mutable -> std::int64_t {
             if (next < pads.size()) return pads[next++].second;
-            const std::string name = std::format("CALLBACK.{}", pad);
+            const std::string name = pad < 0 ? std::format("{}.", kHandsOn) : std::format("CALLBACK.{}", pad);
             for (std::size_t i = pads.size(); i-- > 0;)   // (past what was recorded: as the last call of the same one)
-                if (pads[i].first == name) return pads[i].second;
+                if (pad < 0 ? pads[i].first.starts_with(name) : pads[i].first == name) return pads[i].second;
             return -1;
         };
     } else {
         o.pad_count = [&calls = context.pointer_calls](std::uint64_t ret, std::int64_t) -> std::int64_t {
-            constexpr std::uint64_t kShortest = 2, kLongest = 7;   // of a call through a pointer
+            constexpr std::uint64_t kShortest = 2, kLongest = 7;   // of a call through a pointer (`call function`: 5)
             const auto after = calls.lower_bound(ret);
             if (after == calls.begin()) return -1;
             const auto& [site, dwords] = *std::prev(after);
@@ -427,7 +428,10 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.shadow = shadow;
     // How a run enters the stubs: as imports, each with its argument count. The same for a fingerprint run and a branch-logged one, so that
     // the inputs aimed at branches are chosen on the program the judge runs.
-    for (const auto& [address, name] : context.stubs.at) o.stub_at.push_back(emulate::native_trace::Sentinel{address, {"THUNK", name}});
+    for (const auto& [address, name] : context.stubs.at) {
+        const bool hands_on = name.starts_with(kHandsOn);
+        o.stub_at.push_back(emulate::native_trace::Sentinel{address, {hands_on ? std::string(kHandsOn) : "THUNK", name}});
+    }
     o.argc = [&context](const emulate::native_trace::ImportName& n) -> std::optional<std::int64_t> {
         if (n.dll == "THUNK") {
             const auto it = context.stubs.argc.find(n.name);
@@ -585,7 +589,7 @@ std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fin
     std::vector<std::pair<std::string, std::int64_t>> out;
     for (const std::string& call : original.deps) {
         const std::size_t open = call.find('(');
-        if (!call.starts_with("CALLBACK.") || open == std::string::npos) continue;
+        if (!(call.starts_with("CALLBACK.") || call.starts_with(std::format("{}.", kHandsOn))) || open == std::string::npos) continue;
         const std::string_view args = std::string_view(call).substr(open + 1, call.size() - open - 2);
         out.emplace_back(call.substr(0, open), args.empty() ? 0 : 1 + std::ranges::count(args, ','));
     }

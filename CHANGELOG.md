@@ -73,6 +73,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     the original's address away and Windows 95's Lights and Guide crashed (CRTDLL, MSVCRT20, SHELL32, RA32, DUNZIPNT, RAGUI32).
   - A place inside a function that no list has as a function of its own is written once. FM20's assembly had one twice and was refused as a whole: 531 of its
     functions were missing and none was checked; now none is missing.
+  - KERNEL32: 714 of its 2,068 functions come back as C, where 464 did.
+    - Each call of its way into the drivers has the arguments it had. How many there are differs from service to service, and two were written for all:
+      SetupComm lost two of its three, and was taken for right. The judge now enters that way as an import and compares what each call hands over.
+    - The function behind the check of its arguments is found where nothing else leads to it: 67 more functions.
+    - A function whose `__try` is set up before its frame is one function: it was cut in two, 4,339 times in 189 files.
+    - A global that holds a pointer is declared with what it points to: a byte stored through one was four.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

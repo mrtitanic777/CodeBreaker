@@ -127,6 +127,7 @@ struct TraceOptions {
     std::int64_t stub_ret = 0;
     std::vector<std::int64_t> answers;                   // what the first of them return instead, in order (native_trace::Options)
     std::function<bool(const native_trace::ImportName&)> uncounted;
+    std::function<bool(const native_trace::ImportName&)> counted_by_call;   // stand-ins whose arguments `pad_count` counts, call by call
     std::optional<native_trace::GivenBack> given_back;   // what they give back through pointers to local variables
     std::int64_t stub_cleanup = 0;
     ImportArgc argc;                                     // empty: the Tracer's default

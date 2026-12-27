@@ -198,6 +198,11 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         }
     }
 
+    // Nor is KERNEL32's way into the drivers C: what lies behind it is not there, and takes off as many arguments as each call has.
+    if (services_.hand_on)
+        for (const std::uint64_t va : services_.hand_on(module_path))
+            if (stub_addresses.insert(va).second) ctx->stubs.at[va] = std::format("{}_{:x}", kHandsOn, va);
+
     // Only functions with a known address are built. The rest are library routines recognised by signature (__allshl, _memcpy): they belong to the
     // C runtime, which is linked.
     std::vector<std::string> placed;

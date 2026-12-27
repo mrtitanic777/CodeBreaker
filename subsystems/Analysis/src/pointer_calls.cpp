@@ -225,6 +225,10 @@ struct Solver {
             const auto f = facts.find(*ins.target);
             if (f == facts.end()) return std::nullopt;
             if (f->second.thunk_of && f->second.shape == conventions::Shape::ImportThunk) return imports(*f->second.thunk_of);
+            if (hands_on(image.function(*ins.target))) {
+                pointer = true;
+                return std::nullopt;
+            }
             for (const Instruction& in : image.function(*ins.target).insns)   // (`_chkstk`: it leaves with more stack than it came with)
                 if ((in.mnemonic == "mov" || in.mnemonic == "xchg") && in.writes.contains("esp") && in.operands.size() == 2 && !is_register(in.operands[1], "ebp")) plain = false;
             return f->second.removes;
@@ -396,6 +400,10 @@ struct Solver {
             for (const Unknown& u : unknown) {
                 if (!u.ask) continue;
                 const Va at = code[u.at].addr;
+                if (code[u.at].target) {   // (a function that hands on: no method)
+                    out[at] = {-1, false, false, false};
+                    continue;
+                }
                 const bool near = takes_ecx(u.at);
                 const SameValues::Object object = near ? SameValues::Object::No : same.handed_over(u.at);
                 if (object == SameValues::Object::Yes) left_there.insert(at);
@@ -483,6 +491,17 @@ struct Solver {
 };
 
 }  // namespace
+
+bool hands_on(const Function& function) {
+    for (const Instruction& in : function.insns) {
+        if (in.mnemonic == "pop" && !in.operands.empty()) {
+            const Operand& to = in.operands[0];
+            return to.kind == Operand::Kind::Memory && to.base == "esp" && to.index.empty() && to.value == 0;
+        }
+        if (in.flow != Flow::None || in.writes.contains("esp")) return false;   // (what it pushed itself is no return address)
+    }
+    return false;
+}
 
 std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments) {
     if (image.bits() != 32) return {};

@@ -29,7 +29,11 @@ struct Call {
 // The bytes of arguments an import removes ("USER32!MessageBoxA"): nullopt when not known.
 using ImportBytes = std::function<std::optional<std::int64_t>(const std::string& name)>;
 
-// The calls through a pointer of one function (32-bit code) whose arguments are known, by the call's address.
+// Whether a function hands its call on to code that takes off its arguments, as many as there are: it moves its return address over its first argument
+// (`mov eax, [esp+4] / pop [esp] / call far [gate]`, KERNEL32's way into the drivers, whose services take one to nine). Each call of it has its own count.
+bool hands_on(const Function& function);
+
+// The calls through a pointer, and of a function that hands on, of one function (32-bit code) whose arguments are known, by the call's address.
 // `arguments`, when given, is set to the bytes of its own arguments the function is seen to reach by ESP (`[esp + 18h]` after two pushes and a call): what
 // a function without a frame reads after its first call is only known from the depth there.
 std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments = nullptr);

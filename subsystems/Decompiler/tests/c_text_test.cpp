@@ -50,6 +50,8 @@ struct Typed final : nl::StandIn {
             n.names = {"uRam00403000", "uRam00403004", "_uRam00403004", "pcRam00403010", "cRam00403020"};
             n.calls = {"MessageBoxA", "sub_401000"};
             n.called_through = {"cRam00403020"};
+        } else if (function.starts_with("points_")) {
+            n.names = {"pxRam00403030"};
         } else {
             n.names = {"uRam00403000", "func_0x00010100"};
         }
@@ -292,6 +294,29 @@ CB_TEST("decompile.c_text.constants", [] {
 });
 
 // ---- a 32-bit module ------------------------------------------------------------------------------------------------------------
+
+// A global that holds a pointer is declared by what the functions have it point to, not by its name: KERNEL32 stores a byte through one, and four were stored.
+CB_TEST("decompile.c_text.a_global_pointer_points_to_what_the_code_uses", [] {
+    Stand stand;
+    auto arena = std::make_shared<cb::Arena>();
+    stand.decompiled.arena = arena;
+    std::int64_t at = 0x401000;
+    for (const auto& [name, type] : {std::pair<string, string>{"points_a", "xunknown1"}, {"points_b", "xunknown1"}, {"points_c", "xunknown2"}}) {
+        stand.decompiled.order.push_back(name);
+        stand.decompiled.texts.insert_or_assign(name, "int f(){}");
+        stand.decompiled.by_va[at] = name;
+        at += 0x100;
+        ct::FunctionNotes notes = notes_of(*arena, name);
+        notes.l2_exact_json = R"({"node":"MethodDecl","name":")" + name + R"(","body":[{"node":"Unary","op":"*","x":{"node":"Name","type":{"kind":"ptr","space":"flat","to":{"kind":"class","name":")" +
+                              type + R"("}},"sym":{"kind":"global","name":"pxRam00403030"}}}]})";
+        stand.decompiled.notes[name] = notes;
+    }
+    const ct::Compilable32 m = ct::compilable32(stand, "demo.dll", {}, "out");
+    CB_CHECK(has(m.preamble, "#define pxRam00403030 (*(xunknown1 * *)0x00403030)"));
+    CB_CHECK(has(m.preamble, "#define pxRam00403030_xunknown2 (*(xunknown2 * *)0x00403030)"));
+    CB_CHECK(stand.seen.at("points_a").aliases.empty());
+    CB_CHECK(stand.seen.at("points_c").aliases.at("pxRam00403030") == "pxRam00403030_xunknown2");
+});
 
 CB_TEST("decompile.c_text.compilable32", [] {
     Stand stand;

@@ -12,7 +12,8 @@ namespace pc = cb::analyze::pointer_calls;
 
 constexpr Va kCode = 0x401000;
 
-static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments = nullptr) {
+// `second`: where another function begins behind the one asked about.
+static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments = nullptr, Va second = 0) {
     ImageSpec spec;
     spec.kind = ImageKind::Pe;
     spec.bits = 32;
@@ -24,7 +25,8 @@ static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments 
     code.initialised = static_cast<Va>(a.bytes().size());
     code.name = ".text";
     spec.spans.push_back(code);
-    spec.functions.push_back({kCode, a.here()});
+    spec.functions.push_back({kCode, second != 0 ? second : a.here()});
+    if (second != 0) spec.functions.push_back({second, a.here()});
     spec.roots.push_back(kCode);
     Image image(spec);
     const call_graph::Graph graph = call_graph::build(image);
@@ -184,6 +186,28 @@ CB_TEST("analyze.pointer_calls.what_holds_on_one_way_only_is_not_taken_for_the_o
     a.raw({0x5E});                          // out: pop esi
     a.ret();
     CB_CHECK(!calls(a).at(one).object);
+});
+
+// KERNEL32's way into the drivers: what is behind it takes off what each call was given, one argument here and three there.
+CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own_count", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x01});                    // push 1
+    const Va one = a.here();
+    a.raw({0xE8, 0x0D, 0, 0, 0});           // call gate
+    a.raw({0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 3 / push 2 / push 1
+    const Va two = a.here();
+    a.raw({0xE8, 0x02, 0, 0, 0});           // call gate
+    a.ret();
+    a.raw({0xCC});
+    const Va gate = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});        // gate: mov eax, [esp + 4]
+    a.raw({0x8F, 0x04, 0x24});              // pop [esp]
+    a.raw({0xFF, 0x1D, 0, 0x20, 0x40, 0});  // call far [402000h]
+    a.raw({0xC2, 0x08, 0x00});              // ret 8
+    const auto found = calls(a, nullptr, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 4);
+    CB_CHECK_EQ(found.at(two).bytes, 12);
+    CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
 });
 
 }  // namespace pointer_calls_test

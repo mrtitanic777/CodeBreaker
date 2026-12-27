@@ -191,6 +191,8 @@ struct Options {
     // that are not of the order (a compiler's own helpers, which another build of the same source does not call): they return stub_ret.
     std::vector<std::int64_t> answers;
     std::function<bool(const ImportName&)> uncounted;
+    // The stand-ins each call of which takes off its own count of arguments, as a landing pad does: `pad_count` is asked, with -1 for the pad.
+    std::function<bool(const ImportName&)> counted_by_call;
     std::optional<GivenBack> given_back;     // none: only what an import's declaration says it gives back
     std::int64_t stub_cleanup = 0;           // bytes a stand-in pops
     AddressRange func;                       // the function: calls into it, and the branch log's range

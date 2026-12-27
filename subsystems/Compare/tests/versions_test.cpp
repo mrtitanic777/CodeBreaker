@@ -163,7 +163,7 @@ CB_TEST("compare.versions.load_reads_each_kind", [] {
     const v::Side pe = v::load(data("win95/tracert.exe"));
     CB_CHECK(pe.kind() == v::Kind::Pe);
     CB_CHECK_EQ(pe.name(), string("tracert.exe"));
-    CB_CHECK_EQ(pe.count(), 29u);
+    CB_CHECK_EQ(pe.count(), 28u);
     CB_CHECK(pe.size() > 2000);
     CB_CHECK(pe.code() >= pe.size());
     const v::Function& first = pe.functions().front();
@@ -210,7 +210,7 @@ CB_TEST("compare.versions.an_odd_function_is_left_out_and_counted_not_the_whole_
     CB_CHECK(odd.skipped().empty());
     odd.skip("401230", "in no code section");
     CB_CHECK_EQ(odd.skipped().size(), std::size_t{1});
-    CB_CHECK_EQ(odd.count(), 29u);   // (the other functions are all there)
+    CB_CHECK_EQ(odd.count(), 28u);   // (the other functions are all there)
     auto from = std::make_shared<const v::Side>(std::move(odd));
     auto to = std::make_shared<const v::Side>(v::load(data("win95/tracert.exe")));
     const v::Comparison c(from, to, v::match(*from, *to), 0.0);
@@ -258,7 +258,7 @@ CB_TEST("compare.versions.windows_95_against_windows_98_is_what_the_original_wro
         CB_CHECK(p.identical || p.score < 1);
     }
     CB_CHECK(by_bytes);
-    CB_CHECK(!t.report().empty() && t.report().find("tracert.exe: 29 functions -> tracert.exe") == 0);
+    CB_CHECK(!t.report().empty() && t.report().find("tracert.exe: 28 functions -> tracert.exe") == 0);
     CB_CHECK(t.report().find("(") != string::npos);
 });
 
@@ -455,7 +455,7 @@ CB_TEST("compare.versions.the_command", [] {
         cb::testing::CapturedStd cap;
         CB_CHECK_EQ(cli.run({"versions", a, b}), 0);
         const string out = cap.out();
-        CB_CHECK(out.starts_with("tracert.exe: 29 functions -> tracert.exe: "));
+        CB_CHECK(out.starts_with("tracert.exe: 28 functions -> tracert.exe: "));
         CB_CHECK(out.find("names carried to the new build: ") != string::npos);
     }
     {   // one module in two products, the document written

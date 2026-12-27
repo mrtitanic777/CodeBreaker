@@ -599,6 +599,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.stub_ret = options.stub_ret;
     o.answers = options.answers;
     o.uncounted = options.uncounted;
+    o.counted_by_call = options.counted_by_call;
     o.given_back = options.given_back;
     o.stub_cleanup = options.stub_cleanup;
     o.func = {fva, rf.end_va()};

@@ -24,7 +24,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     bool argc_known = false;
     int64_t argc = 0;
     int64_t answer[2 + 2 * 64] = {0};
-    if (callback) {
+    const bool by_call = callback || (r->pad_count && r->counted_by_call && r->counted_by_call(hit));   // (each call has its own count)
+    if (by_call) {
         argc_known = true;
     } else if (r->resolver) {
         // asked once per import per run: the answer is a lookup (the signature's count, the
@@ -49,14 +50,14 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         // what the call site pushed, when its caller does not take it off (_callee_pops)
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
-            const int64_t told = callback && r->pad_count ? r->pad_count(ret, -hit - 1) : -1;
+            const int64_t told = by_call && r->pad_count ? r->pad_count(ret, callback ? -hit - 1 : -1) : -1;
             int64_t pops = told >= 0 ? 4 * told : callee_pops(r, ret);
             if (pops || told >= 0)
                 cleanup = pops;
         }
     }
 
-    if (callback)                              // what it takes off is what it was given
+    if (by_call)                               // what it takes off is what it was given
         argc = cleanup / 4;
 
     uint64_t esp_now = reg(uc, UC_X86_REG_ESP);

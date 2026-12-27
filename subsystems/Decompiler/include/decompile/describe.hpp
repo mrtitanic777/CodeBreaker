@@ -141,6 +141,7 @@ public:
             Va function = 0;               // the function that calls
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
+        std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
         // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
         std::set<Va> callers_of_c_pointers() const {
             std::set<Va> some, others;
