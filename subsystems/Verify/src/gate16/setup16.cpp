@@ -158,21 +158,26 @@ std::optional<Picture> Monitor::shot(const stdfs::path& png) const {
     stdfs::path ppm = png;
     ppm.replace_extension(".ppm");
     const std::string command = "screendump " + text::replace_all(fs::to_text(ppm), "\\", "/");
+    std::error_code ignored;
+    stdfs::remove(ppm, ignored);   // (one that came too late for the last look)
     if (!send(std::span<const std::string>(&command, 1)))
         return std::nullopt;
-    std::this_thread::sleep_for(pacing_.after_screendump);
-    if (!stdfs::is_regular_file(ppm))
-        return std::nullopt;
     std::optional<Picture> screen;
-    try {
-        screen = Picture::try_from_ppm(fs::read_file(ppm));   // (QEMU may still hold the file: the next look will do)
-    } catch (const IoError&) {
-        return std::nullopt;
+    const auto until = std::chrono::steady_clock::now() + pacing_.after_screendump;
+    while (true) {   // (until the whole picture is there)
+        try {
+            if (stdfs::is_regular_file(ppm, ignored))
+                screen = Picture::try_from_ppm(fs::read_file(ppm));
+        } catch (const IoError&) {
+            screen.reset();   // (QEMU still holds the file)
+        }
+        if (screen || std::chrono::steady_clock::now() >= until)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (!screen)
         return std::nullopt;
     fs::write_file(png, screen->to_png());
-    std::error_code ignored;
     stdfs::remove(ppm, ignored);
     return screen;
 }

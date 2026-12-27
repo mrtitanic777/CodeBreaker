@@ -77,7 +77,7 @@ class Monitor {
 public:
     struct Pacing {
         std::chrono::milliseconds after_command{300};      // QEMU needs a moment to take a command
-        std::chrono::milliseconds after_screendump{1200};  // and to write a screen
+        std::chrono::milliseconds after_screendump{1200};  // and at most this long to write a screen
         std::chrono::milliseconds connect_timeout{5000};
         std::chrono::milliseconds banner_timeout{2000};    // how long to listen for what the monitor says first
     };

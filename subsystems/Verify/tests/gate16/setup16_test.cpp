@@ -122,16 +122,16 @@ void write_ppm(const stdfs::path& path, const Picture& p) {
     fs::write_file(path, out);
 }
 
-// A fast timing: the run polls every 20 ms.
+// A fast timing: the run polls every 20 ms. What ends as soon as the answer is there has time enough for a busy computer.
 Timing quick() {
     Timing t;
-    t.welcome_polls = 12;
+    t.welcome_polls = 100;
     t.welcome_poll = std::chrono::milliseconds(20);
     t.welcome_settle = std::chrono::milliseconds(20);
     t.continue_poll = std::chrono::milliseconds(20);
-    t.wait = std::chrono::seconds(2);
+    t.wait = std::chrono::seconds(10);
     t.monitor.after_command = std::chrono::milliseconds(5);
-    t.monitor.after_screendump = std::chrono::milliseconds(60);
+    t.monitor.after_screendump = std::chrono::milliseconds(2000);
     t.monitor.banner_timeout = std::chrono::milliseconds(500);
     return t;
 }

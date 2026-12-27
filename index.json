@@ -1146,7 +1146,7 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14165,
+      "lines": 14377,
       "publicHeaderLines": 2321,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1084
@@ -2018,7 +2018,7 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30850,
+      "lines": 30855,
       "publicHeaderLines": 5036,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1645561,
+    "lines": 1645778,
     "exports": 112
   }
 }
