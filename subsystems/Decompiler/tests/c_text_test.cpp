@@ -123,6 +123,8 @@ public:
     ct::SegmentImages segment_images(const dsc::NeDescription&) override { return {}; }
     const nl::Library& library() override { return library_; }
     std::map<string, string> import_dlls(const std::filesystem::path&) override { return dlls; }
+    std::set<ct::Va> callers_of_c_pointers(const std::filesystem::path&) override { return c_callers; }
+    std::set<ct::Va> c_callers;
     std::optional<std::uint32_t> argument_bytes(std::string_view, std::string_view name) override {
         const auto it = argument_sizes.find(string(name));
         return it == argument_sizes.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
@@ -348,6 +350,24 @@ CB_TEST("decompile.c_text.compilable32", [] {
     CB_CHECK_EQ(m.declarations.at("sub_401000"), "int4 __stdcall sub_401000(int4 a1);");
     CB_CHECK_EQ(m.docs.size(), std::size_t(2));
     CB_CHECK_EQ(m.by_va.at(0x401100), "sub_401100");
+});
+
+CB_TEST("decompile.c_text.compilable32_calls_c_functions_through_pointers_as_c_functions", [] {
+    Stand stand;
+    auto arena = std::make_shared<cb::Arena>();
+    stand.decompiled.arena = arena;
+    stand.decompiled.order = {"c_caller", "other"};
+    const string text = "{\n  (*pcRam00403010)(a1);\n  x = (*(code *)a2->f_4)((*p)(1),2);\n  y = (**(code **)(a1 + 4))();\n  *(int4 *)a1 = (*a3);\n}";
+    for (const string name : {"c_caller", "other"}) {
+        stand.decompiled.texts.insert_or_assign(name, text);
+        stand.decompiled.notes[name] = notes_of(*arena, name);
+    }
+    stand.decompiled.by_va = {{0x401000, "c_caller"}, {0x401100, "other"}};
+    stand.c_callers = {0x401000};
+    const ct::Compilable32 m = ct::compilable32(stand, "demo.dll", {}, "out");
+    CB_CHECK_EQ(m.texts.at("c_caller"), "{\n  (*(ccode *)pcRam00403010)(a1);\n  x = (*(ccode *)a2->f_4)((*(ccode *)p)(1),2);\n  y = (*(ccode *)*(code **)(a1 + 4))();\n  *(int4 *)a1 = (*a3);\n}");
+    CB_CHECK_EQ(m.texts.at("other"), text);
+    CB_CHECK(has(m.preamble, "typedef int __cdecl ccode();"));
 });
 
 CB_TEST("decompile.c_text.compilable32_a_function_the_back_end_declines", [] {

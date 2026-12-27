@@ -48,11 +48,15 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         // what the call site pushed, when its caller does not take it off (_callee_pops)
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
-            int64_t pops = callee_pops(uc, ret);
-            if (pops)
+            const int64_t told = callback && r->pad_count ? r->pad_count(ret, -hit - 1) : -1;
+            int64_t pops = told >= 0 ? 4 * told : callee_pops(uc, ret);
+            if (pops || told >= 0)
                 cleanup = pops;
         }
     }
+
+    if (callback)                              // what it takes off is what it was given
+        argc = cleanup / 4;
 
     uint64_t esp_now = reg(uc, UC_X86_REG_ESP);
     uint32_t ret_addr;

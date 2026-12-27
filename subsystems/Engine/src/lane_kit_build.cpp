@@ -260,12 +260,14 @@ build::module::Services LaneKit::module_services() {
             };
         const verify::reconstruct::Outcome done = verify::reconstruct::Reconstructor(std::move(services)).run(file);
         std::map<std::uint64_t, std::string> out;
-        // (C has no way to hand a method its object in ECX: the call is written as if it took none. And a function C calls through a pointer removes its
-        // own arguments, as Windows' do)
-        for (const auto& [site, call] : env.knowledge().conventions(file).pointer_calls)
-            if (call.object || call.caller_removes || call.bytes < 0)
+        // (C has no way to hand a method its object in ECX: the call is written as if it took none. And a function's calls through a pointer are written
+        // as of C functions where they all are, else as of functions that remove their own arguments, as Windows' do)
+        const auto conventions = env.knowledge().conventions(file);
+        const auto written_as_c = conventions.callers_of_c_pointers();
+        for (const auto& [site, call] : conventions.pointer_calls)
+            if (call.object || (call.caller_removes && !written_as_c.contains(call.function)) || call.bytes < 0)
                 out[static_cast<std::uint64_t>(call.function)] = call.object           ? "it calls a method that takes its object in a register"
-                                                                 : call.caller_removes ? "it calls a C function through a pointer"
+                                                                 : call.caller_removes ? "it calls a C function through a pointer, and another that is none"
                                                                                        : "it calls through a pointer, and nothing says with how many arguments";
         for (const store::Candidate& c : store.candidates(done.sha, done.profile)) {
             const std::uint64_t at = std::stoull(c.addr, nullptr, 16);

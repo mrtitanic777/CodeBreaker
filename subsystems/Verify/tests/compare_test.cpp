@@ -269,6 +269,31 @@ CB_TEST("verify.compare.a_truncated_run_is_not_a_clean_return", [] {
     CB_CHECK(o.limits.contains(WeakLimit::FaultOnly));
 });
 
+CB_TEST("verify.compare.a_run_cut_off_limits_only_where_it_got_to_new_code", [] {
+    // input 1 returns, having run 1, 2 and 3; input 2 is cut off
+    auto run_of = [](std::set<std::int64_t> cut_covers) {
+        return Run([cut_covers](const TestInput& v) {
+            Fingerprint f = returned(0);
+            f.cov = {1, 2, 3};
+            if (v.id == 2) {
+                f = Fingerprint();
+                f.exit = "truncated";
+                f.truncated = true;
+                f.writes = "none";
+                f.cov = {cut_covers.begin(), cut_covers.end()};
+            }
+            return f;
+        });
+    };
+    auto truncated = [](const Run& run, bool only_new) {
+        const std::vector<TestInput> inputs = {input(1), input(2)};
+        return compare::compare<TestInput>(run, run, inputs, {}, {.insns = 4, .cut_off_counts_for_new_code = only_new}).limits.contains(WeakLimit::Truncated);
+    };
+    CB_CHECK(!truncated(run_of({1, 2}), true));
+    CB_CHECK(truncated(run_of({1, 4}), true));     // (4 was never seen in a run that ended)
+    CB_CHECK(truncated(run_of({1, 2}), false));
+});
+
 CB_TEST("verify.compare.coverage_is_a_share_of_the_originals_instructions", [] {
     Run original = [](const TestInput& v) {
         Fingerprint f = returned(v.id);

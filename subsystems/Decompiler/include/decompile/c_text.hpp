@@ -228,6 +228,8 @@ public:
     virtual const translate::native_l2::Library& library() = 0;
     // {C name: DLL} of what a PE module imports by name.
     virtual std::map<std::string, std::string> import_dlls(const std::filesystem::path& module) = 0;
+    // The functions of a 32-bit module whose calls through a pointer are all of C functions: the caller removes the arguments (its own code says so).
+    virtual std::set<Va> callers_of_c_pointers(const std::filesystem::path& module) { (void)module; return {}; }
     // Bytes of arguments `dll`'s export removes from the stack; nullopt when not known.
     virtual std::optional<std::uint32_t> argument_bytes(std::string_view dll, std::string_view name) = 0;
     // The structures recovered for a 32-bit module (nullopt: the analysis cannot).

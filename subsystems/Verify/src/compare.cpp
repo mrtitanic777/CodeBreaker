@@ -180,9 +180,10 @@ Difference Tally::observe(const Fingerprint& a, const Fingerprint& b, const Inpu
     reached_.insert(a.reach.begin(), a.reach.end());
     if (!a.writes || !b.writes) limits_.insert(store::WeakLimit::WritesCapped);
     if (a.truncated || b.truncated) {
-        limits_.insert(store::WeakLimit::Truncated);
+        cut_off_ = true;
     } else if (a.exit == kExitReturned) {
         ++clean_;
+        finished_.insert(a.cov.begin(), a.cov.end());
     }
     for (const std::string& dep : a.deps) {
         if (dep == "...") limits_.insert(store::WeakLimit::CallsCapped);
@@ -209,6 +210,7 @@ Outcome Tally::finish(Options options) && {
         o.limits = limits_;
         return o;
     }
+    if (cut_off_ && !(options.cut_off_counts_for_new_code && finished_ == covered_)) limits_.insert(store::WeakLimit::Truncated);   // (finished_ is part of covered_)
     if (options.insns != 0) {
         const std::int64_t pct = std::min<std::int64_t>(100, 100 * static_cast<std::int64_t>(covered_.size()) / options.insns);
         if (pct < 50) limits_.insert(store::WeakLimit::LowCoverage);

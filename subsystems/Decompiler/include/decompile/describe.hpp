@@ -141,6 +141,13 @@ public:
             Va function = 0;               // the function that calls
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
+        // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
+        std::set<Va> callers_of_c_pointers() const {
+            std::set<Va> some, others;
+            for (const auto& [site, call] : pointer_calls) (call.caller_removes && !call.object && call.bytes >= 0 ? some : others).insert(call.function);
+            std::erase_if(some, [&](Va f) { return others.contains(f); });
+            return some;
+        }
         std::map<Va, std::int64_t> slot_args;   // every function: how many 4-byte argument slots its code reads (no guess about `...`)
     };
     virtual Conventions conventions(const std::filesystem::path& module) { (void)module; return {}; }

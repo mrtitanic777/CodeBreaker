@@ -60,8 +60,10 @@ public:
     // found path by path (Shadow32, verify/concolic), a verdict's limits saying paths=N / paths-all. 49: a 64-bit result is compared
     // whole (EDX too) and a floating-point one by ST0, where the declaration says the function returns one. 50: the stack stays 32-bit after a
     // segment register is loaded (core/unicorn_api). 51: what an import gives back through a pointer is gone for the next run (it stayed in the
-    // kept machine, so a run depended on those before it).
-    static constexpr int kRev = 51;
+    // kept machine, so a run depended on those before it). 52: a landing pad holds its own address, so a call through an object's table of methods lands
+    // on a pad too, with the arguments it was given, as many as the module's code says (it went to C3C3C3C3h, and a method that calls another was never judged);
+    // a run cut off is a limit only where it got to code no finished run did.
+    static constexpr int kRev = 52;
     static constexpr std::size_t kArity = 4;                        // the arguments every function is given
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
     static constexpr std::size_t kMaxDirected = 16;                 // directed inputs kept per body
@@ -76,6 +78,7 @@ public:
     // A region of pointers that all resolve to a safe RET, so a pointer or handle argument that is dereferenced OR called through lands on
     // a clean return instead of a null fault. Both live inside the tracer's scratch window (0x200000..0x210000).
     static constexpr std::uint32_t kObject = 0x206000, kSafe = 0x207800;
+    static constexpr std::uint32_t kBefore = 0x100;   // bytes of the first object before the address a function is given
     // The oracle's stack (and the RET landing pad just under it): writes there are the function's own frame, laid out differently by every
     // compiler.
     static constexpr std::uint32_t kStackLow = emulate::emulator::kStackBase;
@@ -97,6 +100,7 @@ public:
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
         std::optional<std::array<std::uint32_t, 4>> sentinels;
+        std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
         Result result = Result::Word;            // which registers the run's result is read from
     };
     // How the arguments are given to a function: the identity, or the first one or two in ECX and EDX.
@@ -113,6 +117,8 @@ public:
     // A pretend object whose every field is a pointer to a landing pad of its own: a call through a field returns, and WHICH field was
     // called through is seen.
     static std::vector<guided::MemInit> provisioned_memory();
+    // The landing pads: each word is its own address, so whatever is reached through one, however deep (object, table, method), is a pad again.
+    static guided::MemInit landing_pads();
 
     static guided::Input to_guided(const Vector& v);
     static Vector from_guided(const guided::Input& v);
@@ -164,6 +170,9 @@ public:
         std::function<std::optional<std::int64_t>(std::string_view dll, std::string_view name)> import_argc = {};
         // The starts of the functions the thunk compiler generated in a flat-thunk module: not C, not rebuilt, and entered as imports.
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs = {};
+        // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (0 where the caller does). Those
+        // nothing says it of are left out.
+        std::function<std::map<std::uint64_t, std::int64_t>(const std::filesystem::path& module)> pointer_calls = {};
         emulate::pcode::LifterSet* lifters = nullptr;                // none: inputs are guessed, not found path by path
         lane_common::FingerprintStore fingerprints = {};             // unset: nothing is kept
         std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};   // the corpus's SHA-256

@@ -375,6 +375,7 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     std::vector<std::uint32_t> args;
     for (const std::int64_t a : v.args) args.push_back(static_cast<std::uint32_t>(a));
     o.args = std::move(args);
+    o.mem_init.push_back(emu::MemoryInit{Win32Lane::kSafe, Win32Lane::landing_pads().data});   // (what an input gives of its own comes after)
     if (v.mem_init) {
         for (const guided::MemInit& m : *v.mem_init) o.mem_init.push_back(emu::MemoryInit{static_cast<std::uint32_t>(m.address), m.data});
     }
@@ -392,6 +393,23 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.ecx = v.ecx;
     o.edx = v.edx;
     o.pads = emulate::native_trace::AddressRange{Win32Lane::kSafe, Win32Lane::kSafe + 0x1000};
+    if (v.pads) {   // a rebuild: what the original's calls took, in their order (its own code is laid out by another compiler, and nothing was worked out of it)
+        o.pad_count = [&pads = *v.pads, next = std::size_t{0}](std::uint64_t, std::int64_t pad) mutable -> std::int64_t {
+            if (next < pads.size()) return pads[next++].second;
+            const std::string name = std::format("CALLBACK.{}", pad);
+            for (std::size_t i = pads.size(); i-- > 0;)   // (past what was recorded: as the last call of the same one)
+                if (pads[i].first == name) return pads[i].second;
+            return -1;
+        };
+    } else {
+        o.pad_count = [&calls = context.pointer_calls](std::uint64_t ret, std::int64_t) -> std::int64_t {
+            constexpr std::uint64_t kShortest = 2, kLongest = 7;   // of a call through a pointer
+            const auto after = calls.lower_bound(ret);
+            if (after == calls.begin()) return -1;
+            const auto& [site, dwords] = *std::prev(after);
+            return ret - site >= kShortest && ret - site <= kLongest ? dwords : -1;
+        };
+    }
     o.branches = branches;
     if (const Win32Footprints* all = context.footprints()) o.watch = all->code();
     o.shadow = shadow;
@@ -527,6 +545,17 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
 }  // namespace
 
 std::string vector_text(const Vector& v) { return describe_vector(v); }
+
+std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fingerprint& original) {
+    std::vector<std::pair<std::string, std::int64_t>> out;
+    for (const std::string& call : original.deps) {
+        const std::size_t open = call.find('(');
+        if (!call.starts_with("CALLBACK.") || open == std::string::npos) continue;
+        const std::string_view args = std::string_view(call).substr(open + 1, call.size() - open - 2);
+        out.emplace_back(call.substr(0, open), args.empty() ? 0 : 1 + std::ranges::count(args, ','));
+    }
+    return out;
+}
 
 compare::Fingerprint fingerprint(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec,
                                  std::optional<std::uint64_t> rebuild_of) {

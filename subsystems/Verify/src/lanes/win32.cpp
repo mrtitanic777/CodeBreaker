@@ -34,7 +34,7 @@ std::string file_stamp(const stdfs::path& file) {
 }
 
 // A build as its judge needs it: the thunk compiler's stubs, and where each function is in the original and in the rebuild.
-std::string handed_over(const Win32Stubs& stubs, const std::map<std::string, Win32Lane::Item>& items) {
+std::string handed_over(const Win32Stubs& stubs, const std::map<std::uint64_t, std::int64_t>& pointer_calls, const std::map<std::string, Win32Lane::Item>& items) {
     jobs::TokenWriter out;
     out.integer(static_cast<std::int64_t>(stubs.at.size()));
     for (const auto& [va, name] : stubs.at) {
@@ -42,6 +42,8 @@ std::string handed_over(const Win32Stubs& stubs, const std::map<std::string, Win
         const bool known = argc != stubs.argc.end();   // (no `ret` was found, or one that removes no whole number of arguments: they differ)
         out.integer(static_cast<std::int64_t>(va)).text(name).integer(!known ? -2 : argc->second.value_or(-1));
     }
+    out.integer(static_cast<std::int64_t>(pointer_calls.size()));
+    for (const auto& [site, dwords] : pointer_calls) out.integer(static_cast<std::int64_t>(site)).integer(dwords);
     out.integer(static_cast<std::int64_t>(items.size()));
     for (const auto& [name, item] : items) {
         out.text(name).text(item.key).integer(item.va).text(fs::to_text(item.dll)).integer(static_cast<std::int64_t>(item.entry)).integer(item.regs)
@@ -136,6 +138,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     const auto& p = static_cast<const PreparedModule&>(prepared);
     const decompile::c_text::Compilable32& m = p.module;
     auto ctx = std::make_shared<Context>(services_, module_path);
+    if (services_.pointer_calls) ctx->pointer_calls = services_.pointer_calls(module_path);
 
     // A flat thunk's stubs are the thunk compiler's, not C: not rebuilt, so a call to one goes to the original's (build32: a jump to it), which the
     // judge enters as an import.
@@ -196,7 +199,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     if (const Win32Footprints* all = ctx->footprints())
         for (const auto& [name, item] : items)
             if (const std::string& digest = all->of(item.va).digest; !digest.empty()) built.footprints[name] = digest;
-    built.handed = handed_over(ctx->stubs, items);
+    built.handed = handed_over(ctx->stubs, ctx->pointer_calls, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }
@@ -210,6 +213,10 @@ Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_pat
         const std::int64_t argc = in.integer();
         ctx->stubs.at[va] = name;
         if (argc != -2) ctx->stubs.argc[name] = argc == -1 ? std::nullopt : std::optional<std::int64_t>(argc);
+    }
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const auto site = static_cast<std::uint64_t>(in.integer());
+        ctx->pointer_calls[site] = in.integer();
     }
     Built built;
     std::map<std::string, Item> items;
@@ -253,11 +260,13 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
             // original itself stopped at the limit: the rebuild must reach every call the original made by then.
-            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, shaped(v), item.va);
+            const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));   // (kept: made once)
+            Vector given = shaped(v);
+            given.pads = win32::pads_called(a);
+            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
             if (b.truncated && b.exit != compare::kExitWildCall) {
-                const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));
                 if (a.exit == compare::kExitReturned || a.exit == compare::kExitTruncated) {
-                    Vector roomy = shaped(v);
+                    Vector roomy = given;
                     roomy.room = kRoom;
                     b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
                 }
@@ -269,7 +278,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         const std::vector<Vector> fixed = vectors();
         const std::vector<Vector> confirm = confirm_vectors();
         const compare::Outcome outcome = compare::compare<Vector>(
-            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va)},
+            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true},
             [&](const std::set<std::int64_t>&, const std::set<std::int64_t>& reached) { return win32::directed_and_guided(context, item.va, reached, shape, &found); },
             [](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) { return undefined_ret_bits(retail, v, a); });
         std::vector<std::string> limits = outcome.limit_codes();

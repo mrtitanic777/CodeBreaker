@@ -102,6 +102,29 @@ std::string flat_trimmed(std::string_view s) { return std::string(text::trim(s))
 
 std::string flat_name_of_alias(const std::string& name, std::int64_t width) { return name + "_" + std::to_string(width); }
 
+// The calls through a pointer of a function's C, `(*p)(x)`, as calls of C functions: `(*(ccode *)p)(x)`. `code` is a function that removes its own
+// arguments, as Windows' are; called as one, a C function left them on the stack, and what the caller saved there came back wrong.
+std::string flat_as_c_calls(std::string_view text) {
+    std::string out;
+    std::size_t done = 0;
+    for (std::size_t at = text.find("(*"); at != std::string_view::npos; at = text.find("(*", at + 1)) {
+        std::size_t end = at;
+        int depth = 0;
+        for (; end < text.size(); ++end) {
+            if (text[end] == '(') ++depth;
+            if (text[end] == ')' && --depth == 0) break;
+        }
+        if (end + 1 >= text.size() || text[end + 1] != '(') continue;
+        const std::string_view cast = "(code *)";
+        const std::size_t callee = at + 2;
+        out.append(text, done, callee - done);
+        out += "(ccode *)";
+        done = text.substr(callee).starts_with(cast) ? callee + cast.size() : callee;
+    }
+    out.append(text, done, std::string_view::npos);
+    return out;
+}
+
 bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8; }
 
 }  // namespace
@@ -355,6 +378,17 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (written.declared && !written.declared->empty()) final_declared[n] = *written.declared;
     }
     if (!planned.empty()) preamble += struct_text::declarations(planned, used_structs);
+
+    bool c_calls = false;
+    for (const Va va : services.callers_of_c_pointers(module)) {
+        const auto name = got.by_va.find(va);
+        if (name == got.by_va.end() || !out.contains(name->second)) continue;
+        std::string as_c = flat_as_c_calls(out.at(name->second));
+        if (as_c == out.at(name->second)) continue;
+        out.insert_or_assign(name->second, std::move(as_c));
+        c_calls = true;
+    }
+    if (c_calls) preamble += "typedef int __cdecl ccode();\n";
 
     Compilable32 result;
     result.preamble = std::move(preamble);

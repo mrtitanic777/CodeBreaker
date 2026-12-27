@@ -7,6 +7,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files, a
+  quarter of the functions kept as assembly are now C.
+  - The pretend objects a function is tried on have methods that lead somewhere, and something before them, as a class's second interface has; the arguments of
+    each such call are compared.
+  - A run cut off at the step limit counts against a function only where it reached code that no finished run did.
+  - A C function called through a pointer is called as one. It was called as a Windows function, which left the stack wrong, and the check did not see it.
+
 - **Swift is read, the first step of a Swift compiler of CodeBreaker's own** (2026-12-26): `translate/frontends/swift` turns Swift source into a syntax tree.
   It reads back every program of the conformance suite that the Swift back end writes. Nothing is built from it yet.
 - **Swift written by CodeBreaker keeps the brackets Swift needs** (2026-12-26): Swift groups `&`, `|`, `^` and shifts otherwise than C, so `(a + b) & c`

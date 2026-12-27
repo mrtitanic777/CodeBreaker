@@ -118,6 +118,9 @@ struct Outcome {
 
 struct Options {
     std::int64_t insns = 0;              // the original function's instruction count (for the coverage limit)
+    // A run cut off at the step limit is a limit of the verdict only where it got to code that no run made to its end did: a copy given a length of
+    // two million says no less about a function whose every instruction was also seen in runs that returned.
+    bool cut_off_counts_for_new_code = false;
 };
 
 // The evidence gathered across the inputs of one judgement. compare() is its only user; it is a class so that the
@@ -137,8 +140,10 @@ public:
 private:
     store::WeakLimits limits_;
     std::set<std::int64_t> covered_, reached_;
+    std::set<std::int64_t> finished_;    // covered by the runs that returned
     std::set<std::string> errors_;
     int seen_ = 0, clean_ = 0;
+    bool cut_off_ = false;               // a run was
     std::optional<int> ret_bits_;
     std::string detail_;
 };

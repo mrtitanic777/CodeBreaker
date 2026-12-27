@@ -188,6 +188,7 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     if (o.pads) {
         r.pads_lo = o.pads->lo;
         r.pads_hi = o.pads->hi;
+        r.pad_count = o.pad_count;
     }
     if (o.watch) {
         r.watch_lo = o.watch->lo;

@@ -321,6 +321,9 @@ public:
     std::map<std::string, std::string> import_dlls(const std::filesystem::path& module) override {
         return context_.environment->import_dlls(module);
     }
+    std::set<Va> callers_of_c_pointers(const std::filesystem::path& module) override {
+        return context_.environment->knowledge().conventions(module).callers_of_c_pointers();
+    }
     std::optional<std::uint32_t> argument_bytes(std::string_view dll, std::string_view name) override {
         return context_.environment->argument_bytes(dll, name);
     }

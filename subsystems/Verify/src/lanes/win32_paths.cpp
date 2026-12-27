@@ -91,7 +91,7 @@ std::vector<Vector> directed_vectors(const Context& context, std::uint64_t func,
             const Bytes w = dword_le(k);
             everywhere.insert(everywhere.end(), w.begin(), w.end());
         }
-        const std::vector<guided::MemInit> fill = {{Win32Lane::kObject, everywhere}, {Win32Lane::kSafe, Bytes(16, 0xC3)}};
+        const std::vector<guided::MemInit> fill = {{Win32Lane::kObject, everywhere}, Win32Lane::landing_pads()};
         candidates.push_back(vector_of(object, fill, 1));
         candidates.push_back(vector_of(object, fill));
     }

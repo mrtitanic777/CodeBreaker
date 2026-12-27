@@ -60,9 +60,14 @@ Vector Win32Lane::in_ecx_edx(const Vector& v) {
     return w;
 }
 
+guided::MemInit Win32Lane::landing_pads() {
+    return guided::MemInit{kSafe, dwords_le(0x400, [](std::size_t i) { return kSafe + 4 * static_cast<std::uint32_t>(i); })};
+}
+
 std::vector<guided::MemInit> Win32Lane::provisioned_memory() {
-    return {guided::MemInit{kObject, dwords_le(0x400, [](std::size_t i) { return kSafe + 4 * static_cast<std::uint32_t>(i); })},
-            guided::MemInit{kSafe, Bytes(0x1000, 0xC3)}};
+    // (what is just before an object is the object's too: a method of a class's second interface is given a pointer into it, and steps back to its beginning)
+    return {guided::MemInit{kObject - kBefore, dwords_le(kBefore / 4 + 0x400, [](std::size_t i) { return kSafe + 4 * static_cast<std::uint32_t>((i + 0x400 - kBefore / 4) % 0x400); })},
+            landing_pads()};
 }
 
 std::vector<Vector> Win32Lane::vectors() {
@@ -92,14 +97,14 @@ std::vector<Vector> Win32Lane::confirm_vectors() {
     const std::vector<std::uint64_t> ints = lane_common::counting(n);
     // Objects whose fields are not pointers: all-ones (every flag bit set, counts large) and small counts. A field tested with `& 0x40` or
     // compared with an index is false on the pointer-filled object, so everything behind such a test never ran.
-    const std::vector<guided::MemInit> ones = {{kObject, Bytes(0x1000, 0xFF)}, {kSafe, Bytes(16, 0xC3)}};
-    const std::vector<guided::MemInit> small = {{kObject, dwords_le(0x400, [](std::size_t) { return std::uint32_t{3}; })}, {kSafe, Bytes(16, 0xC3)}};
+    const std::vector<guided::MemInit> ones = {{kObject, Bytes(0x1000, 0xFF)}, landing_pads()};
+    const std::vector<guided::MemInit> small = {{kObject, dwords_le(0x400, [](std::size_t) { return std::uint32_t{3}; })}, landing_pads()};
     // Objects whose words are zero and non-zero by turns, both ways round. On an object that is the same all through, a field read one byte
     // off (`p + 0x3d` for `p + 0x3c`) reads what the right one holds, and `if (p->x == 0)` goes the same way whichever field it tests.
     std::vector<std::vector<guided::MemInit>> striped;
     for (const std::size_t phase : {std::size_t{0}, std::size_t{1}}) {
         striped.push_back({{kObject, dwords_le(0x400, [phase](std::size_t i) { return i % 2 == phase ? std::uint32_t{0} : kSafe + 4 * static_cast<std::uint32_t>(i); })},
-                           {kSafe, Bytes(0x1000, 0xC3)}});
+                           landing_pads()});
     }
     std::vector<Vector> out;
     // Imported calls return 0 by default, so the code after `if (!CreateThing()) return` never ran. Run again with imports succeeding:

@@ -104,6 +104,8 @@ struct Run {
     bool is_mapped(uint64_t base) const { return mapped.count(base) != 0 || (common_mapped && common_mapped->count(base) != 0); }
     size_t mapped_count() const { return mapped.size() + (common_mapped ? common_mapped->size() : 0); }
     std::function<int(int32_t index, int64_t *out, int32_t cap)> resolver;   // an import entered (see cbtrace.h cbt_resolver)
+    // what a call of a landing pad takes off the stack, in dwords, by the address it returns to and the pad's number; -1: not known (what was pushed is counted)
+    std::function<int64_t(uint64_t ret, int64_t pad)> pad_count;
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;

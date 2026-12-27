@@ -121,6 +121,34 @@ CB_TEST("verify.win32.member_function_shapes", [] {
     CB_CHECK(Win32Lane::in_ecx_edx(b).args == b.args);
 });
 
+CB_TEST("verify.win32.a_landing_pad_is_a_number_of_its_own_and_an_object_has_something_before_it", [] {
+    const auto pads = Win32Lane::landing_pads();
+    CB_CHECK_EQ(pads.address, std::uint64_t(Win32Lane::kSafe));
+    auto word = [](const auto& m, std::uint64_t at) {
+        const std::size_t i = at - m.address;
+        return std::uint32_t(m.data[i]) | std::uint32_t(m.data[i + 1]) << 8 | std::uint32_t(m.data[i + 2]) << 16 | std::uint32_t(m.data[i + 3]) << 24;
+    };
+    CB_CHECK_EQ(word(pads, Win32Lane::kSafe), Win32Lane::kSafe);
+    CB_CHECK_EQ(word(pads, Win32Lane::kSafe + 0x14), Win32Lane::kSafe + 0x14);   // (a method table read out of it leads to a pad again)
+    bool before = false;
+    for (const Vector& v : Win32Lane::vectors())
+        for (const auto& m : v.mem_init.value_or(std::vector<cb::verify::guided::MemInit>{}))
+            if (m.address < Win32Lane::kObject && m.address + m.data.size() > Win32Lane::kObject) {
+                before = true;
+                CB_CHECK_EQ(word(m, Win32Lane::kObject), Win32Lane::kSafe);
+                const std::uint32_t stepped_back = word(m, Win32Lane::kObject - 0x10);
+                CB_CHECK(stepped_back >= Win32Lane::kSafe && stepped_back < Win32Lane::kSafe + 0x1000);
+            }
+    CB_CHECK(before);
+});
+
+CB_TEST("verify.win32.the_pads_a_run_called", [] {
+    cb::verify::compare::Fingerprint f;
+    f.deps = {"CALLBACK.3(a0,S,1)", "KERNEL32.CLOSEHANDLE(1)", "CALLBACK.740()", "CALLBACK.3(7)"};
+    const std::vector<std::pair<std::string, std::int64_t>> want = {{"CALLBACK.3", 3}, {"CALLBACK.740", 0}, {"CALLBACK.3", 1}};
+    CB_CHECK(cb::verify::lanes::win32::pads_called(f) == want);
+});
+
 CB_TEST("verify.win32.import_names", [] {
     const Json want = inputs();
     for (const Json& pair : want["norm"]) CB_CHECK_EQ(Win32Lane::normalise_import(pair[0].get<std::string>()), pair[1].get<std::string>());
@@ -329,7 +357,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 51 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 52 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);
