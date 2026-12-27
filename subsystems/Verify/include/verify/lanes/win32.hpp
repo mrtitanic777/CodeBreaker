@@ -67,7 +67,7 @@ public:
     // gives memory, in inputs of their own. 54: each of the first calls a run answers can have an answer of its own, and give values back through pointers to
     // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
-    static constexpr int kRev = 54;
+    static constexpr int kRev = 55;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -100,9 +100,14 @@ public:
     // adds: the first (two) arguments in ECX (and EDX), the arguments as the calls name them, a larger step limit for a rebuild stopped at
     // the limit, and the registers EBX ESI EDI EBP held at entry.
     // What a function returns, by its declaration: a 32-bit value (EAX), a 64-bit one (EDX:EAX) or a floating-point one (ST0).
-    enum class Result : std::uint8_t { Word, Pair, Float };
+    // Nothing: its C gives no value (`return;`). What the original leaves in EAX then says nothing about the C, and kLeaves is among the verdict's limits:
+    // whoever puts that C in place of the original looks whether a caller reads it.
+    enum class Result : std::uint8_t { Word, Pair, Float, Nothing };
+    static constexpr std::string_view kLeaves = "leaves-a-value";
     // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
     static Result result_of(std::string_view declaration);
+    // Whether a function's C gives no value: it has a `return;` or none at all.
+    static bool gives_nothing(std::string_view text);
 
     struct Vector : compare::Input {
         std::optional<std::vector<guided::MemInit>> mem_init;

@@ -294,13 +294,32 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
     return false;
 }
 
+// Whether what reads as a short text is code that begins by pushing a number: `push 5236h / mov eax, [window]` is "h6R" and a zero (CDPLAYER's timer). Its
+// instructions go on to the first address that the loader changes, `word` bytes behind `at`, and one of them has it in it.
+bool pushes_a_number(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, std::size_t word) {
+    std::size_t push = at;
+    while (push < data.size() && data[push] >= 0x50 && data[push] < 0x58) ++push;
+    if (word > 64 || push + 5 > data.size() || data[push] != 0x68 || data[push + 3] != 0 || data[push + 4] != 0) return false;
+    const std::uint8_t* p = data.data() + at;
+    std::size_t left = data.size() - at;
+    std::uint64_t address = 0;
+    while (left > 0) {
+        const cs_insn* ins = decoder.next(p, left, address);
+        if (ins == nullptr) return false;
+        if (address >= word + 4) return ins->address < word;
+        const std::string_view m = ins->mnemonic;
+        if (address > word || m == "ret" || m == "jmp") return false;
+    }
+    return false;
+}
+
 // Whether a function may begin at `at`: no text, a way out of it (a return or a jump) with no byte before it that is no instruction, and nothing done with a
 // register it keeps for its caller before it has one of its own there: a `case` or a handler goes on with the registers of the function it is in.
 // `word`: how far behind `at` the first address is that the loader changes. (`push esi / push 1002838h` reads as "Vh8(" and a zero, but no text has such an
 // address in it: 3DTEXT's cleaning up at its end.)
 bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, std::size_t word = std::string_view::npos) {
     constexpr std::size_t kInstructions = 400;
-    if ((short_text(data, at) && !inside_a_text(data, at, word)) || identifier(data, at)) return false;
+    if ((short_text(data, at) && !inside_a_text(data, at, word) && !pushes_a_number(decoder, data, at, word)) || identifier(data, at)) return false;
     const auto starts_with = [&](std::initializer_list<std::uint8_t> bytes, std::size_t skip = 0) {
         return at + skip + bytes.size() <= data.size() && std::equal(bytes.begin(), bytes.end(), data.begin() + static_cast<std::ptrdiff_t>(at + skip));
     };
@@ -407,7 +426,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         const CodeSection* sec = section_holding(sections, k);
         if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3 || reads_as_text(sec->data, k - sec->va)) continue;
         const std::uint8_t* d = sec->data.data() + (k - sec->va);
-        if ((short_text(sec->data, k - sec->va) && !inside_a_text(sec->data, k - sec->va, first_word(k))) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
+        if ((short_text(sec->data, k - sec->va) && !inside_a_text(sec->data, k - sec->va, first_word(k)) && !pushes_a_number(decoder, sec->data, k - sec->va, first_word(k))) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
         // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
         const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||
                           (k >= sec->va + 5 && decoded.contains(k - 5) && d[-5] == 0xE9) || (decoded.contains(k - 2) && d[-2] == 0xEB);

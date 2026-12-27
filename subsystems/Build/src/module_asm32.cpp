@@ -11,6 +11,7 @@
 
 #include "build/module_internal.hpp"
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "toolchain/x86asm/x86asm.hpp"
 
@@ -168,6 +169,75 @@ void Pieces32::table_ends(std::size_t first, std::size_t end, Uses& out) const {
             out.ends[a] = std::prev(behind)->second;
             out.past.insert(place);
         });
+    }
+}
+
+// What becomes of the value each function it calls leaves in EAX: read before another is put there, or left there as this one ends. Both ways of a
+// conditional jump are followed. An instruction that names EAX and does not begin by replacing the whole of it counts as reading it.
+void Pieces32::values_read(std::size_t first, std::size_t end, Uses& out) const {
+    static const Regex names(R"(\b(?:eax|ax|al|ah)\b)"), replaces(R"(^(?:(?:mov\w*|lea|imul)\s+eax,|pop\s+eax\b|(?:xor|sub)_?\s+eax,\s*eax\b|or\s+eax,\s*(?:-1|0xffffffff)\b))"), itself(R"(^(?:xor|sub)_?\s+eax,\s*eax\b)");
+    static const std::set<std::string_view> takes{"cdq", "cwd", "cwde", "cbw", "mul", "div", "idiv", "stosb", "stosw", "stosd", "scasb", "scasw", "scasd", "sahf", "lahf", "pushad", "pushal", "xlatb", "out", "cmpxchg", "db"};
+    // The instruction of a line: written, or in the comment beside its bytes. Empty: data.
+    const auto instruction = [](const Assembly32::Line& line) {
+        const std::string_view text = text::trim(line.text);
+        if (!text.starts_with("db ")) return text.starts_with("dd ") || text.starts_with("dw ") ? std::string_view() : text;
+        const std::size_t comment = text.find("; ");
+        return comment == std::string_view::npos ? std::string_view() : text::trim(text.substr(comment + 2));
+    };
+    const auto target_of = [](std::string_view operands) {
+        for (const std::string_view distance : {std::string_view("near "), std::string_view("short ")})
+            if (operands.starts_with(distance)) operands.remove_prefix(distance.size());
+        return label_address(operands);
+    };
+    for (std::size_t k = first; k < end; ++k) {
+        if (listing_.lines[k].label) continue;
+        const std::string_view call = instruction(listing_.lines[k]);
+        const std::string_view m = mnemonic_of(call);
+        if (m != "call" && m != "jmp") continue;
+        const auto called = target_of(text::trim(call.substr(m.size())));
+        if (!called || !std::ranges::binary_search(starts_, *called)) continue;
+        if (m == "jmp") {
+            out.leaves.insert(*called);
+            continue;
+        }
+        std::set<std::size_t> seen;
+        for (std::vector<std::size_t> left{k + 1}; !left.empty();) {
+            std::size_t i = left.back();
+            left.pop_back();
+            for (;; ++i) {
+                if (i >= end) {   // (it runs on into the next function)
+                    out.leaves.insert(*called);
+                    break;
+                }
+                if (listing_.lines[i].label) continue;
+                if (!seen.insert(i).second) break;
+                const std::string_view text = instruction(listing_.lines[i]);
+                const std::string_view what = mnemonic_of(text);
+                if (text.starts_with("ret")) {
+                    out.leaves.insert(*called);
+                    break;
+                }
+                if (text.empty() || what == "int3") break;
+                const std::string_view operands = text::trim(text.substr(std::min(text.size(), what.size())));
+                if (replaces.test(text)) {
+                    const std::size_t comma = operands.find(',');
+                    if (comma != std::string_view::npos && !itself.test(text) && names.test(operands.substr(comma))) out.reads.insert(*called);
+                    break;
+                }
+                if (names.test(operands) || takes.contains(what) || what.starts_with("rep") || (what == "imul" && operands.find(',') == std::string_view::npos)) {
+                    out.reads.insert(*called);
+                    break;
+                }
+                if (what == "call" || what.starts_with("lods")) break;
+                if (what[0] != 'j' && !what.starts_with("loop")) continue;
+                const auto to = target_of(operands);
+                const auto there = to ? at_.find(*to) : at_.end();
+                if (there != at_.end() && there->second >= first && there->second < end) left.push_back(there->second);
+                else if (to) out.leaves.insert(*called);
+                else out.reads.insert(*called);   // (through a table: any of its cases)
+                if (what == "jmp") break;
+            }
+        }
     }
 }
 
@@ -351,6 +421,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (put ? !own && behind_comma.test(line.text) : names_edx.test(line.text) || divides.test(line.text)) out.wide.insert(*called);
         if (put || out.wide.contains(*called)) called.reset();
     }
+    values_read(first, end, out);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     bool eax = false;
     for (std::size_t k = first; k < end; ++k) {
@@ -479,7 +550,7 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                             return *symbol;
                         }
                     }
-                    if (!begins && !code(*a)) {
+                    if (!begins && (!code(*a) || (!branch && !holder(*a)))) {   // (in front of the first function: a table, though it reads as code)
                         if (const auto place = data(*a)) {
                             // (KERNEL32 keeps its calls of drivers among its data, `int 20h` and a number, which the driver's side writes over)
                             const auto there = m == "call" ? bytes_(*a, 2) : std::nullopt;

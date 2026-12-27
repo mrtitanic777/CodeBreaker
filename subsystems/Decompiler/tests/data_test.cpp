@@ -367,6 +367,10 @@ CB_TEST("decompile.data.relocate_text_rules", [] {
                             "; q = (((int4)f2)); r = 0x3000; s=.0x2000; t=-0x2000; u = " + place + "," + place + ";}");
     CHECK_SAME(r.lost,
                (std::vector<std::uint64_t>{0x3000, 0xFFFFE000})); // addresses that are neither functions nor data
+    // ... an unsigned one too (`(xunknown1 *)(n * 0xc + 0x40d368U)`: a program's list of signals)
+    const Relocated number = relocate_text("{ a = 0x1010U; b = 0x5010U; c = 0x1010UL; }", addresses, d, fn);
+    CB_CHECK_EQ(number.text, "{ a = ((uint4)((char *)&codebreaker_data_2 + 0x10)); b = 0x5010U; c = 0x1010UL; }");
+    CB_CHECK(number.words.contains("0x1010U"));
     // only the text after the first `{` is rewritten; without one nothing is
     CB_CHECK_EQ(relocate_text("no braces 0x1010", addresses, d, fn).text, "no braces 0x1010");
     CB_CHECK_EQ(relocate_text("x { }", addresses, d, fn).text, "x { }");

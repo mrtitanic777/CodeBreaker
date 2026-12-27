@@ -57,6 +57,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     that only ran in tries that ended in a fault does not count as tried.
   - A variable that lies in front of a file's imports is carried with the rebuilt file, which had the original's address as a plain number (MAIN.CPL,
     DESK.CPL).
+  - No rebuilt file of those checked keeps an address of the original as a plain number: tables in front of a file's code that read as instructions are
+    carried as data (OLEAUT32, HLINK), code that reads as a text stays code (JOY.CPL, CDPLAYER, D3DIM), and an address written `0x40d368U` is seen (PACKAGER).
+  - A function whose C gives no value is no longer refused for what the original happens to leave in EAX, unless something may read it.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

@@ -74,6 +74,20 @@ CB_TEST("build.module_asm32.a_call_goes_by_symbol_and_a_call_through_a_table_rea
     CB_CHECK(has(o.source, "call dword [__imp__codebreaker_import_0]"));   // (the slot itself: it may be a variable's)
 });
 
+CB_TEST("build.module_asm32.a_table_in_front_of_the_first_function_is_data_though_it_reads_as_code", [] {
+    Assembly32 a;
+    a.lines.push_back({0x2010, 0, true, "L2010:"});   // (HLINK's list of characters, in front of its code)
+    a.lines.push_back({0x2010, 0, false, "    add byte [ecx], 0x1a"});
+    a.lines.push_back({0x3000, 0, true, "L3000:"});
+    a.lines.push_back({0x3000, 0, false, "    mov edi, L2010"});
+    a.lines.push_back({0x3005, 0, false, "    ret"});
+    const Pieces32 p(std::move(a), {0x3000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(!p.holder(0x2010));
+    const Pieces32::Object o = p.write({{0x3000, "_first@0"}}, {}, kFunction, kData);
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "mov edi, (_data+0x10)"));
+});
+
 CB_TEST("build.module_asm32.a_function_that_goes_on_into_the_next_brings_it", [] {
     const Pieces32::Object o = pieces().write({{0x1020, "_other@4"}}, {}, kFunction, kData);
     CB_CHECK(o.symbols.contains(0x1020));
@@ -346,6 +360,38 @@ CB_TEST("build.module_asm32.a_function_that_goes_by_a_calls_flags_is_seen", [] {
     CB_CHECK(p.uses(0x1000).flags);
     CB_CHECK(p.uses(0x1000).gives_flags == (std::set<std::uint64_t>{0x1020}));
     CB_CHECK(!p.uses(0x1010).flags);
+});
+
+CB_TEST("build.module_asm32.who_reads_what_a_function_leaves_in_eax_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call L1020");
+    line(0x1005, "    add esp, 0x4");
+    line(0x1008, "    jz short L1010");
+    line(0x100a, "    xor_ eax, eax");       // (another value: this way nothing reads it)
+    line(0x100c, "    call L1030");
+    line(0x100e, "    mov eax, dword [esp + 0x4]");
+    line(0x100f, "    ret");
+    line(0x1010, "L1010:");
+    line(0x1010, "    test eax, eax");
+    line(0x1012, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    call L1030");
+    line(0x1025, "    ret");
+    line(0x1030, "L1030:");
+    line(0x1030, "    jmp L1040");
+    line(0x1040, "L1040:");
+    line(0x1040, "    call L1000");
+    line(0x1045, "    movzx eax, al");
+    line(0x1048, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020, 0x1030, 0x1040}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1000).reads == (std::set<std::uint64_t>{0x1020}));
+    CB_CHECK(p.uses(0x1000).leaves.empty());
+    CB_CHECK(p.uses(0x1020).reads.empty());
+    CB_CHECK(p.uses(0x1020).leaves == (std::set<std::uint64_t>{0x1030}));
+    CB_CHECK(p.uses(0x1030).leaves == (std::set<std::uint64_t>{0x1040}));
+    CB_CHECK(p.uses(0x1040).reads == (std::set<std::uint64_t>{0x1000}));
 });
 
 // KERNEL32's row of returns behind its handler of a fault: only the first was kept, and RealAudio Player crashed.

@@ -162,10 +162,13 @@ public:
         std::set<std::uint64_t> wide;             // the functions whose EDX it reads behind a call of them: they give 64 bits, or leave EDX as it was
         bool flags = false;                       // it goes by the flags as a call left them: `call [ecx*4 + table] / jz`
         std::set<std::uint64_t> gives_flags;      // the functions it calls so, and the tables of them
+        std::set<std::uint64_t> reads;            // the functions whose EAX it reads behind a call of them, as they left it
+        std::set<std::uint64_t> leaves;           // the functions whose EAX is still there as it ends: called last, or gone on into
         std::set<std::uint64_t> passes;           // the functions whose EDX it gives back as its own: called right before it ends, or gone on into
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
+    void values_read(std::size_t first, std::size_t end, Uses& out) const;   // `reads` and `leaves`, of the lines from `first` to `end`
     // Whether it takes a number off the floating-point stack that it did not put there: what C calls it with is on the other stack.
     bool takes_floats(std::uint64_t start) const;
     // The functions at `wanted` ({start: the symbol others call it by}) as one source. `middles`: places inside them that data points at, each public as

@@ -548,7 +548,7 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
     out.text = std::string(text.substr(0, brace + 1));
     const std::string_view body = text.substr(brace + 1);
 
-    // (?<![\w.])(-?)0x([0-9a-fA-F]+)\b, scanned left to right
+    // (?<![\w.])(-?)0x([0-9a-fA-F]+)U?\b, scanned left to right (`0x40d368U`: MSVCRT's list of signals, as PACKAGER has it)
     std::size_t i = 0;
     while (i < body.size()) {
         const bool boundary_ok = i == 0 || !(is_word_char(body[i - 1]) || body[i - 1] == '.');
@@ -563,6 +563,9 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
             while (q < body.size() && is_hex_digit(body[q]))
                 ++q;
             digits = q - (p + 2);
+            const bool is_unsigned = digits > 0 && q < body.size() && body[q] == 'U';
+            if (is_unsigned) ++q;
+            const std::string cast = is_unsigned ? "((uint4)" : "((int4)";
             matched = digits > 0 && (q == body.size() || !is_word_char(body[q]));
             if (matched) {
                 const std::string_view hex = body.substr(p + 2, digits);
@@ -574,22 +577,22 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
                 }
                 if (value && addresses.contains(*value)) {
                     if (const auto fn = name_at(function_at, *value)) {
-                        out.text += "((int4)" + *fn + ")";
-                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *fn + ")");
+                        out.text += cast + *fn + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), cast + *fn + ")");
                         i = q;
                         continue;
                     }
                     if (const auto place = d.place(*value)) {
-                        out.text += "((int4)" + *place + ")";
-                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *place + ")");
+                        out.text += cast + *place + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), cast + *place + ")");
                         i = q;
                         continue;
                     }
                     out.lost.push_back(*value);
                 } else if (value && module_begin <= *value && *value < module_end) {
                     if (const auto place = beside(*value) ? d.place(*value) : std::nullopt) {
-                        out.text += "((int4)" + *place + ")";
-                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *place + ")");
+                        out.text += cast + *place + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), cast + *place + ")");
                         i = q;
                         continue;
                     }

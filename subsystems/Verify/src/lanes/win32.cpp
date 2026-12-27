@@ -5,6 +5,7 @@
 #include "verify/lanes/win32.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -223,6 +224,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         item.entry = where->second;
         item.regs = m.in_edx.contains(name) ? 2 : m.in_ecx.contains(name) ? 1 : 0;
         if (const auto d = m.declarations.find(name); d != m.declarations.end()) item.result = result_of(d->second);
+        if (const std::string* const t = m.texts.find(name); t != nullptr && item.result == Result::Word && gives_nothing(*t)) item.result = Result::Nothing;
         built.items.push_back(name);
         items[name] = std::move(item);
     }
@@ -393,14 +395,20 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             return b;
         };
 
+        bool leaves = false;   // (the original came back with a value its C does not give)
         std::shared_ptr<concolic::Stats> found;
         const std::vector<Vector> fixed = vectors();
         const std::vector<Vector> confirm = confirm_vectors();
         const compare::Outcome outcome = compare::compare<Vector>(
             original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true, .only_ended = true},
             [&](const std::set<std::int64_t>&, const std::set<std::int64_t>& reached) { return win32::directed_and_guided(context, item.va, reached, shape, &found); },
-            [](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) { return undefined_ret_bits(retail, v, a); });
+            [&](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) {
+                if (const std::uint32_t bits = undefined_ret_bits(retail, v, a); bits != 0 || item.result != Result::Nothing) return bits;
+                leaves = true;
+                return 0xFFFFFFFFu;
+            });
         std::vector<std::string> limits = outcome.limit_codes();
+        if (leaves && outcome.verdict != store::Verdict::Divergent) limits.emplace_back(kLeaves);
         if (outcome.verdict != store::Verdict::Divergent) {
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             limits.insert(limits.end(), paths.begin(), paths.end());
@@ -408,6 +416,17 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         return {outcome.verdict, outcome.reason, limits, outcome.detail, !context.strayed(item.va)};
     });
     return made;
+}
+
+bool Win32Lane::gives_nothing(std::string_view text) {
+    bool any = false;
+    for (std::size_t at = text.find("return"); at != std::string_view::npos; at = text.find("return", at + 6)) {
+        const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+        if ((at > 0 && word(text[at - 1])) || (at + 6 < text.size() && word(text[at + 6]))) continue;
+        if (at + 6 >= text.size() || text[at + 6] != ';') return false;
+        any = true;
+    }
+    return any;   // (the decompiler ends each function with one)
 }
 
 Win32Lane::Result Win32Lane::result_of(std::string_view declaration) {

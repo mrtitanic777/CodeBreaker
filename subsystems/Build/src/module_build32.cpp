@@ -212,6 +212,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     decompile::data::ReadOnly read_only;
     if (pieces) {
         std::map<std::string, std::string> slot_names;
+        std::map<std::uint64_t, std::string> leaving;   // (see Services::unproven32)
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
             const auto name = at.find(start);
@@ -227,7 +228,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (!uses.ends.empty()) by_code.try_emplace(start, "a table it walks ends where code begins");
             past.insert(uses.past.begin(), uses.past.end());
             for (const std::uint64_t a : uses.data)
-                if (!std::ranges::binary_search(starts, a) && !pieces->code(a)) read_only.wanted.insert(a);
+                if (!std::ranges::binary_search(starts, a) && (!pieces->code(a) || !pieces->holder(a))) read_only.wanted.insert(a);
         }
         if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C")) {
             std::set<std::string> kept;
@@ -238,7 +239,28 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const std::uint64_t start : starts) by_code.try_emplace(start, "asked for (CB_ASM_ONLY)");
         } else if (s.unproven32 && !env::flag("CB_NO_GATE"))
             for (const auto& [start, why] : s.unproven32(original))
-                if (std::ranges::binary_search(starts, start)) by_code.try_emplace(start, why);
+                if (std::ranges::binary_search(starts, start)) (why == Services::kLeavesAValue ? leaving : by_code).try_emplace(start, why);
+        // A function whose C gives nothing left something in EAX in the original. It stays the original's where that may be read: by a caller, by the caller
+        // of one that ends with it there, or by whoever has the address of either.
+        if (!leaving.empty()) {
+            std::set<std::uint64_t> read;
+            for (const definitions::Export& e : iface.exports)
+                if (const auto* address = std::get_if<std::uint64_t>(&e.address)) read.insert(*address);
+            for (const std::uint64_t rva : address_words)
+                if (const auto word = pe.read_rva(rva, 4); word && word->size() == 4) read.insert((*word)[0] | ((*word)[1] << 8) | ((*word)[2] << 16) | (static_cast<std::uint64_t>((*word)[3]) << 24));
+            for (const std::uint64_t start : starts) {
+                const Pieces32::Uses uses = pieces->uses(start);
+                read.insert(uses.reads.begin(), uses.reads.end());
+            }
+            for (std::vector<std::uint64_t> left(read.begin(), read.end()); !left.empty();) {
+                const std::uint64_t function = left.back();
+                left.pop_back();
+                if (!std::ranges::binary_search(starts, function)) continue;
+                if (const auto it = leaving.find(function); it != leaving.end()) by_code.try_emplace(function, it->second);
+                for (const std::uint64_t to : pieces->uses(function).leaves)
+                    if (read.insert(to).second) left.push_back(to);
+            }
+        }
         // (a call of such a stub: `call sub_0016E0` where that is `jmp [KERNEL32!SMapLS_IP_EBP_8]`)
         std::set<std::uint64_t> helpers;
         for (const std::uint64_t start : starts) {
@@ -486,7 +508,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // original's addresses, where its image has something else).
     read_only.starts = starts;
     if (pieces) {   // (a table inside a function ends where its code goes on)
-        const std::vector<std::uint64_t> more = pieces->code_after_data();
+        std::vector<std::uint64_t> more = pieces->code_after_data();
+        // (what stands in front of the first function is tables, though some read as instructions: facts about OLEAUT32's frames, a list of HLINK's)
+        std::erase_if(more, [&](std::uint64_t a) { return !pieces->holder(a); });
         read_only.starts.insert(read_only.starts.end(), more.begin(), more.end());
         std::ranges::sort(read_only.starts);
     }
@@ -499,7 +523,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto constants = decompile::data::address_constants(pe, starts);
         const auto want = [&](const decompile::data::Relocated& r) {
             for (const std::uint64_t a : r.lost)   // (instructions copied as bytes would jump beside where they mean: such a C function stays assembly)
-                if (!pieces || (!pieces->code(a) && !pieces->within_instruction(a) && !past.contains(a))) read_only.wanted.insert(a);
+                if (!pieces || !pieces->holder(a) || (!pieces->code(a) && !pieces->within_instruction(a) && !past.contains(a))) read_only.wanted.insert(a);
         };
         want(decompile::data::relocate_header(m.preamble, plain));
         for (const std::string& n : placed) {

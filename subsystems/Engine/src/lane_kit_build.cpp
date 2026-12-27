@@ -277,6 +277,7 @@ build::module::Services LaneKit::module_services() {
                 out[at] = "its C is not seen to do what it does: " + (c.reason.empty() ? std::string(verdict ? store::word(*verdict) : "not judged") : c.reason);
                 continue;
             }
+            if (c.limits.find(verify::lanes::Win32Lane::kLeaves) != std::string::npos) out.try_emplace(at, std::string(build::module::Services::kLeavesAValue));
             for (const std::string_view limit : {"fault-only", "low-coverage", "truncated"})
                 if (c.limits.find(limit) != std::string::npos) {
                     out[at] = "too little of it ran to say its C does what it does: " + std::string(limit);

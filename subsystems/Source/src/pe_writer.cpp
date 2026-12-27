@@ -313,7 +313,7 @@ void Image::decode_code() {
             std::vector<Va> out;
             for (const Va value : places) {
                 asked.insert(value);
-                if (!text_at(value) && !identifier_at(value) && reads_as_code(decoder, value)) out.push_back(value);
+                if ((!text_at(value) || pushes_a_number(decoder, value)) && !identifier_at(value) && reads_as_code(decoder, value)) out.push_back(value);
             }
             if (!out.empty()) return out;
         }
@@ -359,6 +359,7 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
     static const std::set<std::string, std::less<>> odd{"in",  "out",  "insb", "insd", "insw", "outsb", "outsd", "outsw", "hlt", "ljmp", "lcall", "arpl", "bound", "les",
                                                         "aaa", "aas",  "aam",  "aad",  "daa",  "das",   "into",  "salc",  "cli", "sti",  "iretd", "retf", "popal", "pushal",
                                                         "int1", "icebp", "wait", "xlatb", "cmc", "loopne", "loope"};
+    bool relocated = false;   // (an instruction before had an address the file relocates: D3DIM waits for the coprocessor in what a `__try` goes on with)
     Va a = va;
     for (int n = 0; n < 48; ++n) {
         if (insns_.contains(a)) return true;
@@ -367,7 +368,8 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
         const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
         // (the registers a thread of KERNEL32 begins with: `popad / popfd`, which nothing but code has)
         const auto restores = [&] { const ByteView next = bytes(*o + 1, *o + 2); return one && one->mnemonic == "popal" && !next.empty() && next[0] == 0x9D; };
-        if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic) && !restores())) return false;   // (USER32's thunks do load ES, further on)
+        if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic) && !restores() && !(one->mnemonic == "wait" && relocated))) return false;   // (USER32's thunks do load ES, further on)
+        relocated = relocated || (sites_.lower_bound(a) != sites_.end() && sites_.lower_bound(a)->first < a + one->size);
         const ByteView b = one->raw();
         if (b[0] == 0 && b.size() >= 2 && b[1] == 0) return false;
         const bool prefix = b[0] == 0x26 || b[0] == 0x2E || b[0] == 0x36 || b[0] == 0x3E || b[0] == 0x64 || b[0] == 0x65;
@@ -403,6 +405,31 @@ bool Image::text_at(Va va) const {
     std::size_t wide = 0;
     while (2 * wide + 1 < b.size() && b[2 * wide] >= 0x20 && b[2 * wide] < 0x7F && b[2 * wide + 1] == 0) ++wide;
     return wide >= 3 && 2 * wide + 1 < b.size() && b[2 * wide] == 0 && b[2 * wide + 1] == 0 && !relocated(2 * wide + 2);
+}
+
+// Whether what reads as a text is code that begins by pushing a number: `push ebp / push 3027h` is "Uh'0" and a zero. Its instructions say so before they end or
+// meet others: one has an address the file relocates, or calls code. (JOY.CPL's cases of a `switch` were bytes, and the calls in them went astray.)
+bool Image::pushes_a_number(const platforms::Decoder& decoder, Va va) const {
+    const std::optional<std::size_t> first = offset(va);
+    if (!first) return false;
+    const ByteView b = bytes(*first, *first + 16);
+    std::size_t push = 0;
+    while (push < b.size() && b[push] >= 0x50 && b[push] < 0x58) ++push;
+    if (push + 5 > b.size() || b[push] != 0x68 || b[push + 3] != 0 || b[push + 4] != 0) return false;
+    Va a = va;
+    for (int n = 0; n < 48; ++n) {
+        const std::optional<std::size_t> o = offset(a);
+        if (!o || !in_code(a) || covered_.contains(a)) return false;
+        const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
+        if (!one || !fits(*one)) return false;
+        for (std::uint32_t k = 0; k < one->size; ++k)
+            if (sites_.contains(a + k)) return true;
+        if (one->mnemonic == "call")
+            if (const auto target = xf::branch_target(*one); target && insns_.contains(*target)) return true;
+        if (ends_flow(one->mnemonic)) return false;
+        a += one->size;
+    }
+    return false;
 }
 
 // An identifier of COM's: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998 ({..-..-11CF-A7EB-..}).

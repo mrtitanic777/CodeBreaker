@@ -94,10 +94,10 @@ CB_TEST("source.pe_writer.an_instruction_with_an_address_that_reads_as_a_text_is
         for (const auto& [start, insn] : lz32.instructions())
             if (at == start + insn.imm_offset && insn.imm_size == 4 && start < at) numbers.emplace_back(at, start);
     CB_CHECK(numbers.size() >= 2);
-    const auto read_as_code = [&](bool relocated) {
+    const auto read_as_code = [&](const Bytes& code_bytes, bool relocated) {
         Bytes file(lz32.pe().data().begin(), lz32.pe().data().end());
         const auto in_file = [&](std::uint32_t rva) { return static_cast<std::size_t>(*lz32.pe().file_offset(rva)); };
-        std::ranges::copy(Bytes{0x68, 0x40, 0x71, 0x40, 0, 0xC3}, file.begin() + static_cast<std::ptrdiff_t>(in_file(place)));   // push 407140h / ret
+        std::ranges::copy(code_bytes, file.begin() + static_cast<std::ptrdiff_t>(in_file(place)));
         const std::size_t from = in_file(static_cast<std::uint32_t>(numbers.front().first - base));
         for (int k = 0; k < 4; ++k) file[from + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>((base + place) >> (8 * k));
         if (relocated) {   // the last number's entry of the relocation table, made that of the number pushed here
@@ -123,8 +123,18 @@ CB_TEST("source.pe_writer.an_instruction_with_an_address_that_reads_as_a_text_is
         }
         return Image(formats::pe::Image::parse(std::move(file), "changed.dll"), "changed.dll").instructions().contains(base + place);
     };
-    CB_CHECK(read_as_code(true));
-    CB_CHECK(!read_as_code(false));   // (nothing says those are not the four characters)
+    const Bytes push{0x68, 0x40, 0x71, 0x40, 0, 0xC3};   // push 407140h / ret
+    // push ebp / push 3027h / call the entry / ret: "Uh'0" and a zero, but the call goes to code (JOY.CPL's cases of a `switch`)
+    Bytes calls{0x55, 0x68, 0x27, 0x30, 0, 0, 0xE8, 0, 0, 0, 0, 0xC3};
+    const std::uint32_t distance = lz32.pe().header().entry_rva - (place + 11);
+    for (int k = 0; k < 4; ++k) calls[7 + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(distance >> (8 * k));
+    CB_CHECK(read_as_code(calls, false));
+    CB_CHECK(!read_as_code({0x55, 0x68, 0x27, 0x30, 0, 0, 0xC3}, false));
+    // mov eax, [407140h] / wait / mov ecx, [esi] / ret: waits for the coprocessor behind an instruction that names an address (D3DIM)
+    CB_CHECK(read_as_code({0xA1, 0x40, 0x71, 0x40, 0, 0x9B, 0x8B, 0x0E, 0xC3}, true));
+    CB_CHECK(!read_as_code({0xA1, 0x40, 0x71, 0x40, 0, 0x9B, 0x8B, 0x0E, 0xC3}, false));
+    CB_CHECK(read_as_code(push, true));
+    CB_CHECK(!read_as_code(push, false));   // (nothing says those are not the four characters)
 });
 
 CB_TEST("source.pe_writer.a_writing_labels_what_is_pointed_at_and_names_each_import_and_the_entry", [] {
