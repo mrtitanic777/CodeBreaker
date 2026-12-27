@@ -92,6 +92,15 @@ tools\Scripts\src\make_usb.cmd build\release\CodeBreaker-X.Y.Z-usb
 
 Zip that folder as `build\release\CodeBreaker-X.Y.Z-usb.zip`.
 
+The Linux download is made by GitHub's Linux build of the same commit, once its tests pass. Fetch it from that run:
+
+```powershell
+gh run download RUN-ID --name CodeBreaker-linux-x64 --dir build\release
+```
+
+`tools/Scripts/src/package_linux.sh X.Y.Z` makes the same on a Linux computer after `build_linux.sh`. It stops if a program needs a C library newer
+than glibc 2.34, or a library that desktops don't have and the package doesn't hold.
+
 Before you publish:
 
 1. Unzip the package somewhere **outside the repository**, then try the app and a conversion.
@@ -131,7 +140,7 @@ git push origin vX.Y.Z
 ```
 
 ```powershell
-gh release create vX.Y.Z build\release\CodeBreaker-X.Y.Z-win64.zip build\release\CodeBreaker-X.Y.Z-usb.zip --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
+gh release create vX.Y.Z build\release\CodeBreaker-X.Y.Z-win64.zip build\release\CodeBreaker-X.Y.Z-usb.zip build\release\CodeBreaker-X.Y.Z-linux-x64.zip --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
 ```
 
 ## 5. Check it

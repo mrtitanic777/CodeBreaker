@@ -2,6 +2,7 @@
 #include "app/update.hpp"
 
 #include "core/crypto.hpp"
+#include "core/sys.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -18,7 +19,7 @@ std::string ut_answer(const std::string& version, const std::string& digest = st
         return "{\"name\":\"CodeBreaker-" + version + "-" + kind + ".zip\",\"size\":" + std::to_string(size) + ",\"digest\":\"sha256:" + digest + "\",\"browser_download_url\":\"" + base + "-" + kind + ".zip\"}";
     };
     return "{\"tag_name\":\"v" + version + "\",\"html_url\":\"https://github.com/mrtitanic777/CodeBreaker/releases/tag/v" + version +
-           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("usb", 7) + "," + asset("win64", 5) + "]}";
+           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("usb", 7) + "," + asset("linux-x64", 6) + "," + asset("win64", 5) + "]}";
 }
 
 // An installation of one version, as a package unpacks to, with its list.
@@ -80,6 +81,7 @@ CB_TEST("app.update.a_release_gives_the_package_for_the_installation", [] {
     CB_CHECK(zip.url.ends_with("CodeBreaker-4.1.0-win64.zip") && zip.size == 5 && zip.sha256 == std::string(64, 'a'));
     CB_CHECK(zip.notes == std::vector<std::string>{"Faster"});
     CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Usb).url.ends_with("-usb.zip"));
+    CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Linux).url.ends_with("CodeBreaker-4.1.0-linux-x64.zip"));
     CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Checkout).url.empty());
     CB_CHECK(read_release(ut_answer("4.1.0", "short"), Layout::Package).url.empty());   // nothing to check it by: not offered
     std::string elsewhere = ut_answer("4.1.0");
@@ -93,7 +95,8 @@ CB_TEST("app.update.the_installation_is_told_by_where_the_program_is", [] {
     UtWorld w;
     CB_CHECK(installation_at(w.top, w.top / "bin" / "CodeBreaker.exe").layout == Layout::Package);
     CB_CHECK(installation_at(w.top, w.top / "build" / "CodeBreaker.exe").layout == Layout::Checkout);
-    CB_CHECK(installation_at(w.top, w.top / "bin" / "codebreaker").layout == Layout::Checkout);   // (Linux)
+    CB_CHECK(installation_at(w.top, w.top / "bin" / "codebreaker").layout == Layout::Linux);
+    CB_CHECK(installation_at(w.top, w.top / "build" / "codebreaker").layout == Layout::Checkout);
     w.put(".git", "gitdir: x");
     CB_CHECK(installation_at(w.top, w.top / "bin" / "CodeBreaker.exe").layout == Layout::Checkout);
     const stdfs::path stick = w.dir.path() / "stick";
@@ -117,6 +120,19 @@ CB_TEST("app.update.a_package_replaces_adds_and_removes_and_leaves_the_persons_f
     CB_CHECK(!stdfs::exists(w.top / "docs"));   // (emptied)
     CB_CHECK(!stdfs::exists(w.top / ".update") && !done.kept);
     CB_CHECK_EQ(done.files, 6u);
+});
+
+CB_TEST("app.update.a_linux_package_is_put_in_place_with_its_programs_marked", [] {
+    UtWorld w;
+    w.put("bin/codebreaker", "old program");
+    const Installation here{w.top, w.top, Layout::Linux};
+    CB_CHECK_THROWS_AS(UpdateError, install_package(here, w.next(), "4.1.0"));   // (Windows' package)
+    CB_CHECK_EQ(w.text("bin/codebreaker"), "old program");
+    (void)install_package(here, w.package({{"bin/codebreaker", "\x7F" "ELF new"}, {"install.sh", "#!/bin/sh\n"}, {"config/words.json", "new words"}, {"installed-files.txt", "the new list"}}), "4.1.0");
+    CB_CHECK_EQ(w.text("bin/codebreaker"), "\x7F" "ELF new");
+    CB_CHECK_EQ(w.text("settings.json"), "mine");
+    const auto starts = [&](const char* name) { return (stdfs::status(w.top / name).permissions() & stdfs::perms::owner_exec) != stdfs::perms::none; };
+    CB_CHECK(sys::kWindows || (starts("bin/codebreaker") && starts("install.sh")));   // (Windows goes by the name)
 });
 
 CB_TEST("app.update.a_file_the_person_changed_is_kept", [] {

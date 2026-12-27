@@ -3,9 +3,29 @@
 # CodeBreaker on Linux
 
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL.
+> Linux support is **experimental**. The results below are from Ubuntu 24.04 in WSL.
 
 The window is the same one as on Windows: every page, light and dark, its own title bar. 64-bit Windows programs can't be checked.
+
+## Install it
+
+For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3: Ubuntu 22.04, Debian 12, Fedora 36, or newer. The first release with a
+Linux download is the one after 4.0.1; until then, [build it](#build-it).
+
+1. Download `CodeBreaker-X.Y.Z-linux-x64.zip` from the [releases](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unpack it where
+   it can stay, such as your home folder.
+2. In a terminal in that folder:
+
+```bash
+./install.sh
+```
+
+CodeBreaker is then in your applications menu, and `codebreaker` is a command. The script copies nothing but its icon and needs no password: the
+program stays in the folder, and nothing outside your home folder changes. `./install.sh --remove` takes both away again. Without it,
+`bin/codebreaker` opens the window just the same.
+
+`codebreaker update`, or the window when a new version is out, installs the next one. If the window says it can't open, install Cairo and Pango
+(`sudo apt-get install libpangocairo-1.0-0`).
 
 ## Build it
 
@@ -20,6 +40,9 @@ tools/Scripts/src/build_linux.sh
 The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another version and doesn't work
 properly), then `codebreaker`, `cb_tests` and the decompiler programs into `build/linux`. Its argument names another folder under `build`;
 `CB_BUILD_JOBS` sets the jobs (default 8). Without the last three packages the program is built without its window.
+
+What it builds also runs on older systems than the one it is built on: the C++ library is inside each program, and
+`tools/Scripts/src/linux/older_glibc.c` stands in for the few C library functions newer than glibc 2.34.
 
 ## Run it
 
@@ -102,7 +125,6 @@ hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also chan
 | Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
 | Reading a console's flash over USB (`PicoFlasher`) | The serial port code is written (2026-12-25), never tried on a device | A console and a PicoFlasher |
 | Starting Windows 95 in QEMU | Never tried on Linux | A test |
-| A release package | Releases are for Windows only | A `.tar.gz` made on GitHub |
 
 A crash is reported as on Windows (what it was, and each caller as a module and an offset, which `addr2line -e <module> <offset>` names), and one in the
 middle of a run costs only the function that was worked on.

@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **CodeBreaker has a Linux download** (2026-12-26), `CodeBreaker-X.Y.Z-linux-x64.zip`, from the next release on: unpack it and run `./install.sh`, which puts
+  CodeBreaker in the applications menu and needs no password. It runs on Ubuntu 22.04, Debian 12, Fedora 36 and newer, and updates itself as on Windows
+  ([linux.md](docs/guides/linux.md#install-it)). GitHub makes it of every change that passes the tests.
 - **The CodeBreaker window runs on Linux** (2026-12-26), the same one as on Windows: every page, light and dark, its own title bar, files dropped in and
   the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
   commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.

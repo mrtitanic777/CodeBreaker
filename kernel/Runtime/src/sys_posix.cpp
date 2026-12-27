@@ -4,6 +4,7 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <link.h>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/utsname.h>
@@ -26,6 +27,7 @@
 #include "core/sys.hpp"
 
 #include "core/env.hpp"
+#include "core/fs.hpp"
 
 namespace cb::sys {
 
@@ -188,7 +190,10 @@ std::vector<std::string> environment_names() {
 
 std::filesystem::path module_file(const void* address) {
     Dl_info info{};
-    if (dladdr(address, &info) == 0 || info.dli_fname == nullptr) return {};
+    link_map* module = nullptr;
+    if (dladdr1(address, &info, reinterpret_cast<void**>(&module), RTLD_DL_LINKMAP) == 0 || info.dli_fname == nullptr) return {};
+    // The program itself has no name in the list of modules, and dli_fname is then the word it was started with: "codebreaker", found on PATH.
+    if (module != nullptr && (module->l_name == nullptr || *module->l_name == '\0')) return fs::executable_path();
     return std::filesystem::absolute(info.dli_fname);
 }
 

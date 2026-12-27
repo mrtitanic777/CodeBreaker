@@ -35,6 +35,17 @@ mkdir -p "$deps"
 dependency unicorn https://github.com/unicorn-engine/unicorn.git 2.1.4 libunicorn.so.2 \
     -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=ON
 
-cmake -S "$root" -B "$build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON -DCB_LINUX_DEPS="$prefix/lib"
+# What is built runs on other computers too (package_linux.sh): the C++ library is inside each program, a program finds its libraries in its
+# own folder, and nothing needs a newer C library than 2.34 (linux/older_glibc.c)
+mkdir -p "$build"
+older="$build/older_glibc.o"
+gcc -std=gnu11 -O2 -fPIC -fno-builtin -c "$root/tools/Scripts/src/linux/older_glibc.c" -o "$older"
+alone="-static-libstdc++ -Wl,--gc-sections"   # (and leaves out what it never uses, as Windows' linker does)
+apart="-ffunction-sections -fdata-sections"
+
+cmake -S "$root" -B "$build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON -DCB_LINUX_DEPS="$prefix/lib" -DCMAKE_CXX_STANDARD_LIBRARIES="$older" \
+    -DCMAKE_C_FLAGS="$apart" -DCMAKE_CXX_FLAGS="$apart" \
+    -DCMAKE_EXE_LINKER_FLAGS="$alone" -DCMAKE_SHARED_LINKER_FLAGS="$alone" -DCMAKE_MODULE_LINKER_FLAGS="$alone" \
+    -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH="\$ORIGIN"
 cmake --build "$build" --config Release -j "$jobs" --target codebreaker cb_tests decompiler pcodecheck
 echo "built: $build/Migrated/bin/Release/codebreaker"

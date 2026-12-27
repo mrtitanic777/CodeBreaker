@@ -147,3 +147,30 @@ jobs:
         env:
           CB_REQUIRE_INPUTS: needs a JDK,needs the .NET SDK,needs g++ on PATH,needs a host C++ compiler that runs,needs objdump
         run: CB_STATE="$RUNNER_TEMP/cb-state" build/linux/Migrated/bin/Release/cb_tests
+      # (the Linux download of a release is this one: docs/development/releasing.md)
+      - name: The Linux package (tools/Scripts/src/package_linux.sh)
+        run: bash tools/Scripts/src/package_linux.sh "$(sed -nE 's/.*kVersion[^"]*"([0-9.]+)".*/\1/p' kernel/Runtime/include/core/version.hpp)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodeBreaker-linux-x64
+          path: build/release/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  # The Linux package on systems that did not build it, as a person installs it.
+  linux-package:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:22.04', 'debian:12', 'fedora:latest', 'archlinux:latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CodeBreaker-linux-x64
+      - name: Install it, convert a program, draw the window
+        run: docker run --rm -v "$PWD:/here:ro" ${{ matrix.system }} bash /here/tools/Scripts/src/linux/try_package.sh /here

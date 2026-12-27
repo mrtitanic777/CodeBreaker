@@ -180,7 +180,7 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 25111,
+      "lines": 25120,
       "publicHeaderLines": 8421,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -2325,8 +2325,8 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48408,
-      "publicHeaderLines": 5346,
+      "lines": 48439,
+      "publicHeaderLines": 5347,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
     },
@@ -2422,8 +2422,8 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 6,
-      "lines": 847,
+      "files": 7,
+      "lines": 896,
       "publicHeaderLines": 0,
       "largestFile": "src/speed/x86prof.cpp",
       "largestFileLines": 274
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1641862,
+    "lines": 1641951,
     "exports": 112
   }
 }

@@ -299,7 +299,16 @@ std::string up_wrapper(const std::vector<std::pair<std::string, const formats::Z
 
 bool up_is_binary(const std::string& name) {
     const std::string lower = text::lower(name);
-    return lower.ends_with(".exe") || lower.ends_with(".dll");
+    return lower.ends_with(".exe") || lower.ends_with(".dll") || lower.starts_with("bin/");   // (Linux's programs have no ending)
+}
+
+// A program or a script: Linux starts a file only when it is marked as one, which a file written here is not.
+void up_mark_program(const stdfs::path& file, ByteView data) {
+    const std::string_view start = as_text(data.first(std::min<std::size_t>(data.size(), 4)));
+    if (start != "\x7F" "ELF" && !start.starts_with("#!")) return;
+    std::error_code ec;
+    stdfs::permissions(file, stdfs::perms::owner_exec | stdfs::perms::group_exec | stdfs::perms::others_exec, stdfs::perm_options::add, ec);
+    if (ec) throw UpdateError(fs::to_text(file) + " cannot be marked as a program: " + ec.message());
 }
 
 Installed up_place(const Installation& here, const UpWork& work, const stdfs::path& zip_file, std::string_view version, const Progress& progress) {
@@ -313,14 +322,14 @@ Installed up_place(const Installation& here, const UpWork& work, const stdfs::pa
         files.emplace_back(std::move(name), &e);
         unpacked += e.size;
     }
-    if (const std::string wrapper = here.layout == Layout::Package ? up_wrapper(files) : std::string(); !wrapper.empty())
+    if (const std::string wrapper = here.layout != Layout::Usb ? up_wrapper(files) : std::string(); !wrapper.empty())
         for (auto& f : files) f.first.erase(0, wrapper.size());
     const std::string prefix = here.layout == Layout::Usb ? "CodeBreaker/" : "";
     const std::string list_name = prefix + std::string(kUpListName);
     std::set<std::string> names;   // (as Windows compares them)
     for (const auto& f : files) names.insert(text::lower(f.first));
     const std::vector<std::string> needed = here.layout == Layout::Usb ? std::vector<std::string>{"codebreaker.exe", "codebreaker/win64/codebreaker.exe", "codebreaker/win32/codebreaker.exe"}
-                                                                       : std::vector<std::string>{"bin/codebreaker.exe"};
+                                                                       : std::vector<std::string>{here.layout == Layout::Linux ? "bin/codebreaker" : "bin/codebreaker.exe"};
     for (const std::string& n : needed)
         if (!names.contains(n)) throw UpdateError("the package has no " + n + ", so it is not a CodeBreaker for this installation");
     up_need_space(here, unpacked);
@@ -357,6 +366,7 @@ Installed up_place(const Installation& here, const UpWork& work, const stdfs::pa
         const stdfs::path fresh = up_under(work.fresh(), name);
         fs::make_dirs(fresh.parent_path());
         fs::write_file(fresh, data);
+        if (here.layout == Layout::Linux) up_mark_program(fresh, data);
         steps.push_back({there ? UpStep::Kind::Replace : UpStep::Kind::Add, name});
     }
     // What this version no longer has goes, unless the person changed it (a driver left behind would still be loaded).
@@ -396,8 +406,12 @@ Installed up_place(const Installation& here, const UpWork& work, const stdfs::pa
 Installation installation_at(const stdfs::path& root, const stdfs::path& program) {
     Installation here{root, root, Layout::Checkout};
     std::error_code ec;
-    if (text::lower(fs::to_text(program.extension())) != ".exe" || stdfs::exists(root / ".git", ec)) return here;   // (the downloads are for Windows)
+    if (stdfs::exists(root / ".git", ec)) return here;
     const stdfs::path folder = program.parent_path();
+    if (text::lower(fs::to_text(program.extension())) != ".exe") {
+        if (program.filename() == "codebreaker" && fs::same_path(folder, root / "bin")) here.layout = Layout::Linux;
+        return here;
+    }
     if (fs::same_path(folder, root / "bin")) {
         here.layout = Layout::Package;
     } else if ((fs::same_path(folder, root / "win64") || fs::same_path(folder, root / "win32")) && up_is_file(root.parent_path() / "CodeBreaker.exe") &&
@@ -458,7 +472,7 @@ Release read_release(std::string_view answer, Layout layout) {
         r.page = doc.at("html_url").get<std::string>();
         if (doc.contains("body") && doc["body"].is_string()) r.notes = plain_notes(doc["body"].get<std::string>());
         if (layout == Layout::Checkout) return r;
-        const std::string wanted = "CodeBreaker-" + r.version + (layout == Layout::Usb ? "-usb.zip" : "-win64.zip");
+        const std::string wanted = "CodeBreaker-" + r.version + (layout == Layout::Usb ? "-usb.zip" : layout == Layout::Linux ? "-linux-x64.zip" : "-win64.zip");
         for (const Json& asset : doc.at("assets")) {
             if (asset.at("name").get<std::string>() != wanted) continue;
             const std::string url = asset.at("browser_download_url").get<std::string>();
@@ -596,7 +610,7 @@ int command(std::span<const std::string> args) {
         } else if (args[i] == "--help" || args[i] == "-h") {
             out_text(usage);
             return kExitOk;
-        } else if (args[i] == "--write-list" && i + 1 < args.size()) {   // (package_release.cmd and make_usb.cmd)
+        } else if (args[i] == "--write-list" && i + 1 < args.size()) {   // (package_release.cmd, make_usb.cmd and package_linux.sh)
             out("{} files listed\n", write_list(fs::from_text(args[++i])));
             return kExitOk;
         } else {

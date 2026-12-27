@@ -43,6 +43,7 @@ public:
 enum class Layout {
     Package,    // CodeBreaker-X-win64.zip: the program in bin\ of the folder that holds config\ and docs\.
     Usb,        // CodeBreaker-X-usb.zip: the starter, and all of it in CodeBreaker\ beside it
+    Linux,      // CodeBreaker-X-linux-x64.zip: laid out as Package
     Checkout    // built from source, or on a system there is no download for: told of a release, never updated
 };
 

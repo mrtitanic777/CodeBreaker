@@ -427,14 +427,18 @@ std::uint64_t monotonic_ticks() {
     return static_cast<std::uint64_t>(ts.tv_sec) * 1'000'000'000ull + static_cast<std::uint64_t>(ts.tv_nsec);
 }
 
+// Read once: when an update moves this program's file aside, the link follows it, and what is started next must be the new one.
 stdfs::path executable_path() {
-    std::vector<char> buf(1024);
-    for (;;) {
-        const ssize_t n = ::readlink("/proc/self/exe", buf.data(), buf.size());
-        if (n < 0) return {};
-        if (static_cast<std::size_t>(n) < buf.size()) return stdfs::path(std::string(buf.data(), static_cast<std::size_t>(n)));
-        buf.resize(buf.size() * 2);
-    }
+    static const stdfs::path path = []() -> stdfs::path {
+        std::vector<char> buf(1024);
+        for (;;) {
+            const ssize_t n = ::readlink("/proc/self/exe", buf.data(), buf.size());
+            if (n < 0) return {};
+            if (static_cast<std::size_t>(n) < buf.size()) return stdfs::path(std::string(buf.data(), static_cast<std::size_t>(n)));
+            buf.resize(buf.size() * 2);
+        }
+    }();
+    return path;
 }
 
 void set_read_only(const stdfs::path& p, bool read_only) {
