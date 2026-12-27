@@ -280,6 +280,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
             if (!uses.hands_eax.empty()) by_code.try_emplace(start, "it hands a value on in EAX");
             for (const std::uint64_t to : uses.hands_eax) by_code.try_emplace(to, "it is handed a value in EAX");
+            for (const auto& [to, in] : uses.hands_number) {   // (one whose C is declared to take that register has the number as an argument)
+                if (const auto name = at.find(to); name != at.end() && takes_register(m.preamble, name->second, in == 'd' ? "[edx]" : "[ecx]")) continue;
+                by_code.try_emplace(start, "it hands a number on in ECX or EDX");
+                by_code.try_emplace(to, "it is handed a number in ECX or EDX");
+            }
             for (const std::uint64_t to : uses.entered) by_code.try_emplace(to, "it is entered in the middle, a distance from its beginning");
         }
         // (KERNEL32 multiplies and subtracts 64 bits in functions of its own. As C they gave 32: every time of a file was off by the time zone's upper half)

@@ -158,6 +158,7 @@ public:
         std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
         std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
         std::set<std::uint64_t> hands_eax;        // the functions it goes on into (by a jump, or by running on into the next) right after giving EAX a value
+        std::map<std::uint64_t, char> hands_number;   // the same, after putting a number in ECX or EDX ('c', 'd'): `mov cl, 47h / jmp` into the calls of 16-bit services
         std::set<std::uint64_t> entered;          // the functions it goes to a distance into, `lea ecx, [ecx + function] / jmp ecx`
         std::set<std::uint64_t> wide;             // the functions whose EDX it reads behind a call of them: they give 64 bits, or leave EDX as it was
         bool flags = false;                       // it goes by the flags as a call left them: `call [ecx*4 + table] / jz`
@@ -204,6 +205,8 @@ private:
     Read bytes_;
     std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
 };
+// Whether the header declares (`#pragma aux name .. parm .. [ecx] [edx] value ..`) that a function takes an argument in that register.
+bool takes_register(std::string_view header, std::string_view name, std::string_view in);
 // Whether a C text calls `name` with fewer arguments than `words`.
 bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words);
 // Whether a 32-bit function begins as one of Microsoft's 64-bit helpers does (_allmul, _aulldiv ..., with no name in the program): written as assembly, their

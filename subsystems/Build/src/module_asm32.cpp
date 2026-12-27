@@ -384,7 +384,6 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     Uses out;
     const auto [own_first, own_end] = lines(start);
     if (own_first == own_end) return out;
-    const auto next = std::ranges::upper_bound(starts_, start);
     const std::vector<Assembly32::Line> body = whole(start);   // (with the pieces of it that stand somewhere else)
     static constexpr std::size_t first = 0;
     const std::size_t end = body.size();
@@ -528,7 +527,11 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     }
     values_read(body, out);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
-    bool eax = false, runs_on = false;
+    // (nor a number in ECX or EDX: USER32's `mov cl, 47h / jmp` into the common part of its calls. DestroyIcon's C had no number, and Explorer crashed)
+    static const Regex number(R"(^(?:e?cx|c[lh]|e?dx|d[lh]),\s*(?:strict\s+)?(?:byte\s+|word\s+|dword\s+)?(?:0x[0-9a-fA-F]+|[0-9]+)$)");
+    const auto register_of = [](std::string_view operands) { return operands.substr(0, operands.find(',')).find('d') == std::string_view::npos ? 'c' : 'd'; };
+    bool eax = false;
+    char counted = 0;
     for (std::size_t k = first; k < end; ++k) {
         const Assembly32::Line& line = body[k];
         if (line.label) continue;   // (every instruction has one)
@@ -536,10 +539,13 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         std::string_view operands = text::trim(std::string_view(line.text).substr(line.text.find(m) + m.size()));
         for (const std::string_view distance : {std::string_view("near "), std::string_view("short ")})
             if (operands.starts_with(distance)) operands.remove_prefix(distance.size());
-        if (m == "jmp" && eax)
-            if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to)) out.hands_eax.insert(*to);
+        if (m == "jmp" && (eax || counted != 0))
+            if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to) && !ranges.contains(*to)) {
+                if (eax) out.hands_eax.insert(*to);
+                else out.hands_number.insert_or_assign(*to, counted);
+            }
         eax = m == "mov" && operands.starts_with("eax,");
-        if (k < own_end - own_first) runs_on = eax;
+        counted = m.starts_with("mov") && number.test(operands) ? register_of(operands) : 0;
         // (KERNEL32's handler of a fault goes back by a row of returns, one for each number of arguments: `ret / ret 4 / ret 8 ..`. As C the row was its
         // first, and a program that gave lstrlenA a bad pointer crashed, RAPLAYER)
         const std::size_t comment = m == "db" ? line.text.find("; lea ") : std::string::npos;
@@ -552,7 +558,19 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             return std::string(w);
         });
     }
-    if (runs_on && next != starts_.end() && own_end < listing_.lines.size() && listing_.lines[own_end].at == *next) out.hands_eax.insert(*next);
+    for (const std::uint64_t range : ranges) {   // (it, or a piece of it, that runs on into the next function)
+        const auto [from, to] = lines(range);
+        const auto behind = std::ranges::upper_bound(starts_, range);
+        if (from == to || behind == starts_.end() || to >= listing_.lines.size() || listing_.lines[to].at != *behind || ranges.contains(*behind)) continue;
+        std::size_t last = to;
+        while (last > from && listing_.lines[last - 1].label) --last;
+        if (last == from) continue;
+        const std::string& text = listing_.lines[last - 1].text;
+        const std::string_view m = mnemonic_of(text);
+        const std::string_view operands = text::trim(std::string_view(text).substr(text.find(m) + m.size()));
+        if (m == "mov" && operands.starts_with("eax,")) out.hands_eax.insert(*behind);
+        if (m.starts_with("mov") && number.test(operands)) out.hands_number.insert_or_assign(*behind, register_of(operands));
+    }
     // (`jmp [slot]` and nothing else: an import's stub)
     std::size_t i = first;
     while (i < end && body[i].label) ++i;
@@ -777,6 +795,15 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
         t += '\n';
     }
     return out;
+}
+
+bool takes_register(std::string_view header, std::string_view name, std::string_view in) {
+    const std::string pragma = std::format("#pragma aux {} ", name);
+    const std::size_t at = header.find(pragma);
+    if (at == std::string_view::npos) return false;
+    const std::string_view line = header.substr(at, header.find('\n', at) - at);
+    const std::size_t parm = line.find(" parm");
+    return parm != std::string_view::npos && line.substr(parm, line.find(" value", parm) - parm).find(in) != std::string_view::npos;
 }
 
 bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words) {

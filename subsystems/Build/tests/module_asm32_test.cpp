@@ -291,6 +291,54 @@ CB_TEST("build.module_asm32.a_value_handed_on_in_eax_is_seen", [] {
     CB_CHECK(p.uses(0x1020).hands_eax.empty());
 });
 
+// USER32's calls of 16-bit services: each puts its number in CL and goes on into their common part. 1000 (DestroyCursor) goes there by a piece that stands
+// among the others, 1020 by a jump, 1026 runs on into it. 1040 and 1050 hand nothing on: an address, and a number for a piece of its own.
+CB_TEST("build.module_asm32.a_number_handed_on_in_cl_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    push 4");
+    line(0x1002, "    jmp near L1022");
+    line(0x1020, "L1020:");
+    line(0x1020, "    mov cl, 0x67");
+    line(0x1021, "    jmp near L1030");
+    line(0x1022, "L1022:");
+    line(0x1022, "    mov cl, 0x47");
+    line(0x1024, "    jmp near L1030");
+    line(0x1026, "L1026:");
+    line(0x1026, "    mov cl, 0x3c");
+    line(0x1030, "L1030:");
+    line(0x1030, "    push ebp");
+    line(0x1031, "    ret 8");
+    line(0x1040, "L1040:");
+    line(0x1040, "    mov ecx, D2000");
+    line(0x1045, "    jmp near L1030");
+    line(0x1050, "L1050:");
+    line(0x1050, "    mov ecx, 5");
+    line(0x1055, "    jmp near L1068");
+    line(0x1060, "L1060:");
+    line(0x1060, "    mov dx, 0x10");
+    line(0x1064, "    jmp short L1070");
+    line(0x1068, "L1068:");
+    line(0x1068, "    ret");
+    line(0x1070, "L1070:");
+    line(0x1070, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020, 0x1026, 0x1030, 0x1040, 0x1050, 0x1060, 0x1070}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const std::map<std::uint64_t, char> common{{0x1030, 'c'}};
+    CB_CHECK(p.uses(0x1000).hands_number == common);
+    CB_CHECK(p.uses(0x1020).hands_number == common);
+    CB_CHECK(p.uses(0x1026).hands_number == common);
+    CB_CHECK(p.uses(0x1040).hands_number.empty());
+    CB_CHECK(p.uses(0x1050).hands_number.empty());
+    CB_CHECK(p.uses(0x1060).hands_number == (std::map<std::uint64_t, char>{{0x1070, 'd'}}));
+    // (a function declared to take that register has the number as an argument: WMSUI32's)
+    const std::string_view header = "int4 f(int4 a);\n#pragma aux f \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n#pragma aux g \"*_\" parm routine [ecx] [edx] value [eax];\n";
+    CB_CHECK(cb::build::module::internal::takes_register(header, "f", "[ecx]"));
+    CB_CHECK(!cb::build::module::internal::takes_register(header, "f", "[edx]"));
+    CB_CHECK(cb::build::module::internal::takes_register(header, "g", "[edx]"));
+    CB_CHECK(!cb::build::module::internal::takes_register(header, "h", "[ecx]"));
+});
+
 // KERNEL32's own 64-bit product, and the function that keeps both its halves.
 CB_TEST("build.module_asm32.a_function_whose_edx_the_caller_reads_is_seen", [] {
     Assembly32 a;
