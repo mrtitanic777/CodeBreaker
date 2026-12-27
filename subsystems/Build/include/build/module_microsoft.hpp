@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -50,6 +51,13 @@ std::string masm_line(std::string_view line);
 // The build's header (m.h) as Microsoft's compiler takes it: `imports` are the C names of the functions other modules have. A C++ method, which
 // OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
+
+// The names in each piece the assembly source is cut into for the linker, one source each. A function whose instructions run on into the
+// next one (`mov cl, 10` before the body that several share) is one piece with it: the linker fills up between pieces, and the filling would run.
+std::vector<std::vector<std::string>> assembly_pieces(std::string_view source);
+
+// The exports of a linked file under other names, as long as those they have: the texts, and the table of them, which is in their order.
+void rename_exports(Bytes& data, const std::map<std::string, std::string>& names);
 
 // An import of the module, and the linker's symbols that mean it (`_CloseHandle@4`).
 struct Import {

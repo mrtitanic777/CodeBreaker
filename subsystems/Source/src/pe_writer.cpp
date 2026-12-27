@@ -387,17 +387,22 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
 // A text: three printable characters or more, then a zero -- not all of them pushes and pops (`push eax / push ecx / push edx / push 0` is "PQRj"), nor three
 // that end in a push of a number (`push esi / push edi / push 40100h` is "VWh"; "URL" is a text). Or one of
 // 16-bit characters, three or more: SHDOCVW and MSHTML keep theirs behind their code, and "AlignLeft" reads as `inc ecx / add [eax+eax+69h], ch`.
+// No text has an address the file relocates in it: DDHELP's `push 407140h`, where a switch goes, is "h@q@" and a zero.
 bool Image::text_at(Va va) const {
     const std::optional<std::size_t> o = offset(va);
     if (!o) return false;
     const ByteView b = bytes(*o, *o + 512);
     std::size_t n = 0;
     while (n < b.size() && ((b[n] >= 0x20 && b[n] < 0x7F) || b[n] == '\r' || b[n] == '\n' || b[n] == '\t')) ++n;
+    const auto relocated = [&](std::size_t size) {
+        const auto site = sites_.lower_bound(va);
+        return site != sites_.end() && site->first < va + size;
+    };
     const auto stack = [](std::uint8_t c) { return (c >= 0x50 && c < 0x60) || c == 'j'; };
-    if (n >= 3 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack) && (n > 3 || (b[2] != 'h' && b[2] != 'j'))) return true;
+    if (n >= 3 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack) && (n > 3 || (b[2] != 'h' && b[2] != 'j')) && !relocated(n + 1)) return true;
     std::size_t wide = 0;
     while (2 * wide + 1 < b.size() && b[2 * wide] >= 0x20 && b[2 * wide] < 0x7F && b[2 * wide + 1] == 0) ++wide;
-    return wide >= 3 && 2 * wide + 1 < b.size() && b[2 * wide] == 0 && b[2 * wide + 1] == 0;
+    return wide >= 3 && 2 * wide + 1 < b.size() && b[2 * wide] == 0 && b[2 * wide + 1] == 0 && !relocated(2 * wide + 2);
 }
 
 // An identifier of COM's: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998 ({..-..-11CF-A7EB-..}).

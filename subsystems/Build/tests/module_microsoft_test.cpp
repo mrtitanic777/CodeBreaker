@@ -1,5 +1,8 @@
 // A 32-bit module's second build (module_microsoft.cpp): the assembly in MASM's spelling, the header as Microsoft's compilers take it, the
 // import table as an object, and which tools a version of LINK stands for.
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -108,6 +111,43 @@ CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {
         }
         if (s.name == ".text") CB_CHECK(raw.size() == 6 && raw[0] == 0xFF && raw[1] == 0x25 && o.relocations(s).size() == 1);
     }
+});
+
+CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", [] {
+    const std::string source =
+        "segment _TEXT\nglobal _a\nL1000:\n    mov cl, 0xa\n    int3\n    db 0xcc,0xcc\nglobal _b\nL1010:\n    ret 0x4\n    db 0xcc\n"
+        "global _c\nL1020:\n    jmp near L1000\nglobal _d\nL1030:\n    db 0EBh,00Ah\nglobal _e\nL1040:\n    ret\nglobal _f\nL1050:\n    dd L1040\n"
+        "global _g\nL1060:\n    ret\n";
+    const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}};
+    CB_CHECK(microsoft::assembly_pieces(source) == pieces);
+});
+
+CB_TEST("build.module_microsoft.exports_by_their_own_names", [] {
+    // A file with one section, an export table: Alpha, Zed$8 (which is ?ed@8, so it comes first), functions 0 and 1.
+    cb::Bytes file(0x400, 0);
+    const auto put = [&](std::size_t at, std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) file[at + i] = static_cast<std::uint8_t>(value >> (8 * i));
+    };
+    const auto text = [&](std::size_t at, std::string_view s) { std::ranges::copy(s, file.begin() + static_cast<std::ptrdiff_t>(at)); };
+    text(0, "MZ"), put(0x3c, 0x40, 4), text(0x40, "PE");
+    put(0x44, 0x14c, 2), put(0x46, 1, 2), put(0x54, 224, 2), put(0x56, 0x2102, 2);
+    const std::size_t optional = 0x58;
+    put(optional, 0x10b, 2), put(optional + 28, 0x10000000, 4), put(optional + 32, 0x1000, 4), put(optional + 36, 0x200, 4);
+    put(optional + 56, 0x2000, 4), put(optional + 60, 0x200, 4), put(optional + 92, 16, 4), put(optional + 96, 0x1000, 4), put(optional + 100, 0x100, 4);
+    const std::size_t section = optional + 224;
+    text(section, ".edata"), put(section + 8, 0x200, 4), put(section + 12, 0x1000, 4), put(section + 16, 0x200, 4), put(section + 20, 0x200, 4);
+    const std::size_t table = 0x200;
+    put(table + 12, 0x1080, 4), put(table + 16, 1, 4), put(table + 20, 2, 4), put(table + 24, 2, 4);
+    put(table + 28, 0x1040, 4), put(table + 32, 0x1050, 4), put(table + 36, 0x1060, 4);
+    put(table + 0x40, 0x1100, 4), put(table + 0x44, 0x1110, 4), put(table + 0x50, 0x1090, 4), put(table + 0x54, 0x10a0, 4), put(table + 0x62, 1, 2);
+    text(table + 0x80, "m.dll"), text(table + 0x90, "Alpha"), text(table + 0xa0, "Zed$8");
+
+    microsoft::rename_exports(file, {{"Zed$8", "?ed@8"}});
+    const auto name_at = [&](std::size_t n) { return std::string(reinterpret_cast<const char*>(file.data()) + 0x200 + file[table + 0x50 + 4 * n]); };
+    CB_CHECK_EQ(name_at(0), std::string("?ed@8"));
+    CB_CHECK_EQ(name_at(1), std::string("Alpha"));
+    CB_CHECK_EQ(int(file[table + 0x60]), 1);
+    CB_CHECK_EQ(int(file[table + 0x62]), 0);
 });
 
 CB_TEST("build.module_microsoft.resources_as_a_file", [] {

@@ -83,6 +83,50 @@ CB_TEST("source.pe_writer.a_text_of_16_bit_characters_and_an_identifier_are_no_c
     CB_CHECK(!read_as_code({0xE8, 0xB1, 0x3B, 0x16, 0, 0x6E, 0xCF, 0x11, 0x83, 0x7A, 0x48, 0xDC, 4, 0xC1, 0, 0}));   // {163BB1E8-6E00-11CF-837A-48DC04C10000}
 });
 
+// `push 407140h`, where a switch of DDHELP goes, is "h@q@" and a zero: read as a text, the switch went to a copy of it among the data.
+CB_TEST("source.pe_writer.an_instruction_with_an_address_that_reads_as_a_text_is_code", [] {
+    const Image lz32 = Image::open(pe_lz32());
+    const Va base = lz32.image_base();
+    const formats::pe::Section& code = lz32.pe().sections().front();
+    const std::uint32_t place = code.virtual_address + code.raw_size - 0x20;   // (the zeros the section is filled up with)
+    std::vector<std::pair<Va, Va>> numbers;   // the addresses instructions have as their numbers: {the word, the instruction}
+    for (const auto& [at, value] : lz32.relocated())
+        for (const auto& [start, insn] : lz32.instructions())
+            if (at == start + insn.imm_offset && insn.imm_size == 4 && start < at) numbers.emplace_back(at, start);
+    CB_CHECK(numbers.size() >= 2);
+    const auto read_as_code = [&](bool relocated) {
+        Bytes file(lz32.pe().data().begin(), lz32.pe().data().end());
+        const auto in_file = [&](std::uint32_t rva) { return static_cast<std::size_t>(*lz32.pe().file_offset(rva)); };
+        std::ranges::copy(Bytes{0x68, 0x40, 0x71, 0x40, 0, 0xC3}, file.begin() + static_cast<std::ptrdiff_t>(in_file(place)));   // push 407140h / ret
+        const std::size_t from = in_file(static_cast<std::uint32_t>(numbers.front().first - base));
+        for (int k = 0; k < 4; ++k) file[from + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>((base + place) >> (8 * k));
+        if (relocated) {   // the last number's entry of the relocation table, made that of the number pushed here
+            const auto directory = lz32.pe().data_directories()[5];
+            const std::uint32_t old = static_cast<std::uint32_t>(numbers.back().first - base), page = place & ~0xFFFu;
+            CB_CHECK_EQ(old & ~0xFFFu, page);
+            bool changed = false;
+            for (std::size_t at = in_file(directory.rva), end = at + directory.size; at + 8 <= end && !changed;) {
+                const auto word = [&](std::size_t o) { return static_cast<std::uint32_t>(file[o] | file[o + 1] << 8 | file[o + 2] << 16 | static_cast<std::uint32_t>(file[o + 3]) << 24); };
+                const std::size_t size = word(at + 4);
+                for (std::size_t o = at + 8; word(at) == page && o + 2 <= at + size && !changed; o += 2) {
+                    const std::uint32_t entry = file[o] | static_cast<std::uint32_t>(file[o + 1]) << 8;
+                    if (entry != (0x3000u | (old & 0xFFF))) continue;
+                    const std::uint32_t now = 0x3000u | ((place + 1) & 0xFFF);
+                    file[o] = static_cast<std::uint8_t>(now);
+                    file[o + 1] = static_cast<std::uint8_t>(now >> 8);
+                    changed = true;
+                }
+                if (size == 0) break;
+                at += size;
+            }
+            CB_CHECK(changed);
+        }
+        return Image(formats::pe::Image::parse(std::move(file), "changed.dll"), "changed.dll").instructions().contains(base + place);
+    };
+    CB_CHECK(read_as_code(true));
+    CB_CHECK(!read_as_code(false));   // (nothing says those are not the four characters)
+});
+
 CB_TEST("source.pe_writer.a_writing_labels_what_is_pointed_at_and_names_each_import_and_the_entry", [] {
     Image image = Image::open(pe_lz32());
     const flat_rounds::Source<Va> marked = image.source({}, true);

@@ -258,11 +258,31 @@ struct Piece {
     std::string symbol;
     std::vector<std::string> lines;
     std::optional<std::uint64_t> address;   // of its first label
+    std::vector<std::string> inner;         // the functions further on in it: what stands before each runs on into it
 };
 
 std::optional<std::uint64_t> label_address(std::string_view label) {
     if (label.size() < 5 || (label[0] != 'L' && label[0] != 'D') || !all_hex(label.substr(1))) return std::nullopt;
     return text::parse_int<std::uint64_t>(label.substr(1), 16);
+}
+
+std::string_view without_comment(std::string_view line);
+std::vector<std::string_view> operands_of(std::string_view s);
+
+// Does what these lines hold run on into whatever stands behind them? (`mov cl, 10` before the body that several thunks share.) The int3 the
+// original fills up with say nothing; bytes that are not read as instructions may be a jump over their neighbour, so they stay with it.
+bool runs_on(const std::vector<std::string>& lines) {
+    for (std::size_t n = lines.size(); n-- > 0;) {
+        const std::string_view line = text::trim(without_comment(lines[n]));
+        if (line.empty() || line.ends_with(":") || line.starts_with("global ") || line == "int3") continue;
+        const std::string_view mnemonic = line.substr(0, line.find(' '));
+        if (mnemonic == "db") {
+            const std::vector<std::string_view> values = operands_of(line.substr(2));
+            if (std::ranges::all_of(values, [](std::string_view v) { return text::iequals(v, "0xcc") || text::iequals(v, "0cch"); })) continue;
+        }
+        return !mnemonic.starts_with("ret") && !mnemonic.starts_with("iret") && mnemonic != "jmp" && mnemonic != "dd";
+    }
+    return false;
 }
 
 // The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none.)
@@ -279,8 +299,11 @@ std::vector<Piece> pieces_of(std::string_view source) {
         if (line.starts_with("global ")) {
             const std::string_view symbol = text::trim(line.substr(7));
             if (!symbol.starts_with("_codebreaker_at_")) {
-                out.push_back({std::string(symbol), {}, std::nullopt});
-                continue;
+                if (out.empty() || !runs_on(out.back().lines)) {
+                    out.push_back({std::string(symbol), {}, std::nullopt, {}});
+                    continue;
+                }
+                out.back().inner.emplace_back(symbol);   // (the linker would put its filling between the two)
             }
         }
         if (line.starts_with("extern ") || out.empty()) continue;
@@ -878,9 +901,59 @@ std::vector<ImportedModule> import_table(const formats::pe::Image& original, con
     return out;
 }
 
+}  // namespace
+
+void rename_exports(Bytes& data, const std::map<std::string, std::string>& names) {
+    const formats::pe::Image made = formats::pe::Image::parse(data);
+    const auto place = [&](std::uint32_t rva) -> std::size_t {
+        for (const formats::pe::Section& s : made.sections())
+            if (rva >= s.virtual_address && rva - s.virtual_address < s.raw_size) return s.raw_ptr + (rva - s.virtual_address);
+        throw FormatError("the linked file", rva, "an export table that names a place the file does not hold");
+    };
+    const std::size_t table = place(word32(data, made.header().e_lfanew + 24 + 96));
+    const std::uint32_t count = word32(data, table + 24);
+    const std::size_t texts = place(word32(data, table + 32)), numbers = place(word32(data, table + 36));
+    struct Entry {
+        std::string name;
+        std::uint32_t text;
+        std::uint8_t low, high;
+    };
+    std::vector<Entry> entries;
+    for (std::uint32_t n = 0; n < count; ++n) {
+        const std::uint32_t text = word32(data, texts + 4 * n);
+        const std::size_t at = place(text);
+        std::size_t end = at;
+        while (data.at(end) != 0) ++end;
+        std::string name(data.begin() + static_cast<std::ptrdiff_t>(at), data.begin() + static_cast<std::ptrdiff_t>(end));
+        if (const auto real = names.find(name); real != names.end()) {
+            name = real->second;
+            std::ranges::copy(name, data.begin() + static_cast<std::ptrdiff_t>(at));
+        }
+        entries.push_back({std::move(name), text, data.at(numbers + 2 * n), data.at(numbers + 2 * n + 1)});
+    }
+    std::ranges::stable_sort(entries, {}, &Entry::name);
+    for (std::uint32_t n = 0; n < count; ++n) {
+        set32(data, texts + 4 * n, entries[n].text);
+        data[numbers + 2 * n] = entries[n].low;
+        data[numbers + 2 * n + 1] = entries[n].high;
+    }
+}
+
+std::vector<std::vector<std::string>> assembly_pieces(std::string_view source) {
+    std::vector<std::vector<std::string>> out;
+    for (const Piece& p : pieces_of(source)) {
+        out.push_back({p.symbol});
+        out.back().insert(out.back().end(), p.inner.begin(), p.inner.end());
+    }
+    return out;
+}
+
+namespace {
+
 // Give the finished file what these linkers do not: where the import table is (they know it by the libraries it comes from, and ours is one
-// object), and an end behind the last section (1.10's leaves two megabytes of nothing).
-void finish(const stdfs::path& image) {
+// object), and an end behind the last section (1.10's leaves two megabytes of nothing). `names` are the exports whose names a .DEF cannot say
+// (it ends a name at its `@`), by the names they were linked under, which are as long.
+void finish(const stdfs::path& image, const std::map<std::string, std::string>& names) {
     Bytes data = fs::read_file(image);
     const formats::pe::Image made = formats::pe::Image::parse(data, fs::to_text(image));
     std::uint64_t end = made.optional_header().headers_size;
@@ -892,6 +965,7 @@ void finish(const stdfs::path& image) {
         set32(data, directory + 4, std::max(s.virtual_size, 1U));
     }
     if (end < data.size()) data.resize(end);
+    if (!names.empty()) rename_exports(data, names);
     fs::write_file(image, data);
 }
 
@@ -1078,15 +1152,22 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         return line;
     };
     for (Piece& p : pieces) {
-        // every way the C calls the piece is a name of its beginning
-        const std::string own = rename(p.symbol);
-        const auto c = c_symbols.find(c_name(p.symbol));
-        if (c != c_symbols.end())
+        // every way the C calls a function of the piece is a name of its beginning
+        const auto call_names = [&](const std::string& symbol, std::size_t at) {
+            const std::string own = rename(symbol);
+            const auto c = c_symbols.find(c_name(symbol));
+            if (c == c_symbols.end()) return;
             for (const std::string& other : c->second)
-                if (other != own) p.lines.insert(p.lines.begin(), {"global " + other, other + ":"});
-        for (std::string& l : p.lines)
+                if (other != own) p.lines.insert(p.lines.begin() + static_cast<std::ptrdiff_t>(at), {"global " + other, other + ":"});
+        };
+        call_names(p.symbol, 0);
+        for (const std::string& symbol : p.inner)
+            if (const auto at = std::ranges::find(p.lines, symbol + ":"); at != p.lines.end()) call_names(symbol, static_cast<std::size_t>(at - p.lines.begin()));
+        for (std::string& l : p.lines) {
             if (l.ends_with(":")) l = rename(l.substr(0, l.size() - 1)) + ":";
-        p.symbol = own;
+            else if (l.starts_with("global ")) l = "global " + rename(std::string(text::trim(std::string_view(l).substr(7))));
+        }
+        p.symbol = rename(p.symbol);
     }
     std::map<std::string, std::size_t> label_owner;
     for (std::size_t n = 0; n < pieces.size(); ++n)
@@ -1174,11 +1255,16 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     std::vector<std::string> def = {(original.header().is_dll() ? "LIBRARY " : "NAME ") + lines.module};
     if (!data.description.empty()) def.push_back("DESCRIPTION '" + data.description + "'");
     if (!lines.exports.empty()) def.emplace_back("EXPORTS");
+    std::map<std::string, std::string> linked_as;   // {what a decorated export is called in the .DEF: its name}
     for (const formats::pe::Export& e : original.exports()) {
         const auto symbol = lines.exports.find(e.ordinal);
         if (symbol == lines.exports.end()) continue;
         const std::string internal = c_name(symbol->second);   // (the linker finds `_Name@4` by `Name`)
-        const std::string name = e.name.value_or(internal);
+        std::string name = e.name.value_or(internal);
+        if (e.name && name.find('@') != std::string::npos) {
+            std::ranges::replace(name, '@', '$');
+            linked_as.emplace(name, *e.name);
+        }
         def.push_back(std::format("    {}{} @{}{}", name, internal == name ? "" : "=" + internal, e.ordinal, e.name ? "" : " NONAME"));
     }
     fs::write_text(folder / "m.def", text::join(def, "\r\n") + "\r\n");
@@ -1246,7 +1332,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     fs::write_text(folder / "m.rsp", text::join(link, "\r\n") + "\r\n");
     const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
-        finish(image);
+        finish(image, linked_as);
         made.image = image;
         made.size = fs::file_size(image);
         const std::vector<formats::resources::Resource> theirs = resources::read_module(b.original).resources;

@@ -209,6 +209,25 @@ CB_TEST("analyze.conventions.a_function_without_a_frame_that_takes_the_address_a
     CB_CHECK(!facts.at(0x401020).variadic);
 });
 
+CB_TEST("analyze.conventions.an_argument_read_before_the_frame_is_there", [] {
+    // T: push ebp; mov edx, [esp+8]; mov ebp, esp; mov eax, [ebp+18h]; add eax, [edx]; pop ebp; ret -- five arguments, the first read by ESP
+    test::Asm a(0x401000);
+    a.raw({0x55, 0x8B, 0x54, 0x24, 0x08, 0x8B, 0xEC, 0x8B, 0x45, 0x18, 0x03, 0x02, 0x5D, 0xC3}).pad_to(0x401020);
+    // L: push ebp; mov ecx, [esp+0Ch]; mov ebp, esp; mov eax, ecx; pop ebp; ret -- its last argument is read nowhere else
+    a.raw({0x55, 0x8B, 0x4C, 0x24, 0x0C, 0x8B, 0xEC, 0x8B, 0xC1, 0x5D, 0xC3}).pad_to(0x401040);
+    // P: push ebp; mov eax, [esp+8]; mov ebp, esp; lea ecx, [ebp+0Ch]; push ecx; push eax; call L; add esp, 8; pop ebp; ret -- printf(text, ...)
+    a.raw({0x55, 0x8B, 0x44, 0x24, 0x08, 0x8B, 0xEC, 0x8D, 0x4D, 0x0C, 0x51, 0x50}).call(0x401020).raw({0x83, 0xC4, 0x08, 0x5D, 0xC3}).pad_to(0x401060);
+    Image image = program(a, {0x401000, 0x401020, 0x401040}, 0x401060);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).frame);
+    CB_CHECK((facts.at(0x401000).arg_slots == std::map<std::int64_t, std::int64_t>{{0, 4}, {16, 4}}));
+    CB_CHECK_EQ(facts.at(0x401000).args.value_or(-1), 5);
+    CB_CHECK((facts.at(0x401020).arg_slots == std::map<std::int64_t, std::int64_t>{{4, 4}}));
+    CB_CHECK(facts.at(0x401040).variadic);
+    CB_CHECK_EQ(facts.at(0x401040).args.value_or(-1), 1);
+});
+
 CB_TEST("analyze.conventions.a_register_where_any_value_does_is_no_argument", [] {
     // Visual C++'s memmove, on its way backwards: neg edx; and edx, 3; mov eax, edx; ret -- and one that reads all of EDX
     test::Asm a(0x401000);

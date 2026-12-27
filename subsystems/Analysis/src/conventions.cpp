@@ -89,7 +89,9 @@ Frame frame_of(const Function& fn) {
             f.local = std::max(f.local, mn == "sub" ? n : -n);
         } else if (!(mn == "inc" || mn == "nop" || mn == "pop" ||
                      (mn == "mov" && !ops.empty() && is_register(ops[0]) &&
-                      (fam(ops[0].reg) == "eax" || fam(ops[0].reg) == "edi" || fam(ops[0].reg) == "ds" || fam(ops[0].reg) == "es")))) {
+                      (fam(ops[0].reg) == "eax" || fam(ops[0].reg) == "edi" || fam(ops[0].reg) == "ds" || fam(ops[0].reg) == "es")) ||
+                     (mn == "mov" && ops.size() == 2 && is_register(ops[0]) && (fam(ops[0].reg) == "ecx" || fam(ops[0].reg) == "edx") &&
+                      is_memory(ops[1]) && fam(ops[1].base) == "esp"))) {   // (`push ebp; mov edx, [esp+8]; mov ebp, esp`: Visual C++ 2.0 for the Pentium)
             break;   // past the entry sequence
         }
     }
@@ -97,6 +99,26 @@ Frame frame_of(const Function& fn) {
     for (const std::string& r : saved)
         if (r != "ebp") f.saved.push_back(r);
     return f;
+}
+
+// The argument slots read by ESP before the frame is there (`push ebp; mov eax, [esp+8]; mov ebp, esp`), with the widest read of each.
+std::map<std::int64_t, std::int64_t> slots_before_frame(const Function& fn, std::int64_t word) {
+    std::map<std::int64_t, std::int64_t> slots;
+    std::int64_t depth = 0;
+    for (const Instruction& ins : fn.insns) {
+        const auto& ops = ins.operands;
+        if (ins.flow != Flow::None || ins.mnemonic == "enter") break;
+        if (ins.mnemonic == "mov" && ops.size() == 2 && is_register(ops[0]) && fam(ops[0].reg) == "ebp") break;
+        for (const Operand& op : ops)
+            if (ins.mnemonic != "lea" && is_memory(op) && !op.base.empty() && fam(op.base) == "esp" && op.index.empty() && op.value >= depth + word) {
+                std::int64_t& slot = slots[op.value - depth - word];
+                slot = std::max<std::int64_t>(slot, op.size);
+            }
+        const auto delta = stack_delta(ins);
+        if (!delta) break;
+        depth += *delta;
+    }
+    return slots;
 }
 
 // The argument slots the code reads, by their offset from the first argument, with the widest read of each. With a frame the
@@ -108,6 +130,7 @@ std::map<std::int64_t, std::int64_t> argument_slots(const Function& fn, bool fra
         slot = std::max(slot, size);
     };
     if (framed) {
+        if (word == 4) slots = slots_before_frame(fn, word);
         for (const Instruction& ins : fn.insns)
             for (const Operand& op : ins.operands)
                 if (is_memory(op) && !op.base.empty() && fam(op.base) == "ebp" && op.index.empty() && op.value >= first) widest(op.value - first, op.size);
@@ -779,6 +802,8 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         if ((frame.framed || image.bits() == 32) && pop && *pop == 0) {
             std::set<std::int64_t> direct, taken;
             if (frame.framed) {
+                if (word == 4)
+                    for (const auto& [at, width] : slots_before_frame(fn, word)) direct.insert(at);
                 for (const Instruction& ins : fn.insns) {
                     if (ins.mnemonic != "lea")
                         for (const Operand& op : ins.operands)

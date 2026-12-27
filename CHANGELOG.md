@@ -10,6 +10,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Building a 32-bit program takes about half the processor time** (2026-12-26): WordPad 108 seconds before and 56 now, Paint 176 and 94, with the same
   results. Its thousands of small sources and objects stay in memory, so a virus scanner no longer reads each of them (Windows Defender spent about 20 seconds
   more on WordPad). `CB_BUILD_FILES=1` writes them to the build folder, to look at.
+- **Rebuilt 32-bit files that hung or passed wrong arguments** (2026-12-26), found by running 38 Windows 95 files built with Microsoft's own tools in Windows 95:
+  - an address in the code that happens to read as a text (`h@q@`) is no longer written as data; DDHELP.EXE waited forever because of it;
+  - arguments a function reads before it sets its frame up, as Visual C++ 2.0 does for the Pentium, are counted;
+  - `build --microsoft` keeps a function that runs on into the next one in one piece with it, and gives exports such as `_Name@4` their own names.
 
 ## 4.0.1 — 2026-12-26
 
