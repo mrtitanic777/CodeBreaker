@@ -472,8 +472,7 @@ std::string stamp(const HeaderFolders& folders) {
             for (const auto& entry : std::filesystem::directory_iterator(d, ec)) {
                 if (text::iends_with(fs::to_text(entry.path().filename()), ".h")) ++count;
             }
-            const auto mtime = cb::fs::last_write_time(d, ec);
-            const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(mtime.time_since_epoch()).count();
+            const std::int64_t seconds = fs::kept_time(cb::fs::last_write_time(d, ec)) / 10'000'000;
             parts.push_back(std::format("{}:{}:{}", fs::to_text(d), count, seconds));
         }
     };

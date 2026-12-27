@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+vmouse.vxd: 107 of 108 functions -> <work>/out/vmouse.c
+--- files
+vmouse.c 74550 11ababff8bbf2f47c8847e45ecbf07243cbfb6c30db3bd6b3d6a2c97a2a81bca
+--- stderr (not compared)

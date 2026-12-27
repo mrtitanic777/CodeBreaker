@@ -104,8 +104,7 @@ std::vector<LibraryFileInfo> library_files(const std::filesystem::path& folder) 
         LibraryFileInfo info;
         info.name = name;
         info.size = entry.file_size(ec);
-        const auto time = entry.last_write_time(ec);
-        info.modified = std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
+        info.modified = fs::kept_time(entry.last_write_time(ec)) / 10'000'000;
         out.push_back(std::move(info));
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.name < b.name; });

@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25472,
-      "publicHeaderLines": 8451,
+      "lines": 25490,
+      "publicHeaderLines": 8454,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33471,
-      "publicHeaderLines": 2685,
+      "lines": 33554,
+      "publicHeaderLines": 2688,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1909,7 +1909,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16726,
+      "lines": 16724,
       "publicHeaderLines": 2832,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1646822,
+    "lines": 1646921,
     "exports": 112
   }
 }

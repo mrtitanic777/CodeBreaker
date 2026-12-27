@@ -458,6 +458,17 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
       }
     }
   }
+  // (CodeBreaker: past the image's last byte every two zeros are one more instruction that goes on to the next, up to the limit:
+  // 20,000 of them took 320 MB and a second to end in this error, which is certain at the first)
+  if ((flags & error_toomanyinstructions)!=0 && step == 2) {
+    const uintb ahead = 2 * ((uintb)(insn_max - insn_count) + 2);
+    const uintb zeros = glb->loader->zerosFrom(curaddr.getOffset());
+    if (zeros >= ahead && eaddr.getSpace() == curaddr.getSpace() && eaddr.getOffset() - curaddr.getOffset() > ahead) {
+      const map<Address,VisitStat>::const_iterator next = visited.lower_bound(curaddr);
+      if (next == visited.end() || (*next).first.getSpace() != curaddr.getSpace() || (*next).first.getOffset() - curaddr.getOffset() > ahead)
+	throw LowlevelError("Flow exceeded maximum allowable instructions");
+    }
+  }
   VisitStat &stat(visited[curaddr]); // Mark that we visited this instruction
   stat.size = step;		// Record size of instruction
 

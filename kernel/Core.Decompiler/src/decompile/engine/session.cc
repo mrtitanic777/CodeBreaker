@@ -108,6 +108,20 @@ class Image : public LoadImage {
     }
     return va >= first && va < end;
   }
+  uintb zerosFrom(uintb va) const override {
+    const bool x64 = arch_.rfind("x86:LE:64", 0) == 0;
+    if (!x64 && arch_.rfind("x86:LE:32", 0) != 0) return 0;   // (16-bit code goes round within its segment)
+    uint64_t end = x64 ? ~(uint64_t)0 : (uint64_t)1 << 32;
+    if (va >= end) return 0;
+    for (const auto& s : *spans_) {
+      if (va >= s.va && va - s.va < s.data.size()) return 0;
+      if (s.va > va && !s.data.empty()) end = std::min<uint64_t>(end, s.va);
+    }
+    auto slot = slot_value_.lower_bound(va);
+    if (slot != slot_value_.end()) end = std::min<uint64_t>(end, slot->first);
+    if (slot != slot_value_.begin() && va - (--slot)->first < (uint64_t)slot_size_) return 0;
+    return end - va;
+  }
   // The last instruction was read where the program has no bytes (they read as zeros).
   bool ranOut() const { return !holds(last_code_); }
   void loadFill(uint1* ptr, int4 size, const Address& addr) override {

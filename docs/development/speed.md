@@ -103,7 +103,7 @@ Reading instructions was 1 to 9% of the program's own time in `decompile` and `p
 
 ### `decompile`, memory and a second run (2026-12-27)
 
-A whole `decompile` command, the same output byte for byte (17 files: 32- and 64-bit, 16-bit Windows, DOS, a VxD, C++). A first run of `vmouse.vxd` was not helped: 371 MB, now 385:
+A whole `decompile` command, the same output byte for byte (17 files: 32- and 64-bit, 16-bit Windows, DOS, a VxD, C++):
 
 | File | First run, memory | Again, processor time | Again, memory |
 |---|---:|---:|---:|
@@ -118,6 +118,10 @@ A whole `decompile` command, the same output byte for byte (17 files: 32- and 64
   its types: a type was a copy at every use, most of a tree's size.
 - **A table is read where it is asked:** a prototype by its name (`KeptPrototypes`), the 10,000 runtime signatures a row at a time into 40
   bytes each (`Store::each`, `SignatureTable`).
+- **Code that runs past the program's end stops there** (`Image::zerosFrom`, `flow.cc`): one wrong function of `vmouse.vxd` was followed
+  through 20,000 instructions of zeros before it was given up, 320 MB and most of its time: 371 MB, now 66, the same C.
+- **A stamp that is kept counts from 1970** (`fs::kept_time`): the file clock starts at another year with each compiler, so programs built
+  with GCC and with Visual C++ made the table of prototypes again after each other, seconds of processor time each.
 - **The guard:** `@most=MB,SECONDS` in `tools/tests/exe_gate/cases.txt` fails a command that takes more than about twice what it does now.
 
 ### Modules, writers, emulators

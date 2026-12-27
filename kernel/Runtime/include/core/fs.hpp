@@ -81,6 +81,9 @@ stdfs::file_time_type last_write_time(const stdfs::path& p, std::error_code& ec)
 stdfs::file_time_type last_write_time(const stdfs::path& p);
 void set_last_write_time(const stdfs::path& p, stdfs::file_time_type when, std::error_code& ec) noexcept;
 void set_last_write_time(const stdfs::path& p, stdfs::file_time_type when);
+// A file time as 100 ns since 1970, 0 for the minimum time: for a stamp that is kept. (The file clock's own count starts at another
+// year with each compiler: programs of two compilers each found the other's knowledge base out of date and made it again.)
+std::int64_t kept_time(stdfs::file_time_type when);
 
 // Copy a directory tree (files overwritten). The destination is created.
 void copy_tree(const stdfs::path& from, const stdfs::path& to);

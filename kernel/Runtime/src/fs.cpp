@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <utility>
 #include <vector>
@@ -123,6 +124,12 @@ std::optional<stdfs::path> which(std::string_view name) {
         at = end + 1;
     }
     return std::nullopt;
+}
+
+std::int64_t kept_time(stdfs::file_time_type when) {
+    if (when == stdfs::file_time_type::min()) return 0;
+    using Ticks = std::chrono::duration<std::int64_t, std::ratio<1, 10'000'000>>;
+    return std::chrono::floor<Ticks>(std::chrono::clock_cast<std::chrono::system_clock>(when).time_since_epoch()).count();
 }
 
 }  // namespace cb::fs

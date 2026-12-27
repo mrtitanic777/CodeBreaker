@@ -242,6 +242,14 @@ CB_TEST("core.fs.a_dos_name_is_the_file_here", [] {
     CB_CHECK_EQ(fs::dos_name(""), "");
 });
 
+// The same number whatever compiler made the program: two programs share what is kept under it.
+CB_TEST("core.fs.a_kept_time_counts_from_1970", [] {
+    CB_CHECK_EQ(fs::kept_time(std::filesystem::file_time_type::min()), std::int64_t{0});
+    const std::chrono::sys_seconds billion{std::chrono::seconds{1'000'000'000}};
+    CB_CHECK_EQ(fs::kept_time(std::chrono::time_point_cast<std::filesystem::file_time_type::duration>(std::chrono::clock_cast<std::chrono::file_clock>(billion))),
+                std::int64_t{10'000'000'000'000'000});
+});
+
 CB_TEST("core.fs.is_plain_name", [] {
     CB_CHECK(fs::is_plain_name("kernel32.dll"));
     CB_CHECK(fs::is_plain_name("a..b"));
