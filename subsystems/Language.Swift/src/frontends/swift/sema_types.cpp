@@ -212,10 +212,10 @@ void Impl::collect(const Source& s) {
         } else if (const auto* al = std::get_if<AliasDecl>(&d.form)) top_aliases[al->name] = al;
         else if (const auto* v = std::get_if<VariableDecl>(&d.form); v != nullptr && v->bindings.size() == 1 && has_accessors(v->bindings[0])) {
             if (top_level == nullptr) {
-                auto* t = arena.make<TypeDecl>();
-                t->kind = TypeKind::Struct;
-                t->name = arena.make<Type>(Type{d.at, NamedType{nullptr, "top", {}}});
-                top_level = declare(*t, d, nullptr, s);
+                auto* holder = arena.make<TypeDecl>();
+                holder->kind = TypeKind::Struct;
+                holder->name = arena.make<Type>(Type{d.at, NamedType{nullptr, "top", {}}});
+                top_level = declare(*holder, d, nullptr, s);
             }
             add_members(*top_level, {&d}, nullptr, s);
             top_level->members.back().is_static = true;

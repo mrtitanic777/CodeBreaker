@@ -323,16 +323,16 @@ void Impl::statement(const Stmt& s, ty::Body& out) {
     else if (const auto* o = std::get_if<DoStmt>(&s.form)) do_statement(s, *o, out);
     else if (const auto* l = std::get_if<DeferStmt>(&s.form)) add(ty::DeferS{block(l->body)});
     else if (const auto* r = std::get_if<ReturnStmt>(&s.form)) {
-        Place& p = places.back();
-        if (p.function != nullptr && p.function->role == ty::Role::Main) fail(at, "'return' belongs in a function");
-        const bool init = p.function != nullptr && p.function->role == ty::Role::Initializer;
+        Place& here = places.back();
+        if (here.function != nullptr && here.function->role == ty::Role::Main) fail(at, "'return' belongs in a function");
+        const bool init = here.function != nullptr && here.function->role == ty::Role::Initializer;
         if (r->value == nullptr) {
-            if (p.result == nullptr) p.result = void_();
-            else if (!init && !is_void(p.result)) fail(at, "this function gives " + ty::to_text(p.result) + ": 'return' needs a value");
+            if (here.result == nullptr) here.result = void_();
+            else if (!init && !is_void(here.result)) fail(at, "this function gives " + ty::to_text(here.result) + ": 'return' needs a value");
             add(ty::ReturnS{});
         } else {
-            if (init && (!p.function->failable || !std::holds_alternative<NilLiteral>(r->value->form))) fail(at, "an initialiser returns no value");
-            const ty::Expr* v = p.result != nullptr ? check_to(*r->value, p.result) : check(*r->value);
+            if (init && (!here.function->failable || !std::holds_alternative<NilLiteral>(r->value->form))) fail(at, "an initialiser returns no value");
+            const ty::Expr* v = here.result != nullptr ? check_to(*r->value, here.result) : check(*r->value);
             if (places.back().result == nullptr) places.back().result = v->type;
             add(ty::ReturnS{v});
         }

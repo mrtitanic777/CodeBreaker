@@ -8,6 +8,8 @@
 
 #include <iostream>
 
+#include <nlohmann/json.hpp>
+
 #include "base/config.hpp"
 #include "core/arena.hpp"
 #include "core/error.hpp"
