@@ -27,7 +27,8 @@ desktop-file-validate "$home/.local/share/applications/codebreaker.desktop"
 
 cd "$home"
 codebreaker version
-codebreaker convert "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" --out "$home/converted" >"$home/convert.log" 2>&1 || {
+cp "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" .   # (a conversion keeps its cache beside the program)
+codebreaker convert mingw_cpp.exe --out "$home/converted" >"$home/convert.log" 2>&1 || {
     cat "$home/convert.log"
     fail "the conversion failed"
 }
