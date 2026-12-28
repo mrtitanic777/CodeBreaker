@@ -268,7 +268,11 @@ bool ax_only_handed_back(std::string_view body);
 // (`unread`: the functions whose DX no caller reads)
 std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at, const std::set<std::string>& unread,
                                                             const std::map<std::string, std::string>& texts);
-// The functions whose original loads AX from its frame just before a far call through a pointer in its frame (a VxD's API entry).
+// Where a function calls through a pointer in its module's data with AX, BX, CX or DX loaded and not read by itself: arguments no C passes (MOUSE.DRV's ENABLE:
+// `mov ax, 3` / `mov cx, [bp+8]` / `mov dx, [bp+6]` / `call far [0]`, the mouse's VxD. Its C called with what the registers held, and Windows 95 restarted at its
+// first start instead of finishing its setup).
+std::optional<std::uint32_t> loaded_for_a_call(const std::vector<decompile::describe::Insn>& ins);
+// The functions that make such a call, or load AX from their frame just before a far call through a pointer in their frame (a VxD's API entry).
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at);
 // Where a function makes a call with DS not the segment it runs on but one it loaded -- the stack's, or a far pointer's by LDS; none where it makes no such call.
 std::optional<std::uint32_t> calls_on_another_ds(const std::vector<decompile::describe::Insn>& ins);

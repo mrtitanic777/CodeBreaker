@@ -15,6 +15,10 @@ typedef int2 __cdecl code();                    /* (a convention named: Watcom's
 typedef int4 __cdecl code4();                   /* a call through a pointer whose DX:AX the caller keeps (a far pointer, a long) */
 typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */
 typedef int4 __stdcall code4_callee_pops();     /* ... and whose DX:AX the caller keeps */
+/* (it may remove another number of bytes than it was given -- RUNDLL calls whatever function it is told to: the function that calls it
+   sets SP back from BP before it returns, as Microsoft C's LEAVE does) */
+#pragma aux code_callee_pops __modify [__ax __bx __cx __dx __es __sp];
+#pragma aux code4_callee_pops __modify [__ax __bx __cx __dx __es __sp];
 #define true 1
 uint2 codebreaker_ss(void);
 #pragma aux codebreaker_ss = "mov ax,ss" value [ax] modify exact [ax];

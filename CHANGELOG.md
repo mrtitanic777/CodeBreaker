@@ -33,7 +33,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The CodeBreaker window runs on Linux** (2026-12-26), the same one as on Windows: every page, light and dark, its own title bar, files dropped in and
   the finished folder dragged out, notifications, the desktop's accent colour. It needs X11 (or XWayland), Cairo and Pango, which desktops have; the
   commands work without them ([linux.md](docs/guides/linux.md#the-window)). Windows and Linux share one code for the pages, the clicks and the drawing.
-- **Seven faults in rebuilt Windows files** (2026-12-27), found by using Windows 95 with all of its rebuilt files:
+- **Nine faults in rebuilt Windows files** (2026-12-27), found by using Windows 95 with all of its rebuilt files:
   - a record that says its own size holds everything that lies in it: Whiteboard crashed in USER's `GetMenuString`;
   - a call through a pointer gets its arguments when other calls lie between pushing them and the call: SETUPX crashed in the Network settings;
   - a pointer compared with the address of a local in a library compares the offsets, as the original does: a network card's Resources page stayed empty;
@@ -44,6 +44,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - a function that goes by the processor's flags as a call left them stays assembly, with the functions that set them: C has no words for it, and Windows 95
     stopped at its start;
   - a record in a function's frame with an odd size keeps the places of what follows it: `VerQueryValue` read two bytes off, and Setup reported an error.
+  - a 16-bit function that loads registers for a call through a pointer in its module's data stays assembly, for C passes nothing in registers: Windows 95
+    hung after its very first start, restarting, for MOUSE.DRV called the mouse's driver with whatever AX, CX and DX held;
+  - the C of a 16-bit function that calls a function it was told to finds its stack again where that one removes another number of bytes than it was given:
+    `rundll32 user.exe,exitwindowsexec` crashed in SHELL.DLL.
+- **A check without its helper says so** (2026-12-27): where `pcodecheck` is not beside the program, functions are judged without inputs found path by path,
+  which is weaker, and a warning tells it once.
 - **`regress install --replace LIST`** (2026-12-26) puts more rebuilt files on the Windows 95 CD it makes: each line is `original=ours`, and every file on the CD
   with the original's bytes becomes ours, whatever its name or cabinet.
 - **More of a 32-bit Windows program comes back as C** (2026-12-26): the check of each function gave up on many that were right. In six Windows 95 files,

@@ -477,6 +477,43 @@ std::map<std::string, std::uint32_t> other_ds_calls(const formats::ne::Module& n
     return out;
 }
 
+std::optional<std::uint32_t> loaded_for_a_call(const std::vector<desc::Insn>& ins) {
+    static const Regex registers(R"(\be?[abcd][xlh]\b)");
+    static const Regex through_data(R"(\[(?:[c-gs]s:)?(?:0x[0-9a-f]+|[0-9]+)\]$)");
+    std::set<std::string> unread;   // (AX, BX, CX, DX loaded, and nothing has read what they hold)
+    for (const desc::Insn& i : ins) {
+        const auto whole = [](std::string_view name) { return whole_register().find(name)->second; };
+        if (i.mn == "call" || i.mn == "lcall") {
+            if (!i.imm_first() && !unread.empty() && through_data.test(i.op_str)) return static_cast<std::uint32_t>(i.address);
+            unread.clear();
+            continue;
+        }
+        if (i.mn == "ret" || i.mn == "retf" || i.mn == "int" || i.in_group(desc::kGroupJump)) {
+            unread.clear();
+            continue;
+        }
+        const std::string to = first_operand(i.op_str);
+        const auto written = whole_register().find(to);
+        const bool loads = i.mn == "mov" || i.mn == "lea" || i.mn == "les" || i.mn == "lds" || i.mn == "movzx" || i.mn == "movsx";
+        const bool zeroes = (i.mn == "xor" || i.mn == "sub") && i.op_str == to + ", " + to;
+        if (written != whole_register().end() && (loads || zeroes)) {
+            if (loads) registers.for_each_match(std::string_view(i.op_str).substr(to.size()), [&](const RegexMatch& m) {
+                unread.erase(whole(m.group(0)));
+                return true;
+            });
+            if (written->second.size() == 1) unread.insert(written->second);   // (not SI, DI: a compiler keeps variables in them across calls)
+        } else if (registers.test(i.op_str)) {
+            registers.for_each_match(i.op_str, [&](const RegexMatch& m) {
+                unread.erase(whole(m.group(0)));
+                return true;
+            });
+        } else if (i.mn != "push" && i.mn != "pop" && i.mn != "nop" && i.op_str.find(',') == std::string::npos) {
+            unread.clear();   // (one that may use registers it does not name: CBW, MUL, a string instruction)
+        }
+    }
+    return std::nullopt;
+}
+
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at) {
     std::map<std::uint32_t, formats::ne::Segment> segs;
     for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
@@ -494,7 +531,9 @@ std::set<std::string> register_argument_calls(const formats::ne::Module& ne, con
             const std::size_t end = k + 1 < functions.size() ? functions[k + 1].first : code.size();
             if (off > code.size() || end > code.size() || off > end) continue;
             const desc::Insn* prev = nullptr;
-            for (const desc::Insn& i : desc::decode16(code.subspan(off, end - off), off, false)) {
+            const std::vector<desc::Insn> ins = desc::decode16(code.subspan(off, end - off), off, false);
+            if (loaded_for_a_call(ins)) out.insert(functions[k].second);
+            for (const desc::Insn& i : ins) {
                 if (i.mn == "lcall" && i.op_str.starts_with("[bp - ") && prev != nullptr && prev->mn == "mov" &&
                     prev->op_str.starts_with("ax, word ptr [bp - ")) {
                     out.insert(functions[k].second);

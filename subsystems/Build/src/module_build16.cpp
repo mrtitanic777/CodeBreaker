@@ -831,7 +831,7 @@ void decide_forced(Ctx16& c) {
         const auto t = c.texts.find(n);
         if (c.stems.contains(n) && !c.forced.contains(n) && (t == c.texts.end() || t->second.find("(codebreaker_service __far *)") == std::string::npos)) {
             c.forced.insert(n);
-            c.evidence(n, "it loads AX for a call through a pointer (a VxD's API entry: the service in AX, the arguments read from its frame) -- kept as its instructions");
+            c.evidence(n, "it loads registers for a call through a pointer (a VxD's API entry: the service in AX, the arguments in others or read from its frame) -- kept as its instructions");
         }
     }
     {

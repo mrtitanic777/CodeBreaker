@@ -4,6 +4,7 @@
 #include "engine/lane_kit.hpp"
 
 #include <mutex>
+#include <utility>
 
 #include "analyze/call_graph.hpp"
 #include "analyze/conventions.hpp"
@@ -12,6 +13,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit_internal.hpp"
@@ -109,7 +111,11 @@ emulate::pcode::LifterSet* LaneKit::Impl::lifters() {
             decompile::decompiler::engine_bin(config), decompile::decompiler::languages(config)));
     }
     std::error_code ec;
-    return stdfs::exists(lifters_->config().exe, ec) ? lifters_.get() : nullptr;
+    if (stdfs::exists(lifters_->config().exe, ec)) return lifters_.get();
+    // (Said once: a program folder copied without it judged functions for days with no inputs found path by path, and nothing told.)
+    if (!std::exchange(missing_lifter_said_, true))
+        log::warn(std::format("{} is not there: functions are judged without inputs found path by path, a weaker check", fs::to_text(lifters_->config().exe)));
+    return nullptr;
 }
 
 build::functions::FunctionBuilder& LaneKit::Impl::builder() {

@@ -743,6 +743,22 @@ CB_TEST("build.module.a_call_with_another_segment_in_ds", [] {
     CB_CHECK(!where({0x8C, 0xD0, 0x50, 0xE8, 0x00, 0x00, 0xC3}).has_value());
 });
 
+CB_TEST("build.module.a_call_through_a_pointer_with_arguments_in_registers", [] {
+    using namespace internal;
+    const auto where = [](const Bytes& code) { return loaded_for_a_call(decompile::describe::decode16(ByteView(code), 0, false)); };
+    // mov ax, 3 / mov cx, [bp+8] / mov dx, [bp+6] / call far [0] (MOUSE.DRV's ENABLE); xor cx, cx / call far [0]
+    CB_CHECK_EQ(where({0xB8, 0x03, 0x00, 0x8B, 0x4E, 0x08, 0x8B, 0x56, 0x06, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).value_or(0), 9u);
+    CB_CHECK(where({0x33, 0xC9, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).has_value());
+    // mov ax, 3 / push ax / call far [0]: an argument on the stack
+    CB_CHECK(!where({0xB8, 0x03, 0x00, 0x50, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).has_value());
+    // mov ax, [2] / or ax, [0] / je / call far [0]: a test of the pointer
+    CB_CHECK(!where({0xA1, 0x02, 0x00, 0x0B, 0x06, 0x00, 0x00, 0x74, 0x04, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).has_value());
+    // mov ax, 3 / call near / call far [0]; mov si, 3 / call far [0]; mov ax, 3 / call far es:[bx+4] (a method)
+    CB_CHECK(!where({0xB8, 0x03, 0x00, 0xE8, 0x00, 0x00, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).has_value());
+    CB_CHECK(!where({0xBE, 0x03, 0x00, 0xFF, 0x1E, 0x00, 0x00, 0xC3}).has_value());
+    CB_CHECK(!where({0xB8, 0x03, 0x00, 0x26, 0xFF, 0x5F, 0x04, 0xC3}).has_value());
+});
+
 CB_TEST("build.module.a_self_loading_modules_data_has_the_originals_room", [] {
     using namespace internal;
     const std::string map = "Group                           Address              Size\n\nDGROUP                          0004:0000            00002da6\n";
