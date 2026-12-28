@@ -29,6 +29,7 @@ struct Kept {
     std::vector<Local::Shared> shared;
     std::vector<bool> near_bytes;             // a parameter read twice in a piece of code that also reaches a byte through a pointer
     std::vector<Crowd> crowd;
+    std::vector<bool> crowded_out;            // of three or more in a function whose ways meet again: it stays in the frame
     std::vector<int> beside;                  // the most parameters that one block with a call reads besides this one
 };
 

@@ -321,7 +321,7 @@ MachineCode make_code(Function& f) {
         int next = -1, gain = 0;
         for (std::size_t i = 0; i < f.locals.size(); ++i) {
             if (!may[i] || refused[i] || std::find(wanted.begin(), wanted.end(), static_cast<int>(i)) != wanted.end()) continue;
-            if (f.locals[i].stays) continue;
+            if (f.locals[i].stays || over_calls.crowded_out[static_cast<std::size_t>(over_calls.variable[i])]) continue;
             int g = left[i];
             const Use& u = uses[i];
             const bool is_own = !f.locals[i].arrives() || over_calls.is_replaced[i];

@@ -26,6 +26,7 @@ public:
             out_.near_bytes.push_back(near_bytes(v));
             out_.crowd.push_back(crowd(v));
             out_.beside.push_back(beside(v));
+            out_.crowded_out.push_back(crowded_out(v));
         }
         return std::move(out_);
     }
@@ -303,6 +304,70 @@ private:
         for (const Node* k : {e.a, e.b, e.c})
             if (k && gives(*k, v)) return true;
         return std::ranges::any_of(e.arguments, [&](const Node* k) { return gives(*k, v); });
+    }
+    bool is_word_variable(std::size_t v) const { return out_.variable[v] == static_cast<int>(v) && f_.locals[v].size == 2 && !f_.locals[v].is_record; }
+    int words_in(std::size_t block) const {
+        int n = 0;
+        for (std::size_t v = 0; v < count_; ++v)
+            if (is_word_variable(v) && used_[block][v] && std::ranges::any_of(reads_, [&](const std::vector<int>& r) { return r[v] > 0; })) ++n;
+        return n;
+    }
+    // Two ways meet again, and nothing is a loop.
+    bool ways_meet() const {
+        bool meet = false;
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            if (f_.body[s].kind != Step::Kind::Label) continue;
+            int ways = 0;
+            for (std::size_t from = 0; from < f_.body.size(); ++from) {
+                const Step& step = f_.body[from];
+                const bool leads = (step.kind != Step::Kind::Label && step.label == f_.body[s].label) || std::ranges::any_of(step.cases, [&](const Case& c) { return c.label == f_.body[s].label; });
+                if (leads && from > s) return false;
+                ways += leads;
+            }
+            if (s > 0) {
+                const Step::Kind above = f_.body[s - 1].kind;
+                ways += above != Step::Kind::Jump && above != Step::Kind::Return && above != Step::Kind::Switch;
+            }
+            meet = meet || ways > 1;
+        }
+        return meet;
+    }
+    // The pieces of code from the first to the last that has to do with the variable.
+    std::pair<std::size_t, std::size_t> stretch(std::size_t v) const {
+        std::pair<std::size_t, std::size_t> out{blocks_, 0};
+        for (std::size_t b = 0; b < blocks_; ++b)
+            if (used_[b][v]) out = {std::min(out.first, b), b};
+        return out;
+    }
+    int times_given(std::size_t v) const {
+        return static_cast<int>(std::ranges::count_if(f_.body, [&](const Step& s) { return s.value && gives(*s.value, v); }));
+    }
+    // Three variables or more for two registers, where ways meet again: one that goes on over a call to another piece of code has a register only
+    // when it is read after a call inside a piece that has no more than two of them.
+    bool crowded_out(std::size_t v) const {
+        if (!is_word_variable(v) || f_.locals[v].arrives() != f_.locals[v].parameter || f_.locals[v].passed >= 0 || !ways_meet()) return false;
+        if (times_given(v) != (f_.locals[v].parameter ? 0 : 1) || !is_held(v)) return false;
+        int all = 0;
+        const auto [from, to] = stretch(v);
+        for (std::size_t x = 0; x < count_; ++x) {
+            if (!is_word_variable(x)) continue;
+            const auto [first, last] = stretch(x);
+            int reads = 0;
+            for (std::size_t b = 0; b < blocks_; ++b) reads += reads_[b][x];
+            const bool beside = x != v && first == last && reads > 1;   // (it has a register of its own there)
+            if (reads > 0 && !beside && first <= to && last >= from) ++all;
+        }
+        if (all < 3 || std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) < 2) return false;
+        std::size_t block = blocks_;
+        bool called = false;
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            if (block_[s] != block) called = false;
+            block = block_[s];
+            if (!f_.body[s].value) continue;
+            if (called && reads(*f_.body[s].value, v) && words_in(block) < 3) return false;
+            called = called || has_call(*f_.body[s].value);
+        }
+        return true;
     }
     bool on_stack(std::size_t v) const { return f_.locals[v].parameter && f_.locals[v].passed < 0 && out_.variable[v] == static_cast<int>(v); }
     int beside(std::size_t v) const {

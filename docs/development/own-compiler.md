@@ -96,6 +96,9 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - Read in one piece of code: when it is wanted after a call, or is read twice there, once to make an address, and something is called there too.
 - Read in several pieces: when one of them comes before all the others, or in a loop; else when those that can follow each other are worth 6 together.
   The cases of a `switch` cannot follow each other, so a parameter that each of them reads once stays in memory.
+- Three variables or more for SI and DI, in a function where two ways meet again (`crowded_registers.c`, `crowded_and_called.c`): one that goes on over a
+  call to another piece of code stays in the frame, unless it is read after a call inside a piece that has no more than two of them. Where each `if` only
+  returns, the ways do not meet and it has its register (`crowded_and_returned.c`).
 - One that gets a new value (`changed_parameters.c`, `changed_two_parameters.c`, `changed_and_passed.c`, `changed_and_crowded.c`): in SI or DI when it goes on
   from a piece of code that calls something after its first use. Else the piece with the call that reads it decides: of the parameters read there two find a
   place, the last in CX and the one before it in SI; with three the first stays in memory, with four or more all do.
@@ -130,6 +133,7 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   to, else the register it was copied to (`names_of_ax.c`). `or si,ax` gives SI a value of its own.
 - A parameter whose own value is never read is a variable like any other (`replaced_parameters.c`).
 - After `or ax,ax` and `jnz`, AX is known to be 0, so `return 0` there needs no `xor ax,ax`.
+- Not followed: `(long)(p * -100) >> 16` is the constant 0 with Microsoft C 8, though it is -1 for a product below 0. Ours is worked out.
 - Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
