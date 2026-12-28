@@ -108,6 +108,7 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   variable taken first is also the one that is met first, for the choice of SI and DI. `a *= b` stays as it is written.
 - `for (i = 0; i < n; ...)`: the test before the loop asks for the number, `or di,di` where n has DI.
 - A far pointer made of two numbers is pushed as two numbers, and one whose segment is a number other than 0 gets that in DX (`far_pointers_of_numbers.c`).
+- A far pointer that a call gives, used at once: `mov bx,ax; mov es,dx`, but ES first when the memory is only compared with a number (`used_after_calls.c`).
 - A long that is read from the frame has both halves stored, though nothing reads one of them, once a call has been given the address of a variable of the
   function's own (`longs_beside_addresses.c`); else only the half that is read is stored (`longs_kept_over_calls.c`).
 - A loop whose body ends in `if (x) return 3;` goes back to its first test, which is made in one place (`returns_at_loop_ends.c`, `returns_in_loops.c`,

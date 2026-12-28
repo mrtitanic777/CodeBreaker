@@ -1033,8 +1033,19 @@ void join_two(Body& body) {
     std::erase_if(code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
 }
 
+// `mov bx,ax; mov es,dx`, for memory that is only compared with a number: the segment first.
+void segment_before_compare(std::vector<Ins>& code) {
+    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
+        const Ins &offset = code[i], &segment = code[i + 1], &use = code[i + 2];
+        if (offset.op == Mop::Mov && offset.size == 2 && offset.a == in(BX) && offset.b == in(AX) && segment.op == Mop::Mov && segment.a == in(ES) && segment.b == in(DX) &&
+            use.op == Mop::Cmp && use.a.is_memory() && use.a.segment == ES && use.b.is_constant())
+            std::swap(code[i], code[i + 1]);
+    }
+}
+
 void choose_forms(Body& body) {
     std::vector<Ins>& code = body.code;
+    segment_before_compare(code);
     const Liveness live(code, body.labels, kFirstVirtual);
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];

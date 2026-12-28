@@ -335,8 +335,10 @@ private:
                 emit(Mop::Les, 2, in(r), from);
             } else {
                 const Pair v = fresh_pair(*base);
+                const bool low_first = all == 1 && base->op != Op::Load;
+                if (low_first) emit(Mop::Mov, 2, in(r), v.low);
                 emit(Mop::Mov, 2, in(ES), v.high);
-                emit(Mop::Mov, 2, in(r), v.low);
+                if (!low_first) emit(Mop::Mov, 2, in(r), v.low);
             }
             m.segment = ES;
             got.push_back(r);
