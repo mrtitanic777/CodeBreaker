@@ -95,6 +95,7 @@ convention's order.
 |---|---|---|---|
 | `SHELL.DLL` | 113 | 111 | 26 of 26 |
 | `VER.DLL` | 31 | 29 | 16 of 16 |
+| `NETDI.DLL` | 831 | 831 | 39 of 40 |
 | `LZEXPAND.DLL` | 45 | 45 | 31 of 31 |
 
 The exports are called with zeros only, so this says little about what they do with real arguments; the functions' own comparison does that.
@@ -102,8 +103,20 @@ The exports are called with zeros only, so this says little about what they do w
 Far pointers are ordered by their offsets alone, as Microsoft C does it. A variable `_based(_segname("X"))` is read through ES, loaded from `seg X`; Microsoft's
 compiler loads ES from a word in the data segment where the variable is used once, which ours does not do yet.
 
-`SHELL.DLL` begins its far functions with `push ds; pop ax; nop`. Visual C++ 1.52c wrote that with no switch tried (it writes `mov ax,ds; nop`), so an older Microsoft C
-probably made it; that is not confirmed. `NETDI.DLL`, `SETUPX.DLL`, `SUWIN.EXE` and `SYSDETMG.DLL` have the newer form and are better to measure against.
+### What made the originals
+
+How a far function loads DS tells three compilers apart. Counted in the files:
+
+| Entry | `NETDI` | `SETUPX` | `SYSDETMG` | `SUWIN` | `SHELL` |
+|---|---|---|---|---|---|
+| `mov ax,ds; nop; inc bp; push bp; mov bp,sp` (8B EC): Visual C++ 1.52c's | 28 | 25 | 44 | 24 | 6 |
+| `push ds; pop ax; nop; inc bp; push bp; mov bp,sp` (8B EC) | 0 | 0 | 0 | 0 | 54 |
+| `push ds; pop ax; nop; push bp; mov bp,sp` (89 E5) | 378 | 490 | 280 | 218 | 0 |
+
+Visual C++ 1.52c wrote the second with no switch tried. QuickC 1.0's program has those bytes in it, so an older Microsoft C is likely; not confirmed. The third is
+of a compiler not identified: it uses instructions of the 386 (`seta al`, `push dword`) and finds SP by BP before it takes SI and DI back
+(`lea sp,[bp-6]; pop di; pop si`), which Visual C++ 1.52c does only where it must. Code of the third kind cannot come out the same byte for byte while WinCompiler
+follows Visual C++ 1.52c; only what it does can be compared.
 
 ## Which variable is in SI
 
