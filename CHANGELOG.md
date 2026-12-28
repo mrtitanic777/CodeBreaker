@@ -20,6 +20,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `CB_LITTLE_MEMORY=1`) it works on one function's tree at a time and runs one C++ compiler at a time; what it writes is the same.
 - **A table taken for code no longer costs 370 MB** (2026-12-27): the decompiler looks ahead at where a long function leads before it keeps any of it, and
   gives up at once what it could only have given up at the end.
+- **A jump out of a 16-bit program is a call that does not come back** (2026-12-28): a boot loader's last jump, to the sector it read, was followed
+  through empty memory and round into the program again. `RPLBOOT.SYS` of Windows 95, 1.5 KB, took 350 MB and 13 seconds, and its C had a loop that is not
+  there; it takes 40 MB and one second. Found by decompiling all of Windows 95 on Windows XP with 256 MB.
 - **The names of Windows are known on every computer** (2026-12-27): the C of a 16-bit Windows program said `GLOBALALLOC` where Open Watcom was not installed,
   and `GlobalAlloc` where it was, for the names, constants and structures were read from its headers. CodeBreaker carries what it reads of them now.
 - **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence

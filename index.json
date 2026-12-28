@@ -542,7 +542,7 @@
         }
       ],
       "files": 52,
-      "lines": 5879,
+      "lines": 5893,
       "publicHeaderLines": 899,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 358,
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649960,
+    "lines": 1649974,
     "exports": 112
   }
 }

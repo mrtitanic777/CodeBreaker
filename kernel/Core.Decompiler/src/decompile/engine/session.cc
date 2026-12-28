@@ -108,6 +108,11 @@ class Image : public LoadImage {
     }
     return va >= first && va < end;
   }
+  bool isNowhere(uintb va) const override {
+    if (arch_.rfind("x86:LE:16", 0) != 0 || holds(va)) return false;
+    auto slot = slot_value_.upper_bound(va);
+    return slot == slot_value_.begin() || va - (--slot)->first >= (uint64_t)slot_size_;
+  }
   uintb zerosFrom(uintb va) const override {
     const bool x64 = arch_.rfind("x86:LE:64", 0) == 0;
     if (!x64 && arch_.rfind("x86:LE:32", 0) != 0) return 0;   // (16-bit code goes round within its segment)

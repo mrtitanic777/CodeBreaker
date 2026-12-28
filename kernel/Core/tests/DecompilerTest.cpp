@@ -160,6 +160,19 @@ void TestAddressTakenAway() {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// A jump of 16-bit code to where the program has no bytes leaves it, as a boot loader does for the sector it read at 0:7C00. (The empty
+// memory there was followed as instructions, round the segment and back into the program: a loop that is not there, and 350 MB.)
+void TestLeavesTheProgram() {
+    // mov ax,7; mov [100h],ax; jmp 0:7C00h
+    const CodeFile file(std::string("\xb8\x07\x00\xa3\x00\x01\xea\x00\x7c\x00\x00", 11));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("boot", "arch\tx86:LE:16:Real Mode:default\nbytes\t200\t" + file.path.generic_string() + "\t0\tb\nF\t200\tload\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "func_0x00007c00()") && Has(text, "return") && !Has(text, "while"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 }  // namespace
 
 int RunDecompilerTests() {
@@ -182,6 +195,7 @@ int RunDecompilerTests() {
     TestRunsPastTheEnd("arch\tx86:LE:32:default:windows\nbytes\t401000\t" + path + "\t0\t8\nF\t401000\tcut\t0\n");   // (without its ret)
     TestLongFunctions();
     TestAddressTakenAway();
+    TestLeavesTheProgram();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }
