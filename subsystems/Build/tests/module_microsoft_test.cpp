@@ -123,6 +123,12 @@ CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", []
         "global _g\nL1060:\n    ret\nD5000 equ $+0x8e4\nglobal _h\nL1070:\n    ret\n";
     const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}, {"_h"}};
     CB_CHECK(microsoft::assembly_pieces(source) == pieces);
+
+    // jecxz reaches no other file: _k is one with the piece that has the label, and what stands between (USER32's EnumChildWindows)
+    const std::string near_ones =
+        "segment _TEXT\nglobal _i\nL1000:\n    ret\nglobal _k\nL1010:\n    jecxz L1030\n    jmp near L1000\nglobal _l\nL1020:\n    ret\nglobal _m\nL1030:\n    ret\nglobal _n\nL1040:\n    ret\n";
+    const std::vector<std::vector<std::string>> together = {{"_i"}, {"_k", "_l", "_m"}, {"_n"}};
+    CB_CHECK(microsoft::assembly_pieces(near_ones) == together);
 });
 
 CB_TEST("build.module_microsoft.exports_by_their_own_names", [] {

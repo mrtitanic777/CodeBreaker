@@ -69,7 +69,8 @@ public:
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
     // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
-    static constexpr int kRev = 59;
+    // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
+    static constexpr int kRev = 60;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -152,6 +153,8 @@ public:
     // was, often a copy of a register the caller owns. 0, 0xFFFF0000, 0xFFFFFF00 or 0xFFFFFFFF.
     using RunOriginal = std::function<compare::Fingerprint(const Vector&)>;
     static std::uint32_t undefined_ret_bits(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a);
+    // The input with other values in the saved registers and on the stack nothing has written.
+    static Vector with_leftovers(const Vector& v);
     // Whether the original itself (whose run on `v` was `a`) comes out different in `d`, or in something before it, when the saved registers and the stack it
     // has not written hold something else: what it does on `v` is then no more a rebuild's business than its own.
     static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d);

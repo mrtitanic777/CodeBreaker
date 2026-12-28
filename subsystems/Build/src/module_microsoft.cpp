@@ -286,6 +286,38 @@ bool runs_on(const std::vector<std::string>& lines) {
     return false;
 }
 
+// `jecxz` and `loop` reach 127 bytes and no further, so MASM takes no label of another file for them: a piece that has one to a neighbour's label is one with
+// it. (USER32's EnumChildWindows, among several that share their ends.)
+void join_short_jumps(std::vector<Piece>& pieces) {
+    constexpr std::size_t kNear = 8;   // pieces apart
+    for (std::size_t n = 0; n < pieces.size(); ++n) {
+        std::size_t first = n, last = n;
+        for (const std::string& l : pieces[n].lines) {
+            const std::string_view line = text::trim(without_comment(l));
+            if (!line.starts_with("jecxz ") && !line.starts_with("jcxz ") && !line.starts_with("loop")) continue;
+            const std::string label = std::string(line.substr(line.rfind(' ') + 1)) + ":";
+            const auto has = [&](const Piece& p) { return std::ranges::find(p.lines, label) != p.lines.end(); };
+            if (has(pieces[n])) continue;
+            for (std::size_t d = 1; d <= kNear; ++d) {
+                if (n + d < pieces.size() && has(pieces[n + d])) last = std::max(last, n + d);
+                else if (n >= d && has(pieces[n - d])) first = std::min(first, n - d);
+                else continue;
+                break;
+            }
+        }
+        if (first == last) continue;
+        Piece& whole = pieces[first];
+        for (std::size_t i = first + 1; i <= last; ++i) {
+            whole.inner.push_back(pieces[i].symbol);
+            whole.lines.push_back("global " + pieces[i].symbol);
+            whole.inner.insert(whole.inner.end(), pieces[i].inner.begin(), pieces[i].inner.end());
+            whole.lines.insert(whole.lines.end(), pieces[i].lines.begin(), pieces[i].lines.end());
+        }
+        pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(first) + 1, pieces.begin() + static_cast<std::ptrdiff_t>(last) + 1);
+        n = first - 1;   // (once more: what it is made of may name others')
+    }
+}
+
 // The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none.)
 std::vector<Piece> pieces_of(std::string_view source) {
     std::vector<Piece> out;
@@ -334,6 +366,7 @@ std::vector<Piece> pieces_of(std::string_view source) {
         }
         p.lines = std::move(lines);
     }
+    join_short_jumps(out);
     return out;
 }
 
@@ -1293,6 +1326,12 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         }
         import_symbols.insert(symbol);
         if (!slot) called.insert(symbol);
+    }
+    // (the library's part of a `__try` unwinds the stack with the system's RtlUnwind, which nothing of the module may name itself: MPR.DLL)
+    const bool tries = std::ranges::any_of(wanted, [&](const std::string& w) { return !defined.contains(w) && (w.starts_with("__except_handler") || w.ends_with("_unwind2")); });
+    if (constexpr const char* kUnwind = "_RtlUnwind@16"; tries && !defined.contains(kUnwind) && import_names.find(kUnwind) != nullptr) {
+        import_symbols.insert(kUnwind);
+        called.insert(kUnwind);
     }
     const std::vector<ImportedModule> imports = import_table(original, import_symbols, import_names);
     if (!imports.empty()) fs::write_file(folder / "imports.obj", import_object(imports, called));

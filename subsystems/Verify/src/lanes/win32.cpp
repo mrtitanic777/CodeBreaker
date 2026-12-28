@@ -418,6 +418,21 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             });
         std::vector<std::string> limits = outcome.limit_codes();
         if (lost && outcome.verdict != store::Verdict::Divergent) return {store::Verdict::Divergent, "registers-lost", limits, "the original comes back with EBX, ESI, EDI or EBP changed", false};
+        // The stack is all zeros here and never in Windows: C that reads a variable nothing gave a value looks right on zeros. (NOTEPAD's Find: a field of the
+        // structure its frame was made into, whose value the original has from elsewhere.)
+        if (outcome.verdict != store::Verdict::Divergent) {
+            std::vector<Vector> inputs = fixed;
+            inputs.insert(inputs.end(), confirm.begin(), confirm.end());
+            for (const Vector& v : inputs) {
+                const Vector other = with_leftovers(v);
+                const compare::Fingerprint a = original(v), again = original(other);
+                if (a.err || again.err || compare::first_difference(a, again) != compare::Difference::None) continue;   // (the original follows them itself)
+                const compare::Fingerprint b = rebuilt(other);
+                const std::uint32_t no_result = item.result == Result::Nothing ? 0xFFFFFFFFu : undefined_ret_bits(original, v, a);
+                if (const compare::Difference d = b.err ? compare::Difference::None : compare::first_difference(again, b, no_result); d != compare::Difference::None)
+                    return {store::Verdict::Divergent, "reads-what-nothing-gave", limits, std::format("with other values on the stack: {}", compare::reason(d)), false};
+            }
+        }
         if (outcome.verdict != store::Verdict::Divergent)
             if (const auto handled = win32::handlers(context, item)) {
                 if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};

@@ -1190,7 +1190,7 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33906,
+      "lines": 33951,
       "publicHeaderLines": 2698,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 117,
-      "lines": 43453,
-      "publicHeaderLines": 3998,
+      "lines": 43507,
+      "publicHeaderLines": 4004,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1464,10 +1464,10 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69046,
-      "publicHeaderLines": 8546,
+      "lines": 69079,
+      "publicHeaderLines": 8547,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 1988
+      "largestFileLines": 1996
     },
     {
       "binary": "Engine.lib",
@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31046,
-      "publicHeaderLines": 5053,
+      "lines": 31110,
+      "publicHeaderLines": 5056,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1522
+      "largestFileLines": 1525
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1652935,
+    "lines": 1653131,
     "exports": 114
   }
 }

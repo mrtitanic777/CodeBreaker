@@ -287,7 +287,7 @@ std::uint32_t Win32Lane::undefined_ret_bits(const RunOriginal& original, const V
     return 0;
 }
 
-bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d) {
+Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v) {
     constexpr std::uint32_t kBelow = 0x3000, kAbove = 0x800;   // how much of the stack, below the return address and past the arguments
     Vector other = v;
     std::array<std::uint32_t, 4> alt{};
@@ -297,7 +297,11 @@ bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, 
     const std::uint32_t esp = emulate::emulator::kStackTop - 4 * static_cast<std::uint32_t>(v.args.size() + 1);
     other.mem_init->push_back({esp - kBelow, Bytes(kBelow, 0xA5)});
     other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, 0xA5)});
-    const compare::Fingerprint c = original(other);
+    return other;
+}
+
+bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d) {
+    const compare::Fingerprint c = original(with_leftovers(v));
     const compare::Difference own = c.err ? compare::Difference::Exit : compare::first_difference(a, c);
     return own != compare::Difference::None && static_cast<int>(own) <= static_cast<int>(d);   // (they are declared in the order they are looked at)
 }
