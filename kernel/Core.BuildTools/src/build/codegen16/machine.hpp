@@ -82,6 +82,7 @@ struct Ins {
     Condition condition = Condition::Equal;
     int label = -1;
     std::vector<int> targets;       // JumpTable
+    bool even_table = false;        // ... it is put at an even place
     SymbolId symbol = 0;            // Call
     bool far_call = false;          // Call, CallThrough, Return
     bool push_cs = false;           // Call

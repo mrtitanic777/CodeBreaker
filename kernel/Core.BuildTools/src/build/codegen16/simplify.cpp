@@ -6,6 +6,7 @@
 #include <optional>
 #include <utility>
 
+#include "build/codegen16/switches.hpp"
 #include "build/codegen16/webs.hpp"
 
 namespace cb::build::codegen16 {
@@ -121,6 +122,8 @@ public:
     explicit Simplifier(Function& f) : f_(f) {}
 
     void run() {
+        drop_unreached();
+        settle_switches(f_);
         drop_unreached();
         work_out();
         if (split_values(f_)) work_out();

@@ -9,6 +9,7 @@
 
 #include "build/codegen16/long_routines.hpp"
 #include "build/codegen16/simplify.hpp"
+#include "build/codegen16/switches.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -69,7 +70,10 @@ public:
             in_place.is_given = f_.locals[i].is_given;
         }
         arguments_in_registers();
-        for (const Step& s : f_.body) statement(s);
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            statement(f_.body[i]);
+            if (f_.body[i].kind == Step::Kind::Switch && rest_from_ != 0) default_in_switch(i);
+        }
         return std::move(out_);
     }
 
@@ -2351,46 +2355,81 @@ private:
         emit(Mop::Return, 0).gives = gives;
     }
 
+    // The default's code comes where the search for the case first gives up, ahead of the rest of the search.
+    void default_in_switch(std::size_t& at) {
+        const Step& s = f_.body[at];
+        const std::size_t rest = std::exchange(rest_from_, 0), end = out_.code.size();
+        const auto is_case = [&](const Step& k) { return k.kind == Step::Kind::Label && std::ranges::any_of(s.cases, [&](const Case& c) { return c.label == k.label; }); };
+        std::size_t to = at + 1;
+        bool has_default = false;
+        for (; to < f_.body.size() && !is_case(f_.body[to]); ++to) has_default = has_default || (f_.body[to].kind == Step::Kind::Label && f_.body[to].label == s.label && to == at + 1);
+        if (!has_default || to == f_.body.size() || (f_.body[to - 1].kind != Step::Kind::Jump && f_.body[to - 1].kind != Step::Kind::Return)) return;
+        while (at + 1 < to) statement(f_.body[++at]);
+        const auto place = [&](std::size_t n) { return out_.code.begin() + static_cast<std::ptrdiff_t>(n); };
+        std::rotate(place(rest), place(end), out_.code.end());
+    }
+
     void choose_case(const Step& s) {
         if (size_of(s.value->type) != 2) throw NotYet("a switch on 4 bytes");
-        std::vector<Case> cases = s.cases;
-        const bool with_sign = is_signed(s.value->type);
-        const auto number = [&](const Case& c) { return with_sign ? static_cast<std::int32_t>(static_cast<std::int16_t>(c.value)) : static_cast<std::int32_t>(c.value & 0xFFFF); };
-        std::sort(cases.begin(), cases.end(), [&](const Case& a, const Case& b) { return number(a) < number(b); });
-        const Operand t = fresh(*s.value, AX);
-        if (cases.empty()) {
-            jump(s.label);
-            return;
-        }
-        const std::int32_t low = number(cases.front()), high = number(cases.back());
-        if (cases.size() >= 6 && high - low < static_cast<std::int32_t>(cases.size()) * 2) {
-            add_constant(t, -low, 2);
-            emit(Mop::Cmp, 2, t, immediate(high - low));
-            jump_if(Condition::Above, s.label);
-            emit(Mop::Mov, 2, in(AX), t);
-            emit(Mop::Add, 2, in(AX), in(AX));
-            emit(Mop::Mov, 2, in(BX), in(AX)).exchanges = true;
-            Operand table;
-            table.kind = Operand::Kind::Memory;
-            table.base = BX;
-            Ins& ins = emit(Mop::JumpTable, 2, table);
-            for (std::int32_t v = low; v <= high; ++v) {
-                const auto c = std::find_if(cases.begin(), cases.end(), [&](const Case& k) { return number(k) == v; });
-                ins.targets.push_back(c == cases.end() ? s.label : c->label);
+        const std::vector<Search> plan = plan_switch(s.cases, s.label, is_signed(s.value->type), f_.favour_size, out_.labels);
+        const bool of_byte = std::ranges::any_of(plan, [](const Search& k) { return k.of_byte || k.kind == Search::Kind::TestBits; });
+        const Operand t = fresh(*s.value, AX, of_byte ? kBytes : kWords);
+        const Operand low = of_byte ? sized(t.reg, 1) : t;
+        bool in_ax = false;   // what is left of the value after a division
+        for (const Search& k : plan) {
+            const Operand& it = k.of_byte ? low : t;
+            const int size = k.of_byte ? 1 : 2;
+            switch (k.kind) {
+            case Search::Kind::Take:
+                if (k.number > 2 || k.number < -2 || (size == 1 && k.number != 1 && k.number != -1) || (k.for_range && !is_signed(s.value->type))) {   // (inc and dec leave the carry be)
+                    emit(Mop::Sub, size, it, immediate(low_word(k.number)));
+                    break;
+                }
+                for (int n = std::abs(k.number); n > 0; --n) emit(k.number > 0 ? Mop::Dec : Mop::Inc, size, it);
+                break;
+            case Search::Kind::Compare:
+                if (k.number == 0) emit(Mop::Or, size, it, it);
+                else emit(Mop::Cmp, size, it, immediate(low_word(k.number)));
+                break;
+            case Search::Kind::TestBits:
+                if (k.number <= 0xFF) emit(Mop::Test, 1, low, immediate(k.number));
+                else emit(Mop::Test, 2, t, immediate(k.number));
+                break;
+            case Search::Kind::ShiftRight: emit(Mop::Shr, 2, t, immediate(k.number)); break;
+            case Search::Kind::DivideBy: {
+                emit(Mop::Mov, 2, in(AX), t);
+                if (k.of_byte) {
+                    emit(Mop::Mov, 1, in(BX, Operand::Part::Low), immediate(k.number)).whole = true;
+                    emit(Mop::Div, 1, in(BX, Operand::Part::Low));
+                    emit(Mop::Or, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::High));
+                } else {
+                    emit(Mop::Mov, 2, in(BX), immediate(k.number));
+                    emit(Mop::Xor, 2, in(DX), in(DX));
+                    emit(Mop::Div, 2, in(BX));
+                    emit(Mop::Or, 2, in(DX), in(DX));
+                }
+                in_ax = true;
+                break;
             }
-            return;
+            case Search::Kind::JumpIf: jump_if(k.condition, k.label); break;
+            case Search::Kind::Jump:
+                jump(k.label);
+                if (rest_from_ == 0 && &k != &plan.back()) rest_from_ = out_.code.size();
+                break;
+            case Search::Kind::Label: put_label(k.label); break;
+            case Search::Kind::Table: {
+                if (!in_ax) emit(Mop::Mov, 2, in(AX), t);
+                in_ax = false;
+                if (!k.scaled) emit(Mop::Add, 2, in(AX), in(AX));
+                emit(Mop::Mov, 2, in(BX), in(AX)).exchanges = true;
+                Operand table;
+                table.kind = Operand::Kind::Memory;
+                table.base = BX;
+                emit(Mop::JumpTable, 2, table).targets = k.targets;
+                break;
+            }
+            }
         }
-        std::int32_t gone = 0;
-        for (const Case& c : cases) {
-            const std::int32_t by = number(c) - gone;
-            if (by == 0) emit(Mop::Or, 2, t, t);
-            else if (by == 1) emit(Mop::Dec, 2, t);
-            else if (by == -1) emit(Mop::Inc, 2, t);
-            else emit(Mop::Sub, 2, t, immediate(low_word(by)));
-            jump_if(Condition::Equal, c.label);
-            gone = number(c);
-        }
-        jump(s.label);
     }
 
     void statement(const Step& s) {
@@ -2415,6 +2454,7 @@ private:
     const Function& f_;
     std::vector<Reg> home_;
     bool at_bottom_ = false;        // in the test at a loop's end
+    std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
 };
