@@ -34,6 +34,14 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// _fastcall as it is predefined; registers a #pragma aux names are not Microsoft's.
+bool is_fastcall( FrontRun& front, SYM_HANDLE handle )
+{
+    SYM_ENTRY sym;
+    const aux_info* inf = FindInfo( front, &sym, handle );
+    return( inf == &FastcallInfo( front ) && inf->parms == front.callinfo_file.FastcallParms );
+}
+
 // Microsoft C 8's _fastcall: each argument, from the first, takes the first of its registers that is still free, a pointer's being
 // BX before the others. 4 bytes that are no far pointer are in DX:AX. What gets none is on the stack.
 class Fastcall {
@@ -165,8 +173,7 @@ private:
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
-        // (_fastcall as it is predefined; registers a #pragma aux names are not Microsoft's)
-        fastcall = inf == &FastcallInfo( front_ ) && inf->parms == front_.callinfo_file.FastcallParms;
+        fastcall = is_fastcall( front_, handle );
         if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) ) throw NotTaken( "arguments in registers" );
         pascal = !fastcall && ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
         if( !fastcall && pascal == ( ( cclass & FECALL_GEN_CALLER_POPS ) != 0 ) ) throw NotTaken( "a convention of its own" );
@@ -803,19 +810,44 @@ private:
     bool far_ = false, loads_ds_ = false, windows_ = false;
 };
 
+// Whether a function's arguments come in registers, or it calls one whose do.
+bool uses_fastcall( FrontRun& front, TREEPTR t )
+{
+    if( t == NULL ) return( false );
+    if( ( t->op.opr == OPR_FUNCNAME || t->op.opr == OPR_CALL_INDIRECT ) && is_fastcall( front, t->op.u2.sym_handle ) ) return( true );
+    return( uses_fastcall( front, t->left ) || uses_fastcall( front, t->right ) );
+}
+
+// Open Watcom's generator takes a function that is not taken here. It passes _fastcall's arguments in registers of its own choice, so that a
+// caller made by Microsoft's compiler or here would not agree with it: such a function is an error.
+void refuse( FrontRun& front, TREEPTR function, const char* why )
+{
+    const SYM_HANDLE handle = function->right->op.u2.func.sym_handle;
+    bool fastcall = is_fastcall( front, handle );
+    for( TREEPTR t = function->left; !fastcall && t != NULL && t->right->op.opr != OPR_FUNCEND; t = t->left ) fastcall = uses_fastcall( front, t->right );
+    if( !fastcall ) return;
+    const std::string said = std::string( SymGetPtr( front, handle )->name ) + ": _fastcall is not done together with this yet: " + why;
+    CErr2p( front, ERR_USER_ERROR_MSG, said.c_str() );
+}
+
 }  // namespace
 
 TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
 {
     static const bool tells = std::getenv( "CB_OWN_CODE_WHY" ) != nullptr;     // each function not taken, and why
     static const bool off = std::getenv( "CB_OWN_CODE_OFF" ) != nullptr;
-    if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) == 0 || ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) ) return( NULL );
+    if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) == 0 ) return( NULL );
     const OPNODE& node = function->right->op;
+    if( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) {
+        refuse( front, function, "code that is not optimized" );
+        return( NULL );
+    }
     if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );
     try {
         return( Adapter( front, node.u2.func.sym_handle ).run( function ) );
     } catch( const std::exception& e ) {
         if( tells ) std::fprintf( stderr, "%s: %s\n", SymGetPtr( front, node.u2.func.sym_handle )->name, e.what() );
+        refuse( front, function, e.what() );
         return( NULL );
     }
 }

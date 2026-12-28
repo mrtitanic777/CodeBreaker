@@ -22,7 +22,7 @@ CB_TEST("compiler_run.a_seed_gives_one_program", [] {
 
 CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
     constexpr std::uint32_t kPrograms = 40;
-    const std::vector<std::string> switches{"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AS /G3s /Oxs"};
+    const std::vector<std::string> switches{"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AL /G2s /Oxs"};
     std::atomic<int> judged = 0;
     std::vector<std::string> wrong;
     std::mutex adding;

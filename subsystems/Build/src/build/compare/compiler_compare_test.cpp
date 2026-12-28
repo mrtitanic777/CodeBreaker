@@ -36,6 +36,16 @@ CB_TEST("compiler_compare.the_first_line_names_the_switches", [] {
     CB_CHECK((compare::switches_of("int a;\n", "/Od") == V{"/Od"}));
 });
 
+// (Open Watcom's generator, which takes what ours does not, passes _fastcall's arguments in other registers)
+CB_TEST("compiler_compare.fastcall_is_refused_where_our_generator_does_not_take_the_function", [] {
+    const cb::fs::ScopedTempDir folder("cbfast");
+    cb::fs::write_text(folder.path() / "own.c", "extern float x; int _near _fastcall f(int a) { x = x * 2; return a; }\n");
+    cb::fs::write_text(folder.path() / "calls.c", "extern float x; extern int _near _fastcall f(int a); int g(int a) { x = x * 2; return f(a) + 1; }\n");
+    cb::fs::write_text(folder.path() / "other.c", "extern float x; extern int f(int a); int g(int a) { x = x * 2; return f(a) + 1; }\n");
+    for (const char* file : {"own.c", "calls.c"}) CB_CHECK(compare::compile_ours(folder.path(), file, "/AM /G2s /Oxs").refused.find("_fastcall") != std::string::npos);
+    CB_CHECK(compare::compile_ours(folder.path(), "other.c", "/AM /G2s /Oxs").refused.empty());
+});
+
 // Every function agreed.txt names (file, switches, function: tabs between) is still Microsoft C 8's, byte for byte. A change that makes more of
 // them so adds them there (cb_compiler_compare <folder> --agree).
 CB_TEST("compiler_compare.what_agreed_with_microsoft_c_8_still_does", [] {

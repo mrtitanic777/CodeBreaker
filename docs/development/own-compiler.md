@@ -69,7 +69,11 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),
-  runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and three sets of switches.
+  runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and four sets of switches.
+  `--judge <folder of Visual C++ 1.52c>` lets Microsoft's compiler decide where the two differ: Open Watcom's is wrong now and then, or does what
+  Microsoft's does not (it takes `case -3` for an `unsigned char` of 253).
+- A function our generator does not take yet goes to Open Watcom's. With `_fastcall` that is an error: Open Watcom's passes the arguments in other
+  registers, and a caller made by another compiler would not agree with it.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
