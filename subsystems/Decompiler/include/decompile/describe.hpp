@@ -413,6 +413,12 @@ std::vector<std::int64_t> frame_helper_calls(ByteView code);
 // Is the code at `at` of a code segment Windows 1.x's frame helper itself (near or far)?
 bool is_frame_helper(ByteView code, std::int64_t at);
 void frame_helper_calls_as_enter(Bytes& code);
+// Microsoft C's far stack probe (_aFchkstk), called with the size of a function's locals in AX: `pop bx / pop dx / inc ax / and al, FEh / sub ax, sp
+// / jae / neg ax / ... / mov sp, ax / push dx / push bx / retf` -- it makes the room itself.
+bool is_stack_probe(ByteView code, std::int64_t at);
+// Each `mov ax, N / call far probe` of a code segment written as what it does, `sub sp, N / xor ax, ax / nop x 2` (`segment`: the bytes behind a selector;
+// empty when there is none; AX holds a piece of the stack's address after it, no value of the program's). A decompiler that does not know that a callee moves SP lays every later push over the locals.
+void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uint16_t)>& segment);
 // Does the function at `off` start by calling Windows 1.x's far frame helper, the one with the Windows prologue (`mov ax, ds / nop`, then
 // `inc bp / push bp / mov bp, sp / push ds / mov ds, ax`)? Read in the original's bytes (`images` has the call made `enter`). Such a
 // function loads its module's DS as an export's prologue does: its C is `__export` (Windows 1.01 USER's GetFocus, called by MSDOS).
