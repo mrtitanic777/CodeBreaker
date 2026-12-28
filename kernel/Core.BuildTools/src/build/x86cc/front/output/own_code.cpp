@@ -627,8 +627,33 @@ private:
             // the same when it is declared here and defined further down
             if( ( sym.flags & SYM_DEFINED ) == 0 ) n->same_segment = false;
         } else if( chain->op.opr == OPR_CALL_INDIRECT ) {
-            n->a = cast( expr( only( chain ) ), far_call ? Type::Far : Type::U16 );
+            // (near or far as the pointer is: the function it points to says nothing of a cast)
+            Node* target = expr( only( chain ) );
+            n->a = cast( target, own::size_of( target->type ) < 4 ? Type::U16 : Type::Far );
+            if( n->a->type == Type::Far && !in_memory( n->a ) ) n->b = call_place();
+            if( n->a->type == Type::U16 ) {     // (an address made longer and near again is what it was)
+                Node* back = n->a;
+                while( back->op == Op::Cast && own::size_of( back->a->type ) >= 2 ) back = back->a;
+                if( own::size_of( back->type ) == 2 ) n->a = cast( back, Type::U16 );
+            }
         } else throw NotTaken( "a call of another form" );
+        return( n );
+    }
+
+    static bool in_memory( const Node* n )
+    {
+        return( n->op == Op::Load || ( n->op == Op::Cast && n->a->op == Op::Load && own::size_of( n->a->type ) == 4 ) );
+    }
+    // Four bytes of the frame a far address is put in, to call through.
+    Node* call_place()
+    {
+        own::Local l;
+        l.size = 4;
+        l.type = Type::Void;
+        l.is_record = true;
+        f_.locals.push_back( l );
+        Node* n = f_.make( Op::LocalAddress, Type::U16 );
+        n->local = static_cast<int>( f_.locals.size() ) - 1;
         return( n );
     }
 

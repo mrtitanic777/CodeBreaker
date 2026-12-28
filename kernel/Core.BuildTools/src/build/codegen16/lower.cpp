@@ -1540,8 +1540,21 @@ private:
             ins.push_cs = ins.far_call && e.same_segment;
         } else {
             const bool far = target.type == Type::Far;
-            if (far && target.op != Op::Load) throw NotYet("a call through a far pointer that is not in memory");
-            const Operand where = far ? place(*target.a, target.is_volatile) : value(target);
+            Operand where = {};
+            if (!far) where = value(target);
+            else if (!e.b) {
+                const Node& memory = target.op == Op::Cast ? *target.a : target;
+                where = place(*memory.a, memory.is_volatile);
+            } else {   // (after the arguments, and the high word first)
+                Pair p = pair(target);
+                if (p.high.is_immediate()) {
+                    p.low = kept_word(p.low, AX);
+                    p.high = kept_word(p.high, DX);
+                }
+                where = local(e.b->local, 0);
+                emit(Mop::Mov, 2, further(where, 2), p.high);
+                emit(Mop::Mov, 2, where, p.low);
+            }
             emit(Mop::CallThrough, 2, where).far_call = far;
         }
         if (e.pascal) out_.code.back().pops = bytes;
