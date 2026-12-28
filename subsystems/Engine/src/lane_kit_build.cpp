@@ -278,6 +278,7 @@ build::module::Services LaneKit::module_services() {
                 continue;
             }
             if (c.limits.find(verify::lanes::Win32Lane::kLeaves) != std::string::npos) out.try_emplace(at, std::string(build::module::Services::kLeavesAValue));
+            if (c.limits.find(verify::lanes::Win32Lane::kNoHandler) != std::string::npos) out[at] = "it has a __try, and its handler was never seen to run";
             for (const std::string_view limit : {"fault-only", "low-coverage", "truncated"})
                 if (c.limits.find(limit) != std::string::npos) {
                     out[at] = "too little of it ran to say its C does what it does: " + std::string(limit);

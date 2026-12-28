@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25518,
-      "publicHeaderLines": 8462,
+      "lines": 25519,
+      "publicHeaderLines": 8463,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 116,
-      "lines": 42792,
-      "publicHeaderLines": 3957,
+      "lines": 43205,
+      "publicHeaderLines": 3963,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1455,9 +1455,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 246,
-      "lines": 68352,
-      "publicHeaderLines": 8436,
+      "files": 249,
+      "lines": 69046,
+      "publicHeaderLines": 8546,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 1988
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30997,
+      "lines": 30998,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1872,7 +1872,7 @@
       "exports": [],
       "linked": true,
       "files": 276,
-      "lines": 58666,
+      "lines": 58667,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2017,9 +2017,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 97,
-      "lines": 30894,
-      "publicHeaderLines": 5043,
+      "files": 98,
+      "lines": 31029,
+      "publicHeaderLines": 5053,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1650045,
+    "lines": 1651290,
     "exports": 112
   }
 }

@@ -68,7 +68,8 @@ public:
     // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
-    static constexpr int kRev = 57;
+    // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
+    static constexpr int kRev = 58;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -105,6 +106,7 @@ public:
     // whoever puts that C in place of the original looks whether a caller reads it.
     enum class Result : std::uint8_t { Word, Pair, Float, Nothing };
     static constexpr std::string_view kLeaves = "leaves-a-value";
+    static constexpr std::string_view kNoHandler = "handler-not-run";   // it has a `__try`, and no run came to what is behind its `__except`
     // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
     static Result result_of(std::string_view declaration);
     // Whether a function's C gives no value: it has a `return;` or none at all.

@@ -10,6 +10,7 @@
 #include <functional>
 #include <ranges>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "core/fs.hpp"
@@ -22,6 +23,7 @@ namespace {
 
 constexpr std::size_t kMostInstructions = 20000;
 constexpr Va kCells = 0x10000;   // room for the cells, before the markers' code
+const Bytes kKeepsCode{0xC2, 0x04, 0x00, 0x90};   // kKeeps, which that begins with: ret 4
 
 struct Insn {
     Va at = 0;
@@ -30,11 +32,15 @@ struct Insn {
     std::vector<std::string> operands;
     std::optional<Va> target;    // of a jump or a call to an address
     std::vector<Va> next;        // where it may go on
+    bool jumps() const { return name.starts_with("j") || name.starts_with("loop"); }
 };
 
 struct Scope {
     int enclosing = -1;
     Va filter = 0, handler = 0;
+    std::vector<Insn> asks;      // the filter's code, but its return; none for a filter that is the number 1
+    std::set<Va> keeps;          // the locals its handler uses and its `__try` changes, or gives the address of away
+    bool keeps_global = false;   // ... or a global
 };
 
 std::optional<Va> number(std::string_view s) {
@@ -109,9 +115,9 @@ public:
         if (!why_.empty()) return why_;
         levels();
         if (!why_.empty()) return why_;
-        for (const Scope& s : scopes_) {
+        for (Scope& s : scopes_) {
             if (s.filter == 0) return "a __finally";
-            if (filter_number(s.filter) != 1) return "a filter with code of its own";
+            if (filter_number(s.filter) != 1 && !filter_code(s)) return "a filter with code of its own";
         }
         kept_values();
         return why_;
@@ -150,6 +156,12 @@ public:
             }
         }
         std::set<Va> taken;
+        struct Asked {
+            std::size_t jump_end;   // in `code`
+            const Scope* scope;
+            Va info;
+        };
+        std::vector<Asked> asked;   // the filters of the `__try` that begin at the marker
         for (const auto& [site, to] : sites_) {
             Va va = site;
             std::size_t size = code_.at(site).size;
@@ -179,9 +191,24 @@ public:
             Bytes jump{0xE9};
             word(jump, here() - (va + 5));
             std::ranges::copy(jump, mine[va].begin());
+            const auto keep = [&](const Scope& scope) {
+                for (const Va local : scope.keeps) {   // lea eax, [ebp + ...] / push eax / call kKeeps
+                    code.insert(code.end(), {0x8D, 0x85});
+                    word(code, local);
+                    code.insert(code.end(), {0x50, 0xE8});
+                    word(code, code_at - (here() + 4));
+                }
+            };
             const auto mark = [&](bool enters, int level) {
-                frame.markers.push_back({enters, level, cell});
+                const Scope& scope = scopes_[static_cast<std::size_t>(level)];
+                const bool filters = enters && !scope.asks.empty();
+                frame.markers.push_back({enters, level, cell, filters});
                 if (!enters) {
+                    if (!scope.keeps.empty()) {
+                        code.insert(code.end(), {0x50, 0x51, 0x52});   // (push eax, ecx, edx: they may hold something)
+                        keep(scope);
+                        code.insert(code.end(), {0x5A, 0x59, 0x58});
+                    }
                     code.insert(code.end(), {0xC7, 0x05});
                     word(code, cell);
                     word(code, 1);
@@ -189,12 +216,15 @@ public:
                     code.insert(code.end(), {0x83, 0x3D});
                     word(code, cell + 4);
                     code.insert(code.end(), {0x00, 0x0F, 0x85});
-                    word(code, scopes_[static_cast<std::size_t>(level)].handler - (here() + 4));
+                    const bool first = filters || scope.keeps_global || !scope.keeps.empty();
+                    word(code, first ? 0 : scope.handler - (here() + 4));
+                    if (first) asked.push_back({code.size(), &scope, cell});
                 }
-                cell += 8;
+                cell += filters ? 16 : 8;
             };
             code.insert(code.end(), first.begin(), first.end());
             const State& before = states_.at(site);
+            asked.clear();
             const std::vector<int> into = around(to);
             for (int l = static_cast<int>(scopes_.size()) - 1; l >= 0; --l)   // (one inside another has the greater number)
                 if (within(before, l) != 0 && std::ranges::find(into, l) == into.end()) mark(false, l);
@@ -206,6 +236,34 @@ public:
             code.insert(code.end(), moved.begin(), moved.end());
             code.push_back(0xE9);
             word(code, va + static_cast<Va>(size) - (here() + 4));
+            for (const auto& [jump_end, scope, info] : asked) {   // what is kept, the filter, its answer stored, and the handler
+                Bytes away;
+                word(away, here() - (code_at + static_cast<Va>(jump_end)));
+                std::ranges::copy(away, code.begin() + static_cast<std::ptrdiff_t>(jump_end) - 4);
+                keep(*scope);
+                if (scope->keeps_global) {   // push 0 / call kKeeps
+                    code.insert(code.end(), {0x6A, 0x00, 0xE8});
+                    word(code, code_at - (here() + 4));
+                }
+                for (const Insn& i : scope->asks) {
+                    const Bytes own = bytes(i.at, i.size);
+                    if (told(i)) {   // (`[ebp - 14h]`, by its address)
+                        code.insert(code.end(), {own[0], static_cast<std::uint8_t>((own[1] & 0x38) | 0x05)});
+                        word(code, info);
+                    } else if (i.name == "call" && i.target) {
+                        code.push_back(0xE8);
+                        word(code, *i.target - (here() + 4));
+                    } else {
+                        append(code, own);
+                    }
+                }
+                if (!scope->asks.empty()) {
+                    code.push_back(0xA3);   // mov [...], eax
+                    word(code, info + 8);
+                }
+                code.push_back(0xE9);
+                word(code, scope->handler - (here() + 4));
+            }
         }
         out.merge(mine);
         return true;
@@ -256,30 +314,66 @@ private:
         return false;
     }
 
+    std::optional<Insn> instruction(Va at) const {
+        const Bytes b = bytes(at, 32);
+        const auto rows = b.size() < 32 ? std::vector<formats::pe_functions::ListingRow>{} : formats::pe_functions::disassemble_listing(b, 0);
+        if (rows.size() < 2 || rows[0].text == "(bad)") return std::nullopt;
+        Insn i;
+        i.at = at;
+        i.size = rows[1].at;
+        const std::string& t = rows[0].text;
+        const std::size_t space = t.find(' ');
+        i.name = t.substr(0, space);
+        if (space != std::string::npos)
+            for (const std::string_view o : text::split(std::string_view(t).substr(space + 1), ", ")) i.operands.emplace_back(o);
+        if ((i.jumps() || i.name == "call") && !i.operands.empty())
+            if (const auto to = number(i.operands[0])) i.target = static_cast<Va>(static_cast<std::uint32_t>(*to + at));   // (decoded as if at 0)
+        return i;
+    }
+
+    // A filter that is one piece of code without a jump, and that uses its frame for what it is told of the exception ([ebp - 14h]) and for locals.
+    bool filter_code(Scope& s) const {
+        std::vector<Insn> code;
+        for (Va at = s.filter; code.size() < 32;) {
+            std::optional<Insn> i = instruction(at);
+            if (!i || i->jumps()) return false;
+            if (i->name.starts_with("ret")) {
+                s.asks = std::move(code);
+                return i->operands.empty() && !s.asks.empty();
+            }
+            for (const std::string& o : i->operands)
+                if (o.find("ebp") != std::string::npos && !told(*i)) {
+                    const auto p = place_of(o);
+                    if (!p || !p->frame || (p->at < 0 && p->at + p->bytes > -0x18 && p->at >= -0x18)) return false;
+                }
+            if (i->name.starts_with("int") || std::ranges::any_of(i->operands, [](const std::string& o) { return o == "esp" || o.find("fs:") != std::string::npos; })) {
+                if (i->name != "add") return false;   // (`add esp, 4`: behind a call)
+            }
+            at += static_cast<Va>(i->size);
+            code.push_back(std::move(*i));
+        }
+        return false;
+    }
+    // `mov eax, [ebp - 14h]`, `push [ebp - 14h]`: the address of what the system tells
+    bool told(const Insn& i) const {
+        const Bytes b = bytes(i.at, 3);
+        return i.size == 3 && b.size() == 3 && b[2] == 0xEC && ((b[0] == 0x8B && (b[1] & 0xC7) == 0x45) || (b[0] == 0xFF && b[1] == 0x75));
+    }
+
     void follow(Va from) {
         std::vector<Va> todo{from};
         while (!todo.empty() && why_.empty()) {
             const Va at = todo.back();
             todo.pop_back();
             if (code_.contains(at)) continue;
-            const Bytes b = bytes(at, 32);
-            const auto rows = b.size() < 32 ? std::vector<formats::pe_functions::ListingRow>{} : formats::pe_functions::disassemble_listing(b, 0);
-            if (rows.size() < 2 || rows[0].text == "(bad)" || code_.size() > kMostInstructions) {
+            std::optional<Insn> read = instruction(at);
+            if (!read || code_.size() > kMostInstructions) {
                 why_ = "its code cannot be followed";
                 return;
             }
-            Insn i;
-            i.at = at;
-            i.size = rows[1].at;
-            const std::string& t = rows[0].text;
-            const std::size_t space = t.find(' ');
-            i.name = t.substr(0, space);
-            if (space != std::string::npos)
-                for (const std::string_view o : text::split(std::string_view(t).substr(space + 1), ", ")) i.operands.emplace_back(o);
+            Insn& i = *read;
             const Va after = at + static_cast<Va>(i.size);
-            const bool jumps = i.name.starts_with("j") || i.name.starts_with("loop");
-            if ((jumps || i.name == "call") && !i.operands.empty())
-                if (const auto to = number(i.operands[0])) i.target = static_cast<Va>(static_cast<std::uint32_t>(*to + at));   // (decoded as if at 0)
+            const bool jumps = i.jumps();
             if (i.name == "jmp" && !i.target) {
                 const std::string& o = i.operands.at(0);
                 const std::size_t scaled = o.find("*4 + 0x");
@@ -380,7 +474,7 @@ private:
     }
 
     // The decompiler sees a way to a handler from where its `__try` begins, not from the middle: a value that changes in between and that the handler
-    // goes on to use would be the old one. Such a function is left alone.
+    // goes on to use would be the old one. Such a local is kept (kKeeps); a function in which that cannot be done is left alone.
     void kept_values() {
         std::set<Va> own;   // where the function's locals and arguments begin, by its own uses of them: what is lent ends at the next
         for (const auto& [at, i] : code_)
@@ -403,10 +497,68 @@ private:
                 }
             }
             for (const Place& p : changed)
-                if (used_from(scopes_[n].handler, p)) return void(why_ = std::format("its handler uses {} that its __try changes", p.frame ? "a local" : "a global"));
+                if (used_by(scopes_[n], p)) {
+                    if (!p.frame) scopes_[n].keeps_global = true;
+                    else if (p.at < -0x18 && apart(p) && every_store_shows(static_cast<int>(n), p)) scopes_[n].keeps.insert(p.at);
+                    else return void(why_ = "its handler uses a local that its __try changes");
+                }
             for (const Place& p : lent)
-                if (used_from(scopes_[n].handler, p, true)) return void(why_ = "its handler uses a local whose address it gives away");
+                if (used_by(scopes_[n], p, true)) {
+                    if (p.at >= -0x18) return void(why_ = "its handler uses a local whose address it gives away");
+                    scopes_[n].keeps.insert(p.at);
+                }
         }
+    }
+    // Whether a local is one thing: whatever uses it begins where it does.
+    bool apart(const Place& p) const {
+        return std::ranges::none_of(code_, [&](const auto& c) {
+            return std::ranges::any_of(c.second.operands, [&](const std::string& o) {
+                const auto q = place_of(o);
+                return q && q->meets(p) && q->at != p.at;
+            });
+        });
+    }
+    // Whether the C has every value a `__try` gives a local that an exception could leave there. (Of two stores with no call between, the C has the last
+    // one alone: what lies between must not raise anything.)
+    bool every_store_shows(int level, const Place& p) const {
+        const auto stores = [&](const Insn& i) {
+            const auto q = i.operands.empty() || only_reads(i.name) ? std::nullopt : place_of(i.operands[0]);
+            return q && q->meets(p);
+        };
+        for (const auto& [at, i] : code_) {
+            const auto state = states_.find(at);
+            if (state == states_.end() || !stores(i) || within(state->second, level) == 0) continue;
+            std::set<std::pair<Va, bool>> seen;
+            std::vector<std::pair<Va, bool>> todo;   // (whether something on the way there can raise an exception)
+            for (const Va to : i.next) todo.emplace_back(to, false);
+            while (!todo.empty()) {
+                const auto [here, raises] = todo.back();
+                todo.pop_back();
+                if (!seen.emplace(here, raises).second) continue;
+                const Insn& now = code_.at(here);
+                if (now.name == "call" || sites_.contains(here)) continue;
+                if (stores(now)) {
+                    if (raises) return false;
+                    continue;
+                }
+                const bool memory = now.name.find("div") != std::string::npos || now.name.starts_with("rep") || std::ranges::any_of(now.operands, [](const std::string& o) {
+                    const auto q = place_of(o);
+                    return o.find('[') != std::string::npos && !(q && q->frame);
+                });
+                for (const Va to : now.next) todo.emplace_back(to, raises || (memory && now.name != "lea"));
+            }
+        }
+        return true;
+    }
+    bool used_by(const Scope& s, const Place& p, bool any = false) const {
+        for (const Insn& i : s.asks)   // its filter comes first
+            for (std::size_t k = 0; k < i.operands.size(); ++k) {
+                const auto q = place_of(i.operands[k]);
+                if (!q || !q->meets(p)) continue;
+                if (k != 0 || !only_writes(i.name)) return true;
+                if (!any && q->at <= p.at && q->at + q->bytes >= p.at + p.bytes) return false;
+            }
+        return used_from(s.handler, p, any);
     }
     bool used_from(Va from, const Place& p, bool any = false) const {
         std::set<Va> seen;
@@ -447,6 +599,7 @@ struct Node {
     std::vector<Node> body, other;   // (other: what `else` holds, or `__except`)
     std::string foot;          // of a `do`: `while (...);`
     int level = -1;            // of a Try
+    std::string filter = "1";  // ... (EXCEPTION_EXECUTE_HANDLER)
 };
 using Nodes = std::vector<Node>;
 
@@ -561,7 +714,7 @@ void write(std::string& out, const Nodes& block, std::size_t deep) {
             line("__try {", deep);
             write(out, n.body, deep + 1);
             line("}", deep);
-            line("__except (1) {", deep);   // (EXCEPTION_EXECUTE_HANDLER)
+            line("__except (" + n.filter + ") {", deep);
             write(out, n.other, deep + 1);
             line("}", deep);
             continue;
@@ -711,6 +864,7 @@ public:
     Writer(Nodes& root, const Frame& frame) : root_(root), frame_(frame) {}
 
     bool run() {
+        if (!keeps()) return false;
         for (const Marker& m : frame_.markers)
             if (m.enters && !begin(m)) return false;
         std::vector<const Node*> tries;
@@ -727,6 +881,45 @@ public:
     }
 
 private:
+    static bool is_frame(const Node& n) { return n.kind == Node::Kind::Plain && (n.head.starts_with("struct {") || n.head.starts_with("volatile struct {")) && n.head.find("} _f;") != std::string::npos; }
+
+    // `kKeeps(&local);` taken out, and the local declared `volatile`: the handler finds it as the `__try` left it.
+    bool keeps() {
+        bool fine = true;
+        const std::string call = std::string(kKeeps) + "(";
+        every(root_, [&](Nodes& block, std::size_t i) {
+            while (i < block.size() && block[i].kind == Node::Kind::Plain && block[i].head.starts_with(call)) {
+                std::string_view given = std::string_view(block[i].head).substr(call.size());
+                if (!given.ends_with(");")) return void(fine = false);
+                given.remove_suffix(2);
+                while (given.starts_with("(")) {   // (a cast)
+                    const std::size_t end = closing(given, 0);
+                    if (end == std::string_view::npos || end + 1 >= given.size()) break;
+                    given.remove_prefix(end + 1);
+                }
+                if (given.starts_with("&")) given.remove_prefix(1);
+                if (given.starts_with("_f.")) given = "_f";   // (the structure the frame's locals are in)
+                if (given.empty() || !std::ranges::all_of(given, word_char)) return void(fine = false);
+                if (given != "0") kept_.emplace(given);
+                block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        });
+        for (const std::string& name : kept_) {
+            const auto declares = [&](const Node& n) {   // `int4 iStack_20;`, `int4 *piStack_20;`, `uint1 auStack_30 [16];`, `struct { ... } _f;`
+                if (name == "_f") return is_frame(n);
+                const std::size_t at = find_word(n.head, name);
+                return n.kind == Node::Kind::Plain && at != std::string::npos && at != 0 && !n.head.starts_with("return") && n.head.find_first_of("=(") == std::string::npos &&
+                       (n.head[at + name.size()] == ';' || n.head.substr(at + name.size(), 2) == " [");
+            };
+            const auto found = std::ranges::find_if(root_, declares);
+            if (found == root_.end()) return false;
+            const std::size_t at = find_word(found->head, name);
+            if (found->head[at - 1] == '*') found->head.insert(at, " volatile ");
+            else found->head.insert(0, "volatile ");
+        }
+        return fine;
+    }
+
     // The name a cell has in the C (`iRamc0010004`), at `at`.
     static bool is_cell(std::string_view name, Va cell) {
         const std::size_t ram = name.find("Ram");
@@ -749,6 +942,8 @@ private:
         for (const std::string_view at : {"Stack_8", "Stack_c", "Stack_10", "Stack_14"}) {
             std::set<const std::string*> all;
             strings(root_, all);
+            for (const Node& n : root_)
+                if (is_frame(n)) all.erase(&n.head);   // (the structure keeps its form)
             std::set<std::string> names;
             for (const std::string* s : all)
                 for (std::size_t i = s->find(at); i != std::string::npos; i = s->find(at, i + 1)) {
@@ -760,7 +955,8 @@ private:
                 const auto only_set = [&](const Node& n) {   // `xStack_8 = 0xffffffff;`, `xunknown4 xStack_8;`
                     if (n.kind != Node::Kind::Plain || find_word(n.head, name) == std::string::npos) return false;
                     if (n.head.ends_with(" " + name + ";") && n.head.find_first_of("=(") == std::string::npos && !n.head.starts_with("return")) return true;
-                    return n.head.starts_with(name + " = ") && find_word(n.head, name, name.size()) == std::string::npos && harmless(n.head);
+                    const std::string_view set = std::string_view(n.head).substr(n.head.starts_with("_f.") ? 3 : 0);
+                    return set.starts_with(name + " = ") && find_word(set, name, name.size()) == std::string::npos && harmless(set);
                 };
                 if (static_cast<std::size_t>(std::ranges::count_if(all, [&](const std::string* s) { return find_word(*s, name) != std::string::npos; })) !=
                     static_cast<std::size_t>(std::ranges::count_if(root_, only_set)))
@@ -775,18 +971,51 @@ private:
         bool done = false, fine = true;
         every(root_, [&](Nodes& block, std::size_t i) {
             if (done || block[i].kind != Node::Kind::If) return;
-            std::string_view asks = std::string_view(block[i].head).substr(4);
-            asks.remove_suffix(1);
-            std::string before;
-            if (asks.ends_with(")"))   // `(a != 0) && (cell == 0)`
-                if (const std::size_t both = asks.rfind(" && ("); both != std::string_view::npos && closing(asks, both + 4) == asks.size() - 1) {
-                    before = asks.substr(0, both);
-                    asks = asks.substr(both + 5, asks.size() - both - 6);
+            const std::string head = block[i].head.substr(4, block[i].head.size() - 5);
+            const auto asked = [&](std::string_view s) {
+                const std::size_t op = s.find(' ');
+                return op != std::string_view::npos && is_cell(s.substr(0, op), m.cell + 4) ? s.substr(op) : std::string_view();
+            };
+            std::string_view asks = head;
+            std::string before, after;   // `before && (cell == 0) && after`
+            bool either = false;         // `before || (cell != 0)`
+            if (asked(asks).empty()) {
+                for (const std::string_view with : {" && ", " || "}) {
+                    std::vector<std::string_view> parts;
+                    parts_of(head, with, parts);
+                    const auto at = std::ranges::find_if(parts, [&](std::string_view p) { return !asked(p).empty(); });
+                    if (at == parts.end()) continue;
+                    for (auto p = parts.begin(); p != parts.end(); ++p) {
+                        std::string& to = p < at ? before : after;
+                        if (p != at) to += (to.empty() ? "" : std::string(with)) + "(" + std::string(*p) + ")";
+                    }
+                    either = with == " || ";
+                    asks = *at;
+                    break;
                 }
-            const std::size_t op = asks.find(' ');
-            if (op == std::string_view::npos || !is_cell(asks.substr(0, op), m.cell + 4)) return;
-            const std::string_view compared = asks.substr(op);
+            }
+            const std::string_view compared = asked(asks);
+            if (compared.empty()) return;
             done = true;
+            if (either) {   // what the handler does is done without an exception too: it is short, and is said twice
+                if (compared != " != 0" || !after.empty() || !shorter(block[i].body, 4) || block[i].other.empty()) return void(fine = false);
+                Node t{.kind = Node::Kind::Try, .level = m.level};
+                t.body = std::move(block[i].other);
+                t.other = block[i].body;
+                if (m.filters && (!filter(t, m))) return void(fine = false);
+                block[i].head = "if (" + plain(before) + ")";
+                block[i].other.clear();
+                block[i].other.push_back(std::move(t));
+                split(block[i].other, 0);
+                return;
+            }
+            if (!after.empty()) {
+                if (compared != " == 0" || !block[i].other.empty()) return void(fine = false);
+                Node rest{.kind = Node::Kind::If, .head = "if (" + plain(after) + ")"};
+                rest.body = std::move(block[i].body);
+                block[i].body.clear();
+                block[i].body.push_back(std::move(rest));
+            }
             if (compared != " == 0" && compared != " != 0") return void(fine = false);
             Node t{.kind = Node::Kind::Try, .level = m.level};
             t.body = std::move(block[i].body);
@@ -799,6 +1028,7 @@ private:
                     block.resize(i + 1);
                 }
             }
+            if (m.filters && !filter(t, m)) return void(fine = false);
             if (!before.empty()) {
                 if (compared != " == 0" || !t.other.empty()) return void(fine = false);
                 Node around{.kind = Node::Kind::If, .head = "if (" + plain(before) + ")"};
@@ -811,6 +1041,94 @@ private:
             }
         });
         return done && fine;
+    }
+    // The filter's statements, which the way to the handler begins with, made the `__except`'s expression.
+    static bool filter(Node& t, const Marker& m) {
+        every(t.other, [&](Nodes& block, std::size_t i) { say_code(block[i].head, m.cell), say_code(block[i].foot, m.cell); });
+        std::vector<std::string> parts;
+        Nodes saved;   // `code = _exception_code();`: the handler can ask for itself
+        for (std::size_t i = 0; i < t.other.size(); ++i) {
+            const Node& n = t.other[i];
+            if (n.kind != Node::Kind::Plain || !n.head.ends_with(";") || n.head.starts_with("return") || is_goto(n.head) || n.head == "break;" || n.head == "continue;") return false;
+            std::string s = n.head.substr(0, n.head.size() - 1);
+            const std::size_t equals = s.find(" = ");
+            if (equals != std::string::npos && is_cell(std::string_view(s).substr(0, equals), m.cell + 8)) {
+                parts.push_back(s.substr(equals + 3));
+                t.filter.clear();
+                for (std::string& p : parts) {
+                    say_told(p, m.cell);
+                    t.filter += (t.filter.empty() ? "" : ",") + p;
+                }
+                t.other.erase(t.other.begin(), t.other.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+                t.other.insert(t.other.begin(), std::make_move_iterator(saved.begin()), std::make_move_iterator(saved.end()));
+                return true;
+            }
+            if (equals == std::string::npos) parts.push_back(std::move(s));
+            else if (std::ranges::all_of(s.substr(0, equals), [](char c) { return word_char(c) || c == '.'; }) && s.substr(equals + 3) == "_exception_code()") saved.push_back(n);
+            else return false;   // (a filter that gives a local a value: the handler would not find it there)
+        }
+        return false;
+    }
+    // Each `**cell`, however it is cast -- the first word of the first thing the exception's pointers lead to -- is its code.
+    static void say_code(std::string& s, Va cell) {
+        for (std::size_t from = 0;;) {
+            const auto [at, end] = cell_in(s, cell, from);
+            if (at == std::string::npos) return;
+            from = end;
+            std::size_t start = at;
+            int stars = 0;
+            while (start > 0 && stars < 2) {
+                if (s[start - 1] == '*') {
+                    ++stars, --start;
+                } else if (s[start - 1] == ')') {
+                    const std::size_t open = s.rfind('(', start - 1);
+                    if (open == std::string::npos || !std::ranges::all_of(s.substr(open + 1, start - open - 2), [](char c) { return word_char(c) || c == ' ' || c == '*'; })) break;
+                    start = open;
+                } else {
+                    break;
+                }
+            }
+            if (stars != 2 || (end < s.size() && (s[end] == '[' || s[end] == '-'))) continue;
+            s.replace(start, end - start, "_exception_code()");
+            from = start;
+        }
+    }
+    static void say_told(std::string& s, Va cell) {
+        for (auto [at, end] = cell_in(s, cell, 0); at != std::string::npos; std::tie(at, end) = cell_in(s, cell, 0)) s.replace(at, end - at, "(int4)_exception_info()");
+    }
+    static std::pair<std::size_t, std::size_t> cell_in(std::string_view s, Va cell, std::size_t from) {
+        for (std::size_t i = from; i < s.size();) {
+            if (!word_char(s[i])) {
+                ++i;
+                continue;
+            }
+            std::size_t end = i;
+            while (end < s.size() && word_char(s[end])) ++end;
+            if (is_cell(s.substr(i, end - i), cell)) return {i, end};
+            i = end;
+        }
+        return {std::string_view::npos, 0};
+    }
+    // The operands of a condition's `&&` or `||`, those of one inside another with them, without their parentheses.
+    static void parts_of(std::string_view s, std::string_view with, std::vector<std::string_view>& out) {
+        while (s.starts_with("(") && closing(s, 0) == s.size() - 1) s = s.substr(1, s.size() - 2);
+        std::size_t from = 0;
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '(') {
+                i = closing(s, i);
+                if (i == std::string_view::npos) break;
+            } else if (s.substr(i).starts_with(with)) {
+                parts_of(s.substr(from, i - from), with, out);
+                from = i + with.size();
+                i = from - 1;
+            }
+        }
+        if (from == 0) out.push_back(s);
+        else parts_of(s.substr(from), with, out);
+    }
+    // Whether a block is a few statements and nothing else.
+    static bool shorter(const Nodes& block, std::size_t most) {
+        return block.size() <= most && std::ranges::all_of(block, [](const Node& n) { return n.kind == Node::Kind::Plain && !is_label(n.head); });
     }
     static std::string plain(const std::string& s) { return s.starts_with("(") && closing(s, 0) == s.size() - 1 ? s.substr(1, s.size() - 2) : s; }
 
@@ -914,6 +1232,8 @@ private:
                 if (from < at && (from == 0 || (*s)[from - 1] == '(' || (*s)[from - 1] == ' ')) given.insert(s->substr(from, at - from));
             }
         for (const std::string& v : given) {
+            if (kept_.contains(v)) continue;
+            if (find_word(t.filter, v) != std::string::npos) return false;
             if (v.find("Ram") != std::string::npos) continue;   // (a global is where it was)
             bool used = false;
             Walk walk;
@@ -933,6 +1253,7 @@ private:
     Nodes& root_;
     const Frame& frame_;
     int labels_ = 0;
+    std::set<std::string> kept_;   // the locals that are given to kKeeps
 };
 
 }  // namespace
@@ -945,7 +1266,7 @@ Shown show(const formats::pe::Image& image, std::span<const Va> functions, const
     const Va cells = (end + 0xFFFFF) & ~Va{0xFFFF}, code_at = cells + kCells;
     if (code_at + 0x100000 >= 0xE0000000) return out;   // (the decompiler keeps the imports there)
     Va cell = cells;
-    Bytes code;
+    Bytes code = kKeepsCode;
     std::map<Va, Bytes> shown;
     for (const Va va : functions) {
         Function f(image, base, va);
@@ -977,6 +1298,7 @@ Shown show(const formats::pe::Image& image, std::span<const Va> functions, const
     for (const auto& [at, b] : shown) line(at, b);
     line(cells, Bytes(static_cast<std::size_t>(cell - cells), 0));
     line(code_at, code);
+    out.lines.push_back(std::format("F\t{:x}\t{}\t4", code_at, kKeeps));
     fs::write_file(file, all);
     return out;
 }
@@ -997,9 +1319,10 @@ std::optional<std::string> written(std::string_view text, const Frame& frame) {
     out += "\n";
     write(out, root, 1);
     out += "}";
+    if (out.find(kKeeps) != std::string::npos) return std::nullopt;
     // (a marker that is still named was somewhere else than where one can stand)
     for (const Marker& m : frame.markers)
-        for (const Va at : {m.cell, m.cell + 4})
+        for (const Va at : {m.cell, m.cell + 4, m.cell + (m.filters ? 8 : 0)})
             if (out.find(std::format("Ram{:08x}", at)) != std::string::npos) return std::nullopt;
     return out;
 }

@@ -131,6 +131,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     MFC30.DLL left the stack wrong at each such call, and WordPad, Paint and the Font Viewer of Windows 95 crashed when they started.
   - The report of a build names the exported functions that do not end as the original's do; it only counted them. `CB_LOG` and `CB_LOG_TIME` work: no program
     read them.
+  - The check runs exception handlers: it raises real access violations in a function with a `__try`, and compares what the original and the rebuild do then.
+    Before, it gave memory wherever a function reads, and a handler was never seen to run. A function whose handler never runs in it stays assembly.
+  - More of `__try` is written as C: a filter with code of its own (`__except (UnhandledExceptionFilter(_exception_info()))`, `_exception_code()`), a handler
+    that uses a local its `__try` changes (it is `volatile`), and a `__try` that begins inside a condition.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

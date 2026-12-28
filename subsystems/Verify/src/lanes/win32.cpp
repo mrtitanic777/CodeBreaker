@@ -413,6 +413,11 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 return 0xFFFFFFFFu;
             });
         std::vector<std::string> limits = outcome.limit_codes();
+        if (outcome.verdict != store::Verdict::Divergent)
+            if (const auto handled = win32::handlers(context, item)) {
+                if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};
+                if (!handled->ran) limits.emplace_back(kNoHandler);
+            }
         if (leaves && outcome.verdict != store::Verdict::Divergent) limits.emplace_back(kLeaves);
         if (outcome.verdict != store::Verdict::Divergent) {
             const std::vector<std::string> paths = lane_common::path_limits(found.get());

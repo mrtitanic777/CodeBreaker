@@ -3,7 +3,9 @@
 // The compiler keeps the number of the `__try` a function is in at [ebp - 4], and says in a table, for each, the one around it, its filter and its
 // handler. Nothing in the code goes to a handler: the system does. Read as written, a handler is code that nothing reaches, and the frame is noise.
 // So the decompiler is given other bytes for such a function (`bytes` lines before the module's own): the frame's instructions are NOPs, and each store
-// of a number is a jump to a marker in memory of its own, which stores to a cell and, where a `__try` begins, may go on at its handler. The C then has
+// of a number is a jump to a marker in memory of its own, which stores to a cell and, where a `__try` begins, may go on at its handler, by way of the
+// filter's code where it has any. A local that the handler uses and that the `__try` changes is given to a function of no name in the original, kKeeps, at the
+// end of the `__try` and on the way to the handler: the C then has it in memory, where the one leaves it for the other. The C has
 // the cells' names where a `__try` begins and ends, and written() puts the words there.
 #pragma once
 
@@ -24,10 +26,14 @@ namespace cb::decompile::tries {
 
 using describe::Va;
 
+inline constexpr std::string_view kKeeps = "codebreaker_try_keeps";
+
 struct Marker {
     bool enters = false;    // a `__try` begins here; else one ends
     int level = 0;          // its number in the function's table
     Va cell = 0;            // stored to where it ends; the next word is asked, where it begins, whether the handler runs
+    bool filters = false;   // its filter has code, which comes before the handler: it reads what it is told of the exception at `cell`, and its answer is
+                            // stored in the word behind the one that is asked
 };
 
 struct Frame {
