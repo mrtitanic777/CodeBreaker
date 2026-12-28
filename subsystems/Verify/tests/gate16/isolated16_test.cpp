@@ -248,6 +248,13 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c.exit = "fault";
     CB_CHECK_EQ(gate_difference(a, c).value(), "ends: original ret, ours fault");
     c = b;
+    // its frame used through DS, by ours alone
+    c.frame_through_ds = 0xFE82;
+    CB_CHECK_EQ(gate_difference(a, c).value(), "uses its frame through DS: ours at DS:fe82, the original never");
+    a.frame_through_ds = 0xFEA0;
+    CB_CHECK(!gate_difference(a, c).has_value());
+    a.frame_through_ds.reset();
+    c = b;
     a.calls = {"x()", "y()", "z()"};
     c.calls = {"x()", "w()"};
     CB_CHECK_EQ(gate_difference(a, c).value(), "calls: original [y(), z()], ours [w()]");

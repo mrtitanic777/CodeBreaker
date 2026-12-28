@@ -312,6 +312,23 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
         out.calls.push_back(std::move(call.second));
     }
     const std::optional<std::uint32_t> ds = t.layout.data_base;
+    // (a DLL's stack is its caller's: a near pointer to a local used through DS is another place, past its data)
+    if (ds && entry.ss != entry.ds) {
+        std::uint64_t low = 0xFFF0;
+        for (const auto& w : t.observed.mem_writes)
+            if (w16::kStackBase <= w.addr && w.addr < w16::kStackBase + 0x10000ull) low = std::min<std::uint64_t>(low, w.addr - w16::kStackBase);
+        low = std::max<std::uint64_t>({low, data_length, 0xE000});
+        std::uint64_t first = UINT64_MAX;
+        const auto look = [&](const auto& accesses) {
+            for (const auto& access : accesses)
+                if (*ds + low <= access.addr && access.addr < *ds + 0xFFF0ull && access.n < first) {
+                    first = access.n;
+                    out.frame_through_ds = static_cast<std::int64_t>(access.addr - *ds);
+                }
+        };
+        look(t.observed.mem_reads);
+        look(t.observed.mem_writes);
+    }
     // (and what it leaves anywhere else but its stack: a caller's buffer reached through a far pointer, a block it was given -- the same place on both
     // sides, the module's own segments sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
     std::map<std::int64_t, std::uint8_t> state, before, far, far_before;
@@ -478,6 +495,12 @@ bool names_alone_differ(const std::vector<std::string>& a, const std::vector<std
     return any;
 }
 
+// Ours alone reads or writes its frame through DS: `*p` where p is the near address of a local. (NETDI's 13:1186, 36:3148, 5:12A8: nothing else told of it.)
+static std::optional<std::string> frame_difference(const GatePrint& a, const GatePrint& b) {
+    if (a.frame_through_ds || !b.frame_through_ds) return std::nullopt;
+    return std::format("uses its frame through DS: ours at DS:{:04x}, the original never", *b.frame_through_ds);
+}
+
 std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
     if (a.exit == "truncated" || b.exit == "truncated") {
         // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
@@ -487,7 +510,8 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         for (std::size_t i = 0; i < n; ++i)
             if (a.calls[i] != b.calls[i]) return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
         if (const std::optional<std::string> interrupt = interrupt_difference(a, b, n)) return interrupt;
-        return open_difference(a, b, n);
+        if (const std::optional<std::string> open = open_difference(a, b, n)) return open;
+        return frame_difference(a, b);
     }
     if (a.exit != b.exit) return std::format("ends: original {}, ours {}", a.exit, b.exit);
     if (a.calls != b.calls) {
@@ -545,7 +569,7 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         };
         return std::format("keeps SI, DI, DS: original {}, ours {}", show(a.kept), show(b.kept));
     }
-    return std::nullopt;
+    return frame_difference(a, b);
 }
 
 std::string gate_input_text(const Vector16& v) {
