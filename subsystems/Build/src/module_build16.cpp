@@ -12,6 +12,7 @@
 
 #include "base/cache.hpp"
 #include "build/l2cc/measure.hpp"
+#include "build/long_routines16.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
@@ -1606,6 +1607,15 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             else if (e.segment == c.ne.header().autodata_segment && data_at.contains(e.offset)) symbol = data_at.at(e.offset);
             else continue;
             lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, symbol));
+        }
+    }
+    if (functions::with_wincompiler()) {
+        std::vector<Bytes> objects;
+        for (const std::string& line : lines)
+            if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(fs::read_file(folder / line.substr(5)));
+        if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
+            if (const std::string why = c.extra("longs", long_routines_source(wanted, true)); why.empty()) lines.push_back("file longs.obj");
+            else if (b.error.empty()) b.error = "the routines for integers of 4 bytes: " + why;
         }
     }
     lines.push_back("library clibm.lib");

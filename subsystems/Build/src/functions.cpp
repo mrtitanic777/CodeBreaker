@@ -1,6 +1,7 @@
 #include "build/functions.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
+#include "build/long_routines16.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -224,7 +225,18 @@ bool starts_with_bytes(const Bytes& b, const Bytes& prefix, std::size_t from = 0
 
 // ---- constants ------------------------------------------------------------------------------------------------------
 
+bool with_wincompiler() {
+    static const bool wanted = env::flag("CB_WINCOMPILER");
+    return wanted;
+}
+
 const std::vector<std::string>& cflags16() {
+    static const std::vector<std::string> own = [] {
+        std::vector<std::string> out = {"-bt=windows", "-mm", "-ecd", "-zu", "-zc", "-zl", "-zq", "-w0", "-s", "-3", "-zfp", "-zgp", "-zastd=c99", "-e=20", "-j"};
+        for (const char* f : {"-zmsc", "-obmilr", "-os"}) out.emplace_back(f);
+        return out;
+    }();
+    if (with_wincompiler()) return own;
     static const std::vector<std::string> flags = {"-bt=windows", "-mm", "-ecd", "-zu", "-zc", "-zl", "-zq", "-w0", "-s", "-3",
                                                    "-zfp", "-zgp", "-zastd=c99", "-e=20", "-j",
                                                    // (a test of a pointer already read through is made all the same: Windows' code reads through null far pointers
@@ -1144,6 +1156,13 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             lines.push_back("file " + stem + ".obj");
     }
     lines.push_back("file data.obj");
+    if (with_wincompiler()) {
+        std::vector<Bytes> objects;
+        for (const std::string& n : in.order)
+            if (stems.contains(n)) objects.push_back(fs::read_file(outdir / (stems.at(n) + ".obj")));
+        if (const auto wanted = long_routines_missing(objects); !wanted.empty() && compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty())
+            lines.push_back("file longs.obj");
+    }
     lines.push_back("library clibm.lib");
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers
     // are in the header): without them a helper's call went to 0:0.

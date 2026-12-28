@@ -58,7 +58,9 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // shifts) are then called far, so a function reaches them from whichever physical segment the linker packs it into.
 // -ecd: a function declared without a convention is __stdcall, the decompiler's default. -j: char is signed, as the
 // decompiler means it (OpenWatcom's own is unsigned, and a byte compared with -1 never matched).
+// With CB_WINCOMPILER=1 WinCompiler's own generator takes the functions (-zmsc: build/codegen16), and long_routines_source's routines are linked in.
 const std::vector<std::string>& cflags16();
+bool with_wincompiler();
 // The PowerPC compiler's options.
 const std::vector<std::string>& cflags_powerpc();
 // The x64 compiler's: the same, for Visual C++'s x64 cl.
