@@ -632,11 +632,16 @@ void share_nothing(Body& body) {
 void drop_tests(Body& body) {
     const Liveness live(body.code, body.labels, kFirstVirtual);
     for (std::size_t i = 1; i + 1 < body.code.size(); ++i) {
-        const Ins &before = body.code[i - 1], &next = body.code[i + 1];
+        const Ins& before = body.code[i - 1];
+        Ins& next = body.code[i + 1];
         Ins& ins = body.code[i];
         if (ins.op != Mop::Or || ins.a != ins.b || !ins.a.is_register() || before.a != ins.a || before.size != ins.size) continue;
         if (before.op != Mop::Dec && before.op != Mop::Inc && before.op != Mop::Add && before.op != Mop::Sub && before.op != Mop::And) continue;
         if (next.op == Mop::JumpIf && (next.condition == Condition::Equal || next.condition == Condition::NotEqual) && !live.after(i + 1, FLAGS)) ins.op = Mop::Nothing;
+        else if ((before.op == Mop::Dec || before.op == Mop::Inc) && next.op == Mop::JumpIf && (next.condition == Condition::Less || next.condition == Condition::GreaterEqual) && !live.after(i + 1, FLAGS)) {
+            ins.op = Mop::Nothing;   // (the sign alone: these say whether it went over)
+            next.condition = next.condition == Condition::Less ? Condition::Sign : Condition::NoSign;
+        }
     }
     std::erase_if(body.code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
 }

@@ -679,6 +679,22 @@ private:
     }
 
     // `top: if (!test) goto out; ...; goto top; out:` has its test at the bottom, and once more before the loop.
+    // What a comparison of a variable with a number gives before step `at`, when a number was put in the variable just before.
+    std::optional<bool> known_at(std::size_t at, const Node& test) const {
+        const bool compares = test.op == Op::Compare && is_constant(test.b);   // (else: whether it is not 0)
+        const Node& read = compares ? *test.a : test;
+        if (read.op != Op::Load || read.is_volatile || read.a->op != Op::LocalAddress || size_of(read.type) > 2) return std::nullopt;
+        const Node& variable = *read.a;
+        while (at-- > 0 && f_.body[at].kind == Step::Kind::Evaluate && f_.body[at].value) {
+            const Node& e = *f_.body[at].value;
+            if (e.op != Op::Assign || e.a->op != Op::LocalAddress || e.is_volatile || has_effect(*e.b)) return std::nullopt;
+            if (e.a->local != variable.local) continue;
+            if (e.a->value != variable.value || size_of(e.type) != size_of(read.type) || !is_constant(e.b)) return std::nullopt;
+            return compares ? holds(test.relation, read.type, as_type(e.b->value, read.type), as_type(test.b->value, read.type)) : as_type(e.b->value, read.type) != 0;
+        }
+        return std::nullopt;
+    }
+
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -716,7 +732,16 @@ private:
             again.label = inside;
             *back = again;
             const int old = body[top].label;
+            const auto known = known_at(top, *test.value);
             body[top] = test;
+            const bool asked_from_elsewhere = std::any_of(body.begin(), body.end(), [&](const Step& s) {
+                return (s.kind != Step::Kind::Label && s.label == old) || std::any_of(s.cases.begin(), s.cases.end(), [&](const Case& c) { return c.label == old; });
+            });
+            if (known && *known != test.when && !asked_from_elsewhere) {   // `i = 0; i < 10`: it goes in, whatever happens
+                body[top] = {};
+                body[top].kind = Step::Kind::Label;
+                body[top].label = f_.labels++;
+            }
             body[top + 1] = {};
             body[top + 1].kind = Step::Kind::Label;
             body[top + 1].label = inside;

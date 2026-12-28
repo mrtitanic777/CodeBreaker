@@ -375,6 +375,11 @@ ends.c	/AM /G2s /Oxs	r1
 ends.c	/AM /G2s /Oxs	c1
 ends.c	/AM /G2s /Oxs	c2
 ends.c	/AM /G2s /Oxs	c3
+first_tests.c	/AM /G2sw /Ox	a1
+first_tests.c	/AM /G2sw /Ox	a2
+first_tests.c	/AM /G2sw /Ox	a4
+first_tests.c	/AM /G2sw /Ox	a6
+first_tests.c	/AM /G2sw /Ox	a7
 frames.c	/AM /G2sw /Ox	e1
 frames.c	/AM /G2sw /Ox	e2
 frames.c	/AM /G2sw /Ox	e3

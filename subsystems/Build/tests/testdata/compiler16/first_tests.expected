@@ -1,0 +1,9 @@
+# /AM /G2sw /Ox
+a1 8c d8 90 45 55 8b ec 1e 8e d8 56 33 f6 39 76 06 75 03 be 14 00 83 fe 0a 7d 0f 56 9a .. .. .. .. 83 c4 02 46 83 fe 0a 7c f1 8b c6 5e 8d 66 fe 1f 5d 4d cb
+a2 8c d8 90 45 55 8b ec 1e 8e d8 56 83 7e 06 01 f5 1b f6 83 e6 1e 83 fe 0a 7d 0f 56 9a .. .. .. .. 83 c4 02 46 83 fe 0a 7c f1 8b c6 5e 8d 66 fe 1f 5d 4d cb
+a3 8c d8 90 45 55 8b ec 1e 8e d8 56 33 f6 eb 0b 90 56 9a .. .. .. .. 83 c4 02 46 83 fe 0a 7c f1 6a 05 9a .. .. .. .. 83 c4 02 0b c0 74 05 be 0c 00 eb e8 8b c6 5e 8d 66 fe 1f 5d 4d cb
+a4 8c d8 90 45 55 8b ec 1e 8e d8 56 33 f6 56 9a .. .. .. .. 83 c4 02 46 83 fe 0a 7c f1 8b c6 5e 8d 66 fe 1f 5d 4d cb
+a5 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 02 b8 0a 00 8d 66 fe 1f 5d 4d cb
+a6 8c d8 90 45 55 8b ec 1e 8e d8 56 be 09 00 56 9a .. .. .. .. 83 c4 02 4e 79 f4 8b c6 5e 8d 66 fe 1f 5d 4d cb
+a7 8c d8 90 45 55 8b ec 1e 8e d8 56 be 05 00 56 9a .. .. .. .. 83 c4 02 4e 75 f4 5e 8d 66 fe 1f 5d 4d cb
+a8 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 02 57 56 33 ff 33 f6 8b c6 03 c7 50 9a .. .. .. .. 83 c4 02 46 83 fe 04 7c ed 47 83 ff 03 7c e5 5e 5f 8d 66 fe 1f 5d 4d cb
