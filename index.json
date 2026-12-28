@@ -542,7 +542,7 @@
         }
       ],
       "files": 52,
-      "lines": 5893,
+      "lines": 5912,
       "publicHeaderLines": 899,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 358,
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 116,
-      "lines": 42768,
-      "publicHeaderLines": 3945,
+      "lines": 42792,
+      "publicHeaderLines": 3957,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30982,
+      "lines": 30997,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1909,7 +1909,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16737,
+      "lines": 16744,
       "publicHeaderLines": 2832,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649974,
+    "lines": 1650039,
     "exports": 112
   }
 }

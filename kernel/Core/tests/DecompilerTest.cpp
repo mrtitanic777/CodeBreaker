@@ -2,6 +2,7 @@
 #include "CbDecompiler.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -173,6 +174,23 @@ void TestLeavesTheProgram() {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// An array of the stack walked down from its end, by an index: the decompiler took it to begin 16 bytes lower with each round of its rules, each a
+// change that called for the next, until it had gone 4 MB down (460 MB and 8 seconds; 1.1 GB for DOSMGR.VXD of Windows 95).
+void TestArrayFromItsEnd() {
+    // f(n, items, ...): char buffer[532]; for (to = buffer + 16 * n - 16; n > 0; --n, to -= 16, items += 16) { two fields }; g(buffer)
+    const CodeFile file(std::string("\x55\x89\xe5\x81\xec\x14\x02\x00\x00\x53\x56\x57\x8b\x45\x08\x89\xc2\xc1\xe2\x04\x8d\x94\x15\xdc"
+                           "\xfd\xff\xff\x8b\x75\x0c\x66\x8b\x0e\x66\x89\x0a\xf6\xc5\x40\x74\x0a\x66\x8b\x4e\x04\x66\x89\x4a"
+                           "\x08\xeb\x06\x8b\x4e\x08\x89\x4a\x08\x83\xea\x10\x83\xc6\x10\x48\x7f\xdc\x8d\x85\xec\xfd\xff\xff"
+                           "\x50\xe8\x06\x00\x00\x00\x59\x5f\x5e\x5b\xc9\xc3\x8b\x44\x24\x04\x8b\x00\xc3", 91));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("array", "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + file.path.generic_string() + "\t0\t5b\nF\t401000\tfill\t0\nF\t401054\tg\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "fill(") && Has(text, "while"));
+    for (std::size_t at = text.find('['); at != std::string::npos; at = text.find('[', at + 1)) EXPECT(std::strtoul(text.c_str() + at + 1, nullptr, 0) < 10000);
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 }  // namespace
 
 int RunDecompilerTests() {
@@ -196,6 +214,7 @@ int RunDecompilerTests() {
     TestLongFunctions();
     TestAddressTakenAway();
     TestLeavesTheProgram();
+    TestArrayFromItsEnd();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }

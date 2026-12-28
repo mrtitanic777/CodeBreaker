@@ -213,6 +213,13 @@ inline constexpr unsigned kGroupJump = 1, kGroupCall = 2, kGroupRet = 3, kGroupI
 
 // One segment's bytes with each instruction decoded once (the instruction at an offset, decoded as if 16 bytes
 // followed it).
+// The argument registers the function at `off` reads as they come in (Microsoft C's _fastcall), each with the bits it is seen to read:
+// 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
+struct RegisterArguments {
+    std::uint16_t ax = 0, dx = 0, bx = 0;
+    bool any() const { return ax != 0 || dx != 0 || bx != 0; }
+};
+
 class Code16 {
 public:
     explicit Code16(Bytes bytes) : bytes_(std::move(bytes)) {}
@@ -222,10 +229,21 @@ public:
     const Insn* one(std::int64_t at) const;
     // code[a:b] decoded from `a`, clamping the range to the segment (count 0: to the end).
     std::vector<Insn> decode(std::int64_t a, std::int64_t b, bool detail, std::size_t count = 0) const;
+    // What `make` says the function at `off` takes in registers, `depth` calls down: worked out once (each call of KRNL386 asked for its callee's anew,
+    // a third of the time its description took).
+    template <class Make>
+    RegisterArguments registers_taken(std::int64_t off, int depth, Make&& make) const {
+        const std::int64_t key = off * 8 + depth;
+        if (const auto known = taken_.find(key); known != taken_.end()) return known->second;
+        const RegisterArguments made = make();
+        taken_.emplace(key, made);
+        return made;
+    }
 
 private:
     Bytes bytes_;
     mutable std::unordered_map<std::int64_t, std::unique_ptr<Insn>> seen_;   // lookup only; null: not an instruction
+    mutable std::unordered_map<std::int64_t, RegisterArguments> taken_;      // lookup only
 };
 
 // The instructions of `code` from address `at`, to the end (what Capstone decodes before the first byte it cannot).
@@ -478,12 +496,6 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
 bool register_helper(const Code16& code, std::int64_t off, std::optional<std::int64_t> end = std::nullopt);
 // The `places` a call to which is followed, before anything sets it, by a read of AX.
 std::set<SegOff> callers_read_ax(const NeDescription& d, const std::set<SegOff>& places);
-// The argument registers the function at `off` reads as they come in (Microsoft C's _fastcall), each with the bits it is seen to read:
-// 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
-struct RegisterArguments {
-    std::uint16_t ax = 0, dx = 0, bx = 0;
-    bool any() const { return ax != 0 || dx != 0 || bx != 0; }
-};
 RegisterArguments register_argument_bits(const Code16& code, std::int64_t off);
 // The argument words (bit k: the k-th above the return address) of which the function at `off` reads the low byte only: a char's, whose upper half is
 // whatever its caller's register held. 0 where that cannot be told: no BP frame, a jump through a table, a place in the arguments taken.

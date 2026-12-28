@@ -1810,7 +1810,13 @@ void take_registers(const Insn& i, const std::set<std::string_view>& saved, std:
     }
 }
 
+RegisterArguments read_register_arguments(const Code16& code, std::int64_t off, int depth);
+
 RegisterArguments register_arguments_within(const Code16& code, std::int64_t off, int depth) {
+    return code.registers_taken(off, depth, [&] { return read_register_arguments(code, off, depth); });
+}
+
+RegisterArguments read_register_arguments(const Code16& code, std::int64_t off, int depth) {
     const std::set<std::string_view> saved = given_back(code, off);
     // (BX pushed to be kept round something and popped again before the way leaves, nothing reading it after: NETDI's 39:0000 round its `int 2Fh`, VMODCTL's
     // 2:05AA round a call through a pointer -- taken for its argument, each caller's C handed on a BX it never had)
@@ -1882,8 +1888,6 @@ RegisterArguments register_arguments_within(const Code16& code, std::int64_t off
     return taken.bx != 0 ? taken : first;
 }
 
-}  // namespace
-
 // Does the function at `off` take arguments in AX, DX or BX (Microsoft C's _fastcall): its straight-line start (to the
 // first jump, call or return) reads one of them (or AL, DL, BL) before it writes it. SUWIN's 7:0000 begins `push bp / mov
 // bp, sp / push ax` -- its char argument, kept in its frame -- and its callers load AX just before the call. Of one that does, every register it reads on
@@ -1891,7 +1895,7 @@ RegisterArguments register_arguments_within(const Code16& code, std::int64_t off
 //
 // One kept in the frame (`push ax`) is taken for a char, the only kind its caller sets half of -- unless the function reads the whole word where it was
 // put: NETDI's 32:045C pushes DX and AX and hands `push dword ptr [bp-30h]` on, a far pointer whose halves were compared by their low bytes.
-RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
+RegisterArguments read_register_argument_bits(const Code16& code, std::int64_t off) {
     RegisterArguments taken = register_arguments_within(code, off, 0);
     if (taken.ax != 0xFF && taken.dx != 0xFF && taken.bx != 0xFF) return taken;
     std::map<std::int64_t, std::uint16_t*> kept;   // where in the frame -> the register's bits
@@ -1934,6 +1938,14 @@ RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
         }
     }
     return taken;
+}
+
+constexpr int kWithFrame = 7;   // (no depth of register_arguments_within: what its frame says is in it as well)
+
+}  // namespace
+
+RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
+    return code.registers_taken(off, kWithFrame, [&] { return read_register_argument_bits(code, off); });
 }
 
 std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far) {

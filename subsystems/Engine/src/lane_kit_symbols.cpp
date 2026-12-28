@@ -190,6 +190,14 @@ struct KitEnvironment::Impl {
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
     std::optional<translate::native_l2::Library> library;
+    // The runtime library's functions of the 32-bit module last asked for: one decompilation asks five times. Good while the file is as it was.
+    struct Identified32 {
+        stdfs::path module;
+        std::uintmax_t size = 0;
+        stdfs::file_time_type changed;
+        std::map<std::string, std::pair<std::string, std::string>> functions;
+    };
+    std::optional<Identified32> identified;
     std::map<stdfs::path, std::unordered_map<std::string, toolchain::watcom::NumberedImport>> numbered;   // by module: what the description said
 
     // PowerPC images read (the last few: the facts, the functions and the names are asked in turn for one), and what names their functions.
@@ -469,6 +477,12 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
             for (const auto& [va, f] : pe_library(module)) out[std::format("{:x}", va)] = {f.name, f.library};
             return out;
         }
+        const std::uintmax_t size = stdfs::file_size(module);
+        const stdfs::file_time_type changed = fs::last_write_time(module);
+        {
+            std::lock_guard hold(impl_->lock);
+            if (const auto& last = impl_->identified; last && last->module == module && last->size == size && last->changed == changed) return last->functions;
+        }
         const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
         symbols::runtime_library::Pe32Module m;
         m.stem = aa::stem(fs::to_text(module.filename()));
@@ -481,6 +495,7 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
         std::lock_guard hold(impl_->lock);
         platforms::DecoderSet decoders;
         for (const auto& [va, found] : symbols::runtime_library::identify_pe(symbols::signature_table(impl_->kb, "win32"), m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
+        impl_->identified = Impl::Identified32{module, size, changed, out};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
         out.clear();
     }

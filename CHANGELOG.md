@@ -23,6 +23,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **A jump out of a 16-bit program is a call that does not come back** (2026-12-28): a boot loader's last jump, to the sector it read, was followed
   through empty memory and round into the program again. `RPLBOOT.SYS` of Windows 95, 1.5 KB, took 350 MB and 13 seconds, and its C had a loop that is not
   there; it takes 40 MB and one second. Found by decompiling all of Windows 95 on Windows XP with 256 MB.
+- **The decompiler no longer goes round without end on an array of the stack walked from its end** (2026-12-28): it moved the array's start down again and
+  again, for up to 4 MB, and often gave the function up. `DOSMGR.VXD` of Windows 95 took 1.1 GB and takes 29 MB; `TSD32.DLL` took 42 seconds and takes 2, and has
+  a function its C lacked. Found by decompiling all of Windows 95 on Windows XP.
+- **Less is worked out twice** (2026-12-28): what a 16-bit function takes in registers, and which functions of a 32-bit program are a runtime library's, are
+  found once. `KRNL386.EXE` takes a seventh less processor time.
 - **The names of Windows are known on every computer** (2026-12-27): the C of a 16-bit Windows program said `GLOBALALLOC` where Open Watcom was not installed,
   and `GlobalAlloc` where it was, for the names, constants and structures were read from its headers. CodeBreaker carries what it reads of them now.
 - **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence
