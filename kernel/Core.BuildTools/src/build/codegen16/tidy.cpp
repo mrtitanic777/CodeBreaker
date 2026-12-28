@@ -741,9 +741,25 @@ public:
             std::stable_sort(one, end, [](const Ins& a, const Ins& b) { return a.is_given != b.is_given ? b.is_given : a.a.reg > b.a.reg; });
             one = end - 1;
         }
+        if (!body_.load_order.empty()) dearest_first();
     }
 
 private:
+    // In front of the numbers that other variables start with, that of the dearest variable first.
+    void dearest_first() {
+        const auto turn = [&](const Ins& ins) {   // (those the function begins with: the last parameter first)
+            const auto dear = std::ranges::find(body_.load_order, ins.a.reg) - body_.load_order.begin();
+            return body_.at_start & bit(ins.a.reg) ? std::pair(0, -static_cast<std::ptrdiff_t>(ins.b.local)) : std::pair(1, dear);
+        };
+        for (std::size_t i = 1; i < code_.size(); ++i)
+            for (std::size_t at = i; at > 0 && code_[at].at_entry; --at) {
+                const Ins& before = code_[at - 1];
+                const bool passes = (body_.at_start & bit(code_[at].a.reg)) && starts_variable(before) && !touches(before, code_[at].a.reg);
+                if (before.at_entry ? turn(before) <= turn(code_[at]) : !passes) break;
+                std::swap(code_[at - 1], code_[at]);
+            }
+    }
+
     static bool starts_variable(const Ins& ins) {
         if (ins.size != 2 || !ins.a.is_register() || is_segment(ins.a.reg)) return false;
         return ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a == ins.b) || (ins.op == Mop::Mov && !ins.at_entry && (ins.b.is_constant() || ins.b.is_register()));
@@ -1677,6 +1693,13 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (aligned) out.push_back(make(Mop::Align));
     }
     code = std::move(out);
+    // (BP is slow to use at once: a number goes into its register meanwhile)
+    if (!body.load_order.empty())
+        for (std::size_t i = 1; i + 2 < code.size() && i < 4; ++i) {
+            const Ins &load = code[i], &number = code[i + 1];
+            const bool is_number = (number.op == Mop::Xor && number.a == number.b) || (number.op == Mop::Mov && number.b.is_constant());
+            if (code[i - 1].op == Mop::Mov && code[i - 1].a == in(BP) && load.at_entry && is_number && number.size == 2 && number.a.is_register() && number.a != load.a) std::swap(code[i], code[i + 1]);
+        }
     place_clears(code);
     fill_gaps(code);
 }

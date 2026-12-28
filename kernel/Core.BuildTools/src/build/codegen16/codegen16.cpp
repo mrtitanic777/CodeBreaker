@@ -11,6 +11,7 @@
 #include "build/codegen16/in_place.hpp"
 #include "build/codegen16/longs_of_386.hpp"
 #include "build/codegen16/lower.hpp"
+#include "build/codegen16/ranges.hpp"
 #include "build/codegen16/repeated.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/spill.hpp"
@@ -228,18 +229,22 @@ struct Attempt {
 
 
 // `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
-Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept) {
+// `by_ranges`: the registers of the locals, when they are known already (ranges.hpp).
+Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept,
+                const RangeRegisters* by_ranges = nullptr) {
     std::vector<bool> in_register(f.locals.size(), false);
     for (const int l : wanted) in_register[static_cast<std::size_t>(l)] = true;
     // (what arrives in a register and does not stay there goes to SI or DI, if to any)
     std::vector<RegSet> homes(f.locals.size(), kWords);
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].passed >= 0) homes[i] = stays[i] != kNoReg ? bit(stays[i]) : static_cast<RegSet>(bit(SI) | bit(DI));
+    if (by_ranges)
+        for (const int l : wanted) homes[static_cast<std::size_t>(l)] = by_ranges->homes[static_cast<std::size_t>(l)];
     Lowered low = lower(f, in_register, homes);
     work_in_place(low);
     if (f.processor < 1) use_early_instructions(low, f.favour_size);
     for (Virtual& v : low.virtuals) {
-        if (v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
+        if (by_ranges || v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
         const Use& u = uses[static_cast<std::size_t>(v.local)];
         const Local& l = f.locals[static_cast<std::size_t>(v.local)];
         const bool held = static_cast<std::size_t>(v.local) < kept.crowd.size() && kept.crowd[static_cast<std::size_t>(kept.variable[static_cast<std::size_t>(v.local)])] == Crowd::Held;
@@ -267,7 +272,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         }
     for (std::size_t i = 0; i < kept.has_place.size(); ++i)
         if (kept.has_place[i] && !in_register[i]) locals[i].has_place = true;
-    Body body{std::move(low.code), low.labels};
+    Body body{std::move(low.code), low.labels, by_ranges ? by_ranges->order : std::vector<Reg>(), by_ranges ? by_ranges->at_start : RegSet{0}};
     LocalFacts facts{std::move(is_private), std::vector<bool>(locals.size(), false), {}};
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
@@ -304,6 +309,23 @@ void stores_whole(Function& f) {
     }
 }
 
+// A function with loops that calls nothing: its variables have the registers Microsoft C 8 gives them. Nothing: the other way has to do.
+std::optional<MachineCode> with_ranges(const Function& f, const std::vector<bool>& may, const std::vector<bool>& is_private, const std::vector<Use>& uses, const Kept& kept) {
+    if (std::ranges::any_of(f.locals, [](const Local& l) { return l.passed >= 0 || l.is_given; })) return {};
+    if (std::ranges::any_of(f.body, [](const Step& s) { return s.value && has_call(*s.value); })) return {};
+    const std::optional<RangeRegisters> registers = registers_by_ranges(f, may);
+    if (!registers) return {};
+    std::vector<int> wanted;
+    for (std::size_t l = 0; l < registers->homes.size(); ++l)
+        if (registers->homes[l]) wanted.push_back(static_cast<int>(l));
+    try {
+        const Attempt a = attempt(f, wanted, std::vector<Reg>(f.locals.size(), kNoReg), true, is_private, uses, kept, &*registers);
+        if (a.body) return finished(*a.body, f, a.locals);
+    } catch (const NotYet&) {
+    }
+    return {};
+}
+
 MachineCode make_code(Function& f) {
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
@@ -316,6 +338,7 @@ MachineCode make_code(Function& f) {
     if (lends_a_variable(f)) stores_whole(f);
     const std::vector<Use> uses = uses_of(f);
     const Kept over_calls = kept_over_calls(f);
+    if (std::optional<MachineCode> code = with_ranges(f, may, is_private, uses, over_calls)) return *std::move(code);
     std::vector<bool> refused(f.locals.size(), false);
     std::vector<Reg> stays(f.locals.size(), kNoReg);   // where a parameter that arrives in a register is left
     std::vector<int> wanted;

@@ -11,6 +11,9 @@ namespace cb::build::codegen16 {
 struct Body {
     std::vector<Ins> code;
     int labels = 0;
+    // The registers as parameters are loaded into them where several are (ranges.hpp); empty: by their places. The function begins with `at_start`.
+    std::vector<Reg> load_order;
+    RegSet at_start = 0;
 };
 
 // What is known of the locals, by their numbers.
