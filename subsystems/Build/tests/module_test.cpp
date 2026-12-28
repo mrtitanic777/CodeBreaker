@@ -463,6 +463,7 @@ CB_TEST("build.module.run_calls_each_code_export_in_the_build_and_in_the_origina
     services.call_export = [&](const std::filesystem::path& module, std::string_view kind, const definitions::Export& e) {
         called.push_back(std::format("{}:{}:{}", module.filename().string(), kind, e.ordinal));
         const bool mine = module.filename() == "built.dll";
+        if (e.ordinal == 3) return CallOutcome{"truncated", mine ? 0x328 : 0};
         return CallOutcome{"ret", e.ordinal == 2 && mine ? std::optional<std::int64_t>(1) : std::optional<std::int64_t>(0)};
     };
     Built b(dir.path() / "orig.dll", "ne");
@@ -473,6 +474,7 @@ CB_TEST("build.module.run_calls_each_code_export_in_the_build_and_in_the_origina
     CB_CHECK(b.ran[0].same);
     CB_CHECK(!b.ran[1].same);        // the same end, another result
     CB_CHECK_EQ(b.ran[2].name, "@3");
+    CB_CHECK(b.ran[2].same);         // both were cut off: what AX held there is no result
     CB_CHECK_EQ(called.size(), 6u);
     CB_CHECK_EQ(called[0], "built.dll:ne:1");
     CB_CHECK_EQ(called[1], "orig.dll:ne:1");

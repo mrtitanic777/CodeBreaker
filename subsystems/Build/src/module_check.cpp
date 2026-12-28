@@ -105,7 +105,9 @@ void ModuleBuilder::run(Built& b, std::size_t limit) const {
     for (std::size_t i = 0; i < todo.size() && i < limit; ++i) {
         const definitions::Export& e = todo[i];
         const CallOutcome got = services_.call_export(*b.image, kind, mine.at(e.ordinal)), want = services_.call_export(b.original, kind, e);
-        b.ran.push_back({e.has_name() ? *e.name : std::format("@{}", e.ordinal), got.ended, want.ended, got.ended == want.ended && got.result == want.result, got.result, want.result});
+        // what AX holds where a run was cut off is no result
+        const bool returned = got.ended == "ret";
+        b.ran.push_back({e.has_name() ? *e.name : std::format("@{}", e.ordinal), got.ended, want.ended, got.ended == want.ended && (!returned || got.result == want.result), got.result, want.result});
     }
 }
 

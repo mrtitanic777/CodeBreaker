@@ -327,7 +327,11 @@ build::module::Services LaneKit::module_services() {
             emulate::windows16::Runner runner(win16_environment_of(kb, sizes, governor));
             emulate::windows16::ProbeOptions o;
             o.function = emulate::windows16::Ordinal{e.ordinal};
-            const emulate::Run r = runner.recorded(file, o);
+            emulate::Run r = runner.recorded(file, o);
+            if (r.ended() == "truncated") {   // a long loop: with room to end, there is a result to compare
+                o.insn_cap = 200 * emulate::emulator::kMaxInsns;
+                r = runner.recorded(file, o);
+            }
             const emulate::Register* ax = r.results.find("AX");
             std::optional<std::int64_t> value;
             if (ax != nullptr && std::holds_alternative<std::uint64_t>(*ax)) value = static_cast<std::int64_t>(std::get<std::uint64_t>(*ax));
