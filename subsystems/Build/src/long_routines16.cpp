@@ -141,6 +141,23 @@ std::string watcom_routine(std::string_view name, bool far_code) {
     return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}        {}\n    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body, far_code ? "retf" : "ret");
 }
 
+// What a function without /Gs calls first: the size of its variables is in AX (in CX for a _fastcall function, which has its arguments in the other
+// registers), and SP is that much lower afterwards. Microsoft's own also stop the program when the stack is full; where it ends only their library knows.
+constexpr std::string_view kStackChecks[] = {"__aNchkstk", "__aFchkstk", "__aNrchkstk", "__aFrchkstk"};
+
+std::string stack_check(std::string_view name) {
+    const bool far_code = name[3] == 'F';
+    std::string body;
+    if (name[4] == 'c') {
+        body = far_code ? "        pop cx\n        pop dx\n        sub sp, ax\n        push dx\n        push cx\n        retf\n" : "        pop cx\n        sub sp, ax\n        jmp cx\n";
+    } else {   // what is on the stack goes down with it: SI, BP and the place to return to
+        body = "        push si\n        push bp\n        mov bp, sp\n        mov si, bp\n        sub si, cx\n        mov sp, si\n";
+        for (int at = 0; at < (far_code ? 8 : 6); at += 2) body += std::format("        mov cx, [bp+{0}]\n        mov ss:[si+{0}], cx\n", at);
+        body += std::format("        pop bp\n        pop si\n        {}\n", far_code ? "retf" : "ret");
+    }
+    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body);
+}
+
 }  // namespace
 
 std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
@@ -149,6 +166,8 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
         const auto [publics, externals] = formats::omf::names_of(object);
         held.insert(publics.begin(), publics.end());
         for (const std::string_view name : codegen16::kLongRoutineNames)
+            if (externals.contains(std::string(name))) called.emplace(name);
+        for (const std::string_view name : kStackChecks)
             if (externals.contains(std::string(name))) called.emplace(name);
         for (const std::string_view name : kWatcomRoutines)
             if (externals.contains(std::string(name))) called.emplace(name);
@@ -161,6 +180,8 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
 
 std::string long_routines_source(const std::set<std::string>& names, bool far_code) {
     std::string out;
+    for (const std::string_view name : kStackChecks)
+        if (names.contains(std::string(name))) out += stack_check(name);
     for (const std::string_view name : kWatcomRoutines)
         if (names.contains(std::string(name))) out += watcom_routine(name, far_code);
     for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {

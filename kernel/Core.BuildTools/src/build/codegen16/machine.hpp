@@ -31,7 +31,9 @@ enum class Mop : std::uint8_t {
     Mov, Add, Or, Adc, Sbb, And, Sub, Xor, Cmp,   // (Add ... Cmp in the processor's own order)
     Test, Inc, Dec, Neg, Not, Mul, Imul, Div, Idiv, ImulBy,   // ImulBy: a = b * c
     Shl, Shr, Sar, Rcl, Rcr,
-    Cbw, Cwd, Cmc, Push, Pop, Lea, Les, Xchg,
+    Cbw, Cwd,
+    Movsx, Cdq,       // of the 80386: a word made 4 bytes, and EAX made 8
+    Cmc, Push, Pop, Lea, Les, Xchg,
     Call,             // of a symbol: `far`, or near; `push_cs` before a near one of a far function
     CallThrough,      // of the address in the memory a
     Jump, JumpIf, JumpTable,   // JumpTable: jmp cs:[a+table], the table (`targets`) after it
@@ -77,11 +79,12 @@ Operand segment_of(SymbolId symbol);
 
 struct Ins {
     Mop op = Mop::Nothing;
-    int size = 2;                   // the operands' bytes (4: a Push of memory, by the 80386)
+    int size = 2;                   // the operands' bytes (4: by the 80386; AX, CX, DX are EAX, ECX, EDX then)
     Operand a, b, c;
     Condition condition = Condition::Equal;
     int label = -1;
     std::vector<int> targets;       // JumpTable
+    bool even_table = false;        // ... it is put at an even place
     SymbolId symbol = 0;            // Call
     bool far_call = false;          // Call, CallThrough, Return
     bool push_cs = false;           // Call
@@ -89,6 +92,7 @@ struct Ins {
     bool lazy = false;              // a copy that is made as late as it can be
     bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
+    bool of_halves = false;         // Cmp, Or: one of the two comparisons of a long's halves
     bool stays = false;             // Jump: what it leads to is not put in its place
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
@@ -96,6 +100,7 @@ struct Ins {
     bool is_given = false;          // ... and it is no parameter: what the frame held when the function began
     bool of_long = false;           // the low word of a long variable is put into its register: after it is pushed
     RegSet gives = 0;               // Return: the registers the result is in
+    bool without_sign = false;      // Call: of the routine that multiplies, both values have no sign
     RegSet takes = 0;               // Call: the registers it is given values in
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
 };

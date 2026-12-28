@@ -1,0 +1,44 @@
+# /O1 /Gz
+wide_add 55 8b 44 24 10 8b ec 8b 55 14 03 45 08 13 55 0c 5d c2 10 00
+wide_sub 55 8b 44 24 08 8b ec 8b 55 0c 2b 45 10 1b 55 14 5d c2 10 00
+wide_and 55 8b 44 24 10 8b ec 8b 55 14 23 45 08 23 55 0c 5d c2 10 00
+wide_negate 8b 44 24 04 8b 54 24 08 f7 d8 83 d2 00 f7 da c2 08 00
+wide_of 8b 44 24 04 99 c2 04 00
+wide_of_unsigned 8b 44 24 04 33 d2 c2 04 00
+wide_low 8b 44 24 04 c2 08 00
+wide_high b1 20 8b 44 24 04 8b 54 24 08 e8 .. .. .. .. c2 08 00
+wide_shift 8b 44 24 04 8b 54 24 08 0f a4 c2 03 c1 e0 03 c2 08 00
+wide_shift_by 8a 4c 24 0c 8b 44 24 04 8b 54 24 08 e8 .. .. .. .. c2 0c 00
+wide_product 55 8b ec 56 ff 75 0c ff 75 08 ff 75 14 ff 75 10 e8 .. .. .. .. 5e 5d c2 10 00
+wide_of_ints 8b 44 24 04 f7 6c 24 08 c2 08 00
+wide_quotient 55 8b ec 56 ff 75 14 ff 75 10 ff 75 0c ff 75 08 e8 .. .. .. .. 5e 5d c2 10 00
+wide_equal 55 8b 44 24 08 8b ec 8b 4c 24 0c 39 4d 14 75 0a 39 45 10 b8 01 00 00 00 74 02 33 c0 5d c2 10 00
+wide_less 55 8b 44 24 08 8b ec 8b 4c 24 0c 39 4d 14 7c 0e 7f 05 39 45 10 76 07 b8 01 00 00 00 eb 02 33 c0 5d c2 10 00
+wide_is_zero 83 7c 24 08 00 75 0c 83 7c 24 04 00 b8 01 00 00 00 74 02 33 c0 c2 08 00
+wide_global a1 .. .. .. .. 8b 15 .. .. .. .. c3
+wide_global_set 8b 44 24 04 8b 4c 24 08 a3 .. .. .. .. 89 0d .. .. .. .. c2 08 00
+wide_global_next 83 05 .. .. .. .. 01 83 15 .. .. .. .. 00 c3
+wide_pass ff 74 24 08 8b 44 24 08 50 e8 .. .. .. .. c2 08 00
+wide_make b1 20 8b 44 24 08 33 d2 e8 .. .. .. .. 0b 44 24 04 80 ca 00 c2 08 00
+# /O2 /Gz
+wide_add 8b 44 24 0c 8b 54 24 10 03 44 24 04 13 54 24 08 c2 10 00
+wide_sub 8b 44 24 04 8b 54 24 08 2b 44 24 0c 1b 54 24 10 c2 10 00
+wide_and 8b 44 24 0c 8b 54 24 10 23 44 24 04 23 54 24 08 c2 10 00
+wide_negate 8b 44 24 04 8b 54 24 08 f7 d8 83 d2 00 f7 da c2 08 00
+wide_of 8b 44 24 04 99 c2 04 00
+wide_of_unsigned 8b 44 24 04 33 d2 c2 04 00
+wide_low 8b 44 24 04 c2 08 00
+wide_high b1 20 8b 44 24 04 8b 54 24 08 e8 .. .. .. .. c2 08 00
+wide_shift 8b 44 24 04 8b 54 24 08 0f a4 c2 03 c1 e0 03 c2 08 00
+wide_shift_by 8a 4c 24 0c 8b 44 24 04 8b 54 24 08 e8 .. .. .. .. c2 0c 00
+wide_product 8b 44 24 0c 56 8b 4c 24 14 8b 54 24 08 8b 74 24 0c 56 52 51 50 e8 .. .. .. .. 5e c2 10 00
+wide_of_ints 8b 44 24 04 f7 6c 24 08 c2 08 00
+wide_quotient 8b 44 24 04 56 8b 4c 24 0c 8b 54 24 10 8b 74 24 14 56 52 51 50 e8 .. .. .. .. 5e c2 10 00
+wide_equal 8b 44 24 04 8b 4c 24 08 39 4c 24 10 75 0e 39 44 24 0c 75 08 b8 01 00 00 00 c2 10 00 33 c0 c2 10 00
+wide_less 8b 44 24 04 8b 4c 24 08 39 4c 24 10 7c 10 7f 06 39 44 24 0c 76 08 b8 01 00 00 00 c2 10 00 33 c0 c2 10 00
+wide_is_zero 83 7c 24 08 00 75 0f 83 7c 24 04 00 75 08 b8 01 00 00 00 c2 08 00 33 c0 c2 08 00
+wide_global a1 .. .. .. .. 8b 15 .. .. .. .. c3
+wide_global_set 8b 44 24 04 8b 4c 24 08 a3 .. .. .. .. 89 0d .. .. .. .. c2 08 00
+wide_global_next 83 05 .. .. .. .. 01 83 15 .. .. .. .. 00 c3
+wide_pass 8b 44 24 04 8b 4c 24 08 51 50 e8 .. .. .. .. c2 08 00
+wide_make b1 20 8b 44 24 08 33 d2 e8 .. .. .. .. 0b 44 24 04 83 ca 00 c2 08 00
