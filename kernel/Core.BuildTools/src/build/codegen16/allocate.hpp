@@ -3,6 +3,7 @@
 
 #include <vector>
 
+#include "build/codegen16/kept.hpp"
 #include "build/codegen16/lower.hpp"
 
 namespace cb::build::codegen16 {
@@ -26,6 +27,7 @@ struct Allocated {
 };
 
 // Gives every virtual register one of the processor's and puts it into the code. `wanted`: the locals in registers, the most wanted first.
-Allocated allocate(Lowered& function, const std::vector<int>& wanted);
+// `kept`: what decides between those that calls leave only SI and DI for.
+Allocated allocate(Lowered& function, const std::vector<int>& wanted, const Kept& kept);
 
 }  // namespace cb::build::codegen16

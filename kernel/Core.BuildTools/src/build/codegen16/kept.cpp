@@ -1,0 +1,184 @@
+#include "build/codegen16/kept.hpp"
+
+#include <algorithm>
+#include <cstddef>
+
+#include "build/codegen16/simplify.hpp"
+
+namespace cb::build::codegen16 {
+
+namespace {
+
+// What Microsoft C 8 does was found by giving it every short order of reads of two and three variables (docs/development/own-compiler.md).
+class Finder {
+public:
+    explicit Finder(const Function& f) : f_(f), count_(f.locals.size()) {}
+
+    Kept run() {
+        for (std::size_t l = 0; l < count_; ++l) out_.variable.push_back(f_.locals[l].home >= 0 ? f_.locals[l].home : static_cast<int>(l));
+        find_blocks();
+        find_depths();
+        reads_.assign(blocks_, std::vector<int>(count_, 0));
+        used_.assign(blocks_, std::vector<bool>(count_, false));
+        given_.assign(blocks_, std::vector<bool>(count_, false));
+        needed_.assign(blocks_, std::vector<bool>(count_, false));
+        seen_.assign(count_, -1);
+        for (now_ = 0; now_ < f_.body.size(); ++now_)
+            if (f_.body[now_].value) walk(*f_.body[now_].value);
+        find_live();
+        find_together();
+        put_in_order();
+        return std::move(out_);
+    }
+
+private:
+    using Bits = std::vector<bool>;
+
+    void find_blocks() {
+        bool begins = true;
+        for (const Step& s : f_.body) {
+            if (s.kind == Step::Kind::Label) begins = true;
+            if (begins) ++blocks_;
+            begins = s.kind != Step::Kind::Evaluate && s.kind != Step::Kind::Label;
+            block_.push_back(blocks_ - 1);
+        }
+    }
+    std::size_t step_of(int label) const {
+        return static_cast<std::size_t>(std::ranges::find_if(f_.body, [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == label; }) - f_.body.begin());
+    }
+    // How many loops each block is in.
+    void find_depths() {
+        depth_.assign(blocks_, 0);
+        for (std::size_t to = 0; to < f_.body.size(); ++to) {
+            if (f_.body[to].kind != Step::Kind::Label) continue;
+            for (std::size_t from = f_.body.size(); from-- > to + 1;) {
+                const Step& s = f_.body[from];
+                if ((s.kind != Step::Kind::Jump && s.kind != Step::Kind::Branch) || s.label != f_.body[to].label) continue;
+                for (std::size_t b = block_[to]; b <= block_[from]; ++b) ++depth_[b];
+                break;
+            }
+        }
+        deepest_ = depth_.empty() ? 0 : std::ranges::max(depth_);
+    }
+
+    void read(std::size_t v) {
+        const std::size_t b = block_[now_];
+        used_[b][v] = true;
+        if (!given_[b][v]) needed_[b][v] = true;
+        if (seen_[v] < 0) seen_[v] = order_++;
+        // (what a call has just given is still in AX)
+        const Step* before = now_ > 0 ? &f_.body[now_ - 1] : nullptr;
+        if (before && before->kind == Step::Kind::Evaluate && before->value && before->value->op == Op::Assign && before->value->b->op == Op::Call &&
+            before->value->a->op == Op::LocalAddress && variable(before->value->a->local) == v && !from_ax_) {
+            from_ax_ = true;
+            return;
+        }
+        ++reads_[b][v];
+    }
+    void write(std::size_t v) {
+        used_[block_[now_]][v] = given_[block_[now_]][v] = true;
+        if (seen_[v] < 0) seen_[v] = order_++;
+        from_ax_ = false;
+    }
+    std::size_t variable(int local) const { return static_cast<std::size_t>(out_.variable[static_cast<std::size_t>(local)]); }
+    void walk(const Node& e) {
+        const bool direct = e.a && e.a->op == Op::LocalAddress && (e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update);
+        if (direct && e.op != Op::Assign) read(variable(e.a->local));
+        for (const Node* k : {direct ? nullptr : e.a, e.b, e.c})
+            if (k) walk(*k);
+        for (const Node* k : e.arguments) walk(*k);
+        if (direct && e.op != Op::Load) write(variable(e.a->local));
+    }
+
+    // What is wanted at the start of each block, and after it.
+    void find_live() {
+        std::vector<std::vector<std::size_t>> next(blocks_);
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            const Step& step = f_.body[s];
+            const auto leads_to = [&](std::size_t to) {
+                if (to < f_.body.size() && (block_[to] != block_[s] || step.kind != Step::Kind::Evaluate)) next[block_[s]].push_back(block_[to]);
+            };
+            if (step.kind != Step::Kind::Jump && step.kind != Step::Kind::Return && step.kind != Step::Kind::Switch && s + 1 < f_.body.size() && block_[s + 1] != block_[s]) leads_to(s + 1);
+            if (step.label >= 0 && step.kind != Step::Kind::Label) leads_to(step_of(step.label));
+            for (const Case& c : step.cases) leads_to(step_of(c.label));
+        }
+        live_ = needed_;
+        for (bool again = true; again;) {
+            again = false;
+            for (std::size_t b = blocks_; b-- > 0;)
+                for (const std::size_t to : next[b])
+                    for (std::size_t v = 0; v < count_; ++v)
+                        if (live_[to][v] && !live_[b][v] && !given_[b][v]) live_[b][v] = again = true;
+        }
+        for (std::size_t b = 0; b < blocks_; ++b)
+            for (std::size_t v = 0; v < count_; ++v)
+                if (used_[b][v]) live_[b][v] = true;
+    }
+    void find_together() {
+        out_.together.assign(count_, Bits(count_, false));
+        for (const Bits& live : live_)
+            for (std::size_t x = 0; x < count_; ++x)
+                for (std::size_t y = 0; live[x] && y < count_; ++y)
+                    if (x != y && live[y]) out_.together[x][y] = true;
+    }
+
+    // Whether a call is made while something in the variable is wanted afterwards.
+    bool is_kept(std::size_t v) const {
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            if (!f_.body[s].value || !has_call(*f_.body[s].value) || !live_[block_[s]][v]) continue;
+            const bool later = std::ranges::any_of(f_.body.begin() + static_cast<std::ptrdiff_t>(s) + 1, f_.body.end(), [&](const Step& step) { return step.value && reads(*step.value, v); });
+            if (later) return true;
+        }
+        return false;
+    }
+    bool reads(const Node& e, std::size_t v) const {
+        if ((e.op == Op::Load || e.op == Op::Update) && e.a->op == Op::LocalAddress && variable(e.a->local) == v) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && reads(*k, v)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return reads(*k, v); });
+    }
+
+    // What the variable is worth among the blocks that are in so many loops: each block counts its reads and one more.
+    int worth(std::size_t v, int depth) const {
+        int sum = depth == 0 && !f_.locals[v].arrives() ? 2 : 0;
+        for (std::size_t b = 0; b < blocks_; ++b)
+            if (depth_[b] == depth && reads_[b][v] > 0) sum += reads_[b][v] + 1;
+        return sum;
+    }
+    void put_in_order() {
+        std::vector<std::size_t> all;
+        for (std::size_t v = 0; v < count_; ++v)
+            if (out_.variable[v] == static_cast<int>(v) && seen_[v] >= 0) all.push_back(v);
+        // more than there are registers for: of two worth the same the one that comes first in the code goes first, else the one that comes last
+        const bool crowded = std::ranges::count_if(all, [&](std::size_t v) { return f_.locals[v].size == 2 && is_kept(v); }) > 2;
+        std::ranges::stable_sort(all, [&](std::size_t x, std::size_t y) {
+            for (int d = deepest_; d >= 0; --d) {
+                const int a = worth(x, d), b = worth(y, d);
+                if (a != b) return a > b;
+                if (a > 0) break;   // (what is used in a loop is judged by that alone)
+            }
+            return crowded ? seen_[x] < seen_[y] : seen_[x] > seen_[y];
+        });
+        out_.place.assign(count_, static_cast<int>(count_));
+        for (std::size_t i = 0; i < all.size(); ++i) out_.place[all[i]] = static_cast<int>(i);
+    }
+
+    const Function& f_;
+    std::size_t count_;
+    Kept out_;
+    std::size_t blocks_ = 0, now_ = 0;
+    std::vector<std::size_t> block_;   // of each step
+    std::vector<int> depth_;
+    int deepest_ = 0;
+    std::vector<std::vector<int>> reads_;
+    std::vector<Bits> used_, given_, needed_, live_;   // of each block, the variables
+    std::vector<int> seen_;            // the order in which the variables are first met
+    int order_ = 0;
+    bool from_ax_ = false;
+};
+
+}  // namespace
+
+Kept kept_over_calls(const Function& function) { return Finder(function).run(); }
+
+}  // namespace cb::build::codegen16

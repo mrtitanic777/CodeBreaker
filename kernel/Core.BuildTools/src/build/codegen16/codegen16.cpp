@@ -157,7 +157,7 @@ struct Attempt {
 };
 
 // `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
-Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses) {
+Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept) {
     std::vector<bool> in_register(f.locals.size(), false);
     for (const int l : wanted) in_register[static_cast<std::size_t>(l)] = true;
     // (what arrives in a register and does not stay there goes to SI or DI, if to any)
@@ -169,14 +169,14 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         if (v.local >= 0 && uses[static_cast<std::size_t>(v.local)].given_by_call && (v.allowed & (bit(SI) | bit(DI)))) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
-    Allocated a = allocate(low, wanted);
+    Allocated a = allocate(low, wanted, kept);
     for (int n = 0; !a.done && with_frame && !a.for_frame.empty() && n < kMostInFrame; ++n) {
         Local place;
         place.type = Type::U16;
         locals.push_back(place);
         is_private.push_back(true);
         put_in_frame(low, a.for_frame.front(), static_cast<int>(locals.size()) - 1);
-        a = allocate(low, wanted);
+        a = allocate(low, wanted, kept);
     }
     if (!a.done) return {};
     Body body{std::move(low.code), low.labels};
@@ -196,12 +196,13 @@ MachineCode make_code(Function& f) {
     const std::vector<bool> may = can_be_in_register(f);
     const std::vector<bool> is_private = has_no_address(f);
     const std::vector<Use> uses = uses_of(f);
+    const Kept over_calls = kept_over_calls(f);
     std::vector<bool> refused(f.locals.size(), false);
     std::vector<Reg> stays(f.locals.size(), kNoReg);   // where a parameter that arrives in a register is left
     std::vector<int> wanted;
-    Attempt best = attempt(f, wanted, stays, false, is_private, uses);
+    Attempt best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
     const bool with_frame = !best.body;
-    if (with_frame) best = attempt(f, wanted, stays, true, is_private, uses);
+    if (with_frame) best = attempt(f, wanted, stays, true, is_private, uses, over_calls);
     if (!best.body) throw NotYet("too few registers");
     std::size_t length = length_of(best, f);
     // what arrives in a register stays there when nothing else needs that one
@@ -220,7 +221,7 @@ MachineCode make_code(Function& f) {
             Attempt now;
             std::size_t with = 0;
             try {
-                now = attempt(f, wanted, stays, false, is_private, uses);
+                now = attempt(f, wanted, stays, false, is_private, uses, over_calls);
                 if (now.body) with = length_of(now, f);
             } catch (const NotYet&) {   // (something needs it in another register)
             }
@@ -260,7 +261,7 @@ MachineCode make_code(Function& f) {
         Attempt now;
         std::size_t with = 0;
         try {
-            now = attempt(f, wanted, stays, with_frame, is_private, uses);
+            now = attempt(f, wanted, stays, with_frame, is_private, uses, over_calls);
             if (now.body) with = length_of(now, f);
         } catch (const NotYet&) {
             if (std::all_of(stays.begin(), stays.end(), [](Reg r) { return r == kNoReg; })) throw;   // (else a parameter's register is in the way)
@@ -269,7 +270,7 @@ MachineCode make_code(Function& f) {
         const Use& u = uses[static_cast<std::size_t>(next)];
         const Local& l = f.locals[static_cast<std::size_t>(next)];
         const bool only_read = u.writes == 0 && u.again >= 1;
-        const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1));
+        const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && u.given_by_call && u.writes >= 2));
         const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);

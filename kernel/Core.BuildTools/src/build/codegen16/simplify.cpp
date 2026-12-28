@@ -948,6 +948,13 @@ private:
         again.value = n;
     }
 
+    // (a call alone does not count: Microsoft C asks it once more where the loop begins)
+    static bool changes_variable(const Node& e) {
+        if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Copy) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && changes_variable(*k)) return true;
+        return std::ranges::any_of(e.arguments, [](const Node* k) { return changes_variable(*k); });
+    }
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -963,7 +970,8 @@ private:
             const int inside = f_.labels++;
             Step again = test;
             again.repeats = true;
-            if (has_effect(*test.value)) {   // the test is made in one place: the loop starts by jumping to it
+            const bool empty = back - body.begin() == static_cast<std::ptrdiff_t>(top) + 2;
+            if (changes_variable(*test.value) || (empty && has_effect(*test.value))) {   // the test is made in one place: the loop starts by jumping to it
                 again.when = !test.when;
                 again.label = inside;
                 const int asks = body[top].label;

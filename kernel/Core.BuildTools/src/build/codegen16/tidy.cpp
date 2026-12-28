@@ -563,6 +563,9 @@ private:
             }
             ++to;
         }
+        // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
+        if (r == SI || r == DI)
+            while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && !code_[to].at_entry) --to;
         if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
         // before the numbers other variables start with, when it is used straight after them
         if (to + 1 < code_.size() && touches(code_[to + 1], r) && (!favour_size_ || r == SI || r == DI))
@@ -888,6 +891,39 @@ void end_at_once(Body& body, std::size_t way_out, int processor) {
     }
 }
 
+// A jump to the function's end, when that is as short as the jump: the end itself.
+void return_at_once(std::vector<Ins>& code) {
+    for (Ins& ins : code) {
+        if (ins.op != Mop::Jump) continue;
+        auto to = std::find_if(code.begin(), code.end(), [&](const Ins& label) { return label.op == Mop::Label && label.label == ins.label; });
+        while (to != code.end() && to->op == Mop::Label) ++to;
+        if (to != code.end() && to->op == Mop::Return) ins = Ins(*to);
+    }
+}
+
+// What is done last on two ways that meet, when it is the same: there once, where they meet.
+void share_tails(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const auto stops = [](const Ins& ins) { return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return; };
+    for (std::size_t from = 0; from < code.size(); ++from) {
+        if (code[from].op != Mop::Jump) continue;
+        std::size_t to = from + 1;
+        while (to < code.size() && !(code[to].op == Mop::Label && code[to].label == code[from].label)) ++to;
+        if (to == code.size()) continue;
+        while (code[to - 1].op == Mop::Label) --to;
+        std::size_t n = 0;
+        while (n < from && to - n > from + 1 && !stops(code[from - 1 - n]) && same_ins(code[from - 1 - n], code[to - 1 - n])) ++n;
+        if (n == 0) continue;
+        Ins here = make(Mop::Label);
+        here.label = code[from].label = body.labels++;
+        const auto at = [&](std::size_t k) { return code.begin() + static_cast<std::ptrdiff_t>(k); };
+        code.insert(at(to - n), here);
+        code.erase(at(from - n), at(from));
+        from -= n;
+    }
+    for (int n = 0; n < 4 && shorten_jumps(body); ++n) {}
+}
+
 // Two ends of the function that do the same: there once. The last end keeps it when it is one of them, else the first.
 void share_ends(Body& body, const Function& f, std::size_t way_out) {
     std::vector<Ins>& code = body.code;
@@ -1064,6 +1100,8 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
     const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
+    share_tails(body);
+    if (f.favour_size && way_out <= 3) return_at_once(code);
     share_ends(body, f, way_out);
     if (!f.favour_size) end_at_once(body, way_out, f.processor);
     if (way_out > (f.favour_size ? 3 : kShortEnd)) {

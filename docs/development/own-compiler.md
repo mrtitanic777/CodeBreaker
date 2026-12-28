@@ -79,6 +79,19 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
 every step, because the same bytes on small functions do not prove the others right: random programs must give the right results, and CodeBreaker's own check of rebuilt 16-bit modules must not find more differences than before.
 
+## Which variable is in SI
+
+A variable that is wanted after a call is in SI or DI, or in memory. How Microsoft C 8 chooses was measured, not guessed: `kept_two.c`, `kept_three.c` and
+`kept_in_blocks.c` hold every short order of reads of two and three variables, straight on and spread over branches and loops. `codegen16/kept.cpp` does the same:
+
+- Each straight piece of code a variable is read in is worth its reads and one more; a variable that is no parameter gets two more. What is used in a
+  loop is judged by the loop alone. The one worth most gets SI, the next DI.
+- Of two worth the same, the one met last in the code goes first when both find a place; with three and more, the one met first.
+- Two variables wanted in one straight piece of code never share a register, even when the first is done with before the second begins.
+- A parameter is loaded where the piece of code begins that uses it, DI before SI.
+
+Not explained yet: 12 of the 163 cases with `if` and `else`, where the smaller count wins, and one of the 163 with a loop.
+
 ## Order of work
 
 1. **The comparison**, and SHELL's missing result. Done: SHELL's header named the data segment's selector twice and lacked a macro.

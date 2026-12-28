@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -62,7 +63,7 @@ private:
 
 class Allocator {
 public:
-    Allocator(Lowered& f, const std::vector<int>& wanted) : f_(f), wanted_(wanted), all_(kFirstVirtual + f.virtuals.size()), conflicts_(all_), given_(all_, kNoReg), length_(all_, 0) {
+    Allocator(Lowered& f, const std::vector<int>& wanted, const Kept& kept) : f_(f), wanted_(wanted), kept_(kept), all_(kFirstVirtual + f.virtuals.size()), conflicts_(all_), given_(all_, kNoReg), length_(all_, 0) {
         for (Reg r = 0; r < kFirstVirtual; ++r) given_[r] = r;
     }
 
@@ -74,7 +75,13 @@ public:
             for (std::size_t v = 0; v < f_.virtuals.size(); ++v)
                 if (f_.virtuals[v].local == local) of_local.push_back(static_cast<Reg>(kFirstVirtual + v));
         const std::vector<Reg> few{DX, BX, CX, SI, DI}, many{DX, CX, BX, DI, SI}, last{CX, SI, DI, BX, DX}, before{SI, DI, CX, BX, DX};
+        std::vector<Reg> over_calls;
+        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(over_calls), [&](Reg r) { return only_si_di(r); });
+        std::stable_sort(over_calls.begin(), over_calls.end(), [&](Reg a, Reg b) { return kept_.place[variable(a)] < kept_.place[variable(b)]; });
+        for (const Reg r : over_calls)
+            if (!give_kept(r, over_calls)) return failed(r);
         for (const Reg r : of_local) {
+            if (given_[r] != kNoReg) continue;
             const Passed how = passed(r);
             // (how often a loop runs, copied to what counts it down and to nothing else: in BX)
             if (how == Passed::No && is_limit(r, of_local) && give(r, {BX, DX, CX, SI, DI})) continue;
@@ -122,6 +129,28 @@ private:
         for (const Reg one : of_local)
             conflicts_.of(one, [&](Reg with) { alone = alone && !(other(one) && other(with)); });
         return alone;
+    }
+
+    // Whether calls leave it nothing but SI and DI.
+    bool only_si_di(Reg r) const {
+        const Virtual& v = f_.virtuals[r - kFirstVirtual];
+        if (static_cast<std::size_t>(v.local) >= kept_.variable.size()) return false;
+        RegSet free = v.allowed;
+        conflicts_.of(r, [&](Reg other) {
+            if (!is_virtual(other)) free &= static_cast<RegSet>(~bit(other));
+        });
+        return free && !(free & ~(bit(SI) | bit(DI)));
+    }
+    std::size_t variable(Reg r) const { return static_cast<std::size_t>(kept_.variable[static_cast<std::size_t>(f_.virtuals[r - kFirstVirtual].local)]); }
+    // SI, or DI: not the one of another variable that is wanted in the same part of the code. The values of one variable share theirs.
+    bool give_kept(Reg r, const std::vector<Reg>& over_calls) {
+        std::vector<Reg> order{SI, DI};
+        for (const Reg other : over_calls) {
+            if (given_[other] == kNoReg || other == r) continue;
+            if (variable(other) == variable(r)) std::stable_sort(order.begin(), order.end(), [&](Reg a, Reg b) { return (a == given_[other]) > (b == given_[other]); });
+            else if (kept_.together[variable(other)][variable(r)]) std::erase(order, given_[other]);
+        }
+        return give(r, order);
     }
 
     // How a register is passed to the functions called: as the argument pushed last, or with others pushed after it.
@@ -192,6 +221,7 @@ private:
 
     Lowered& f_;
     const std::vector<int>& wanted_;
+    const Kept& kept_;
     std::size_t all_;
     Conflicts conflicts_;
     std::vector<Reg> given_;
@@ -201,6 +231,6 @@ private:
 
 }  // namespace
 
-Allocated allocate(Lowered& function, const std::vector<int>& wanted) { return Allocator(function, wanted).run(); }
+Allocated allocate(Lowered& function, const std::vector<int>& wanted, const Kept& kept) { return Allocator(function, wanted, kept).run(); }
 
 }  // namespace cb::build::codegen16
