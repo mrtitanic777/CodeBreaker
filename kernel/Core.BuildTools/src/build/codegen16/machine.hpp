@@ -84,6 +84,7 @@ struct Ins {
     bool push_cs = false;           // Call
     bool whole = false;             // a byte is written and the register's other half holds nothing (its old value is not needed)
     bool lazy = false;              // a copy that is made as late as it can be
+    bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
     bool is_given = false;          // ... and it is no parameter: what the frame held when the function began

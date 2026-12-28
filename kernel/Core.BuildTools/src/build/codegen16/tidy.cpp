@@ -577,7 +577,7 @@ void step_twice(Body& body) {
     out.reserve(body.code.size());
     for (std::size_t i = 0; i < body.code.size(); ++i) {
         Ins& ins = body.code[i];
-        const bool steps = (ins.op == Mop::Add || ins.op == Mop::Sub) && ins.size == 2 && ins.a.is_register() && ins.a.reg != SP && ins.b.is_constant() && ins.b.value == 2;
+        const bool steps = !ins.at_once && (ins.op == Mop::Add || ins.op == Mop::Sub) && ins.size == 2 && ins.a.is_register() && ins.a.reg != SP && ins.b.is_constant() && ins.b.value == 2;
         const bool only_zero = i + 1 < body.code.size() && body.code[i + 1].op == Mop::JumpIf &&
                                (body.code[i + 1].condition == Condition::Equal || body.code[i + 1].condition == Condition::NotEqual) && !live.after(i + 1, FLAGS);
         if (steps && (!live.after(i, FLAGS) || only_zero)) {
@@ -768,7 +768,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
                 const std::size_t a = ends[one], b = ends[two], n = same(a, b);
                 if (n == 0 || code[a].gives != code[b].gives) continue;
                 const auto length = length_of(std::span(code).subspan(b - n, n), f.processor);
-                if (!length || (f.favour_size ? *length + way_out <= 3 : *length < 3)) continue;
+                if (!length || (f.favour_size ? *length + way_out <= 3 : *length < 3 && *length + way_out <= kShortEnd)) continue;
                 const bool last = b + 1 == code.size();
                 const std::size_t kept = last ? b : a, gone = last ? a : b;
                 const int label = body.labels++;

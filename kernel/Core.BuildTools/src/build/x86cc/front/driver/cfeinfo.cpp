@@ -499,7 +499,14 @@ static call_class getCallClass( FrontRun& front, SYM_HANDLE sym_handle )
                 cclass |= FECALL_GEN_MAKE_CALL_INLINE;
             }
             if( VarFunc( front, &sym ) ) {
-                cclass |= FECALL_GEN_CALLER_POPS | FECALL_GEN_HAS_VARARGS;
+                cclass |= FECALL_GEN_HAS_VARARGS;
+                /*
+                 * CodeBreaker: -zmsc: a pascal function takes its arguments off the stack whatever its prototype says (Microsoft C has none with
+                 * `...`: the decompiler writes it where callers seem to pass different numbers of words)
+                 */
+                if( (front.cvars.TargetSwitches & CGSW_X86_MSC8) == 0 || (cclass & FECALL_GEN_REVERSE_PARMS) == 0 ) {
+                    cclass |= FECALL_GEN_CALLER_POPS;
+                }
             }
         }
     }

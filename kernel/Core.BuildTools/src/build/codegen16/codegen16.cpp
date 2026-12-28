@@ -23,6 +23,7 @@ struct Use {
     int points = 0;                   // how often what it points to is used
     int given_back = 0;               // reads that only make it the function's result
     int again = 0;                    // reads that always come after another one
+    bool in_loop = false;             // read where the code comes round again
 };
 
 // The pointer in a local that this address is made from, with nothing but a number added.
@@ -100,6 +101,29 @@ void find_reads_again(const Function& f, std::vector<Use>& uses) {
             if (reads[s][l] > 0) uses[l].again += reads[s][l] - (before[s][l] ? 0 : 1);
 }
 
+// Marks what is read between a label and a jump back to it.
+void find_loops(const Function& f, std::vector<Use>& uses) {
+    const auto n = f.body.size();
+    std::vector<bool> inside(n, false);
+    for (std::size_t to = 0; to < n; ++to) {
+        if (f.body[to].kind != Step::Kind::Label) continue;
+        for (std::size_t from = n; from-- > to + 1;) {
+            const Step& s = f.body[from];
+            if ((s.kind != Step::Kind::Jump && s.kind != Step::Kind::Branch) || s.label != f.body[to].label) continue;
+            std::fill(inside.begin() + static_cast<std::ptrdiff_t>(to), inside.begin() + static_cast<std::ptrdiff_t>(from) + 1, true);
+            break;
+        }
+    }
+    const auto mark = [&](const auto& self, const Node& e) -> void {
+        if (e.op == Op::Load && e.a->op == Op::LocalAddress) uses[static_cast<std::size_t>(e.a->local)].in_loop = true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) self(self, *k);
+        for (const Node* k : e.arguments) self(self, *k);
+    };
+    for (std::size_t i = 0; i < n; ++i)
+        if (inside[i] && f.body[i].value) mark(mark, *f.body[i].value);
+}
+
 std::vector<Use> uses_of(const Function& f) {
     std::vector<Use> uses(f.locals.size());
     int block = 0;
@@ -109,6 +133,7 @@ std::vector<Use> uses_of(const Function& f) {
         if (s.kind != Step::Kind::Evaluate) ++block;
     }
     find_reads_again(f, uses);
+    find_loops(f, uses);
     return uses;
 }
 
@@ -172,6 +197,7 @@ MachineCode make_code(Function& f) {
             if (far && u.points < 2 && g < 4) continue;
             if (f.locals[i].parameter && u.writes == 0 && u.points == 0 && u.again == 0 && g < 4) continue;
             if (f.locals[i].parameter && f.locals[i].size == 1) continue;   // (a byte that is passed stays where it is)
+            if (f.locals[i].parameter && u.writes == 0 && u.reads == 1 && !u.in_loop && g < 4) continue;   // (loaded where it is used)
             if (far) g = std::max(g, 2);
             if (g < 2 && !f.locals[i].arrives() && u.reads >= 2 && (!u.given_by_call || u.in_several_blocks)) g = 2;
             if (g < 2 && (u.points > 0 || u.in_several_blocks)) g = 2;

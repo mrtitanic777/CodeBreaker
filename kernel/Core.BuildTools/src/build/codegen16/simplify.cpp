@@ -110,6 +110,7 @@ public:
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
         use_at_once();
+        test_results();
         part_tests();
         choose_numbers();
         turn_loops();
@@ -228,6 +229,22 @@ private:
             else use.value = expr(use.value);
             f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i));
             i = i >= 1 ? i - 2 : static_cast<std::size_t>(-1);   // (what was before it may go in there too)
+        }
+    }
+
+    // A result of 4 bytes that is kept and tested next: it is tested in the registers it comes in.
+    void test_results() {
+        for (std::size_t i = 0; i + 1 < f_.body.size(); ++i) {
+            const Step& give = f_.body[i];
+            Step& use = f_.body[i + 1];
+            if (give.kind != Step::Kind::Evaluate || use.kind != Step::Kind::Branch || !give.value || !use.value) continue;
+            Node* const a = give.value;
+            if (a->op != Op::Assign || a->is_volatile || size_of(a->type) != 4 || a->a->op != Op::LocalAddress || a->b->op != Op::Call) continue;
+            Node** read = use.value->op == Op::Compare && is_constant(use.value->b) ? &use.value->a : &use.value;
+            const Node& r = **read;
+            if (r.op != Op::Load || r.is_volatile || r.a->op != Op::LocalAddress || r.a->local != a->a->local || r.a->value != a->a->value || r.type != a->type) continue;
+            *read = a;
+            f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
 

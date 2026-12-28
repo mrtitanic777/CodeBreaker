@@ -271,6 +271,21 @@ private:
             emit(Mop::Mov, 2, in(s), segment_of(base->symbol));
             emit(Mop::Mov, 2, in(ES), in(s));
             m.segment = ES;
+        } else if (base && base->op == Op::Cast && base->a->op == Op::MakeFar) {   // made of two numbers: the offset, then the segment
+            const Node &offset = *base->a->b, &number = *base->a->a;
+            const RegSet allowed = choose(got.size(), all);
+            Reg r = kNoReg;
+            if (work(offset) == Work::None) r = fresh(offset, all == 1 ? BX : kNoReg, allowed).reg;
+            else {
+                const Operand sum = fresh(offset, AX);
+                out_.code.back().at_once = true;
+                r = temp(allowed, all == 1 ? BX : kNoReg);
+                emit(Mop::Mov, 2, in(r), sum);
+            }
+            const Operand s = fresh(number, CX);
+            emit(Mop::Mov, 2, in(ES), s);
+            m.segment = ES;
+            got.push_back(r);
         } else if (base) {
             const RegSet allowed = choose(got.size(), all);
             Reg r = temp(allowed, all == 1 ? BX : kNoReg);
@@ -531,6 +546,12 @@ private:
         } else {
             const auto first = std::find_if(terms.rbegin(), terms.rend(), [](const Term& t) { return !t.minus; });
             start = first == terms.rend() ? &terms.back() : &*first;
+            // one that is worked out, when the others are only read
+            const auto worked = [&](const Term& t) { return work(*t.e) != Work::None; };
+            if (std::count_if(terms.begin(), terms.end(), worked) == 1) {
+                const auto it = std::find_if(terms.begin(), terms.end(), worked);
+                if (!it->minus) start = &*it;
+            }
         }
         if (terms.empty()) return fresh(e, like, allowed);
         Operand t;
@@ -539,6 +560,13 @@ private:
             emit(Mop::Mov, size, t, immediate(size == 1 ? static_cast<std::int8_t>(constant) : low_word(constant))).whole = size == 1;
             for (auto k = terms.rbegin(); k != terms.rend(); ++k) emit(Mop::Sub, size, t, value(*k->e));
             return t;
+        }
+        if (heavy.empty() && terms.size() == 2 && work(*start->e) == Work::None && start->e->op == Op::Load && !register_at(*start->e->a)) {
+            Term& other = start == &terms[0] ? terms[1] : terms[0];
+            if (other.e->op == Op::Load && by_pointer(*other.e->a)) {   // the pointer comes first
+                other.ready = value(*other.e);
+                other.is_ready = true;
+            }
         }
         if (start->is_ready) {
             t = in(temp(allowed, like), start->ready.part);
@@ -582,7 +610,7 @@ private:
             return t;
         }
         const Node *first = e.b, *second = e.a;
-        if (work(*first) == Work::None && work(*second) == Work::Some && second->op != Op::Load) std::swap(first, second);
+        if (work(*first) == Work::None && work(*second) == Work::Some && (second->op != Op::Load || by_pointer(*second->a))) std::swap(first, second);
         if (work(*first) < Work::NeedsAx && work(*second) >= Work::NeedsAx) std::swap(first, second);
         Operand kept;
         if (work(*first) >= Work::NeedsAx && work(*second) >= Work::NeedsAx) {
@@ -810,6 +838,18 @@ private:
         }
     }
 
+    // The place in the frame of the first parameter that is read here, or -1.
+    int first_parameter(const Node& e) const {
+        if (e.op == Op::Load && e.a->op == Op::LocalAddress) {
+            const Local& l = f_.locals[static_cast<std::size_t>(e.a->local)];
+            return l.parameter ? l.offset : -1;
+        }
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k)
+                if (const int at = first_parameter(*k); at >= 0) return at;
+        return -1;
+    }
+
     // The flags for a comparison; the condition it holds under.
     Condition compare(const Node& e) {
         const Node &a = *e.a, &b = *e.b;
@@ -825,6 +865,43 @@ private:
             emit(Mop::Cmp, size, v, value(b));
             return condition_of(e.relation, with_sign);
         }
+        const auto widened = [](const Node& n) { return n.op == Op::Cast && size_of(n.type) == 2 && size_of(n.a->type) == 1; };
+        if (widened(a) != widened(b)) {   // a byte made a word is in a register anyway
+            const bool turned = widened(b);
+            const Node &wide = turned ? b : a, &other = turned ? a : b;
+            if (work(wide) != Work::Calls && other.op == Op::Load && work(other) == Work::None && !register_at(*other.a)) {
+                const Operand x = in_a_register(wide);
+                emit(Mop::Cmp, size, x, value(other));
+                return condition_of(turned ? swapped(e.relation) : e.relation, with_sign);
+            }
+        }
+        const auto homed = [&](const Node& n) { return n.op == Op::Load && register_at(*n.a); };
+        const auto in_homes = [&](const Node& n) {   // memory reached through registers that hold variables
+            Parts p;
+            take_apart(*n.a, p);
+            return !p.far_base && !p.terms.empty() && std::all_of(p.terms.begin(), p.terms.end(), [&](const Node* t) { return homed(*t); });
+        };
+        const auto read_only = [&](const Node& n) { return n.op == Op::Load && !homed(n) && work(n) != Work::Calls; };
+        if (read_only(a) && read_only(b) && (work(a) == Work::None) != (work(b) == Work::None) && !in_homes(a) && !in_homes(b)) {
+            // the one that is simply read is read, and compared with the other where it lies
+            const bool turned = work(a) == Work::None;
+            const Node &far = turned ? b : a, &near = turned ? a : b;
+            const bool place_first = work(far) >= Work::NeedsAx;
+            Operand x = place_first ? value(far) : Operand{};
+            const Operand y = in_a_register(near);
+            if (!place_first) x = value(far);
+            emit(Mop::Cmp, size, x, y);
+            return condition_of(turned ? swapped(e.relation) : e.relation, with_sign);
+        }
+        if (read_only(a) && read_only(b) && work(a) == Work::Some && work(b) == Work::Some && !in_homes(a) && !in_homes(b)) {
+            // both have to be reached: the one from the earlier parameter is read
+            const int x = first_parameter(*a.a), y = first_parameter(*b.a);
+            if (x >= 0 && y >= 0 && y < x) {
+                const Operand v = in_a_register(b);
+                emit(Mop::Cmp, size, value(a), v);
+                return condition_of(e.relation, with_sign);
+            }
+        }
         if (work(b) >= Work::NeedsAx || (work(b) == Work::Some && work(a) == Work::None)) {
             const Operand y = in_a_register(b);
             Operand x = value(a);
@@ -832,7 +909,6 @@ private:
             emit(Mop::Cmp, size, x, y);
             return condition_of(e.relation, with_sign);
         }
-        const auto homed = [&](const Node& n) { return n.op == Op::Load && register_at(*n.a); };
         if (homed(b) && !homed(a)) {   // the one in memory beside the one in a register
             const Operand y = value(b);
             const Operand x = value(a);
@@ -934,6 +1010,13 @@ private:
         if (b.op == Op::Constant && b.value == 0 && (r == Relation::Equal || r == Relation::NotEqual)) {
             test(a);
             jump_if(condition_of(r, false), label);
+            return;
+        }
+        if (b.op == Op::Constant && b.value == 0 && is_signed(a.type) && (r == Relation::Less || r == Relation::GreaterEqual)) {   // the sign is in the high half
+            const Operand high = pair(a).high;
+            if (high.is_memory()) emit(Mop::Cmp, 2, high, immediate(0));
+            else emit(Mop::Or, 2, high, high);
+            jump_if(condition_of(r, true), label);
             return;
         }
         Pair x, y = {};
@@ -1246,6 +1329,15 @@ private:
 
     // --- what changes memory ---
     // An Assign or Update of 1 or 2 bytes; its value, when it is wanted.
+    // Whether an address is a near pointer that lies in the frame, with nothing but a number added.
+    bool by_pointer(const Node& address) const {
+        Parts p;
+        take_apart(address, p);
+        if (p.far_base || p.local >= 0 || p.terms.size() != 1) return false;
+        const Node& t = *p.terms[0];
+        return t.op == Op::Load && t.a->op == Op::LocalAddress && !register_at(*t.a);
+    }
+
     Operand change(const Node& e, bool wanted) {
         const int size = size_of(e.type);
         const auto reg = register_at(*e.a);
@@ -1264,13 +1356,19 @@ private:
             Operand v;
             if (value_is_number(*e.b)) v = value(*e.b);
             else if (e.b->op == Op::SegmentRegister) v = in(static_cast<Reg>(e.b->value));
-            else v = in_a_register(*e.b);
+            else if (by_pointer(*e.a) && e.b->op == Op::Load && work(*e.b) == Work::None && !register_at(*e.b->a)) {   // the pointer, then what is written
+                const Operand to = place(*e.a, e.is_volatile);
+                v = in_a_register(*e.b);
+                emit(Mop::Mov, size, to, v);
+                return v;
+            } else v = in_a_register(*e.b);
             const Operand m = place(*e.a, e.is_volatile);
             emit(Mop::Mov, size, m, v);
             return v;
         }
         // Update
-        Operand v = {};
+        Operand v = {}, reached = {};
+        if (!reg && by_pointer(*e.a) && e.b->op == Op::Load && work(*e.b) == Work::None && !register_at(*e.b->a)) reached = place(*e.a, e.is_volatile);
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         const bool number = e.b->op == Op::Constant;
         if (!number && !shifts && !(reg && (work(*e.b) == Work::None || (e.b->op == Op::Load && work(*e.b) == Work::Some)))) {
@@ -1279,7 +1377,7 @@ private:
         }
         Operand count = {};
         if (shifts && !number && work(*e.b) >= Work::Some) count = in_a_register(*e.b, CX);
-        const Operand m = reg ? sized(*reg, size) : place(*e.a, e.is_volatile);
+        const Operand m = reg ? sized(*reg, size) : reached.is_memory() ? reached : place(*e.a, e.is_volatile);
         Operand old;
         if (wanted && e.is_volatile) throw NotYet("the value of a volatile one changed");
         if (wanted && e.old_value) {
