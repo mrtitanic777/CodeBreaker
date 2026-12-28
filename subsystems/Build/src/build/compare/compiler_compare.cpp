@@ -50,17 +50,31 @@ std::vector<stdfs::path> c_files(const stdfs::path& folder) {
     return out;
 }
 
-// 32-bit code is filled with nop, int 3 or zeros up to the next function, where the functions are in one section.
+// What stands between two 32-bit functions of one section: nop, int 3, zeros, and with /Ox instructions of two to seven bytes that change nothing.
+const std::vector<std::vector<std::uint8_t>>& fillers_32() {
+    static const std::vector<std::vector<std::uint8_t>> all = {
+        {0x8D, 0xA4, 0x24, 0, 0, 0, 0}, {0x8D, 0x9B, 0, 0, 0, 0}, {0x05, 0, 0, 0, 0}, {0x8D, 0x64, 0x24, 0}, {0x8D, 0x49, 0}, {0x8B, 0xFF}, {0x90}, {0xCC}, {0x00}};
+    return all;
+}
+
+// Takes away what stands behind the function's last return. A function that ends in anything else stays as it is.
 void drop_padding_32(FunctionCode& f) {
-    std::size_t n = f.code.size();
-    const auto is_padding = [&](std::size_t at) { return f.filled[at] == 0 && (f.code[at] == 0x90 || f.code[at] == 0xCC || f.code[at] == 0x00); };
-    while (n > 1 && is_padding(n - 1)) --n;
-    if (f.code[n - 1] != 0xC3) {
-        if (n < f.code.size() && f.code[n] == 0x00 && n >= 2 && f.code[n - 2] == 0xC2) ++n;   // (ret 8: its last byte is a zero)
-        else if (n < 3 || f.code[n - 3] != 0xC2) return;
+    const auto returns_at = [&](std::size_t end) { return f.code[end - 1] == 0xC3 || (end >= 3 && f.code[end - 3] == 0xC2); };
+    const auto ends_with = [&](std::size_t end, const std::vector<std::uint8_t>& filler) {
+        if (filler.size() >= end) return false;
+        for (std::size_t i = 0; i < filler.size(); ++i)
+            if (f.filled[end - filler.size() + i] != 0 || f.code[end - filler.size() + i] != filler[i]) return false;
+        return true;
+    };
+    std::size_t end = f.code.size();
+    while (!returns_at(end)) {
+        const auto& all = fillers_32();
+        const auto filler = std::find_if(all.begin(), all.end(), [&](const auto& one) { return ends_with(end, one); });
+        if (filler == all.end()) return;
+        end -= filler->size();
     }
-    f.code.resize(n);
-    f.filled.resize(n);
+    f.code.resize(end);
+    f.filled.resize(end);
 }
 
 Functions functions_of_32(ByteView object) {
