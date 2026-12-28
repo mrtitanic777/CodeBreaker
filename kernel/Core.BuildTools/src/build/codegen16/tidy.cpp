@@ -497,7 +497,7 @@ bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t
 // where both do, on each.
 class LateLoads {
 public:
-    explicit LateLoads(Body& body) : body_(body), code_(body.code) {}
+    LateLoads(Body& body, bool favour_size) : body_(body), code_(body.code), favour_size_(favour_size) {}
 
     void run() {
         std::size_t entries = 0;
@@ -514,6 +514,10 @@ public:
     }
 
 private:
+    static bool starts_variable(const Ins& ins) {
+        if (ins.size != 2 || !ins.a.is_register() || is_segment(ins.a.reg)) return false;
+        return ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a == ins.b) || (ins.op == Mop::Mov && !ins.at_entry && (ins.b.is_constant() || ins.b.is_register()));
+    }
     static bool goes_away(const Ins& ins) { return ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable; }
 
     std::size_t place_of(int label) const {
@@ -555,6 +559,9 @@ private:
             ++to;
         }
         if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
+        // before the numbers other variables start with, when it is used straight after them
+        if (to + 1 < code_.size() && touches(code_[to + 1], r) && (!favour_size_ || r == SI || r == DI))
+            while (to > n && starts_variable(code_[to])) --to;
         std::rotate(code_.begin() + static_cast<std::ptrdiff_t>(n), code_.begin() + static_cast<std::ptrdiff_t>(n) + 1, code_.begin() + static_cast<std::ptrdiff_t>(to) + 1);
     }
 
@@ -583,6 +590,7 @@ private:
 
     Body& body_;
     std::vector<Ins>& code_;
+    bool favour_size_;
 };
 
 // `p` stepped on and then `mov` through where it was: the other way round, without the displacement.
@@ -857,7 +865,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
 
 }  // namespace
 
-void tidy(Body& body, const std::vector<bool>& is_private) {
+void tidy(Body& body, const std::vector<bool>& is_private, bool favour_size) {
     for (int round = 0; round < 10; ++round) {
         bool again = shorten_jumps(body);
         again = use_values_at_hand(body, is_private) || again;
@@ -870,7 +878,7 @@ void tidy(Body& body, const std::vector<bool>& is_private) {
     use_known_numbers(body);
     share_number(body);
     share_nothing(body);
-    LateLoads(body).run();
+    LateLoads(body, favour_size).run();
     join_two(body);
     choose_forms(body);
 }

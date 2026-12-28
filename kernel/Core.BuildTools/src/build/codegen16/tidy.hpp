@@ -14,7 +14,7 @@ struct Body {
 };
 
 // `is_private`: the locals whose address goes nowhere.
-void tidy(Body& body, const std::vector<bool>& is_private);
+void tidy(Body& body, const std::vector<bool>& is_private, bool favour_size);
 
 // How often each local is still read or written in memory, more for what is in a loop.
 std::vector<int> uses_in_memory(const Body& body, std::size_t locals);

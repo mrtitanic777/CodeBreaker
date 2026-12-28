@@ -162,7 +162,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, bool with_fra
     }
     if (!a.done) return {};
     Body body{std::move(low.code), low.labels};
-    tidy(body, is_private);
+    tidy(body, is_private, f.favour_size);
     return {std::move(body), std::move(locals)};
 }
 

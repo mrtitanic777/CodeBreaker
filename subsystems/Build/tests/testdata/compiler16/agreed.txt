@@ -653,7 +653,9 @@ longs.c	/AM /G3s /Oxs	long_shift_left
 longs.c	/AM /G3s /Oxs	long_shift_right
 longs.c	/AM /G3s /Oxs	long_shift_left_1
 longs.c	/AM /G3s /Oxs	get_total
+loops.c	/AM /G2sw /Ox	sum
 loops.c	/AM /G2sw /Ox	length
+loops.c	/AM /G2sw /Ox	count_nodes
 loops.c	/AM /G2sw /Ox	find_node
 loops.c	/AM /G2s /Oxs	sum_array
 loops.c	/AM /G2s /Oxs	length
@@ -894,6 +896,7 @@ zeros.c	/AM /G2sw /Ox	a3
 zeros.c	/AM /G2sw /Ox	a4
 zeros.c	/AM /G2sw /Ox	a5
 zeros.c	/AM /G2sw /Ox	a6
+zeros.c	/AM /G2sw /Ox	a7
 zeros.c	/AM /G2sw /Ox	a8
 zeros.c	/AM /G2sw /Ox	a9
 zeros.c	/AM /G2sw /Ox	b1
