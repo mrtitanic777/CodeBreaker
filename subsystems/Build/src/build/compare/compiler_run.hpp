@@ -2,6 +2,7 @@
 // (-zmsc: build/codegen16) and by Open Watcom's, and run in the emulator with the same arguments. Both must give the same results.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -22,9 +23,11 @@ struct RunResult {
     std::vector<std::uint16_t> results;
     std::string failed;   // why there are none
 };
+inline constexpr std::size_t kMostInstructions = 60'000'000;   // a program that takes more is stopped
 enum class MadeBy : std::uint8_t { Own, OpenWatcom, Microsoft };
 // The program compiled in `folder` by one of them (`microsoft`: Visual C++ 1.52c's folder), linked, and run from `start` to its end.
-RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft = {});
+RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft = {},
+                      std::size_t most = kMostInstructions);
 
 // `differs`: empty when both do the same, else a line for each result that is not. `not_judged`: why there is nothing to compare with (Open Watcom's
 // own program fails: it divides an unsigned number as a signed one now and then).

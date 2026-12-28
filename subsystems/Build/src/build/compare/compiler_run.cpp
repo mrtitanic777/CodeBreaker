@@ -34,6 +34,7 @@ constexpr std::string_view kGlobals =
     "int ga[16] = { 1, -2, 3, -4, 5, -6, 700, 8, 9, 10 };\nchar gt[16] = \"a text of 15 by\";\nstruct S gs[4];\n"
     "int _far *fp = ga;\nchar _far *ft = gt;\n";
 constexpr int kTimes = 4;
+constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
@@ -422,7 +423,7 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
 
 RandomProgram random_program(std::uint32_t seed) { return Maker(seed).run(); }
 
-RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft) {
+RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
     fs::write_text(folder / "r.c", program.source);
     std::vector<std::string> args = toolchain::compiler_arguments(switches);
     if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
@@ -486,16 +487,15 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, data}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
                                  {UC_X86_REG_SI, si}, {UC_X86_REG_DI, di}, {UC_X86_REG_BP, bp}})
         unicorn::check(uc.uc_reg_write(engine, reg, &v), "uc_reg_write");
-    constexpr std::size_t kMost = 60'000'000;
     const auto reg = [&](int id) {
         std::uint64_t v = 0;
         unicorn::check(uc.uc_reg_read(engine, id, &v), "uc_reg_read");
         return v & 0xFFFF;
     };
-    const uc_err e = uc.uc_emu_start(engine, cs * 16 + ip, kEnd, 0, kMost);
+    const uc_err e = uc.uc_emu_start(engine, cs * 16 + ip, kEnd, 0, most);
     const std::string where = std::format("at {:04x}:{:04x}", reg(UC_X86_REG_CS) - kLoad, reg(UC_X86_REG_IP));
     if (e != UC_ERR_OK) return {{}, std::format("it crashed: error {} {}", static_cast<int>(e), where)};
-    if (reg(UC_X86_REG_CS) != 0xF000) return {{}, "it did not end: " + where};
+    if (reg(UC_X86_REG_CS) != 0xF000) return {{}, std::string(kNoEnd) + where};
     if (reg(UC_X86_REG_SP) != sp + 4 || reg(UC_X86_REG_SI) != si || reg(UC_X86_REG_DI) != di || reg(UC_X86_REG_BP) != bp || reg(UC_X86_REG_DS) != data)
         return {{}, std::format("its caller's registers are not kept: SP {} SI {:04x} DI {:04x} BP {:04x} DS {:04x} for {:04x} {:04x} {:04x} {:04x}", static_cast<int>(reg(UC_X86_REG_SP)) - static_cast<int>(sp) - 4,
                                 reg(UC_X86_REG_SI), reg(UC_X86_REG_DI), reg(UC_X86_REG_BP), reg(UC_X86_REG_DS), si, di, bp, data)};
@@ -507,18 +507,20 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
 }
 
 Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
-    const auto run = [&](MadeBy maker) {
-        if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft);
+    const auto run = [&](MadeBy maker, std::size_t most = kMostInstructions) {
+        if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, most);
         const std::filesystem::path folder = keep / (maker == MadeBy::Own ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
         std::filesystem::create_directories(folder);
-        return run_program(program, switches, maker, folder, microsoft);
+        return run_program(program, switches, maker, folder, microsoft, most);
     };
     RunResult theirs = run(MadeBy::OpenWatcom);
-    const RunResult ours = run(MadeBy::Own);
+    RunResult ours = run(MadeBy::Own);
     if (!microsoft.empty() && (!theirs.failed.empty() || !ours.failed.empty() || theirs.results != ours.results)) {
         theirs = run(MadeBy::Microsoft);
         if (!theirs.failed.empty()) return {{}, "Microsoft's: " + theirs.failed + "\n"};
     }
+    // (the other one ended, so ours may only be longer)
+    if (theirs.failed.empty() && ours.failed.starts_with(kNoEnd)) ours = run(MadeBy::Own, 10 * kMostInstructions);
     if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
     if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
     std::string out;

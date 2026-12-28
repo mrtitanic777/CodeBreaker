@@ -74,14 +74,24 @@ public:
             arrive(ins.label);
             return true;
         }
+
         if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) leave_for(ins.label);
         for (const int label : ins.targets) leave_for(label);
+        if (ins.op == Mop::JumpIf) {   // (AX is what it was compared with when the jump for the other case is not made)
+            if (ins.condition == Condition::NotEqual && compared_) registers_[AX] = number_of(immediate(*compared_));
+            return true;
+        }
         if (ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable) {
             reached_ = false;
             return true;
         }
         if (ins.size == 2 && !better(ins)) return false;
         follow(ins);
+        const bool is_test = (ins.op == Mop::Or || ins.op == Mop::Test) && ins.a == ins.b;
+        compared_.reset();
+        if (ins.size == 2 && ins.a == in(AX) && is_test) compared_ = 0;
+        if (ins.size == 2 && ins.a == in(AX) && ins.op == Mop::Cmp && ins.b.is_constant()) compared_ = static_cast<std::int16_t>(ins.b.value);
+        just_copied_ = ins.op == Mop::Mov && ins.size == 2 && ins.a.is_register() && ins.b == in(AX);
         return true;
     }
 
@@ -109,8 +119,25 @@ private:
         places_.clear();
         for (int& v : registers_) v = next_++;
     }
+    // Where a label is, AX is known by one name only: the first variable in memory it was stored to, else the register it was copied to.
+    void keep_one_name() {
+        if (first_store_ && first_store_->value == registers_[AX] && registers_[AX] != settled_) {
+            const int v = registers_[AX];
+            for (const Reg r : {SI, DI})
+                if (registers_[r] == v) registers_[r] = next_++;
+            std::erase_if(places_, [&](const Held& h) { return h.value == v && !same(h.place, first_store_->place); });
+        }
+    }
     static bool same_values(const Place& a, const Place& b) { return same(a, b) && a.size == b.size; }
     void leave_for(int label) {
+        const Registers registers = registers_;
+        const std::vector<Held> places = places_;
+        keep_one_name();
+        add_way(label);
+        registers_ = registers;
+        places_ = places;
+    }
+    void add_way(int label) {
         Ways& to = ways_[static_cast<std::size_t>(label)];
         if (!reached_ || to.is_known) return;
         if (!to.met) {
@@ -148,6 +175,7 @@ private:
         } else {
             forget_all();
         }
+        settled_ = registers_[AX];
         reached_ = true;
     }
 
@@ -207,6 +235,10 @@ private:
             if (const auto v = held(o))
                 if (const auto r = register_with(*v)) o = in(*r);
         };
+        // (a variable's register that AX was copied to: AX)
+        const auto beside_ax = [&](Operand& o) {
+            if (o.is_register() && o.part == Operand::Part::Word && (o.reg == SI || o.reg == DI) && registers_[AX] == registers_[o.reg]) o = in(AX);
+        };
         switch (ins.op) {
         case Mop::Mov: {
             if (ins.a.is_register()) {
@@ -251,15 +283,24 @@ private:
         case Mop::Cmp:
             at_hand(ins.a);
             if (!ins.a.is_memory() || !ins.b.is_memory()) at_hand(ins.b);
+            if (ins.a.is_memory()) beside_ax(ins.b);
             if (ins.a.is_register() && ins.b.is_register())
                 if (const auto nothing = held(immediate(0)); nothing && registers_[ins.b.reg] == *nothing) ins.b = immediate(0);
             if (ins.a.is_register() && ins.b.is_constant() && ins.b.value == 0) {
                 ins.op = Mop::Or;
                 ins.b = ins.a;
+                beside_ax(ins.b);
             }
+            return true;
+        case Mop::Or:
+            if (ins.a == ins.b) beside_ax(ins.b);
+            else at_hand(ins.b);
             return true;
         case Mop::Test:
         case Mop::Push:
+            at_hand(ins.a);
+            if (ins.op == Mop::Push) beside_ax(ins.a);
+            return true;
         case Mop::Imul: case Mop::Mul: case Mop::Idiv: case Mop::Div:
             at_hand(ins.a);
             return true;
@@ -292,6 +333,7 @@ private:
             const int v = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
             written(ins.a, 2);
             if (!ins.a.is_volatile) places_.push_back({place_of(ins.a, 2), v});
+            if (!ins.a.is_volatile && ins.b == in(AX) && (!first_store_ || first_store_->value != v)) first_store_ = places_.back();
             return;
         }
         if ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a.is_register() && ins.a == ins.b && ins.size == 2) {
@@ -307,8 +349,9 @@ private:
             return;
         }
         if (ins.op == Mop::Or && ins.size == 2 && ins.a.is_register() && ins.b.is_register() && ins.a.part == Operand::Part::Word && ins.b.part == Operand::Part::Word &&
-            registers_[ins.a.reg] == registers_[ins.b.reg]) {   // (it stays what it is)
+            ins.a.reg == ins.b.reg) {   // (it stays what it is; `or si,ax` gives a value of its own)
             registers_[FLAGS] = next_++;
+            if (just_copied_ || ins.a.reg != ins.b.reg) registers_[ins.a.reg] = next_++;   // (`or si,ax`: a value of its own)
             return;
         }
         const Effects e = effects_of(ins);
@@ -322,6 +365,10 @@ private:
     std::vector<Ways> ways_;
     bool reached_ = true;
     std::vector<std::pair<std::int32_t, int>> constants_;
+    std::optional<std::int32_t> compared_;   // what AX was compared with just before
+    bool just_copied_ = false;               // AX was copied just before
+    std::optional<Held> first_store_;        // where the value that AX had then was stored first
+    int settled_ = 0;                        // what was in AX at the last label
     int next_ = 1;
 };
 
@@ -1155,7 +1202,11 @@ void fill_gaps(std::vector<Ins>& code) {
         if (user.op == Mop::Adc || user.op == Mop::Sbb || number.a.reg >= kFirstVirtual) continue;
         if (!is_zero(number) && !(number.op == Mop::Mov && number.size == 2 && number.a.is_register() && number.b.is_constant())) continue;
         if (touches(user, number.a.reg) || touches(load, number.a.reg)) continue;
+        // (the number a division is by stays beside it)
+        const auto next = std::find_if(at(i + 3), code.end(), [&](const Ins& ins) { return touches(ins, number.a.reg) || ins.op == Mop::Label; });
+        if (next != code.end() && (next->op == Mop::Idiv || next->op == Mop::Div)) continue;
         if (i + 3 < code.size() && code[i + 3].op == Mop::Cwd) {   // (they no longer stand together)
+            if (number.a.reg != AX) continue;
             const Operand dx = in(DX);
             code[i + 3] = !is_zero(number) && number.b.value < 0 ? make(Mop::Mov, 2, dx, immediate(-1)) : make(Mop::Xor, 2, dx, dx);
         }
@@ -1198,6 +1249,17 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
         }
         return n;
     };
+    // (one that comes straight before the other is gone through)
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+        if (code[i].op != Mop::Return || code[i + 1].op != Mop::Label) continue;
+        const auto end = std::find_if(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.end(), [](const Ins& ins) { return ins.op == Mop::Return; });
+        if (end == code.end() || end->gives != code[i].gives) continue;
+        const auto b = static_cast<std::size_t>(end - code.begin());
+        const std::size_t n = same(i, b);
+        if (code[b - n - 1].op != Mop::Label || !std::all_of(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.begin() + static_cast<std::ptrdiff_t>(b - n), [](const Ins& ins) { return ins.op == Mop::Label; })) continue;
+        code.erase(code.begin() + static_cast<std::ptrdiff_t>(i - n), code.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        i -= n;
+    }
     for (bool again = true; again;) {
         again = false;
         std::vector<std::size_t> ends;

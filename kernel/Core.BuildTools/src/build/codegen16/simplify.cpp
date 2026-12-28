@@ -415,6 +415,14 @@ private:
             if (e->relation == Relation::Equal) when = !when;
             return condition(e->a, when);
         }
+        if (e->op == Op::Negate && is_word(e->type)) return condition(e->a, when);
+        if (e->op == Op::Sub && is_word(e->type) && !is_constant(e->b) && is_word(e->a->type) && is_word(e->b->type)) {   // a - b: a != b
+            Node* n = f_.make(Op::Compare, Type::I16);
+            n->relation = Relation::NotEqual;
+            n->a = e->a;
+            n->b = e->b;
+            return n;
+        }
         // bits of a byte that was made an int for it
         if (e->op == Op::And && is_constant(e->b) && e->a->op == Op::Cast && is_byte(e->a->a->type) && is_word(e->type) && e->b->value >= 0 &&
             e->b->value <= (is_signed(e->a->a->type) ? 0x7F : 0xFF)) {
@@ -582,17 +590,53 @@ private:
         return one(n);
     }
 
+    static bool is_same_value(const Node& a, const Node& b) {
+        const auto changes = [](const auto& self, const Node& e) -> bool {
+            if (e.is_volatile || e.op == Op::Call) return true;
+            for (const Node* k : {e.a, e.b, e.c})
+                if (k && self(self, *k)) return true;
+            return false;
+        };
+        return same_tree(a, b) && !has_effect(a) && !changes(changes, a);
+    }
+
     Node* comparison(Node* e) {
         if (is_constant(e->a) && !is_constant(e->b)) {
             std::swap(e->a, e->b);
             e->relation = swapped(e->relation);
         }
         if (is_constant(e->a) && is_constant(e->b)) return f_.constant(e->type, holds(e->relation, e->a->type, e->a->value, e->b->value));
-        if (!is_constant(e->b)) return e;
         const Type type = e->a->type;
-        std::int32_t v = e->b->value;
-        // a byte made an int for it, and a number a byte can be: the byte is compared
         const bool equality = e->relation == Relation::Equal || e->relation == Relation::NotEqual;
+        const bool of_words = is_word(type) && is_word(e->b->type);
+        if (of_words && !is_constant(e->b) && is_same_value(*e->a, *e->b))
+            return f_.constant(e->type, e->relation == Relation::Equal || e->relation == Relation::LessEqual || e->relation == Relation::GreaterEqual);
+        if (of_words && (equality || is_signed(type)) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
+            e->a = e->a->a;
+            e->b = e->b->a;
+            e->relation = swapped(e->relation);
+            return comparison(e);
+        }
+        if (!is_constant(e->b)) return e;
+        std::int32_t v = e->b->value;
+        if (of_words && (equality || (is_signed(type) && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
+            e->a = e->a->a;
+            e->b = f_.constant(e->b->type, as_type(-v, e->b->type));
+            e->relation = swapped(e->relation);
+            return comparison(e);
+        }
+        if (of_words && equality && e->a->op == Op::Add && is_constant(e->a->b)) {   // a + 5 == 7: a == 2
+            e->b = f_.constant(e->b->type, as_type(v - e->a->b->value, e->b->type));
+            e->a = e->a->a;
+            return comparison(e);
+        }
+        if (of_words && equality && v == 0 && e->a->op == Op::Sub && !is_constant(e->a->b) && is_word(e->a->a->type) && is_word(e->a->b->type)) {   // a - b == 0: a == b
+            Node* const difference = e->a;
+            e->a = difference->a;
+            e->b = difference->b;
+            return comparison(e);
+        }
+        // a byte made an int for it, and a number a byte can be: the byte is compared
         if (e->a->op == Op::Cast && is_byte(e->a->a->type) && as_type(v, e->a->a->type) == v && is_word(type) &&
             (equality || is_signed(type) || !is_signed(e->a->a->type))) {
             const Type byte = e->a->a->type;
@@ -686,6 +730,7 @@ private:
             return e;
         }
         if (is_constant(e->a) && is_commutative(e->op)) std::swap(e->a, e->b);
+        if (is_word(e->type) && !is_constant(e->b) && (e->op == Op::Sub || e->op == Op::And || e->op == Op::Or) && is_same_value(*e->a, *e->b)) return e->op == Op::Sub ? f_.constant(e->type, 0) : e->a;
         if (!is_constant(e->b)) return size_of(e->type) == 4 ? joined(e) : e;
         std::int32_t v = e->b->value;
         if (e->op == Op::Sub) {   // (one way to add a constant)

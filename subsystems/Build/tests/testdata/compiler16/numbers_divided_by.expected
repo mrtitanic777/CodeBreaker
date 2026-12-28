@@ -1,0 +1,7 @@
+# /AS /G3s /Oxs
+f3 55 8b ec 8b 5e 0a fe 0f 8b 46 08 b9 0b 00 99 f7 f9 2d 08 00 c9 c3
+f4 55 8b ec 8b 5e 06 fe 0f 8b 46 04 b9 0b 00 99 f7 f9 c9 c3
+f5 55 8b ec 8b 5e 06 ff 0f 8b 46 04 b9 0b 00 99 f7 f9 c9 c3
+f6 55 8b ec 8b 5e 06 c7 07 04 00 8b 46 04 b9 0b 00 99 f7 f9 c9 c3
+f7 55 8b ec 8b 5e 06 c7 07 04 00 8b 46 04 99 f7 7e 08 8b c2 c9 c3
+f8 55 8b ec 8b 5e 06 c7 07 04 00 8b 46 04 99 c9 c3

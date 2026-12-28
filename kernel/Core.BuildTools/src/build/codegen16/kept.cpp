@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <ranges>
 
 #include "build/codegen16/simplify.hpp"
 
@@ -20,7 +21,7 @@ public:
         put_in_order();
         for (std::size_t v = 0; v < count_; ++v) {
             out_.spread.push_back(spread(v));
-            out_.is_parameter.push_back(f_.locals[v].parameter);
+            out_.is_parameter.push_back(f_.locals[v].parameter && !out_.is_replaced[v]);
             out_.shared.push_back(f_.locals[v].shared);
             out_.near_bytes.push_back(near_bytes(v));
             out_.crowd.push_back(crowd(v));
@@ -151,7 +152,11 @@ private:
         if (direct && e.op != Op::Assign) read(variable(e.a->local));
         for (const Node* k : {direct ? nullptr : e.a, e.b, e.c})
             if (k) walk(*k);
-        for (const Node* k : e.arguments) walk(*k);
+        // (as they are pushed)
+        if (e.pascal || !e.registers.empty())
+            for (const Node* k : e.arguments) walk(*k);
+        else
+            for (const Node* k : e.arguments | std::views::reverse) walk(*k);
         if (direct && e.op != Op::Load) write(variable(e.a->local));
     }
 
@@ -177,6 +182,8 @@ private:
                         if (live_[to][v] && !live_[b][v] && !given_[b][v]) live_[b][v] = again = true;
         }
         wanted_ = live_;
+        out_.is_replaced.clear();
+        for (std::size_t v = 0; v < count_; ++v) out_.is_replaced.push_back(f_.locals[v].parameter && f_.locals[v].size == 2 && f_.locals[v].passed < 0 && !(blocks_ > 0 && wanted_[0][v]));
         for (std::size_t b = 0; b < blocks_; ++b)
             for (std::size_t v = 0; v < count_; ++v)
                 if (used_[b][v]) live_[b][v] = true;

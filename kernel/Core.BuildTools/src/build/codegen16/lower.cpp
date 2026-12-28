@@ -50,7 +50,7 @@ struct Pair {
 
 class Lowering {
 public:
-    Lowering(const Function& f, const std::vector<bool>& in_register, const std::vector<RegSet>& homes) : f_(f), home_(f.locals.size(), kNoReg) {
+    Lowering(const Function& f, const std::vector<bool>& in_register, const std::vector<RegSet>& homes) : f_(f), home_(f.locals.size(), kNoReg), from_call_(f.locals.size(), false) {
         out_.labels = f.labels;
         for (std::size_t i = 0; i < f.locals.size(); ++i) {
             if (!in_register[i]) continue;
@@ -950,16 +950,31 @@ private:
                 return condition_of(e.relation, with_sign);
             }
         }
+        // (what was worked out comes first, and a variable's register comes before a place in the frame)
+        const auto called = [&](const Node& n) { return homed(n) && from_call_[static_cast<std::size_t>(n.a->local)]; };
+        const auto comes_first = [&](const Node& n, const Operand& x, const Node& other) {
+            if (size != 2) return false;
+            if (n.op != Op::Load) return x.is_memory();
+            return called(n) && !called(other) && (x.is_register() || (x.is_memory() && x.local >= 0));
+        };
         if (work(b) >= Work::NeedsAx || (work(b) == Work::Some && work(a) == Work::None)) {
             const Operand y = in_a_register(b);
             Operand x = value(a);
             if (x.is_immediate()) x = fresh(a);
+            if (comes_first(b, x, a)) {
+                emit(Mop::Cmp, size, y, x);
+                return condition_of(swapped(e.relation), with_sign);
+            }
             emit(Mop::Cmp, size, x, y);
             return condition_of(e.relation, with_sign);
         }
         if (homed(b) && !homed(a)) {   // the one in memory beside the one in a register
             const Operand y = value(b);
             const Operand x = value(a);
+            if (comes_first(b, x, a) || (at_bottom_ && x.is_memory() && x.local >= 0)) {
+                emit(Mop::Cmp, size, y, x);
+                return condition_of(swapped(e.relation), with_sign);
+            }
             if (!x.is_immediate()) {
                 emit(Mop::Cmp, size, x, y);
                 return condition_of(e.relation, with_sign);
@@ -967,7 +982,7 @@ private:
         }
         const Operand x = in_a_register(a);
         const Operand y = value(b);
-        if (at_bottom_ && homed(a)) {
+        if ((at_bottom_ && homed(a)) || comes_first(a, y, b)) {
             emit(Mop::Cmp, size, x, y);
             return condition_of(e.relation, with_sign);
         }
@@ -2165,7 +2180,10 @@ private:
 
     void statement(const Step& s) {
         switch (s.kind) {
-        case Step::Kind::Evaluate: evaluate(*s.value); break;
+        case Step::Kind::Evaluate:
+            evaluate(*s.value);
+            if (s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress) from_call_[static_cast<std::size_t>(s.value->a->local)] = has_call(*s.value->b);
+            return;
         case Step::Kind::Label: put_label(s.label); break;
         case Step::Kind::Jump: jump(s.label); break;
         case Step::Kind::Branch:
@@ -2176,11 +2194,13 @@ private:
         case Step::Kind::Return: give_back(s.value); break;
         case Step::Kind::Switch: choose_case(s); break;
         }
+        from_call_.assign(f_.locals.size(), false);
     }
 
     const Function& f_;
     std::vector<Reg> home_;
-    bool at_bottom_ = false;   // in the test at a loop's end
+    bool at_bottom_ = false;        // in the test at a loop's end
+    std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
 };
 

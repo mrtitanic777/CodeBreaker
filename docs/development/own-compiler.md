@@ -123,6 +123,13 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   `xor ax,ax` stands just before AX is first needed.
 - `or si,ax` after `mov si,ax` does not tell Microsoft C 8 that SI is 0 past the jump; `or si,si` does (`zeros_and_loops.c`).
 - A loop entered at its test has a parameter's register loaded just before the jump there.
+- Of two compared words, one that was worked out comes first, then a variable that a call gave its value in this piece of code, before a place in the
+  frame (`compared_words.c`, `compared_with_results.c`). `-a < 5` is asked as `a > -5`, `a + 5 == 7` as `a == 2`, `a - b` as `a != b`
+  (`tests_made_simpler.c`).
+- What was copied from AX is used from AX while it is there. Where a label is, AX is known by one name only: the first variable in memory it was stored
+  to, else the register it was copied to (`names_of_ax.c`). `or si,ax` gives SI a value of its own.
+- A parameter whose own value is never read is a variable like any other (`replaced_parameters.c`).
+- After `or ax,ax` and `jnz`, AX is known to be 0, so `return 0` there needs no `xor ax,ax`.
 - Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
