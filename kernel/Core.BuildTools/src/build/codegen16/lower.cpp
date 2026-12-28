@@ -246,7 +246,7 @@ private:
             if (const auto r = steps_after(t); r && size_of(t.type) == 2 && (of(*r).allowed & kPointers)) {
                 const std::int32_t by = t.binary == Op::Add ? t.b->value : -t.b->value;
                 of(*r).allowed &= kPointers;
-                add_constant(in(*r), by, 2);
+                step_variable(in(*r), by, 2);
                 m.base = *r;
                 m.symbol = p.symbol;
                 m.value = low_word(p.value - by);
@@ -313,7 +313,7 @@ private:
                 emit(Mop::Mov, 2, in(ES), home->high);
                 if (steps) {
                     emit(Mop::Mov, 2, in(r), home->low);
-                    add_constant(home->low, base->binary == Op::Add ? base->b->value : -base->b->value, 2);
+                    step_variable(home->low, base->binary == Op::Add ? base->b->value : -base->b->value, 2);
                 } else if (of(home->low.reg).allowed & allowed) {
                     r = home->low.reg;
                     of(r).allowed &= allowed;
@@ -422,7 +422,7 @@ private:
         case Op::Assign: case Op::Update: {
             if (const auto r = steps_after(e); r && size == 2) {
                 const Operand old = copy(in(*r));
-                add_constant(in(*r), e.binary == Op::Add ? e.b->value : -e.b->value, 2);
+                step_variable(in(*r), e.binary == Op::Add ? e.b->value : -e.b->value, 2);
                 return old;
             }
             return copy(change(e, true));
@@ -511,6 +511,12 @@ private:
     }
 
     // A constant added, in the shortest way.
+    // A variable a number further on: by one `add` when speed is wanted, not by two `inc`.
+    void step_variable(const Operand& variable, std::int32_t v, int size) {
+        const std::size_t before = out_.code.size();
+        add_constant(variable, v, size);
+        if (out_.code.size() != before && variable.is_register()) out_.code.back().at_once = !f_.favour_size;
+    }
     void add_constant(const Operand& t, std::int32_t v, int size) {
         v = size == 1 ? static_cast<std::int8_t>(v) : low_word(v);
         if (v == 0) return;
@@ -1418,8 +1424,9 @@ private:
                 } else count_in_cl(*e.b);
                 emit(op, size, m, in(CX, Operand::Part::Low));
             }
-        } else if (number && e.binary == Op::Add) add_constant(m, e.b->value, size);
-        else {
+        } else if (number && e.binary == Op::Add) {
+            step_variable(m, e.b->value, size);
+        } else {
             Mop op = Mop::Add;
             switch (e.binary) {
             case Op::Add: op = Mop::Add; break;
@@ -1505,7 +1512,7 @@ private:
         }
         if (far) {
             if (e.binary != Op::Add && e.binary != Op::Sub) throw NotYet("a change of a far pointer");
-            if (number) add_constant(p.low, e.binary == Op::Add ? e.b->value : -e.b->value, 2);
+            if (number) step_variable(p.low, e.binary == Op::Add ? e.b->value : -e.b->value, 2);
             else emit(e.binary == Op::Add ? Mop::Add : Mop::Sub, 2, p.low, v.low);
         } else if (shifts) {
             if (e.binary == Op::Shl) {

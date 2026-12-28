@@ -698,6 +698,38 @@ private:
         return std::nullopt;
     }
 
+    // The test at the bottom of a loop that is entered only while a variable is over 0, and takes 1 off it last of all: whether it is 0 yet.
+    void count_down(std::size_t top, std::size_t back) {
+        std::vector<Step>& body = f_.body;
+        Step& again = body[back];
+        const Node& test = *again.value;
+        if (test.op != Op::Compare || !is_constant(test.b) || test.b->value != 0 || test.a->op != Op::Load || test.a->is_volatile || test.a->a->op != Op::LocalAddress ||
+            test.a->a->value != 0 || size_of(test.a->type) > 2 || !is_signed(test.a->type) || test.relation != (again.when ? Relation::Greater : Relation::LessEqual)) return;
+        const int local = test.a->a->local;
+        const Step& last = body[back - 1];
+        if (last.kind != Step::Kind::Evaluate || !last.value || last.value->op != Op::Update || last.value->a->op != Op::LocalAddress || last.value->a->local != local ||
+            last.value->type != test.a->type || !is_constant(last.value->b)) return;
+        const std::int32_t by = as_type(last.value->b->value, last.value->type);
+        if (!(last.value->binary == Op::Sub && by == 1) && !(last.value->binary == Op::Add && by == -1)) return;
+        std::vector<Count> of(f_.locals.size()), inside(f_.locals.size());
+        const auto is_inside = [&](std::size_t s) { return s > top && s <= back; };
+        std::vector<bool> own(static_cast<std::size_t>(f_.labels), false);
+        for (std::size_t s = 0; s < body.size(); ++s) {
+            if (body[s].value) count(*body[s].value, is_inside(s) ? inside : of);
+            if (is_inside(s) && body[s].kind == Step::Kind::Label) own[static_cast<std::size_t>(body[s].label)] = true;
+        }
+        const auto at = static_cast<std::size_t>(local);
+        if (f_.locals[at].is_volatile || f_.locals[at].is_record || of[at].others != 0 || inside[at].others != 1 || inside[at].writes != 0) return;   // (that one is the change)
+        const auto enters = [&](int label) { return label >= 0 && own[static_cast<std::size_t>(label)]; };
+        for (std::size_t s = 0; s < body.size(); ++s)
+            if (!is_inside(s) && body[s].kind != Step::Kind::Label &&
+                (enters(body[s].label) || std::any_of(body[s].cases.begin(), body[s].cases.end(), [&](const Case& c) { return enters(c.label); }))) return;
+        Node* n = f_.make(Op::Compare, test.type);
+        *n = test;
+        n->relation = again.when ? Relation::NotEqual : Relation::Equal;
+        again.value = n;
+    }
+
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -757,6 +789,9 @@ private:
                 label.label = old;
                 body.insert(body.begin() + static_cast<std::ptrdiff_t>(top), label);
             }
+            const auto bottom = std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Branch && s.repeats && s.label == inside; });
+            count_down(static_cast<std::size_t>(std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == inside; }) - body.begin()) - 1,
+                       static_cast<std::size_t>(bottom - body.begin()));
         }
     }
 
