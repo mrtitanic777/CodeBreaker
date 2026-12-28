@@ -2332,8 +2332,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 227,
-      "lines": 48581,
+      "files": 228,
+      "lines": 48801,
       "publicHeaderLines": 5351,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1652715,
+    "lines": 1652935,
     "exports": 114
   }
 }
