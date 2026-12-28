@@ -920,6 +920,45 @@ CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
     CB_CHECK_EQ(dt_has(text, "(uint2)(") ? string() : text, string());
 });
 
+// A half of a four-byte local compared without a sign: its type in the tree is its own and not the comparison's, or the C compares it with one (WINFILE's 8:093A:
+// the place -6 was taken for one below 5, and File Manager called what stands before its table).
+CB_TEST("decompile.decompiler.a_half_compared_without_sign_has_its_own_type", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [410h] / mov [bp-4], eax / g(&[bp-4]) / cmp word [bp-2], 5 / jnc out / [420h] = word [[bp-2] * 14 + 0E5Ch] /
+    // out: g(&[bp-4]) / leave / ret
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x66, 0xA1, 0x10, 0x04, 0x66, 0x89, 0x46, 0xFC, 0x8D, 0x46, 0xFC, 0x50, 0xE8, 0x3B, 0, 0x83, 0x7E, 0xFE,
+                      0x05, 0x73, 0x0B, 0x6B, 0x5E, 0xFE, 0x0E, 0x8B, 0x87, 0x5C, 0x0E, 0xA3, 0x20, 0x04, 0x8D, 0x46, 0xFC, 0x50, 0xE8, 0x23, 0, 0xC9, 0xC3};
+    code.resize(0x50, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t57\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000050\tg\t2\t__stdcall16near\t2\n");
+    const dc::RunOptions asking{.l2 = true, .write = false};
+    const auto r = dc::Decompiler(c).run(f.description, {}, asking);
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const Json tree = cb::translate::l2::to_json(*r.notes.at("asks").l2);
+    int halves = 0;
+    const auto look = [&](const auto& self, const Json& n) -> void {
+        if (n.is_object() && n.value("node", "") == "Binary" && (n.value("op", "") == "<" || n.value("op", "") == "<="))
+            for (const char* side : {"left", "right"})
+                if (const Json& x = n.at(side); x.value("node", "") == "Select") {
+                    ++halves;
+                    const Json type = x.value("type", Json::object());
+                    CB_CHECK_EQ(type.value("kind", "") == "u16" || type.value("name", "") == "xunknown2" ? string() : r.texts.at("asks") + type.dump(), string());
+                }
+        for (const Json& child : n)
+            if (child.is_structured()) self(self, child);
+    };
+    look(look, tree);
+    CB_CHECK_EQ(halves == 1 ? string() : r.texts.at("asks"), string());
+});
+
 // Two arguments pushed as one 32-bit number that starts inside an array of two words and goes past its end (SETUPX's 5:6BF8): the number itself, not what it
 // points to. Windows 95 failed at its first start, and its folders kept their short names.
 CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_number", [] {

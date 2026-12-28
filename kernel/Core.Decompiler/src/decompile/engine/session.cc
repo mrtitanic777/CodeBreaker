@@ -1291,6 +1291,19 @@ class PrintL2 : public PrintC {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
   }
+  // The type of a piece of a variable (`x._2_2_`): the value's that is read or written there. What PrintC gives with the piece is the operation it is in, whose
+  // result is something else: of `4 < x._2_2_` it is the comparison's, and the C compared a number without a sign as one with a sign (WINFILE's 8:093A).
+  std::string pieceType(const Tree& t, const std::string& field) {
+    int off = 0, size = 0, used = 0;
+    if (std::sscanf(field.c_str(), "_%d_%d_%n", &off, &size, &used) != 2 || used != (int)field.size()) return optype(t);
+    const Tree* leaf = &t;
+    while (leaf->tok != nullptr && !leaf->kids.empty()) leaf = leaf->kids[0].get();
+    const Varnode* v = leaf->tok == nullptr ? leaf->vn : nullptr;
+    if (v == nullptr || v->isAnnotation() || v->getSize() != size || t.op == nullptr) return optype(t);
+    if (v == t.op->getOut()) return ",\"type\":" + type(v->getHighTypeDefFacing(), v->getHigh());
+    const int4 slot = t.op->getSlot(v);
+    return slot < t.op->numInput() ? ",\"type\":" + type(v->getHighTypeReadFacing(t.op), v->getHigh()) : optype(t);
+  }
   // ---- the same bits as a float and as a number
   // PrintC takes a value of a type not known for a float without a word: a stack slot of 8 bytes that is written whole as a double and read by halves is an
   // `xunknown8`, and `x = a / b` was in C the double made a whole number (the 3D savers printed their speed so, over the end of the text). Said as what it is:
@@ -1373,7 +1386,7 @@ class PrintL2 : public PrintC {
       if (p == "." || p == "->") {
         std::string field = t.kids.size() > 1 ? t.kids[1]->name : "";
         std::string obj = p == "->" ? "{\"node\":\"Unary\",\"op\":\"*\",\"x\":" + kid(0) + "}" : kid(0);
-        return "{\"node\":\"Select\"" + optype(t) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
+        return "{\"node\":\"Select\"" + pieceType(t, field) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
       }
       return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + taken(0) +
              ",\"right\":" + taken(1) + "}";

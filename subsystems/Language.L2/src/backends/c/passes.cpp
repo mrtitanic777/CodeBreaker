@@ -621,7 +621,10 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
                        (at(p, "op") == "<" || at(p, "op") == ">" || at(p, "op") == "<=" || at(p, "op") == ">=");
             const X own = e.get("type");
             const std::string kind = own.is_dict() ? py::str_of(own.get("kind")) : std::string();
-            if ((ord && !py::startswith(kind, "u")) || used_signed(e, parent)) table = {{1, "int1"}, {2, "int2"}, {4, "int4"}};
+            // (a value of the unknown type is compared as a number without a sign: the decompiler casts it where the comparison is signed. WINFILE's 8:093A,
+            // `4 < x._2_2_`, let the place -6 through and called what stands before its table)
+            const bool unknown = kind == "class" && py::startswith(py::str_of(own.get("name")), "xunknown");
+            if ((ord && !unknown && !py::startswith(kind, "u")) || used_signed(e, parent)) table = {{1, "int1"}, {2, "int2"}, {4, "int4"}};
             else table = {{1, "uint1"}, {2, "uint2"}, {4, "uint4"}};
             other = "uint2";
         }
