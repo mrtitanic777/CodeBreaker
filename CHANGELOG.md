@@ -22,6 +22,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   gives up at once what it could only have given up at the end.
 - **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence
   was saved as "no errors". It is run again, and if that fails too the program says that it is unchecked. Verdicts saved before are made again.
+- **Two faults of 16-bit decompiling found by installing Windows 95 from rebuilt files** (2026-12-27): a Windows function that takes its arguments off the stack and puts
+  others on it is called with all of its own (Object Packager crashed when it closed), and two arguments pushed as one number are passed as they are, not what
+  they point to (the first start failed, and folders kept their short names).
+- **Checking a 16-bit Windows program takes less than half the processor time** (2026-12-27), with the same verdicts: the emulated computer each function
+  runs in, and the code translated for it, are kept from one run to the next, where each of tens of thousands of runs made its own.
 - **XNA games port on Linux** (2026-12-27): the errors of the C# compiler are read there, and mended, as on Windows, and the program built is found.
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.

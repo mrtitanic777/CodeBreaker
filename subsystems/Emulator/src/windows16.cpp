@@ -11,7 +11,9 @@
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <new>
 #include <set>
+#include <thread>
 #include <unordered_map>
 
 #include "core/capstone_api.hpp"
@@ -19,11 +21,17 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/unicorn_api.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "formats/ne.hpp"
 #include "knowledge/package.hpp"
 #include "platforms/decoder.hpp"
+
+// (windows.h, which Unicorn's header brings in, has them as macros)
+#undef far
+#undef near
 
 namespace cb::emulate::windows16 {
 
@@ -340,6 +348,22 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, uns
     return loaded;
 }
 
+// An LDT as full as the GDT: Windows 1.01 runs in real mode, where `mov es, ax` loads whatever AX holds -- a C that loads a far pointer's
+// selector before a guard the original tested first (CONTROL's sub_8_0FEE given FFFCh) faulted here and ran there. A recorded call's LDT replaces it.
+Bytes real_mode_ldt() {
+    Bytes ldt(static_cast<std::size_t>(kGdtSlots) * 8, 0);
+    std::array<std::uint8_t, 8> scratch = descriptor(kScratchBase, kLimit, false, 3);
+    scratch[5] |= 1;   // (accessed: loading one writes nothing)
+    for (unsigned i = 0; i < kGdtSlots; ++i) put_descriptor(ldt, i, scratch);
+    return ldt;
+}
+
+// Points a machine at its descriptor tables, once they are in its memory.
+void set_tables(Uc& machine, const Loaded& m) {
+    machine.reg_write_descriptor(regs().gdtr, {0, kGdtAddress, static_cast<std::uint32_t>(m.gdt.size() - 1), 0});
+    if (m.real_mode) machine.reg_write_descriptor(regs().ldtr, {0, kScratchLdtAddress, static_cast<std::uint32_t>(kGdtSlots) * 8 - 1, 0x82});
+}
+
 // Maps a machine's memory the way a run begins: the segments (relocated), the stack, the sentinel and scratch windows, the GDT.
 void lay_out(Uc& machine, const Loaded& m) {
     for (std::size_t i = 0; i < m.bases.size(); ++i) {
@@ -352,19 +376,119 @@ void lay_out(Uc& machine, const Loaded& m) {
     map_if_free(machine, kOtherBase, kWindow);
     machine.mem_map(kGdtAddress, (m.gdt.size() + emulator::kPage - 1) / emulator::kPage * emulator::kPage);
     machine.mem_write(kGdtAddress, m.gdt);
-    machine.reg_write_descriptor(regs().gdtr, {0, kGdtAddress, static_cast<std::uint32_t>(m.gdt.size() - 1), 0});
-    if (!m.real_mode) return;
-    // And an LDT as full: Windows 1.01 runs in real mode, where `mov es, ax` loads whatever AX holds -- a C that loads a far pointer's
-    // selector before a guard the original tested first (CONTROL's sub_8_0FEE given FFFCh) faulted here and ran there. A recorded
-    // call's LDT replaces this one.
-    Bytes ldt(static_cast<std::size_t>(kGdtSlots) * 8, 0);
-    std::array<std::uint8_t, 8> scratch = descriptor(kScratchBase, kLimit, false, 3);
-    scratch[5] |= 1;   // (accessed: loading one writes nothing)
-    for (unsigned i = 0; i < kGdtSlots; ++i) put_descriptor(ldt, i, scratch);
-    machine.mem_map(kScratchLdtAddress, ldt.size());
-    machine.mem_write(kScratchLdtAddress, ldt);
-    machine.reg_write_descriptor(regs().ldtr, {0, kScratchLdtAddress, static_cast<std::uint32_t>(ldt.size() - 1), 0x82});
+    if (m.real_mode) {
+        const Bytes ldt = real_mode_ldt();
+        machine.mem_map(kScratchLdtAddress, ldt.size());
+        machine.mem_write(kScratchLdtAddress, ldt);
+    }
+    set_tables(machine, m);
 }
+
+// A machine with a module laid out on it, kept from one run to the next: opening one, mapping its windows and closing it cost several times what most
+// runs do, and all of it under Unicorn's one lock, where the threads of a check stood waiting for more than half of their time. Its windows are memory
+// of ours, so what a run changed is found and put back without asking Unicorn. Before each run the machine is what lay_out makes of a new one: the same
+// bytes, registers and windows. The recorder's hooks stay on it, and the code translated with them in it does while its bytes are the module's:
+// translating was half of a check's work. (Unicorn sees a program write over its code; what is written from here it has to be told: forget.)
+class KeptMachine {
+public:
+    KeptMachine(std::unique_ptr<Uc> machine, std::shared_ptr<const Loaded> module) : module_(std::move(module)), uc_(std::move(machine)) {
+        const Loaded& m = *module_;
+        const auto pages = [](std::size_t n) { return (n + emulator::kPage - 1) / emulator::kPage * emulator::kPage; };
+        for (std::size_t i = 0; i < m.bases.size(); ++i)
+            windows_.push_back({m.bases[i], kWindow, m.images[i], nullptr, !m.segments[i].is_data() && i + 1 != m.autodata});
+        for (const std::uint32_t base : {kStackBase, kSentinelBase, kScratchBase, kOtherBase})
+            if (!has(base)) windows_.push_back({base, kWindow, {}, nullptr, base == kSentinelBase});   // (DataPlace::Stack: the data segment's)
+        windows_.push_back({kGdtAddress, pages(m.gdt.size()), m.gdt, nullptr});
+        if (m.real_mode) {
+            real_mode_table_ = real_mode_ldt();
+            windows_.push_back({kScratchLdtAddress, real_mode_table_.size(), real_mode_table_, nullptr});
+        }
+        std::size_t total = 0;
+        for (const Window& w : windows_) total += w.size;
+        memory_.reset(static_cast<std::uint8_t*>(::operator new(total, std::align_val_t{emulator::kPage})));
+        std::memset(memory_.get(), 0, total);
+        std::uint8_t* at = memory_.get();
+        for (Window& w : windows_) {
+            w.host = at;
+            at += w.size;
+            if (!w.holds.empty()) std::memcpy(w.host, w.holds.data(), w.holds.size());
+            emu::unicorn::check(emu::unicorn::api().uc_mem_map_ptr(engine(), w.base, w.size, UC_PROT_ALL, w.host), "uc_mem_map_ptr");
+        }
+        set_tables(*uc_, m);
+        start_ = uc_->context_save();
+        seat_.emplace(engine());
+    }
+
+    Uc& uc() { return *uc_; }
+    const Loaded* module() const { return module_.get(); }
+    native_win16::Seat& seat() { return *seat_; }
+    bool has(std::uint64_t base) const {
+        return std::any_of(windows_.begin(), windows_.end(), [&](const Window& w) { return w.base == base; });
+    }
+    // Bytes were written from here: code translated from them goes.
+    void forget(std::uint64_t at, std::uint64_t size) { native_trace::forget_code(engine(), at, at + size); }
+
+    // After a run: the windows it added unmapped, memory and registers as they were. False when that cannot be done: the machine is not kept.
+    bool put_back() {
+        const emu::unicorn::Api& api = emu::unicorn::api();
+        uc_mem_region* regions = nullptr;
+        std::uint32_t count = 0;
+        if (api.uc_mem_regions(engine(), &regions, &count) != UC_ERR_OK) return false;
+        const std::vector<uc_mem_region> mapped(regions, regions + count);
+        api.uc_free(regions);
+        std::size_t own = 0;
+        for (const uc_mem_region& r : mapped) {
+            const std::uint64_t size = r.end - r.begin + 1;
+            const auto it = std::find_if(windows_.begin(), windows_.end(), [&](const Window& w) { return w.base == r.begin; });
+            if (it != windows_.end()) {
+                if (it->size != size || r.perms != UC_PROT_ALL) return false;
+                ++own;
+            } else if (api.uc_mem_unmap(engine(), r.begin, size) != UC_ERR_OK) {
+                return false;
+            }
+        }
+        if (own != windows_.size()) return false;
+        static constexpr std::array<std::uint8_t, emulator::kPage> kZeros{};
+        for (const Window& w : windows_) {
+            if (!w.code) forget(w.base, w.size);   // (what the next run is given is written there before it starts)
+            for (std::size_t page = 0; page < w.size; page += emulator::kPage) {
+                const std::size_t held = page < w.holds.size() ? std::min<std::size_t>(w.holds.size() - page, emulator::kPage) : 0;
+                if ((held == 0 || std::memcmp(w.host + page, w.holds.data() + page, held) == 0) &&
+                    std::memcmp(w.host + page + held, kZeros.data(), emulator::kPage - held) == 0)
+                    continue;
+                if (held) std::memcpy(w.host + page, w.holds.data() + page, held);
+                std::memset(w.host + page + held, 0, emulator::kPage - held);
+                if (w.code) forget(w.base + page, emulator::kPage);
+            }
+        }
+        uc_->context_restore(*start_);
+        constexpr unsigned kRunsBetweenFlushes = 512;   // (the code of every function run so far takes memory)
+        if (++runs_ % kRunsBetweenFlushes == 0) uc_->ctl_flush_tb();
+        return true;
+    }
+
+private:
+    struct Window {
+        std::uint64_t base;
+        std::size_t size;
+        ByteView holds;   // what it holds before a run, zeros after it (the module's, or real_mode_table_)
+        std::uint8_t* host;
+        bool code = false;   // a code segment of the module's, or where its calls of Windows land (hundreds of zeros translated at each place)
+    };
+    struct Release {
+        void operator()(std::uint8_t* p) const { ::operator delete(p, std::align_val_t{emulator::kPage}); }
+    };
+    uc_engine* engine() const { return static_cast<uc_engine*>(uc_->handle()); }
+
+    std::shared_ptr<const Loaded> module_;
+    Bytes real_mode_table_;
+    std::vector<Window> windows_;
+    std::unique_ptr<std::uint8_t, Release> memory_;   // (the engine is closed before it goes)
+    std::unique_ptr<Uc> uc_;
+    std::unique_ptr<Uc::Context> start_;
+    std::optional<native_win16::Seat> seat_;
+    unsigned runs_ = 0;
+};
 
 // ---- the 16-bit branch log ----------------------------------------------------------------------------------------------------------
 // For each conditional jump of the function itself, which way it went and what the comparison before it compared (for the input
@@ -848,11 +972,47 @@ struct Runner::Impl {
         return machine;
     }
 
+    std::vector<std::unique_ptr<KeptMachine>> kept;   // machines no run is using, the last used at the end (guarded by `lock`)
+
+    // A machine with the module laid out; none where such a machine cannot be kept (the run lays out one of its own).
+    std::unique_ptr<KeptMachine> take(const std::shared_ptr<const Loaded>& of) {
+        static const bool off = env::flag("CB_NO_KEPT_MACHINES");
+        if (off || env.open_engine || emu::unicorn::is_own()) return nullptr;
+        {
+            const std::lock_guard<std::mutex> hold(lock);
+            for (auto it = kept.rbegin(); it != kept.rend(); ++it) {
+                if ((*it)->module() != of.get()) continue;
+                std::unique_ptr<KeptMachine> found = std::move(*it);
+                kept.erase(std::next(it).base());
+                return found;
+            }
+        }
+        return std::make_unique<KeptMachine>(new_machine(), of);
+    }
+
+    // Takes a machine back after a run that ended as it should.
+    void give_back(std::unique_ptr<KeptMachine> machine) {
+        try {
+            if (!machine->put_back()) return;
+        } catch (const Error& e) {   // not put back: the next run makes its own
+            log::debug(std::format("windows16: a machine was not kept: {}", e.what()));
+            return;
+        }
+        static const std::size_t most = 2 * std::max<std::size_t>(std::thread::hardware_concurrency(), 1);   // (each thread runs an original and its rebuild)
+        std::unique_ptr<KeptMachine> oldest;   // (closed outside the lock)
+        const std::lock_guard<std::mutex> hold(lock);
+        if (kept.size() >= most) {
+            oldest = std::move(kept.front());
+            kept.erase(kept.begin());
+        }
+        kept.push_back(std::move(machine));
+    }
+
     std::shared_ptr<const Loaded> module(const std::filesystem::path& path, DataPlace data_place = DataPlace::Window) {
         std::error_code ec;
         const std::uint64_t size = std::filesystem::file_size(path, ec);
         if (ec) throw NotFoundError(path, ec.value());
-        const auto written = cb::fs::last_write_time(path, ec);
+        const auto written = cb::fs::last_write_time(path, ec);   // (not the library's: GCC's gives whole seconds, and a program built again within one was the old one)
         if (ec) throw NotFoundError(path, ec.value());
         // (a file system's clock moves in steps, 4 ms on Linux: a file written just now may be written again without its time showing it)
         const auto age = std::filesystem::file_time_type::clock::now() - written;
@@ -918,7 +1078,13 @@ namespace {
 class Execution {
 public:
     Execution(Runner::Impl& runner, std::shared_ptr<const Loaded> module, const Setup& setup, const ImportStub& stub)
-        : runner_(runner), mod_(std::move(module)), setup_(setup), stub_(stub), machine_(runner.new_machine()), uc_(*machine_) {}
+        : runner_(runner), mod_(std::move(module)), setup_(setup), stub_(stub), kept_(runner.take(mod_)),
+          machine_(kept_ ? nullptr : runner.new_machine()), uc_(kept_ ? kept_->uc() : *machine_) {}
+    ~Execution() {
+        if (kept_ && ended_) runner_.give_back(std::move(kept_));
+    }
+    Execution(const Execution&) = delete;
+    Execution& operator=(const Execution&) = delete;
 
     // The function as the setup names it: its segment and offset; nullopt for an ordinal the entry table does not have.
     std::optional<CodePoint> locate(const Function& f) const {
@@ -938,7 +1104,7 @@ public:
         seg_ = where.segment;
         offset_ = where.offset;
         cs_base_ = mod_->base_of_segment(seg_);
-        lay_out(uc_, *mod_);
+        if (!kept_) lay_out(uc_, *mod_);
         ds_sel_ = mod_->autodata ? mod_->selector_of(mod_->autodata) : selector(kStackSlot);
         if (ds_sel_ == 0) ds_sel_ = selector(kStackSlot);   // DGROUP; the stack's where the module has none
         const std::optional<std::uint32_t> data_base = mod_->data_base();
@@ -986,16 +1152,27 @@ public:
         o.handlers.on_intercept = [this](std::int64_t address, std::int64_t n) { answer(address, n); };
         o.handlers.on_interrupt = [this](std::int64_t number, std::int64_t n) { interrupt(number, n); };
         o.handlers.on_own = [this](std::int64_t address, std::int64_t n) { return own(address, n); };
-        native_win16::Run recorder(static_cast<uc_struct*>(uc_.handle()), std::move(o));
-        // (the branch log and the ports' device model are this module's own hooks, attached after the recorder's)
         std::unique_ptr<BranchLog> branch_log;
         if (setup_.branches) {
             rec_.branches.emplace();
             branch_log = std::make_unique<BranchLog>(*rec_.branches, cs_base_, *setup_.branches);
             BranchLog* log = branch_log.get();
-            uc_.hook_add_code([log](Uc& machine, std::uint64_t address, std::uint32_t) { log->step(machine, address); },
-                              static_cast<std::uint64_t>(cs_base_) + setup_.branches->lo, static_cast<std::uint64_t>(cs_base_) + setup_.branches->hi - 1);
+            o.on_step = [this, log](std::uint64_t address) { log->step(uc_, address); };
+            o.step_lo = static_cast<std::uint64_t>(cs_base_) + setup_.branches->lo;
+            o.step_hi = static_cast<std::uint64_t>(cs_base_) + setup_.branches->hi - 1;
         }
+        if (kept_) o.seat = &kept_->seat();
+        native_win16::Run recorder(static_cast<uc_struct*>(uc_.handle()), std::move(o));
+        const auto start = [&](std::uint64_t at) {
+            try {
+                uc_.emu_start(at, kSentinelBase, 0, static_cast<std::uint64_t>(setup_.insn_cap) + 1);
+            } catch (const UcFault&) {
+                if (std::exception_ptr e = recorder.step_raised()) std::rethrow_exception(e);
+                throw;
+            }
+            if (std::exception_ptr e = recorder.step_raised()) std::rethrow_exception(e);
+        };
+        // (the ports' device model has hooks of its own, attached after the recorder's: asked when a port is used, not in the code translated)
         std::unique_ptr<ports16::Devices> devices;
         std::unique_ptr<ports16::PortHooks> port_hooks;
         if (setup_.ports) {
@@ -1011,7 +1188,7 @@ public:
             std::vector<std::uint16_t> pargs = call.args;
             enter(*at, pargs);
             try {
-                uc_.emu_start(at->offset, kSentinelBase, 0, static_cast<std::uint64_t>(setup_.insn_cap) + 1);
+                start(at->offset);
             } catch (const UcFault&) {   // a prelude that faults has done what it did
             }
             if (std::exception_ptr e = recorder.raised()) std::rethrow_exception(e);   // what a callback raised in it
@@ -1039,7 +1216,7 @@ public:
 
         std::optional<std::string> failed;
         try {
-            uc_.emu_start(offset_, kSentinelBase, 0, static_cast<std::uint64_t>(setup_.insn_cap) + 1);
+            start(offset_);
         } catch (const UcFault& e) {
             failed = e.what();
         }
@@ -1069,6 +1246,7 @@ public:
         rec_.dx_ax = (static_cast<std::uint32_t>(low16(uc_.reg_read(r.edx))) << 16) | rec_.ax;
         rec_.n_imports = mod_->imports.size();
         if (devices) rec_.io = std::vector<ports16::LogEntry>(devices->log().begin(), devices->log().end());
+        ended_ = true;
         return std::move(rec_);
     }
 
@@ -1085,8 +1263,9 @@ private:
         if (setup_.data_end && data_base) {
             const std::uint32_t base = *data_base;
             const std::uint32_t start = setup_.data_image.empty() ? setup_.data_end->image_end : static_cast<std::uint32_t>(setup_.data_image.size());
-            for (std::uint64_t page = (static_cast<std::uint64_t>(base) + start) & ~std::uint64_t{0xFFF}; page < static_cast<std::uint64_t>(base) + kWindow; page += 0x1000)
-                map_if_free(uc_, page, 0x1000);
+            if (!kept_ || !kept_->has(base))   // (a window of a kept machine is mapped whole)
+                for (std::uint64_t page = (static_cast<std::uint64_t>(base) + start) & ~std::uint64_t{0xFFF}; page < static_cast<std::uint64_t>(base) + kWindow; page += 0x1000)
+                    map_if_free(uc_, page, 0x1000);
             if (setup_.data_end->segment_end > start) uc_.mem_write(base + start, Bytes(setup_.data_end->segment_end - start, 0));
             if (setup_.data_end->segment_end < kWindow) {
                 const Bytes& tail = runner_.tail(base, setup_.data_end->segment_end);
@@ -1105,6 +1284,7 @@ private:
             }
             try {
                 uc_.mem_write(at, init.data);
+                if (kept_) kept_->forget(at, init.data.size());
             } catch (const UcFault&) {   // nothing mapped there: not an input
             }
         }
@@ -1594,8 +1774,10 @@ private:
     std::shared_ptr<const Loaded> mod_;
     const Setup& setup_;
     const ImportStub& stub_;
-    std::unique_ptr<Uc> machine_;
+    std::unique_ptr<KeptMachine> kept_;
+    std::unique_ptr<Uc> machine_;   // where none is kept
     Uc& uc_;
+    bool ended_ = false;   // the run came to its end: nothing of it is left on the machine but what put_back finds
     Trace16 rec_;
     std::uint32_t seg_ = 0, offset_ = 0, cs_base_ = 0;
     std::uint16_t ds_sel_ = 0;

@@ -920,6 +920,33 @@ CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
     CB_CHECK_EQ(dt_has(text, "(uint2)(") ? string() : text, string());
 });
 
+// Two arguments pushed as one 32-bit number that starts inside an array of two words and goes past its end (SETUPX's 5:6BF8): the number itself, not what it
+// points to. Windows 95 failed at its first start, and its folders kept their short names.
+CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_number", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // get(&[bp-4]) / find([bp+6], &[bp-8], [bp-4]) / when 0: take(1, word [bp-8], dword [bp-6]) / take(2, the same) / get([bp-4])
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x56, 0x8D, 0x46, 0xFC, 0x50, 0xE8, 0x72, 0x00, 0xFF, 0x76, 0xFC, 0x8D, 0x46, 0xF8, 0x50, 0xFF, 0x76,
+                            0x06, 0xE8, 0x85, 0x00, 0x0B, 0xC0, 0x75, 0x16, 0x66, 0xFF, 0x76, 0xFA, 0xFF, 0x76, 0xF8, 0x6A, 0x01, 0xE8, 0x65, 0x00, 0x66, 0xFF, 0x76,
+                            0xFA, 0xFF, 0x76, 0xF8, 0x6A, 0x02, 0xE8, 0x59, 0x00, 0xFF, 0x76, 0xFC, 0xE8, 0x43, 0x00, 0x5E, 0xC9, 0xC2, 0x04, 0x00, 0xCC, 0xCC, 0xCC,
+                            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC0, 0xC2, 0x02, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC0, 0xC2, 0x08, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x33,
+                            0xC0, 0xC2, 0x06, 0x00};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\ta5\nF\t10000000\tasks\t4\t__stdcall16near\t2\nF\t10000080\tget\t2\t__stdcall16near\t2\n"
+                                          "F\t10000090\ttake\t8\t__stdcall16near\t2\nF\t100000a0\tfind\t6\t__stdcall16near\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "stack0xfff8 >> 0x10") && !dt_has(text, "*)stack0xfff8") ? string() : text, string());
+});
+
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
 // written there each time round.
 CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {

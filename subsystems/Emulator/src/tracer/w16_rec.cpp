@@ -42,8 +42,21 @@ static const std::vector<uint8_t> &pattern(uint64_t base) {
     return it->second;
 }
 
+struct W16Run;
+// What the hooks are given: whose run it is.
+struct W16Seat {
+    uc_engine *uc = nullptr;
+    W16Run *run = nullptr;
+    std::vector<uc_hook> hooks;
+};
+
 struct W16Run {
     uc_engine *uc = nullptr;
+    W16Seat own;                 // where it brought its own hooks
+    W16Seat *seat = nullptr;     // where it sits
+    cbt_w16_step step = nullptr;
+    uint64_t step_lo = 1, step_hi = 0;
+    bool stopped = false;        // stop() was called at this instruction
     int32_t eip_id = 0;
     bool near_fn = false, fill = false;
     int64_t cap = 0, gov_n = 0, gov_ceil = 0;
@@ -65,7 +78,6 @@ struct W16Run {
     int64_t hook_error = 0, uc_err = 0;
     std::vector<uint64_t> path, reads, writes, lazy;
     std::unordered_set<uint64_t> mapped;
-    std::vector<uc_hook> hooks;
     cbt_w16_result result;
 
     uint64_t eip() const { return reg(uc, eip_id); }
@@ -75,12 +87,11 @@ struct W16Run {
     int fire_intr(int64_t a, int64_t n) { return ctx_event ? ctx_event(user, CBT_W16_INTERRUPT, a, n) : on_intr(a, n); }
     bool has_own() const { return ctx_event ? ctx_own : on_own != nullptr; }
     int fire_own(int64_t a, int64_t n) { return ctx_event ? ctx_event(user, CBT_W16_OWN, a, n) : on_own(a, n); }
-    void stop() { ucl().emu_stop(uc); }
+    void stop() { stopped = true; ucl().emu_stop(uc); }
     void bump() { insn_count++; if (count) *count = insn_count; }
 };
 
-static void on_code(uc_engine *, uint64_t address, uint32_t, void *user) {
-    W16Run *r = static_cast<W16Run *>(user);
+static void at_instruction(W16Run *r, uint64_t address) {
     if (r->own_lo <= address && address < r->own_hi && r->has_own()) {
         // (a recorded-system context: the module's own code reached through a recorded far
         //  pointer -- that function of this side's build run, by name, redirected by the host)
@@ -129,8 +140,20 @@ static void on_code(uc_engine *, uint64_t address, uint32_t, void *user) {
         sh_step(r->shadow, r->uc, address, sh_segbase(r->shadow, r->uc, reg(r->uc, UC_X86_REG_CS)));
 }
 
+static void on_code(uc_engine *, uint64_t address, uint32_t, void *user) {
+    W16Run *r = static_cast<W16Seat *>(user)->run;
+    if (!r)
+        return;
+    r->stopped = false;
+    at_instruction(r, address);
+    if (r->step && r->step_lo <= address && address <= r->step_hi && !r->stopped && r->step(r->user, address))
+        r->stop();
+}
+
 static void on_intr(uc_engine *, uint32_t intno, void *user) {
-    W16Run *r = static_cast<W16Run *>(user);
+    W16Run *r = static_cast<W16Seat *>(user)->run;
+    if (!r)
+        return;
     if (r->fire_intr(int64_t(intno), r->insn_count)) {
         r->hook_error = 1;
         r->stop();
@@ -139,8 +162,8 @@ static void on_intr(uc_engine *, uint32_t intno, void *user) {
 
 // hook_limited + the shared hook_mem (reads=True, fill, no saved/static/quiet; n = insn_count).
 static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user) {
-    W16Run *r = static_cast<W16Run *>(user);
-    if (r->limit_fault)
+    W16Run *r = static_cast<W16Seat *>(user)->run;
+    if (!r || r->limit_fault)
         return;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     if ((address & 0xFFFF) + span > 0x10000 && address < r->snap_base) {   // past the end of a segment
@@ -182,7 +205,9 @@ static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, 
 }
 
 static bool on_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {
-    W16Run *r = static_cast<W16Run *>(user);
+    W16Run *r = static_cast<W16Seat *>(user)->run;
+    if (!r)
+        return false;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     uint64_t lo = address & ~(W_PAGE - 1), hi = (address + span - 1) & ~(W_PAGE - 1);
     int newly = 0;
@@ -257,7 +282,7 @@ CBT_API void *cbt_w16_begin(const cbt_w16_config *c) {
     return r;
 }
 
-static int w_add(W16Run *r, int type, void *cb, uint64_t begin, uint64_t end) {
+static int w_add(W16Seat *r, int type, void *cb, uint64_t begin, uint64_t end) {
     uc_hook h = 0;
     uc_err e = ucl().hook_add(r->uc, &h, type, cb, r, begin, end);
     if (e != UC_ERR_OK)
@@ -266,8 +291,7 @@ static int w_add(W16Run *r, int type, void *cb, uint64_t begin, uint64_t end) {
     return 0;
 }
 
-CBT_API int cbt_w16_attach(void *run) {
-    W16Run *r = static_cast<W16Run *>(run);
+static int w_hooks(W16Seat *r) {
     int e = w_add(r, UC_HOOK_CODE, (void *)on_code, 1, 0);
     if (!e)
         e = w_add(r, UC_HOOK_INTR, (void *)on_intr, 1, 0);
@@ -277,6 +301,51 @@ CBT_API int cbt_w16_attach(void *run) {
         e = w_add(r, UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED | UC_HOOK_MEM_FETCH_UNMAPPED,
                   (void *)on_unmapped, 1, 0);
     return e;
+}
+
+static int w_unhook(W16Seat *s) {
+    int bad = 0;
+    for (uc_hook h : s->hooks)
+        if (ucl().hook_del(s->uc, h) != UC_ERR_OK)
+            bad = 1;
+    s->hooks.clear();
+    return bad;
+}
+
+CBT_API int cbt_w16_attach(void *run) {
+    W16Run *r = static_cast<W16Run *>(run);
+    r->own.uc = r->uc;
+    r->own.run = r;
+    return w_hooks(&r->own);
+}
+
+CBT_API void *cbt_w16_seat_new(void *uch) {
+    W16Seat *s = new W16Seat();
+    s->uc = static_cast<uc_engine *>(uch);
+    if (w_hooks(s) == 0)
+        return s;
+    w_unhook(s);
+    delete s;
+    return nullptr;
+}
+
+CBT_API void cbt_w16_sit(void *run, void *seat) {
+    W16Run *r = static_cast<W16Run *>(run);
+    r->seat = static_cast<W16Seat *>(seat);
+    r->seat->run = r;
+}
+
+CBT_API void cbt_w16_seat_free(void *seat) {
+    W16Seat *s = static_cast<W16Seat *>(seat);
+    w_unhook(s);
+    delete s;
+}
+
+CBT_API void cbt_w16_set_step(void *run, cbt_w16_step step, uint64_t lo, uint64_t hi) {
+    W16Run *r = static_cast<W16Run *>(run);
+    r->step = step;
+    r->step_lo = lo;
+    r->step_hi = hi;
 }
 
 CBT_API void cbt_w16_set_context(void *run, void *user, cbt_w16_event_ctx event, int has_own) {
@@ -320,12 +389,10 @@ CBT_API const cbt_w16_result *cbt_w16_result_get(void *run) {
 
 CBT_API int cbt_w16_detach(void *run) {
     W16Run *r = static_cast<W16Run *>(run);
-    int bad = 0;
-    for (uc_hook h : r->hooks)
-        if (ucl().hook_del(r->uc, h) != UC_ERR_OK)
-            bad = 1;
-    r->hooks.clear();
-    return bad;
+    if (r->seat)
+        r->seat->run = nullptr;
+    r->seat = nullptr;
+    return w_unhook(&r->own);
 }
 
 CBT_API void cbt_w16_reset(void *run) {
@@ -338,6 +405,11 @@ CBT_API void cbt_w16_reset(void *run) {
     r->writes.clear();
 }
 
-CBT_API void cbt_w16_free(void *run) { delete static_cast<W16Run *>(run); }
+CBT_API void cbt_w16_free(void *run) {
+    W16Run *r = static_cast<W16Run *>(run);
+    if (r->seat)
+        r->seat->run = nullptr;
+    delete r;
+}
 
 }  // extern "C"

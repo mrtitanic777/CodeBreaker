@@ -484,10 +484,13 @@ void PrintC::opTypeCast(const PcodeOp *op)
     }
   }
   // CodeBreaker: a small array read whole as one number (`char head[2]`, read as a short). Its name alone is its address in C: what is there is read
-  // through a pointer. (D3DIM's _fltout gave the place of its buffer for the exponent in it.)
+  // through a pointer. (D3DIM's _fltout gave the place of its buffer for the exponent in it.) Only where the array's own name is printed: a number that
+  // starts inside the array and goes past its end is printed as its place in the frame, which is the number already. (SETUPX passed the high half of what a
+  // far pointer points to for the pointer's own, and Windows 95 failed at its first start.)
   const Varnode *in = op->getIn(0);
   const Symbol *whole = (in->isConstant() || in->isImplied()) ? (const Symbol *)0 : in->getHigh()->getSymbol();
-  if (whole != (const Symbol *)0 && whole->getType()->getMetatype() == TYPE_ARRAY && whole->getType()->getSize() == in->getSize() &&
+  if (whole != (const Symbol *)0 && in->getHigh()->getSymbolOffset() <= 0 && whole->getType()->getMetatype() == TYPE_ARRAY &&
+      whole->getType()->getSize() == in->getSize() &&
       dt->getMetatype() != TYPE_ARRAY && dt->getMetatype() != TYPE_STRUCT && dt->getSize() == in->getSize()) {
     AddrSpace *spc = glb->getDefaultDataSpace();
     pushOp(&dereference,op);

@@ -207,6 +207,7 @@ The output is the same.
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
 | `CB_NO_BACKDROP` | flag | The window: no translucent backdrop (Windows), no clear corners or shadow (Linux) |
+| `CB_NO_KEPT_MACHINES` | flag | Win16 runs: open a machine for every run, not keep them from one to the next (the same results, slower) |
 | `CB_NO_WORKERS` | flag | Do not start worker programs; do the work in this process |
 | `CB_OLD_WINDOWS` | flag | Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES, RSA and TLS, and the window drawn with GDI+ (to try both on a newer Windows) |
 | `CB_SHADER_CACHE` | flag | Cache translated shaders on disk (on by default; 0 turns it off) *(game runtime)* |

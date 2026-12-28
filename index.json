@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25517,
-      "publicHeaderLines": 8461,
+      "lines": 25518,
+      "publicHeaderLines": 8462,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1259,7 +1259,7 @@
       "exports": [],
       "linked": true,
       "files": 116,
-      "lines": 42521,
+      "lines": 42681,
       "publicHeaderLines": 3936,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -1456,10 +1456,10 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 68005,
-      "publicHeaderLines": 8409,
-      "largestFile": "src/cpu/own_x86.cpp",
-      "largestFileLines": 1838
+      "lines": 68352,
+      "publicHeaderLines": 8436,
+      "largestFile": "src/windows16.cpp",
+      "largestFileLines": 1988
     },
     {
       "binary": "Engine.lib",
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30980,
+      "lines": 30981,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649011,
+    "lines": 1649520,
     "exports": 112
   }
 }

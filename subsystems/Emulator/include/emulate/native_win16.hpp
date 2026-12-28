@@ -60,6 +60,23 @@ struct Options {
     tracer::Shadow* shadow = nullptr;                            // the path explorer's symbolic shadow, stepped on ordinary instructions
     std::optional<native_trace::AddressRange> own;               // a recorded-system context: the module's own code
     Handlers handlers;
+    std::function<void(std::uint64_t address)> on_step;          // each instruction in [step_lo, step_hi], after the recorder saw it (the branch log)
+    std::uint64_t step_lo = 1, step_hi = 0;
+    class Seat* seat = nullptr;                                  // the engine's own kept hooks; absent: hooks of this run's
+};
+
+// The recorder's hooks kept on an engine from one run to the next, so that the code the engine translated with them in it can be kept too.
+// Goes before the engine.
+class Seat {
+public:
+    explicit Seat(uc_struct* engine);   // EmulationError when Unicorn refuses a hook
+    Seat(const Seat&) = delete;
+    Seat& operator=(const Seat&) = delete;
+    ~Seat();
+    void* handle() const { return handle_; }
+
+private:
+    void* handle_;
 };
 
 // What a run recorded.
@@ -92,6 +109,8 @@ public:
     // What a handler threw, or null; the first is kept and cleared by this call. Also brings the governor's count
     // back from the recorder.
     std::exception_ptr raised();
+    // What on_step threw, or null; cleared by this call. It ended that start of the engine.
+    std::exception_ptr step_raised();
     Trace collect();
     // Hooks off. Throws EmulationError if one cannot be taken off.
     void detach();

@@ -2,6 +2,7 @@
 #include "emulate/native_win16.hpp"
 
 #include <format>
+#include <utility>
 
 #include "core/error.hpp"
 #include "emulate/tracer/cbtrace.h"
@@ -13,7 +14,7 @@ using native_trace::Access;
 struct Run::Impl {
     Options options;
     void* handle = nullptr;
-    std::exception_ptr raised;
+    std::exception_ptr raised, step_raised;
     std::int64_t count = 0;                        // the recorder updates it as the run goes
     std::vector<std::uint64_t> intercept;          // the recorder reads it for the life of the run
     std::int64_t state[3] = {0, 0, 0};
@@ -38,7 +39,22 @@ struct Run::Impl {
     static int trampoline(void* user, int kind, std::int64_t a, std::int64_t n) {
         return static_cast<Impl*>(user)->event(kind, a, n);
     }
+    static int step(void* user, std::uint64_t address) {
+        Impl& s = *static_cast<Impl*>(user);
+        try {
+            s.options.on_step(address);
+            return 0;
+        } catch (...) {   // an isolation boundary: carried out of the run, rethrown by the caller
+            s.step_raised = std::current_exception();
+            return 1;
+        }
+    }
 };
+
+Seat::Seat(uc_struct* engine) : handle_(cbt_w16_seat_new(engine)) {
+    if (handle_ == nullptr) throw EmulationError("cbtrace: a 16-bit hook could not be attached");
+}
+Seat::~Seat() { cbt_w16_seat_free(handle_); }
 
 Run::Run(uc_struct* engine, Options options) : impl_(std::make_unique<Impl>()) {
     CB_ASSERT(options.governor != nullptr, "a 16-bit run needs a governor");
@@ -71,7 +87,10 @@ Run::Run(uc_struct* engine, Options options) : impl_(std::make_unique<Impl>()) {
     s.handle = cbt_w16_begin(&c);
     if (s.handle == nullptr) throw EmulationError("cbtrace: a 16-bit run could not be set up");
     cbt_w16_set_context(s.handle, &s, &Impl::trampoline, o.own && o.handlers.on_own ? 1 : 0);
-    if (const int e = cbt_w16_attach(s.handle)) {
+    if (o.on_step) cbt_w16_set_step(s.handle, &Impl::step, o.step_lo, o.step_hi);
+    if (o.seat != nullptr) {
+        cbt_w16_sit(s.handle, o.seat->handle());
+    } else if (const int e = cbt_w16_attach(s.handle)) {
         cbt_w16_free(s.handle);
         s.handle = nullptr;
         throw EmulationError(std::format("cbtrace: a 16-bit hook could not be attached (unicorn error {})", e));
@@ -94,6 +113,8 @@ std::exception_ptr Run::raised() {
     s.raised = nullptr;
     return e;
 }
+
+std::exception_ptr Run::step_raised() { return std::exchange(impl_->step_raised, nullptr); }
 
 Trace Run::collect() {
     Impl& s = *impl_;

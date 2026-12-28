@@ -1394,11 +1394,115 @@ static std::optional<std::int64_t> callers_push(const NeDescription& d, SegOff p
     return best->first;
 }
 
+// Bytes of arguments a far function's callers push, for one that begins by taking its return address off the stack: the stack followed word by word from
+// the entry to its return, or to the frame (`push bp / mov bp, sp`) of the body it runs into, whose return is read as any other's. What the return leaves of the
+// stack its caller made is the answer, whatever was taken off and put on before it. nullopt when the way there is not plain (a call, a use of SP) or
+// when the return address is not on top again.
+//   Windows 95 USER.55 (EnumChildWindows): `pop eax / pop edx / pop ecx / pop bx / push 0 / push 0 / push bx / jmp D40`, there `push eax / retf 6`: ten bytes
+//   (its `retf 6` alone gave the C of OLESVR three words to push, and Object Packager crashed when it closed). KEYBOARD.129 (VkKeyScan):
+//   `pop ebx / push ecx / push ebx`, then a body that ends `retf 6`: two.
+std::optional<std::int64_t> taken_by_the_stack(const Code16& code, std::int64_t off) {
+    constexpr int kReturnLow = 0, kReturnHigh = 1, kFirstArgument = 2, kUnknown = -1;   // a word: which one of the caller's stack it was
+    std::vector<int> pushed;       // the words on top of what is left of the caller's stack
+    int left = kReturnLow;         // the first word of the caller's stack that is still there
+    std::map<std::string, int, std::less<>> held;   // what a register's word is: "ax", and "+ax" for the upper word of EAX
+    const auto pop = [&] {
+        if (pushed.empty()) return left++;
+        const int word = pushed.back();
+        pushed.pop_back();
+        return word;
+    };
+    const auto word_reg = [](std::string_view r) { return eq_any(r, {"ax", "bx", "cx", "dx", "si", "di", "bp"}); };
+    const auto wide_reg = [&](std::string_view r) { return r.size() == 3 && r[0] == 'e' && word_reg(r.substr(1)); };
+    const auto segment_reg = [](std::string_view r) { return eq_any(r, {"cs", "ds", "es", "fs", "gs", "ss"}); };
+    const auto value = [&](const std::string& r) { const auto at = held.find(r); return at == held.end() ? kUnknown : at->second; };
+    const auto changed = [&](std::string_view first) {
+        if (wide_reg(first)) held.erase("+" + std::string(first.substr(1)));
+        const std::string_view low = wide_reg(first) ? first.substr(1) : first;
+        if (word_reg(low)) held.erase(std::string(low));
+        else if (first.size() == 2 && (first[1] == 'l' || first[1] == 'h')) held.erase(std::string{first[0], 'x'});
+        else if (first == "es") held.erase("es");
+    };
+    // What a return here (which removes `more` bytes besides its address) leaves the caller without.
+    const auto removed = [&](std::int64_t more) -> std::optional<std::int64_t> {
+        if (more < 0) return std::nullopt;
+        int back = left;
+        const std::size_t own = pushed.size();
+        const auto top = [&](std::size_t k) { return k < own ? pushed[own - 1 - k] : back + static_cast<int>(k - own); };
+        if (top(0) != kReturnLow || top(1) != kReturnHigh) return std::nullopt;
+        const std::int64_t words = 2 * (static_cast<std::int64_t>(left) - kFirstArgument) - 2 * (static_cast<std::int64_t>(own) - 2) + more;
+        return words >= 0 ? std::optional<std::int64_t>(words) : std::nullopt;
+    };
+    std::int64_t at = off;
+    bool taken = false;   // its return address was taken off
+    for (int steps = 0; steps < 40 && 0 <= at && at < code.size(); ++steps) {
+        const Insn* ip = code.one(at);
+        if (ip == nullptr) return std::nullopt;
+        const Insn& i = *ip;
+        const std::string_view op = i.op_str;
+        if (!taken && steps > 5) return std::nullopt;
+        if (i.mn == "jmp") {
+            if (!is_num_lit(op)) return std::nullopt;
+            at = number_of(op).value_or(0) & 0xFFFF;
+            continue;
+        }
+        if (i.mn == "retf") return taken ? removed(op.empty() ? 0 : number_of(op).value_or(-1)) : std::nullopt;
+        if (i.mn == "pop") {
+            const int low = pop();
+            if (wide_reg(op)) {
+                const int high = pop();
+                held[std::string(op.substr(1))] = low;
+                held["+" + std::string(op.substr(1))] = high;
+            } else if (word_reg(op) || op == "es") {
+                held[std::string(op)] = low;
+            } else {
+                return std::nullopt;
+            }
+            if (low == kReturnLow) taken = true;
+        } else if (i.mn == "push") {
+            if (op == "bp" && taken) {   // (the body's frame)
+                const Insn* next = code.one(i.end());
+                if (next == nullptr || next->mn != "mov" || next->op_str != "bp, sp") return std::nullopt;
+                const Return body = returns(code, at, 0x4000, Distance::Far);
+                if (body.kind != std::optional<Distance>(Distance::Far)) return std::nullopt;
+                return removed(body.pops);
+            }
+            if (wide_reg(op)) {
+                pushed.push_back(value("+" + std::string(op.substr(1))));
+                pushed.push_back(value(std::string(op.substr(1))));
+            } else if (word_reg(op) || segment_reg(op)) {
+                pushed.push_back(value(std::string(op)));
+            } else {   // (a number, or memory: a word, or two under a 66h)
+                const std::int64_t end = std::min<std::int64_t>(i.end(), at + 4);
+                bool wide = false;
+                for (std::int64_t k = at; k < end; ++k) {
+                    const std::uint8_t byte = static_cast<std::uint8_t>(code.bytes()[static_cast<std::size_t>(k)]);
+                    if (byte == 0x66) wide = true;
+                    if (byte != 0x66 && byte != 0x67 && byte != 0x26 && byte != 0x2E && byte != 0x36 && byte != 0x3E && byte != 0x64 && byte != 0x65) break;
+                }
+                pushed.insert(pushed.end(), wide ? 2 : 1, kUnknown);
+            }
+        } else if (eq_any(i.mn, {"mov", "xor", "sub", "add", "and", "or", "movzx", "movsx", "lea", "shl", "shr", "inc", "dec"})) {
+            const std::string_view first = before_comma(op);
+            if (contains(first, "sp")) return std::nullopt;
+            changed(first);
+        } else if (eq_any(i.mn, {"cbw", "cwde"})) {
+            changed("eax");
+        } else if (eq_any(i.mn, {"cwd", "cdq"})) {
+            changed("edx");
+        } else if (!eq_any(i.mn, {"nop", "cmp", "test", "je", "jne", "jcxz"})) {
+            return std::nullopt;
+        }
+        at = i.end();
+    }
+    return std::nullopt;
+}
+
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and jumps
 // on: `pop bx / pop dx` (the return address), `push`es (the words it adds), `push dx / push bx`, then `jmp` / `ljmp` to the
 // function that does the work (USER's 1:0110 adds a 0 and goes to BeginPaint's body at 1:75C8). What the target removes, less
 // the words the thunk added. nullopt when it is not such a thunk.
-std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind) {
+static std::optional<std::int64_t> forwards_by_its_shape(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind) {
     // (relocated: a far jump's segment as the placeholder)
     const auto image = d.images.find(seg);
     const Code16& code = (image != d.images.end() && !image->second.empty()) ? d.relocated(seg) : d.loaded(seg);
@@ -1582,6 +1686,15 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     const std::int64_t pop = returns(d.loaded(tseg), toff, 600, made_far ? Distance::Far : kind).pops;
     if (pop < 0) return std::nullopt;   // (none met)
     return std::max<std::int64_t>(0, pop - 2 * added + 2 * taken);
+}
+
+std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind) {
+    if (const auto known = forwards_by_its_shape(d, seg, off, kind)) return known;
+    if (kind != Distance::Far) return std::nullopt;
+    const auto image = d.images.find(seg);
+    const Code16& code = (image != d.images.end() && !image->second.empty()) ? d.relocated(seg) : d.loaded(seg);
+    if (popped_by_hand(code, off, kind)) return std::nullopt;   // (what it takes by hand is counted beside its return, not here)
+    return taken_by_the_stack(code, off);
 }
 
 // (found by comparing what is read of USER, GDI and KERNEL's exports with the prototypes of the Windows 3.1 header: 285 of 292 agreed. LoadBitmap asks for the

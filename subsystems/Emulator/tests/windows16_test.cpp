@@ -890,6 +890,51 @@ std::string w16shadow_seen(const Run& r) {
 
 }  // namespace
 
+// A machine is kept from one run to the next: a run after others that wrote data and code, reached memory that was not there and asked
+// ports is the run a machine of its own gives.
+CB_TEST("emulate.windows16.a_run_in_a_kept_machine_is_the_run_in_a_fresh_one", [] {
+    fs::ScopedTempDir dir("kept_machine");
+    const sfs::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t place = 0x13A;
+    // mov ax, [40h] / inc word ptr [40h] / push 5678h / pop bx / mov ecx, 10040h / add ax, [ecx] / mov word ptr [ecx], 77h / in al, 60h (made: nop nop) / add ax, 1111h / retf
+    const Bytes code{0xA1, 0x40, 0, 0xFF, 0x06, 0x40, 0, 0x68, 0x78, 0x56, 0x5B, 0x66, 0xB9, 0x40, 0, 1, 0, 0x67, 0x03, 0x01,
+                     0x67, 0xC7, 0x01, 0x77, 0, 0x90, 0x90, 0x05, 0x11, 0x11, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + place));
+    fs::write_file(copy, bytes);
+
+    ProbeOptions plain;
+    plain.function = CodePoint{4, place};
+    plain.near_entry = false;
+    plain.data_place = DataPlace::Apart;
+    ProbeOptions data = plain;   // other data
+    data.mem_init = {MemoryInit{DataOffset{0x40}, Bytes{0x34, 0x12}}};
+    ProbeOptions patched = plain;   // other code: the port is asked, and 2222h added
+    patched.ports = true;
+    patched.mem_init = {MemoryInit{segment_base(4) + place + 25u, Bytes{0xE4, 0x60, 0x05, 0x22, 0x22}}};
+    const std::vector<ProbeOptions> kinds{plain, data, patched};
+    const auto seen = [](const Trace16& t) {
+        std::string out = std::format("{} {:x} {} ", static_cast<int>(t.ending), t.dx_ax, t.sp_delta);
+        for (const auto& r : t.observed.mem_reads) out += std::format("r{:x} ", r.addr);
+        for (const auto& l : t.observed.lazy_maps) out += std::format("m{:x} ", l.addr);
+        for (const auto& i : t.observed.path) out += std::format("{:x} ", i);
+        return out;
+    };
+    std::vector<std::string> fresh, recorded;
+    for (const ProbeOptions& o : kinds) {
+        fresh.push_back(seen(World().runner.probe(copy, o)));
+        recorded.push_back(w16shadow_seen(World().runner.recorded(copy, o)));
+    }
+    CB_CHECK(fresh[0] != fresh[1] && fresh[0] != fresh[2] && fresh[1] != fresh[2]);
+    World kept;
+    for (const std::size_t kind : {0, 1, 0, 2, 0, 2, 1, 1, 0, 0, 2, 2, 0}) {
+        kept.governor = {};
+        CB_CHECK_EQ(seen(kept.runner.probe(copy, kinds[kind])), fresh[kind]);
+        CB_CHECK_EQ(w16shadow_seen(kept.runner.recorded(copy, kinds[kind])), recorded[kind]);
+    }
+});
+
 // The shadow only watches: LZEXPAND's functions run with it and without it end alike, make the same calls and the same writes, in as many steps --
 // also where the shadow meets a selector no descriptor names (LZCOPY, an unmodelled call answering 2: it once stopped the run there).
 CB_TEST("emulate.windows16.a_run_with_its_shadow_is_the_same_run", [] {

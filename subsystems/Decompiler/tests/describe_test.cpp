@@ -457,6 +457,26 @@ CB_TEST("decompile.describe.an_entry_that_pushes_words_of_its_own_under_its_retu
     CB_CHECK_EQ(dsc::forwards(window, 1, 0, dsc::Distance::Far).value_or(-1), 14);
 });
 
+// A far function that takes its return address and arguments off the stack and puts others on it: what its callers push is counted from all of it, not
+// from its return alone. Object Packager crashed when it closed, for OLESVR passed EnumChildWindows three words of five.
+CB_TEST("decompile.describe.arguments_taken_off_and_put_on_again_are_counted_by_the_stack", [] {
+    const auto takes = [](Bytes code) {
+        dsc::NeDescription d;
+        d.segment_bytes[1] = std::move(code);
+        return dsc::forwards(d, 1, 0, dsc::Distance::Far).value_or(-1);
+    };
+    // Windows 95 USER.55: pop eax / pop edx / pop ecx / pop bx / push 0 / push 0 / push bx / test bx, bx / jne / push eax / xor ax, ax / retf 6
+    CB_CHECK_EQ(takes({0x66, 0x58, 0x66, 0x5A, 0x66, 0x59, 0x5B, 0x6A, 0x00, 0x6A, 0x00, 0x53, 0xEB, 0x00, 0x85, 0xDB, 0x75, 0x07,
+                       0x66, 0x50, 0x33, 0xC0, 0xCA, 0x06, 0x00, 0xCB}), 10);
+    // KEYBOARD.129: mov ax, ds / nop / mov es, ax / pop ebx / mov ecx, es:[4Fh] / push ecx / push ebx / jmp to a body with a frame that ends retf 6
+    CB_CHECK_EQ(takes({0x8C, 0xD8, 0x90, 0x8E, 0xC0, 0x66, 0x5B, 0x66, 0x26, 0x8B, 0x0E, 0x4F, 0x00, 0x66, 0x51, 0x66, 0x53, 0xEB, 0x00,
+                       0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x06, 0x00}), 2);
+    // its return address not on top again, a call on the way, and an ordinary function: nothing said
+    CB_CHECK_EQ(takes({0x66, 0x58, 0x5B, 0x66, 0x50, 0x53, 0xCA, 0x02, 0x00}), -1);
+    CB_CHECK_EQ(takes({0x66, 0x58, 0x66, 0x5A, 0x6A, 0x00, 0xE8, 0x03, 0x00, 0x66, 0x50, 0xCB, 0xC3}), -1);
+    CB_CHECK_EQ(takes({0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x06, 0x00}), -1);
+});
+
 // Win95 KEYBOARD's Inquire (2:03E4), `pop eax / pop ebx / push 1 / push ebx / push 0 / push eax / jmp far` to a body in segment 9 that ends `retf 8`: its
 // callers push a far pointer. The jump's target is the loader's to fill in; as the file has it, nothing was known, and USER's 3:0308 passed half the pointer.
 CB_TEST("decompile.describe.a_thunk_that_jumps_to_another_segment_takes_what_its_callers_push", [] {

@@ -235,7 +235,15 @@ typedef int (*cbt_w16_event_ctx)(void *user, int kind, int64_t a, int64_t n);
 CBT_API void cbt_w16_set_context(void *run, void *user, cbt_w16_event_ctx event, int has_own);
 
 CBT_API void *cbt_w16_begin(const cbt_w16_config *cfg);
+/* Called at each instruction in [lo, hi] once the recorder has seen it, unless the recorder stopped the run there: 0, or nonzero to stop the run. */
+typedef int (*cbt_w16_step)(void *user, uint64_t address);
+CBT_API void cbt_w16_set_step(void *run, cbt_w16_step step, uint64_t lo, uint64_t hi);
 CBT_API int cbt_w16_attach(void *run);                  /* code, interrupt, memory, unmapped */
+/* The same hooks kept on an engine from run to run, so that the code it translated with them in it stays good: they answer for the run that sits
+ * there, and do nothing while none does. The seat goes before its engine. */
+CBT_API void *cbt_w16_seat_new(void *uch);              /* NULL: a hook was refused */
+CBT_API void cbt_w16_sit(void *run, void *seat);        /* in place of attach; free or detach of the run leaves the seat */
+CBT_API void cbt_w16_seat_free(void *seat);
 CBT_API void cbt_w16_state(void *run, int64_t *out);    /* [0] hook_error, [1] uc_err, [2] gov_n */
 CBT_API const cbt_w16_result *cbt_w16_result_get(void *run);
 CBT_API int cbt_w16_detach(void *run);
