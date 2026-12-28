@@ -33,6 +33,7 @@ void put_in_frame(Lowered& function, Reg value, int local) {
         Operand place;
         place.kind = Operand::Kind::Memory;
         place.local = local;
+        place.base = BP;   // (with a place from BP when the frame is laid out)
         if (reads) {
             move.a = in(here);
             move.b = place;
