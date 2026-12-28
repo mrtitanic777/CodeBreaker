@@ -77,7 +77,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - A function our generator does not take yet goes to Open Watcom's. With `_fastcall` that is an error: Open Watcom's passes the arguments in other
   registers, and a caller made by another compiler would not agree with it.
   From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
-  of rebuilt modules has them.
+  of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
@@ -100,6 +100,28 @@ The exports are called with zeros only, so this says little about what they do w
 
 Far pointers are ordered by their offsets alone, as Microsoft C does it. A variable `_based(_segname("X"))` is read through ES, loaded from `seg X`; Microsoft's
 compiler loads ES from a word in the data segment where the variable is used once, which ours does not do yet.
+
+### Code for C that is not the original's own
+
+The decompiler's C has more variables than the original had, and far pointers taken apart into two words and put together again. Visual C++ 1.52c makes
+longer code of it than ours (measured on 1,006 functions of `NETDI`, `SHELL`, `VER` and `LZEXPAND`), so following it closer does not bring the originals'
+size back. With `-oh` beside `-zmsc -os` our generator goes further than Microsoft's. 16-bit builds have it on; without it nothing changes, and the comparison
+with Microsoft's code is made without it. In `cb_compiler_compare` the switch is an `h` in `/Oxsh`, which is no switch of Microsoft's.
+
+- A variable that only copies a segment register, or a parameter that nothing changes, gives way to it (`originals.cpp`). The function is made with and
+  without the second, and the shorter code is taken.
+- A far pointer made of two halves is reached through both, with numbers in the address; the halves of one pointer in memory are loaded with `les`.
+- Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
+- At the end a register that only carries something one instruction further goes (`shorter.cpp`).
+- Any local may have a register when the code gets shorter by it.
+
+| Module | Functions | The originals | Before | With `-oh` | The same as the original: before, now |
+|---|---|---|---|---|---|
+| `NETDI.DLL` | 812 | 192,888 | 223,643 | 209,942 | 25, 35 |
+| `VER.DLL` | 49 | 6,923 | 7,869 | 7,435 | 3, 3 |
+| `LZEXPAND.DLL` | 102 | 19,140 | 23,046 | 21,951 | 0, 0 |
+
+(Bytes of code, without the padding after functions.)
 
 ### What made the originals
 

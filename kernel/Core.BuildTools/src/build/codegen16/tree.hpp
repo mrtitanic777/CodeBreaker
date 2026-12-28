@@ -87,6 +87,7 @@ struct Node {
     bool same_segment = false;      // Call: of a far function in the caller's own segment
     bool of_variable = false;       // Call: its result was put in a variable that has other values too
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
+    bool of_code = false;           // SegmentOf: of a function's
     bool in_place = false;          // it is what `a *= b` gives
     Node* a = nullptr;
     Node* b = nullptr;
@@ -154,6 +155,9 @@ struct Function {
     SymbolId stack_check = 0;       // the routine that makes room for the variables and checks that there is some (without /Gs); 0: none
     bool check_by_cx = false;       // ... it is given the size in CX, not in AX: a _fastcall function's
     bool favour_size = false;
+    bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
+    bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
+    bool tries_every_local = false; // any local may get a register that makes the code shorter
     int processor = 2;              // 80286: 2, 80386: 3
     bool floating_stack = false;    // SS is not DS
     std::deque<Node> pool;          // what the tree is made of

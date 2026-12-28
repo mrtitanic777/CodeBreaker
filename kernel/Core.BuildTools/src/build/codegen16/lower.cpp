@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <deque>
 #include <format>
 #include <optional>
 #include <span>
@@ -225,6 +226,21 @@ private:
         return fresh(e, like, allowed).reg;
     }
 
+    // The far pointer in memory whose segment this is and whose offset is one of the terms, which goes; null when none is.
+    const Node* whole_pointer(const Node& segment, std::vector<const Node*>& terms) {
+        const Node& high = without_cast(segment);
+        if (high.op != Op::Load || high.a->op != Op::LocalAddress || register_at(*high.a)) return nullptr;
+        const auto it = std::ranges::find_if(terms, [&](const Node* t) {
+            const Node& low = without_cast(*t);
+            return low.op == Op::Load && low.a->op == Op::LocalAddress && low.a->local == high.a->local && low.a->value + 2 == high.a->value && !low.is_volatile && !high.is_volatile;
+        });
+        if (it == terms.end()) return nullptr;
+        Node& whole = made_.emplace_back(without_cast(**it));
+        whole.type = Type::Far;
+        terms.erase(it);
+        return &whole;
+    }
+
     // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
     Operand place(const Node& address, bool is_volatile = false) {
         Parts p;
@@ -234,6 +250,7 @@ private:
         m.is_volatile = is_volatile;
         const Node* base = p.far_base;
         const Node* segment = nullptr;
+        if (f_.shortest && base && base->op == Op::Cast && base->a->op == Op::MakeFar) base = base->a;
         if (base && base->op == Op::MakeFar) {
             segment = base->a;
             Parts inner;
@@ -244,6 +261,10 @@ private:
             p.value += inner.value;
             p.terms.insert(p.terms.end(), inner.terms.begin(), inner.terms.end());
             base = nullptr;
+            if (const Node* whole = f_.shortest && p.local < 0 ? whole_pointer(*segment, p.terms) : nullptr) {
+                base = whole;
+                segment = nullptr;
+            }
         } else if (base && base->op == Op::GlobalAddress) {
             if (p.symbol) throw NotYet("two names in an address");
             p.symbol = base->symbol;
@@ -377,7 +398,9 @@ private:
         case Op::GlobalAddress: case Op::CodeAddress:
             if (e.type != Type::Far) return address_of(e.symbol, e.value);
             break;
-        case Op::SegmentOf: return segment_of(e.symbol);
+        case Op::SegmentOf:
+            if (e.of_code && !f_.shortest) return fresh(e, DX);   // (a function's segment is loaded, a variable's is a number)
+            return segment_of(e.symbol);
         case Op::Load:
             if (const auto r = register_at(*e.a)) {
                 if (size == 1) {
@@ -427,7 +450,8 @@ private:
                 return in(t);
             }
             return copy(value(e));
-        case Op::GlobalAddress: case Op::CodeAddress: case Op::SegmentOf: case Op::Load: return copy(value(e));
+        case Op::SegmentOf: return copy(segment_of(e.symbol));
+        case Op::GlobalAddress: case Op::CodeAddress: case Op::Load: return copy(value(e));
         case Op::LocalAddress: {
             const Reg t = temp(allowed, like);
             emit(Mop::Lea, 2, in(t), local(e.local, e.value));
@@ -1862,7 +1886,8 @@ private:
             return 2;
         }
         if (size_of(e.type) != 2) throw NotYet("a record as an argument");
-        emit(Mop::Push, 2, e.op == Op::SegmentRegister ? in(static_cast<Reg>(e.value)) : value(e));
+        const Node& word = without_cast(e);
+        emit(Mop::Push, 2, word.op == Op::SegmentRegister ? in(static_cast<Reg>(word.value)) : value(e));
         return 2;
     }
 
@@ -2389,6 +2414,7 @@ private:
 
     const Function& f_;
     std::vector<Reg> home_;
+    std::deque<Node> made_;         // nodes that the function's tree has not
     bool at_bottom_ = false;        // in the test at a loop's end
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code

@@ -301,6 +301,7 @@ private:
         f_.windows_entry = windows_ || ( far_ && !in_registers && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
+        f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;   // (-oh)
         std::vector<SYM_HANDLE> parms;
         for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
             SYM_ENTRY p;
