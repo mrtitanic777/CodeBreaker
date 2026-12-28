@@ -19,6 +19,7 @@ public:
         look();
         find_together();
         put_in_order();
+        put_beside_results();
         for (std::size_t v = 0; v < count_; ++v) {
             out_.spread.push_back(spread(v));
             out_.is_parameter.push_back(f_.locals[v].parameter && !out_.is_replaced[v]);
@@ -27,6 +28,9 @@ public:
             out_.crowd.push_back(crowd(v));
             out_.beside.push_back(beside(v));
             out_.crowded_out.push_back(crowded_out(v));
+            out_.held_result.push_back(held_result(v));
+            out_.with_held.push_back(with_held(v).has_value());
+            out_.has_place.push_back(is_result(v) && is_crowded(v));
         }
         return std::move(out_);
     }
@@ -342,20 +346,47 @@ private:
     int times_given(std::size_t v) const {
         return static_cast<int>(std::ranges::count_if(f_.body, [&](const Step& s) { return s.value && gives(*s.value, v); }));
     }
+    bool held_result(std::size_t v) const { return is_result(v) && is_held(v); }
+    // A parameter read in several pieces of code, one of which works out with it a result that is then held: that result.
+    std::optional<std::size_t> with_held(std::size_t p) const {
+        if (!is_word_variable(p) || !on_stack(p) || times_given(p) > 0 || is_held(p)) return std::nullopt;
+        if (std::ranges::count_if(reads_, [&](const std::vector<int>& r) { return r[p] > 0; }) < 2) return std::nullopt;
+        for (const Step& s : f_.body) {
+            if (!s.value || !reads(*s.value, p)) continue;
+            for (std::size_t v = 0; v < count_; ++v)
+                if (gives(*s.value, v) && held_result(v)) return v;
+        }
+        return std::nullopt;
+    }
+    // Such a parameter has its register first when it is the only one that is read, or when the result is the low word of a long.
+    void put_beside_results() {
+        std::size_t read = 0;
+        for (std::size_t v = 0; v < count_; ++v)
+            if (on_stack(v) && std::ranges::any_of(reads_, [&](const std::vector<int>& r) { return r[v] > 0; })) ++read;
+        for (std::size_t p = 0; p < count_; ++p) {
+            const auto v = with_held(p);
+            if (v && (read == 1 || f_.locals[*v].room > 0) && out_.place[p] > out_.place[*v]) std::swap(out_.place[p], out_.place[*v]);
+        }
+    }
+    bool is_result(std::size_t v) const {
+        if (!is_word_variable(v) || f_.locals[v].arrives() || times_given(v) != 1) return false;
+        return std::ranges::any_of(f_.body, [&](const Step& s) { return s.value && gives(*s.value, v) && has_call(*s.value); });
+    }
     // Three variables or more for two registers, where ways meet again: one that goes on over a call to another piece of code has a register only
     // when it is read after a call inside a piece that has no more than two of them.
-    bool crowded_out(std::size_t v) const {
+    bool crowded_out(std::size_t v) const { return f_.locals[v].room > 0 ? !held_result(v) : is_crowded(v) && is_held(v); }
+    bool is_crowded(std::size_t v) const {
         if (!is_word_variable(v) || f_.locals[v].arrives() != f_.locals[v].parameter || f_.locals[v].passed >= 0 || !ways_meet()) return false;
-        if (times_given(v) != (f_.locals[v].parameter ? 0 : 1) || !is_held(v)) return false;
+        if (times_given(v) != (f_.locals[v].parameter ? 0 : 1)) return false;
         int all = 0;
-        const auto [from, to] = stretch(v);
+        const std::size_t to = stretch(v).second;
         for (std::size_t x = 0; x < count_; ++x) {
             if (!is_word_variable(x)) continue;
             const auto [first, last] = stretch(x);
             int reads = 0;
             for (std::size_t b = 0; b < blocks_; ++b) reads += reads_[b][x];
             const bool beside = x != v && first == last && reads > 1;   // (it has a register of its own there)
-            if (reads > 0 && !beside && first <= to && last >= from) ++all;
+            if (reads > 0 && !beside && first <= to) ++all;   // (what comes only after it is no matter)
         }
         if (all < 3 || std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) < 2) return false;
         std::size_t block = blocks_;

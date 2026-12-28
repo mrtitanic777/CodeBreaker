@@ -110,6 +110,7 @@ public:
         work_out();
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
+        narrow_longs();
         number_before_call();
         use_at_once();
         test_results();
@@ -147,6 +148,80 @@ private:
             }
         }
         std::erase_if(f_.body, [](const Step& s) { return s.kind == Step::Kind::Evaluate && (!s.value || !has_effect(*s.value)); });
+    }
+
+    // --- a long of which only the low word is ever read: a word, with the place of a long ---
+    // What is done with a long: `low` reads of its low word, `given` whole values it is given as steps of their own, `others` anything else.
+    struct LongUse {
+        int low = 0, given = 0, others = 0;
+        int block = 0;         // the straight piece of code it was given last
+        bool across = false;   // read in another one
+    };
+    void count_long(const Node& e, std::vector<LongUse>& of, bool is_step, int block) {
+        const auto local_of = [](const Node& x) { return x.op == Op::LocalAddress ? x.local : -1; };
+        const auto use = [&](int local) -> LongUse& { return of[static_cast<std::size_t>(local)]; };
+        const auto read_low = [&](LongUse& u) {
+            ++u.low;
+            u.across = u.across || u.block != block;
+        };
+        if (e.op == Op::Cast && size_of(e.type) == 2 && e.a->op == Op::Load && size_of(e.a->type) == 4 && local_of(*e.a->a) >= 0 && e.a->a->value == 0) {
+            read_low(use(local_of(*e.a->a)));
+            return;
+        }
+        if (e.op == Op::Load && local_of(*e.a) >= 0) {
+            if (size_of(e.type) == 2 && e.a->value == 0) read_low(use(e.a->local));
+            else ++use(e.a->local).others;
+            return;
+        }
+        if (e.op == Op::Assign && local_of(*e.a) >= 0) {
+            LongUse& u = use(e.a->local);
+            ++(is_step && size_of(e.type) == 4 && e.a->value == 0 ? u.given : u.others);
+            u.block = block;
+            count_long(*e.b, of, false, block);
+            return;
+        }
+        if (e.op == Op::LocalAddress) ++use(e.local).others;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) count_long(*k, of, false, block);
+        for (const Node* k : e.arguments) count_long(*k, of, false, block);
+    }
+    void narrow_longs() {
+        std::vector<LongUse> of(f_.locals.size());
+        int block = 0;
+        for (const Step& s : f_.body) {
+            if (s.value) count_long(*s.value, of, s.kind == Step::Kind::Evaluate, block);
+            if (s.kind != Step::Kind::Evaluate) ++block;
+        }
+        std::vector<bool> narrow(f_.locals.size(), false);
+        for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+            const Local& l = f_.locals[i];
+            const bool shares = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == static_cast<int>(i); });
+            narrow[i] = l.size == 4 && !l.arrives() && !l.is_volatile && !l.is_record && !shares && (of[i].low > 1 || of[i].across) && of[i].given > 0 && of[i].others == 0;
+        }
+        if (std::ranges::find(narrow, true) == narrow.end()) return;
+        for (Step& s : f_.body) {
+            if (!s.value) continue;
+            if (s.kind == Step::Kind::Evaluate && s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress && narrow[static_cast<std::size_t>(s.value->a->local)]) {
+                s.value->type = Type::I16;
+                s.value->b = convert(s.value->b, Type::I16);
+            }
+            read_low_words(s.value, narrow);
+        }
+        for (std::size_t i = 0; i < narrow.size(); ++i) {
+            if (!narrow[i]) continue;
+            Local& l = f_.locals[i];
+            l.type = Type::I16;
+            l.size = 2;
+            l.room = 4;
+            l.has_place = true;
+        }
+        work_out();
+    }
+    static void read_low_words(Node* e, const std::vector<bool>& narrow) {
+        if (e->op == Op::Load && size_of(e->type) == 4 && e->a->op == Op::LocalAddress && narrow[static_cast<std::size_t>(e->a->local)]) e->type = Type::I16;
+        for (Node* k : {e->a, e->b, e->c})
+            if (k) read_low_words(k, narrow);
+        for (Node* k : e->arguments) read_low_words(k, narrow);
     }
 
     // --- a local given a value for the next step only ---
@@ -560,10 +635,15 @@ private:
                 n->b = convert(a->b, e->type);
                 return one(n);
             }
-            if (a->op == Op::Shr && is_constant(a->b) && a->b->value == 16 && a->a->op == Op::Load && !a->a->is_volatile) {   // the high word
-                Node* n = f_.make(Op::Load, e->type);
-                n->a = moved(a->a->a, 2);
-                return n;
+            if (a->op == Op::Shr && is_constant(a->b) && a->b->value == 16) {   // the high word
+                const Node* whole = a->a;
+                while (whole->op == Op::Cast && size_of(whole->a->type) == 4) whole = whole->a;
+                if (whole->op == Op::MakeFar && !has_effect(*whole->b)) return convert(whole->a, e->type);
+                if (whole->op == Op::Load && !whole->is_volatile) {
+                    Node* n = f_.make(Op::Load, e->type);
+                    n->a = moved(whole->a, 2);
+                    return n;
+                }
             }
             if (works_on_low_bits(a->op)) {
                 Node* n = f_.make(a->op, e->type);

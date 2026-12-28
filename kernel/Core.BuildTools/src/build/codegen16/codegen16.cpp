@@ -236,7 +236,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         const Use& u = uses[static_cast<std::size_t>(v.local)];
         const Local& l = f.locals[static_cast<std::size_t>(v.local)];
         const bool held = static_cast<std::size_t>(v.local) < kept.crowd.size() && kept.crowd[static_cast<std::size_t>(kept.variable[static_cast<std::size_t>(v.local)])] == Crowd::Held;
-        if (u.given_by_call || held || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
+        const bool with_held = static_cast<std::size_t>(v.local) < kept.with_held.size() && kept.with_held[static_cast<std::size_t>(v.local)];
+        if (u.given_by_call || held || with_held || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
     }
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
@@ -253,6 +254,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     // (a long that is not kept in registers has its place, though DX:AX serve every use of it, when it is used in another block or by halves)
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (const Local& l = f.locals[i]; l.size == 4 && !l.is_record && !l.arrives() && !in_register[i] && (uses[i].carried || uses[i].in_one_step >= 2)) locals[i].has_place = true;
+    for (std::size_t i = 0; i < kept.has_place.size(); ++i)
+        if (kept.has_place[i] && !in_register[i]) locals[i].has_place = true;
     Body body{std::move(low.code), low.labels};
     tidy(body, is_private, f.favour_size);
     return {std::move(body), std::move(locals)};
@@ -358,6 +361,7 @@ MachineCode make_code(Function& f) {
             if (g < 2 && is_own && u.reads >= 2 && (!u.given_by_call || u.in_several_blocks)) g = 2;
             if (g < 2 && (u.points > 0 || u.in_several_blocks || (is_own && f.locals[i].size == 2 && (u.given_by_call || u.carried) && u.writes >= 2))) g = 2;
             if (f.locals[i].is_given && u.writes > 0) g = std::max(g, 2);
+            if (over_calls.held_result[static_cast<std::size_t>(over_calls.variable[i])]) g = std::max(g, 2);
             if (g >= 2 && g > gain) {
                 gain = g;
                 next = static_cast<int>(i);
@@ -381,7 +385,7 @@ MachineCode make_code(Function& f) {
         const bool spread = l.parameter && l.passed < 0 && u.writes == 0 && l.size == 2 && over_calls.spread[static_cast<std::size_t>(next)] == Spread::Pays;
         const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])];
         const bool of_loop = l.home >= 0 && f.locals[static_cast<std::size_t>(l.home)].stays;
-        const bool room = of_loop || crowd == Crowd::Room || crowd == Crowd::Held;
+        const bool room = of_loop || over_calls.held_result[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])] || crowd == Crowd::Room || crowd == Crowd::Held;
         const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || room || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);

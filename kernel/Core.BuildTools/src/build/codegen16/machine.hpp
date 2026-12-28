@@ -91,6 +91,7 @@ struct Ins {
     bool at_entry = false;          // a parameter put into its register
     bool stores_argument = false;   // at the function's start: what a register holds of a parameter, put into the frame (a `push` in the end)
     bool is_given = false;          // ... and it is no parameter: what the frame held when the function began
+    bool of_long = false;           // the low word of a long variable is put into its register: after it is pushed
     RegSet gives = 0;               // Return: the registers the result is in
     RegSet takes = 0;               // Call: the registers it is given values in
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack

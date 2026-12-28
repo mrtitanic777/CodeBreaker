@@ -219,6 +219,8 @@ private:
         else if (o.is_memory() && !o.is_volatile) places_.push_back({place_of(o, 2), v});
         return v;
     }
+    // Whether the value is what `or si,ax` left, and AX still has the same number.
+    bool is_tested_copy(int value) const { return std::ranges::find(tested_copies_, std::pair{value, registers_[AX]}) != tested_copies_.end(); }
     std::optional<Reg> register_with(int value) const {
         for (const Reg r : {AX, DX, CX, BX, SI, DI})
             if (registers_[r] == value) return r;
@@ -247,7 +249,7 @@ private:
                 const auto v = held(ins.b);
                 if (!v) return true;
                 if (registers_[ins.a.reg] == *v) return false;
-                if (ins.b.is_register() && (ins.b.reg == SI || ins.b.reg == DI) && registers_[AX] == *v) ins.b = in(AX);
+                if (ins.b.is_register() && (ins.b.reg == SI || ins.b.reg == DI) && (registers_[AX] == *v || (ins.a.reg != AX && is_tested_copy(*v)))) ins.b = in(AX);
                 if (ins.b.is_memory()) {
                     at_hand(ins.b);
                     if (ins.b.is_memory() && !is_segment(ins.a.reg)) {   // a number that was stored
@@ -349,9 +351,12 @@ private:
             return;
         }
         if (ins.op == Mop::Or && ins.size == 2 && ins.a.is_register() && ins.b.is_register() && ins.a.part == Operand::Part::Word && ins.b.part == Operand::Part::Word &&
-            ins.a.reg == ins.b.reg) {   // (it stays what it is; `or si,ax` gives a value of its own)
+            registers_[ins.a.reg] == registers_[ins.b.reg]) {   // (it stays what it is; `or si,ax` gives a value of its own)
             registers_[FLAGS] = next_++;
-            if (just_copied_ || ins.a.reg != ins.b.reg) registers_[ins.a.reg] = next_++;   // (`or si,ax`: a value of its own)
+            if (just_copied_ || ins.a.reg != ins.b.reg) {
+                registers_[ins.a.reg] = next_++;
+                if (ins.b == in(AX)) tested_copies_.emplace_back(registers_[ins.a.reg], registers_[AX]);
+            }
             return;
         }
         const Effects e = effects_of(ins);
@@ -365,6 +370,7 @@ private:
     std::vector<Ways> ways_;
     bool reached_ = true;
     std::vector<std::pair<std::int32_t, int>> constants_;
+    std::vector<std::pair<int, int>> tested_copies_;   // what `or si,ax` left in SI, and what AX had
     std::optional<std::int32_t> compared_;   // what AX was compared with just before
     bool just_copied_ = false;               // AX was copied just before
     std::optional<Held> first_store_;        // where the value that AX had then was stored first
@@ -1338,6 +1344,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<Ins>& code = body.code;
     // (what arrives in registers is pushed where the function begins, not stored)
     std::erase_if(code, [](const Ins& ins) { return ins.stores_argument; });
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {   // (the low word of a long goes into its register after it is pushed)
+        const Ins &copied = code[i], &pushed = code[i + 1];
+        if (copied.of_long && copied.b == in(AX) && copied.a.is_register() && pushed.op == Mop::Push && pushed.a == in(AX)) std::swap(code[i], code[i + 1]);
+    }
     RegSet kept = 0;
     const auto home_of = [&](int local) {
         const int home = locals[static_cast<std::size_t>(local)].home;
@@ -1384,11 +1394,11 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         else in_frame.push_back(i);
     }
     std::stable_sort(in_frame.begin(), in_frame.end(), [&](std::size_t a, std::size_t b) {
-        const int size_a = locals[a].size, size_b = locals[b].size;
+        const int size_a = std::max(locals[a].size, locals[a].room), size_b = std::max(locals[b].size, locals[b].room);
         return size_a != size_b ? size_a < size_b : used[a] > used[b];
     });
     for (const std::size_t i : in_frame) {
-        const int size = locals[i].size;
+        const int size = std::max(locals[i].size, locals[i].room);
         room += size;
         if (size > 1) room += room & 1;
         places[i] = -room - (windows ? 2 : 0);

@@ -1308,8 +1308,12 @@ private:
         }
         case Op::MakeFar: {
             const Operand low = fresh(*e.b, AX);
-            const Operand high = fresh(*e.a, DX);
-            return {low, high};
+            if (is_zero(*e.a)) {
+                const Reg high = temp(kWords, DX);
+                emit(Mop::Sub, 2, in(high), in(high));
+                return {low, in(high)};
+            }
+            return {low, fresh(*e.a, DX)};
         }
         case Op::Choose: {
             const Reg low = temp(kWords, AX), high = temp(kWords, DX);
@@ -1493,8 +1497,11 @@ private:
             if (reg) {
                 const Operand to = sized(*reg, size);
                 if (!mentions(*e.b, e.a->local)) {
-                    const Operand v = value_is_number(*e.b) && !is_zero(*e.b) ? value(*e.b) : e.b->op == Op::Load ? value(*e.b) : fresh(*e.b, *reg);
-                    emit(Mop::Mov, size, to, v).whole = size == 1;
+                    const bool of_long = f_.locals[static_cast<std::size_t>(e.a->local)].room > 0;
+                    const Operand v = value_is_number(*e.b) && !is_zero(*e.b) ? value(*e.b) : e.b->op == Op::Load ? value(*e.b) : fresh(*e.b, of_long ? kNoReg : *reg);
+                    Ins& copied = emit(Mop::Mov, size, to, v);
+                    copied.whole = size == 1;
+                    copied.of_long = of_long;
                 } else {
                     const Operand v = fresh(*e.b, *reg);
                     emit(Mop::Mov, size, to, v).whole = size == 1;
@@ -1693,6 +1700,10 @@ private:
                 const Operand high = in(temp(kWords, AX));
                 emit(Mop::Sub, 2, high, high);
                 p = {low, high};
+            } else if (word && word->op == Op::Load && register_at(*word->a)) {
+                const Operand high = in(temp(kWords, CX));
+                emit(Mop::Sub, 2, high, high);
+                p = {value(*word), high};
             } else p = pair(e);
 
             emit(Mop::Push, 2, p.high);

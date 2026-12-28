@@ -1,0 +1,11 @@
+# /AM /G2s /Oxs
+a1 1e 9a .. .. .. .. 5b cb
+a2 8c 1e .. .. 33 c0 cb
+a3 8c d8 cb
+a4 8c d8 05 05 00 cb
+a5 8c d8 3b 06 .. .. 75 04 b8 01 00 cb b8 02 00 cb
+a6 16 9a .. .. .. .. 5b cb
+a7 1e 1e 9a .. .. .. .. 83 c4 04 cb
+a8 56 1e 8c de 9a .. .. .. .. 5b 56 9a .. .. .. .. 5b 5e cb
+a9 55 8b ec ff 76 08 9a .. .. .. .. 5b c9 cb
+b1 55 8b ec 8b 46 08 a3 .. .. 33 c0 c9 cb
