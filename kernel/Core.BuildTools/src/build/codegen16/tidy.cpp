@@ -642,7 +642,8 @@ void drop_tests(Body& body) {
         Ins& ins = body.code[i];
         if (ins.op != Mop::Or || ins.a != ins.b || !ins.a.is_register() || before.a != ins.a || before.size != ins.size) continue;
         if (before.op != Mop::Dec && before.op != Mop::Inc && before.op != Mop::Add && before.op != Mop::Sub && before.op != Mop::And) continue;
-        if (next.op == Mop::JumpIf && (next.condition == Condition::Equal || next.condition == Condition::NotEqual) && !live.after(i + 1, FLAGS)) ins.op = Mop::Nothing;
+        if (before.op == Mop::And) ins.op = Mop::Nothing;   // (it leaves the flags the same)
+        else if (next.op == Mop::JumpIf && (next.condition == Condition::Equal || next.condition == Condition::NotEqual) && !live.after(i + 1, FLAGS)) ins.op = Mop::Nothing;
         else if ((before.op == Mop::Dec || before.op == Mop::Inc) && next.op == Mop::JumpIf && (next.condition == Condition::Less || next.condition == Condition::GreaterEqual) && !live.after(i + 1, FLAGS)) {
             ins.op = Mop::Nothing;   // (the sign alone: these say whether it went over)
             next.condition = next.condition == Condition::Less ? Condition::Sign : Condition::NoSign;
@@ -674,6 +675,22 @@ void step_twice(Body& body) {
 // A register that is a copy of another one and has a number added to it: the address made from the other one (`lea si,[bx+5]`).
 void address_from_original(Body& body) {
     std::vector<Ins>& code = body.code;
+    const Liveness live(code, body.labels, kFirstVirtual);
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {   // `mov si,bx; dec si`
+        const Ins& copy = code[i];
+        Ins& step = code[i + 1];
+        const bool one = step.op == Mop::Inc || step.op == Mop::Dec;
+        if (copy.op != Mop::Mov || copy.size != 2 || !copy.a.is_register() || !copy.b.is_register() || copy.b.reg != BX || (copy.a.reg != SI && copy.a.reg != DI)) continue;
+        if (step.size != 2 || step.a != copy.a || !(one || ((step.op == Mop::Add || step.op == Mop::Sub) && step.b.is_constant())) || live.after(i + 1, FLAGS)) continue;
+        const std::int32_t by = one ? 1 : step.b.value;
+        Operand address;
+        address.kind = Operand::Kind::Memory;
+        address.base = BX;
+        address.value = step.op == Mop::Inc || step.op == Mop::Add ? by : -by;
+        step = make(Mop::Lea, 2, copy.a, address);
+        code[i].op = Mop::Nothing;
+        ++i;
+    }
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];
         if (ins.op != Mop::Lea || !ins.a.is_register() || ins.a.reg != ins.b.base || ins.b.index != kNoReg || ins.b.symbol != 0 || ins.b.local >= 0 || ins.b.base == BP) continue;
@@ -758,12 +775,21 @@ void choose_forms(Body& body) {
             ins.op = by == 1 ? Mop::Inc : by == -1 ? Mop::Dec : Mop::Add;
             ins.b = by == 1 || by == -1 ? Operand{} : immediate(by);
         }
+        const bool sign_alike = ins.op == Mop::And && ins.size == 2 && ins.a.is_register() && ins.b.is_constant() && !live.after(i, ins.a.reg) &&
+                                ((ins.b.value & 0xFF80) == 0 || (ins.b.value & 0xFF) == 0);
+        if (flags_wanted && sign_alike && (kBytes & bit(ins.a.reg))) {   // only its flags are asked for, and half of it gives the same
+            const bool high = (ins.b.value & 0xFF) == 0;
+            ins.size = 1;
+            ins.a.part = high ? Operand::Part::High : Operand::Part::Low;
+            ins.b = immediate(static_cast<std::int8_t>(high ? ins.b.value >> 8 : ins.b.value));
+        }
         if (!flags_wanted) use_one_half(ins);
         if (ins.op == Mop::Test && ins.size == 2 && ins.a.is_register() && (kBytes & bit(ins.a.reg)) && ins.b.is_constant()) {
             const auto v = static_cast<std::uint32_t>(ins.b.value) & 0xFFFF;
             const bool high = (v & 0xFF) == 0;
-            // (the sign and the parity are not the same in half a word: only 0 or not is asked of a test)
-            if (v < 0x100 || high) {
+            // (the sign is not the same in the low half of a word)
+            const bool zero_alone = i + 1 < code.size() && code[i + 1].op == Mop::JumpIf && (code[i + 1].condition == Condition::Equal || code[i + 1].condition == Condition::NotEqual) && !live.after(i + 1, FLAGS);
+            if (v < 0x80 || (v < 0x100 && zero_alone) || high) {
                 ins.size = 1;
                 ins.a.part = high ? Operand::Part::High : Operand::Part::Low;
                 ins.b = immediate(static_cast<std::int8_t>(high ? v >> 8 : v));
@@ -976,8 +1002,8 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     // the locals' places, downwards: the small ones first, and of one size the one that is used more
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
-    std::int32_t room = 0;
-    bool frame = keeps_ds || f.keeps_frame;
+    std::int32_t room = f.spare_words > 0 ? 2 : 0;
+    bool frame = keeps_ds || f.keeps_frame || f.spare_words > 0;
     std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
         if (locals[i].passed >= 0) {
@@ -1003,6 +1029,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         places[i] = -room - (windows ? 2 : 0);
     }
     room += room & 1;
+    if (f.spare_words > 1) room += 2 * (f.spare_words - 1);
     // below them what arrived in registers, pushed from the last parameter to the first
     std::vector<Reg> pushes;
     std::int32_t pushed = 0;

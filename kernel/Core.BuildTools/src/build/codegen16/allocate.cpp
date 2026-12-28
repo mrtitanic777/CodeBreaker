@@ -76,6 +76,8 @@ public:
         const std::vector<Reg> few{DX, BX, CX, SI, DI}, many{DX, CX, BX, DI, SI}, last{CX, SI, DI, BX, DX}, before{SI, DI, CX, BX, DX};
         for (const Reg r : of_local) {
             const Passed how = passed(r);
+            // (how often a loop runs, copied to what counts it down and to nothing else: in BX)
+            if (how == Passed::No && is_limit(r, of_local) && give(r, {BX, DX, CX, SI, DI})) continue;
             if (!give(r, how == Passed::Last ? last : how == Passed::Before ? before : wanted_.size() <= 3 ? few : many)) return failed(r);
         }
         const std::vector<Reg> temps{AX, CX, DX, BX, SI, DI};
@@ -107,6 +109,19 @@ private:
                     if (other != w) conflicts_.add(w, other);
             }
         }
+    }
+
+    // Whether r is copied to another of the locals, at once or by way of one register, and no two of the others are needed at the same time.
+    bool is_limit(Reg r, const std::vector<Reg>& of_local) const {
+        const auto other = [&](Reg to) { return to != r && std::find(of_local.begin(), of_local.end(), to) != of_local.end(); };
+        const bool copied = std::any_of(partners_.begin(), partners_.end(), [&](const auto& p) {
+            return p.second == r && (other(p.first) || std::any_of(partners_.begin(), partners_.end(), [&](const auto& on) { return on.second == p.first && p.first != r && other(on.first); }));
+        });
+        if (!copied) return false;
+        bool alone = true;
+        for (const Reg one : of_local)
+            conflicts_.of(one, [&](Reg with) { alone = alone && !(other(one) && other(with)); });
+        return alone;
     }
 
     // How a register is passed to the functions called: as the argument pushed last, or with others pushed after it.

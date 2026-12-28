@@ -881,7 +881,7 @@ private:
         const bool with_sign = is_signed(a.type);
         if (b.op == Op::Constant) {
             if (b.value == 0) {
-                test(a);
+                test(a, with_sign && e.relation != Relation::Equal && e.relation != Relation::NotEqual);
                 return condition_of(e.relation, with_sign);
             }
             Operand v = value(a);
@@ -955,8 +955,8 @@ private:
         return condition_of(swapped(e.relation), with_sign);
     }
 
-    // The flags for a value beside 0.
-    void test(const Node& e) {
+    // The flags for a value beside 0; `by_sign`: whether it is over or under 0 is asked too.
+    void test(const Node& e, bool by_sign = false) {
         const int size = size_of(e.type);
         if (is_pair(e.type)) {
             const Pair p = pair(e);
@@ -965,7 +965,8 @@ private:
             emit(Mop::Or, 2, in(t), p.low);
             return;
         }
-        if (e.op == Op::And) {
+        // (half of a word has its sign elsewhere: the word is worked out)
+        if (e.op == Op::And && !(by_sign && size == 2 && e.b->op == Op::Constant)) {
             const Node &a = *e.a, &b = *e.b;
             if (b.op == Op::Constant) {
                 const auto v = static_cast<std::uint32_t>(b.value) & (size == 1 ? 0xFFu : 0xFFFFu);

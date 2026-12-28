@@ -217,6 +217,28 @@ private:
             const std::string n = counter();
             line("{");
             ++indent_;
+            if (pick(2)) {   // where nothing but the test asks for the count
+                static constexpr std::string_view kOf[] = {"int", "int", "int", "unsigned", "char", "long"};
+                static constexpr int kSteps[] = {1, 1, 1, 2, 3, 4, 8};
+                const std::string_view of = one_of(kOf);
+                const std::string limit = counter();
+                const int start = pick(2) ? 0 : pick(4), step = one_of(kSteps);
+                const bool until = step == 1 && pick(5) == 0;
+                line(std::format("{} {}; {} {} = {};", of, n, of == "char" ? "int" : of, limit,
+                                 of == "unsigned" || until ? std::format("({} & 7) + {}", simple(), start) : std::format("({} & 15) - 4", simple())));
+                const std::string to = pick(3) ? limit : std::to_string(start + pick(9));
+                const std::string change = step == 1 ? n + "++" : std::format("{} += {}", n, step);
+                const std::string goes_on = std::format("{} {} {}", n, until ? "!=" : pick(4) ? "<" : "<=", to);
+                const bool in_front = pick(4) == 0;
+                line(in_front ? std::format("{} = {}; while ({}) {{", n, start, goes_on) : std::format("for ({} = {}; {}; {}) {{", n, start, goes_on, change));
+                if (in_front) line("    " + change + ";");
+                block(depth - 1);
+                if (pick(3) == 0) line(std::format("    if ({}) {};", test(1), pick(3) ? "continue" : "break"));
+                line("}");
+                --indent_;
+                line("}");
+                break;
+            }
             line(std::format("int {};", n));
             line(std::format("for ({0} = 0; {0} < {1}; {0}++) {{", n, pick(2) ? std::to_string(1 + pick(9)) : std::format("({} & 7)", simple())));
             counters_.push_back(n);
@@ -464,7 +486,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, data}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
                                  {UC_X86_REG_SI, si}, {UC_X86_REG_DI, di}, {UC_X86_REG_BP, bp}})
         unicorn::check(uc.uc_reg_write(engine, reg, &v), "uc_reg_write");
-    constexpr std::size_t kMost = 3'000'000;
+    constexpr std::size_t kMost = 60'000'000;
     const auto reg = [&](int id) {
         std::uint64_t v = 0;
         unicorn::check(uc.uc_reg_read(engine, id, &v), "uc_reg_read");

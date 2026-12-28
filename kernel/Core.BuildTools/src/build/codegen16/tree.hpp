@@ -125,6 +125,7 @@ struct Function {
     std::vector<Local> locals;      // the parameters too
     std::vector<Step> body;
     int labels = 0;                 // labels are numbers below this
+    int spare_words = 0;            // words of the frame that nothing uses: Microsoft C leaves one for the times a loop is counted down
     Type result = Type::Void;
     bool far_code = false;          // it is called far, and returns so
     bool far_routines = false;      // the library's routines are called far (the models with more than one code segment)

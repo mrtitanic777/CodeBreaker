@@ -8,7 +8,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 ## Unreleased
 
 - **WinCompiler, a C compiler of CodeBreaker's own, has its 16-bit start** (2026-12-28): it writes what Microsoft C 8 would for the same C. It is used by
-  `score16` only; rebuilt programs are still made as before. Of 2619 results of small test functions 1945 are Microsoft's, byte for byte
+  `score16` only; rebuilt programs are still made as before. Of 2777 results of small test functions 2052 are Microsoft's, byte for byte
   ([own-compiler.md](docs/development/own-compiler.md)). It takes records as values, calls through any far pointer and `_fastcall`.
 - **An `enum` is two bytes to `score16`** (2026-12-28), as it is to Microsoft C 8. It was one byte, which moved what follows it in a record.
 - **`score16` gives a result for Windows 95's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.

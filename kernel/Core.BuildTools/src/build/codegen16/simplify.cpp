@@ -113,6 +113,7 @@ public:
         test_results();
         part_tests();
         choose_numbers();
+        count_times();
         turn_loops();
     }
 
@@ -696,6 +697,181 @@ private:
             return compares ? holds(test.relation, read.type, as_type(e.b->value, read.type), as_type(test.b->value, read.type)) : as_type(e.b->value, read.type) != 0;
         }
         return std::nullopt;
+    }
+
+    static const Node* without_casts(const Node* e) {
+        while (e->op == Op::Cast && size_of(e->type) >= size_of(e->a->type)) e = e->a;
+        return e;
+    }
+    // The local that is read, and nothing else.
+    static int read_local(const Node& e) {
+        return e.op == Op::Load && !e.is_volatile && e.a->op == Op::LocalAddress && e.a->value == 0 ? e.a->local : -1;
+    }
+    struct Enclosing {
+        std::size_t from, to;
+    };
+    // `for (i = 0; i < n; i++)` where nothing else asks for i: how often it runs is counted, down to 0.
+    void count_times() {
+        std::vector<Enclosing> counted;
+        for (std::size_t top = 1; top + 2 < f_.body.size(); ++top)
+            if (f_.body[top].kind == Step::Kind::Label && f_.body[top + 1].kind == Step::Kind::Branch) count_times(top, counted);
+    }
+    void count_times(std::size_t top, std::vector<Enclosing>& counted) {
+        std::vector<Step>& body = f_.body;
+        const Step test = body[top + 1];
+        if (test.value->op != Op::Compare) return;
+        std::size_t back = top + 2;
+        while (back < body.size() && !(body[back].kind == Step::Kind::Jump && body[back].label == body[top].label)) ++back;
+        if (back + 1 >= body.size() || body[back + 1].kind != Step::Kind::Label) return;
+        // the step: the last thing it does, or the first
+        const auto steps = [&](std::size_t s) { return s > top + 1 && body[s].kind == Step::Kind::Evaluate && body[s].value && body[s].value->op == Op::Update; };
+        const bool at_the_start = !steps(back - 1) && steps(top + 2);
+        const std::size_t stepped = at_the_start ? top + 2 : back - 1;
+        const Step last = body[stepped];
+        if (stepped <= top + 1 || last.kind != Step::Kind::Evaluate || !last.value || last.value->op != Op::Update || last.value->is_volatile ||
+            last.value->a->op != Op::LocalAddress || last.value->a->value != 0 || !is_constant(last.value->b) ||
+            (last.value->binary != Op::Add && last.value->binary != Op::Sub)) return;
+        const int counter = last.value->a->local;
+        const Type type = last.value->type;
+        const std::int32_t step = last.value->binary == Op::Add ? last.value->b->value : -last.value->b->value;
+        // the number it starts with
+        std::size_t start = top;
+        while (start-- > 0) {
+            const Step& s = body[start];
+            if (s.kind != Step::Kind::Evaluate) return;
+            if (s.value && s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress && s.value->a->local == counter) break;
+        }
+        if (start >= top) return;
+        const Node& first = *body[start].value;
+        if (first.is_volatile || first.a->value != 0 || first.type != type || !is_constant(first.b)) return;
+        // the test: it goes on while the counter `goes_on` the limit
+        Relation goes_on = test.when ? opposite(test.value->relation) : test.value->relation;
+        const Node* limit = test.value->b;
+        if (read_local(*without_casts(test.value->a)) != counter) {
+            if (read_local(*without_casts(limit)) != counter) return;
+            limit = test.value->a;
+            goes_on = swapped(goes_on);
+        }
+        const Type compared = test.value->a->type;
+        // nothing else has to do with the counter, nothing in the loop changes the limit, and there is one way in and one way out
+        std::vector<Count> of(f_.locals.size()), inside(f_.locals.size());
+        std::vector<bool> own(static_cast<std::size_t>(f_.labels), false);
+        const auto is_inside = [&](std::size_t s) { return s >= top && s <= back; };
+        for (std::size_t s = 0; s < body.size(); ++s) {
+            if (body[s].value) {
+                count(*body[s].value, of);
+                if (is_inside(s)) count(*body[s].value, inside);
+            }
+            if (is_inside(s) && body[s].kind == Step::Kind::Label) own[static_cast<std::size_t>(body[s].label)] = true;
+        }
+        const auto at = static_cast<std::size_t>(counter);
+        const Local& variable = f_.locals[at];
+        if (variable.is_volatile || variable.is_record || variable.arrives() || size_of(type) != variable.size || of[at].reads != 1 || of[at].writes != 1 || of[at].others != 1) return;
+        for (std::size_t s = 0; s < body.size(); ++s) {
+            if (body[s].kind == Step::Kind::Label || s == top + 1) continue;
+            if (is_inside(s) && body[s].kind == Step::Kind::Return) return;
+            const auto crosses = [&](int label) { return label >= 0 && own[static_cast<std::size_t>(label)] != is_inside(s); };
+            if (crosses(body[s].label) || std::any_of(body[s].cases.begin(), body[s].cases.end(), [&](const Case& c) { return crosses(c.label); })) return;
+            if (s != back && body[s].label == body[top].label && body[s].kind != Step::Kind::Evaluate) return;
+        }
+        Node* times = nullptr;
+        Node* never = nullptr;   // whether it does not run at all
+        if (is_constant(limit)) {
+            std::int32_t runs = 0;
+            for (std::int32_t v = as_type(first.b->value, type); holds(goes_on, compared, as_type(v, compared), as_type(limit->value, compared)); ++runs) {
+                if (runs == 32767) return;
+                v = as_type(v + step, type);
+            }
+            if (runs == 0) return;
+            times = f_.constant(Type::I16, runs);
+        } else {
+            const int bound = read_local(*limit);
+            if (bound < 0 || !is_word(type) || !is_word(compared) || limit->type != compared) return;
+            const auto b = static_cast<std::size_t>(bound);
+            if (f_.locals[b].is_volatile || f_.locals[b].is_record || of[b].others != 0 || inside[b].writes != 0) return;
+            const bool with_sign = is_signed(compared), through = goes_on == Relation::LessEqual, until = goes_on == Relation::NotEqual;
+            if (!(goes_on == Relation::Less || until || (through && with_sign))) return;
+            const std::int32_t from = as_type(first.b->value, compared);
+            if (from < 0 || step < 1 || (step & (step - 1)) != 0 || (step != 1 && (!with_sign || until))) return;
+            if (until && from != 0) return;
+            const std::int32_t more = step - 1 - from + (through ? 1 : 0);
+            const auto read = [&] {
+                Node* n = f_.make(Op::Load, compared);
+                *n = *limit;
+                return n;
+            };
+            times = read();
+            if (more != 0) {
+                Node* n = f_.make(more > 0 ? Op::Add : Op::Sub, compared);
+                n->a = times;
+                n->b = f_.constant(compared, more > 0 ? more : -more);
+                times = n;
+            }
+            if (step != 1) {
+                Node* n = f_.make(Op::Shr, Type::U16);
+                n->a = with_type(times, Type::U16);
+                n->b = f_.constant(Type::U16, step == 2 ? 1 : step == 4 ? 2 : 3);
+                if (step > 8) return;
+                times = n;
+            }
+            never = f_.make(Op::Compare, test.value->type);
+            never->a = read();
+            never->b = f_.constant(compared, from);
+            never->relation = opposite(until || (!with_sign && from == 0) ? Relation::NotEqual : swapped(through ? Relation::LessEqual : Relation::Less));
+        }
+        Local down;
+        down.type = Type::I16;
+        const int left = static_cast<int>(f_.locals.size());
+        f_.locals.push_back(down);
+        const auto address = [&] {
+            Node* n = f_.make(Op::LocalAddress, Type::U16);
+            n->local = left;
+            return n;
+        };
+        Step give;
+        give.value = f_.make(Op::Assign, Type::I16);
+        give.value->a = address();
+        give.value->b = with_type(times, Type::I16);
+        Step take = last;
+        take.value = f_.make(Op::Update, Type::I16);
+        take.value->binary = Op::Add;
+        take.value->a = address();
+        take.value->b = f_.constant(Type::I16, -1);
+        Step again;
+        again.kind = Step::Kind::Branch;
+        again.repeats = true;
+        again.label = f_.labels++;
+        again.value = f_.make(Op::Compare, Type::I16);
+        again.value->relation = Relation::NotEqual;
+        again.value->a = f_.make(Op::Load, Type::I16);
+        again.value->a->a = address();
+        again.value->b = f_.constant(Type::I16, 0);
+        Step in;
+        in.kind = Step::Kind::Label;
+        in.label = again.label;
+        for (std::size_t s = stepped; s + 1 < back; ++s) body[s] = body[s + 1];
+        body[back - 1] = take;
+        body[back] = again;
+        if (never) {
+            const auto around = std::count_if(counted.begin(), counted.end(), [&](const Enclosing& e) { return e.from < top && top < e.to; });
+            f_.spare_words = std::max(f_.spare_words, static_cast<int>(around) + 1);
+            body[top] = test;
+            body[top].value = never;
+            body[top].when = true;
+            body[top + 1] = give;
+            body.insert(body.begin() + static_cast<std::ptrdiff_t>(top) + 2, in);
+            for (Enclosing& e : counted)
+                if (e.to > top) ++e.to;
+            counted.push_back({top, back + 1});
+        } else {
+            body[top] = give;
+            body[top + 1] = in;
+        }
+        body.erase(body.begin() + static_cast<std::ptrdiff_t>(start));
+        for (Enclosing& e : counted) {
+            if (e.from > start) --e.from;
+            if (e.to > start) --e.to;
+        }
     }
 
     // The test at the bottom of a loop that is entered only while a variable is over 0, and takes 1 off it last of all: whether it is 0 yet.
