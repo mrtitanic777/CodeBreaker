@@ -902,6 +902,44 @@ c_text::Decompiled Decompiler::raw_x86(const std::filesystem::path& module, std:
     return out;
 }
 
+namespace {
+
+// Each `__try` of a module of 32-bit x86 code shown to the decompiler, in its description; the frames, for what is written from it.
+std::map<Va, tries::Frame> lanes_show_tries(const describe::PeDescription& description, const formats::pe::Image& image, std::span<const Va> starts,
+                                            const std::filesystem::path& outdir) {
+    if (image.header().machine != kMachineX86) return {};
+    tries::Shown shown = tries::show(image, starts, outdir);
+    for (const auto& [va, why] : shown.refused) log::debug(std::format("{}: the __try of {} is left as it is: {}", fs::to_text(description.path), hex(va), why));
+    if (shown.frames.empty()) return {};
+    const std::string text = fs::read_text(description.path);
+    const std::size_t at = text.find("bytes\t");   // (the first that holds an address is the one read)
+    if (at == std::string::npos) return {};
+    std::string lines;
+    for (const std::string& l : shown.lines) lines += l + "\n";
+    fs::write_text(description.path, text.substr(0, at) + lines + text.substr(at));
+    return std::move(shown.frames);
+}
+
+}  // namespace
+
+c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& module, std::span<const Va> functions, const std::filesystem::path& outdir, bool pack) {
+    const formats::pe::Image image = formats::pe::Image::open(module);
+    if (image.header().machine != kMachineX86) return raw(module, functions, outdir);
+    const std::vector<Va> starts(functions.begin(), functions.end());
+    describe::PeDescription description = describe_module(module, image, starts, outdir);
+    c_text::Decompiled out;
+    out.tries = lanes_show_tries(description, image, starts, outdir);
+    Run r = run(description.path, {}, RunOptions{.l2 = true, .write = false, .pack_trees = pack});
+    out.arena = trees_home();
+    out.texts = std::move(r.texts);
+    out.order = std::move(r.order);
+    out.by_va = std::move(r.by_va);
+    out.notes = std::move(r.notes);
+    out.packed = std::move(r.packed);
+    out.numbered = std::move(description.by_number);
+    return out;
+}
+
 Decompiler::ModuleRun Decompiler::run_module(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir,
                                              const RunOptions& options) {
     const formats::pe::Image image = formats::pe::Image::open(module);
@@ -944,7 +982,9 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
             made->starts.insert(functions.begin(), functions.end());
             const std::vector<Va> starts(made->starts.begin(), made->starts.end());
             const std::filesystem::path folder = scratch_for({"decompiler_open", base::cache::key({key}), text::lower(fs::to_text(module.filename()))});
-            made->description = describe_module(module, formats::pe::Image::open(module), starts, folder);
+            const formats::pe::Image image = formats::pe::Image::open(module);
+            made->description = describe_module(module, image, starts, folder);
+            made->tries = lanes_show_tries(made->description, image, starts, folder);
             described = made;
             std::erase_if(described_, [&](const auto& d) { return d->module == key; });
             described_.insert(described_.begin(), std::move(made));
@@ -959,6 +999,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     out.by_va = std::move(r.by_va);
     out.notes = std::move(r.notes);
     out.numbered = described->description.by_number;
+    out.tries = described->tries;
     return c_text::compilable32(*this, module, std::move(out));
 }
 
@@ -1286,7 +1327,7 @@ void Decompiler::as_c_x86(AsCParts& p, const std::filesystem::path& module) {
     const std::string& stem = p.stem;
     // (on a computer with little memory the trees are packed: its C is all that is wanted here, not the documents a build reads)
     c_text::Compilable32 m = parallel::little_memory()
-                                 ? c_text::compilable32(*this, module, raw_x86(module, lanes_carved_functions(module), scratch_for({"decompiler", text::lower(fs::to_text(module.filename()))}), true))
+                                 ? c_text::compilable32(*this, module, raw_with_tries(module, lanes_carved_functions(module), scratch_for({"decompiler", text::lower(fs::to_text(module.filename()))}), true))
                                  : compilable32(module);
     // (one module: the functions named in the order, then those of the texts it has no place for)
     OrderedMap<std::uint64_t, std::string> placed;

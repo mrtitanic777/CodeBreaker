@@ -1,0 +1,53 @@
+// decompile/try_frames.hpp -- Microsoft's `__try { } __except { }` in 32-bit x86 code, shown to the decompiler.
+//
+// The compiler keeps the number of the `__try` a function is in at [ebp - 4], and says in a table, for each, the one around it, its filter and its
+// handler. Nothing in the code goes to a handler: the system does. Read as written, a handler is code that nothing reaches, and the frame is noise.
+// So the decompiler is given other bytes for such a function (`bytes` lines before the module's own): the frame's instructions are NOPs, and each store
+// of a number is a jump to a marker in memory of its own, which stores to a cell and, where a `__try` begins, may go on at its handler. The C then has
+// the cells' names where a `__try` begins and ends, and written() puts the words there.
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "decompile/describe.hpp"
+#include "formats/pe.hpp"
+
+namespace cb::decompile::tries {
+
+using describe::Va;
+
+struct Marker {
+    bool enters = false;    // a `__try` begins here; else one ends
+    int level = 0;          // its number in the function's table
+    Va cell = 0;            // stored to where it ends; the next word is asked, where it begins, whether the handler runs
+};
+
+struct Frame {
+    std::vector<Marker> markers;
+    std::vector<int> enclosing;   // for each `__try`, the number of the one around it, -1 for none
+};
+
+struct Shown {
+    std::map<Va, Frame> frames;           // by function
+    std::map<Va, std::string> refused;    // the functions with a frame that is left as it is, and why
+    std::vector<std::string> lines;       // the description's `bytes` lines, to come before the module's own
+};
+
+// The functions of `functions` whose frames can be shown so; the bytes are written to a file in `outdir`.
+Shown show(const formats::pe::Image& image, std::span<const Va> functions, const std::filesystem::path& outdir);
+
+// Where the filters and handlers of a function's frame begin: places inside it, though nothing in it goes there and a search for functions takes each for one.
+std::set<Va> inside(const formats::pe::Image& image, Va function);
+
+// A function's C with its markers written as `__try` and `__except`; nullopt when they are not where that can be said.
+std::optional<std::string> written(std::string_view text, const Frame& frame);
+
+}  // namespace cb::decompile::tries

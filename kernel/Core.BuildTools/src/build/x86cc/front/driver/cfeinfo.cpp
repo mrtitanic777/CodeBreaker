@@ -1134,6 +1134,12 @@ CGPOINTER FEAuxInfo( FrontRun& front, CGPOINTER req_handle, aux_class request )
         if( req_handle == front.cvars.SymTryInit ) {
             HW_CTurnOff( front.cfeinfo.FEAuxInfo_save_set, HW_xSP );
         }
+        if( req_handle == front.cvars.SymExcept ) {
+            /* a handler begins with what the function that raised the exception left in these: the caller's values have to be on the stack */
+            HW_CTurnOff( front.cfeinfo.FEAuxInfo_save_set, HW_xBX );
+            HW_CTurnOff( front.cfeinfo.FEAuxInfo_save_set, HW_xSI );
+            HW_CTurnOff( front.cfeinfo.FEAuxInfo_save_set, HW_xDI );
+        }
   #endif
         return( reinterpret_cast<CGPOINTER>(&front.cfeinfo.FEAuxInfo_save_set) );
     case FEINF_RETURN_REG:

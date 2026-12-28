@@ -101,3 +101,22 @@ CB_TEST("build.x86cc.a_stdcall_name_counts_a_hundred_bytes_of_arguments", [] {
     CB_CHECK(object.find("_f@104") != std::string::npos);
     CB_CHECK(object.find("_g@108") != std::string::npos);
 });
+
+// (OpenWatcom's own compiler had both wrong: a caller lost what it kept in EBX, ESI and EDI when an exception was caught, and an exception in a handler came
+// back to that handler for ever)
+CB_TEST("build.x86cc.a_caught_exception_keeps_the_callers_registers_and_leaves_its_try", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test") / "try";
+    std::error_code ec;
+    stdfs::remove_all(folder, ec);
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "extern int g(int);\n"
+                                       "int __stdcall f(int *p) { int r = 0; __try { __try { r = *p; } __except (1) { r = g(1); } } __except (1) { r = 2; } return r; }\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-s", "-zl", "t.c"}, folder).exit_code, 0);
+    const std::string object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    CB_CHECK(holds(object, {0x53, 0x56, 0x57, 0x55, 0x89, 0xE5}));   // push ebx / push esi / push edi / push ebp / mov ebp, esp
+    // mov eax, 1 / call __Except / mov byte ptr [ebp - 10h], the number of the __try around the one that is over: 0, and none
+    CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0x00}));
+    CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0xFF}));
+});

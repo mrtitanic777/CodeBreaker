@@ -641,7 +641,7 @@
       "exports": [],
       "linked": true,
       "files": 1268,
-      "lines": 282079,
+      "lines": 282090,
       "publicHeaderLines": 393,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1182,7 +1182,7 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33613,
+      "lines": 33687,
       "publicHeaderLines": 2692,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1258,9 +1258,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 113,
-      "lines": 41273,
-      "publicHeaderLines": 3874,
+      "files": 116,
+      "lines": 42521,
+      "publicHeaderLines": 3936,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1456,8 +1456,8 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67979,
-      "publicHeaderLines": 8408,
+      "lines": 68005,
+      "publicHeaderLines": 8409,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
     },
@@ -2018,7 +2018,7 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30871,
+      "lines": 30894,
       "publicHeaderLines": 5043,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1647629,
+    "lines": 1649011,
     "exports": 112
   }
 }

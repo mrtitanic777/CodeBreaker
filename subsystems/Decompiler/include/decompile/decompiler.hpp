@@ -336,6 +336,7 @@ public:
     translate::ir::Node* node_of(const Json& l2_document);
 
     // ---- c_text::Services: the decompiler proper
+    c_text::Decompiled raw_with_tries(const std::filesystem::path& module, std::span<const Va> functions, const std::filesystem::path& outdir, bool pack) override;
     c_text::Decompiled raw(const std::filesystem::path& module, std::span<const Va> functions,
                            const std::filesystem::path& outdir) override;
     c_text::Decompiled16 decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir) override;
@@ -451,6 +452,7 @@ private:
         std::chrono::steady_clock::time_point made;
         std::set<Va> starts;
         describe::PeDescription description;
+        std::map<Va, tries::Frame> tries;   // (shown in the description)
     };
     std::mutex described_lock_;
     std::vector<std::shared_ptr<const Described>> described_;

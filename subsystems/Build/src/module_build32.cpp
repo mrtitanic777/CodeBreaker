@@ -18,6 +18,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/try_frames.hpp"
 #include "formats/detect.hpp"
 #include "formats/omf.hpp"
 #include "formats/pe.hpp"
@@ -213,12 +214,47 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (pieces) {
         std::map<std::string, std::string> slot_names;
         std::map<std::uint64_t, std::string> leaving;   // (see Services::unproven32)
+        // A function written with `__try` goes on in its handlers, and behind them: starts to the search for functions, and pieces of their own here. What
+        // they name it names, and a way from one of its pieces to another is none to another function.
+        std::map<std::uint64_t, std::set<std::uint64_t>> own_pieces;
+        for (const auto& [start, name] : at)
+            if (const std::string* const text = m.texts.find(name); text != nullptr && text->find("__try {") != std::string::npos)
+                for (const auto place : decompile::tries::inside(pe, static_cast<ct::Va>(start)))
+                    if (std::ranges::binary_search(starts, static_cast<std::uint64_t>(place))) own_pieces[start].insert(static_cast<std::uint64_t>(place));
+        const auto uses_of = [&](std::uint64_t start) {
+            Pieces32::Uses all = pieces->uses(start);
+            const auto own = own_pieces.find(start);
+            if (own == own_pieces.end()) return all;
+            for (const std::uint64_t piece : own->second) {
+                Pieces32::Uses more = pieces->uses(piece);
+                for (const auto set : {&Pieces32::Uses::branches, &Pieces32::Uses::data, &Pieces32::Uses::given_to, &Pieces32::Uses::pushed_to, &Pieces32::Uses::past, &Pieces32::Uses::hands_eax,
+                                       &Pieces32::Uses::entered, &Pieces32::Uses::wide, &Pieces32::Uses::gives_flags, &Pieces32::Uses::reads, &Pieces32::Uses::leaves, &Pieces32::Uses::passes})
+                    (all.*set).merge(more.*set);
+                for (const auto set : {&Pieces32::Uses::imports, &Pieces32::Uses::given, &Pieces32::Uses::pushed}) (all.*set).merge(more.*set);
+                for (const auto flag : {&Pieces32::Uses::object, &Pieces32::Uses::pointer, &Pieces32::Uses::frame_chain, &Pieces32::Uses::segments, &Pieces32::Uses::flags}) all.*flag = all.*flag || more.*flag;
+                for (const auto& [called, words] : more.cleaned) {
+                    const auto [known, first] = all.cleaned.try_emplace(called, words);
+                    if (!first) known->second = std::min(known->second, words);
+                }
+                all.ends.merge(more.ends);
+                all.hands_number.merge(more.hands_number);
+            }
+            const auto inside = [&](std::uint64_t a) {
+                const auto in = pieces->holder(a);
+                return in && (own->second.contains(*in) || (*in == start && a != start));
+            };
+            for (const auto set : {&Pieces32::Uses::branches, &Pieces32::Uses::given_to, &Pieces32::Uses::pushed_to, &Pieces32::Uses::hands_eax, &Pieces32::Uses::wide, &Pieces32::Uses::gives_flags,
+                                   &Pieces32::Uses::reads, &Pieces32::Uses::leaves, &Pieces32::Uses::passes})
+                std::erase_if(all.*set, inside);
+            std::erase_if(all.hands_number, [&](const auto& h) { return inside(h.first); });
+            return all;
+        };
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             const auto name = at.find(start);
             const std::string* text = name == at.end() ? nullptr : m.texts.find(name->second);
             if (text == nullptr) by_code[start] = "no C was made for it";
-            else if (uses.frame_chain) by_code[start] = "it has an exception frame";
+            else if (uses.frame_chain && text->find("__try {") == std::string::npos) by_code[start] = "it has an exception frame";
             else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
@@ -249,7 +285,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const std::uint64_t rva : address_words)
                 if (const auto word = pe.read_rva(rva, 4); word && word->size() == 4) read.insert((*word)[0] | ((*word)[1] << 8) | ((*word)[2] << 16) | (static_cast<std::uint64_t>((*word)[3]) << 24));
             for (const std::uint64_t start : starts) {
-                const Pieces32::Uses uses = pieces->uses(start);
+                const Pieces32::Uses uses = uses_of(start);
                 read.insert(uses.reads.begin(), uses.reads.end());
             }
             for (std::vector<std::uint64_t> left(read.begin(), read.end()); !left.empty();) {
@@ -257,14 +293,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 left.pop_back();
                 if (!std::ranges::binary_search(starts, function)) continue;
                 if (const auto it = leaving.find(function); it != leaving.end()) by_code.try_emplace(function, it->second);
-                for (const std::uint64_t to : pieces->uses(function).leaves)
+                for (const std::uint64_t to : uses_of(function).leaves)
                     if (read.insert(to).second) left.push_back(to);
             }
         }
         // (a call of such a stub: `call sub_0016E0` where that is `jmp [KERNEL32!SMapLS_IP_EBP_8]`)
         std::set<std::uint64_t> helpers;
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             if (uses.stub) by_code.try_emplace(start, "an import's stub: one jump");   // (as C it is a call, whose own work goes over the registers the import is given)
             if (uses.object) by_code.try_emplace(start, "it calls a virtual method, which takes its object in a register");
             if (const auto name = at.find(start); uses.pointer && name != at.end())   // (one that is given EDX itself may hand it on as it came)
@@ -276,7 +312,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
         }
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
             if (!uses.hands_eax.empty()) by_code.try_emplace(start, "it hands a value on in EAX");
             for (const std::uint64_t to : uses.hands_eax) by_code.try_emplace(to, "it is handed a value in EAX");
@@ -297,7 +333,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         };
         // (KERNEL32's sub_0046F4 calls through a table and goes on by the zero flag that comes back: C gave USER a pointer to nothing)
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             if (uses.flags) by_code.try_emplace(start, "it goes by the flags a function it calls leaves");
             for (std::uint64_t to : uses.gives_flags) {
                 static constexpr const char* kWhy = "its caller goes by the flags it leaves";
@@ -316,7 +352,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
         std::set<std::uint64_t> wide;
         for (const std::uint64_t start : starts)
-            for (const std::uint64_t to : pieces->uses(start).wide) {
+            for (const std::uint64_t to : uses_of(start).wide) {
                 if (gives_64(to)) continue;
                 wide.insert(to);
                 by_code.try_emplace(start, "it uses the upper half of a function's 64 bits, which its C has as 32");
@@ -325,14 +361,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const std::uint64_t function = left.back();
             left.pop_back();
             by_code.try_emplace(function, "its caller reads EDX as it left it, and its C says 32 bits");
-            for (const std::uint64_t to : pieces->uses(function).passes)
+            for (const std::uint64_t to : uses_of(function).passes)
                 if (!gives_64(to) && wide.insert(to).second) left.push_back(to);
         }
         // What the module takes off the stack behind a call says how many arguments that function has at least: C that gives it fewer lost one (CS3KIT opened
         // its own file with two of four, MSVCRT40's iswpunct asked iswctype for no kind).
         std::map<std::uint64_t, std::uint32_t> takes;
         for (const std::uint64_t start : starts)
-            for (const auto& [called, words] : pieces->uses(start).cleaned) {
+            for (const auto& [called, words] : uses_of(start).cleaned) {
                 const auto [known, first] = takes.try_emplace(called, words);
                 if (!first) known->second = std::min(known->second, words);
             }
@@ -340,7 +376,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const auto name = at.find(start);
             const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
             if (text == nullptr) continue;
-            for (const std::uint64_t called : pieces->uses(start).branches) {
+            for (const std::uint64_t called : uses_of(start).branches) {
                 const auto words = takes.find(called);
                 const auto its = at.find(called);
                 if (words != takes.end() && its != at.end() && gives_fewer_than(*text, its->second, words->second))
@@ -353,7 +389,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::set<std::uint64_t> unsaid;   // (stubs of an import by number that nothing says the arguments of: their callers' C has none)
         std::map<std::uint64_t, std::string> stubs;
         for (const std::uint64_t start : starts)
-            if (const Pieces32::Uses uses = pieces->uses(start); uses.stub && uses.imports.size() == 1) {
+            if (const Pieces32::Uses uses = uses_of(start); uses.stub && uses.imports.size() == 1) {
                 stubs[start] = pieces->import_name(*uses.imports.begin());
                 const auto name = at.find(start);
                 const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
@@ -365,7 +401,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (const auto name = at.find(start); name != at.end())
                 if (const std::string* const text = m.texts.find(name->second); text != nullptr && text->find("(void)") != std::string::npos) untold.insert(start);
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             const auto name = at.find(start);
             const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
             if (text == nullptr) continue;
@@ -378,7 +414,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 by_code.try_emplace(start, "it pushes arguments for an import its C gives none");
         }
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             const auto is_method = [&](const std::string& name) { return method.search(name).has_value(); };
             const bool object = std::ranges::any_of(uses.imports, [&](const std::string& i) { return is_method(pieces->import_name(i)); }) ||
                                 std::ranges::any_of(uses.branches, [&](std::uint64_t a) { const auto s = stubs.find(a); return s != stubs.end() && is_method(s->second); }) ||
@@ -400,7 +436,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (floats || (known.starts_with("_CI") && float_helper.test(known))) on_the_stack.insert(start);
         }
         for (const std::uint64_t start : starts) {
-            const Pieces32::Uses uses = pieces->uses(start);
+            const Pieces32::Uses uses = uses_of(start);
             const auto name = at.find(start);
             const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return on_the_stack.contains(a); }) ||
@@ -424,7 +460,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             more = false;
             for (const std::uint64_t start : starts) {
                 if (by_code.contains(start)) continue;
-                for (const std::uint64_t a : pieces->uses(start).branches) {
+                for (const std::uint64_t a : uses_of(start).branches) {
                     const auto in = pieces->holder(a);
                     if (!in || !by_code.contains(*in) || (*in == a && !reads_registers(a))) continue;
                     by_code[start] = "it goes on into one of them, or gives it values in registers";
@@ -850,6 +886,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (!line.empty() && seen.insert(line).second) lines.push_back(line);
         }
     }
+    // OpenWatcom's part of a `__try` unwinds the stack with the system's RtlUnwind: KERNEL32's, or the module's own where that is KERNEL32.
+    const bool tries = std::ranges::any_of(at, [&](const auto& f) {
+        const std::string* const text = by_code.contains(f.first) ? nullptr : m.texts.find(f.second);
+        return text != nullptr && text->find("__try {") != std::string::npos;
+    });
+    if (tries && std::ranges::none_of(pe.exports(), [](const formats::pe::Export& e) { return e.name == "RtlUnwind"; })) lines.push_back("import '_RtlUnwind@16' 'KERNEL32'.'RtlUnwind'");
     // (a library whose file is no .DLL is asked for by its whole name: WINSPOOL.DRV)
     for (const formats::pe::Import& i : pe.imports()) {
         const std::string file = text::upper(i.dll);

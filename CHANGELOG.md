@@ -99,6 +99,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     - A global that holds a pointer is declared with what it points to: a byte stored through one was four.
   - A number that a function puts in ECX or EDX before it goes on into another one is seen, as one in EAX was: such a function stays assembly. DestroyIcon and
     DestroyCursor of the rebuilt USER32 called the 16-bit USER without saying which service they want, and Explorer crashed at the first desktop.
+  - Microsoft's `__try` and `__except` in 32-bit code come back as `__try` and `__except`, where the filter is the constant 1 and the C can say it: 13
+    functions of KERNEL32 and GDI32 so far, IsBadStringPtrA among them.
+    - The C compiler inside CodeBreaker no longer loses the caller's EBX, ESI and EDI when an exception is caught, and an exception in a handler goes to the
+      `__try` around it: it came back to the same handler until the program died.
+    - The check loads the constants and tables of the rebuilt program, and calls a module's own functions where the C names them, not the library's of that name.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

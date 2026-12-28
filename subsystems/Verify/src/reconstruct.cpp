@@ -771,7 +771,12 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
         for (const auto& [n, j] : judged)
             if (j.verdict == store::Verdict::Divergent)
                 different.insert(n);
-        if (!different.empty() && !stopped) {
+        // (nor is one with an exception frame its C has no words for ever C there: it says a pointer nobody gave, and what it does with it is chance)
+        std::set<std::string> frames;
+        for (const std::string& n : built.items)
+            if (const auto text = m.texts.find(n); text != m.texts.end() && text->second.find("unaff_FS_OFFSET") != std::string::npos)
+                frames.insert(n);
+        if ((!different.empty() || !frames.empty()) && !stopped) {
             std::map<std::string, std::string> name_of;   // (those judged before count too)
             for (const std::string& n : built.items)
                 name_of[m.key.at(n)] = n;
@@ -781,13 +786,20 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
             for (const store::Record& r : rows)
                 if (const auto n = name_of.find(r.addr); n != name_of.end() && !judged.contains(n->second) && r.verdict == store::word(store::Verdict::Divergent))
                     different.insert(n->second);
-            const std::set<std::string> reach_one = reaches(m.texts, built.items, different);
+            const std::set<std::string> reach_frame = reaches(m.texts, built.items, frames);
+            const auto little_ran = [&](const std::string& n) {
+                const auto j = judged.find(n);
+                return j != judged.end() && std::ranges::find(j->second.limits, "low-coverage") != j->second.limits.end();
+            };
+            std::set<std::string> not_c = different;
+            not_c.insert(frames.begin(), frames.end());
+            const std::set<std::string> reach_one = reaches(m.texts, built.items, not_c);
             std::vector<std::string> again;
             for (const std::string& n : to_judge)
-                if (different.contains(n) && reach_one.contains(n))
+                if (!frames.contains(n) && ((different.contains(n) && reach_one.contains(n)) || (reach_frame.contains(n) && little_ran(n))))
                     again.push_back(n);
             if (!again.empty())
-                if (const std::optional<lanes::Built> beside = kind.with_originals(built, different, module_path))
+                if (const std::optional<lanes::Built> beside = kind.with_originals(built, not_c, module_path))
                     for (auto& [n, j] : judge_all(*beside, again, false))
                         if (store::is_good(j.verdict)) {
                             judged[n] = std::move(j);

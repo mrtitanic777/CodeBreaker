@@ -205,7 +205,7 @@ bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
                           const std::filesystem::path& outdir) {
-    return compilable32(services, module, services.raw(module, functions, outdir));
+    return compilable32(services, module, services.raw_with_tries(module, functions, outdir, false));
 }
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled got) {
@@ -489,6 +489,14 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         c_calls = true;
     }
     if (c_calls) preamble += "typedef int __cdecl ccode();\n";
+
+    // Each `__try` the decompiler was shown, in its own words.
+    for (const auto& [va, frame] : got.tries) {
+        const auto name = got.by_va.find(va);
+        if (name == got.by_va.end() || !out.contains(name->second) || out.at(name->second).empty()) continue;
+        if (std::optional<std::string> with = tries::written(out.at(name->second), frame)) out.insert_or_assign(name->second, std::move(*with));
+        else out.insert_or_assign(name->second, "/* its __try could not be written: the globals from " + std::format("{:x}", frame.markers.front().cell) + " on stand for where it begins and ends */\n" + out.at(name->second));
+    }
 
     Compilable32 result;
     result.preamble = std::move(preamble);

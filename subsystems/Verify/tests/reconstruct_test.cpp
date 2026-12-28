@@ -101,7 +101,7 @@ private:
         return [this, originals = std::move(originals)](const std::string& n) {
             ++counters_.judged;
             store::Judgement j;
-            if (n == "bad" || (n == "calls_bad" && !originals.contains("bad")) || n == "bad_and_calls_bad") {
+            if (n == "bad" || (n == "calls_bad" && !originals.contains("bad")) || (n == "calls_framed" && !originals.contains("framed")) || n == "bad_and_calls_bad") {
                 j.verdict = store::Verdict::Divergent;
                 j.reason = "ret-differs";
             } else if (n == "boom") {
@@ -320,6 +320,17 @@ CB_TEST("verify.reconstruct.a_stand_in_callee_weakens_a_match", [] {
     const auto best = f.best();
     CB_CHECK_EQ(best.at("key:caller").cls, Class::Weak);
     CB_CHECK(best.at("key:caller").weak.contains(WeakLimit::StubCallee));
+});
+
+CB_TEST("verify.reconstruct.a_function_is_not_blamed_for_a_frame_c_cannot_say", [] {
+    // (the called one was found like its original, by chance: it is the module's own code all the same)
+    Fixture f({{"calls_framed", "framed"},
+               {{"calls_framed", "int calls_framed(void) { return framed(); }"}, {"framed", "int framed(void) { int *unaff_FS_OFFSET; return *unaff_FS_OFFSET; }"}}});
+    (void)f.rec->run("m.fk");
+    const auto best = f.best();
+    CB_CHECK_EQ(best.at("key:calls_framed").cls, Class::Weak);
+    CB_CHECK(best.at("key:calls_framed").weak.contains(WeakLimit::StubCallee));
+    CB_CHECK_EQ(f.counters.judged.load(), 3);
 });
 
 CB_TEST("verify.reconstruct.a_function_is_not_blamed_for_one_it_calls", [] {

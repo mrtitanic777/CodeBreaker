@@ -28,7 +28,7 @@ constexpr std::uint64_t kMaxCodeSpan = std::uint64_t{64} << 20;   // give up joi
 
 // The 32-bit x86 registers a run reads and writes, by Unicorn's ids.
 struct RegisterIds {
-    int esp, eax, eip, ecx, edx, ebx, esi, edi, ebp, st0;
+    int esp, eax, eip, ecx, edx, ebx, esi, edi, ebp, st0, fs, gdtr;
 };
 const RegisterIds& emu_registers() {
     static const RegisterIds ids = [] {
@@ -37,13 +37,27 @@ const RegisterIds& emu_registers() {
             CB_ASSERT(found.has_value(), "an x86 register Unicorn does not name");
             return *found;
         };
-        return RegisterIds{id("ESP"), id("EAX"), id("EIP"), id("ECX"), id("EDX"), id("EBX"), id("ESI"), id("EDI"), id("EBP"), id("ST0")};
+        return RegisterIds{id("ESP"), id("EAX"), id("EIP"), id("ECX"), id("EDX"), id("EBX"), id("ESI"), id("EDI"), id("EBP"), id("ST0"), id("FS"), id("GDTR")};
     }();
     return ids;
 }
 
 Bytes emu_le32(std::uint32_t v) {
     return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16), static_cast<std::uint8_t>(v >> 24)};
+}
+
+// Has FS point at the thread's block: below all the stack a run gets to, so that what is kept there (the exception frames a `__try` puts in) is the
+// stack's, not the function's doing. (With FS at 0, a null pointer the function was given read its own exception frame.) Unicorn takes the base of a
+// segment only from a descriptor: a table of two, there for as long as FS is loaded from it.
+void point_fs_at_the_stack(core16::Uc& uc) {
+    const RegisterIds& reg = emu_registers();
+    constexpr std::uint32_t table = kStackBase;
+    const std::array<std::uint8_t, 8> data = {0xFF, 0xFF, kStackBase & 0xFF, (kStackBase >> 8) & 0xFF, (kStackBase >> 16) & 0xFF, 0x93, 0xCF, kStackBase >> 24};
+    uc.mem_write(table + 8, data);
+    uc.reg_write_descriptor(reg.gdtr, {0, table, 15, 0});
+    uc.reg_write(reg.fs, 8);
+    uc.reg_write_descriptor(reg.gdtr, {0, 0, 0, 0});
+    uc.mem_write(table + 8, std::array<std::uint8_t, 8>{});
 }
 
 // The pages [address >> 12, (address + max(len, 1) - 1) >> 12] a write of `len` bytes touches.
@@ -254,6 +268,13 @@ std::shared_ptr<const LoadedModule> Tracer::Impl::carve(const std::filesystem::p
     }
     std::erase_if(m->functions, [](const auto& f) { return f.second - f.first < kMinFunctionBytes; });
     for (const auto& [slot, name] : carve.imports()) m->imports.emplace(slot, name);
+    const formats::pe::Image& image = carve.image();
+    for (const formats::pe::Section& s : image.sections()) {
+        const std::size_t have = std::min(s.raw_size, s.virtual_size != 0 ? s.virtual_size : s.raw_size);
+        if (s.is_code() || have == 0 || s.name == ".reloc" || std::size_t{s.raw_ptr} + have > image.data().size()) continue;
+        const ByteView bytes = image.data().subspan(s.raw_ptr, have);
+        m->data.emplace(static_cast<std::uint32_t>(image.optional_header().image_base + s.virtual_address), Bytes(bytes.begin(), bytes.end()));
+    }
     m->sha256 = crypto::to_hex(crypto::sha256(carve.image().data()));
     return m;
 }
@@ -391,6 +412,7 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     mach->common.mapped.insert(secbase);
     mach->common.mapped.insert(kScratchBase);
     for (std::uint64_t a = kStackBase; a < std::uint64_t{kStackBase} + kStackSize; a += kPage) mach->common.mapped.insert(a);
+    point_fs_at_the_stack(uc);
     auto in_image = [&](std::uint64_t base) { return secbase <= base && base < secbase + image_size; };
     auto in_scratch = [&](std::uint64_t base) { return kScratchBase <= base && base < std::uint64_t{kScratchBase} + kScratchSize; };
 
@@ -404,6 +426,9 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
             laid = 0;
             for (const auto& [slot, name] : overlay->imports) imports.emplace(slot, name);   // (the module's own imports win)
         }
+        // A module beside its original is a rebuild: the constants and tables its compiler made are its own (the levels of a `__try`, a double). The
+        // original's data stays out of both runs.
+        for (const auto& [at, bytes] : module->data) mem_init.push_back(MemoryInit{at, bytes});
     }
     if (stub && !imports.empty()) {
         std::uint32_t sent = kSentinelBase;

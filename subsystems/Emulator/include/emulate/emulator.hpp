@@ -96,6 +96,7 @@ struct LoadedModule {
     std::vector<CodeRange> ranges;                       // the sections as loaded
     std::map<std::uint32_t, std::uint32_t> functions;    // recovered function: offset -> end offset (ordered: the next start is asked for)
     std::string sha256;                                  // of the file, lowercase hex
+    std::map<std::uint32_t, Bytes> data;                 // what the file has for its other sections, by address (only a rebuilt module's is loaded)
     std::map<std::uint32_t, formats::pe_functions::ImportName> imports;   // import address table slot (a virtual address) -> (library, name)
 };
 

@@ -20,6 +20,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "decompile/period16.hpp"
+#include "formats/omf.hpp"
 
 namespace cb::build::functions {
 
@@ -1336,12 +1337,18 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     lines.push_back("library math387r.lib");   // sin, sqrt ... for a function that uses them
     std::set<std::string> seen;
     std::vector<std::string> exports;
+    std::vector<std::string> lacking;   // ( the module's own functions its C calls and the build does not have)
     for (const std::string& n : in.order) {
         if (!stems.contains(n)) continue;
         const Bytes obj = object(outdir / (stems.at(n) + ".obj"));
+        if (!in.originals.empty())
+            for (const std::string& symbol : formats::omf::externs(obj))
+                if (const std::string plain = plain_symbol(symbol); in.originals.contains(plain) && !stems.contains(plain)) lacking.push_back(symbol);
         if (tools.import_lines)
-            for (const std::string& line : tools.import_lines(obj))
+            for (const std::string& line : tools.import_lines(obj)) {
+                if (std::ranges::any_of(lacking, [&](const std::string& s) { return line.starts_with("import '" + s + "' "); })) continue;
                 if (!line.empty() && seen.insert(line).second) lines.push_back(line);
+            }
         if (dropped.contains(n)) continue;
         // the public symbol as the compiler decorated it: _name (cdecl), _name@N (stdcall)
         if (!tools.publics) continue;
@@ -1356,6 +1363,10 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         head.insert(head.end(), exports.begin(), exports.end());
         return head;
     };
+    // Those are the original's before a library is asked: GDI32's CreateBrushIndirect calls its own CreatePatternBrush, and OpenWatcom's gdi32.lib has
+    // one too, which is an import of GDI32.
+    if (!lacking.empty())
+        if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
     auto [dll, why] = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(lines));
     if (dll && !in.originals.empty()) {
         static const Regex undefined_rx(R"(W1028: (\S+) is an undefined reference)");
@@ -1366,8 +1377,10 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
             return true;
         });
         if (!missing.empty()) {
+            std::vector<std::string> more_lines = lines;
+            if (!lacking.empty()) std::erase(more_lines, "file original.obj");   // (one file has them all)
+            missing.insert(missing.end(), lacking.begin(), lacking.end());
             if (const auto there = in_the_original(tools, outdir, missing, in.originals)) {
-                std::vector<std::string> more_lines = lines;
                 more_lines.push_back("file " + *there);
                 std::tie(dll, why) = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(more_lines));
             }

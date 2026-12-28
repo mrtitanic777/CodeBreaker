@@ -46,6 +46,7 @@
 #include "core/core16_types.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/describe.hpp"
+#include "decompile/try_frames.hpp"
 #include "decompile/globals16.hpp"
 #include "decompile/struct_text.hpp"
 #include "decompile/structs16.hpp"
@@ -189,6 +190,7 @@ struct Decompiled {
     std::map<std::string, FunctionNotes> notes;
     std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
     std::shared_ptr<Arena> arena;
+    std::map<Va, tries::Frame> tries;      // the functions whose `__try` the decompiler was shown (try_frames.hpp)
     std::map<Va, std::string> described;   // x64: every function the description names, the runtime library's (not decompiled) too
     // On a computer with little memory: each function's L2 document deflated, by name, in place of the tree in its notes. A tree is made of it
     // when it is worked on (compilable32 asks for one function at a time).
@@ -212,6 +214,11 @@ public:
     // The native program's output for a 32-bit module's functions, with the L2 documents kept (not yet written as C). No functions
     // given: the module's own starts (a PowerPC image states them).
     virtual Decompiled raw(const std::filesystem::path& module, std::span<const Va> functions, const std::filesystem::path& outdir) = 0;
+    // The same with each `__try` of 32-bit x86 code shown, where it can be: for compilable32, which writes them. `pack`: x86's trees packed
+    // (Decompiled::packed).
+    virtual Decompiled raw_with_tries(const std::filesystem::path& module, std::span<const Va> functions, const std::filesystem::path& outdir, bool /*pack*/) {
+        return raw(module, functions, outdir);
+    }
     // A 16-bit module decompiled (its functions found, rounds repeated until no new one shows).
     virtual Decompiled16 decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir) = 0;
     // A function's C written by the C back end from its L2 document in place of the printed text (`text`); without a document

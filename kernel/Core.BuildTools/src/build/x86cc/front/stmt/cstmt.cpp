@@ -952,6 +952,11 @@ static bool EndTry( FrontRun& front )
         tree = ExprNode( front, func, OPR_CALL, expr );
         tree->u.expr_type = GetType( front, TYP_VOID );
         AddStmt( front, tree );
+        /* the handler is outside its _try: an exception in it, or behind it, is for the _try around */
+        tree = LeafNode( front, OPR_TRY );
+        tree->op.u2.st.u.try_index = 0;
+        tree->op.u2.st.parent_scope = parent_scope;
+        AddStmt( front, tree );
         return( true );
     } else if( (front.cvars.CurToken == T__FINALLY)
       || (front.cvars.CurToken == T___FINALLY) ) {

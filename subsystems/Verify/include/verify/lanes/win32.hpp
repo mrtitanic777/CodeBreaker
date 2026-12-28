@@ -68,7 +68,7 @@ public:
     // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
-    static constexpr int kRev = 56;
+    static constexpr int kRev = 57;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
