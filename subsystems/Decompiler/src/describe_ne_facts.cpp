@@ -238,6 +238,7 @@ std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off,
     if (ins.size() > 20) ins.resize(20);
     const std::int64_t words = kind == Distance::Far ? 2 : 1;
     const auto in_regs = [](std::string_view s) { return eq_any(s, {"ax", "bx", "cx", "dx", "si", "di", "bp", "es"}); };
+    const auto wide = [](std::string_view s) { return eq_any(s, {"eax", "ebx", "ecx", "edx", "esi", "edi"}); };
     // (leaves the stack and the flow alone)
     const auto quiet = [](const Insn& i) {
         return !eq_any(i.mn, {"push", "pop", "call", "lcall", "ret", "retf", "jmp", "ljmp", "int", "enter", "leave", "pushf", "popf",
@@ -254,6 +255,17 @@ std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off,
         if (helper != off) {
             std::vector<Insn> h = code.decode(helper, helper + 40, false);
             if (h.size() > 20) h.resize(20);
+            if (kind == Distance::Far && h.size() > 3 && h[0].mn == "pop" && in_regs(h[0].op_str) && h[1].mn == "pop" && wide(h[1].op_str) &&
+                h[1].op_str.substr(1) != h[0].op_str) {
+                // both words of this function's return address at once (Windows 95 USER's GetSysColor: `pop bx / pop eax / pop cx / push eax / .. / jmp bx`;
+                // without its argument the edit control's C asked for no colour, and a disabled one was drawn in black)
+                std::int64_t taken = 0;
+                std::size_t q = 2;
+                while (q < h.size() && h[q].mn == "pop" && (in_regs(h[q].op_str) || wide(h[q].op_str))) taken += wide(h[q++].op_str) ? 4 : 2;
+                if (taken == 0 || q >= h.size() || h[q].mn != "push" || h[q].op_str != h[1].op_str) return std::nullopt;
+                for (++q; q < h.size() && quiet(h[q]) && before_comma(h[q].op_str) != h[0].op_str;) ++q;
+                return q < h.size() && h[q].mn == "jmp" && h[q].op_str == h[0].op_str ? std::optional<std::int64_t>(taken) : std::nullopt;
+            }
             std::vector<std::string> hp;
             std::size_t j = 0;
             while (j < h.size() && h[j].mn == "pop" && in_regs(h[j].op_str)) hp.push_back(h[j++].op_str);
@@ -273,7 +285,6 @@ std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off,
         }
         return std::nullopt;
     }
-    const auto wide = [](std::string_view s) { return eq_any(s, {"eax", "ebx", "ecx", "edx", "esi", "edi"}); };
     if (kind == Distance::Far && k < ins.size() && ins[k].mn == "pop" && wide(ins[k].op_str)) {
         // both words of its return address at once (Windows 95 USER's IsWindow: `pop ebx / xor eax, eax / pop ax / push ebx`)
         const std::string home = ins[k].op_str;
