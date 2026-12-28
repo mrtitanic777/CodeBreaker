@@ -24,6 +24,7 @@ struct Use {
     int given_back = 0;               // reads that only make it the function's result
     int again = 0;                    // reads that always come after another one
     bool in_loop = false;             // read where the code comes round again
+    bool address_by_call = false;     // makes an address and is read once more in a stretch that also calls something
 };
 
 // The pointer in a local that this address is made from, with nothing but a number added.
@@ -101,6 +102,47 @@ void find_reads_again(const Function& f, std::vector<Use>& uses) {
             if (reads[s][l] > 0) uses[l].again += reads[s][l] - (before[s][l] ? 0 : 1);
 }
 
+// Marks what makes an address and is read once more in a stretch that also calls something: Microsoft C has such a parameter in SI or DI, though
+// nothing of it is wanted after the call. Not when the first thing done is to copy it: the copy's register serves the others then.
+void find_addresses_by_calls(const Function& f, std::vector<Use>& uses) {
+    struct Seen {
+        int reads = 0;
+        bool address = false, copied_first = false;
+    };
+    std::vector<Seen> seen(uses.size());
+    bool calls = false;
+    const auto walk = [&](const auto& self, const Node& e, bool address) -> void {
+        if (e.op == Op::Load && e.a->op == Op::LocalAddress) {
+            Seen& s = seen[static_cast<std::size_t>(e.a->local)];
+            ++s.reads;
+            s.address = s.address || address;
+            return;
+        }
+        const bool through = e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) self(self, *k, address || (through && k == e.a));
+        for (const Node* k : e.arguments) self(self, *k, false);
+    };
+    const auto end = [&] {
+        for (std::size_t l = 0; l < seen.size(); ++l)
+            if (calls && seen[l].reads >= 2 && seen[l].address && !seen[l].copied_first) uses[l].address_by_call = true;
+        seen.assign(seen.size(), {});
+        calls = false;
+    };
+    for (const Step& s : f.body) {
+        if (s.kind == Step::Kind::Label) end();
+        if (s.value) {
+            const Node& e = *s.value;
+            if (e.op == Op::Assign && e.b->op == Op::Load && e.b->a->op == Op::LocalAddress)
+                if (Seen& first = seen[static_cast<std::size_t>(e.b->a->local)]; first.reads == 0) first.copied_first = e.a->op == Op::GlobalAddress;
+            walk(walk, e, false);
+            calls = calls || has_call(e);
+        }
+        if (s.kind != Step::Kind::Evaluate) end();
+    }
+    end();
+}
+
 // Marks what is read between a label and a jump back to it.
 void find_loops(const Function& f, std::vector<Use>& uses) {
     const auto n = f.body.size();
@@ -134,6 +176,7 @@ std::vector<Use> uses_of(const Function& f) {
     }
     find_reads_again(f, uses);
     find_loops(f, uses);
+    find_addresses_by_calls(f, uses);
     return uses;
 }
 
@@ -165,8 +208,12 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].passed >= 0) homes[i] = stays[i] != kNoReg ? bit(stays[i]) : static_cast<RegSet>(bit(SI) | bit(DI));
     Lowered low = lower(f, in_register, homes);
-    for (Virtual& v : low.virtuals)
-        if (v.local >= 0 && uses[static_cast<std::size_t>(v.local)].given_by_call && (v.allowed & (bit(SI) | bit(DI)))) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
+    for (Virtual& v : low.virtuals) {
+        if (v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
+        const Use& u = uses[static_cast<std::size_t>(v.local)];
+        const Local& l = f.locals[static_cast<std::size_t>(v.local)];
+        if (u.given_by_call || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
+    }
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
     Allocated a = allocate(low, wanted, kept);
@@ -242,8 +289,19 @@ MachineCode make_code(Function& f) {
             int g = left[i];
             const Use& u = uses[i];
             const bool far = f.locals[i].type == Type::Far;
+            // (a parameter that is only read, in several stretches: measured, see kept.cpp)
+            const Spread spread = f.locals[i].parameter && f.locals[i].passed < 0 && u.writes == 0 && f.locals[i].size == 2 ? over_calls.spread[i] : Spread::No;
+            if (spread == Spread::Costs) continue;
             const bool kept_result = u.given_by_call && !f.locals[i].parameter && u.points > 0;   // (what a call gave, used later)
             if (far && u.points < 2 && g < 4 && !kept_result) continue;
+            if (spread == Spread::Pays || (u.address_by_call && f.locals[i].parameter && f.locals[i].size == 2)) {
+                g = std::max(g, 2);
+                if (g > gain) {
+                    gain = g;
+                    next = static_cast<int>(i);
+                }
+                continue;
+            }
             if (f.locals[i].parameter && u.writes == 0 && u.points == 0 && u.again == 0 && g < 4) continue;
             if (f.locals[i].parameter && f.locals[i].size == 1) continue;   // (a byte that is passed stays where it is)
             if (f.locals[i].parameter && u.writes == 0 && u.reads == 1 && !u.in_loop && g < 4) continue;   // (loaded where it is used)
@@ -269,9 +327,10 @@ MachineCode make_code(Function& f) {
         // (as short as without it is good enough; in a loop it may take more, and so may a far pointer)
         const Use& u = uses[static_cast<std::size_t>(next)];
         const Local& l = f.locals[static_cast<std::size_t>(next)];
-        const bool only_read = u.writes == 0 && u.again >= 1;
+        const bool only_read = u.writes == 0 && (u.again >= 1 || u.address_by_call);
         const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && u.given_by_call && u.writes >= 2));
-        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
+        const bool spread = l.parameter && l.passed < 0 && u.writes == 0 && l.size == 2 && over_calls.spread[static_cast<std::size_t>(next)] == Spread::Pays;
+        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);
             length = with;

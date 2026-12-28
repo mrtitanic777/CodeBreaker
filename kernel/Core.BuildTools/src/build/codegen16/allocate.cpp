@@ -182,9 +182,14 @@ private:
             return true;
         };
         if (v.local < 0) {
+            const auto of_local = [&](Reg from) { return is_virtual(from) && f_.virtuals[from - kFirstVirtual].local >= 0; };
+            // (an address is worked out where the local is, when that is not needed again; other values leave it alone)
+            if (!(v.allowed & ~(bit(BX) | bit(SI) | bit(DI))))
+                for (const auto& [to, from] : partners_)
+                    if (to == r && of_local(from) && take(from)) return true;
             if (take(v.like)) return true;
             for (const auto& [to, from] : partners_)
-                if ((from == r && take(to)) || (to == r && !(is_virtual(from) && f_.virtuals[from - kFirstVirtual].local >= 0) && take(from))) return true;
+                if ((from == r && take(to)) || (to == r && !of_local(from) && take(from))) return true;
         }
         if (std::has_single_bit(v.allowed)) {   // (one register alone: a parameter that stays where it arrived)
             given_[r] = static_cast<Reg>(std::countr_zero(v.allowed));

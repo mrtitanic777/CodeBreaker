@@ -28,6 +28,7 @@ public:
         find_live();
         find_together();
         put_in_order();
+        for (std::size_t v = 0; v < count_; ++v) out_.spread.push_back(spread(v));
         return std::move(out_);
     }
 
@@ -92,7 +93,8 @@ private:
 
     // What is wanted at the start of each block, and after it.
     void find_live() {
-        std::vector<std::vector<std::size_t>> next(blocks_);
+        std::vector<std::vector<std::size_t>>& next = next_;
+        next.resize(blocks_);
         for (std::size_t s = 0; s < f_.body.size(); ++s) {
             const Step& step = f_.body[s];
             const auto leads_to = [&](std::size_t to) {
@@ -145,6 +147,59 @@ private:
             if (depth_[b] == depth && reads_[b][v] > 0) sum += reads_[b][v] + 1;
         return sum;
     }
+    // The blocks that code can come to after this one, without going through `but`.
+    Bits reached_from(std::size_t block, std::size_t but) const {
+        Bits reached(blocks_, false);
+        std::vector<std::size_t> open{block};
+        while (!open.empty()) {
+            const std::size_t b = open.back();
+            open.pop_back();
+            if (b == but) continue;
+            for (const std::size_t to : next_[b])
+                if (!reached[to]) {
+                    reached[to] = true;
+                    open.push_back(to);
+                }
+        }
+        return reached;
+    }
+    // Whether a register pays for a variable that is only read, and in several blocks. It does when one of them comes before all the others, or in a
+    // loop; else those that can follow each other have to be worth 6 together.
+    Spread spread(std::size_t v) const {
+        std::vector<std::size_t> in;
+        for (std::size_t b = 0; b < blocks_; ++b)
+            if (reads_[b][v] > 0) in.push_back(b);
+        if (in.size() < 2) return Spread::No;
+        if (std::ranges::any_of(in, [&](std::size_t b) { return depth_[b] > 0; })) return Spread::Pays;
+        std::vector<Bits> after;
+        for (const std::size_t b : in) after.push_back(reached_from(b, blocks_));
+        std::vector<std::size_t> group(in.size());
+        for (std::size_t i = 0; i < in.size(); ++i) group[i] = i;
+        for (std::size_t i = 0; i < in.size(); ++i)
+            for (std::size_t k = 0; k < in.size(); ++k)
+                if (after[i][in[k]]) std::ranges::replace(group, std::size_t{group[k]}, std::size_t{group[i]});
+        Spread out = Spread::Costs;
+        for (std::size_t g = 0; g < in.size(); ++g) {
+            int sum = 0, blocks = 0;
+            for (std::size_t i = 0; i < in.size(); ++i)
+                if (group[i] == g) {
+                    sum += reads_[in[i]][v] + 1;
+                    ++blocks;
+                }
+            if (blocks == 1 && sum > 2) out = Spread::Alone;   // (one block with several reads: judged as if there were no other)
+            if (blocks < 2) continue;
+            if (sum >= 6) return Spread::Pays;
+            for (std::size_t first = 0; first < in.size(); ++first) {
+                if (group[first] != g) continue;
+                const Bits around = reached_from(0, in[first]);
+                bool before_all = true;
+                for (std::size_t i = 0; i < in.size(); ++i)
+                    if (i != first && group[i] == g && (in[i] == 0 || around[in[i]])) before_all = false;
+                if (before_all) return Spread::Pays;
+            }
+        }
+        return out;
+    }
     void put_in_order() {
         std::vector<std::size_t> all;
         for (std::size_t v = 0; v < count_; ++v)
@@ -168,6 +223,7 @@ private:
     Kept out_;
     std::size_t blocks_ = 0, now_ = 0;
     std::vector<std::size_t> block_;   // of each step
+    std::vector<std::vector<std::size_t>> next_;   // the blocks after each
     std::vector<int> depth_;
     int deepest_ = 0;
     std::vector<std::vector<int>> reads_;

@@ -36,16 +36,32 @@ bool same_ins(const Ins& x, const Ins& y) {
 // What each register and each place in memory holds, as numbers: the same number, the same value.
 class Values {
 public:
-    explicit Values(const std::vector<bool>& is_private) : private_(is_private) { forget_all(); }
-
-    void forget_all() {
-        places_.clear();
-        constants_.clear();
-        for (int& v : registers_) v = next_++;
+    Values(const Body& body, const std::vector<bool>& is_private) : private_(is_private), ways_(static_cast<std::size_t>(body.labels)) {
+        forget_all();
+        // a label that is jumped back to: what holds there is not known yet when the code is read from the top
+        std::vector<bool> passed(ways_.size(), false);
+        const auto jumped_to = [&](int label) {
+            if (passed[static_cast<std::size_t>(label)]) ways_[static_cast<std::size_t>(label)].from_below = true;
+        };
+        for (const Ins& ins : body.code) {
+            if (ins.op == Mop::Label) passed[static_cast<std::size_t>(ins.label)] = true;
+            if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) jumped_to(ins.label);
+            for (const int label : ins.targets) jumped_to(label);
+        }
     }
 
     // One instruction, in its better form; false when it is not needed.
     bool pass(Ins& ins) {
+        if (ins.op == Mop::Label) {
+            arrive(ins.label);
+            return true;
+        }
+        if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) leave_for(ins.label);
+        for (const int label : ins.targets) leave_for(label);
+        if (ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable) {
+            reached_ = false;
+            return true;
+        }
         if (ins.size == 2 && !better(ins)) return false;
         follow(ins);
         return true;
@@ -63,6 +79,45 @@ private:
         Place place;
         int value;
     };
+    using Registers = std::array<int, FLAGS + 1>;
+    // What holds on every way to a label that was met so far.
+    struct Ways {
+        bool from_below = false, met = false;
+        Registers registers{};
+        std::vector<Held> places;
+    };
+
+    void forget_all() {
+        places_.clear();
+        for (int& v : registers_) v = next_++;
+    }
+    static bool same_values(const Place& a, const Place& b) { return same(a, b) && a.size == b.size; }
+    void leave_for(int label) {
+        Ways& to = ways_[static_cast<std::size_t>(label)];
+        if (!reached_ || to.from_below) return;
+        if (!to.met) {
+            to.met = true;
+            to.registers = registers_;
+            to.places = places_;
+            return;
+        }
+        for (std::size_t r = 0; r < registers_.size(); ++r)
+            if (to.registers[r] != registers_[r]) to.registers[r] = next_++;
+        std::erase_if(to.places, [&](const Held& h) {
+            return std::none_of(places_.begin(), places_.end(), [&](const Held& here) { return here.value == h.value && same_values(here.place, h.place); });
+        });
+    }
+    void arrive(int label) {
+        leave_for(label);   // (what comes from above is one more way)
+        const Ways& to = ways_[static_cast<std::size_t>(label)];
+        if (to.met) {
+            registers_ = to.registers;
+            places_ = to.places;
+        } else {
+            forget_all();
+        }
+        reached_ = true;
+    }
 
     int value_of(Reg r) const { return r == kNoReg ? 0 : registers_[r]; }
     Place place_of(const Operand& m, int size) const {
@@ -186,10 +241,6 @@ private:
             for (const Reg r : effects_of(ins).writes)
                 if (r < registers_.size()) registers_[r] = next_++;
         };
-        if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable) {
-            forget_all();
-            return;
-        }
         if (ins.op == Mop::Call || ins.op == Mop::CallThrough) {
             fresh_registers();
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
@@ -228,14 +279,16 @@ private:
     }
 
     const std::vector<bool>& private_;
-    std::array<int, FLAGS + 1> registers_{};
+    Registers registers_{};
     std::vector<Held> places_;
+    std::vector<Ways> ways_;
+    bool reached_ = true;
     std::vector<std::pair<std::int32_t, int>> constants_;
     int next_ = 1;
 };
 
 bool use_values_at_hand(Body& body, const std::vector<bool>& is_private) {
-    Values values(is_private);
+    Values values(body, is_private);
     std::vector<Ins> kept;
     kept.reserve(body.code.size());
     for (Ins& ins : body.code)
@@ -499,7 +552,7 @@ bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t
 
 // A parameter goes into its register just before it is first used there; before an address made with it, one instruction earlier.
 // What is in the frame already (`is_given`) is fetched where the function begins. Where only one of two ways wants the load it is on that one;
-// where both do, on each.
+// where both do, on each, or before them when they meet again.
 class LateLoads {
 public:
     LateLoads(Body& body, bool favour_size) : body_(body), code_(body.code), favour_size_(favour_size) {}
@@ -538,6 +591,32 @@ private:
         return at > from && at > 0 && goes_away(code_[at - 1]) && std::count_if(code_.begin(), code_.end(), leads) == 1;
     }
 
+    // What the jump at `from` leaves out, up to the label at `at`, has nothing to do with `r` and is entered and left in no other way.
+    bool goes_round(std::size_t from, std::size_t at, Reg r) const {
+        const auto inside = [&](std::size_t i) { return i > from && i < at; };
+        for (std::size_t i = 0; i < code_.size(); ++i) {
+            const Ins& ins = code_[i];
+            if (inside(i) && touches(ins, r)) return false;
+            const auto wrong = [&](int label) {
+                const std::size_t to = place_of(label);
+                return inside(i) ? !(inside(to) || to == at) : inside(to) || (to == at && i != from);
+            };
+            if ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && wrong(ins.label)) return false;
+            if (std::any_of(ins.targets.begin(), ins.targets.end(), wrong)) return false;
+        }
+        return true;
+    }
+
+    // The load at `n`, wanted on both ways after `to`: after the last call before them, else where that part of the code begins.
+    void before_branch(std::size_t n, std::size_t to) {
+        const auto stays = [](const Ins& ins) {
+            const bool cleans = ins.op == Mop::Add && ins.a.is_register() && ins.a.reg == SP;
+            return ins.op == Mop::Label || ins.op == Mop::JumpIf || ins.op == Mop::Call || ins.op == Mop::CallThrough || cleans || ins.at_entry;
+        };
+        while (to > n && !stays(code_[to])) --to;
+        std::rotate(code_.begin() + static_cast<std::ptrdiff_t>(n), code_.begin() + static_cast<std::ptrdiff_t>(n) + 1, code_.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+    }
+
     void put(std::size_t before, const Ins& ins) { code_.insert(code_.begin() + static_cast<std::ptrdiff_t>(before), ins); }
 
     // The load at `n`, further on.
@@ -553,6 +632,14 @@ private:
                 if (live.after(at, r)) {
                     if (at <= to) break;   // (back to the start of a loop)
                     if (live_before(code_, live, to + 2, r)) {
+                        if (goes_round(to + 1, at, r)) {
+                            to = at;
+                            continue;
+                        }
+                        if (!leads_alone(to + 1, at)) {
+                            before_branch(n, to);
+                            return;
+                        }
                         split(n, to + 1, at);
                         return;
                     }
@@ -573,26 +660,13 @@ private:
         std::rotate(code_.begin() + static_cast<std::ptrdiff_t>(n), code_.begin() + static_cast<std::ptrdiff_t>(n) + 1, code_.begin() + static_cast<std::ptrdiff_t>(to) + 1);
     }
 
-    // The load at `n` wanted on both ways of the jump at `jump`, which leads to the label at `at`.
+    // The load at `n` wanted on both ways of the jump at `jump`, which alone leads to the label at `at`.
     void split(std::size_t n, std::size_t jump, std::size_t at) {
         const Ins load = code_[n];
-        if (leads_alone(jump, at)) {
-            put(at + 1, load);
-            sink(at + 1);
-            put(jump + 1, load);
-            sink(jump + 1);
-        } else {   // jz there / ...: jnz on / load / jmp there / on: load / ...
-            Ins on = make(Mop::Label, 0), away = make(Mop::Jump, 0);
-            on.label = body_.labels++;
-            away.label = code_[jump].label;
-            code_[jump].condition = opposite(code_[jump].condition);
-            code_[jump].label = on.label;
-            put(jump + 1, load);
-            put(jump + 2, away);
-            put(jump + 3, on);
-            put(jump + 4, load);
-            sink(jump + 4);
-        }
+        put(at + 1, load);
+        sink(at + 1);
+        put(jump + 1, load);
+        sink(jump + 1);
         code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(n));
     }
 
@@ -891,10 +965,25 @@ void end_at_once(Body& body, std::size_t way_out, int processor) {
     }
 }
 
-// A jump to the function's end, when that is as short as the jump: the end itself.
-void return_at_once(std::vector<Ins>& code) {
+// Whether every way to a label does the same just before it.
+bool all_alike(const std::vector<Ins>& code, int label) {
+    const Ins* first = nullptr;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        if (std::find(code[i].targets.begin(), code[i].targets.end(), label) != code[i].targets.end()) return false;
+        if (code[i].op == Mop::JumpIf && code[i].label == label) return false;
+        if ((code[i].op != Mop::Jump && code[i].op != Mop::Label) || code[i].label != label) continue;
+        if (i == 0) return false;
+        if (code[i].op == Mop::Label && (code[i - 1].op == Mop::Jump || code[i - 1].op == Mop::Return)) continue;
+        if (first && !same_ins(*first, code[i - 1])) return false;
+        first = &code[i - 1];
+    }
+    return true;
+}
+
+// A jump to the function's end, when that is as short as the jump: the end itself. `only_alike`: just where all the ways to it end alike.
+void return_at_once(std::vector<Ins>& code, bool only_alike) {
     for (Ins& ins : code) {
-        if (ins.op != Mop::Jump) continue;
+        if (ins.op != Mop::Jump || (only_alike && !all_alike(code, ins.label))) continue;
         auto to = std::find_if(code.begin(), code.end(), [&](const Ins& label) { return label.op == Mop::Label && label.label == ins.label; });
         while (to != code.end() && to->op == Mop::Label) ++to;
         if (to != code.end() && to->op == Mop::Return) ins = Ins(*to);
@@ -946,8 +1035,10 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
                 const std::size_t a = ends[one], b = ends[two], n = same(a, b);
                 if (n == 0 || code[a].gives != code[b].gives) continue;
                 const auto length = length_of(std::span(code).subspan(b - n, n), f.processor);
-                if (!length || (f.favour_size ? *length + way_out <= 3 : *length < 3 && *length + way_out <= kShortEnd)) continue;
                 const bool last = b + 1 == code.size();
+                // (a short one that the function's last end does too stays everywhere)
+                const bool like_last = last || (ends.back() + 1 == code.size() && same(a, ends.back()) >= n);
+                if (!length || (f.favour_size ? like_last && *length + way_out <= 3 : *length < 3 && *length + way_out <= kShortEnd)) continue;
                 const std::size_t kept = last ? b : a, gone = last ? a : b;
                 const int label = body.labels++;
                 Ins to = make(Mop::Jump), here = make(Mop::Label);
@@ -1100,8 +1191,9 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
     const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
+    if (f.favour_size && way_out <= 3) return_at_once(code, true);
     share_tails(body);
-    if (f.favour_size && way_out <= 3) return_at_once(code);
+    if (f.favour_size && way_out <= 3) return_at_once(code, false);
     share_ends(body, f, way_out);
     if (!f.favour_size) end_at_once(body, way_out, f.processor);
     if (way_out > (f.favour_size ? 3 : kShortEnd)) {

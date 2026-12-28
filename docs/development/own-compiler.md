@@ -88,9 +88,17 @@ A variable that is wanted after a call is in SI or DI, or in memory. How Microso
   loop is judged by the loop alone. The one worth most gets SI, the next DI.
 - Of two worth the same, the one met last in the code goes first when both find a place; with three and more, the one met first.
 - Two variables wanted in one straight piece of code never share a register, even when the first is done with before the second begins.
-- A parameter is loaded where the piece of code begins that uses it, DI before SI.
+- A parameter is loaded where the piece of code begins that uses it, DI before SI. When several pieces do, it is loaded where the way to all of them
+  still is one, after the last call there.
 
-Not explained yet: 12 of the 163 cases with `if` and `else`, where the smaller count wins, and one of the 163 with a loop.
+Whether a parameter gets a register at all, when it is only read (`kept_by_calls.c`, `kept_in_branches.c`, `kept_in_switches.c`):
+
+- Read in one piece of code: when it is wanted after a call, or is read twice there, once to make an address, and something is called there too.
+- Read in several pieces: when one of them comes before all the others, or in a loop; else when those that can follow each other are worth 6 together.
+  The cases of a `switch` cannot follow each other, so a parameter that each of them reads once stays in memory.
+- Not done yet: a loop has its own register for a parameter, loaded in front of it, and what reads the parameter outside goes to memory.
+
+Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.
 
 ## Order of work
 
