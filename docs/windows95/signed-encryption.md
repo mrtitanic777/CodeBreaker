@@ -150,6 +150,7 @@ Two mistakes of the test itself, for the next one who writes such a test:
 - A provider signed only with Microsoft's **second** key would be refused by our `ADVAPI32.DLL`. All programs and libraries of the
   installed system under 3 MB were searched for copies of the keys, and only `ADVAPI32.DLL` and `RSABASE.DLL` have them. Providers
   published later were not looked at.
-- The three files were put on the disk after Setup had copied Microsoft's. A Setup that copies ours from the CD is still to be run.
+- The first tests put the three files on the disk after Setup had copied Microsoft's. Since 2026-12-28 Setup has copied ours from the CD
+  too: every step of the same test program was right on that disk.
 - `RSABASE.DLL` has a second key of its own, another number; what it is for was not looked into. It is unchanged.
 - 1024-bit RSA with MD5 is no protection by today's standards. It is kept because Windows 95 checks nothing else.

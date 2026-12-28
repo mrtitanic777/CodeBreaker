@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The machines of a Windows 95 test can be watched** (2026-12-28): with `CB_MACHINE_WINDOW=1` each shows its screen in a window. The install test waits longer
+  for a page of Setup, for a computer without Windows' hypervisor, and keeps the machine's memory at a fault box in the wizard as well.
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.

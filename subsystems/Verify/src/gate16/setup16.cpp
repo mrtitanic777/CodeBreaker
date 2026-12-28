@@ -10,6 +10,7 @@
 
 #include "base/runs.hpp"
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -468,7 +469,7 @@ Machine::Machine(const Config& config, const Replace& replace, std::string_view 
     const std::vector<std::string> rest = {
         "-drive", std::format("file={},format=raw,if=floppy,index=0,snapshot=on", option_path(config.boot_floppy)),
         "-drive", std::format("file={},format=raw,if=ide,index=0{}", option_path(disk), config.unsafe_disk ? ",cache=unsafe" : ""),
-        "-cdrom", fs::to_text(cd), "-boot", "a", "-display", "none",
+        "-cdrom", fs::to_text(cd), "-boot", "a", "-display", env::flag("CB_MACHINE_WINDOW") ? "sdl,window-close=off" : "none",
         "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", impl_->monitor.port())};
     spec.argv.insert(spec.argv.end(), rest.begin(), rest.end());
     spec.out = process::Capture::Discard;
