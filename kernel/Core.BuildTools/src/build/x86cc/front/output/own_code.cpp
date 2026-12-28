@@ -9,6 +9,7 @@
 #include "cfeinfo.h"
 #include "frontrun.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -63,6 +64,33 @@ public:
 
 private:
     unsigned used_ = 0;
+};
+
+// The registers a #pragma aux names for the arguments, as the front end's own generator gives them out: each argument takes the next of
+// them that is large enough for it, and after one that finds none all are on the stack.
+class NamedRegisters {
+public:
+    explicit NamedRegisters( const hw_reg_set* list )
+    {
+        for( ; !HW_CEqual( *list, HW_EMPTY ); ++list ) {
+            if( HW_CEqual( *list, HW_AX ) ) free_.push_back( 0 );   // (codegen16/machine.hpp)
+            else if( HW_CEqual( *list, HW_DX ) ) free_.push_back( 2 );
+            else if( HW_CEqual( *list, HW_BX ) ) free_.push_back( 3 );
+            else throw NotTaken( "arguments in other registers" );
+        }
+        std::ranges::reverse( free_ );
+    }
+    std::int8_t take( Type type )
+    {
+        if( own::size_of( type ) > 2 ) free_.clear();
+        if( free_.empty() ) return( -1 );
+        const std::int8_t r = free_.back();
+        free_.pop_back();
+        return( r );
+    }
+
+private:
+    std::vector<std::int8_t> free_;     // (the last one is the next)
 };
 
 class Adapter {
@@ -174,27 +202,43 @@ private:
     struct Convention {
         bool first_to_last = false;     // the order in which the arguments are pushed
         bool callee_pops = false;
-        bool fastcall = false;
+        bool fastcall = false;                      // in registers, as _fastcall has it
+        const hw_reg_set* registers = nullptr;      // in these registers
+        bool in_registers() const { return( fastcall || registers != nullptr ); }
+    };
+    class Registers {
+    public:
+        explicit Registers( const Convention& c ) { if( c.registers != nullptr ) named_.emplace( c.registers ); }
+        std::int8_t take( Type type, bool pointer ) { return( named_ ? named_->take( type ) : fastcall_.take( type, pointer ) ); }
+
+    private:
+        Fastcall fastcall_;
+        std::optional<NamedRegisters> named_;
     };
     Convention convention_of( SYM_HANDLE handle )
     {
         const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_GROW_STACK | FECALL_X86_TOUCH_STACK | FECALL_X86_PROLOG_HOOKS | FECALL_X86_EPILOG_HOOKS | FECALL_X86_THUNK_PROLOG
-          | FECALL_X86_EMIT_FUNCTION_NAME | FECALL_X86_SPECIAL_RETURN ) ) throw NotTaken( "a convention of its own" );
+          | FECALL_X86_EMIT_FUNCTION_NAME ) ) throw NotTaken( "a convention of its own" );
+        if( target & FECALL_X86_SPECIAL_RETURN ) throw NotTaken( "a result in a register of its own" );
         if( cclass & ( FECALL_GEN_MAKE_CALL_INLINE | FECALL_GEN_PARMS_BY_ADDRESS | FECALL_GEN_SETJMP_KLUGE ) ) throw NotTaken( "a call made in place" );
         SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
         const bool fastcall = is_fastcall( front_, handle );
-        if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) ) throw NotTaken( "arguments in registers" );
+        if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || inf->parms == NULL || inf->parms == WatcallInfo( front_ ).parms ) ) throw NotTaken( "arguments in registers" );
+        // (every function here keeps SI, DI and BP, and no other)
+        if( !HW_CSubset( inf->save, HW_SI ) || !HW_CSubset( inf->save, HW_DI ) || !HW_CSubset( inf->save, HW_BP ) ) throw NotTaken( "a function that keeps fewer registers" );
+        if( !HW_CSubset( inf->save, HW_SP ) ) throw NotTaken( "a function that leaves SP elsewhere" );
+        if( handle == function_ && !fastcall && !cdecl_like && ( HW_COvlap( inf->save, HW_ABCD ) || HW_COvlap( inf->save, HW_ES ) ) ) throw NotTaken( "a function that keeps more registers" );
         const bool reversed = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0, caller_pops = ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
         if( !fastcall && reversed && caller_pops ) throw NotTaken( "a convention of its own" );
         far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
         loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;
         windows_ = ( target & FECALL_X86_PROLOG_FAT_WINDOWS ) != 0;
-        return( Convention{ fastcall || reversed, fastcall || !caller_pops, fastcall } );
+        return( Convention{ fastcall || reversed, fastcall || !caller_pops, fastcall, fastcall || cdecl_like ? nullptr : inf->parms } );
     }
 
     void about_the_function()
@@ -207,16 +251,17 @@ private:
         SkipTypedefs( typ );
         result_ = type_of( typ->object );
         f_.result = result_;
-        const auto [first_to_last, callee_pops, fastcall] = convention_of( function_ );
+        const Convention convention = convention_of( function_ );
+        const bool in_registers = convention.in_registers();
         // (Microsoft C has none with `...`; DS is loaded through AX, which holds an argument)
-        if( fastcall && ( loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
+        if( in_registers && ( loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
         f_.keeps_frame = ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0;
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
         f_.floating_stack = loads_ds_;   // (every build asks for -zu, so CGSW_X86_FLOATING_SS says nothing)
         if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
-        f_.windows_entry = windows_ || ( far_ && !fastcall && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
+        f_.windows_entry = windows_ || ( far_ && !in_registers && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
         std::vector<SYM_HANDLE> parms;
@@ -237,16 +282,16 @@ private:
             l.offset = at;
             at += ( l.size + 1 ) & ~1;
         };
-        Fastcall registers;
+        Registers registers( convention );
         for( const SYM_HANDLE h : parms ) {     // (numbered in their order whatever their place)
             SYM_ENTRY p;
             SymGet( front_, &p, h );
             const int n = local( h, p );
-            if( fastcall ) f_.locals[static_cast<std::size_t>( n )].passed = registers.take( type_of( p.sym_type ), is_pointer( p.sym_type ) );
+            if( in_registers ) f_.locals[static_cast<std::size_t>( n )].passed = registers.take( type_of( p.sym_type ), is_pointer( p.sym_type ) );
         }
-        if( first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
+        if( convention.first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
         else for( const SYM_HANDLE h : parms ) place( h );
-        if( callee_pops ) f_.pops = at;
+        if( convention.callee_pops ) f_.pops = at;
     }
 
     // --- records ---
@@ -688,6 +733,20 @@ private:
         return( false );
     }
 
+    // The segment register that a function made in place gives, when that is all it does (`#pragma aux f = "mov ax,ss" value [ax]`).
+    std::optional<std::int32_t> segment_given( SYM_HANDLE handle )
+    {
+        SYM_ENTRY sym;
+        const byte_seq* code = FindInfo( front_, &sym, handle )->code;
+        if( code == NULL || code->relocs || code->length != 2 || code->data[0] != 0x8C ) return( std::nullopt );
+        switch( code->data[1] ) {
+        case 0xC8: return( kCS );
+        case 0xD0: return( kSS );
+        case 0xD8: return( kDS );
+        default: return( std::nullopt );
+        }
+    }
+
     Node* call( TREEPTR t )
     {
         const Type type = type_of( t->op.u2.result_type );
@@ -703,9 +762,15 @@ private:
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
+        if( chain->op.opr == OPR_FUNCNAME && n->arguments.empty() )
+            if( const auto segment = segment_given( chain->op.u2.sym_handle ) ) {
+                Node* read = f_.make( Op::SegmentRegister, Type::U16 );
+                read->value = *segment;
+                return( cast( read, type ) );
+            }
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        const auto [first_to_last, callee_pops, fastcall] = convention_of( called );
+        const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
         SYM_ENTRY callee;
         SymGet( front_, &callee, called );
@@ -714,14 +779,16 @@ private:
         far_ = far;
         loads_ds_ = loads_ds;
         windows_ = windows;
-        n->pascal = first_to_last;
-        n->callee_pops = callee_pops;
-        if( fastcall ) {
+        n->pascal = convention.first_to_last;
+        n->callee_pops = convention.callee_pops;
+        if( convention.in_registers() ) {
             if( records ) throw NotTaken( "arguments in registers and a record" );
             if( takes_more( prototype ) ) throw NotTaken( "arguments in registers and as many as are given" );
-            Fastcall registers;
+            Registers registers( convention );
             for( std::size_t i = 0; i < n->arguments.size(); ++i )
                 n->registers.push_back( registers.take( n->arguments[i]->type, pointers[i] ) );
+            if( !n->pascal && std::ranges::count_if( n->registers, []( std::int8_t r ) { return( r < 0 ); } ) > 1 ) throw NotTaken( "arguments in registers, and others from the last to the first" );
+            n->pascal = true;
         }
         if( chain->op.opr == OPR_FUNCNAME ) {
             if( IsInLineFunc( front_, called ) ) throw NotTaken( "a call made in place" );
