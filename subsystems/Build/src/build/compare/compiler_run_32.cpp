@@ -1,0 +1,566 @@
+// cb-unity: alone
+#include "build/compare/compiler_run_32.hpp"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <map>
+#include <optional>
+#include <random>
+#include <utility>
+
+#include "build/compare/compiler_compare.hpp"
+#include "build/tools.hpp"
+#include "core/bytes.hpp"
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/unicorn_api.hpp"
+#include "symbols/libraries/coff.hpp"
+#include "toolchain/microsoft_switches.hpp"
+
+namespace cb::build::compare {
+
+namespace {
+
+namespace coff = symbols::libraries::coff;
+
+// The memory both sides have at the same addresses: the variables the C names `extern`, with room between them.
+struct Shared {
+    std::string_view name, declared;
+    std::uint32_t at = 0;
+};
+constexpr std::uint32_t kSharedAt = 0x20000, kSharedSize = 0x1000;
+constexpr std::uint32_t kRecordSize = 16;
+constexpr std::array<Shared, 14> kShared{{
+    {"g0", "int g0", 0x20010}, {"g1", "int g1", 0x20020}, {"u0", "unsigned u0", 0x20030}, {"s0", "short s0", 0x20040}, {"w0", "unsigned short w0", 0x20050},
+    {"c0", "char c0", 0x20060}, {"b0", "unsigned char b0", 0x20070}, {"hash", "int hash", 0x20080}, {"ga", "int ga[16]", 0x20100}, {"gs", "short gs[16]", 0x20180},
+    {"gt", "char gt[16]", 0x201C0}, {"gr", "struct S gr[4]", 0x20200}, {"gp", "int *gp", 0x20090}, {"gu", "unsigned gu[16]", 0x20280},
+}};
+std::uint32_t shared(std::string_view name) {
+    return std::ranges::find(kShared, name, &Shared::name)->at;
+}
+
+// Functions outside: each mixes its arguments into `hash` and leaves other values in ECX and EDX.
+struct Outside {
+    std::string_view name, declared, linked;
+    RandomFunctions::Convention convention;
+    int parameters;
+};
+constexpr std::array<Outside, 6> kOutside{{
+    {"one_std", "int __stdcall one_std(int)", "_one_std@4", RandomFunctions::Convention::Standard, 1},
+    {"two_std", "int __stdcall two_std(int, int)", "_two_std@8", RandomFunctions::Convention::Standard, 2},
+    {"none_c", "int __cdecl none_c(void)", "_none_c", RandomFunctions::Convention::C, 0},
+    {"two_c", "int __cdecl two_c(int, int)", "_two_c", RandomFunctions::Convention::C, 2},
+    {"three_c", "int __cdecl three_c(int, int, int)", "_three_c", RandomFunctions::Convention::C, 3},
+    {"three_fast", "int __fastcall three_fast(int, int, int)", "@three_fast@12", RandomFunctions::Convention::Fast, 3},
+}};
+
+constexpr int kTimes = 5;
+
+class Maker {
+public:
+    Maker(std::uint32_t seed, Level level) : random_(seed), level_(level) {}
+
+    RandomFunctions run() {
+        program_.source = "struct S { int a; char b; unsigned char c; short d; unsigned e; struct S *next; };\n";
+        for (const Shared& s : kShared) program_.source += std::format("extern {};\n", s.declared);
+        if (has(Level::Calls))
+            for (const Outside& o : kOutside) program_.source += std::format("extern {};\n", o.declared);
+        const int functions = 4 + pick(6);
+        for (int i = 0; i < functions; ++i) function(i);
+        for (int t = 0; t < kTimes; ++t)
+            for (std::size_t i = 0; i < made_.size(); ++i) {
+                RandomFunctions::Call c{static_cast<int>(i), {}};
+                for (const std::string_view type : made_[i].parameters) c.arguments.push_back(argument(type));
+                program_.calls.push_back(std::move(c));
+            }
+        return std::move(program_);
+    }
+
+private:
+    struct Variable {
+        std::string name;
+        std::string_view type;
+    };
+    struct Made {
+        std::string name;
+        std::vector<std::string_view> parameters;
+    };
+
+    bool has(Level l) const { return level_ >= l; }
+    int pick(int n) { return static_cast<int>(random_() % static_cast<std::uint32_t>(n)); }
+    template <class T, std::size_t N>
+    const T& one_of(const T (&a)[N]) {
+        return a[pick(static_cast<int>(N))];
+    }
+    static bool is_pointer(std::string_view type) { return type.ends_with("*"); }
+
+    static constexpr std::int32_t kNumbers[] = {0, 1, 2, 3, 4, 5, 7, 8, 10, 12, 15, 16, 48, 64, 100, 127, 128, 255, 256, 1000, 4096, 32767, 65535, 65536, 100000, -1, -2, -5, -100, -128, -129, 0x7FFFFFFF, -0x7FFFFFFF};
+    std::string number() {
+        const std::int32_t v = one_of(kNumbers);
+        return pick(6) == 0 ? std::format("{}U", static_cast<std::uint32_t>(v)) : v < 0 ? std::format("({})", v) : std::to_string(v);
+    }
+    std::uint32_t argument(std::string_view type) {
+        const auto element = [&](std::string_view array, int size) { return shared(array) + static_cast<std::uint32_t>(pick(8) * size); };
+        if (type == "int *") return element("ga", 4);
+        if (type == "short *") return element("gs", 2);
+        if (type == "char *") return element("gt", 1);
+        if (type == "struct S *") return shared("gr") + static_cast<std::uint32_t>(pick(4)) * kRecordSize;
+        return pick(3) == 0 ? static_cast<std::uint32_t>(random_()) : static_cast<std::uint32_t>(one_of(kNumbers));
+    }
+
+    // Something a value can be stored in, of a type that is no pointer.
+    std::string place() {
+        std::vector<std::string> all{"g0", "g1", "u0"};
+        if (has(Level::Narrow)) all.insert(all.end(), {"s0", "w0", "c0", "b0"});
+        for (int again = 0; again < 3; ++again)
+            for (const Variable& v : variables_) {
+                if (!is_pointer(v.type)) all.push_back(v.name);
+                else if (v.type == "struct S *")
+                    for (const std::string_view m : {"a", "b", "c", "d", "e", "next->a"}) all.push_back(v.name + "->" + std::string(m));
+                else {
+                    all.push_back("*" + v.name);
+                    all.push_back(std::format("{}[{}]", v.name, pick(4)));
+                    all.push_back(std::format("{}[{} & 7]", v.name, simple()));
+                }
+            }
+        if (has(Level::Pointers)) {
+            all.push_back(std::format("ga[({}) & 15]", simple()));
+            all.push_back(std::format("ga[{}]", pick(16)));
+            all.push_back(std::format("gu[({}) & 7]", simple()));
+            all.push_back(std::format("gs[({}) & 15]", simple()));
+            all.push_back(std::format("gt[({}) & 15]", simple()));
+            all.push_back(std::format("gr[({}) & 3].{}", simple(), pick(2) ? "a" : "d"));
+            all.push_back(std::format("gr[{}].{}", pick(4), pick(2) ? "e" : "b"));
+            all.push_back(std::format("gp[{}]", pick(4)));
+        }
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string simple() {
+        std::vector<std::string> all{number()};
+        for (int again = 0; again < 2; ++again)
+            for (const Variable& v : variables_)
+                if (!is_pointer(v.type)) all.push_back(v.name);
+        for (const std::string& c : counters_) all.push_back(c);
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string value(int depth) {
+        if (depth <= 0 || pick(5) == 0) return pick(4) == 0 ? number() : pick(2) == 0 ? simple() : place();
+        const auto a = [&] { return value(depth - 1); };
+        const auto count = [&] { return pick(3) ? std::to_string(pick(32)) : std::format("({} & 31)", simple()); };
+        switch (pick(has(Level::Branches) ? 24 : has(Level::Calls) ? 20 : has(Level::Narrow) ? 19 : 17)) {
+        case 0: case 1: case 2: return std::format("({} + {})", a(), a());
+        case 3: case 4: return std::format("({} - {})", a(), a());
+        case 5: return std::format("({} * {})", a(), a());
+        case 6: return std::format("({} & {})", a(), a());
+        case 7: return std::format("({} | {})", a(), a());
+        case 8: return std::format("({} ^ {})", a(), a());
+        case 9: return std::format("({} << {})", a(), count());
+        case 10: return std::format("({} >> {})", a(), count());
+        case 11: {
+            static constexpr std::string_view kDivisors[] = {"2", "3", "4", "7", "8", "10", "16U", "100", "4096", "60000U", "-3", "-8", "5U"};
+            return std::format("({} {} {})", a(), pick(2) ? "/" : "%", one_of(kDivisors));
+        }
+        case 12: return std::format("({} {} (({} & 15) + 1))", a(), pick(2) ? "/" : "%", simple());
+        case 13: return std::format("(- {})", a());
+        case 14: return std::format("(~{})", a());
+        case 15: return std::format("({} * {})", a(), number());
+        case 16: return std::format("(({}){})", pick(2) ? "unsigned" : "int", a());
+        case 17: case 18: return std::format("(({}){})", type(), a());
+        case 19: return call_outside(depth);
+        case 20: return std::format("(!{})", a());
+        case 21: return std::format("({} ? {} : {})", test(depth - 1), a(), a());
+        case 22: return std::format("({} {} {})", a(), relation(), a());
+        default: return test(depth - 1);
+        }
+    }
+    // (one in a statement: `hash` asks for their order)
+    std::string call_outside(int depth) {
+        if (std::exchange(called_, true)) return place();
+        const Outside& o = kOutside[static_cast<std::size_t>(pick(static_cast<int>(kOutside.size())))];
+        std::string arguments;
+        for (int i = 0; i < o.parameters; ++i) arguments += (arguments.empty() ? "" : ", ") + value(depth - 1);
+        return std::format("{}({})", o.name, arguments);
+    }
+    std::string_view relation() {
+        static constexpr std::string_view k[] = {"==", "!=", "<", "<=", ">", ">="};
+        return one_of(k);
+    }
+    std::string test(int depth) {
+        // (a call in the second half of && is made or not: the same with both)
+        switch (pick(6)) {
+        case 0: return std::format("({} && {})", value(depth), value(depth));
+        case 1: return std::format("({} || {})", value(depth), value(depth));
+        case 2: return std::format("({} & {})", simple(), 1 << pick(15));
+        case 3: return simple();
+        default: return std::format("({} {} {})", value(depth), relation(), value(depth));
+        }
+    }
+    std::string_view type() {
+        static constexpr std::string_view k[] = {"int", "int", "int", "unsigned", "char", "unsigned char", "short", "unsigned short"};
+        return has(Level::Narrow) ? one_of(k) : pick(3) ? "int" : "unsigned";
+    }
+    std::string_view parameter_type() {
+        static constexpr std::string_view k[] = {"int *", "char *", "struct S *", "short *"};
+        return !has(Level::Pointers) || pick(3) ? type() : one_of(k);
+    }
+
+    void line(const std::string& s) { program_.source += std::string(static_cast<std::size_t>(indent_) * 4, ' ') + s + "\n"; }
+    void block(int depth) {
+        ++indent_;
+        const int n = 1 + pick(3);
+        for (int i = 0; i < n; ++i) statement(depth);
+        --indent_;
+    }
+
+    void statement(int depth) {
+        static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+        called_ = false;
+        const bool nests = depth > 0 && has(Level::Branches);
+        switch (pick(nests ? has(Level::Switches) ? 16 : has(Level::Loops) ? 15 : 12 : 9)) {
+        case 0: case 1: case 2: line(std::format("{} = {};", place(), value(2))); break;
+        case 3: line(std::format("{} {} {};", place(), one_of(kChanges), value(1))); break;
+        case 4: line(std::format("({}){};", place(), pick(2) ? "++" : "--")); break;
+        case 5: line(std::format("{} {} {};", place(), pick(2) ? "<<=" : ">>=", 1 + pick(5))); break;
+        case 6: {
+            static constexpr std::string_view kOperators[] = {"*=", "/=", "%="};
+            const std::string_view op = one_of(kOperators);
+            line(std::format("{} {} {};", place(), op, op == "*=" ? value(1) : std::format("(({} & 7) + 1)", simple())));
+            break;
+        }
+        case 7: case 8:
+            if (has(Level::Calls) && pick(2)) line(std::format("{};", call_outside(2)));
+            else line(std::format("{} = {};", place(), value(1)));
+            break;
+        case 9: case 10:
+            line(std::format("if ({}) {{", test(1)));
+            block(depth - 1);
+            if (pick(2)) {
+                line("} else {");
+                block(depth - 1);
+            }
+            line("}");
+            break;
+        case 11: line(std::format("if ({}) return {};", test(1), result_ == "void" ? "" : value(1))); break;
+        case 12: case 13: {   // a loop that counts up
+            const std::string n = std::format("n{}", counted_++);
+            line("{");
+            ++indent_;
+            line(std::format("int {};", n));
+            line(std::format("for ({0} = 0; {0} < {1}; {0}++) {{", n, pick(2) ? std::to_string(1 + pick(9)) : std::format("({} & 7)", simple())));
+            counters_.push_back(n);
+            block(depth - 1);
+            if (pick(3) == 0) line(std::format("    if ({}) {};", test(1), pick(2) ? "break" : "continue"));
+            counters_.pop_back();
+            line("}");
+            --indent_;
+            line("}");
+            break;
+        }
+        case 14: {   // one that counts down
+            const std::string n = std::format("n{}", counted_++);
+            line("{");
+            ++indent_;
+            line(std::format("int {} = {} & 7;", n, simple()));
+            const bool first = pick(2) != 0;
+            line(first ? std::format("while ({}--) {{", n) : "do {");
+            counters_.push_back(n);
+            block(depth - 1);
+            counters_.pop_back();
+            line(first ? "}" : std::format("}} while (--{} > 0);", n));
+            --indent_;
+            line("}");
+            break;
+        }
+        default: {
+            line(std::format("switch ({}) {{", pick(2) ? simple() : std::format("({} & 7)", simple())));
+            const bool dense = pick(2) != 0;
+            const int cases = 2 + pick(9);
+            for (int i = 0; i < cases; ++i) {
+                line(std::format("case {}:", dense ? i : i * i * 5 - 3));
+                block(0);
+                if (pick(4)) line("    break;");
+            }
+            if (pick(2)) {
+                line("default:");
+                block(0);
+            }
+            line("}");
+            break;
+        }
+        }
+    }
+
+    void function(int which) {
+        static constexpr std::string_view kConventions[] = {"", "__stdcall ", "__stdcall ", "__fastcall "};
+        Made f{std::format("f{}", which), {}};
+        result_ = pick(6) ? type() : "void";
+        variables_.clear();
+        counters_.clear();
+        std::string parameters;
+        for (int i = pick(5); i > 0; --i) {
+            const std::string_view t = parameter_type();
+            const std::string n = std::format("p{}", variables_.size());
+            f.parameters.push_back(t);
+            variables_.push_back({n, t});
+            parameters += std::format("{}{} {}", parameters.empty() ? "" : ", ", t, n);
+        }
+        const int convention = pick(4);
+        program_.source += std::format("{} {}{}({}) {{\n", result_, kConventions[convention], f.name, parameters.empty() ? "void" : parameters);
+        indent_ = 1;
+        for (int i = pick(4); i > 0; --i) {
+            const std::string_view t = type();
+            const std::string n = std::format("v{}", variables_.size());
+            line(std::format("{} {} = {};", t, n, pick(2) ? number() : simple()));
+            variables_.push_back({n, t});
+        }
+        for (int i = pick(5); i > 0; --i) statement(2);
+        called_ = false;
+        if (result_ != "void") line(std::format("return {};", value(2)));
+        program_.source += "}\n";
+        RandomFunctions::Function said;
+        said.name = f.name;
+        said.convention = convention == 0 ? RandomFunctions::Convention::C : convention == 3 ? RandomFunctions::Convention::Fast : RandomFunctions::Convention::Standard;
+        said.result = result_ == "void" ? 0 : result_.ends_with("char") ? 1 : result_.ends_with("short") ? 2 : 4;
+        said.parameters = static_cast<int>(f.parameters.size());
+        program_.functions.push_back(said);
+        made_.push_back(std::move(f));
+    }
+
+    std::mt19937 random_;
+    Level level_;
+    RandomFunctions program_;
+    std::vector<Made> made_;
+    std::vector<Variable> variables_;
+    std::vector<std::string> counters_;
+    std::string_view result_;
+    int indent_ = 1, counted_ = 0;
+    bool called_ = false;
+};
+
+void put32(Bytes& b, std::size_t at, std::uint32_t v) {
+    for (std::size_t i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+}
+std::uint32_t get32(ByteView b, std::size_t at) { return b[at] | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24; }
+
+Bytes code_outside(const Outside& o) {
+    Bytes c;
+    const auto put = [&](std::initializer_list<int> bytes) { for (const int b : bytes) c.push_back(static_cast<std::uint8_t>(b)); };
+    const auto address = [&](std::uint32_t v) { c.resize(c.size() + 4); put32(c, c.size() - 4, v); };
+    put({0xA1}); address(shared("hash"));                                   // mov eax,[hash]
+    const int in_registers = o.convention == RandomFunctions::Convention::Fast ? std::min(o.parameters, 2) : 0;
+    for (int i = 0; i < o.parameters; ++i) {
+        put({0x6B, 0xC0, 0x1F});                                            // imul eax,eax,31
+        if (i < in_registers) put({0x03, i == 0 ? 0xC1 : 0xC2});            // add eax,ecx / edx
+        else put({0x03, 0x44, 0x24, 4 + 4 * (i - in_registers)});           // add eax,[esp+n]
+    }
+    put({0x40, 0xA3}); address(shared("hash"));                             // inc eax; mov [hash],eax
+    put({0xB9}); address(0xC0C0C0C0);                                       // mov ecx,...
+    put({0xBA}); address(0xD0D0D0D0);                                       // mov edx,...
+    if (o.convention == RandomFunctions::Convention::C) put({0xC3});
+    else put({0xC2, 4 * (o.parameters - in_registers), 0});
+    return c;
+}
+
+// One side: an object's sections laid out and called into.
+class Side {
+public:
+    explicit Side(ByteView object, std::uint8_t filler) : engine_(UC_ARCH_X86, UC_MODE_32), filler_(filler) {
+        const auto& uc = emu::unicorn::api();
+        emu::unicorn::check(uc.uc_mem_map(engine_.get(), kSharedAt, kSharedSize, UC_PROT_ALL), "uc_mem_map");
+        emu::unicorn::check(uc.uc_mem_map(engine_.get(), kStackAt, kStackSize, UC_PROT_ALL), "uc_mem_map");
+        emu::unicorn::check(uc.uc_mem_map(engine_.get(), kImageAt, kImageSize, UC_PROT_ALL), "uc_mem_map");
+        lay_out(object);
+        Bytes memory(kSharedSize, 0x55);
+        std::mt19937 random(12345);
+        for (std::size_t i = 0x10; i < 0x300; ++i) memory[i] = static_cast<std::uint8_t>(random() % 7 == 0 ? random() : random() % 5);
+        for (std::uint32_t i = 0; i < 4; ++i) put32(memory, shared("gr") - kSharedAt + i * kRecordSize + 12, shared("gr") + ((i + 1) & 3) * kRecordSize);
+        put32(memory, shared("gp") - kSharedAt, shared("ga") + 16);
+        emu::unicorn::check(uc.uc_mem_write(engine_.get(), kSharedAt, memory.data(), memory.size()), "uc_mem_write");
+    }
+
+    struct After {
+        std::uint32_t result = 0;
+        Bytes memory;
+        std::string failed;
+    };
+    After call(const RandomFunctions::Function& f, const std::vector<std::uint32_t>& arguments) {
+        After out;
+        const auto& uc = emu::unicorn::api();
+        const std::string name = f.convention == RandomFunctions::Convention::C ? "_" + f.name
+                                 : std::format("{}{}@{}", f.convention == RandomFunctions::Convention::Fast ? '@' : '_', f.name, 4 * f.parameters);
+        const auto at = symbols_.find(name);
+        if (at == symbols_.end()) {
+            out.failed = "no " + name;
+            return out;
+        }
+        const std::size_t in_registers = f.convention == RandomFunctions::Convention::Fast ? std::min<std::size_t>(arguments.size(), 2) : 0;
+        Bytes stack(kStackSize, filler_);
+        const std::uint32_t sp = 0x8000;
+        put32(stack, sp, kEnd);
+        for (std::size_t i = in_registers; i < arguments.size(); ++i) put32(stack, sp + 4 + 4 * (i - in_registers), arguments[i]);
+        emu::unicorn::check(uc.uc_mem_write(engine_.get(), kStackAt, stack.data(), stack.size()), "uc_mem_write");
+        const std::uint32_t rubbish = filler_ * 0x01010101u;
+        const std::array<std::pair<int, std::uint32_t>, 8> before{{{UC_X86_REG_EAX, rubbish}, {UC_X86_REG_ECX, in_registers > 0 ? arguments[0] : rubbish + 1}, {UC_X86_REG_EDX, in_registers > 1 ? arguments[1] : rubbish + 2},
+                                                                   {UC_X86_REG_EBX, 0x11112222}, {UC_X86_REG_ESI, 0x33334444}, {UC_X86_REG_EDI, 0x55556666}, {UC_X86_REG_EBP, 0x77778888}, {UC_X86_REG_ESP, kStackAt + sp}}};
+        for (const auto& [reg, v] : before) {
+            const std::uint64_t wide = v;
+            emu::unicorn::check(uc.uc_reg_write(engine_.get(), reg, &wide), "uc_reg_write");
+        }
+        const auto reg = [&](int id) {
+            std::uint64_t v = 0;
+            emu::unicorn::check(uc.uc_reg_read(engine_.get(), id, &v), "uc_reg_read");
+            return static_cast<std::uint32_t>(v);
+        };
+        constexpr std::size_t kMost = 2'000'000;
+        const uc_err e = uc.uc_emu_start(engine_.get(), at->second, kEnd, 0, kMost);
+        const std::uint32_t ip = reg(UC_X86_REG_EIP);
+        if (e != UC_ERR_OK) out.failed = std::format("it crashed: error {} at {:x}", static_cast<int>(e), ip - at->second);
+        else if (ip != kEnd) out.failed = std::format("it did not end: at {:x}", ip - at->second);
+        else {
+            const std::uint32_t popped = f.convention == RandomFunctions::Convention::C ? 0 : static_cast<std::uint32_t>(4 * (arguments.size() - in_registers));
+            if (reg(UC_X86_REG_ESP) != kStackAt + sp + 4 + popped) out.failed = std::format("ESP is off by {}", static_cast<int>(reg(UC_X86_REG_ESP) - (kStackAt + sp + 4 + popped)));
+            for (std::size_t i = 3; i < 7; ++i)
+                if (reg(before[i].first) != before[i].second) out.failed = "a register of the caller's is not kept";
+        }
+        out.result = reg(UC_X86_REG_EAX);
+        if (f.result < 4) out.result &= (1u << (8 * f.result)) - 1;
+        out.memory.resize(kSharedSize);
+        emu::unicorn::check(uc.uc_mem_read(engine_.get(), kSharedAt, out.memory.data(), out.memory.size()), "uc_mem_read");
+        return out;
+    }
+
+private:
+    static constexpr std::uint32_t kStackAt = 0x30000, kStackSize = 0x10000, kImageAt = 0x400000, kImageSize = 0x100000, kEnd = 0x41F000;
+
+    void lay_out(ByteView data) {
+        const coff::Object object = coff::Object::parse(data);
+        std::uint32_t next = kImageAt;
+        std::vector<std::uint32_t> placed;
+        for (const coff::Section& s : object.sections()) {
+            const bool is_loaded = (s.chars & 0x00000A00) == 0 && !s.name.starts_with(".debug");   // (not what is for the linker only)
+            placed.push_back(is_loaded ? next : 0);
+            if (is_loaded) next = (next + std::max<std::uint32_t>(s.size, 1) + 15) & ~15u;
+        }
+        std::map<std::string, std::uint32_t> others;     // (what the object does not hold)
+        for (const Shared& s : kShared) others.emplace("_" + std::string(s.name), s.at);
+        const auto& uc = emu::unicorn::api();
+        for (const Outside& o : kOutside) {
+            const Bytes code = code_outside(o);
+            emu::unicorn::check(uc.uc_mem_write(engine_.get(), next, code.data(), code.size()), "uc_mem_write");
+            others.emplace(o.linked, next);
+            next = (next + static_cast<std::uint32_t>(code.size()) + 15) & ~15u;
+        }
+        for (const auto& s : object.symbols())
+            if (s && s->sec > 0 && s->cls == 2) symbols_[s->name] = placed.at(static_cast<std::size_t>(s->sec) - 1) + s->value;
+        for (std::size_t i = 0; i < object.sections().size(); ++i) {
+            const coff::Section& s = object.sections()[i];
+            if (placed[i] == 0 || s.ptr == 0) continue;
+            const ByteView raw = object.raw_data(s);
+            Bytes bytes(raw.begin(), raw.end());
+            for (const coff::Relocation& r : object.relocations(s)) {
+                const auto& symbol = object.symbols().at(r.symbol);
+                if (!symbol) throw Error("a relocation without a symbol");
+                std::uint32_t to = 0;
+                if (symbol->sec > 0) to = placed.at(static_cast<std::size_t>(symbol->sec) - 1) + symbol->value;
+                else if (const auto known = others.find(symbol->name); known != others.end()) to = known->second;
+                else throw Error("it asks for " + symbol->name);
+                constexpr std::uint16_t kDirect = 0x6, kRelative = 0x14;
+                if (r.type != kDirect && r.type != kRelative) throw Error("a relocation of another kind");
+                put32(bytes, r.offset, get32(bytes, r.offset) + to - (r.type == kRelative ? placed[i] + r.offset + 4 : 0));
+            }
+            if (!bytes.empty()) emu::unicorn::check(uc.uc_mem_write(engine_.get(), placed[i], bytes.data(), bytes.size()), "uc_mem_write");
+        }
+    }
+
+    emu::unicorn::Handle engine_;
+    std::uint8_t filler_;
+    std::map<std::string, std::uint32_t> symbols_;
+};
+
+// The object one of them makes of the program; `why`: why there is none.
+Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::string& why) {
+    fs::write_text(folder / "r.c", program.source);
+    if (maker == MadeBy::Microsoft) {
+        why = microsoft_object(microsoft, folder, "r.c", switches);
+        return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
+    }
+    std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
+    if (maker == MadeBy::OpenWatcom) {
+        std::erase_if(args, [](const std::string& a) { return a.starts_with("-zms") || a.starts_with("-o"); });
+        args.emplace_back("-od");
+        args.emplace_back("-s");
+    }
+    args.emplace_back("-fo=r.obj");
+    args.emplace_back("r.c");
+    const tools::Run made = tools::compile(tools::Compiler::I386, args, folder);
+    if (made.exit_code != 0) {
+        why = made.out + made.err;
+        return {};
+    }
+    return fs::read_file(folder / "r.obj");
+}
+
+// Every call done by both; where they part.
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft);
+
+}  // namespace
+
+RandomFunctions random_functions(std::uint32_t seed, Level level) { return Maker(seed, level).run(); }
+
+Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
+    const Verdict said = beside(program, switches, judge, keep, microsoft);
+    if (said.differs.empty() || judge != MadeBy::Microsoft) return said;
+    // (Visual C++ 2.0 has faults of its own: it shifts a byte whose upper bits it has not made)
+    const Verdict third = beside(program, switches, MadeBy::OpenWatcom, keep, microsoft);
+    return third.differs.empty() && third.not_judged.empty() ? Verdict{{}, "Microsoft's is alone: " + said.differs} : said;
+}
+
+namespace {
+
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
+    const auto object = [&](MadeBy maker, std::string& why) {
+        if (keep.empty()) return compiled(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, why);
+        const std::filesystem::path folder = keep / (maker == MadeBy::Own ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
+        std::filesystem::create_directories(folder);
+        return compiled(program, switches, maker, folder, microsoft, why);
+    };
+    std::string why;
+    const Bytes theirs = object(judge, why);
+    if (!why.empty()) return {{}, "the other one's is not compiled: " + why + "\n"};
+    const Bytes ours = object(MadeBy::Own, why);
+    if (!why.empty()) return {"not compiled: " + why + "\n", {}};
+    std::optional<Side> a, b;
+    try {
+        b.emplace(theirs, std::uint8_t{0xA5});
+    } catch (const Error& e) {
+        return {{}, std::string("the other one's: ") + e.what() + "\n"};
+    }
+    a.emplace(ours, std::uint8_t{0x5A});
+    for (std::size_t i = 0; i < program.calls.size(); ++i) {
+        const RandomFunctions::Call& c = program.calls[i];
+        const RandomFunctions::Function& f = program.functions[static_cast<std::size_t>(c.function)];
+        const Side::After right = b->call(f, c.arguments), got = a->call(f, c.arguments);
+        if (!right.failed.empty()) return {{}, "the other one's " + f.name + ": " + right.failed + "\n"};
+        std::string said;
+        if (!got.failed.empty()) said = got.failed;
+        else if (f.result != 0 && got.result != right.result) said = std::format("it gives {:x}, not {:x}", got.result, right.result);
+        else if (got.memory != right.memory) {
+            const auto at = std::ranges::mismatch(got.memory, right.memory).in1 - got.memory.begin();
+            const std::uint32_t address = kSharedAt + static_cast<std::uint32_t>(at);
+            const Shared* in = nullptr;
+            for (const Shared& s : kShared)
+                if (s.at <= address && (in == nullptr || s.at > in->at)) in = &s;
+            said = std::format("{}+{} is {:02x}, not {:02x}", in == nullptr ? "?" : in->name, address - (in == nullptr ? kSharedAt : in->at), got.memory[static_cast<std::size_t>(at)], right.memory[static_cast<std::size_t>(at)]);
+        }
+        if (said.empty()) continue;
+        std::string arguments;
+        for (const std::uint32_t v : c.arguments) arguments += std::format("{}{:x}", arguments.empty() ? "" : ", ", v);
+        return {std::format("call {}, {}({}): {}\n", i, f.name, arguments, said), {}};
+    }
+    return {};
+}
+
+}  // namespace
+
+}  // namespace cb::build::compare
