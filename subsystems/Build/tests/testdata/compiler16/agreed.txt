@@ -155,6 +155,7 @@ based.c	/AM /G2sw /Ox	w2
 based.c	/AM /G2sw /Ox	r2
 based.c	/AM /G2sw /Ox	r3
 based.c	/AM /G2sw /Ox	a1
+based.c	/AM /G2sw /Ox	a2
 based.c	/AM /G2sw /Ox	a3
 based.c	/AM /G2s /Oxs	r1
 based.c	/AM /G2s /Oxs	w1
@@ -164,6 +165,8 @@ based.c	/AM /G2s /Oxs	r3
 based.c	/AM /G2s /Oxs	a1
 based.c	/AM /G2s /Oxs	a2
 based.c	/AM /G2s /Oxs	a3
+based_segments.c	/AM /G2s /Oxs	a3
+based_segments.c	/AM /G2s /Oxs	a8
 calls.c	/AM /G2sw /Ox	call_none
 calls.c	/AM /G2sw /Ox	call_one
 calls.c	/AM /G2sw /Ox	call_twice
@@ -1354,6 +1357,10 @@ far_pointer_indexes.c	/AM /G2sw /Oxs	b8
 far_pointer_indexes.c	/AM /G2sw /Oxs	b9
 far_pointer_indexes.c	/AM /G2sw /Oxs	c2
 far_pointer_indexes.c	/AM /G2sw /Oxs	c3
+far_pointer_order.c	/AM /G2s /Oxs	a1
+far_pointer_order.c	/AM /G2s /Oxs	a2
+far_pointer_order.c	/AM /G2s /Oxs	a3
+far_pointer_order.c	/AM /G2s /Oxs	a6
 far_pointers_kept.c	/AM /G2s /Oxs	a3
 far_pointers_kept.c	/AM /G2s /Oxs	a8
 far_pointers_kept.c	/AM /G2s /Oxs	a9
@@ -4807,16 +4814,19 @@ near_made_far.c	/AL /G2s /Oxs	n1
 near_made_far.c	/AL /G2s /Oxs	n2
 near_made_far.c	/AL /G2s /Oxs	n3
 near_made_far.c	/AL /G2s /Oxs	n4
+near_made_far.c	/AL /G2s /Oxs	n6
 near_made_far.c	/AL /G2s /Oxs	n7
 near_made_far.c	/AM /G2sw /Ox	n1
 near_made_far.c	/AM /G2sw /Ox	n2
 near_made_far.c	/AM /G2sw /Ox	n3
 near_made_far.c	/AM /G2sw /Ox	n4
+near_made_far.c	/AM /G2sw /Ox	n6
 near_made_far.c	/AM /G2sw /Ox	n7
 near_made_far.c	/AC /G2s /Oxs	n1
 near_made_far.c	/AC /G2s /Oxs	n2
 near_made_far.c	/AC /G2s /Oxs	n3
 near_made_far.c	/AC /G2s /Oxs	n4
+near_made_far.c	/AC /G2s /Oxs	n6
 near_made_far.c	/AC /G2s /Oxs	n7
 negated_and_compared.c	/AM /G3s /Ox	a1
 negated_and_compared.c	/AM /G3s /Ox	a3

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -73,24 +74,32 @@ public:
     explicit NamedRegisters( const hw_reg_set* list )
     {
         for( ; !HW_CEqual( *list, HW_EMPTY ); ++list ) {
-            if( HW_CEqual( *list, HW_AX ) ) free_.push_back( 0 );   // (codegen16/machine.hpp)
-            else if( HW_CEqual( *list, HW_DX ) ) free_.push_back( 2 );
-            else if( HW_CEqual( *list, HW_BX ) ) free_.push_back( 3 );
+            if( HW_CEqual( *list, HW_AX ) ) free_.push_back( { 0, 2 } );   // (codegen16/machine.hpp)
+            else if( HW_CEqual( *list, HW_CX ) ) free_.push_back( { 1, 2 } );
+            else if( HW_CEqual( *list, HW_DX ) ) free_.push_back( { 2, 2 } );
+            else if( HW_CEqual( *list, HW_BX ) ) free_.push_back( { 3, 2 } );
+            else if( HW_CEqual( *list, HW_DX_AX ) ) free_.push_back( { 0, 4 } );
             else throw NotTaken( "arguments in other registers" );
         }
         std::ranges::reverse( free_ );
     }
     std::int8_t take( Type type )
     {
-        if( own::size_of( type ) > 2 ) free_.clear();
+        const int size = own::size_of( type );
+        while( !free_.empty() && free_.back().size < size ) free_.pop_back();
         if( free_.empty() ) return( -1 );
-        const std::int8_t r = free_.back();
+        const Place place = free_.back();
+        if( size <= 2 && place.size == 4 ) throw NotTaken( "a word in one of two registers" );
         free_.pop_back();
-        return( r );
+        return( place.low );
     }
 
 private:
-    std::vector<std::int8_t> free_;     // (the last one is the next)
+    struct Place {
+        std::int8_t low;    // (of 4 bytes, the high half is in DX)
+        int size;
+    };
+    std::vector<Place> free_;     // (the last one is the next)
 };
 
 class Adapter {
@@ -143,11 +152,17 @@ private:
         case TYP_FIELD: case TYP_UFIELD: throw NotTaken( "a bit field" );
         case TYP_FUNCTION: throw NotTaken( "a function as a value" );
         case TYP_POINTER:
-            if( typ->u.p.decl_flags & FLAG_BASED ) throw NotTaken( "a based pointer" );
+            if( typ->u.p.decl_flags & FLAG_BASED ) throw NotTaken( "a based pointer" );   // (is_place_in_segment: one that is no variable's value)
             break;
         default: break;
         }
         return( type_of_kind( CGenType( front_, typ ) ) );
+    }
+    // The address of something in a segment that is named, or that plus a number: far here.
+    static bool is_place_in_segment( TYPEPTR typ )
+    {
+        SkipTypedefs( typ );
+        return( typ->decl_type == TYP_POINTER && ( typ->u.p.decl_flags & FLAG_BASED ) != 0 && ( typ->u.p.based_kind == BASED_SEGNAME || typ->u.p.based_kind == BASED_NONE ) );
     }
     Type pointer_type( op_flags flags ) const
     {
@@ -221,17 +236,24 @@ private:
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_GROW_STACK | FECALL_X86_TOUCH_STACK | FECALL_X86_PROLOG_HOOKS | FECALL_X86_EPILOG_HOOKS | FECALL_X86_THUNK_PROLOG
           | FECALL_X86_EMIT_FUNCTION_NAME ) ) throw NotTaken( "a convention of its own" );
-        if( target & FECALL_X86_SPECIAL_RETURN ) throw NotTaken( "a result in a register of its own" );
         if( cclass & ( FECALL_GEN_MAKE_CALL_INLINE | FECALL_GEN_PARMS_BY_ADDRESS | FECALL_GEN_SETJMP_KLUGE ) ) throw NotTaken( "a call made in place" );
         SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
+        if( target & FECALL_X86_SPECIAL_RETURN ) {      // (where every function here has its result)
+            const TYPEPTR called = function_type( handle );
+            const int size = called == NULL ? 0 : own::size_of( type_of( called->object ) );
+            if( !( size == 4 && HW_CEqual( inf->returns, HW_DX_AX ) ) && !( size == 2 && HW_CEqual( inf->returns, HW_AX ) ) ) throw NotTaken( "a result in a register of its own" );
+        }
         const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
         const bool fastcall = is_fastcall( front_, handle );
         if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || inf->parms == NULL || inf->parms == WatcallInfo( front_ ).parms ) ) throw NotTaken( "arguments in registers" );
         // (every function here keeps SI, DI and BP, and no other)
         if( !HW_CSubset( inf->save, HW_SI ) || !HW_CSubset( inf->save, HW_DI ) || !HW_CSubset( inf->save, HW_BP ) ) throw NotTaken( "a function that keeps fewer registers" );
-        if( !HW_CSubset( inf->save, HW_SP ) ) throw NotTaken( "a function that leaves SP elsewhere" );
+        if( !HW_CSubset( inf->save, HW_SP ) ) {
+            if( handle == function_ ) throw NotTaken( "a function that leaves SP elsewhere" );
+            f_.loses_sp = true;
+        }
         if( handle == function_ && !fastcall && !cdecl_like && ( HW_COvlap( inf->save, HW_ABCD ) || HW_COvlap( inf->save, HW_ES ) ) ) throw NotTaken( "a function that keeps more registers" );
         const bool reversed = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0, caller_pops = ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
         if( !fastcall && reversed && caller_pops ) throw NotTaken( "a convention of its own" );
@@ -474,9 +496,10 @@ private:
             offset->symbol = symbol( handle );
             return( make( Op::MakeFar, Type::Far, segment, offset ) );
         }
-        if( sym.mods & ( FLAG_HUGE | FLAG_BASED ) ) throw NotTaken( "a huge or based variable" );
         if( sym.flags & SYM_BASED_STACK_VARS ) throw NotTaken( "a variable in the stack's segment" );
-        Node* n = f_.make( Op::GlobalAddress, ( sym.mods & FLAG_FAR ) ? Type::Far : Type::U16 );
+        const bool in_segment = ( sym.mods & FLAG_BASED ) != 0 && sym.u.var.segid != SEG_NULL;     // (as a far variable)
+        if( ( sym.mods & FLAG_HUGE ) != 0 || ( ( sym.mods & FLAG_BASED ) != 0 && !in_segment ) ) throw NotTaken( "a huge or based variable" );
+        Node* n = f_.make( Op::GlobalAddress, in_segment || ( sym.mods & FLAG_FAR ) != 0 ? Type::Far : Type::U16 );
         n->symbol = symbol( handle );
         return( n );
     }
@@ -591,7 +614,7 @@ private:
         case OPR_NOT: return( make( Op::Not, Type::I16, expr( only( t ) ) ) );
         case OPR_ADDROF: case OPR_NOP: return( expr( only( t ) ) );
         case OPR_ADD: case OPR_SUB: case OPR_MUL: case OPR_DIV: case OPR_MOD: case OPR_OR: case OPR_AND: case OPR_XOR: case OPR_RSHIFT: case OPR_LSHIFT: {
-            const Type type = type_of( op.u2.result_type );
+            const Type type = is_place_in_segment( op.u2.result_type ) ? Type::Far : type_of( op.u2.result_type );
             const Op binary = *binary_of( op.opr );
             const bool shifts = binary == Op::Shl || binary == Op::Shr;
             Node* a = expr( t->left );
@@ -604,6 +627,10 @@ private:
                 if( a->type != Type::Far ) {
                     if( binary == Op::Sub || b->type != Type::Far ) throw NotTaken( "far pointers in an operator" );
                     std::swap( a, b );
+                }
+                if( binary == Op::Add && a->op == Op::MakeFar && a->b->op == Op::GlobalAddress && b->op == Op::Constant ) {
+                    a->b->value += b->value;
+                    return( a );
                 }
                 return( make( binary, type, a, cast( b, Type::U16 ) ) );
             }
@@ -621,7 +648,11 @@ private:
             case CC_GE: n->relation = own::Relation::GreaterEqual; break;
             default: throw NotTaken( "a comparison of another kind" );
             }
-            if( type == Type::Far && n->relation != own::Relation::Equal && n->relation != own::Relation::NotEqual ) throw NotTaken( "the order of far pointers" );
+            if( type == Type::Far && n->relation != own::Relation::Equal && n->relation != own::Relation::NotEqual ) {     // (their offsets' order)
+                const auto offset = [&]( Node* p ) { return( p->op == Op::Load ? load( p->a, Type::U16, p->is_volatile ) : cast( p, Type::U16 ) ); };
+                n->a = offset( n->a );
+                n->b = offset( n->b );
+            }
             return( n );
         }
         case OPR_OR_OR: return( make( Op::OrOr, Type::I16, expr( t->left ), expr( t->right ) ) );
@@ -671,8 +702,9 @@ private:
         case OPR_CONVERT: {
             TYPEPTR typ = op.u2.result_type;
             SkipTypedefs( typ );
-            if( typ->decl_type == TYP_VOID ) return( expr( only( t ) ) );
-            return( cast( expr( only( t ) ), type_of( typ ) ) );
+            Node* a = expr( only( t ) );
+            if( typ->decl_type == TYP_VOID || ( is_place_in_segment( typ ) && a->type == Type::Far ) ) return( a );
+            return( cast( a, type_of( typ ) ) );
         }
         case OPR_CONVERT_SEG: {
             Node* a = cast( expr( only( t ) ), Type::Far );
@@ -733,18 +765,27 @@ private:
         return( false );
     }
 
-    // The segment register that a function made in place gives, when that is all it does (`#pragma aux f = "mov ax,ss" value [ax]`).
-    std::optional<std::int32_t> segment_given( SYM_HANDLE handle )
+    // The selector that a function made in place gives, when that is all it does (`#pragma aux f = "mov ax,ss" value [ax]`, or
+    // "mov ax,seg name"); a null pointer when it does something else.
+    Node* segment_given( SYM_HANDLE handle )
     {
         SYM_ENTRY sym;
         const byte_seq* code = FindInfo( front_, &sym, handle )->code;
-        if( code == NULL || code->relocs || code->length != 2 || code->data[0] != 0x8C ) return( std::nullopt );
-        switch( code->data[1] ) {
-        case 0xC8: return( kCS );
-        case 0xD0: return( kSS );
-        case 0xD8: return( kDS );
-        default: return( std::nullopt );
+        if( code == NULL ) return( nullptr );
+        const byte* data = code->data;
+        if( code->relocs ) {    // (mov ax, then the fixup: its kind, the name, a number)
+            BYTE_SEQ_SYM of = nullptr;
+            BYTE_SEQ_OFF offset = 0;
+            if( code->length != 3 + sizeof( of ) + sizeof( offset ) || data[0] != 0xB8 || data[1] != FLOATING_FIXUP_BYTE || data[2] != FIX_SYM_SEGMENT ) return( nullptr );
+            std::memcpy( &of, data + 3, sizeof( of ) );
+            Node* n = f_.make( Op::SegmentOf, Type::U16 );
+            n->symbol = symbol( static_cast<SYM_HANDLE>( of ) );
+            return( n );
         }
+        if( code->length != 2 || data[0] != 0x8C || ( data[1] != 0xC8 && data[1] != 0xD0 && data[1] != 0xD8 ) ) return( nullptr );
+        Node* n = f_.make( Op::SegmentRegister, Type::U16 );
+        n->value = data[1] == 0xC8 ? kCS : data[1] == 0xD0 ? kSS : kDS;
+        return( n );
     }
 
     Node* call( TREEPTR t )
@@ -763,11 +804,7 @@ private:
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
         if( chain->op.opr == OPR_FUNCNAME && n->arguments.empty() )
-            if( const auto segment = segment_given( chain->op.u2.sym_handle ) ) {
-                Node* read = f_.make( Op::SegmentRegister, Type::U16 );
-                read->value = *segment;
-                return( cast( read, type ) );
-            }
+            if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
         const Convention convention = convention_of( called );

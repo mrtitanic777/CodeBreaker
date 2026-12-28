@@ -206,11 +206,16 @@ private:
         if (a.segment == b.segment && a.base == b.base && a.index == b.index && a.symbol == b.symbol) return a.at < b.at + b.size && b.at < a.at + a.size;
         return true;
     }
+    static bool is_selector(const Operand& o) { return o.is_immediate() && o.of_segment; }
     std::optional<int> held(const Operand& o) const {
         if (o.is_register() && o.part == Operand::Part::Word) return value_of(o.reg);
         if (o.is_constant()) {
             for (const auto& [number, value] : constants_)
                 if (number == static_cast<std::int16_t>(o.value)) return value;
+        }
+        if (is_selector(o)) {
+            for (const auto& [selector, value] : selectors_)
+                if (selector == o) return value;
         }
         if (o.is_memory() && !o.is_volatile) {
             const Place p = place_of(o, 2);
@@ -229,6 +234,7 @@ private:
         if (const auto v = held(o)) return *v;
         const int v = next_++;
         if (o.is_constant()) constants_.emplace_back(static_cast<std::int16_t>(o.value), v);
+        else if (is_selector(o)) selectors_.emplace_back(o, v);
         else if (o.is_memory() && !o.is_volatile) places_.push_back({place_of(o, 2), v});
         return v;
     }
@@ -258,7 +264,7 @@ private:
         case Mop::Mov: {
             if (ins.a.is_register()) {
                 if (ins.b.is_memory() && ins.b.is_volatile) return true;
-                if (ins.b.is_immediate() && !ins.b.is_constant()) return true;
+                if (ins.b.is_immediate() && !ins.b.is_constant() && !is_selector(ins.b)) return true;
                 const auto v = held(ins.b);
                 if (!v) return true;
                 if (registers_[ins.a.reg] == *v) return false;
@@ -343,10 +349,10 @@ private:
         }
         if (ins.op == Mop::Mov && ins.size == 2) {
             if (ins.a.is_register()) {
-                registers_[ins.a.reg] = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
+                registers_[ins.a.reg] = ins.b.is_immediate() && !ins.b.is_constant() && !is_selector(ins.b) ? next_++ : number_of(ins.b);
                 return;
             }
-            const int v = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
+            const int v = ins.b.is_immediate() && !ins.b.is_constant() && !is_selector(ins.b) ? next_++ : number_of(ins.b);
             written(ins.a, 2);
             if (!ins.a.is_volatile) places_.push_back({place_of(ins.a, 2), v});
             if (!ins.a.is_volatile && ins.b == in(AX) && (!first_store_ || first_store_->value != v)) first_store_ = places_.back();
@@ -384,6 +390,7 @@ private:
     std::vector<Ways> ways_;
     bool reached_ = true;
     std::vector<std::pair<std::int32_t, int>> constants_;
+    std::vector<std::pair<Operand, int>> selectors_;
     std::vector<std::pair<int, int>> tested_copies_;   // what `or si,ax` left in SI, and what AX had
     std::optional<std::int32_t> compared_;   // what AX was compared with just before
     bool just_copied_ = false;               // AX was copied just before
@@ -1481,7 +1488,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
     std::int32_t room = f.spare_words > 0 ? 2 : 0;
-    bool frame = keeps_ds || f.keeps_frame || f.spare_words > 0;
+    bool frame = keeps_ds || f.keeps_frame || f.loses_sp || f.spare_words > 0;
     std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
         if (locals[i].passed >= 0) {
@@ -1527,7 +1534,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         return ins.op == Mop::Push || ins.op == Mop::Call || ins.op == Mop::CallThrough;
     });
     const std::size_t leave = f.processor >= 1 ? 1 : moves_sp ? 3 : 1;
+    const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
+    const bool finds_sp = f.loses_sp && (saved > 0 || (f.load_ds && !windows));   // what is popped is found by BP
     const auto after = [&](std::vector<Ins>& out, const Ins& ret) {
+        if (finds_sp) out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-(room + pushed + 2 * static_cast<std::int32_t>(saved) + (keeps_ds ? 2 : 0)))));
         if (f.load_ds && !windows) out.push_back(make(Mop::Pop, 2, in(DS)));
         for (const Reg r : {SI, DI})
             if (kept & bit(r)) out.push_back(make(Mop::Pop, 2, in(r)));
@@ -1548,8 +1558,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         out.push_back(r);
     };
     // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
-    const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
-    const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
+    const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u) + (finds_sp ? 3u : 0u);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
     skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);

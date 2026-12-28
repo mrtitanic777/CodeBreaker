@@ -148,6 +148,7 @@ struct Function {
     bool saves_si_di = true;
     bool keeps_frame = false;       // /Gw: BP is set up even when nothing is reached through it
     bool load_ds = false;           // _loadds: DS is set to `data_segment`
+    bool loses_sp = false;          // it calls one that may take another number of bytes off the stack than it was given
     bool windows_entry = false;     // /Gw: a far function's entry for Windows
     SymbolId data_segment = 0;
     bool favour_size = false;
