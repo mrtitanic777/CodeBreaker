@@ -605,6 +605,10 @@ private:
                 }
             }
             return e;
+        case Op::MakeFar:   // (long)5 << 16
+            if (is_constant(e->a) && is_constant(e->b) && e->type != Type::Far)
+                return f_.constant(e->type, static_cast<std::int32_t>(static_cast<std::uint32_t>(e->a->value) << 16 | (static_cast<std::uint32_t>(e->b->value) & 0xFFFF)));
+            return e;
         case Op::Choose:
             if (is_constant(e->a)) return with_type(e->a->value != 0 ? e->b : e->c, type);
             return e;
@@ -828,6 +832,8 @@ private:
         const auto is_low = [](const Node* x) { return x->op == Op::Cast && size_of(x->a->type) <= 2 && !is_signed(x->a->type); };
         if (is_high(e->a) && is_low(e->b)) return halves(convert(e->b, Type::U16), e->a->a, e->type);
         if (is_high(e->b) && is_low(e->a)) return halves(convert(e->a, Type::U16), e->b->a, e->type);
+        if (is_constant(e->b) && e->b->value != 0 && (e->b->value & 0xFFFF) == 0 && is_low(e->a))
+            return halves(convert(e->a, Type::U16), f_.constant(Type::U16, static_cast<std::int32_t>(static_cast<std::uint32_t>(e->b->value) >> 16)), e->type);
         return e;
     }
 
@@ -839,6 +845,8 @@ private:
         if (is_constant(e->a) && is_commutative(e->op)) std::swap(e->a, e->b);
         if (is_word(e->type) && !is_constant(e->b) && (e->op == Op::Sub || e->op == Op::And || e->op == Op::Or) && is_same_value(*e->a, *e->b)) return e->op == Op::Sub ? f_.constant(e->type, 0) : e->a;
         if (!is_constant(e->b)) return size_of(e->type) == 4 ? joined(e) : e;
+        if (size_of(e->type) == 4)
+            if (Node* made = joined(e); made != e) return made;
         std::int32_t v = e->b->value;
         if (e->op == Op::Sub) {   // (one way to add a constant)
             e->op = Op::Add;

@@ -13,9 +13,14 @@ struct Body {
     int labels = 0;
 };
 
-// `is_private`: the locals whose address goes nowhere.
-// `stored_whole`: the locals of which Microsoft C stores both halves when one is read.
-void tidy(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole, bool favour_size);
+// What is known of the locals, by their numbers.
+struct LocalFacts {
+    std::vector<bool> is_private;     // its address goes nowhere
+    std::vector<bool> stored_whole;   // Microsoft C stores both halves when one is read
+    std::vector<int> place;           // the local whose place in memory it has: its own number, but for one value of a variable that has several
+};
+
+void tidy(Body& body, const LocalFacts& locals, bool favour_size);
 
 // How often each local is still read or written in memory, more for what is in a loop.
 std::vector<int> uses_in_memory(const Body& body, std::size_t locals);

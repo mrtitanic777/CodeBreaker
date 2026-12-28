@@ -35,7 +35,7 @@ bool same_ins(const Ins& x, const Ins& y) {
 // What each register and each place in memory holds, as numbers: the same number, the same value.
 class Values {
 public:
-    Values(const Body& body, const std::vector<bool>& is_private) : private_(is_private), ways_(static_cast<std::size_t>(body.labels)) {
+    Values(const Body& body, const LocalFacts& locals) : locals_(locals), ways_(static_cast<std::size_t>(body.labels)) {
         forget_all();
         // a label that is jumped back to: what holds there is not known yet when the code is read from the top
         std::vector<bool> passed(ways_.size(), false);
@@ -185,12 +185,12 @@ private:
 
     int value_of(Reg r) const { return r == kNoReg ? 0 : registers_[r]; }
     Place place_of(const Operand& m, int size) const {
-        return {value_of(m.segment), m.local >= 0 ? 0 : value_of(m.base), value_of(m.index), m.value, m.symbol, m.local, size};
+        return {value_of(m.segment), m.local >= 0 ? 0 : value_of(m.base), value_of(m.index), m.value, m.symbol, m.local >= 0 ? locals_.place[static_cast<std::size_t>(m.local)] : m.local, size};
     }
     static bool same(const Place& a, const Place& b) {
         return a.segment == b.segment && a.base == b.base && a.index == b.index && a.at == b.at && a.symbol == b.symbol && a.local == b.local;
     }
-    bool is_private(const Place& p) const { return p.local >= 0 && private_[static_cast<std::size_t>(p.local)]; }
+    bool is_private(const Place& p) const { return p.local >= 0 && locals_.is_private[static_cast<std::size_t>(p.local)]; }
     bool may_overlap(const Place& a, const Place& b) const {
         if (a.local != b.local) {
             if (a.local >= 0 && b.local >= 0) return false;
@@ -368,7 +368,7 @@ private:
         fresh_registers();
     }
 
-    const std::vector<bool>& private_;
+    const LocalFacts& locals_;
     Registers registers_{};
     std::vector<Held> places_;
     std::vector<Ways> ways_;
@@ -382,8 +382,8 @@ private:
     int next_ = 1;
 };
 
-bool use_values_at_hand(Body& body, const std::vector<bool>& is_private) {
-    Values values(body, is_private);
+bool use_values_at_hand(Body& body, const LocalFacts& locals) {
+    Values values(body, locals);
     for (Ins ins : body.code) values.pass(ins);
     values.begin_again(body);
     std::vector<Ins> kept;
@@ -407,7 +407,8 @@ bool reads_local(const Ins& ins, int local) {
     return !only_writes;
 }
 
-bool drop_unread(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole) {
+bool drop_unread(Body& body, const LocalFacts& locals) {
+    const std::vector<bool>& is_private = locals.is_private;
     // which of a local's first 4 bytes are read, or that any may be (an address, an index, what is larger)
     constexpr unsigned kAny = 0x10;
     const auto bytes_of = [](const Ins& ins, const Operand& o) -> unsigned {
@@ -421,7 +422,7 @@ bool drop_unread(Body& body, const std::vector<bool>& is_private, const std::vec
             if (o->is_memory() && o->local >= 0 && reads_local(ins, o->local)) read[static_cast<std::size_t>(o->local)] |= bytes_of(ins, *o);
     const auto is_read = [&](const Ins& ins) {
         const unsigned bytes = read[static_cast<std::size_t>(ins.a.local)], written = bytes_of(ins, ins.a);
-        if (ins.op == Mop::Mov && stored_whole[static_cast<std::size_t>(ins.a.local)]) return true;
+        if (ins.op == Mop::Mov && locals.stored_whole[static_cast<std::size_t>(ins.a.local)]) return true;
         return bytes >= kAny || (written == kAny ? bytes != 0 : (bytes & written) != 0);
     };
     const Liveness live(body.code, body.labels, kFirstVirtual);
@@ -559,8 +560,9 @@ bool bring_nearer(Body& body) {
 // --- shorter forms ---
 
 // A number written to memory and needed again at once -- written, pushed, or in AX: from AX, when that is free, or its low byte.
-void share_number(Body& body) {
+void share_number(Body& body, const std::vector<int>& place) {
     std::vector<Ins>& code = body.code;
+    const auto place_of = [&](const Operand& m) { return m.local >= 0 ? place[static_cast<std::size_t>(m.local)] : m.local; };
     const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.a.is_memory() && ins.b.is_constant() && ins.size <= 2; };
     for (std::size_t i = 0; i < code.size(); ++i) {
         if (!stores(code[i])) continue;
@@ -571,7 +573,7 @@ void share_number(Body& body) {
             const auto apart = [&](const Operand& m) {
                 const Operand& at = code[i].a;
                 if (!m.is_memory()) return true;
-                return by_name(m) && by_name(at) && (m.local != at.local ? (m.local >= 0 || m.symbol != 0) && (at.local >= 0 || at.symbol != 0) : m.symbol != at.symbol || m.value > at.value || m.value + 2 <= at.value);
+                return by_name(m) && by_name(at) && (place_of(m) != place_of(at) ? (m.local >= 0 || m.symbol != 0) && (at.local >= 0 || at.symbol != 0) : m.symbol != at.symbol || m.value > at.value || m.value + 2 <= at.value);
             };
             std::size_t k = i + 1;
             while (k < code.size() && code[k].op == Mop::Mov && !(stores(code[k]) && code[k].size == 1) && apart(code[k].a) && apart(code[k].b)) ++k;
@@ -698,7 +700,7 @@ bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t
 // where both do, on each, or before them when they meet again and no loop is on one of them.
 class LateLoads {
 public:
-    LateLoads(Body& body, bool favour_size) : body_(body), code_(body.code), favour_size_(favour_size) {}
+    LateLoads(Body& body, const std::vector<int>& place, bool favour_size) : body_(body), code_(body.code), place_(place), favour_size_(favour_size) {}
 
     void run() {
         std::size_t entries = 0;
@@ -749,12 +751,19 @@ private:
         return std::any_of(code_.begin() + static_cast<std::ptrdiff_t>(at) + 1, code_.end(), [&](const Ins& ins) { return (ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == code_[at + 1].label; });
     }
 
-    // What the jump at `from` leaves out, up to the label at `at`, has nothing to do with `r` and is entered and left in no other way.
-    bool goes_round(std::size_t from, std::size_t at, Reg r) const {
+    // `ins` writes where `load` reads: a parameter that is given another value, and has its place in memory for that one too.
+    bool overwrites(const Ins& ins, const Ins& load) const {
+        if (!load.b.is_memory() || load.b.local < 0 || !ins.a.is_memory() || ins.a.local < 0) return false;
+        const auto at = [&](const Operand& m) { return place_[static_cast<std::size_t>(m.local)]; };
+        return at(ins.a) == at(load.b) && effects_of(ins).writes_memory && ins.op != Mop::Push;
+    }
+
+    // What the jump at `from` leaves out, up to the label at `at`, has nothing to do with what `load` loads and is entered and left in no other way.
+    bool goes_round(std::size_t from, std::size_t at, const Ins& load) const {
         const auto inside = [&](std::size_t i) { return i > from && i < at; };
         for (std::size_t i = 0; i < code_.size(); ++i) {
             const Ins& ins = code_[i];
-            if (inside(i) && touches(ins, r)) return false;
+            if (inside(i) && (touches(ins, load.a.reg) || overwrites(ins, load))) return false;
             const auto wrong = [&](int label) {
                 const std::size_t to = place_of(label);
                 return inside(i) ? !(inside(to) || to == at) : inside(to) || (to == at && i != from);
@@ -784,13 +793,13 @@ private:
         std::size_t to = n;
         while (to + 1 < code_.size()) {
             const Ins& next = code_[to + 1];
-            if (next.op == Mop::Label || goes_away(next) || touches(next, r)) break;
+            if (next.op == Mop::Label || goes_away(next) || touches(next, r) || overwrites(next, code_[n])) break;
             if (next.op == Mop::JumpIf) {
                 const std::size_t at = place_of(next.label);
                 if (live.after(at, r)) {
                     if (at <= to) break;   // (back to the start of a loop)
                     if (live_before(code_, live, to + 2, r)) {
-                        if (goes_round(to + 1, at, r)) {
+                        if (goes_round(to + 1, at, code_[n])) {
                             to = at;
                             continue;
                         }
@@ -846,6 +855,7 @@ private:
 
     Body& body_;
     std::vector<Ins>& code_;
+    const std::vector<int>& place_;
     bool favour_size_;
 };
 
@@ -1355,20 +1365,20 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
 
 }  // namespace
 
-void tidy(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole, bool favour_size) {
+void tidy(Body& body, const LocalFacts& locals, bool favour_size) {
     for (int round = 0; round < 10; ++round) {
         bool again = shorten_jumps(body);
-        again = use_values_at_hand(body, is_private) || again;
-        again = drop_unread(body, is_private, stored_whole) || again;
+        again = use_values_at_hand(body, locals) || again;
+        again = drop_unread(body, locals) || again;
         if (!again) break;
     }
     for (int n = 0; n < body.labels && bring_nearer(body); ++n) shorten_jumps(body);
     step_after(body);
     drop_tests(body);
     use_known_numbers(body);
-    share_number(body);
+    share_number(body, locals.place);
     share_nothing(body);
-    LateLoads(body, favour_size).run();
+    LateLoads(body, locals.place, favour_size).run();
     join_two(body);
     address_from_original(body);
     choose_forms(body);

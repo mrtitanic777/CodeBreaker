@@ -1304,6 +1304,7 @@ private:
             return {m, further(m, 2)};
         }
         if (e.op == Op::Cast && is_pair(e.a->type)) return pair(*e.a);
+        if (e.op == Op::MakeFar && e.a->op == Op::Constant && e.b->op == Op::Constant) return {immediate(low_word(e.b->value)), immediate(low_word(e.a->value))};
         if ((e.op == Op::GlobalAddress || e.op == Op::CodeAddress) && e.type == Type::Far) return {address_of(e.symbol, e.value), segment_of(e.symbol)};
         return fresh_pair(e);
     }

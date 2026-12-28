@@ -267,9 +267,10 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < kept.has_place.size(); ++i)
         if (kept.has_place[i] && !in_register[i]) locals[i].has_place = true;
     Body body{std::move(low.code), low.labels};
-    std::vector<bool> stored_whole(locals.size(), false);
-    for (std::size_t i = 0; i < f.locals.size(); ++i) stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
-    tidy(body, is_private, stored_whole, f.favour_size);
+    LocalFacts facts{std::move(is_private), std::vector<bool>(locals.size(), false), {}};
+    for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
+    for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
+    tidy(body, facts, f.favour_size);
     return {std::move(body), std::move(locals)};
 }
 

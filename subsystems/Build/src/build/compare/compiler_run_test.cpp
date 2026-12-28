@@ -40,6 +40,19 @@ CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
     CB_CHECK(judged > static_cast<int>(kPrograms * switches.size() * 9 / 10));
 });
 
+// (1486982: a parameter's first value is wanted after its second one was put where it arrived)
+CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
+    struct Program {
+        std::uint32_t seed;
+        const char* switches;
+    };
+    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}}) {
+        const run::Verdict v = run::difference(run::random_program(p.seed), p.switches);
+        CB_CHECK_EQ(v.not_judged, "");
+        CB_CHECK_EQ(v.differs, "");
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);
