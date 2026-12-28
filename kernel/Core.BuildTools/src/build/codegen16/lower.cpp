@@ -1053,6 +1053,16 @@ private:
         }
     }
 
+    // Which of two values in memory Microsoft C 8 loads to compare them: a variable of the module rather than a local, that rather than a part
+    // of a record, and what a pointer leads to last. 0: it has to be worked out.
+    int nearness(const Node& e) const {
+        if (e.op != Op::Load || work(e) >= Work::NeedsAx) return 0;
+        const Node* a = e.a;
+        while (a->op == Op::Add && a->b->op == Op::Constant) a = a->a;
+        if (a->op == Op::GlobalAddress) return 4;
+        if (a->op == Op::LocalAddress) return f_.locals[static_cast<std::size_t>(a->local)].is_record ? 2 : 3;
+        return 1;
+    }
     void branch_on_pairs(const Node& e, int label, bool when) {
         const Node &a = *e.a, &b = *e.b;
         const Relation r = when ? e.relation : opposite(e.relation);
@@ -1074,13 +1084,17 @@ private:
         if (number) {
             y = pair(b);
             x = a.op == Op::Load && work(a) == Work::None ? pair(a) : fresh_pair(a);
-        } else if (work(b) == Work::None && b.op == Op::Load) {
-            x = pair(b);
-            y = fresh_pair(a);
-            turned = true;
-        } else {
+        } else if (const int first = nearness(a), second = nearness(b); first == 0 && second == 0) {
             y = fresh_pair(b);
             x = fresh_pair(a);
+        } else if (first == 0 || second == 0) {   // what is worked out is in registers, and first
+            turned = first != 0;
+            x = fresh_pair(turned ? b : a);
+            y = pair(turned ? a : b);
+        } else {
+            turned = first >= second;
+            y = fresh_pair(turned ? a : b);
+            x = pair(turned ? b : a);
         }
         const bool with_sign = is_signed(a.type);
         const int past = new_label();
@@ -1122,7 +1136,7 @@ private:
             // (the high half's memory may be reached through what the low half goes to: both are read before either is given a register of that)
             if (from.low.is_immediate() && from.low.symbol == 0 && from.low.value == 0) emit(Mop::Xor, 2, in(low), in(low));
             else emit(Mop::Mov, 2, in(low), from.low);
-            if (from.high.is_constant() && from.high.value == 0) emit(Mop::Xor, 2, in(high), in(high));
+            if (from.high.is_constant() && from.high.value == 0) emit(Mop::Sub, 2, in(high), in(high));
             else emit(Mop::Mov, 2, in(high), from.high);
             return Pair{in(low), in(high)};
         };
@@ -1178,6 +1192,12 @@ private:
             const Node *first = e.a, *second = e.b;
             if (e.op != Op::Sub && second->op != Op::Constant) {
                 if (work(*first) <= work(*second)) std::swap(first, second);
+            }
+            if (e.op == Op::Or && second->op == Op::Constant && high_word(second->value) == 0 && first->op == Op::MakeFar && first->b->op == Op::Constant && first->b->value == 0) {
+                const Reg low = temp(kWords, AX), high = temp(kWords, DX);   // `(long)s << 16 | 5`
+                emit(Mop::Mov, 2, in(low), immediate(low_word(second->value)));
+                emit(Mop::Mov, 2, in(high), value(*first->a));
+                return {in(low), in(high)};
             }
             Pair q;
             const bool simple = second->op == Op::Constant || (second->op == Op::Load && work(*second) == Work::None);
@@ -1627,6 +1647,12 @@ private:
         if (e.op == Op::Record) return push_record(e);
         if (is_pair(e.type)) {
             Pair p;
+            if (e.op == Op::Cast && size_of(e.a->type) == 2 && !is_signed(e.a->type)) {
+                const Operand low = value(*e.a);
+                emit(Mop::Push, 2, immediate(0));
+                emit(Mop::Push, 2, low);
+                return 4;
+            }
             if (e.op == Op::MakeFar && e.a->op == Op::SegmentRegister) {
                 const Operand low = value(*e.b);
                 p = {low, in(static_cast<Reg>(e.a->value))};

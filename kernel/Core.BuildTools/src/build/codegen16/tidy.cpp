@@ -50,6 +50,24 @@ public:
         }
     }
 
+    // What holds at the labels that code only jumps back to, once all of it was passed. The code may then be passed again, knowing that.
+    void begin_again(const Body& body) {
+        std::vector<Ways> known(ways_.size());
+        for (std::size_t i = 1; i < body.code.size(); ++i) {
+            const Ins &ins = body.code[i], &before = body.code[i - 1];
+            if (ins.op != Mop::Label || (before.op != Mop::Jump && before.op != Mop::Return)) continue;
+            const auto label = static_cast<std::size_t>(ins.label);
+            if (ways_[label].from_below && ways_[label].met) {
+                known[label] = std::move(ways_[label]);
+                known[label].is_known = true;
+            }
+        }
+        for (std::size_t l = 0; l < ways_.size(); ++l) known[l].from_below = ways_[l].from_below || known[l].is_known;
+        ways_ = std::move(known);
+        forget_all();
+        reached_ = true;
+    }
+
     // One instruction, in its better form; false when it is not needed.
     bool pass(Ins& ins) {
         if (ins.op == Mop::Label) {
@@ -82,7 +100,7 @@ private:
     using Registers = std::array<int, FLAGS + 1>;
     // What holds on every way to a label that was met so far.
     struct Ways {
-        bool from_below = false, met = false;
+        bool from_below = false, met = false, is_known = false;
         Registers registers{};
         std::vector<Held> places;
     };
@@ -94,7 +112,7 @@ private:
     static bool same_values(const Place& a, const Place& b) { return same(a, b) && a.size == b.size; }
     void leave_for(int label) {
         Ways& to = ways_[static_cast<std::size_t>(label)];
-        if (!reached_ || to.from_below) return;
+        if (!reached_ || to.is_known) return;
         if (!to.met) {
             to.met = true;
             to.registers = registers_;
@@ -124,7 +142,7 @@ private:
     void arrive(int label) {
         leave_for(label);   // (what comes from above is one more way)
         const Ways& to = ways_[static_cast<std::size_t>(label)];
-        if (to.met) {
+        if (to.met && (to.is_known || !to.from_below)) {
             registers_ = to.registers;
             places_ = to.places;
         } else {
@@ -309,6 +327,8 @@ private:
 
 bool use_values_at_hand(Body& body, const std::vector<bool>& is_private) {
     Values values(body, is_private);
+    for (Ins ins : body.code) values.pass(ins);
+    values.begin_again(body);
     std::vector<Ins> kept;
     kept.reserve(body.code.size());
     for (Ins& ins : body.code)
@@ -1041,6 +1061,67 @@ void return_at_once(std::vector<Ins>& code, bool only_alike) {
     }
 }
 
+// A test that leads to an end with nothing left to do leads to the next end, when that is the same: code goes on with what is between.
+void skip_to_end(Body& body) {
+    std::vector<Ins>& code = body.code;
+    for (std::size_t i = 1; i + 1 < code.size(); ++i) {
+        if (code[i].op != Mop::Return || code[i + 1].op != Mop::Label) continue;
+        std::size_t test = i - 1;
+        while (test > 0 && code[test].op == Mop::Label) --test;
+        if (code[test].op != Mop::JumpIf || code[test].label != code[i + 1].label) continue;
+        std::size_t end = i + 1;
+        while (end < code.size() && code[end].op != Mop::Return && code[end].op != Mop::Jump && code[end].op != Mop::JumpIf && code[end].op != Mop::JumpTable) ++end;
+        if (end == code.size() || !same_ins(code[i], code[end]) || code[i].gives != code[end].gives) continue;
+        Ins here = make(Mop::Label);
+        here.label = body.labels++;
+        code[test].condition = opposite(code[test].condition);
+        code[test].label = here.label;
+        std::vector<Ins> labels(code.begin() + static_cast<std::ptrdiff_t>(test) + 1, code.begin() + static_cast<std::ptrdiff_t>(i));
+        labels.push_back(here);
+        code.insert(code.begin() + static_cast<std::ptrdiff_t>(end), labels.begin(), labels.end());
+        code.erase(code.begin() + static_cast<std::ptrdiff_t>(test) + 1, code.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        i = test;
+    }
+}
+
+// `sub ah,ah` beside `mov al,[bp+6]`: it is not there while the half is still 0, and it stands in front only where the instruction before gives the
+// register the memory is reached through, which that is slow to use at once.
+void place_clears(std::vector<Ins>& code) {
+    const auto clears = [](const Ins& ins) {
+        return ins.op == Mop::Sub && ins.size == 1 && ins.a.is_register() && ins.a.part == Operand::Part::High && ins.b.is_register() && ins.b.reg == ins.a.reg && ins.b.part == Operand::Part::High;
+    };
+    const auto low_only = [](const Ins& ins) {
+        const bool simple = ins.op == Mop::Mov || ins.op == Mop::Add || ins.op == Mop::Sub || ins.op == Mop::And || ins.op == Mop::Or || ins.op == Mop::Xor;
+        return simple && ins.size == 1 && ins.a.is_register() && ins.a.part == Operand::Part::Low;
+    };
+    RegSet zero = 0;
+    std::vector<Ins> kept;
+    kept.reserve(code.size());
+    for (Ins& ins : code) {
+        if (clears(ins)) {
+            if (zero & bit(ins.a.reg)) continue;
+            zero |= bit(ins.a.reg);
+        } else if (ins.op == Mop::Label) zero = 0;
+        else if (!low_only(ins))
+            for (const Reg r : effects_of(ins).writes)
+                if (r < kFirstVirtual) zero &= static_cast<RegSet>(~bit(r));
+        kept.push_back(std::move(ins));
+    }
+    code = std::move(kept);
+    for (std::size_t i = 1; i + 1 < code.size(); ++i) {
+        const Ins& load = code[i + 1];
+        const auto uses = [&](const Operand& o) { return o.reg == code[i].a.reg || o.base == code[i].a.reg; };
+        if (clears(code[i]) && (load.op == Mop::Mov || load.op == Mop::Les) && load.a.is_register() && load.size == 2 && !uses(load.a) && !uses(load.b)) {
+            std::swap(code[i], code[i + 1]);
+            continue;
+        }
+        if (!clears(code[i]) || load.op != Mop::Mov || !low_only(load) || load.a.reg != code[i].a.reg || !load.b.is_memory() || load.b.base == kNoReg) continue;
+        const std::vector<Reg> given = effects_of(code[i - 1]).writes;
+        const auto gives = [&](Reg r) { return r != kNoReg && std::ranges::find(given, r) != given.end(); };
+        if (code[i - 1].op == Mop::Enter || (!gives(load.b.base) && !gives(load.b.index))) std::swap(code[i], code[i + 1]);
+    }
+}
+
 // What is done last on two ways that meet, when it is the same: there once, where they meet.
 void share_tails(Body& body) {
     std::vector<Ins>& code = body.code;
@@ -1245,6 +1326,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
     const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
+    skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);
     share_tails(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, false);
@@ -1310,6 +1392,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (aligned) out.push_back(make(Mop::Align));
     }
     code = std::move(out);
+    place_clears(code);
 }
 
 }  // namespace cb::build::codegen16

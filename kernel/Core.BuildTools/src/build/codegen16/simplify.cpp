@@ -110,11 +110,15 @@ public:
         work_out();
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
+        number_before_call();
         use_at_once();
         test_results();
         part_tests();
         choose_numbers();
         count_times();
+        over_jumps();
+        ends_after_loops();
+        tests_at_the_end();
         turn_loops();
     }
 
@@ -247,6 +251,23 @@ private:
             if (k && contains(*k, what)) return true;
         return std::ranges::any_of(e.arguments, [&](const Node* k) { return contains(*k, what); });
     }
+    // `v = f(); w = 0; if (v)`: the number first, so that what the call gives is tested where it comes.
+    void number_before_call() {
+        std::vector<Step>& body = f_.body;
+        const auto gives = [&](const Step& s) { return s.kind == Step::Kind::Evaluate && s.value && s.value->op == Op::Assign && !s.value->is_volatile && s.value->a->op == Op::LocalAddress && s.value->a->value == 0; };
+        std::vector<Count> of(f_.locals.size());
+        for (const Step& s : body)
+            if (s.value) count(*s.value, of);
+        for (std::size_t i = 0; i + 2 < body.size(); ++i) {
+            if (!gives(body[i]) || !gives(body[i + 1]) || body[i].value->b->op != Op::Call || !is_constant(body[i + 1].value->b) || !body[i + 2].value) continue;
+            const int v = body[i].value->a->local, w = body[i + 1].value->a->local;
+            const Count &result = of[static_cast<std::size_t>(v)], &number = of[static_cast<std::size_t>(w)];
+            const Local &a = f_.locals[static_cast<std::size_t>(v)], &b = f_.locals[static_cast<std::size_t>(w)];
+            if (v == w || a.is_record || b.is_record || a.is_volatile || b.is_volatile || a.size > 2 || result.reads != 1 || result.others != 0 || number.others != 0) continue;
+            if (find_read(body[i].value->b, w) || !find_read(body[i + 2].value, v) || has_effect(*body[i].value->b->a)) continue;
+            std::swap(body[i], body[i + 1]);
+        }
+    }
     void use_at_once() {
         for (std::size_t i = 0; i + 1 < f_.body.size(); ++i) {
             Step &give = f_.body[i], &use = f_.body[i + 1];
@@ -293,7 +314,11 @@ private:
             if (give.kind != Step::Kind::Evaluate || use.kind != Step::Kind::Branch || !give.value || !use.value) continue;
             Node* const a = give.value;
             if (a->op != Op::Assign || a->is_volatile || size_of(a->type) != 4 || a->a->op != Op::LocalAddress || a->b->op != Op::Call) continue;
-            Node** read = use.value->op == Op::Compare && is_constant(use.value->b) ? &use.value->a : &use.value;
+            // (or beside another local)
+            const auto is_local = [&](const Node& n) { return n.op == Op::Load && !n.is_volatile && n.a->op == Op::LocalAddress && !f_.locals[static_cast<std::size_t>(n.a->local)].is_record; };
+            const bool two = use.value->op == Op::Compare && is_local(*use.value->a) && is_local(*use.value->b) && use.value->a->a->local != use.value->b->a->local;
+            Node** read = use.value->op == Op::Compare && (is_constant(use.value->b) || two) ? &use.value->a : &use.value;
+            if (two && (*read)->a->local != a->a->local) read = &use.value->b;
             const Node& r = **read;
             if (r.op != Op::Load || r.is_volatile || r.a->op != Op::LocalAddress || r.a->local != a->a->local || r.a->value != a->a->value || r.type != a->type) continue;
             *read = a;
@@ -431,6 +456,7 @@ private:
         if (e->op == Op::Load && !e->is_volatile && e->type != Type::Far) {
             Node* n = f_.make(Op::Load, type);
             n->a = e->a;
+            n->is_narrowed = true;
             return n;
         }
         if (e->op == Op::Cast && size_of(e->type) <= 4) return narrowed(e->a, type);
@@ -965,6 +991,116 @@ private:
             if (k && changes_variable(*k)) return true;
         return std::ranges::any_of(e.arguments, [](const Node* k) { return changes_variable(*k); });
     }
+    std::ptrdiff_t ways_to(int label) const {
+        std::ptrdiff_t n = 0;
+        for (const Step& s : f_.body) {
+            if (s.kind != Step::Kind::Label && s.label == label) ++n;
+            n += std::ranges::count_if(s.cases, [&](const Case& c) { return c.label == label; });
+        }
+        return n;
+    }
+    // A test that only leaves out a jump is made the other way round.
+    void over_jumps() {
+        std::vector<Step>& body = f_.body;
+        for (std::size_t i = 0; i + 2 < body.size(); ++i) {
+            if (body[i].kind != Step::Kind::Branch || body[i + 1].kind != Step::Kind::Jump || body[i + 2].kind != Step::Kind::Label || body[i].label != body[i + 2].label) continue;
+            const bool alone = ways_to(body[i].label) == 1;
+            body[i].when = !body[i].when;
+            body[i].label = body[i + 1].label;
+            body.erase(body.begin() + static_cast<std::ptrdiff_t>(i) + 1, body.begin() + static_cast<std::ptrdiff_t>(i) + (alone ? 3 : 2));
+        }
+    }
+    // The last jump back to the label at `top`; 0: no loop.
+    std::size_t end_of_loop(std::size_t top) const {
+        for (std::size_t n = f_.body.size(); n-- > top + 1;) {
+            const Step& s = f_.body[n];
+            if ((s.kind == Step::Kind::Jump || s.kind == Step::Kind::Branch) && s.label == f_.body[top].label) return n;
+        }
+        return 0;
+    }
+    // Where the steps from `at` on, which only work something out, end the function; 0: they do not.
+    std::size_t end_of_function(std::size_t at) const {
+        while (at < f_.body.size() && f_.body[at].kind == Step::Kind::Evaluate) ++at;
+        return at < f_.body.size() && f_.body[at].kind == Step::Kind::Return ? at : 0;
+    }
+    // The first test of a loop gives no variable a value, and nothing before it does.
+    bool only_asks(std::size_t top) const {
+        for (std::size_t i = top + 1; i < f_.body.size(); ++i) {
+            const Step& s = f_.body[i];
+            if (s.value && changes_variable(*s.value)) return false;
+            if (s.kind != Step::Kind::Evaluate) return s.kind == Step::Kind::Branch;
+        }
+        return false;
+    }
+    // `if (x) return 3;` in a loop: what ends the function stands after the loop. Not where the loop begins (see below).
+    void ends_after_loops() {
+        std::vector<Step>& body = f_.body;
+        for (std::size_t top = 0; top < body.size(); ++top) {
+            if (body[top].kind != Step::Kind::Label) continue;
+            const std::size_t back = end_of_loop(top);
+            if (back == 0) continue;
+            std::vector<Step> moved;
+            bool begins = body[back].kind == Step::Kind::Jump && only_asks(top);
+            std::size_t end = back;
+            for (std::size_t i = top + 1; i < end; ++i) {
+                if (body[i].kind == Step::Kind::Evaluate) continue;
+                const bool first = std::exchange(begins, false);
+                if (body[i].kind != Step::Kind::Branch) continue;
+                const std::size_t last = end_of_function(i + 1);
+                if (first || last == 0 || last + 1 >= end || body[last + 1].kind != Step::Kind::Label || body[last + 1].label != body[i].label) continue;
+                Step label;
+                label.kind = Step::Kind::Label;
+                label.label = f_.labels++;
+                body[i].when = !body[i].when;
+                body[i].label = label.label;
+                moved.push_back(label);
+                after_loops_.push_back(label.label);
+                const auto from = body.begin() + static_cast<std::ptrdiff_t>(i) + 1, to = body.begin() + static_cast<std::ptrdiff_t>(last) + 1;
+                std::move(from, to, std::back_inserter(moved));
+                body.erase(from, to);
+                end -= last - i;
+            }
+            if (moved.empty()) continue;
+            Step past;
+            past.kind = Step::Kind::Jump;
+            const bool falls = body[end].kind == Step::Kind::Branch || (end + 1 < body.size() && body[end + 1].kind == Step::Kind::Label);
+            if (falls) {
+                const bool labelled = end + 1 < body.size() && body[end + 1].kind == Step::Kind::Label;
+                past.label = labelled ? body[end + 1].label : f_.labels++;
+                moved.insert(moved.begin(), past);
+                if (!labelled) {
+                    Step label;
+                    label.kind = Step::Kind::Label;
+                    label.label = past.label;
+                    moved.push_back(label);
+                }
+            }
+            body.insert(body.begin() + static_cast<std::ptrdiff_t>(end) + 1, moved.begin(), moved.end());
+        }
+    }
+    // A loop that begins with `if (x) return 0;`: the test and what ends the function stand at its end, and it is entered there.
+    void tests_at_the_end() {
+        std::vector<Step>& body = f_.body;
+        for (std::size_t top = 0; top + 1 < body.size(); ++top) {
+            if (body[top].kind != Step::Kind::Label) continue;
+            const std::size_t back = end_of_loop(top);
+            if (back == 0 || body[back].kind != Step::Kind::Jump) continue;
+            std::size_t test = top + 1;
+            while (body[test].kind == Step::Kind::Evaluate) ++test;
+            const std::size_t last = body[test].kind == Step::Kind::Branch ? end_of_function(test + 1) : 0;
+            if (last == 0 || last + 2 >= back || !only_asks(top) || body[last + 1].kind != Step::Kind::Label || body[last + 1].label != body[test].label) continue;
+            Step enter;
+            enter.kind = Step::Kind::Jump;
+            enter.label = body[top].label;
+            // (top .. last) and (last + 1 .. back - 1) change places
+            const auto at = [&](std::size_t n) { return body.begin() + static_cast<std::ptrdiff_t>(n); };
+            body.erase(at(back));
+            std::rotate(at(top), at(last + 1), at(back));
+            body.insert(at(top), enter);
+            top += back - last;
+        }
+    }
+
     // `if (x) break;` at the end of the loop from `top` to the jump at `back`: the other way round, back to the test, which is then made in one place.
     bool breaks_at_end(std::size_t top, std::size_t back, int out) {
         std::vector<Step>& body = f_.body;
@@ -992,11 +1128,12 @@ private:
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
             if (body[top].kind != Step::Kind::Label || body[top + 1].kind != Step::Kind::Branch) continue;
             const Step test = body[top + 1];
+            if (std::ranges::find(after_loops_, test.label) != after_loops_.end()) continue;
             const auto back = std::find_if(body.begin() + static_cast<std::ptrdiff_t>(top) + 2, body.end(),
                                            [&](const Step& s) { return s.kind == Step::Kind::Jump && s.label == body[top].label; });
             if (back == body.end()) continue;
             const auto last = std::find_if(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Jump && s.label == body[top].label; });
-            if (last != body.end() || back + 1 == body.end() || (back + 1)->kind != Step::Kind::Label) continue;
+            if (last != body.end() || back + 1 == body.end() || ((back + 1)->kind != Step::Kind::Label && (back + 1)->kind != Step::Kind::Jump)) continue;
             const bool leaves = std::any_of(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == test.label; });
             if (!leaves) continue;
             if (breaks_at_end(top, static_cast<std::size_t>(back - body.begin()), test.label)) continue;
@@ -1064,6 +1201,7 @@ private:
     }
 
     Function& f_;
+    std::vector<int> after_loops_;   // the labels of what ends the function and was moved behind a loop
 };
 
 }  // namespace

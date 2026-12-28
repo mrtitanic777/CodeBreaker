@@ -20,6 +20,8 @@ public:
         put_in_order();
         for (std::size_t v = 0; v < count_; ++v) {
             out_.spread.push_back(spread(v));
+            out_.is_parameter.push_back(f_.locals[v].parameter);
+            out_.near_bytes.push_back(near_bytes(v));
             out_.crowd.push_back(crowd(v));
             out_.beside.push_back(beside(v));
         }
@@ -328,6 +330,31 @@ private:
         return false;
     }
     // What one block gives a variable and another passes on.
+    // What a piece of code does that makes Microsoft C 8 keep an address out of BX: it reads a byte, stores two, or stores one after 4 bytes.
+    struct Bytes {
+        int uses = 0;   // of the variable
+        int stores = 0;
+        bool wide = false, enough = false;
+    };
+    void look_for_bytes(const Node& e, std::size_t v, Bytes& found) const {
+        if ((e.op == Op::Load || e.op == Op::Update) && e.a->op == Op::LocalAddress && variable(e.a->local) == v) ++found.uses;
+        const bool is_part = e.op == Op::AndAnd || e.op == Op::OrOr || e.op == Op::Choose;   // (only the first part is always worked out)
+        for (const Node* k : {static_cast<const Node*>(e.b), static_cast<const Node*>(e.c)})
+            if (k && !is_part) look_for_bytes(*k, v, found);
+        if (e.a) look_for_bytes(*e.a, v, found);
+        for (const Node* k : e.arguments) look_for_bytes(*k, v, found);
+        if (e.op == Op::Load && size_of(e.type) == 1 && !e.is_narrowed) found.enough = true;
+        if (e.op != Op::Assign && e.op != Op::Update) return;
+        if (size_of(e.type) == 4 && e.a->op != Op::LocalAddress) found.wide = true;
+        if (size_of(e.type) == 1 && e.a->op != Op::LocalAddress && (++found.stores > 1 || found.wide)) found.enough = true;
+    }
+    bool near_bytes(std::size_t v) const {
+        if (!f_.locals[v].parameter || f_.locals[v].size != 2 || f_.locals[v].is_record) return false;
+        std::vector<Bytes> of(blocks_);
+        for (std::size_t s = 0; s < f_.body.size(); ++s)
+            if (f_.body[s].value) look_for_bytes(*f_.body[s].value, v, of[block_[s]]);
+        return std::ranges::any_of(of, [](const Bytes& found) { return found.uses > 1 && found.enough; });
+    }
     Crowd crowd_of_own(std::size_t v) const {
         if (f_.locals[v].size != 2 || f_.locals[v].arrives() || f_.locals[v].is_record || f_.locals[v].home >= 0) return Crowd::No;
         bool passed = false, carried = false;

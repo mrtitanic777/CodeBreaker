@@ -108,6 +108,14 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - Where two ways meet, a register and a variable that are alike on both are known to be alike, unless a number is what they hold on one of them.
 - With `-zmsc` the names are Microsoft's too: `_MSC_VER` is there and `__WATCOMC__` is not (`names_of_the_compiler.c`). Before, the header that SHELL is
   compiled with took `_fastcall` away, and those functions had their arguments on the stack.
+- What ends the function inside a loop stands behind the loop (`loops_that_return.c`). A loop that begins with `if (x) return 0;` is entered at that test,
+  which stands at its end; when the test itself gives a variable a value, only the `return` moves.
+- Of two longs in memory the one loaded to be compared is a variable of the module, then a local, then a part of a record, and what a pointer leads to
+  last (`compared_longs.c`). What had to be worked out is compared where it is.
+- `sub ah,ah` stands behind `mov al,[bp+6]`, and in front of it only when the instruction before gives the register the memory is reached through
+  (`cleared_halves.c`). It is left out while the half is still 0.
+- An address in a parameter that one piece of code reads twice is in BX, but in SI when that piece also reads a byte, stores two bytes, or stores a byte
+  after a long (`pointers_to_bytes.c`, `pointers_beside_bytes.c`, `fields_and_bytes.c`). `x & 0xff` of an `int` does not count as reading a byte.
 - Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 

@@ -84,6 +84,7 @@ struct Node {
     bool is_volatile = false;       // Load, Assign, Update
     bool pascal = false;            // Call: arguments pushed first to last, taken off by the function called
     bool same_segment = false;      // Call: of a far function in the caller's own segment
+    bool is_narrowed = false;       // Load: a byte of what the C reads whole
     Node* a = nullptr;
     Node* b = nullptr;
     Node* c = nullptr;

@@ -77,8 +77,9 @@ public:
             for (std::size_t v = 0; v < f_.virtuals.size(); ++v)
                 if (f_.virtuals[v].local == local) of_local.push_back(static_cast<Reg>(kFirstVirtual + v));
         const std::vector<Reg> few{DX, BX, CX, SI, DI}, many{DX, CX, BX, DI, SI}, last{CX, SI, DI, BX, DX}, before{SI, DI, CX, BX, DX};
+        keep_beside_others(of_local);
         std::vector<Reg> over_calls;
-        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(over_calls), [&](Reg r) { return only_si_di(r); });
+        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(over_calls), [&](Reg r) { return only_si_di(r) || points_near_bytes(r); });
         std::stable_sort(over_calls.begin(), over_calls.end(), [&](Reg a, Reg b) { return kept_.place[variable(a)] < kept_.place[variable(b)]; });
         for (const Reg r : over_calls)
             if (!give_kept(r, over_calls)) return failed(r);
@@ -169,6 +170,36 @@ private:
     }
 
     // Whether calls leave it nothing but SI and DI.
+    // An address in a parameter that Microsoft C 8 does not leave to BX.
+    bool points_near_bytes(Reg r) const {
+        const Virtual& v = f_.virtuals[r - kFirstVirtual];
+        if (static_cast<std::size_t>(v.local) >= kept_.variable.size() || !kept_.near_bytes[variable(r)]) return false;
+        return !(v.allowed & ~(bit(BX) | bit(SI) | bit(DI))) && (v.allowed & (bit(SI) | bit(DI)));
+    }
+    // Of the values one variable holds one after the other, those that share a block with one that calls leave in SI or DI are there too.
+    void keep_beside_others(const std::vector<Reg>& of_local) {
+        std::vector<std::vector<std::size_t>> blocks(all_);
+        std::size_t block = 0;
+        for (const Ins& ins : f_.code) {
+            if (ins.op == Mop::Label) ++block;
+            const Effects e = effects_of(ins);
+            for (const std::vector<Reg>* of : {&e.reads, &e.writes})
+                for (const Reg r : *of)
+                    if (is_virtual(r) && (blocks[r].empty() || blocks[r].back() != block)) blocks[r].push_back(block);
+            if (ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return) ++block;
+        }
+        std::vector<Reg> held;
+        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(held), [&](Reg r) { return only_si_di(r); });
+        for (const Reg r : of_local) {
+            Virtual& v = f_.virtuals[r - kFirstVirtual];
+            const auto known = static_cast<std::size_t>(v.local) < kept_.variable.size();
+            if (!known || kept_.is_parameter[variable(r)] || !(v.allowed & (bit(SI) | bit(DI)))) continue;
+            const bool beside = std::ranges::any_of(held, [&](Reg other) {
+                return other != r && variable(other) == variable(r) && std::ranges::any_of(blocks[r], [&](std::size_t b) { return std::ranges::binary_search(blocks[other], b); });
+            });
+            if (beside) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
+        }
+    }
     bool only_si_di(Reg r) const {
         const Virtual& v = f_.virtuals[r - kFirstVirtual];
         if (static_cast<std::size_t>(v.local) >= kept_.variable.size()) return false;
