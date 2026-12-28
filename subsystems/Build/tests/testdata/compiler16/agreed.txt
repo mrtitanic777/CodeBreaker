@@ -6048,6 +6048,7 @@ returns_and_breaks.c	/AM /G2s /Oxs	b5
 returns_and_breaks.c	/AM /G2s /Oxs	b6
 returns_and_breaks.c	/AM /G2s /Oxs	b9
 returns_and_breaks.c	/AM /G2s /Oxs	c1
+returns_and_breaks.c	/AM /G2s /Oxs	c3
 returns_and_breaks.c	/AM /G2s /Oxs	c4
 returns_and_breaks.c	/AM /G2s /Oxs	c7
 returns_and_breaks.c	/AM /G2s /Oxs	c8
@@ -6345,6 +6346,123 @@ sides_of_all_kinds.c	/AM /G2s /Oxs	f5
 sides_of_all_kinds.c	/AM /G2s /Oxs	f6
 sides_of_all_kinds.c	/AM /G2s /Oxs	f7
 sides_of_all_kinds.c	/AM /G2s /Oxs	f9
+stack_checks.c	/AM /G2 /Oxs /Ge	a1
+stack_checks.c	/AM /G2 /Oxs /Ge	a2
+stack_checks.c	/AM /G2 /Oxs /Ge	a3
+stack_checks.c	/AM /G2 /Oxs /Ge	a4
+stack_checks.c	/AM /G2 /Oxs /Ge	a5
+stack_checks.c	/AM /G2 /Oxs /Ge	a6
+stack_checks.c	/AM /G2 /Oxs /Ge	a7
+stack_checks.c	/AM /G2 /Oxs /Ge	a8
+stack_checks.c	/AM /G2 /Oxs /Ge	a9
+stack_checks.c	/AM /G2 /Oxs /Ge	b1
+stack_checks.c	/AM /G2 /Oxs /Ge	b2
+stack_checks.c	/AM /G2 /Oxs /Ge	b3
+stack_checks.c	/AS /G3 /Oxs /Ge	a1
+stack_checks.c	/AS /G3 /Oxs /Ge	a2
+stack_checks.c	/AS /G3 /Oxs /Ge	a3
+stack_checks.c	/AS /G3 /Oxs /Ge	a4
+stack_checks.c	/AS /G3 /Oxs /Ge	a5
+stack_checks.c	/AS /G3 /Oxs /Ge	a6
+stack_checks.c	/AS /G3 /Oxs /Ge	a7
+stack_checks.c	/AS /G3 /Oxs /Ge	a9
+stack_checks.c	/AS /G3 /Oxs /Ge	b1
+stack_checks.c	/AS /G3 /Oxs /Ge	b2
+stack_checks.c	/AS /G3 /Oxs /Ge	b3
+stack_checks.c	/AM /G2 /Ox /Ge	a1
+stack_checks.c	/AM /G2 /Ox /Ge	a2
+stack_checks.c	/AM /G2 /Ox /Ge	a3
+stack_checks.c	/AM /G2 /Ox /Ge	a4
+stack_checks.c	/AM /G2 /Ox /Ge	a5
+stack_checks.c	/AM /G2 /Ox /Ge	a6
+stack_checks.c	/AM /G2 /Ox /Ge	a7
+stack_checks.c	/AM /G2 /Ox /Ge	a8
+stack_checks.c	/AM /G2 /Ox /Ge	a9
+stack_checks.c	/AM /G2 /Ox /Ge	b1
+stack_checks.c	/AM /G2 /Ox /Ge	b2
+stack_checks.c	/AM /G2 /Ox /Ge	b3
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a1
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a2
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a3
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a4
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a5
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a6
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a7
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a8
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	a9
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	b1
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	b2
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	b3
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	b4
+stack_checks_and_entries.c	/AM /G2w /Oxs /Ge	b5
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a1
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a2
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a3
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a4
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a5
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a6
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a7
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a8
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	a9
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	b1
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	b2
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	b3
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	b4
+stack_checks_and_entries.c	/AM /G2w /Ox /Ge	b5
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a1
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a2
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a3
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a4
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a5
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a6
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a7
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a8
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	a9
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	b1
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	b2
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	b3
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	b4
+stack_checks_and_entries.c	/AL /G2 /Oxs /Ge	b5
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a1
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a2
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a3
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a4
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a5
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a6
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a7
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a8
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	a9
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	b1
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	b2
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	b3
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	b4
+stack_checks_and_entries.c	/AM /G0 /Oxs /Ge	b5
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a1
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a2
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a3
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a4
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a5
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a6
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a7
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a8
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	a9
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	b1
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	b2
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	b3
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	b4
+stack_checks_and_entries.c	/AM /Ge /G2 /Oxs	b5
+stack_checks_and_entries.c	/AM /G2w /Os	a1
+stack_checks_and_entries.c	/AM /G2w /Os	a2
+stack_checks_and_entries.c	/AM /G2w /Os	a3
+stack_checks_and_entries.c	/AM /G2w /Os	a4
+stack_checks_and_entries.c	/AM /G2w /Os	a5
+stack_checks_and_entries.c	/AM /G2w /Os	a6
+stack_checks_and_entries.c	/AM /G2w /Os	a9
+stack_checks_and_entries.c	/AM /G2w /Os	b1
+stack_checks_and_entries.c	/AM /G2w /Os	b2
+stack_checks_and_entries.c	/AM /G2w /Os	b3
+stack_checks_and_entries.c	/AM /G2w /Os	b4
+stack_checks_and_entries.c	/AM /G2w /Os	b5
 sums_in_order.c	/AM /G2s /Oxs	a1
 sums_in_order.c	/AM /G2s /Oxs	a2
 sums_in_order.c	/AM /G2s /Oxs	a3
@@ -6556,6 +6674,7 @@ switches_in_order.c	/AM /G2s /Oxs	g4
 switches_in_order.c	/AM /G2s /Oxs	g5
 switches_in_order.c	/AM /G2s /Oxs	g6
 switches_in_order.c	/AM /G2s /Oxs	g7
+switches_in_order.c	/AM /G2s /Oxs	k1
 switches_in_order.c	/AM /G2s /Oxs	k2
 switches_in_order.c	/AM /G2s /Oxs	k3
 switches_in_order.c	/AM /G2s /Ox	f1
@@ -6570,6 +6689,7 @@ switches_in_order.c	/AM /G2s /Ox	f9
 switches_in_order.c	/AM /G2s /Ox	g2
 switches_in_order.c	/AM /G2s /Ox	g4
 switches_in_order.c	/AM /G2s /Ox	g7
+switches_in_order.c	/AM /G2s /Ox	k1
 switches_in_order.c	/AM /G2s /Ox	k2
 switches_in_order.c	/AM /G2s /Ox	k3
 switches_of_kinds.c	/AM /G2s /Oxs	r1

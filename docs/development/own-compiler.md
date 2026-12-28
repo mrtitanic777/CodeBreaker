@@ -205,7 +205,11 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - Two words stored as one long: a half that is a register variable or a number is stored as it is, also when the long goes through a far pointer type.
 - A difference that is no mistake of either: `-a < 15` is asked as `a > -15`, and Microsoft C 8 works it out ahead when it knows `a`. For -32768 the two
   differ, which C allows.
-- Not done yet: the call of `__chkstk` that Microsoft C 8 makes in every function without `/Gs` and `/Ox`.
+- Without `/Gs` and `/Ox` (and with `/Ge` after them) every function first calls a routine that makes room for its variables: `xor ax,ax` or `mov ax,n`,
+  then `__aFchkstk` or `__aNchkstk`, after BP and DS are set up and before DI and SI are pushed. A `_fastcall` function gives the size in CX
+  (`__aFrchkstk`, `__aNrchkstk`). A `_loadds` function then pushes DS above its variables and leaves as one with `/Gw` does
+  (`stack_checks*.c`). For a link without Microsoft's library ours writes the four routines; they make the room and do not test the stack's end.
+- The way out of a `switch` that ends a loop leads to the loop's test, not back to its start (`returns_and_breaks.c`).
 - A word that arrives in AX is copied to DX (BX, when DX is another parameter's) before a byte of it is taken or it is compared with a number. One that the
   function gives back stays in AX, unless a byte of it meets a byte in memory. With `/Gw` the copy goes by way of the frame: `push ax; mov dx,[bp-2]`.
   A byte that arrives in AX stays in the frame when it is compared with one in memory (`fastcall_bytes.c`, `fastcall_words*.c`).
