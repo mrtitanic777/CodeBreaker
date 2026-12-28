@@ -180,6 +180,16 @@ private:
             const Count& c = of[static_cast<std::size_t>(local)];
             if (l.arrives() || l.is_volatile || l.is_record || a.a->value != 0 || size_of(a.type) != l.size || c.writes != 1 || c.others != 0) continue;
             const std::int32_t number = a.b->value;
+            // (Microsoft C 8 leaves the variable its place when the number is used in another block than the one that gives it)
+            const auto at = static_cast<std::size_t>(&give - f_.body.data());
+            const auto ends_block = [](const Step& s) { return s.kind != Step::Kind::Evaluate; };
+            const bool shared_home = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == local; });
+            std::size_t end = at + 1;
+            while (end < f_.body.size() && !ends_block(f_.body[end])) ++end;
+            for (std::size_t n = 0; n < f_.body.size() && !shared_home; ++n) {
+                const bool same_block = n >= at && (n < end || (n == end && f_.body[n].kind != Step::Kind::Label));
+                if (!same_block && f_.body[n].value && find_read(f_.body[n].value, local)) f_.locals[static_cast<std::size_t>(local)].has_place = true;
+            }
             for (Step& s : f_.body)
                 if (s.value && &s != &give) put_number(s.value, local, number);
             give.value = nullptr;

@@ -102,6 +102,13 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - A loop has its own register for a parameter (`kept_in_branches.c`, `loops_and_parameters.c`), loaded in front of it, when a loop or a block reads the
   parameter and just one block after that does, to which other ways lead too. What reads it outside loops goes to memory.
 - `if (x) break;` at the end of a loop jumps back to the loop's test, which is then made in one place.
+- A variable that has no use for its place in the frame may have the place all the same (`frame_places.c`): one that is given a number and read in
+  another block, and a long that DX:AX serve but that is read in another block or by halves.
+- What one block gives a variable and another passes to a call (`chosen_values.c`) is in SI after a plain `if (x) v = a; else v = b;`, else in CX.
+- Where two ways meet, a register and a variable that are alike on both are known to be alike, unless a number is what they hold on one of them.
+- With `-zmsc` the names are Microsoft's too: `_MSC_VER` is there and `__WATCOMC__` is not (`names_of_the_compiler.c`). Before, the header that SHELL is
+  compiled with took `_fastcall` away, and those functions had their arguments on the stack.
+- Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.

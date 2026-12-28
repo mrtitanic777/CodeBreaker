@@ -308,7 +308,43 @@ private:
         return most;
     }
     // Of the parameters that one block with a call reads, two find a place: the last two, and none when they are four or more.
+    // `if (x) v = a; else v = b;` and nothing more in either, with v read straight after them.
+    bool is_choice(std::size_t v) const {
+        const auto gives_it = [&](std::size_t s) {
+            const Step& step = f_.body[s];
+            if (step.kind != Step::Kind::Evaluate || !step.value || step.value->op != Op::Assign || step.value->a->op != Op::LocalAddress || step.value->a->local != static_cast<int>(v)) return false;
+            return step.value->b->op != Op::Load || step.value->b->a->op != Op::LocalAddress;   // (not another variable, which has a register)
+        };
+        for (std::size_t s = 0; s + 5 < f_.body.size(); ++s) {
+            const Step &test = f_.body[s], &over = f_.body[s + 2], &second = f_.body[s + 3], &end = f_.body[s + 5];
+            if (test.kind != Step::Kind::Branch || !gives_it(s + 1) || over.kind != Step::Kind::Jump || second.kind != Step::Kind::Label || second.label != test.label || !gives_it(s + 4) ||
+                end.kind != Step::Kind::Label || end.label != over.label)
+                continue;
+            for (std::size_t r = s + 6; r < f_.body.size() && f_.body[r].kind != Step::Kind::Label; ++r) {
+                if (f_.body[r].value && has_call(*f_.body[r].value) && reads(*f_.body[r].value, v)) return true;
+                if (f_.body[r].kind != Step::Kind::Evaluate) break;
+            }
+        }
+        return false;
+    }
+    // What one block gives a variable and another passes on.
+    Crowd crowd_of_own(std::size_t v) const {
+        if (f_.locals[v].size != 2 || f_.locals[v].arrives() || f_.locals[v].is_record || f_.locals[v].home >= 0) return Crowd::No;
+        bool passed = false, carried = false;
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            if (!f_.body[s].value) continue;
+            const Node& e = *f_.body[s].value;
+            if (e.op == Op::Assign && e.a->op == Op::LocalAddress && e.a->local == static_cast<int>(v) && has_call(*e.b)) return Crowd::No;
+            if (reads(e, v) && !given_[block_[s]][v]) {
+                carried = true;
+                passed = passed || has_call(e);
+            }
+        }
+        if (!carried || !passed) return Crowd::No;
+        return is_choice(v) ? Crowd::Held : Crowd::Room;
+    }
     Crowd crowd(std::size_t v) const {
+        if (!f_.locals[v].parameter) return crowd_of_own(v);
         if (!on_stack(v) || f_.locals[v].size != 2 || std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) < 2) return Crowd::No;
         if (f_.locals[v].stays || std::ranges::none_of(given_, [&](const Bits& g) { return g[v]; })) return Crowd::No;
         if (is_held(v)) return Crowd::Held;

@@ -101,10 +101,24 @@ private:
             to.places = places_;
             return;
         }
-        for (std::size_t r = 0; r < registers_.size(); ++r)
-            if (to.registers[r] != registers_[r]) to.registers[r] = next_++;
-        std::erase_if(to.places, [&](const Held& h) {
-            return std::none_of(places_.begin(), places_.end(), [&](const Held& here) { return here.value == h.value && same_values(here.place, h.place); });
+        // (what is one value on the one way and another on the other is a new one; all that held the first two hold it)
+        std::vector<std::array<int, 3>> joined;
+        const auto join = [&](int a, int b) {
+            if (a == b) return a;
+            // (a number is none: Microsoft C loads the variable once more then)
+            const auto is_number = [&](int v) { return std::ranges::any_of(constants_, [&](const auto& c) { return c.second == v; }); };
+            if (is_number(a) || is_number(b)) return next_++;
+            for (const auto& [x, y, both] : joined)
+                if (x == a && y == b) return both;
+            joined.push_back({a, b, next_});
+            return next_++;
+        };
+        for (std::size_t r = 0; r < registers_.size(); ++r) to.registers[r] = join(to.registers[r], registers_[r]);
+        std::erase_if(to.places, [&](Held& h) {
+            const auto here = std::find_if(places_.begin(), places_.end(), [&](const Held& p) { return same_values(p.place, h.place); });
+            if (here == places_.end()) return true;
+            h.value = join(h.value, here->value);
+            return false;
         });
     }
     void arrive(int label) {
@@ -183,6 +197,7 @@ private:
                 const auto v = held(ins.b);
                 if (!v) return true;
                 if (registers_[ins.a.reg] == *v) return false;
+                if (ins.b.is_register() && (ins.b.reg == SI || ins.b.reg == DI) && registers_[AX] == *v) ins.b = in(AX);
                 if (ins.b.is_memory()) {
                     at_hand(ins.b);
                     if (ins.b.is_memory() && !is_segment(ins.a.reg)) {   // a number that was stored
@@ -271,6 +286,11 @@ private:
             const int l = number_of(ins.b), h = number_of(high);
             registers_[ins.a.reg] = l;
             registers_[ES] = h;
+            return;
+        }
+        if (ins.op == Mop::Or && ins.size == 2 && ins.a.is_register() && ins.b.is_register() && ins.a.part == Operand::Part::Word && ins.b.part == Operand::Part::Word &&
+            registers_[ins.a.reg] == registers_[ins.b.reg]) {   // (it stays what it is)
+            registers_[FLAGS] = next_++;
             return;
         }
         const Effects e = effects_of(ins);
@@ -1155,6 +1175,9 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         for (const Operand* o : {&ins.a, &ins.b})
             if (o->is_memory() && o->local >= 0) ++used[home_of(o->local)];
     }
+    std::vector<bool> has_place(locals.size(), false);
+    for (std::size_t i = 0; i < locals.size(); ++i)
+        if (locals[i].has_place) has_place[home_of(static_cast<int>(i))] = true;
     if (!f.saves_si_di) kept = 0;
     const bool windows = f.windows_entry && f.far_code, keeps_ds = windows || f.load_ds;
     // the locals' places, downwards: the small ones first, and of one size the one that is used more
@@ -1171,7 +1194,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             }
             continue;
         }
-        if (!used[i]) continue;
+        if (!used[i] && (!has_place[i] || locals[i].parameter)) continue;
         frame = true;
         if (locals[i].parameter) places[i] = locals[i].offset + (f.far_code ? 6 : 4);
         else in_frame.push_back(i);

@@ -19,7 +19,10 @@ struct Use {
     int reads = 0, writes = 0;
     bool in_several_blocks = false;   // read in more than one stretch without jumps
     bool given_by_call = false;       // some value it is given comes out of a call
-    int first_read_block = -1;
+    bool carried = false;             // read in another such stretch than the one that gives the value
+    int first_read_block = -1, last_write_block = -1;
+    int first_write = -1;             // the statement
+    int in_one_step = 0;              // the most reads that one statement has
     int points = 0;                   // how often what it points to is used
     int given_back = 0;               // reads that only make it the function's result
     int again = 0;                    // reads that always come after another one
@@ -44,9 +47,11 @@ void find_uses(const Node& e, int block, bool calls, std::vector<Use>& uses) {
             ++u.reads;
             if (u.first_read_block >= 0 && u.first_read_block != block) u.in_several_blocks = true;
             if (u.first_read_block < 0) u.first_read_block = block;
+            u.carried = u.carried || u.last_write_block != block;
         }
         if (e.op != Op::Load) {
             ++u.writes;
+            u.last_write_block = block;
             u.given_by_call = u.given_by_call || calls;
         }
     }
@@ -178,7 +183,15 @@ std::vector<Use> uses_of(const Function& f) {
     std::vector<Use> uses(f.locals.size());
     int block = 0;
     for (const Step& s : f.body) {
-        if (s.value) find_uses(*s.value, block, has_call(*s.value), uses);
+        if (s.value) {
+            std::vector<int> before(uses.size());
+            for (std::size_t l = 0; l < uses.size(); ++l) before[l] = uses[l].reads;
+            find_uses(*s.value, block, has_call(*s.value), uses);
+            for (std::size_t l = 0; l < uses.size(); ++l) {
+                uses[l].in_one_step = std::max(uses[l].in_one_step, uses[l].reads - before[l]);
+                if (uses[l].first_write < 0 && uses[l].writes > 0) uses[l].first_write = static_cast<int>(&s - f.body.data());
+            }
+        }
         if (s.kind == Step::Kind::Return && s.value) find_given_back(*s.value, uses);
         if (s.kind != Step::Kind::Evaluate) ++block;
     }
@@ -206,6 +219,7 @@ struct Attempt {
     std::optional<Body> body;
     std::vector<Local> locals;   // the function's, and places for values that no register was left for
 };
+
 
 // `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
 Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept) {
@@ -235,6 +249,9 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         a = allocate(low, wanted, kept);
     }
     if (!a.done) return {};
+    // (a long that is not kept in registers has its place, though DX:AX serve every use of it, when it is used in another block or by halves)
+    for (std::size_t i = 0; i < f.locals.size(); ++i)
+        if (const Local& l = f.locals[i]; l.size == 4 && !l.is_record && !l.arrives() && !in_register[i] && (uses[i].carried || uses[i].in_one_step >= 2)) locals[i].has_place = true;
     Body body{std::move(low.code), low.labels};
     tidy(body, is_private, f.favour_size);
     return {std::move(body), std::move(locals)};
@@ -307,6 +324,8 @@ MachineCode make_code(Function& f) {
             if (crowd == Crowd::Full) continue;
             if (crowd == Crowd::Room || crowd == Crowd::Held) {   // (the last one in the frame first)
                 if (next >= 0 && f.locals[static_cast<std::size_t>(next)].parameter && f.locals[static_cast<std::size_t>(next)].offset > f.locals[i].offset) continue;
+                // (of two that the function gives a value itself, the one that gets it later)
+                if (next >= 0 && !f.locals[i].parameter && !f.locals[static_cast<std::size_t>(next)].parameter && uses[static_cast<std::size_t>(next)].first_write > u.first_write) continue;
                 gain = std::max(gain, 2);
                 next = static_cast<int>(i);
                 continue;
@@ -328,7 +347,7 @@ MachineCode make_code(Function& f) {
             if (f.locals[i].parameter && u.writes == 0 && u.reads == 1 && !u.in_loop && g < 4) continue;   // (loaded where it is used)
             if (far) g = std::max(g, 2);
             if (g < 2 && !f.locals[i].arrives() && u.reads >= 2 && (!u.given_by_call || u.in_several_blocks)) g = 2;
-            if (g < 2 && (u.points > 0 || u.in_several_blocks)) g = 2;
+            if (g < 2 && (u.points > 0 || u.in_several_blocks || (!f.locals[i].arrives() && f.locals[i].size == 2 && (u.given_by_call || u.carried) && u.writes >= 2))) g = 2;
             if (f.locals[i].is_given && u.writes > 0) g = std::max(g, 2);
             if (g >= 2 && g > gain) {
                 gain = g;
@@ -349,7 +368,7 @@ MachineCode make_code(Function& f) {
         const Use& u = uses[static_cast<std::size_t>(next)];
         const Local& l = f.locals[static_cast<std::size_t>(next)];
         const bool only_read = u.writes == 0 && (u.again >= 1 || u.address_by_call);
-        const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && u.given_by_call && u.writes >= 2));
+        const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && (u.given_by_call || (u.carried && l.size == 2)) && u.writes >= 2));
         const bool spread = l.parameter && l.passed < 0 && u.writes == 0 && l.size == 2 && over_calls.spread[static_cast<std::size_t>(next)] == Spread::Pays;
         const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])];
         const bool of_loop = l.home >= 0 && f.locals[static_cast<std::size_t>(l.home)].stays;
