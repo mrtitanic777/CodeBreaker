@@ -21,6 +21,7 @@ namespace cb::naming {
 namespace ppc = formats::powerpc_image;
 
 struct Workbench::Parts {
+    std::shared_ptr<formats::pe_functions::CarveCache> carves = identify::class_carves();   // (a module is carved once for the two that ask)
     std::unique_ptr<knowledge::Store> store;
     std::unique_ptr<knowledge::Knowledge> knowledge;
     std::shared_ptr<decompile::environment::CorpusModules> modules;
@@ -71,7 +72,7 @@ const symbols::ordinals::Ordinals& Workbench::ordinals() {
 
 identify::Identifier& Workbench::identifier() {
     if (!parts_->identifier)
-        parts_->identifier = std::make_unique<identify::Identifier>(identify::Identifier::Sources{*environment_.corpus, knowledge(), ordinals()});
+        parts_->identifier = std::make_unique<identify::Identifier>(identify::Identifier::Sources{*environment_.corpus, knowledge(), ordinals(), parts_->carves});
     return *parts_->identifier;
 }
 
@@ -140,6 +141,7 @@ names::Namer& Workbench::namer() {
         };
         services.proposals = &proposal_store();
         services.proposals_command = [this](const cli::Args& args) { return proposer().execute(args); };
+        services.carves = parts_->carves;
         parts_->namer = std::make_unique<names::Namer>(std::move(services));
     }
     return *parts_->namer;

@@ -163,15 +163,23 @@ struct DocContext {
     // The simple types read so far, each made once: a document writes a type whole at every use of a value of it, and a copy for every
     // use was most of what a function's tree took. Types never change, so its nodes share them. By what the type is made from; an element
     // or pointed-at type by its object (one with facts or an entity of its own is an object of its own).
-    std::map<std::tuple<int, const ir::Type*, std::uint64_t, std::string>, ir::TypeP> types_in;
+    using Types = std::map<std::tuple<int, const ir::Type*, std::uint64_t, std::string>, ir::TypeP>;
+    Types types_in;
 };
 thread_local DocContext* g_doc = nullptr;
+
+// A program is a document for each function, and they use the same types: those of the documents without entities (an entity keeps its
+// lane's whole program) are kept from one to the next, up to kTypesKept of them.
+constexpr std::size_t kTypesKept = 4096;
+thread_local DocContext::Types g_types;
 
 // The type `make` makes, or the one it made before in this document.
 template <class Make>
 ir::TypeP type_once(int kind, const ir::TypeP& of, std::uint64_t what, std::string name, Make&& make) {
     if (g_doc == nullptr) return make();
-    ir::TypeP& t = g_doc->types_in[{kind, of.get(), what, std::move(name)}];
+    DocContext::Types& types = g_doc->scope != nullptr ? g_doc->types_in : g_types;
+    if (&types == &g_types && types.size() >= kTypesKept) types.clear();
+    ir::TypeP& t = types[{kind, of.get(), what, std::move(name)}];
     if (!t) t = make();
     return t;
 }
@@ -558,10 +566,10 @@ ir::TypeP type_core_from_json(const Json& d) {
     if (d.is_null()) return {};
     if (!d.is_object()) fail("an L2 type is an object");
     const std::string kind = str_of(need(d, "kind", "a type"), "type kind");
-    if (kind == "void") return ir::make_type(ir::VoidType{});
+    if (kind == "void") return ir::void_type();
     if (kind == "null") return ir::null_type();
     if (kind == "any") return ir::any_type();
-    if (kind == "dynamic") return ir::make_type(ir::DynamicType{});
+    if (kind == "dynamic") return type_once(3, {}, 0, {}, [] { return ir::make_type(ir::DynamicType{}); });
     if (const auto prim = enum_from(kind, kPrims)) {
         ir::PrimType t{*prim, std::nullopt, std::nullopt};
         if (const Json* s = member(d, "signed")) t.is_signed = bool_of(*s);
@@ -569,7 +577,8 @@ ir::TypeP type_core_from_json(const Json& d) {
             t.encoding = encoding_from(str_of(*e, "enc"));
             if (!t.encoding) fail("unknown character encoding " + str_of(*e, "enc"));
         }
-        return ir::make_type(t);
+        const std::uint64_t what = static_cast<std::uint64_t>(t.prim) << 16 | (t.is_signed ? *t.is_signed ? 2u : 1u : 0u) | (t.encoding ? static_cast<std::uint64_t>(*t.encoding) + 1 : 0) << 8;
+        return type_once(4, {}, what, {}, [&] { return ir::make_type(t); });
     }
     if (kind == "class") {
         ir::ClassType t;

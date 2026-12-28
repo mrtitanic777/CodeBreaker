@@ -15,13 +15,14 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
+#include "core/parallel.hpp"
 #include "core/text.hpp"
 
 namespace cb::decompile::kernel_programs {
 
 namespace {
 
-constexpr std::size_t kProgramsOpen = 4;
+std::size_t programs_open() { return parallel::little_memory() ? 2 : 4; }
 constexpr std::uint64_t kMemory = std::uint64_t{kMemoryMegabytes} << 20;
 
 // Core.dll, loaded and started when first asked for. It stays for the life of the process: its watch over the limits runs in it.
@@ -110,7 +111,7 @@ std::shared_ptr<Program> program_of(State& s, const Kernel& kernel, const Reques
     CbHandle handle = CB_INVALID_HANDLE;
     if (CB_FAILED(kernel.open(&asked, &handle, nullptr, 0))) return nullptr;
     s.programs.emplace_front(std::move(key), std::make_shared<Program>(kernel, handle));
-    if (s.programs.size() > kProgramsOpen) s.programs.pop_back();   // (one still being asked closes when that is done)
+    if (s.programs.size() > programs_open()) s.programs.pop_back();   // (one still being asked closes when that is done)
     return s.programs.front().second;
 }
 

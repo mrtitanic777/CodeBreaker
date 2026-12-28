@@ -100,6 +100,46 @@ CB_TEST("knowledge.store.table_keeps_the_order_made_then_the_order_learned", [] 
     CB_CHECK_EQ(makes, 1);
 });
 
+// Two programs over one file that make a kind of different things: each has its own rows, and what is given is both's.
+CB_TEST("knowledge.store.a_kind_kept_apart_is_not_replaced_by_another_programs", [] {
+    TestStore t;
+    const auto of = [](std::int64_t v, const char* only) {
+        return [v, only] {
+            Rows r;
+            r.insert_or_assign("Both", Value(v));
+            r.insert_or_assign(only, Value(v));
+            return r;
+        };
+    };
+    const KindId kind{"win16", "prototype"};
+    t.store.ensure_made(kind, "older", of(0, "Older"), "src", Origin::Derived);   // (a program that keeps nothing apart)
+    t.store.keep_apart(kind, "folders A");
+    CB_CHECK(!t.store.has("win16", "prototype", "Older"));
+    CB_CHECK(!t.store.stamp_of("win16", "prototype").has_value());
+    t.store.ensure_made(kind, "s", of(1, "OnlyA"), "src", Origin::Derived);
+    const std::string digest = t.store.digest({"win16", "prototype", "Both"});
+    const std::string whole = t.store.digest({"win16", "prototype", "*"});
+    t.store.keep_apart(kind, "folders B");
+    t.store.ensure_made(kind, "s", of(2, "OnlyB"), "src", Origin::Derived);
+    CB_CHECK(t.store.has("win16", "prototype", "OnlyB") && !t.store.has("win16", "prototype", "OnlyA"));
+    CB_CHECK(t.store.digest({"win16", "prototype", "Both"}) != digest);
+    t.store.put("win16", "prototype", "Given", Value(7), "person", Origin::Given);
+    t.store.keep_apart(kind, "folders A");   // the first one again: as it left them
+    int makes = 0;
+    t.store.ensure_made(kind, "s", [&] { ++makes; return Rows(); }, "src", Origin::Derived);
+    CB_CHECK_EQ(makes, 0);
+    CB_CHECK_EQ(*t.store.get("win16", "prototype", "Both")->integer(), 1);
+    CB_CHECK_EQ(t.store.digest({"win16", "prototype", "Both"}), digest);
+    CB_CHECK(t.store.digest({"win16", "prototype", "*"}) != whole);   // (what was given is there for both)
+    std::vector<std::string> keys;
+    for (const auto& [k, v] : t.store.table("win16", "prototype")) keys.push_back(k);
+    CB_CHECK((keys == std::vector<std::string>{"Both", "OnlyA", "Given"}));
+    t.store.put("win16", "prototype", "Both", Value(9), "person", Origin::Given);   // a given row goes before a made one
+    CB_CHECK_EQ(*t.store.get("win16", "prototype", "Both")->integer(), 9);
+    t.store.forget("win16", "prototype", "Both");
+    CB_CHECK_EQ(*t.store.get("win16", "prototype", "Both")->integer(), 1);
+});
+
 CB_TEST("knowledge.store.ensure_makes_a_kind_again_only_when_the_stamp_changes", [] {
     TestStore t;
     int makes = 0;

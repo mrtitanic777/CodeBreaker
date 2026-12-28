@@ -72,16 +72,16 @@ std::string canonical(const Function& fn) {
         std::string ops;
         for (const Operand& o : ins.operands) {
             if (!ops.empty()) ops += ';';
-            if (o.kind == Operand::Kind::Register) ops += std::format("r:{}:{}", o.reg, o.size);
+            if (o.kind == Operand::Kind::Register) ops += std::format("r:{}:{}", o.reg.str(), o.size);
             else if (o.kind == Operand::Kind::Immediate) ops += std::format("i:{}:{}", o.value, o.size);
             else ops += std::format("m:{}|{}|{}|{}|{}|{}", dash(o.base), dash(o.index), o.scale, o.value, dash(o.seg), o.size);
         }
-        auto regs = [](const std::set<std::string>& s) {
+        auto regs = [](const RegisterSet& s) {
             std::string r;
             for (const std::string& x : s) r += (r.empty() ? "" : ",") + x;
             return r;
         };
-        out += std::format("{} {} {}|{}|{}|{}|{}|{}|{}\n", ins.addr, ins.size, ins.mnemonic, ins.text, ops, regs(ins.reads),
+        out += std::format("{} {} {}|{}|{}|{}|{}|{}|{}\n", ins.addr, ins.size, ins.mnemonic.str(), ins.text, ops, regs(ins.reads),
                            regs(ins.writes), static_cast<int>(ins.flow), ins.target ? std::to_string(*ins.target) : "-");
     }
     for (const JumpTable& t : fn.tables) {

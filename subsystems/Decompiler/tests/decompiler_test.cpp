@@ -14,6 +14,7 @@
 // the asm-blocks pass is run through asm_blocks::place with its own decoder; a function
 // that dies with the governor's note and no block written before it is skipped.
 #include "decompile/decompiler.hpp"
+#include "formats/deflate.hpp"
 #include "knowledge/reads.hpp"
 
 #include <cstdlib>
@@ -677,6 +678,32 @@ CB_TEST("decompile.decompiler.run_notes_and_l2", [] {
     const dc::Run declined = g.decompiler.run(g.description, {}, dc::RunOptions{.l2 = true, .write = true});
     CB_CHECK_EQ(declined.texts.at("a"), "int a(void)\n{\n  return " + std::to_string(0x401000) + ";\n}");
     CB_CHECK(!declined.notes.at("a").from_l2);
+});
+
+CB_TEST("decompile.decompiler.a_functions_tree_is_kept_packed_or_only_shown", [] {
+    Fixture f;
+    f.describe({{0x401000, "a"}, {0x401010, "b"}});
+    cb::fs::set_env("FAKE_DECOMPILER_NOTES", "1");
+    const stdfs::path l2 = f.dir.path() / "l2.json";
+    cb::fs::write_text(l2, dt_document("f"));
+    cb::fs::set_env("FAKE_DECOMPILER_L2", cb::fs::to_text(l2));
+    // packed: the document as it was written, and no tree
+    const dc::Run packed = f.decompiler.run(f.description, {}, dc::RunOptions{.l2 = true, .write = false, .pack_trees = true});
+    CB_CHECK_EQ(packed.packed.size(), std::size_t{2});
+    CB_CHECK(packed.notes.at("a").l2 == nullptr);
+    CB_CHECK_EQ(packed.notes.at("a").pointers.at("a_p"), 4);
+    const cb::Bytes document = cb::formats::deflate::inflate_all(packed.packed.at("a")).data;
+    CB_CHECK(Json::parse(cb::as_text(document)) == Json::parse(dt_document("f")));
+    // shown: each function's tree is there while `each` looks at it, and gone after
+    std::map<std::string, bool> seen;
+    const dc::Run shown = f.decompiler.run(f.description, {}, dc::RunOptions{.l2 = true, .write = false,
+        .each = [&](const std::string& name, const std::string&, const cb::core16::FunctionNotes& notes) { seen[name] = notes.l2 != nullptr; }, .keep_trees = false});
+    CB_CHECK(seen == (std::map<std::string, bool>{{"a", true}, {"b", true}}));
+    CB_CHECK(shown.notes.at("a").l2 == nullptr);
+    // (the C is the same however the tree is kept)
+    const dc::Run whole = f.decompiler.run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK_EQ(whole.texts.at("a"), packed.texts.at("a"));
+    CB_CHECK_EQ(whole.texts.at("a"), shown.texts.at("a"));
 });
 
 CB_TEST("decompile.decompiler.c_from_l2", [] {

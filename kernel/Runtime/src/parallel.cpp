@@ -21,6 +21,13 @@ int fitting_workers(int processors, double total_gb) {
     return std::max(1, n);
 }
 
+bool is_little_memory(double total_gb) { return total_gb >= 0 && total_gb < kLittleMemoryGb; }
+
+bool little_memory() {
+    static const bool computer = is_little_memory(sys::total_memory_gb().value_or(-1));
+    return env::flag("CB_LITTLE_MEMORY", computer);
+}
+
 int workers(const WorkerPolicy& policy) {
     int n = policy.workers;
     if (auto v = env::get("CB_JOBS")) {

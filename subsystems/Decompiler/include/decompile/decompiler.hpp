@@ -220,6 +220,7 @@ struct Run {
     std::string stderr_text;
     std::map<std::string, FunctionNotes> notes;   // what it said of each besides the C
     std::shared_ptr<Arena> arena;                 // the notes' L2 documents are nodes of it
+    std::map<std::string, Bytes> packed;          // RunOptions::pack_trees: the documents, deflated
 };
 
 struct RunOptions {
@@ -228,6 +229,13 @@ struct RunOptions {
     std::optional<bool> l2;
     // false: the L2 documents are kept and the printed C is handed on (a module writes its C from them once it is whole).
     bool write = true;
+    // Told of each function once its text and notes are read, its L2 document with them.
+    std::function<void(const std::string& name, const std::string& text, const FunctionNotes& notes)> each;
+    // false: the L2 documents are let go as soon as `each` has seen them (the notes come without them): held for every function of a program they are
+    // the most of what it takes.
+    bool keep_trees = true;
+    // The L2 documents are handed on deflated (Run::packed), not as trees in the notes. With `write` false, for who asks for one tree at a time.
+    bool pack_trees = false;
 };
 
 // ---- the answers of the lanes -------------------------------------------------------------------------------------------
@@ -311,7 +319,8 @@ public:
 
     // A 16-bit module decompiled in rounds (function starts come first from what the file states; the calls to places not yet
     // known as functions found in each round are added to the description and the module is done again).
-    c_text::Decompiled16 decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir, int rounds);
+    c_text::Decompiled16 decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir, int rounds,
+                                     bool keep_trees = true);   // (false: the C the program printed is all that is wanted)
 
     // A PE module (x86 or PowerPC) described and run: `starts` its functions, `outdir` where the description is written.
     struct ModuleRun {
@@ -320,6 +329,8 @@ public:
     };
     ModuleRun run_module(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir,
                          const RunOptions& options = {});
+    // raw() of a 32-bit x86 module; `pack`: its trees packed (c_text::Decompiled::packed).
+    c_text::Decompiled raw_x86(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir, bool pack);
 
     // A document of the L2 library's (JSON) made a node of this decompiler's arena.
     translate::ir::Node* node_of(const Json& l2_document);
@@ -381,6 +392,7 @@ private:
     struct NativeOutput {
         std::string out, err;
         bool whole = true;   // every function was attempted
+        std::vector<std::string> parts;   // (what it wrote in pieces, in address order, in place of `out`: each is let go once read)
     };
 
     // ---- the native program (decompiler.cpp)

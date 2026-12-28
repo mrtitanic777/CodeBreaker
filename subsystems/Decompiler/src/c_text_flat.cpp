@@ -3,6 +3,7 @@
 // written with what the module decides over all of its functions.
 #include <algorithm>
 #include <format>
+#include <memory>
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
@@ -11,6 +12,7 @@
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 #include "decompile/conventions.hpp"
+#include "formats/deflate.hpp"
 #include "l2/l2.hpp"
 
 namespace cb::decompile::c_text {
@@ -35,6 +37,46 @@ auto of_function(const FunctionNotes& notes, Ask&& ask) {
     CB_ASSERT(notes.l2 != nullptr, "a function without an L2 document has none to give");
     return ask(*notes.l2);
 }
+
+// The trees of a module whose documents may be packed (Decompiled::packed): one at a time is a tree again, in its function's notes, until the
+// next is asked for.
+class OneTree {
+public:
+    explicit OneTree(Decompiled& got) : got_(got) {}
+    OneTree(const OneTree&) = delete;
+    OneTree& operator=(const OneTree&) = delete;
+    ~OneTree() { let_go(); }
+
+    // The function's notes, with its tree; null: it has none.
+    FunctionNotes* notes_of(const std::string& name) {
+        const auto it = got_.notes.find(name);
+        if (it == got_.notes.end()) return nullptr;
+        if (open_ == &it->second) return open_;
+        const auto packed = got_.packed.find(name);
+        if (packed == got_.packed.end()) return &it->second;
+        let_go();
+        const Bytes document = formats::deflate::inflate_all(packed->second).data;
+        arena_ = std::make_unique<Arena>();
+        it->second.l2 = translate::l2::from_json(*arena_, json::parse(as_text(document)));
+        open_ = &it->second;
+        return open_;
+    }
+    FunctionNotes& at(const std::string& name) {
+        FunctionNotes* notes = notes_of(name);
+        CB_ASSERT(notes != nullptr, "a function without notes was asked for its tree");
+        return *notes;
+    }
+
+private:
+    void let_go() {
+        if (open_ != nullptr) open_->l2 = nullptr;
+        open_ = nullptr;
+        arena_.reset();
+    }
+    Decompiled& got_;
+    FunctionNotes* open_ = nullptr;
+    std::unique_ptr<Arena> arena_;
+};
 
 using internal::by_size;
 using internal::is_by_size_type;
@@ -168,7 +210,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled got) {
     const translate::native_l2::Library& library = services.library();
-    OrderedMap<std::string, std::string> out = got.texts;
+    OrderedMap<std::string, std::string> out = std::move(got.texts);
     const std::vector<std::string>& order = got.order;
     std::map<std::string, std::string> imports = services.import_dlls(module);
     // imports by number, under the names the description gave them: declared and linked too
@@ -181,14 +223,15 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     // through holds a function pointer, whatever else it is compared with.
     std::set<std::string> called_through, names, called;
     std::map<std::string, std::string> heading_of_doc;                 // function -> its signature, from the tree before it is written
-    auto notes_of = [&](const std::string& n) -> FunctionNotes* {
+    OneTree trees(got);
+    auto notes_of = [&](const std::string& n) -> FunctionNotes* {   // (without its tree, where that is packed)
         const auto it = got.notes.find(n);
         return it == got.notes.end() ? nullptr : &it->second;
     };
     std::map<std::string, std::optional<std::int64_t>> takes_of;
     std::map<std::string, std::map<std::string, std::string>> points_to;   // a global that holds a pointer -> function -> what it points to there
     for (const std::string& n : order) {
-        FunctionNotes* facts = notes_of(n);
+        FunctionNotes* facts = trees.notes_of(n);
         if (facts != nullptr) struct_notes.insert(struct_notes.end(), facts->structs.begin(), facts->structs.end());
         if (facts == nullptr) continue;
         for (const core16::GlobalNote& g : facts->globals) {
@@ -306,7 +349,8 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& n : order) {
         recovered_in(n);
         FunctionNotes none;
-        FunctionNotes& facts = notes_of(n) != nullptr ? *notes_of(n) : none;
+        FunctionNotes* const noted = trees.notes_of(n);
+        FunctionNotes& facts = noted != nullptr ? *noted : none;
         // (each function's C written from its L2 document here, with the module's facts: the back end's passes of the 32-bit path
         // and its part of the module's decisions)
         ModuleFacts written;
@@ -372,7 +416,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     // the module.
     std::vector<std::string> odd;
     std::set<std::string> types;
-    for (const auto& [n, text] : declared) types.merge(of_function(got.notes.at(n), [&](auto&& tree) { return library.type_names(tree); }));
+    for (const auto& [n, text] : declared) types.merge(of_function(trees.at(n), [&](auto&& tree) { return library.type_names(tree); }));
     for (const std::string& name : types) {
         if (!flat_is_odd_type_name(name) || flat_declares_type(internal::types_text(), name)) continue;
         const std::size_t digits_at = name.find_first_of("0123456789");
@@ -409,10 +453,10 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const auto& [va, n] : got.by_va) by_address.emplace(static_cast<std::uint64_t>(va), n);
     struct_text::Analysis analysis;
     analysis.recover = [&](std::string_view) { return services.recover_structures(module); };
-    analysis.parameter_names = [&](const std::string& fn) { return of_function(got.notes.at(fn), [&](auto&& tree) { return library.parameter_names(tree); }); };
+    analysis.parameter_names = [&](const std::string& fn) { return of_function(trees.at(fn), [&](auto&& tree) { return library.parameter_names(tree); }); };
     analysis.struct_accesses = [&](const std::string& fn, const std::string& param) {
         std::vector<struct_text::Access> accesses;
-        for (const translate::native_l2::StructAccess& a : of_function(got.notes.at(fn), [&](auto&& tree) { return library.struct_accesses(tree, param); }))
+        for (const translate::native_l2::StructAccess& a : of_function(trees.at(fn), [&](auto&& tree) { return library.struct_accesses(tree, param); }))
             accesses.push_back({a.base, a.stars.size(), a.offset});
         return accesses;
     };
@@ -427,7 +471,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         ModuleFacts written = written_of.at(n);
         written.struct_fields = it->second;
         written.struct_sizes.swap(sizes_so_far);
-        FunctionNotes& facts = got.notes.at(n);
+        FunctionNotes& facts = trees.at(n);
         out.insert_or_assign(n, flat_trimmed(services.c_from_l2(out.at(n), facts, std::nullopt, &written).value_or(out.at(n))));
         written.struct_sizes.swap(sizes_so_far);
         used_structs.insert(written.structs_used.begin(), written.structs_used.end());
@@ -453,8 +497,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     result.imports = used;
     result.in_ecx = std::move(in_ecx);
     result.in_edx = std::move(in_edx);
-    for (const std::string& n : order)
-        if (const FunctionNotes* f = notes_of(n); f != nullptr && f->l2 != nullptr) result.docs[n] = f->l2;
+    if (got.packed.empty())   // (packed trees are none of them kept)
+        for (const std::string& n : order)
+            if (const FunctionNotes* f = notes_of(n); f != nullptr && f->l2 != nullptr) result.docs[n] = f->l2;
     for (const auto& [n, head] : final_declared)
         if (head.ends_with(")")) result.declarations[n] = head + ";";
     result.texts = std::move(out);
@@ -470,7 +515,7 @@ ModulePPC compilable_powerpc(Services& services, const std::filesystem::path& mo
     // (the L2 documents kept, and each function's C written from its own here, by the C back end with the PowerPC path's passes)
     std::vector<Va> starts;
     Decompiled got = services.raw(module, starts, outdir);
-    OrderedMap<std::string, std::string> out = got.texts;
+    OrderedMap<std::string, std::string> out = std::move(got.texts);
     const std::vector<std::string>& order = got.order;
     std::map<Va, std::set<std::int64_t>> sizes;
     std::set<std::string> novalue;

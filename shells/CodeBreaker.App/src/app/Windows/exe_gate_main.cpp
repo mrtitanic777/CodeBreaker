@@ -39,6 +39,7 @@
 //     @cwd=work          run in {work} (default: the repo)
 //     @most=MB,SECONDS   fail when the program (with all it starts) held more memory at once than this, or used more processor time:
 //                        about twice what it takes, so that only a change that makes CodeBreaker heavier is caught
+//     @little            as on a computer with little memory (CB_LITTLE_MEMORY=1)
 //     @twice             run it once before, in the same state folder: what is compared and measured is the second run, which finds the first one's work saved
 // What is compared: exit code, stdout, the files under {out} (text with paths normalised, else bytes), and stderr if
 // asked. Absolute paths (the repo, the program's checkout, the corpus, the scratch folder, the home folder) and
@@ -138,6 +139,7 @@ struct Case {
     int most_mb = 0;           // the most memory the program may hold at once (0: any)
     double most_cpu_s = 0;     // ... and the most processor time it may take
     bool twice = false;
+    bool little = false;
     bool sort_lines = false;   // stdout compared as a sorted set of lines (output a pool of workers orders as it likes)
     std::vector<std::string> size_only;   // extensions of output files whose bytes carry a build time (objects, maps, linked images): name and size only
     int head = 0;              // compare only the first N stdout lines (output that grows with the corpus)
@@ -226,6 +228,7 @@ std::vector<Case> load_cases(const stdfs::path& file, Vars& vars) {
             else if (w == "@stderr") c.compare_stderr = true;
             else if (w == "@cwd=work") c.cwd_work = true;
             else if (w == "@twice") c.twice = true;
+            else if (w == "@little") c.little = true;
             else if (w.rfind("@most=", 0) == 0) {
                 const std::size_t comma = w.find(',');
                 if (comma == std::string::npos) throw ParseError(fs::to_text(file), lineno, 1, w + " is not @most=MB,SECONDS");
@@ -351,6 +354,7 @@ Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::p
     spec.env["CB_CONVERTED"] = work_s + "/converted";   // (likewise the converted projects: what another session builds in the target is not this case's)
     // the case's own knowledge base too (the checkout's is build/knowledge.v2.sqlite, which a case must neither read nor change)
     spec.env["CB_KNOWLEDGE_DB"] = work_s + "/state/db/knowledge.v2.sqlite";
+    if (c.little) spec.env["CB_LITTLE_MEMORY"] = "1";
     spec.env["CB_JOBS"] = "2";                  // each case is itself parallel inside; the gate holds the total down
     spec.env["PYTHONIOENCODING"] = "utf-8";
     fs::make_dirs(work_abs / "tmp");

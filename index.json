@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25490,
-      "publicHeaderLines": 8454,
+      "lines": 25517,
+      "publicHeaderLines": 8461,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -542,7 +542,7 @@
         }
       ],
       "files": 52,
-      "lines": 5856,
+      "lines": 5879,
       "publicHeaderLines": 899,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 358,
@@ -774,10 +774,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4616,
-      "publicHeaderLines": 975,
+      "lines": 4722,
+      "publicHeaderLines": 981,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 644
+      "largestFileLines": 689
     },
     {
       "binary": "Core.KnowledgeBase.lib",
@@ -1146,8 +1146,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14424,
-      "publicHeaderLines": 2325,
+      "lines": 14519,
+      "publicHeaderLines": 2374,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1084
     },
@@ -1259,10 +1259,10 @@
       "exports": [],
       "linked": true,
       "files": 113,
-      "lines": 41003,
-      "publicHeaderLines": 3847,
+      "lines": 41273,
+      "publicHeaderLines": 3874,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 3636
+      "largestFileLines": 3642
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30966,
+      "lines": 30980,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1703,7 +1703,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27814,
+      "lines": 27834,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2736
@@ -1872,7 +1872,7 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58458,
+      "lines": 58460,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1941,8 +1941,8 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5271,
-      "publicHeaderLines": 635,
+      "lines": 5286,
+      "publicHeaderLines": 648,
       "largestFile": "tests/names_test.cpp",
       "largestFileLines": 932
     },
@@ -2325,7 +2325,7 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48514,
+      "lines": 48576,
       "publicHeaderLines": 5351,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1646995,
+    "lines": 1647629,
     "exports": 112
   }
 }

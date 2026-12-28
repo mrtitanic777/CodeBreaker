@@ -52,6 +52,12 @@ int cpu_count();
 // processor but two, and no more than three quarters of the memory carry at half a gigabyte each -- at least 1.
 int fitting_workers(int processors, double total_gb);
 
+// Whether to do without what is held only to be faster (tables, programs kept open): CB_LITTLE_MEMORY, else a computer with less than
+// kLittleMemoryGb of memory. The output is the same either way.
+inline constexpr double kLittleMemoryGb = 1.0;
+bool little_memory();
+bool is_little_memory(double total_gb);   // (negative: not known, which is not little)
+
 // Memory the system can still give out without paging, in GB (RAM free and commit left, whichever is less);
 // negative if unknown.
 double available_gb();

@@ -44,27 +44,6 @@ const std::string& symbol_name(const ir::SymP& sym) {
     return sym ? sym->name : none;
 }
 
-// [(name, number of arguments)] of each call of a function by its name in an L2 document (`f(a, b)`).
-std::vector<std::pair<std::string, std::int64_t>> win16_calls_of(ir::Node* doc) {
-    std::vector<std::pair<std::string, std::int64_t>> out;
-    for (ir::Node* n : body_nodes(doc)) {
-        const ir::Call* call = ir::get<ir::Call>(n);
-        if (call == nullptr) continue;
-        const ir::Name* target = ir::get<ir::Name>(call->target);
-        if (target != nullptr) out.emplace_back(symbol_name(target->sym), static_cast<std::int64_t>(call->args.size()));
-    }
-    return out;
-}
-
-// Every name an L2 document's body uses.
-bool win16_names_include(ir::Node* doc, std::string_view name) {
-    for (ir::Node* n : body_nodes(doc)) {
-        const ir::Name* nm = ir::get<ir::Name>(n);
-        if (nm != nullptr && symbol_name(nm->sym) == name) return true;
-    }
-    return false;
-}
-
 // The text after each place where `name(` stands as a call: the position of the character after the `(`.
 std::vector<std::size_t> win16_call_sites(std::string_view text, std::string_view name) {
     std::vector<std::size_t> out;
@@ -108,61 +87,6 @@ ArgumentSizes win16_argument_sizes(const std::vector<std::string>& params, const
     return out;
 }
 
-}  // namespace
-
-std::set<Va> placeholders(std::string_view text, ir::Node* doc) {
-    std::set<Va> out;
-    if (doc == nullptr) {   // (without a document: the calls of its text, `func_0x<8 hex> (`)
-        for (const internal::Placeholder& p : internal::find_placeholders(text)) {
-            std::size_t k = p.at + 7 + 8;
-            while (k < text.size() && text::is_space(text[k])) ++k;
-            if (k < text.size() && text[k] == '(') out.insert(*text::parse_int<Va>(p.digits, 16));
-        }
-        return out;
-    }
-    for (const auto& [name, arguments] : win16_calls_of(doc)) {
-        const std::vector<internal::Placeholder> found = internal::find_placeholders(name);
-        if (found.size() == 1 && found[0].at == 0 && name.size() == 15) out.insert(*text::parse_int<Va>(found[0].digits, 16));
-    }
-    return out;
-}
-
-bool calls(std::string_view text, ir::Node* doc, std::string_view name) {
-    if (doc == nullptr) return !win16_call_sites(text, name).empty();
-    for (const auto& [callee, arguments] : win16_calls_of(doc))
-        if (callee == name) return true;
-    return false;
-}
-
-bool mentions(std::string_view text, ir::Node* doc, std::string_view name) {
-    if (doc != nullptr) return win16_names_include(doc, name);
-    return text.find(name) != std::string_view::npos;
-}
-
-std::vector<std::int64_t> call_arguments(std::string_view text, std::string_view name, ir::Node* doc) {
-    std::vector<std::int64_t> out;
-    if (doc != nullptr) {
-        for (const auto& [callee, arguments] : win16_calls_of(doc))
-            if (callee == name) out.push_back(arguments);
-        return out;
-    }
-    for (const std::size_t open : win16_call_sites(text, name)) {
-        std::int64_t depth = 1, n = 0;
-        bool seen = false;
-        for (std::size_t k = open; k < text.size() && depth != 0; ++k) {
-            const char ch = text[k];
-            if (ch == '(' || ch == '[') ++depth;
-            else if (ch == ')' || ch == ']') --depth;
-            else if (ch == ',' && depth == 1) ++n;
-            if (depth != 0 && !text::is_space(ch)) seen = true;
-        }
-        out.push_back(seen ? n + 1 : 0);
-    }
-    return out;
-}
-
-namespace {
-
 // The bytes an argument of this type is pushed as in 16-bit code: 2 or 4; nullopt when the type does not say.
 std::optional<std::int64_t> win16_pushed_bytes(const ir::TypeP& type) {
     if (!type) return std::nullopt;
@@ -186,30 +110,105 @@ std::optional<std::int64_t> win16_pushed_bytes(const ir::TypeP& type) {
     return std::nullopt;
 }
 
+// What the rounds of decompile16 ask of a function's L2 document, read from it once: a document is walked through one time, not again for every other
+// function that may be called in it, and need not be held.
+struct Win16Seen {
+    struct Called {
+        std::string name;
+        std::int64_t arguments = 0;
+        std::optional<std::int64_t> bytes = 0;   // what they are pushed as, where their types say
+    };
+    bool document = false;             // (without one its text is asked)
+    std::vector<Called> calls;         // each call of a function by its name, in order
+    std::vector<std::string> names;    // every name its body uses, sorted
+    std::string mods;                  // the words before its name
+
+    Win16Seen() = default;
+    explicit Win16Seen(ir::Node* doc) : document(doc != nullptr) {
+        if (doc == nullptr) return;
+        mods = win16_mods_text(doc);
+        for (ir::Node* n : body_nodes(doc)) {
+            if (const ir::Name* nm = ir::get<ir::Name>(n)) names.push_back(symbol_name(nm->sym));
+            const ir::Call* call = ir::get<ir::Call>(n);
+            const ir::Name* target = call != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
+            if (target == nullptr) continue;
+            Called c{symbol_name(target->sym), static_cast<std::int64_t>(call->args.size())};
+            for (const ir::Node* a : call->args) {
+                const std::optional<std::int64_t> pushed = win16_pushed_bytes(a->type);
+                c.bytes = c.bytes && pushed ? std::optional(*c.bytes + *pushed) : std::nullopt;
+            }
+            calls.push_back(std::move(c));
+        }
+        std::ranges::sort(names);
+        const auto repeated = std::ranges::unique(names);
+        names.erase(repeated.begin(), repeated.end());
+        names.shrink_to_fit();
+    }
+
+    std::set<Va> placeholders(std::string_view text) const {
+        std::set<Va> out;
+        if (!document) {   // (the calls of its text, `func_0x<8 hex> (`)
+            for (const internal::Placeholder& p : internal::find_placeholders(text)) {
+                std::size_t k = p.at + 7 + 8;
+                while (k < text.size() && text::is_space(text[k])) ++k;
+                if (k < text.size() && text[k] == '(') out.insert(*text::parse_int<Va>(p.digits, 16));
+            }
+            return out;
+        }
+        for (const Called& c : calls) {
+            const std::vector<internal::Placeholder> found = internal::find_placeholders(c.name);
+            if (found.size() == 1 && found[0].at == 0 && c.name.size() == 15) out.insert(*text::parse_int<Va>(found[0].digits, 16));
+        }
+        return out;
+    }
+    bool calls_it(std::string_view text, std::string_view name) const {
+        if (!document) return !win16_call_sites(text, name).empty();
+        return std::ranges::any_of(calls, [&](const Called& c) { return c.name == name; });
+    }
+    bool mentions(std::string_view text, std::string_view name) const {
+        if (!document) return text.find(name) != std::string_view::npos;
+        return std::ranges::binary_search(names, name, std::less<>());
+    }
+    bool passes_fewer(std::string_view text, std::string_view name, const ArgumentSizes& own) const {
+        const std::int64_t count = static_cast<std::int64_t>(own.sizes.size());
+        if (!document) return std::ranges::any_of(call_arguments(text, name, nullptr), [&](std::int64_t n) { return n < count; });
+        std::int64_t taken = 0;
+        for (const std::string& size : own.sizes) taken += *text::parse_int<std::int64_t>(text::trim(size, "p"), 10);
+        return std::ranges::any_of(calls, [&](const Called& c) { return c.name == name && (c.bytes ? *c.bytes < taken : c.arguments < count); });
+    }
+};
+
 }  // namespace
 
-bool passes_fewer(std::string_view text, std::string_view name, ir::Node* doc, const ArgumentSizes& own) {
-    const std::int64_t count = static_cast<std::int64_t>(own.sizes.size());
-    if (doc == nullptr) {
-        for (const std::int64_t n : call_arguments(text, name, doc))
-            if (n < count) return true;
-        return false;
+std::set<Va> placeholders(std::string_view text, ir::Node* doc) { return Win16Seen(doc).placeholders(text); }
+
+bool calls(std::string_view text, ir::Node* doc, std::string_view name) { return Win16Seen(doc).calls_it(text, name); }
+
+bool mentions(std::string_view text, ir::Node* doc, std::string_view name) { return Win16Seen(doc).mentions(text, name); }
+
+std::vector<std::int64_t> call_arguments(std::string_view text, std::string_view name, ir::Node* doc) {
+    std::vector<std::int64_t> out;
+    if (doc != nullptr) {
+        for (const Win16Seen::Called& c : Win16Seen(doc).calls)
+            if (c.name == name) out.push_back(c.arguments);
+        return out;
     }
-    std::int64_t taken = 0;
-    for (const std::string& s : own.sizes) taken += *text::parse_int<std::int64_t>(text::trim(s, "p"), 10);
-    for (ir::Node* n : body_nodes(doc)) {
-        const ir::Call* call = ir::get<ir::Call>(n);
-        const ir::Name* target = call != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
-        if (target == nullptr || symbol_name(target->sym) != name) continue;
-        std::optional<std::int64_t> passed = 0;
-        for (const ir::Node* a : call->args) {
-            const std::optional<std::int64_t> bytes = win16_pushed_bytes(a->type);
-            passed = passed && bytes ? std::optional(*passed + *bytes) : std::nullopt;
+    for (const std::size_t open : win16_call_sites(text, name)) {
+        std::int64_t depth = 1, n = 0;
+        bool seen = false;
+        for (std::size_t k = open; k < text.size() && depth != 0; ++k) {
+            const char ch = text[k];
+            if (ch == '(' || ch == '[') ++depth;
+            else if (ch == ')' || ch == ']') --depth;
+            else if (ch == ',' && depth == 1) ++n;
+            if (depth != 0 && !text::is_space(ch)) seen = true;
         }
-        if (passed ? *passed < taken : static_cast<std::int64_t>(call->args.size()) < count) return true;
+        out.push_back(seen ? n + 1 : 0);
     }
-    return false;
+    return out;
 }
+
+bool passes_fewer(std::string_view text, std::string_view name, ir::Node* doc, const ArgumentSizes& own) { return Win16Seen(doc).passes_fewer(text, name, own); }
 
 std::optional<ArgumentSizes> own_arguments(const translate::native_l2::Library& library, std::string_view text, std::string_view name,
                                            ir::Node* doc, const OrderedMap<std::string, std::int64_t>* pointers) {
@@ -266,9 +265,17 @@ struct Win16Lost {
     ArgumentSizes sizes;
 };
 
-ir::Node* win16_doc_of(const std::map<std::string, FunctionNotes>& notes, const std::string& name) {
-    const auto it = notes.find(name);
-    return it == notes.end() ? nullptr : it->second.l2;
+// What was read of a function (its document, and the arguments it declares).
+struct Win16Read {
+    Win16Seen seen;
+    Own own;
+};
+using Win16Reads = std::map<std::string, Win16Read>;
+
+const Win16Read& win16_read_of(const Win16Reads& reads, const std::string& name) {
+    static const Win16Read none;
+    const auto it = reads.find(name);
+    return it == reads.end() ? none : it->second;
 }
 
 const std::string& win16_text_of(const OrderedMap<std::string, std::string>& out, const std::string& name) {
@@ -280,14 +287,12 @@ const std::string& win16_text_of(const OrderedMap<std::string, std::string>& out
 // A cdecl function's own arguments' sizes, when they come to the bytes its instructions read through BP (describe.args_read);
 // otherwise none -- its own text is wrong too (SETUPX's 25:0F96 once declared one word and read a far pointer). Its convention
 // from its L2 document (the words before its name), or without one from its text.
-Own win16_own_if_read(const translate::native_l2::Library& library, const OrderedMap<std::string, std::string>& out, Va va,
-                      const std::string& name, const describe::NeDescription& d, const std::map<std::string, FunctionNotes>& notes) {
+Own win16_own_if_read(const OrderedMap<std::string, std::string>& out, Va va, const std::string& name, const describe::NeDescription& d, const Win16Reads& reads) {
     const std::string& text = win16_text_of(out, name);
-    ir::Node* doc = win16_doc_of(notes, name);
-    const std::string head = doc != nullptr ? win16_mods_text(doc) : text.substr(0, text.find('{'));
+    const Win16Read& read_of = win16_read_of(reads, name);
+    const std::string head = read_of.seen.document ? read_of.seen.mods : text.substr(0, text.find('{'));
     if (head.find("__cdecl16") == std::string::npos) return std::nullopt;
-    const auto facts = notes.find(name);
-    const Own own = own_arguments(library, text, name, doc, facts != notes.end() ? &facts->second.pointers : nullptr);
+    const Own& own = read_of.own;
     if (!own || own->sizes.empty()) return std::nullopt;
     const describe::SegOff place = core16::where(va);
     const auto bytes = d.segment_bytes.find(place.seg);
@@ -309,17 +314,16 @@ Own win16_own_if_read(const translate::native_l2::Library& library, const Ordere
 
 // The functions some call passes fewer arguments to than they themselves take (cdecl ones, whose own arguments are what they
 // read: stated from a wrong text, the function was made worse).
-std::vector<Win16Lost> win16_arguments_lost(const translate::native_l2::Library& library, const OrderedMap<std::string, std::string>& out,
-                                            const std::map<Va, std::string>& by_va, const describe::NeDescription& d,
-                                            const std::map<std::string, FunctionNotes>& notes) {
+std::vector<Win16Lost> win16_arguments_lost(const OrderedMap<std::string, std::string>& out, const std::map<Va, std::string>& by_va,
+                                            const describe::NeDescription& d, const Win16Reads& reads) {
     std::vector<Win16Lost> lost;
     for (const auto& [va, name] : by_va) {
-        const Own own = win16_own_if_read(library, out, va, name, d, notes);
+        const Own own = win16_own_if_read(out, va, name, d, reads);
         if (!own) continue;
         for (const auto& [other, t] : out) {
-            ir::Node* doc = win16_doc_of(notes, other);
-            if (other == name || !mentions(t, doc, name)) continue;
-            if (passes_fewer(t, name, doc, *own)) {
+            const Win16Seen& seen = win16_read_of(reads, other).seen;
+            if (other == name || !seen.mentions(t, name)) continue;
+            if (seen.passes_fewer(t, name, *own)) {
                 lost.push_back({va, *own});
                 break;
             }
@@ -351,8 +355,7 @@ void win16_state_arguments(describe::NeDescription& d, const std::vector<Win16Lo
 // The description's lines of the functions that take arguments in registers (_fastcall) given where each argument is: the registers their instructions
 // read, then the sizes of their stack arguments as the analysis found them -- in words where those are not all their return takes off. The model alone has
 // AX, DX and BX filled in that order: a near pointer in BX came with an unset DX and AX before it at each call (NETDI's 27:0452). The addresses stated.
-std::set<Va> win16_state_registers(const translate::native_l2::Library& library, describe::NeDescription& d, const OrderedMap<std::string, std::string>& out,
-                                   const std::map<Va, std::string>& by_va, const std::map<std::string, FunctionNotes>& notes) {
+std::set<Va> win16_state_registers(describe::NeDescription& d, const std::map<Va, std::string>& by_va, const Win16Reads& reads) {
     std::set<Va> stated;
     for (std::string& line : d.lines) {
         std::vector<std::string> parts;
@@ -372,8 +375,7 @@ std::set<Va> win16_state_registers(const translate::native_l2::Library& library,
         if (sizes.empty()) continue;
         std::vector<std::string> stack;
         std::int64_t sum = 0;
-        const auto facts = notes.find(name->second);
-        if (const Own own = own_arguments(library, win16_text_of(out, name->second), name->second, win16_doc_of(notes, name->second), facts != notes.end() ? &facts->second.pointers : nullptr)) {
+        if (const Own& own = win16_read_of(reads, name->second).own) {
             std::size_t k = 0;   // (past those the model put in registers)
             while (k < own->sizes.size() && k < 3 && own->sizes[k] == "2") ++k;
             for (; k < own->sizes.size(); ++k) {
@@ -408,26 +410,35 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
     return decompile16(module, outdir_given, 4);
 }
 
-c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir_given, int rounds) {
+c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir_given, int rounds,
+                                              bool keep_trees) {
     const std::string stem = text::lower(fs::to_text(module.filename()));
     const std::filesystem::path folder = outdir_given ? *outdir_given : scratch_for({"decompiler16", stem});
     auto d = std::make_shared<describe::NeDescription>(describe::describe16(formats::ne::Module::open_file(module), folder,
                                                                            context_.environment->knowledge(), describe::Policy::from_environment()));
-    const RunOptions kept{.l2 = true, .write = false};
-    Run got = run(d->path, {}, kept);
-    OrderedMap<std::string, std::string> out = got.texts;
-    std::map<Va, std::string> by_va = got.by_va;
-    std::map<std::string, FunctionNotes> notes = got.notes;   // {name: its facts}
     const translate::native_l2::Library& lib = library();
-    auto update = [&](const Run& more) {
-        for (const auto& [name, text] : more.texts) out.insert_or_assign(name, text);
-        for (const auto& [name, n] : more.notes) notes[name] = n;
+    // (what the rounds ask of each function is read as it comes: its document, unless the caller wants it, is let go then)
+    const auto run_read = [&](const std::filesystem::path& description, std::span<const Va> only, Win16Reads& reads) {
+        return run(description, only, RunOptions{.l2 = true, .write = false,
+                                                 .each = [&](const std::string& name, const std::string& text, const FunctionNotes& n) {
+                                                     reads.insert_or_assign(name, Win16Read{Win16Seen(n.l2), own_arguments(lib, text, name, n.l2, &n.pointers)});
+                                                 },
+                                                 .keep_trees = keep_trees});
+    };
+    Win16Reads reads;
+    Run got = run_read(d->path, {}, reads);
+    OrderedMap<std::string, std::string> out = std::move(got.texts);
+    std::map<Va, std::string> by_va = std::move(got.by_va);
+    std::map<std::string, FunctionNotes> notes = std::move(got.notes);   // {name: its facts}
+    auto update = [&](Run more) {
+        for (auto& [name, text] : more.texts) out.insert_or_assign(name, std::move(text));
+        for (auto& [name, n] : more.notes) notes[name] = std::move(n);
         for (const auto& [va, name] : more.by_va) by_va[va] = name;
     };
     for (int round = 0; round < rounds; ++round) {
         std::set<Va> news;
         for (const auto& [name, text] : out)
-            for (const Va va : placeholders(text, win16_doc_of(notes, name))) news.insert(va);
+            for (const Va va : win16_read_of(reads, name).seen.placeholders(text)) news.insert(va);
         for (auto it = news.begin(); it != news.end();) {
             if (d->names.contains(*it) || !d->inside(*it)) it = news.erase(it);
             else ++it;
@@ -446,29 +457,29 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
         std::set<Va> both = news;
         for (const auto& [va, name] : by_va)
             for (const Va c : news)
-                if (mentions(win16_text_of(out, name), win16_doc_of(notes, name), "func_0x" + hex8(c))) {
+                if (win16_read_of(reads, name).seen.mentions(win16_text_of(out, name), "func_0x" + hex8(c))) {
                     both.insert(va);
                     break;
                 }
-        update(run(d->path, std::vector<Va>(both.begin(), both.end()), kept));
+        update(run_read(d->path, std::vector<Va>(both.begin(), both.end()), reads));
     }
     // One that takes arguments in registers: which, and what its stack ones are, stated; it and its callers done again.
-    if (const std::set<Va> stated = win16_state_registers(lib, *d, out, by_va, notes); !stated.empty()) {
+    if (const std::set<Va> stated = win16_state_registers(*d, by_va, reads); !stated.empty()) {
         std::set<Va> both = stated;
         for (const auto& [va, name] : by_va)
             for (const Va c : stated)
-                if (c != va && calls(win16_text_of(out, name), win16_doc_of(notes, name), by_va.at(c))) {
+                if (c != va && win16_read_of(reads, name).seen.calls_it(win16_text_of(out, name), by_va.at(c))) {
                     both.insert(va);
                     break;
                 }
-        update(run(d->path, std::vector<Va>(both.begin(), both.end()), kept));
+        update(run_read(d->path, std::vector<Va>(both.begin(), both.end()), reads));
     }
     // A function its callers clean up after (cdecl) has its arguments left to the analysis, which decides at each call on its own:
     // SETUPX's allocator 24:0F1E takes a size, and 11 of its 25 callers were made to pass none (sub_3_7E58's block got whatever
     // the stack held: Setup's SU99405). Where a call passes fewer than the function itself takes, the function's own argument
     // words are stated, and it and its callers are done again. (Stated for every such function, all 578 of SETUPX's texts
     // changed, their pointers made words, and new faults.)
-    const std::vector<Win16Lost> lost = win16_arguments_lost(lib, out, by_va, *d, notes);
+    const std::vector<Win16Lost> lost = win16_arguments_lost(out, by_va, *d, reads);
     if (!lost.empty()) {
         win16_state_arguments(*d, lost);
         std::set<std::string> lost_names;
@@ -476,13 +487,14 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
         std::set<Va> callers;
         for (const auto& [va, name] : by_va)
             for (const std::string& c : lost_names)
-                if (c != name && calls(win16_text_of(out, name), win16_doc_of(notes, name), c)) {
+                if (c != name && win16_read_of(reads, name).seen.calls_it(win16_text_of(out, name), c)) {
                     callers.insert(va);
                     break;
                 }
         std::set<Va> both = callers;
         for (const Win16Lost& l : lost) both.insert(l.va);
-        const Run more = run(d->path, std::vector<Va>(both.begin(), both.end()), kept);
+        Win16Reads again;
+        Run more = run_read(d->path, std::vector<Va>(both.begin(), both.end()), again);
         // (and of what is done again, only the callers that passed too few are taken: the rest -- the stated functions themselves,
         // callers that passed all -- kept as they were. Taken whole, the analysis's second look made other mistakes: 25:0F96 lost
         // one of its own two arguments, 30:00F6 wrote through a pointer it had read right before)
@@ -493,7 +505,7 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
             for (const Win16Lost& l : lost) {
                 const std::string& callee = by_va.at(l.va);
                 if (callee == n) continue;
-                any = any || passes_fewer(win16_text_of(out, n), callee, win16_doc_of(notes, n), l.sizes);
+                any = any || win16_read_of(reads, n).seen.passes_fewer(win16_text_of(out, n), callee, l.sizes);
             }
             if (any) short_callers.insert(n);
         }
@@ -502,15 +514,12 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
         std::vector<std::string> taken;
         for (const auto& [n, t] : more.texts) {
             if (!short_callers.contains(n)) continue;
-            const auto mf = more.notes.find(n);
-            const auto of = notes.find(n);
-            const Own now = own_arguments(lib, t, n, mf != more.notes.end() ? mf->second.l2 : nullptr, mf != more.notes.end() ? &mf->second.pointers : nullptr);
-            const Own was = own_arguments(lib, win16_text_of(out, n), n, win16_doc_of(notes, n), of != notes.end() ? &of->second.pointers : nullptr);
-            if (now == was) taken.push_back(n);
+            if (win16_read_of(again, n).own == win16_read_of(reads, n).own) taken.push_back(n);
         }
         for (const std::string& n : taken) {
-            out.insert_or_assign(n, more.texts.at(n));
-            notes[n] = more.notes.at(n);
+            out.insert_or_assign(n, std::move(more.texts.at(n)));
+            notes[n] = std::move(more.notes.at(n));
+            reads.insert_or_assign(n, std::move(again.at(n)));
         }
     }
     // a helper made part of its callers (describe.register_helper: `inline`) is still a function of the module, at its place, for
@@ -529,7 +538,7 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
             own.lines.push_back(std::move(made));
         }
         own.write();
-        update(run(own.path, std::vector<Va>(d->inlined.begin(), d->inlined.end()), kept));
+        update(run_read(own.path, std::vector<Va>(d->inlined.begin(), d->inlined.end()), reads));
     }
     // A function found only because another called it was decompiled after its callers, whose text still calls it `func_0x<address>`
     // -- a name nothing has. The callers are given its name.

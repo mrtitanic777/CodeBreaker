@@ -3524,13 +3524,20 @@ Recovered Recoverer::run() {
     if (classes_.empty() && in_.std_calls == nullptr && !in_.program) return out;
     order_and_name();
     synthesize_bases();
+    if (in_.image != nullptr) eh_ = pointer_ == 8 ? symbols::cpp_eh::x64::find(*in_.image) : symbols::cpp_eh::x86::find(*in_.image);
+    std::set<Va> handlers;   // (the catches' code: folded into their functions from the L2 as the engine gave it, so theirs is kept as it was)
+    for (const symbols::cpp_eh::Function& e : eh_.functions)
+        for (const symbols::cpp_eh::TryBlock& t : e.tries)
+            for (const symbols::cpp_eh::Handler& h : t.handlers) handlers.insert(static_cast<Va>(pointer_ == 8 ? base_ + h.handler : h.handler));
+    std::map<std::string_view, std::size_t> places;   // (a function at two places is a tree each)
+    for (const auto& [va, name] : *in_.by_va) ++places[name];
     for (const auto& [va, name] : *in_.by_va) {
         const auto t = in_.trees->find(name);
         if (t == in_.trees->end() || t->second == nullptr) continue;
         Fn f;
         f.name = name;
         f.va = va;
-        f.tree = ir::clone(*in_.arena, t->second);
+        f.tree = in_.trees_given && places.at(name) == 1 ? t->second : ir::clone(*in_.arena, t->second);
         if (in_.texts != nullptr)   // (the decompiler's C of it: what a function the typed tree cannot write is left as)
             if (const auto text = in_.texts->find(name); text != in_.texts->end()) ir::get<ir::MethodDecl>(f.tree)->text = text->second;
         // (a parameter in a register no convention names -- `in_edi`, the description's -- is the register the body reads as `unaff_EDI`:
@@ -3562,7 +3569,7 @@ Recovered Recoverer::run() {
                 c->target = mk_.name(c->sym, ir::any_type());
                 c->sym = nullptr;
             }
-        f.pristine = ir::clone(*in_.arena, f.tree);
+        if (handlers.contains(va)) f.pristine = ir::clone(*in_.arena, f.tree);
         fn_at_[va] = fns_.size();
         name_va_[name] = va;
         fns_.push_back(std::move(f));
@@ -3599,7 +3606,6 @@ Recovered Recoverer::run() {
             if (dump->find(f.name) != std::string::npos)
                 for (const Node* st : ir::statements(ir::get<ir::MethodDecl>(f.tree)->body)) std::fprintf(stderr, "cpp_l2: %s: %s\n", f.name.c_str(), shape(st, 0).c_str());
     if (in_.image != nullptr) {
-        eh_ = pointer_ == 8 ? symbols::cpp_eh::x64::find(*in_.image) : symbols::cpp_eh::x86::find(*in_.image);
         for (const symbols::cpp_eh::Function& e : eh_.functions) {
             if (pointer_ == 8) eh_at_[static_cast<Va>(base_ + e.begin)] = &e;
             else eh_by_info_[e.info] = &e;

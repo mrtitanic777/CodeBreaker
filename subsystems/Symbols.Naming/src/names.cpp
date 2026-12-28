@@ -1,6 +1,8 @@
 // cb-unity: alone (file-local helpers named for this module)
 #include "naming/names.hpp"
 
+#include "naming/identify.hpp"
+
 #include <algorithm>
 #include <format>
 #include <memory>
@@ -48,12 +50,7 @@ bool is_digits(std::string_view s) { return !s.empty() && std::all_of(s.begin(),
 struct Namer::Impl {
     Services s;
     platforms::DecoderSet decoders;
-    // (a C++ program's virtual functions are functions whether or not anything calls them directly: its classes' tables say where)
-    pef::CarveCache carves{[](const formats::pe::Image& image) {
-        std::set<pef::Va> out;
-        for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
-        return out;
-    }};
+    std::shared_ptr<pef::CarveCache> carves = s.carves != nullptr ? s.carves : identify::class_carves();
     std::optional<std::map<std::string, std::vector<std::filesystem::path>>> sym_files;   // by stem in capitals; lookup only
     struct Debugged {
         symbols::names::Named names;
@@ -78,7 +75,7 @@ struct Namer::Impl {
     std::map<symbols::names::Address, std::string> bodies(const std::filesystem::path& module) {
         const auto l = lane(module);
         if (l == base::Lane::Pe) {
-            return machine(module) == kMachineI386 ? symbols::names::bodies32(*carves.get(module)) : std::map<symbols::names::Address, std::string>{};
+            return machine(module) == kMachineI386 ? symbols::names::bodies32(*carves->get(module)) : std::map<symbols::names::Address, std::string>{};
         }
         if (l == base::Lane::Ne) {
             const ne::Module m = ne::Module::open_file(module);
@@ -252,7 +249,7 @@ struct Namer::Impl {
                 return facts ? facts->functions : std::vector<symbols::names::Address>{};
             }
             std::vector<symbols::names::Address> out;   // the functions the carve finds, in address order
-            for (const auto& [start, function] : carves.get(module)->functions()) out.push_back(start);
+            for (const auto& [start, function] : carves->get(module)->functions()) out.push_back(start);
             return out;
         }
         // a real-mode program (the file says so itself: a PE or NE outside the corpus has no lane here, and its DOS stub is not

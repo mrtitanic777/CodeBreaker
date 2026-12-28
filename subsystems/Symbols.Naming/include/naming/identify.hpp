@@ -30,11 +30,18 @@ namespace cb::formats::pe {
 class Image;
 }
 
+namespace cb::formats::pe_functions {
+class CarveCache;
+}
+
 namespace cb::naming::identify {
 
 // A function's address: a 32-bit module's as it is, a 16-bit one's as core16::address lays it out.
 using Address = std::uint64_t;
 using Found = std::map<Address, symbols::runtime_library::Identified>;
+
+// Carves whose functions are also those the module's C++ classes' tables hold: they are functions whether or not anything calls them directly.
+std::shared_ptr<formats::pe_functions::CarveCache> class_carves();
 
 class Identifier {
 public:
@@ -42,6 +49,7 @@ public:
         const base::Corpus& corpus;
         knowledge::Knowledge& knowledge;        // the signatures
         const symbols::ordinals::Ordinals& ordinals;     // the names of a runtime-library module's numbered exports
+        std::shared_ptr<formats::pe_functions::CarveCache> carves = {};   // class_carves(), shared with who carves the same modules; none: its own
     };
 
     explicit Identifier(Sources sources);

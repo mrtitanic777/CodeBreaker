@@ -207,6 +207,22 @@ be measured: expressions of two terms held without the heap, labels looked up wi
 - A program that mostly waits on other programs (a compiler, `objdump`, a DOS boot) is bound by them: count process starts before
   optimising the driver.
 
+### Memory
+
+What made the big programs of Windows 95 fit a small computer (2026-12-27). CodeBreaker's own process with the engine's answers saved: USER.EXE 440 to
+108 MB, KERNEL32.DLL 311 to 134. From nothing and with the engine's processes counted, USER.EXE went from 590 MB (the rest of this list) to 236 (the look ahead):
+
+- **Measure where it is held** (a sampler that notes the stack at each new peak) before changing anything.
+- **One function's tree at a time.** Who needs trees one after another reads them through
+  `RunOptions::each`, or unpacks them from `Run::packed`; the C++ lane changes the trees it is given and copies none.
+- **Say it once.** Types are shared between documents, register names and sets are interned (`analyze::Word`, `RegisterSet`), and a module is carved and its
+  conventions read once for all who ask.
+- **Look ahead before keeping.** Data taken for code decodes until the instruction limit: 370 MB of p-code to learn that a function fails
+  (`FlowInfo::willExceedMaximum`). Past 1,000 instructions the flow is followed to its end first with only the lengths kept.
+- **The allocator gives empty slabs back** to Windows. Before, the peak of the first step was held until the program ended.
+- **`parallel::little_memory()`** chooses the slow, small way (under 1 GB, or `CB_LITTLE_MEMORY=1`). It may never change what is written: the gate's
+  `decompile-little-memory-cost` case and a comparison of both ways guard that.
+
 ## Open opportunities
 
 From the last profile of the 32-bit judge, by expected gain (not checked again since 2026-11):

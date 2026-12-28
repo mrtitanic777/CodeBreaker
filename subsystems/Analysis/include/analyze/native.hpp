@@ -20,6 +20,7 @@
 // analyses' arithmetic must not wrap.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -39,12 +40,60 @@ using Va = std::int64_t;
 
 enum class ImageKind { Pe, Ne, Le };
 
+// The name of a register or an instruction. There are a few hundred of them and millions of uses in a large program: each name is kept once,
+// and a use is a pointer to it. Reads as a string.
+class Word {
+public:
+    Word() = default;
+    explicit Word(std::string_view text);
+    Word& operator=(std::string_view text) { return *this = Word(text); }
+
+    const std::string& str() const { return *text_; }
+    operator const std::string&() const { return *text_; }
+    operator std::string_view() const { return *text_; }
+    bool empty() const { return text_->empty(); }
+    std::size_t size() const { return text_->size(); }
+    char operator[](std::size_t i) const { return (*text_)[i]; }
+    bool starts_with(std::string_view s) const { return text_->starts_with(s); }
+    bool ends_with(std::string_view s) const { return text_->ends_with(s); }
+
+    friend bool operator==(const Word& a, const Word& b) { return a.text_ == b.text_; }
+    template <class S>
+        requires(!std::same_as<S, Word> && std::convertible_to<const S&, std::string_view>)
+    friend bool operator==(const Word& a, const S& b) {
+        return std::string_view(*a.text_) == std::string_view(b);
+    }
+
+private:
+    static const std::string kEmpty;
+    const std::string* text_ = &kEmpty;
+};
+
+// A set of register names, sorted: a pointer to the one such set there is, as a Word is.
+class RegisterSet {
+public:
+    RegisterSet() = default;
+    explicit RegisterSet(const std::set<std::string>& names);
+
+    bool contains(const std::string& name) const { return names_->contains(name); }
+    bool empty() const { return names_->empty(); }
+    std::size_t size() const { return names_->size(); }
+    auto begin() const { return names_->begin(); }
+    auto end() const { return names_->end(); }
+    void clear() { names_ = &kNone; }
+    friend bool operator==(const RegisterSet& a, const RegisterSet& b) { return a.names_ == b.names_; }
+
+private:
+    static const std::set<std::string> kNone;
+    const std::set<std::string>* names_ = &kNone;
+};
+
 // An operand: a register, an immediate (masked to its size) or a memory reference.
 struct Operand {
     enum class Kind { Register, Immediate, Memory };
     Kind kind = Kind::Register;
-    std::string reg;                      // Register: its name
-    std::string base, index, seg;         // Memory: empty means none
+    Word reg;                             // Register: its name
+    Word base, index, seg;                // Memory: empty means none
     Va value = 0;                         // Immediate: the value; Memory: the displacement (the address when no base)
     int scale = 0;
     int size = 0;                         // bytes
@@ -55,10 +104,10 @@ enum class Flow { None, Call, Jump, CondJump, Return };
 struct Instruction {
     Va addr = 0;
     int size = 0;
-    std::string mnemonic;
+    Word mnemonic;
     std::string text;                     // mnemonic and operands as Capstone prints them
     std::vector<Operand> operands;
-    std::set<std::string> reads, writes;  // whole registers (al and ax are eax)
+    RegisterSet reads, writes;            // whole registers (al and ax are eax)
     Flow flow = Flow::None;
     std::optional<Va> target;             // the address a direct call or branch goes to
 };

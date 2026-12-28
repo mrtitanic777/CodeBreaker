@@ -294,7 +294,7 @@ bool any_edx_does(const Function& fn, const std::unordered_map<Va, std::size_t>&
 bool any_zero_flag_does(const Function& fn) {
     static constexpr std::string_view kSets[] = {"cmp", "test", "add", "sub", "and", "or", "xor", "inc", "dec", "neg"};
     const auto repeated = [](const Instruction& in) {
-        return in.mnemonic.starts_with("rep") && (in.mnemonic.find("cmps") != std::string::npos || in.mnemonic.find("scas") != std::string::npos);
+        return in.mnemonic.starts_with("rep") && (in.mnemonic.str().find("cmps") != std::string::npos || in.mnemonic.str().find("scas") != std::string::npos);
     };
     bool any = false, set = false;   // (set: the flags are the function's own by now)
     for (std::size_t i = 0; i < fn.insns.size(); ++i) {
@@ -958,7 +958,7 @@ std::string signature(Image& image, const Function& fn) {
         if (!text.empty()) text += '\n';
         if (ins.target && ins.flow != Flow::None) {
             const std::string where = fn.start <= *ins.target && *ins.target < fn.limit ? std::format("+{}", *ins.target - fn.start) : image.label(*ins.target);
-            text += ins.mnemonic + " " + where;
+            text += ins.mnemonic.str() + " " + where;
         } else {
             text += ins.text;
         }

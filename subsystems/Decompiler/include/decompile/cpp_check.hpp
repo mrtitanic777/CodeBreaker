@@ -5,6 +5,7 @@
 //     const Verdict v = check(text, x86, work);   // work: a folder for the compiler's files
 //     v.ran             a compiler was found and run (false: nothing is known; the program is handed on as it is)
 //     v.error_lines     the lines an error names, 1-based, in order (a repeated line once)
+//     v.unread          part of the text was not read (no memory, a file another program held, the compiler did not start): no errors there says nothing
 //     v.complete        the compiler gave all its errors (Visual C++ stops at a hundred: the rest show once those are dealt with)
 #pragma once
 
@@ -18,6 +19,7 @@ namespace cb::decompile::cpp_check {
 struct Verdict {
     bool ran = false;
     bool complete = true;
+    bool unread = false;
     std::vector<std::size_t> error_lines;
     std::vector<std::pair<std::size_t, std::string>> messages;   // each error: its line of the whole text, and what the compiler said
     std::string compiler;   // what read it ("Visual C++", "clang++"), for the trace
@@ -39,5 +41,8 @@ struct Part {
     std::size_t first = 0, last = 0;
 };
 Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work, bool c_language = false);
+
+// Whether what Visual C++ printed says that it could not read a unit: a fatal error or an error of the command line that names no line of the text.
+bool says_unread(std::string_view log);
 
 }  // namespace cb::decompile::cpp_check

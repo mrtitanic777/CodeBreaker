@@ -249,8 +249,7 @@ std::set<std::int64_t> table_methods(const formats::pe::Image& pe) {
 std::set<std::int64_t> function_starts(const formats::pe::Image& pe) {
     std::set<std::int64_t> out = table_methods(pe);
     try {
-        const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::from_image(pe);
-        for (const auto& [start, function] : carve.functions()) out.insert(static_cast<std::int64_t>(start));
+        for (const formats::pe_functions::Function& f : formats::pe_functions::function_spans(pe)) out.insert(static_cast<std::int64_t>(f.start));
     } catch (const Error&) {   // (code the carve cannot read: the analysis finds its own)
     }
     return out;

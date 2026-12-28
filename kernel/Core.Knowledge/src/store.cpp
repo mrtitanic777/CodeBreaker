@@ -7,12 +7,14 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <shared_mutex>
 
 #include <nlohmann/json.hpp>
 
 #include "CbKnowledge.h"
 #include "base/kernel.hpp"
 #include "core/error.hpp"
+#include "core/crypto.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -158,6 +160,9 @@ std::optional<Origin> parse_origin(std::string_view name) {
 
 // The base's object in the kernel.
 struct Store::Db {
+    mutable std::shared_mutex apart_lock;
+    std::map<std::pair<std::string, std::string>, std::string> apart;   // {platform, kind}: the kind its made rows are in (keep_apart)
+
     std::filesystem::path file;
     CbHandle handle = CB_INVALID_HANDLE;
 
@@ -361,15 +366,38 @@ std::optional<Told> read_one(CbHandle base, const std::function<bool(CbStatus)>&
     return std::move(told.front());
 }
 
+// Whether a row is made with its whole kind (ensure), and replaced with it.
+bool made_with_kind(std::string_view origin) { return origin == origin_name(Origin::Authored) || origin == origin_name(Origin::Derived); }
+
+// The same of a kind whose made rows are in `made`: a row given or learned, under the kind's own name, goes before one made.
+std::optional<Told> read_kept(CbHandle base, const std::function<bool(CbStatus)>& found, std::string_view platform, std::string_view kind,
+                              std::string_view made, std::string_view key) {
+    std::optional<Told> told = read_one(base, found, platform, kind, key);
+    if (made == kind || (told && !made_with_kind(told->origin))) return told;
+    return read_one(base, found, platform, made, key);
+}
+
 }  // namespace
 
+std::string Store::made_kind(std::string_view platform, std::string_view kind) const {
+    const std::shared_lock lock(db_->apart_lock);
+    const auto it = db_->apart.find({std::string(platform), std::string(kind)});
+    return it != db_->apart.end() ? it->second : std::string(kind);
+}
+
+void Store::keep_apart(const KindId& kind, std::string_view made_from) {
+    const std::string digest = crypto::to_hex(crypto::sha256(as_bytes(made_from))).substr(0, 12);
+    const std::unique_lock lock(db_->apart_lock);
+    db_->apart[{kind.platform, kind.kind}] = kind.kind + "@" + digest;
+}
+
 std::optional<Value> Store::get(std::string_view platform, std::string_view kind, std::string_view key) {
-    const auto told = read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key);
+    const auto told = read_kept(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, made_kind(platform, kind), key);
     return told ? std::optional(told->decoded()) : std::nullopt;
 }
 
 bool Store::has(std::string_view platform, std::string_view kind, std::string_view key) {
-    return read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key).has_value();
+    return read_kept(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, made_kind(platform, kind), key).has_value();
 }
 
 void Store::put(std::string_view platform, std::string_view kind, std::string_view key, const Value& value,
@@ -409,7 +437,7 @@ void Store::forget(std::string_view platform, std::string_view kind, std::string
 }
 
 std::optional<show::Provenance> Store::provenance(std::string_view platform, std::string_view kind, std::string_view key) {
-    auto told = read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key);
+    auto told = read_kept(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, made_kind(platform, kind), key);
     if (!told) return std::nullopt;
     return show::Provenance{.source = std::move(told->source), .origin = std::move(told->origin), .made_at = told->made, .hash = std::move(told->digest)};
 }
@@ -425,10 +453,11 @@ void Store::each(std::string_view platform, std::string_view kind, const RowTold
     struct Reading {
         const RowTold& tell;
         std::exception_ptr failed;   // (nothing may be thrown through the kernel)
+        bool made = true;            // tell the made rows too (another program's, under the kind's own name, are not)
     } reading{tell, nullptr};
     const auto keep = [](void* context, const CbKnowledgeValue* v) {
         Reading& r = *static_cast<Reading*>(context);
-        if (r.failed) return;
+        if (r.failed || (!r.made && made_with_kind(v->origin))) return;
         try {
             if (v->value == nullptr) throw FormatError("knowledge store", 0, "a piece has no value");
             r.tell(v->key, Value::decode({static_cast<const std::uint8_t*>(v->value), v->valueSize}));
@@ -436,6 +465,10 @@ void Store::each(std::string_view platform, std::string_view kind, const RowTold
             r.failed = std::current_exception();
         }
     };
+    if (const std::string made = made_kind(platform, kind); made != kind) {
+        db_->done(calls().values(db_->handle, std::string(platform).c_str(), made.c_str(), nullptr, keep, &reading));
+        reading.made = false;
+    }
     db_->done(calls().values(db_->handle, std::string(platform).c_str(), std::string(kind).c_str(), nullptr, keep, &reading));
     if (reading.failed) std::rethrow_exception(reading.failed);
 }
@@ -459,7 +492,7 @@ std::optional<Value> Store::authored_value(const KindId& kind, std::string_view 
 
 std::optional<std::string> Store::stamp_of(std::string_view platform, std::string_view kind) {
     std::optional<std::string> stamp;
-    db_->found(calls().stamp(db_->handle, std::string(platform).c_str(), std::string(kind).c_str(), keep_text, &stamp));
+    db_->found(calls().stamp(db_->handle, std::string(platform).c_str(), made_kind(platform, kind).c_str(), keep_text, &stamp));
     return stamp;
 }
 
@@ -474,9 +507,10 @@ void Store::ensure_made(const KindId& kind, std::string_view stamp, const std::f
     if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) return;
     const Rows made = make();
     Writing writing;
-    for (const auto& [key, value] : made) writing.add(kind.platform, kind.kind, key, value, source, origin);
+    const std::string in = made_kind(kind.platform, kind.kind);
+    for (const auto& [key, value] : made) writing.add(kind.platform, in, key, value, source, origin);
     const auto values = writing.values();
-    db_->done(calls().replace(db_->handle, kind.platform.c_str(), kind.kind.c_str(), std::string(stamp).c_str(), std::string(source).c_str(), values.data(),
+    db_->done(calls().replace(db_->handle, kind.platform.c_str(), in.c_str(), std::string(stamp).c_str(), std::string(source).c_str(), values.data(),
                               values.size()));
 }
 
@@ -510,6 +544,17 @@ std::string Store::digest(const Read& read) {
             return Value(std::move(all)).digest();
         }
         return std::string(kAbsent);
+    }
+    if (const std::string made = made_kind(read.platform, read.kind); made != read.kind) {
+        if (!read.whole_kind()) {
+            const auto told = read_kept(db_->handle, [&](CbStatus s) { return db_->found(s); }, read.platform, read.kind, made, read.key);
+            return told ? told->digest : std::string(kAbsent);
+        }
+        const Rows rows = table(read.platform, read.kind);
+        if (rows.empty()) return std::string(kAbsent);
+        Value::List all;
+        for (const auto& [key, value] : rows) all.push_back(Value(Value::List{Value(key), Value(value.digest())}));
+        return Value(std::move(all)).digest();
     }
     std::optional<std::string> found;
     db_->found(calls().digest(db_->handle, read.platform.c_str(), read.kind.c_str(), read.whole_kind() ? nullptr : read.key.c_str(), keep_text, &found));

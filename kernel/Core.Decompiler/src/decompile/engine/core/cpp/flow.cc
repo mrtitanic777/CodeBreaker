@@ -17,6 +17,40 @@
 
 namespace ghidra {
 
+// CodeBreaker: a table of data taken for code decodes on and on, and following it to the maximum number of instructions took
+// 370 MB of p-code (USER.EXE's __GP), all for the one line that it failed. A flow that has come this far is looked at to its
+// end first, with nothing kept of an instruction but its length.
+static const uint4 look_ahead_at = 1000;
+
+/// \brief The control flow of one instruction: which of its p-code ops branch, and where to
+class FlowOnlyEmit : public PcodeEmit {
+public:
+  struct Branch {
+    OpCode opc;
+    AddrSpace *spc;
+    uintb offset;
+    int4 index;			///< Position among the instruction's ops
+  };
+  vector<Branch> branches;
+  int4 count;			///< Number of ops
+  void begin(void) { branches.clear(); count = 0; }
+  virtual void dump(const Address &addr,OpCode opc,VarnodeData *outvar,VarnodeData *vars,int4 isize) {
+    switch(opc) {
+    case CPUI_BRANCH:
+    case CPUI_CBRANCH:
+    case CPUI_BRANCHIND:
+    case CPUI_CALL:
+    case CPUI_CALLIND:
+    case CPUI_RETURN:
+      branches.push_back({opc,isize > 0 ? vars[0].space : (AddrSpace *)0,isize > 0 ? vars[0].offset : 0,count});
+      break;
+    default:
+      break;
+    }
+    count += 1;
+  }
+};
+
 /// Prepare for tracing flow for a new function.
 /// The Funcdata object and references to its internal containers must be explicitly given.
 /// \param d is the new function to trace
@@ -38,6 +72,7 @@ FlowInfo::FlowInfo(Funcdata &d,PcodeOpBank &o,BlockGraph &b,vector<FuncCallSpecs
   inline_recursion = (set<Address> *)0;
   insn_count = 0;
   insn_max = ~((uint4)0);
+  insn_look = look_ahead_at;
   baddata_count = 0;
   pcode_override_present = data.getOverride().hasPCodeOverride();
 }
@@ -73,6 +108,7 @@ FlowInfo::FlowInfo(Funcdata &d,PcodeOpBank &o,BlockGraph &b,vector<FuncCallSpecs
     inline_recursion = (set<Address> *)0;
   insn_count = op2->insn_count;
   insn_max = op2->insn_max;
+  insn_look = op2->insn_look;
   baddata_count = op2->baddata_count;
   pcode_override_present = data.getOverride().hasPCodeOverride();
 }
@@ -405,6 +441,8 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
       }
     }
   }
+  if (insn_count == insn_look && willExceedMaximum(curaddr))
+    throw LowlevelError("Flow exceeded maximum allowable instructions");
   insn_count += 1;
 
   if (obank.empty())
@@ -512,6 +550,167 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
   if (isfallthru)
     addrlist.push_back(curaddr+step);
   return isfallthru;
+}
+
+/// The instructions are followed from here on in the very order fallthru() and xrefControlFlow() follow them, so the last one read
+/// is the one the flow itself would end at. Whatever could make the flow differ from this (an override, code that is in-lined, an
+/// error of another kind) is answered with \b false, and the flow finds out for itself. Only for x86, where what an instruction is
+/// does not hang on those before it. When the flow comes to an end before the maximum, it is looked at again only where it goes on
+/// from there: a jump table was found.
+/// \param curaddr is the address of the instruction about to be processed
+/// \return \b true if following the flow is certain to exceed the maximum number of instructions
+bool FlowInfo::willExceedMaximum(const Address &curaddr)
+
+{
+  insn_look = (insn_look < insn_max / 2) ? 2 * insn_look : ~((uint4)0);	// Should this not find out
+  if ((flags & error_toomanyinstructions)==0 || (flags & (error_outofbounds|error_unimplemented|ignore_unimplemented|
+						  error_reinterpreted|error_baddata|flow_forinline))!=0)
+    return false;
+  if (inline_head != (Funcdata *)0 || pcode_override_present || data.getOverride().hasIndirectOverride()) return false;
+  if (glb->loader->getArchType().compare(0,4,"x86:") != 0) return false;
+
+  struct Seen {
+    int4 size;
+    bool empty;			// No p-code of its own
+  };
+  map<uintb,Seen> seen;
+  const Address start(data.getAddress());
+  AddrSpace *spc = start.getSpace();
+  const Scope *scope = data.getScopeLocal()->getParent();
+  vector<uintb> todo;
+  uint4 count = insn_count;
+  uint4 bad = baddata_count;
+  FlowOnlyEmit ops;
+  for(map<Address,VisitStat>::const_iterator iter=visited.begin();iter!=visited.end();++iter) {
+    if ((*iter).first.getSpace() != spc) return false;
+    seen.insert(seen.end(),{(*iter).first.getOffset(),{(*iter).second.size,(*iter).second.seqnum.getAddr().isInvalid()}});
+  }
+  for(int4 i=0;i<addrlist.size();++i) {
+    if (addrlist[i].getSpace() != spc) return false;
+    todo.push_back(addrlist[i].getOffset());
+  }
+
+  // A branch to an instruction seen before looks its first op up, past any that have none
+  auto hasTarget = [&](uintb at) {
+    map<uintb,Seen>::const_iterator iter = seen.find(at);
+    while(iter != seen.end() && (*iter).second.empty)
+      iter = seen.find((Address(spc,(*iter).first) + (*iter).second.size).getOffset());
+    return iter != seen.end();
+  };
+  if (curaddr.getSpace() != spc) return false;
+  todo.push_back(curaddr.getOffset());
+  while(!todo.empty()) {
+    const Address cur(spc,todo.back());
+    todo.pop_back();
+    map<uintb,Seen>::const_iterator before = seen.upper_bound(cur.getOffset());
+    if (before != seen.begin()) {
+      --before;
+      if ((*before).first == cur.getOffset()) {
+	if (!hasTarget(cur.getOffset())) return false;
+	continue;
+      }
+      if (cur.getOffset() - (*before).first < (uintb)(*before).second.size) {	// Inside an instruction: bad data
+	if (bad >= glb->max_baddata) return false;
+	bad += 1;
+      }
+    }
+    if (count >= insn_max) return true;
+    count += 1;
+
+    ops.begin();
+    int4 step;
+    try {
+      step = glb->translate->oneInstruction(ops,cur);
+    }
+    catch(UnimplError &err) {	// The flow stops here
+      seen[cur.getOffset()] = {1,false};
+      continue;
+    }
+    catch(BadDataError &err) {
+      if (bad >= glb->max_baddata) return false;
+      bad += 1;
+      seen[cur.getOffset()] = {1,false};
+      continue;
+    }
+    catch(LowlevelError &err) {
+      return false;
+    }
+    seen[cur.getOffset()] = {step,ops.count == 0};
+
+    // A jump to another function is a call and a return (processInstruction)
+    int4 tail = -1;
+    bool relative = false;
+    for(int4 i=0;i<ops.branches.size();++i) {
+      const FlowOnlyEmit::Branch &b(ops.branches[i]);
+      if (b.opc != CPUI_BRANCH && b.opc != CPUI_CBRANCH) continue;
+      if (b.spc->getType() == IPTR_CONSTANT)
+	relative = true;
+    }
+    for(int4 i=0;i<ops.branches.size();++i) {
+      const FlowOnlyEmit::Branch &b(ops.branches[i]);
+      if (b.opc == CPUI_BRANCHIND) break;
+      if ((b.opc != CPUI_BRANCH && b.opc != CPUI_CBRANCH) || b.spc->getType() == IPTR_CONSTANT) continue;
+      const Address dest(b.spc,b.offset);
+      if (b.opc == CPUI_BRANCH && dest != start && scope->queryFunction(dest) != (Funcdata *)0) {
+	if (relative) return false;
+	tail = i;
+      }
+      break;
+    }
+    bool isfallthru = false;
+    bool stops = false;		// The last op followed ends the flow
+    int4 deepest = -1;		// Deepest internal relative branch
+    for(int4 i=0;i<ops.branches.size();++i) {
+      const FlowOnlyEmit::Branch &b(ops.branches[i]);
+      stops = false;
+      if (i == tail) {
+	stops = true;
+	break;
+      }
+      if (b.opc == CPUI_BRANCH || b.opc == CPUI_CBRANCH) {
+	if (b.spc->getType() == IPTR_CONSTANT) {
+	  const int4 to = b.index + (int4)b.offset;
+	  if (to < 0) return false;
+	  if (to < ops.count)
+	    deepest = (to > deepest) ? to : deepest;
+	  else
+	    isfallthru = true;
+	}
+	else {
+	  if (b.spc != spc) return false;
+	  const Address dest(b.spc,b.offset);
+	  if (dest < baddr || eaddr < dest) return false;
+	  if (seen.find(b.offset) == seen.end())
+	    todo.push_back(b.offset);
+	  else if (!hasTarget(b.offset))
+	    return false;
+	}
+	if (b.opc == CPUI_CBRANCH) continue;
+      }
+      else if (b.opc == CPUI_CALL || b.opc == CPUI_CALLIND) {
+	const FuncProto *proto = data.getOverride().prototypeAt(cur);
+	if (b.opc == CPUI_CALL) {
+	  Funcdata *other = scope->queryFunction(Address(b.spc,b.offset));
+	  if (other != (Funcdata *)0 && (proto == (const FuncProto *)0 || other->getFuncProto().isInline()))
+	    proto = &other->getFuncProto();
+	}
+	if (proto == (const FuncProto *)0 || !proto->isNoReturn()) continue;
+	stops = true;		// Followed by a halt, the last op of all
+	break;
+      }
+      if (b.index >= deepest || b.index + 1 == ops.count) {	// Nothing after it is reached, or there is nothing
+	stops = true;
+	break;
+      }
+    }
+    if (isfallthru || !stops) {
+      const Address next(cur + step);
+      if (next.getOffset() < cur.getOffset()) return false;
+      todo.push_back(next.getOffset());
+    }
+  }
+  insn_look = count;
+  return false;
 }
 
 /// From the address at the top of the \b addrlist stack

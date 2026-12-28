@@ -7,6 +7,7 @@
 #include <set>
 
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -86,9 +87,33 @@ std::string compiler_identity(bool x86) {
     return "none";
 }
 
+bool says_unread(std::string_view log) {
+    for (const std::string_view l : text::lines(log)) {
+        const bool stops = l.find("fatal error C") != std::string_view::npos || l.find("error D8") != std::string_view::npos;
+        if (stops && l.find("C1003") == std::string_view::npos && !error_line(l, true)) return true;
+    }
+    return false;
+}
+
+namespace {
+
+// One reading, `at_once` units side by side.
+Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once);
+
+}  // namespace
+
 Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
 
 Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language) {
+    const int at_once = parallel::little_memory() ? 1 : 8;
+    Verdict v = read_parts(text, header_lines, parts, x86, work, c_language, at_once);
+    if (v.unread) v = read_parts(text, header_lines, parts, x86, work, c_language, 1);   // (once more, a unit at a time: the least memory it can be done in)
+    return v;
+}
+
+namespace {
+
+Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once) {
     Verdict v;
     fs::make_dirs(work);
     // where each line of the text starts
@@ -126,7 +151,7 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
         fs::write_text(work / (c_language ? "checkc.rsp" : "check.rsp"), list);
         const stdfs::path bat = work / (c_language ? "checkc.cmd" : "check.cmd");
         const std::string flags = c_language ? "/TC /std:c11" : "/std:c++17 /EHsc";
-        fs::write_text(bat, std::format("@echo off""\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo {} /utf-8 /w /bigobj /MP8 /Zs @\"{}\"" "\r\n", fs::to_text(*vc), flags, fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"))));
+        fs::write_text(bat, std::format("@echo off""\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo {} /utf-8 /w /bigobj /MP{} /Zs @\"{}\"" "\r\n", fs::to_text(*vc), flags, at_once, fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"))));
         spec.argv = {"cmd", "/c", fs::to_text(bat)};
         v.compiler = "Visual C++";
         msvc = true;
@@ -162,8 +187,11 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
     }
     v.error_lines.assign(found.begin(), found.end());
     // a nonzero exit with no line to name (the compiler did not run, or a linker-like failure): not known to be clean
-    if (r.exit_code != 0 && v.error_lines.empty()) v.complete = false;
+    if (r.exit_code != 0 && v.error_lines.empty()) v.complete = false, v.unread = true;
+    if (msvc && says_unread(v.log)) v.unread = true;   // (one unit of several: the others' errors do not speak for it)
     return v;
 }
+
+}  // namespace
 
 }  // namespace cb::decompile::cpp_check

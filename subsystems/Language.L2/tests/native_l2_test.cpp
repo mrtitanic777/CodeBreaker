@@ -377,6 +377,17 @@ CB_TEST("translate.native_l2.round_trip_as_the_typed_tree_does", [] {
     }
 });
 
+// The types of two documents that say the same are one object (a program's functions name the same few types over and over), and two that differ are not.
+CB_TEST("translate.l2.documents_share_their_types", [] {
+    cb::Arena one, two;
+    const auto type = [](cb::Arena& arena, const char* kind) {
+        return cb::translate::l2::from_json(arena, parse((std::string(R"({"node":"Lit","value":1,"type":{"kind":"ptr","space":"far","to":{"kind":")") + kind + R"("}}})").c_str()))->type;
+    };
+    const auto a = type(one, "i32"), b = type(two, "i32"), c = type(two, "u8");
+    CB_CHECK(a.get() != nullptr && a.get() == b.get());
+    CB_CHECK(!(a == c));
+});
+
 CB_TEST("translate.native_l2.schema_check", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;

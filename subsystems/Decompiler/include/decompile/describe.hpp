@@ -259,6 +259,7 @@ struct SelectorImport {
 };
 
 // A 16-bit module (describe16).
+struct CallsOf;   // what a module's own calls say of the functions they reach (describe_ne_facts.cpp)
 struct NeDescription : Description {
     std::map<Va, SegOff> where_map;                      // {address: (segment, offset)}
     std::vector<std::string> imports;                    // import names by stand-in address order (kExternSelector:16*n)
@@ -289,9 +290,14 @@ struct NeDescription : Description {
     // The decoded segment of the loader's bytes / of the relocated image (kept for the life of the description).
     Code16& loaded(std::int64_t seg) const;
     Code16& relocated(std::int64_t seg) const;
+    // The instructions read so far are let go (those asked for again are read again). No reference from `loaded` or `relocated` may be held.
+    void forget_instructions() const { loaded_.clear(), relocated_.clear(); }
+    // What the module's direct calls say of the functions they reach: read from its code once, and again when it has more functions.
+    const CallsOf& calls_of() const;
 
 private:
     mutable std::map<std::int64_t, std::unique_ptr<Code16>> loaded_, relocated_;
+    mutable std::shared_ptr<const CallsOf> calls_of_;
 };
 
 // A virtual device driver (describe_le).

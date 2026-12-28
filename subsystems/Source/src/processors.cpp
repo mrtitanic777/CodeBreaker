@@ -295,6 +295,7 @@ Described read_instructions(const Processor& processor, ByteView code, std::uint
                     for (const auto& [k, v] : processor.context) context.emplace_back(std::string(k), v);
                     std::lock_guard one(isa::loading_lock());
                     fresh = std::make_unique<decompile::sleigh::Reader>(languages() / processor.sla, context);
+                    if (parallel::little_memory()) fresh->use_tables(false);
                 } catch (const std::runtime_error& e) {
                     std::lock_guard again(pool->lock);
                     --pool->made;
@@ -435,6 +436,7 @@ formats::Decoder described_decoder(const Processor& processor) {
     std::vector<std::pair<std::string, int>> context;
     for (const auto& [k, v] : processor.context) context.emplace_back(std::string(k), v);
     auto reader = std::make_shared<decompile::sleigh::Reader>(languages() / processor.sla, context);
+    if (parallel::little_memory()) reader->use_tables(false);
     std::vector<std::string> halts;
     for (std::string_view h : processor.halts) halts.emplace_back(h);
     const Processor::Trap trap = processor.trap;

@@ -14,6 +14,7 @@
 #include "base/config.hpp"
 #include "core/capstone_api.hpp"
 #include "core/env.hpp"
+#include "core/parallel.hpp"
 #include "decompile/engine/capstone_risc.hh"
 #include "decompile/engine/capstone_x86.hh"
 #include "decompile/engine/sleigh_reader.hh"
@@ -95,6 +96,7 @@ const sl::Reader* reader(Lane lane) {
                     break;
                 }
             }
+            if (parallel::little_memory()) r->use_tables(false);
         } catch (const std::exception&) {
             failed[static_cast<std::size_t>(lane)] = true;
             return nullptr;

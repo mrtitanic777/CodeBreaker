@@ -15,6 +15,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   now goes by the computer's memory too, so that an old one with little is not overloaded, and it no longer waits for more free memory than it has.
   A driver with code that seemed to run past its end took 371 MB and takes 66 now, and builds of CodeBreaker by different compilers no longer make the
   table of Windows functions again after each other.
+- **CodeBreaker works on a computer with little memory** (2026-12-27): the biggest programs of Windows 95 are decompiled in far less. From nothing,
+  and with every program it starts counted, `USER.EXE` takes 236 MB, `KERNEL32.DLL` 242 and `SHELL32.DLL` 209. Under 1 GB of memory (or with
+  `CB_LITTLE_MEMORY=1`) it works on one function's tree at a time and runs one C++ compiler at a time; what it writes is the same.
+- **A table taken for code no longer costs 370 MB** (2026-12-27): the decompiler looks ahead at where a long function leads before it keeps any of it, and
+  gives up at once what it could only have given up at the end.
+- **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence
+  was saved as "no errors". It is run again, and if that fails too the program says that it is unchecked. Verdicts saved before are made again.
 - **XNA games port on Linux** (2026-12-27): the errors of the C# compiler are read there, and mended, as on Windows, and the program built is found.
 - **16-bit programs name the Windows functions they call** (2026-12-26) on every computer: `GlobalAlloc`, where it was `KERNEL_15` unless Windows 95's own
   files were there. How many bytes of arguments each takes is known everywhere too.

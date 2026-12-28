@@ -2,8 +2,10 @@
 // operator new/delete are replaced for the whole process, so this file is named _main to stay out of the cb_app library and is listed on the
 // executable's own source line, CMakeLists.txt).
 //
-// operator new / delete of up to 512 bytes come from free lists by size class (16-byte steps), each thread keeping its own, carved from 1 MB
-// slabs of one reserved address range; larger blocks, and any block not from that range, are malloc's and free's. A thread that ends gives
+// operator new / delete of up to 512 bytes come from free lists by size class (16-byte steps), each thread keeping its own, carved from 64 KB
+// slabs of one reserved address range; larger blocks, and any block not from that range, are malloc's and free's. When a good part of what
+// was taken has come back, the slabs with nothing in use in them are given back to Windows, and serve any class after that: a step's memory
+// was otherwise its classes' for as long as the program ran (`decompile mfc40.dll` held 145 MB of an analysis it was done with). A thread that ends gives
 // its lists back to the shared ones (a fiber-local slot's callback): while a check judges, threads start and end several times a second,
 // and the blocks such a thread held were lost with it -- judging kernel32 grew to 2.5 GB that way (270 MB with CB_MALLOC=1), ntdll to
 // 6.8 GB. The command layers allocate
@@ -15,6 +17,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 // MinGW's GCC emulates thread_local: a thread's copy is heap memory that is freed as the thread ends, before the slot's
@@ -30,8 +33,10 @@ namespace {
 constexpr size_t kMax = 512;                     // largest pooled block
 constexpr size_t kStep = 16;
 constexpr int kClasses = (int)(kMax / kStep);    // 16, 32, ... 512
-constexpr size_t kSlab = size_t(1) << 20;        // all of one class; committed at a time, but for a class's first
-constexpr size_t kFirst = size_t(64) << 10;      // what is committed of a class's first slab until it is used up (32 classes: 2 MB for a small command, not 32)
+constexpr size_t kSlab = size_t(64) << 10;       // all of one class; committed, and given back, at a time
+constexpr size_t kPage = size_t(4) << 10;        // of the table of slabs, committed as the slabs come (one for each 256 MB)
+constexpr uint8_t kVacant = 0xFF;                // (in that table: a slab given back)
+constexpr size_t kLeast = size_t(16) << 20;      // free memory beyond what the last look left, before the slabs are looked through again (or a quarter of all, if that is more)
 constexpr size_t kRange = size_t(64) << 30;      // address space reserved once
 constexpr int kBatch = 64;                       // blocks a thread takes or gives back at a time
 constexpr int kKeep = 2048;                      // a thread's list beyond this goes back to the shared one (the commands are one busy thread; 2048 per class keeps a whole fact tree's churn off the shared list without a list so long its blocks are cold)
@@ -41,6 +46,8 @@ struct Block { Block* next; };
 char* g_base = nullptr;                          // the reserved range (null: not set up, or off)
 char* g_top = nullptr;                           // next slab not yet committed
 uint8_t* g_class = nullptr;                      // the class of each slab (index by (p - base) / kSlab)
+size_t g_vacant = 0;                             // the slabs given back
+size_t g_look = kLeast;                          // the free memory at which the slabs are looked through
 int g_state = 0;                                 // 0 not set up, 1 on, -1 off
 SRWLOCK g_lock = SRWLOCK_INIT;                   // (a plain lock: no destructor, so a thread may end after the statics are gone)
 DWORD g_fls = FLS_OUT_OF_INDEXES;                // the slot whose callback gives an ending thread's lists back
@@ -56,6 +63,7 @@ struct Shared {
     Block* list[kClasses];
     char* bump[kClasses];
     char* bump_end[kClasses];
+    size_t free_bytes;                           // in the lists
 };
 Shared g_shared;
 
@@ -76,6 +84,7 @@ void WINAPI give_all(void* data) {
     if (t == nullptr) return;
     Locked l;
     for (int c = 0; c < kClasses; ++c) {
+        g_shared.free_bytes += (size_t)t->count[c] * (size_t)(c + 1) * kStep;
         while (Block* b = t->list[c]) {
             t->list[c] = b->next;
             b->next = g_shared.list[c];
@@ -123,7 +132,7 @@ void set_up() {
         return;
     }
     char* base = (char*)VirtualAlloc(nullptr, kRange, MEM_RESERVE, PAGE_NOACCESS);
-    uint8_t* cls = (uint8_t*)VirtualAlloc(nullptr, kRange / kSlab, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    uint8_t* cls = (uint8_t*)VirtualAlloc(nullptr, kRange / kSlab, MEM_RESERVE, PAGE_NOACCESS);
     if (!base || !cls) {
         g_state = -1;
         return;
@@ -142,6 +151,59 @@ void set_up() {
 
 inline int class_of(size_t n) { return n ? (int)((n - 1) / kStep) : 0; }
 
+// A slab for class c, committed: one that was given back, or the next of the range. Null: none to be had. (The lock is held.)
+char* new_slab(int c) {
+    char* slab = g_top;
+    if (g_vacant != 0) {
+        const void* at = memchr(g_class, kVacant, (size_t)(g_top - g_base) / kSlab);
+        if (at != nullptr) slab = g_base + (size_t)((const uint8_t*)at - g_class) * kSlab;
+    }
+    const size_t index = (size_t)(slab - g_base) / kSlab;
+    if (slab == g_top) {
+        if (g_top + kSlab > g_base + kRange) return nullptr;
+        if (index % kPage == 0 && !VirtualAlloc(g_class + index, kPage, MEM_COMMIT, PAGE_READWRITE)) return nullptr;
+    }
+    if (!VirtualAlloc(slab, kSlab, MEM_COMMIT, PAGE_READWRITE)) return nullptr;
+    if (slab == g_top) g_top += kSlab;
+    else --g_vacant;
+    g_class[index] = (uint8_t)c;
+    return slab;
+}
+
+// The slabs all of whose blocks are in the shared lists are given back. (The lock is held.) A block in some thread's own list counts as in use.
+void give_slabs_back() {
+    const size_t slabs = (size_t)(g_top - g_base) / kSlab;
+    uint16_t* const free_in = (uint16_t*)VirtualAlloc(nullptr, slabs * sizeof(uint16_t), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (free_in == nullptr) return;
+    for (int c = 0; c < kClasses; ++c)
+        for (Block* b = g_shared.list[c]; b != nullptr; b = b->next) ++free_in[(size_t)((char*)b - g_base) / kSlab];
+    for (int c = 0; c < kClasses; ++c) {
+        const size_t size = (size_t)(c + 1) * kStep, whole = kSlab / size;
+        Block** at = &g_shared.list[c];
+        for (Block* b = *at; b != nullptr; b = b->next) {
+            if (free_in[(size_t)((char*)b - g_base) / kSlab] == whole) {
+                g_shared.free_bytes -= size;
+                continue;
+            }
+            *at = b;
+            at = &b->next;
+        }
+        *at = nullptr;
+    }
+    for (size_t i = 0; i < slabs; ++i) {
+        const int c = g_class[i];
+        if (c == kVacant || free_in[i] != kSlab / ((size_t)(c + 1) * kStep)) continue;
+        char* const slab = g_base + i * kSlab;
+        if (g_shared.bump_end[c] == slab + kSlab) g_shared.bump[c] = g_shared.bump_end[c] = nullptr;   // (used up: every block of it was handed out once)
+        VirtualFree(slab, kSlab, MEM_DECOMMIT);
+        g_class[i] = kVacant;
+        ++g_vacant;
+    }
+    VirtualFree(free_in, 0, MEM_RELEASE);
+    const size_t quarter = (slabs - g_vacant) * kSlab / 4;
+    g_look = g_shared.free_bytes + (quarter > kLeast ? quarter : kLeast);
+}
+
 // blocks for this thread's list of class c (the shared list first, then new memory); false: none to be had
 bool refill(Cache& t, int c) {
     register_thread(t);
@@ -155,23 +217,17 @@ bool refill(Cache& t, int c) {
         t.list[c] = b;
         got++;
     }
+    const size_t size = (size_t)(c + 1) * kStep;
     if (got) {
         t.count[c] += got;
+        s.free_bytes -= (size_t)got * size;
         return true;
     }
-    size_t size = (size_t)(c + 1) * kStep;
-    if (s.bump[c] && s.bump[c] + size > s.bump_end[c]) {
-        const size_t used = (size_t)(s.bump_end[c] - g_base) % kSlab;   // (0: the slab is committed to its end)
-        if (used != 0 && VirtualAlloc(s.bump_end[c], kSlab - used, MEM_COMMIT, PAGE_READWRITE)) s.bump_end[c] += kSlab - used;
-    }
-    if (s.bump[c] + size > s.bump_end[c] || !s.bump[c]) {
-        if (g_top + kSlab > g_base + kRange) return false;
-        const size_t now = s.bump[c] ? kSlab : kFirst;
-        if (!VirtualAlloc(g_top, now, MEM_COMMIT, PAGE_READWRITE)) return false;
-        g_class[(size_t)(g_top - g_base) / kSlab] = (uint8_t)c;
-        s.bump[c] = g_top;
-        s.bump_end[c] = g_top + now;
-        g_top += kSlab;
+    if (!s.bump[c] || s.bump[c] + size > s.bump_end[c]) {
+        char* const slab = new_slab(c);
+        if (slab == nullptr) return false;
+        s.bump[c] = slab;
+        s.bump_end[c] = slab + kSlab;
     }
     for (; got < kBatch && s.bump[c] + size <= s.bump_end[c]; got++) {
         Block* b = (Block*)s.bump[c];
@@ -190,8 +246,10 @@ void give_back(Cache& t, int c) {
         t.list[c] = b->next;
         b->next = g_shared.list[c];
         g_shared.list[c] = b;
+        g_shared.free_bytes += (size_t)(c + 1) * kStep;
         t.count[c]--;
     }
+    if (g_shared.free_bytes >= g_look) give_slabs_back();
 }
 
 inline void* alloc(size_t n) {

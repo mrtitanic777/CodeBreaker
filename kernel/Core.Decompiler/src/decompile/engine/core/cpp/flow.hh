@@ -94,6 +94,7 @@ private:
   list<PcodeOp *> block_edge2;		///< Destination p-code op (Edges between basic blocks)
   uint4 insn_count;			///< Number of instructions flowed through
   uint4 insn_max;			///< Maximum number of instructions
+  uint4 insn_look;			///< Number of instructions at which to look ahead (willExceedMaximum)
   Address baddr;			///< Start of range in which we are allowed to flow
   Address eaddr;			///< End of range in which we are allowed to flow
   Address minaddr;			///< Start of actual function range
@@ -122,6 +123,7 @@ private:
   void collectEdges(void);				///< Collect edges between basic blocks as PcodeOp to PcodeOp pairs
   void splitBasic(void);				///< Split raw p-code ops up into basic blocks
   void connectBasic(void);				///< Generate edges between basic blocks
+  bool willExceedMaximum(const Address &curaddr);	///< Decide, with no p-code kept, whether the flow ends at the maximum
   bool setFallthruBound(Address &bound);		///< Find end of the next unprocessed region
   void handleOutOfBounds(const Address &fromaddr,const Address &toaddr);
   void countBadData(const string &errMsg);		///< Increment bad data counter

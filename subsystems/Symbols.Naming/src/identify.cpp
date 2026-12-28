@@ -33,14 +33,9 @@ namespace pef = formats::pe_functions;
 struct Identifier::Impl {
     Sources s;
     platforms::DecoderSet decoders;
-    // (a C++ program's virtual functions are functions whether or not anything calls them directly: its classes' tables say where)
-    pef::CarveCache carves{[](const formats::pe::Image& image) {
-        std::set<pef::Va> out;
-        for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
-        return out;
-    }};
+    std::shared_ptr<pef::CarveCache> carves;
 
-    explicit Impl(Sources sources) : s(sources) {}
+    explicit Impl(Sources sources) : s(sources), carves(s.carves != nullptr ? s.carves : class_carves()) {}
 
     // The signatures of one width (the knowledge base's own table).
     const rl::SignatureTable& table(rl::Bits bits) { return symbols::signature_table(s.knowledge, knowledge::platform(static_cast<int>(bits))); }
@@ -68,7 +63,7 @@ struct Identifier::Impl {
         Found out;
         if (is_x64(module)) return pe64(module);
         if (!is_i386(module)) return out;
-        const std::shared_ptr<const pef::PeCarve> carve = carves.get(module);
+        const std::shared_ptr<const pef::PeCarve> carve = carves->get(module);
         const formats::pe::Image& image = carve->image();
         rl::Pe32Module m;
         m.stem = text::upper(fs::to_text(module.stem()));
@@ -150,6 +145,14 @@ Found identify_x64(const formats::pe::Image& image, std::string stem, const rl::
     return rl::identify_pe(table, m, decoders);
 }
 
+std::shared_ptr<pef::CarveCache> class_carves() {
+    return std::make_shared<pef::CarveCache>([](const formats::pe::Image& image) {
+        std::set<pef::Va> out;
+        for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
+        return out;
+    });
+}
+
 Identifier::Identifier(Sources sources) : impl_(std::make_unique<Impl>(sources)) {}
 Identifier::~Identifier() = default;
 
@@ -171,7 +174,7 @@ std::size_t Identifier::function_count(const std::filesystem::path& module) {
     if (lane == base::Lane::Pe) {
         if (Impl::is_powerpc(module)) return formats::powerpc_image::Image::read(module).functions().size();
         if (Impl::is_x64(module)) return formats::pe::Image::open(module).x64_function_starts().size();
-        return impl_->carves.get(module)->functions().size();
+        return impl_->carves->get(module)->functions().size();
     }
     return 0;
 }

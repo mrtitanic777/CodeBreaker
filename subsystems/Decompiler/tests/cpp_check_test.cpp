@@ -16,4 +16,15 @@ CB_TEST("decompile.cpp_check.the_compiler_identity_is_stable_and_names_its_kind"
     CB_CHECK(x86 == "none" || x86.starts_with("msvc|"));   // (clang does not read the 32-bit program)
 });
 
+// A compiler that ran out of memory over one unit says nothing of that unit's errors: the text was not read, whatever the other units' lines say.
+CB_TEST("decompile.cpp_check.a_unit_that_was_not_read_is_told_from_one_with_errors", [] {
+    CB_CHECK(!cpp_check::says_unread(""));
+    CB_CHECK(!cpp_check::says_unread("part0.cpp\npart0.cpp(12): error C2065: 'x': undeclared identifier\n"));
+    CB_CHECK(!cpp_check::says_unread("part0.cpp(99): fatal error C1003: error count exceeds 100; stopping compilation\n"));
+    CB_CHECK(!cpp_check::says_unread("part0.cpp(7): fatal error C1075: '{': no matching token found\n"));   // (the text's own fault, at its line)
+    CB_CHECK(cpp_check::says_unread("part0.cpp(12): error C2065: 'x': undeclared identifier\nc1xx: fatal error C1060: compiler is out of heap space\n"));
+    CB_CHECK(cpp_check::says_unread("c1xx: fatal error C1083: Cannot open source file: 'part3.cpp': No such file or directory\n"));
+    CB_CHECK(cpp_check::says_unread("cl : Command line error D8040 : error creating or communicating with child process\n"));
+});
+
 }  // namespace

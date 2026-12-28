@@ -116,6 +116,7 @@
 
 // ===== speed, and the game runtime (its rows carry their own effect) =====================================================
 {"CB_JOBS", N, S, "How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each)"},
+{"CB_LITTLE_MEMORY", F, S, "Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same"},
 {"CB_LOW_LOAD", F, S, "Keep the machine usable: cap parallel jobs and lower their priority"},
 {"CB_NO_WORKERS", F, S, "Do not start worker programs; do the work in this process"},
 {"CB_NORMAL_PRIORITY", F, S, "Do not raise the game runtime's process priority", "runtime"},

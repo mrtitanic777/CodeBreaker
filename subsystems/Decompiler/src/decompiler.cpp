@@ -36,6 +36,7 @@
 #include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
 #include "decompile/structs16.hpp"
+#include "formats/deflate.hpp"
 #include "l2/backends/c.hpp"
 #include "l2/l2.hpp"
 
@@ -150,6 +151,7 @@ struct ParsedNotes {
     FunctionNotes notes;
     std::optional<Json> l2;
     std::optional<std::string> l2_exact;
+    std::string_view l2_text;   // the document as it was written: a part of the text that was read
 };
 
 // `/*@<kind> <rest> */` as the whole of a (trimmed) line, for kind G, P, S or L2.
@@ -191,6 +193,7 @@ ParsedNotes parse_notes(std::string_view text) {
         if (kind == "L2") {
             Json doc = json::parse(rest);
             if (holds_big_integer(doc)) out.l2_exact = std::string(rest);
+            out.l2_text = rest;
             out.l2 = std::move(doc);
         } else if (kind == "S") {
             const std::vector<std::string_view> parts = text::split_ws(rest);
@@ -571,7 +574,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             const auto told = [&](std::size_t done) {
                 if (progress_) progress_(done, wanted.size());
             };
-            if (const auto out = kernel_programs::decompile(*core, context_.settings.languages, request, wanted, told)) return {program_text(as_bytes(*out)), {}, true};
+            if (const auto out = kernel_programs::decompile(*core, context_.settings.languages, request, wanted, told)) return {program_text(as_bytes(*out)), {}, true, {}};
         }
     }
     // Else the kernels of worker processes, kept ready between requests. Whatever they cannot do, the program does.
@@ -583,7 +586,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
                                                   .frame16 = env::flag("CB_FRAME16"),
                                                   .max_instructions = max_instructions ? static_cast<std::uint32_t>(*max_instructions) : 0};
             if (auto made = kernel_workers::decompile(*worker, context_.settings.languages, request, functions, [&] { ++by_workers; }))
-                return {program_text(as_bytes(made->text)), std::move(made->notes), made->whole};
+                return {program_text(as_bytes(made->text)), std::move(made->notes), made->whole, {}};
         }
         return resuming(description, named, chunk_env, std::vector<Va>(functions.begin(), functions.end()));
     };
@@ -698,18 +701,46 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
     }
     for (const std::exception_ptr& e : failed)
         if (e) std::rethrow_exception(e);
-    std::vector<std::pair<Va, std::string>> blocks;
-    bool whole = true;
+    // The blocks in address order. The chunks are, so each one's blocks are sorted on their own and nothing is held twice; if ever a block fell into
+    // another chunk's addresses, all of them are sorted together.
+    using Placed = std::pair<Va, std::string>;
+    const auto placed_in = [](const std::string& text) {
+        std::vector<Placed> blocks;
+        for (const Block& b : scan_blocks(text)) blocks.emplace_back(b.va, text.substr(b.start, b.end - b.start));
+        std::sort(blocks.begin(), blocks.end());
+        return blocks;
+    };
+    const auto together = [](std::vector<Placed>& blocks) {
+        std::string text;
+        for (Placed& b : blocks) {
+            text += b.second;
+            std::string().swap(b.second);
+        }
+        return text;
+    };
+    NativeOutput result;
     std::vector<std::string> errs;
-    for (const NativeOutput& p : parts) {
-        for (const Block& b : scan_blocks(p.out)) blocks.emplace_back(b.va, p.out.substr(b.start, b.end - b.start));
-        errs.push_back(p.err);
-        whole = whole && p.whole;
+    std::optional<Va> last;
+    bool apart = true;
+    for (NativeOutput& p : parts) {
+        std::vector<Placed> blocks = placed_in(p.out);
+        std::string().swap(p.out);
+        if (!blocks.empty()) {
+            apart = apart && (!last || *last < blocks.front().first);
+            last = std::max(last.value_or(0), blocks.back().first);
+        }
+        result.parts.push_back(together(blocks));
+        errs.push_back(std::move(p.err));
+        result.whole = result.whole && p.whole;
     }
-    std::sort(blocks.begin(), blocks.end());
-    std::string out;
-    for (const auto& b : blocks) out += b.second;
-    return {std::move(out), internal::tail_bytes(joined(errs), 2000), whole};
+    if (!apart) {
+        std::vector<Placed> blocks;
+        for (const std::string& text : result.parts) std::ranges::move(placed_in(text), std::back_inserter(blocks));
+        std::sort(blocks.begin(), blocks.end());
+        result.parts.assign(1, together(blocks));
+    }
+    result.err = internal::tail_bytes(joined(errs), 2000);
+    return result;
 }
 
 namespace {
@@ -751,6 +782,7 @@ std::string keyed_text(const std::string& description_text) {
     return out;
 }
 
+constexpr std::size_t kKeptWhole = 4 << 20;   // the most text of a run that is kept as a whole, beside each of its functions
 constexpr std::string_view kBlockOfNothing = "/* decompile failed";
 constexpr std::string_view kTooLong = "/* decompile failed: Flow exceeded maximum allowable instructions";
 
@@ -808,7 +840,8 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     for (const Va va : only) only_hex += (only_hex.empty() ? "" : "\x1f") + hex(va);
     base::cache::Cache* cache = context_.cache;
     std::string key;
-    std::string out, err;
+    std::string err;
+    std::vector<std::string> pieces;   // (what the program wrote, in address order)
     bool had = false;
     if (cache != nullptr) {
         std::vector<base::cache::KeyPart> parts{kRevision, program_named(), language_stamp(), keyed_text(description_text), only_hex,
@@ -819,27 +852,36 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
             const std::string all = text::sanitize_utf8(as_text(*kept));
             const std::size_t cut = all.find('\0');
             if (cut != std::string::npos) {
-                out = all.substr(0, cut);
+                pieces.push_back(all.substr(0, cut));
                 err = all.substr(cut + 1);
                 had = true;
             }
         }
     }
     if (!had) {
-        const NativeOutput made = run_native(description, only, max_instructions, l2);
+        NativeOutput made = run_native(description, only, max_instructions, l2);
         if (!made.whole) cut_short_ = true;
-        out = made.out;
-        err = made.err;
-        if (cache != nullptr && made.whole && !out.empty()) {
-            const std::string all = out + std::string(1, '\0') + err;
+        pieces = std::move(made.parts);
+        if (!made.out.empty()) pieces.push_back(std::move(made.out));
+        err = std::move(made.err);
+        std::size_t bytes = 0;
+        for (const std::string& piece : pieces) bytes += piece.size();
+        // (a large one is not kept as a whole: run_functions keeps each function of it, and the whole again would be as much memory and disk once more)
+        if (cache != nullptr && made.whole && bytes != 0 && bytes <= kKeptWhole) {
+            std::string all;
+            for (const std::string& piece : pieces) all += piece;
+            all += '\0';
+            all += err;
             cache->put("decompiled", key, as_bytes(all));
         }
     }
     Texts result;
     std::vector<Va> large;
     const bool retried = !(max_instructions && *max_instructions);   // (one too long is tried again with room, below)
-    for (const Block& b : scan_blocks(out)) {
-        const std::string_view t = text::trim(std::string_view(out).substr(b.body, b.end - b.body));
+    for (std::string& held : pieces) {
+      const std::string piece = std::exchange(held, std::string());   // (let go once its functions are taken out)
+      for (const Block& b : scan_blocks(piece)) {
+        const std::string_view t = text::trim(std::string_view(piece).substr(b.body, b.end - b.body));
         if (t.starts_with(kTooLong)) large.push_back(b.va);
         if (t.empty() || t.starts_with(kBlockOfNothing)) {
             const bool repeats = failure_repeats(t, context_.settings.threads.empty() || context_.settings.threads == "1");
@@ -852,6 +894,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
             result.order.push_back(b.name);
             result.by_va[b.va] = b.name;
         }
+      }
     }
     for (const auto& [va, name] : result.by_va) result.failed.erase(va);   // (made under another of its blocks)
     if (!large.empty() && retried) {   // longer than a wrong start would run: again, with room
@@ -1052,12 +1095,12 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
             keep(va, std::move(entry));
         }
     }
-    for (const auto& [va, r] : reused) {
+    for (auto& [va, r] : reused) {
         if (r.text.empty()) {   // (failed, as it did then)
             out.failed[va] = r.name;
             continue;
         }
-        out.texts.insert_or_assign(r.name, r.text);
+        out.texts.insert_or_assign(r.name, std::move(r.text));
         out.by_va[va] = r.name;
     }
     out.order.clear();
@@ -1082,24 +1125,36 @@ void Decompiler::declare_kinds() {
 Run Decompiler::run(const std::filesystem::path& description, std::span<const Va> only, const RunOptions& options) {
     declare_kinds();
     const bool l2 = options.l2.value_or(context_.policy.c_from_l2);
-    const Texts made = run_functions(description, only, options.max_instructions, l2);
+    Texts made = run_functions(description, only, options.max_instructions, l2);
     std::optional<c_text::SegmentImages> images;
     if (l2 && context_.policy.tree_images()) images = images_in_description(description);
     Run out;
     out.arena = trees_home();
-    out.order = made.order;
-    out.by_va = made.by_va;
-    out.stderr_text = made.err;
-    for (const auto& [name, printed] : made.texts) {
-        ParsedNotes parsed = parse_notes(printed);
+    out.order = std::move(made.order);
+    out.by_va = std::move(made.by_va);
+    out.stderr_text = std::move(made.err);
+    for (auto& [name, printed] : made.texts) {
+        const std::string whole = std::exchange(printed, std::string());   // (its document as text is let go once it is a tree)
+        ParsedNotes parsed = parse_notes(whole);
         FunctionNotes notes = std::move(parsed.notes);
-        if (parsed.l2) {
+        Arena passing;   // (of a document that is not kept)
+        if (parsed.l2 && options.pack_trees) {
+            out.packed.insert_or_assign(name, formats::deflate::compress(as_bytes(parsed.l2_text), 1));
+        } else if (parsed.l2 && options.keep_trees) {
             std::lock_guard<std::mutex> hold(arena_lock_);
             notes.l2 = translate::l2::from_json(*arena_, *parsed.l2);
+        } else if (parsed.l2) {
+            notes.l2 = translate::l2::from_json(passing, *parsed.l2);
         }
+        parsed.l2.reset();
         notes.l2_exact_json = std::move(parsed.l2_exact);
         std::string text = std::move(parsed.text);
         if (l2 && options.write) text = c_from_l2(text, notes, images, nullptr).value_or(text);
+        if (options.each) options.each(name, text, notes);
+        if (!options.keep_trees) {
+            notes.l2 = nullptr;
+            notes.l2_exact_json.reset();
+        }
         out.notes.insert_or_assign(name, std::move(notes));
         out.texts.insert_or_assign(name, std::move(text));
     }

@@ -45,6 +45,21 @@ CB_TEST("analyze.native.decodes_a_function_from_its_start", [] {
     CB_CHECK(&image.function(s.A) == &a);
 });
 
+// Names and register sets are held once for the whole program: the same text is the same object, and an instruction is small.
+CB_TEST("analyze.native.a_name_is_held_once", [] {
+    const std::string eax = "eax";
+    const Word a(eax), b("eax"), none;
+    CB_CHECK(a == b);
+    CB_CHECK(&a.str() == &b.str());
+    CB_CHECK(a == eax && a == "eax" && !(a == "ebx") && !(a == none));
+    CB_CHECK(none.empty() && none.str().empty());
+    const RegisterSet one({"eax", "ecx"}), same({"ecx", "eax"}), other({"eax"}), nothing;
+    CB_CHECK(one == same);
+    CB_CHECK(!(one == other));
+    CB_CHECK(nothing.empty() && nothing == RegisterSet(std::set<std::string>{}));
+    CB_CHECK(one.contains("ecx") && !one.contains("edx") && one.size() == 2);
+});
+
 CB_TEST("analyze.native.a_function_is_not_followed_past_its_limit", [] {
     const Sample s;
     ImageSpec spec = s.spec();
@@ -234,7 +249,7 @@ CB_TEST("analyze.native.sixteen_bit_targets_stay_in_their_segment_and_far_calls_
     CB_CHECK_EQ(f.insns.size(), std::size_t{3});
     CB_CHECK(f.insns[0].flow == Flow::Call);
     CB_CHECK(f.insns[0].target.has_value() && *f.insns[0].target == 0x10000200);
-    CB_CHECK_EQ(f.insns[1].mnemonic, std::string("lcall"));
+    CB_CHECK_EQ(f.insns[1].mnemonic.str(), std::string("lcall"));
     CB_CHECK(f.insns[1].target.has_value() && *f.insns[1].target == 0x12345678);
     CB_CHECK_EQ(image.bits(), 16);
 });

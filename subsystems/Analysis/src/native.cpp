@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
+#include <map>
+#include <mutex>
 
 #include "core/capstone_api.hpp"
 #include "core/error.hpp"
@@ -75,6 +78,31 @@ std::string_view family(std::string_view reg) {
             if (!part.empty() && part == reg) return row.whole;
     return reg;
 }
+
+// ---- names kept once -------------------------------------------------------------------------------------------
+
+namespace {
+
+// The one `T` equal to `value` there is, for as long as the program runs. A thread finds what it has asked for before without the lock.
+template <class T>
+const T* kept_once(const T& value) {
+    thread_local std::map<T, const T*, std::less<>> mine;
+    if (const auto it = mine.find(value); it != mine.end()) return it->second;
+    static std::mutex mutex;
+    static std::set<T>& all = *new std::set<T>;   // (never destroyed: a Word may outlive the statics)
+    const std::lock_guard lock(mutex);
+    const T* one = &*all.insert(value).first;
+    mine.emplace(value, one);
+    return one;
+}
+
+}  // namespace
+
+const std::string Word::kEmpty;
+const std::set<std::string> RegisterSet::kNone;
+
+Word::Word(std::string_view text) : text_(text.empty() ? &kEmpty : kept_once(std::string(text))) {}
+RegisterSet::RegisterSet(const std::set<std::string>& names) : names_(names.empty() ? &kNone : kept_once(names)) {}
 
 // ---- the decoder -----------------------------------------------------------------------------------------------
 
@@ -149,8 +177,11 @@ struct Image::Decoder {
             cs_regs rd{}, wr{};
             std::uint8_t nr = 0, nw = 0;
             if (cs.cs_regs_access(handle, &ci, rd, &nr, wr, &nw) == CS_ERR_OK) {
-                for (int k = 0; k < nr; ++k) ins.reads.emplace(family(reg(rd[k])));
-                for (int k = 0; k < nw; ++k) ins.writes.emplace(family(reg(wr[k])));
+                std::set<std::string> reads, writes;
+                for (int k = 0; k < nr; ++k) reads.emplace(family(reg(rd[k])));
+                for (int k = 0; k < nw; ++k) writes.emplace(family(reg(wr[k])));
+                ins.reads = RegisterSet(reads);
+                ins.writes = RegisterSet(writes);
             }
         }
         const std::string& mn = ins.mnemonic;

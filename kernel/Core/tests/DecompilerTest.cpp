@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -39,9 +40,11 @@ struct CodeFile {
     std::filesystem::path path;
 };
 
-CbStatus Open(const char* name, const std::string& description, CbHandle& program, char* reason, size_t reasonSize) {
+CbStatus Open(const char* name, const std::string& description, CbHandle& program, char* reason, size_t reasonSize,
+              std::uint32_t longest = 0) {
     CbProgramRequest request{};
     request.size = sizeof request;
+    request.maxInstructions = longest;
     request.name = name;
     request.description = description.data();
     request.descriptionSize = description.size();
@@ -126,6 +129,25 @@ void TestRunsPastTheEnd(const std::string& cut) {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// A long function is looked at to its end before any of it is kept: the answer is the one that following it gives.
+void TestLongFunctions() {
+    std::string code(1500, '\x40');   // inc eax, 1500 times; ret
+    code += '\xc3';
+    code += std::string(700, '\x40') + "\xeb\x02\x90\x90" + std::string(2000, '\x40') + '\xc3';   // over a jump, 2703 in all
+    code += std::string(1200, '\x40');   // without its ret
+    const CodeFile file(code);
+    std::ostringstream description;
+    description << std::hex << "arch\tx86:LE:32:default:windows\nbytes\t401000\t" << file.path.generic_string() << "\t0\t"
+                << code.size() << "\nF\t401000\tfits\t0\nF\t" << 0x401000 + 1501 << "\ttoo_long\t0\nF\t"
+                << 0x401000 + 1501 + 2705 << "\truns_on\t0\n";
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("long", description.str(), program, nullptr, 0, 2000) == CB_STATUS_SUCCESS);
+    EXPECT(Has(Decompiled(program, 0), "0x5dc"));
+    EXPECT(Has(Decompiled(program, 1), "decompile failed: Flow exceeded maximum allowable instructions"));
+    EXPECT(Has(Decompiled(program, 2), "decompile failed: The code runs past the end of the program's bytes"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 // An address of the program taken away from a pointer (`stream - _iob`) stays that address: as a number of elements it could not be
 // told from any other, and a program linked elsewhere would still take the old one away.
 void TestAddressTakenAway() {
@@ -158,6 +180,7 @@ int RunDecompilerTests() {
     EXPECT(DcInitialize(languages.c_str(), uint64_t{4} << 30, 60) == CB_STATUS_SUCCESS);
     TestProgram(flat, real);
     TestRunsPastTheEnd("arch\tx86:LE:32:default:windows\nbytes\t401000\t" + path + "\t0\t8\nF\t401000\tcut\t0\n");   // (without its ret)
+    TestLongFunctions();
     TestAddressTakenAway();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;

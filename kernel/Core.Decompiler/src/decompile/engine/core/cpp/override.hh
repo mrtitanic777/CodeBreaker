@@ -170,6 +170,10 @@ public:
 
   void applyPrototype(Funcdata &data,FuncCallSpecs &fspecs) const;
   void applyIndirect(Funcdata &data,FuncCallSpecs &fspecs) const;
+  const FuncProto *prototypeAt(const Address &callpoint) const {
+    map<Address,FuncProto *>::const_iterator iter = protoover.find(callpoint);
+    return (iter == protoover.end()) ? (const FuncProto *)0 : (*iter).second; }	///< The prototype a call is given, or null
+  bool hasIndirectOverride(void) const { return !deindirect.empty(); }	///< Is any indirect call given its target
   bool queryMultistageJumptable(const Address &addr) const;
   void applyDeadCodeDelay(Funcdata &data) const;
   void applyForceGoto(Funcdata &data) const;

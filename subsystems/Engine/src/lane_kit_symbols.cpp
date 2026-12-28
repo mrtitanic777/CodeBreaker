@@ -1,6 +1,7 @@
 // engine/lane_kit_symbols.cpp -- what the decompiler and the lanes ask of the symbol tables, the analyses and the format readers, answered
 // from the corpus and the knowledge base (see lane_kit.hpp).
 #include <algorithm>
+#include <format>
 #include <mutex>
 
 #include "store/knowledge_proposals.hpp"
@@ -117,6 +118,16 @@ public:
         return out;
     }
     Conventions conventions(const stdfs::path& module) override {
+        // (one module's are asked for several times in a row -- its description, its headings, its calls -- and each is the whole program decoded)
+        const std::string key = std::format("{}|{}|{}", fs::to_text(module), stdfs::file_size(module), fs::last_write_time(module).time_since_epoch().count());
+        const std::lock_guard hold(conventions_lock_);
+        if (conventions_key_ != key) {
+            conventions_ = conventions_read(module);
+            conventions_key_ = key;
+        }
+        return conventions_;
+    }
+    Conventions conventions_read(const stdfs::path& module) {
         const formats::pe::Image pe = formats::pe::Image::open(module);
         analyze::Image image = analyze::image::load_pe(pe, decompile::environment::function_starts(pe));
         const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
@@ -140,6 +151,9 @@ private:
         return *sdk_;
     }
     symbols::prototypes::HeaderFolders folders_;
+    std::mutex conventions_lock_;
+    std::string conventions_key_;   // the module conventions_ is of
+    Conventions conventions_;
     std::mutex sdk_lock_;
     std::unique_ptr<source::readable::Sdk> sdk_;
     std::mutex ordinals_lock_;

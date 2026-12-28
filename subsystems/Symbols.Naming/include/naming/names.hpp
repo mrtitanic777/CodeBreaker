@@ -65,6 +65,10 @@
 #include "symbols/name_data.hpp"
 #include "symbols/runtime_library.hpp"
 
+namespace cb::formats::pe_functions {
+class CarveCache;
+}
+
 namespace cb::naming::names {
 
 using symbols::Environment;
@@ -90,6 +94,7 @@ public:
         store::ProposalStore* proposals = nullptr;   // not owned
         // `names MODULE --propose|--packets|--suggest|--proposals|--accept|--reject` (symbols/proposals.hpp); none given: those options say so.
         std::function<int(const cli::Args&)> proposals_command = {};
+        std::shared_ptr<formats::pe_functions::CarveCache> carves = {};   // identify::class_carves(), shared; none: its own
     };
 
     explicit Namer(Services services);

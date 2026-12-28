@@ -413,6 +413,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         else if (d.long_undeclared.contains(nm)) lines.back() += "\t4";
     }
     d.lines = std::move(lines);
+    d.forget_instructions();
     d.write(outdir / "description.txt");
     if (const auto keep = env::get("CB_DESCRIBE_KEEP")) {   // (the description kept, for decompiler.exe on one function of it: --at)
         fs::make_dirs(fs::from_text(*keep));

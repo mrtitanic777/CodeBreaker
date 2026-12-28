@@ -190,6 +190,9 @@ struct Decompiled {
     std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
     std::shared_ptr<Arena> arena;
     std::map<Va, std::string> described;   // x64: every function the description names, the runtime library's (not decompiled) too
+    // On a computer with little memory: each function's L2 document deflated, by name, in place of the tree in its notes. A tree is made of it
+    // when it is worked on (compilable32 asks for one function at a time).
+    std::map<std::string, Bytes> packed;
 };
 
 // ... and of a 16-bit module: the description holds each function's notes.

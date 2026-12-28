@@ -40,6 +40,19 @@ CB_TEST("core.parallel.workers_fit_the_computer", [] {
     CB_CHECK_EQ(fitting_workers(8, -1), 6);      // (the system does not say how much there is)
 });
 
+CB_TEST("core.parallel.little_memory", [] {
+    CB_CHECK(is_little_memory(0.25));
+    CB_CHECK(is_little_memory(0.5));
+    CB_CHECK(!is_little_memory(1.0));
+    CB_CHECK(!is_little_memory(-1));   // (the system does not say how much there is)
+    {
+        fs::ScopedEnv on("CB_LITTLE_MEMORY", "1");
+        CB_CHECK(little_memory());
+    }
+    fs::ScopedEnv off("CB_LITTLE_MEMORY", "0");
+    CB_CHECK(!little_memory());
+});
+
 CB_TEST("core.parallel.pool_submit", [] {
     ThreadPool pool(3);
     CB_CHECK_EQ(pool.size(), 3u);

@@ -127,6 +127,10 @@ public:
     // The same without reading the rows: for a kind of thousands that is asked for a piece at a time (get).
     void ensure_made(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source, Origin origin);
     void forget_ensured(const KindId& kind) override;
+    // What is made of this kind (ensure) is kept apart from what other programs over the same file make of it from something else, by
+    // `made_from`: neither replaces the other's while it works. Asked for by the kind's own name, here as before; a row given or learned
+    // is every program's.
+    void keep_apart(const KindId& kind, std::string_view made_from);
 
     // What a step reading a piece has as its input: the piece's hash, "absent" when there is none; a whole kind: a hash of
     // every piece's; for the name store ("bodies"): a hash of what it answers.
@@ -167,6 +171,8 @@ private:
     void keep_line(std::string_view file_name, const std::string& line);
     bool keeps_text() const;
     void set_kept_stamp(const std::string& stamp);
+    // The kind its made rows are in: its own name, or the one keep_apart gave it.
+    std::string made_kind(std::string_view platform, std::string_view kind) const;
 
     std::filesystem::path file_;
     AuthoredSources sources_;

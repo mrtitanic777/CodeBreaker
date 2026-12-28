@@ -1326,17 +1326,43 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d) {
 // the pushed CS of a far call not among them) and leaves them to the callee -- no `add sp` after. Only when two calls at least
 // all push the same; none otherwise. (Unknown, the gate took off nothing for it: the caller's `ret` then took a pushed 0 for
 // its return address, and 11 of USER's functions "differed" from their C.)
-static std::optional<std::int64_t> callers_push(const NeDescription& d, SegOff place) {
-    std::vector<std::int64_t> seen;
+struct CallsOf {
+    struct Reached {
+        std::vector<std::int64_t> pushed;   // each call's arguments, in bytes
+        bool cleaned = false;               // some call is followed by `add sp, n`
+        bool cleaned_or_popped = false;     // ... or by `pop cx`
+    };
+    std::size_t functions = 0;              // the module's functions when it was read
+    std::map<SegOff, Reached> reached;
+
+    const Reached& of(const SegOff& place) const {
+        static const Reached none;
+        const auto it = reached.find(place);
+        return it == reached.end() ? none : it->second;
+    }
+};
+
+// (asked for each function, and once read from the whole module's code for each: 79 of the 95 seconds USER's description took)
+const CallsOf& NeDescription::calls_of() const {
+    if (calls_of_ != nullptr && calls_of_->functions == names.size()) return *calls_of_;
+    const NeDescription& d = *this;
+    auto made = std::make_shared<CallsOf>();
+    made->functions = names.size();
     for (const auto& [seg, image] : d.images) {
         if (image.empty()) continue;
         const std::vector<Insn> ins = segment_code(d, seg, true);   // (with detail: what each instruction writes)
         const std::set<std::int64_t> targets = jump_targets(ins);
         for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
             const Insn& i = ins[k];
-            if (!is_direct_call(i) || direct_call_target(i, seg) != std::optional<SegOff>(place)) continue;
+            if (!is_direct_call(i)) continue;
+            const std::optional<SegOff> target = direct_call_target(i, seg);
+            if (!target) continue;
+            CallsOf::Reached& call = made->reached[*target];
             const Insn& nxt = ins[k + 1];
-            if (nxt.mn == "add" && nxt.op_str.starts_with("sp, ")) return std::nullopt;   // the caller takes them off
+            const bool cleaned = nxt.mn == "add" && nxt.op_str.starts_with("sp, ");
+            call.cleaned = call.cleaned || cleaned;
+            call.cleaned_or_popped = call.cleaned_or_popped || cleaned || (nxt.mn == "pop" && nxt.op_str == "cx");
+            if (call.cleaned) continue;   // (the caller takes them off: how many is not asked)
             std::int64_t pushed = 0;
             for (std::ptrdiff_t q = static_cast<std::ptrdiff_t>(k) - 1; q >= 0; --q) {
                 const Insn& p = ins[static_cast<std::size_t>(q)];
@@ -1348,9 +1374,17 @@ static std::optional<std::int64_t> callers_push(const NeDescription& d, SegOff p
                 if (p.in_group(kGroupCall) || p.in_group(kGroupJump) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) || targets.count(p.address)) break;
                 if (!p.regs_ok || writes_sp(p)) break;
             }
-            seen.push_back(pushed);
+            call.pushed.push_back(pushed);
         }
     }
+    calls_of_ = std::move(made);
+    return *calls_of_;
+}
+
+static std::optional<std::int64_t> callers_push(const NeDescription& d, SegOff place) {
+    const CallsOf::Reached& calls = d.calls_of().of(place);
+    if (calls.cleaned) return std::nullopt;   // the caller takes them off
+    const std::vector<std::int64_t>& seen = calls.pushed;
     // (a count read back from a call stops at a jump target or other code between the pushes and can come short -- SendMessage's 8 callers
     // in USER: the most of them agree, and that is the count, when they are more than half)
     std::map<std::int64_t, std::size_t> votes;
@@ -2171,11 +2205,30 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
     for (auto& [seg, offs] : starts) std::sort(offs.begin(), offs.end());
     // does a function set DX, and never put it away first? What its caller had there is gone then. A call of Windows sets it as well: PIFMGR's 2:0350 finds a
     // name in what GetDOSEnvironment gives and returns with its segment in DX, read after a division, and its C gave the offset alone.
-    std::map<std::int64_t, std::vector<Insn>> code;
-    const auto code_of = [&](std::int64_t seg) -> const std::vector<Insn>& {
-        const auto [body, unread] = code.try_emplace(seg);
-        if (unread) body->second = segment_code(d, seg, true);
+    // (of a segment's instructions only what they do to DX is kept, in order: every segment's instructions at once were 60 MB of USER's memory)
+    enum : unsigned { kPushed = 1, kPopped = 2, kAllPopped = 4, kSet = 8 };
+    struct DxUse {
+        std::int64_t address;
+        unsigned what;
+    };
+    std::map<std::int64_t, std::vector<DxUse>> dx_uses;
+    const auto note_dx = [&](std::int64_t seg, const std::vector<Insn>& ins) -> const std::vector<DxUse>& {
+        const auto [body, unread] = dx_uses.try_emplace(seg);
+        if (!unread) return body->second;
+        for (const Insn& i : ins) {
+            const bool dx = eq_any(i.op_str, {"dx", "edx"});
+            unsigned what = 0;
+            if (i.mn == "push" && dx) what |= kPushed;
+            if (i.mn == "pop" && dx) what |= kPopped;
+            if (eq_any(i.mn, {"popa", "popaw", "popal", "popad"})) what |= kAllPopped;
+            if (import_called(d, i) != nullptr || (i.regs_ok && hits_dx(i.regs_write) && !i.in_group(kGroupCall))) what |= kSet;
+            if (what != 0) body->second.push_back({i.address, what});
+        }
         return body->second;
+    };
+    const auto dx_of = [&](std::int64_t seg) -> const std::vector<DxUse>& {
+        const auto known_uses = dx_uses.find(seg);
+        return known_uses != dx_uses.end() ? known_uses->second : note_dx(seg, segment_code(d, seg, true));
     };
     std::map<SegOff, bool> known;
     const auto loses_dx = [&](const SegOff& f) {
@@ -2185,17 +2238,18 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
         const auto next = std::upper_bound(st.begin(), st.end(), static_cast<std::int64_t>(f.off));
         const std::int64_t end = next == st.end() ? 0x10000 : *next;
         bool put_away = false;   // (pushed alone it is an argument)
-        for (const Insn& i : code_of(f.seg)) {
+        for (const DxUse& i : dx_of(f.seg)) {
             if (i.address < f.off || i.address >= end) continue;
-            put_away = put_away || (i.mn == "push" && eq_any(i.op_str, {"dx", "edx"}));
-            if (eq_any(i.mn, {"popa", "popaw", "popal", "popad"}) || (put_away && i.mn == "pop" && eq_any(i.op_str, {"dx", "edx"}))) return place->second = false;
-            if (import_called(d, i) != nullptr || (i.regs_ok && hits_dx(i.regs_write) && !i.in_group(kGroupCall))) place->second = true;
+            put_away = put_away || (i.what & kPushed) != 0;
+            if ((i.what & kAllPopped) != 0 || (put_away && (i.what & kPopped) != 0)) return place->second = false;
+            if ((i.what & kSet) != 0) place->second = true;
         }
         return place->second;
     };
     for (const auto& [seg, image] : d.images) {
         if (!d.code.empty() && !d.code.contains(seg)) continue;   // (a data segment: no calls in it)
-        const std::vector<Insn>& ins = code_of(seg);
+        const std::vector<Insn> ins = segment_code(d, seg, true);
+        (void)note_dx(seg, ins);
         std::unordered_map<std::int64_t, std::size_t> at;
         for (std::size_t q = 0; q < ins.size(); ++q) at[ins[q].address] = q;
         for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
@@ -2931,18 +2985,7 @@ bool takes_nothing(const Code16& code, std::int64_t off) {
 
 // Whether a direct call of the function is followed by its caller taking words off the stack (`add sp, n`, or `pop cx`): it was passed
 // arguments, though it reads none.
-static bool some_caller_cleans(const NeDescription& d, SegOff place) {
-    for (const auto& [seg, image] : d.images) {
-        if (image.empty()) continue;
-        const std::vector<Insn> ins = segment_code(d, seg, false);
-        for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
-            if (!is_direct_call(ins[k]) || direct_call_target(ins[k], seg) != std::optional<SegOff>(place)) continue;
-            const Insn& next = ins[k + 1];
-            if ((next.mn == "add" && next.op_str.starts_with("sp, ")) || (next.mn == "pop" && next.op_str == "cx")) return true;
-        }
-    }
-    return false;
-}
+static bool some_caller_cleans(const NeDescription& d, SegOff place) { return d.calls_of().of(place).cleaned_or_popped; }
 
 // The description line for a function at `va`.
 std::string model_line(const NeDescription& d, Va va, const std::string& name, Distance dflt) {

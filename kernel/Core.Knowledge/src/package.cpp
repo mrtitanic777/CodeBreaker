@@ -10,6 +10,7 @@
 #include "base/config.hpp"
 #include "core/error.hpp"
 #include "core/ascii.hpp"
+#include "core/fs.hpp"
 #include "knowledge/reads.hpp"
 #include "knowledge/sources.hpp"
 
@@ -72,7 +73,21 @@ struct Knowledge::Impl {
     std::set<std::string> authored_loaded;                    // "platform:kind" of the authored kinds this object has made sure are in the store
 };
 
-Knowledge::Knowledge(Store& store, HeaderFolders headers) : store_(store), impl_(std::make_unique<Impl>(std::move(headers))) {}
+Knowledge::Knowledge(Store& store, HeaderFolders headers) : store_(store), impl_(std::make_unique<Impl>(std::move(headers))) {
+    // What is made of the headers is kept by the folders it is made of: the Windows 95 rebuild reads Microsoft's of that time too, and
+    // it and another program each replaced the other's declarations, also while that one was at work.
+    const auto paths = [](const std::vector<std::filesystem::path>& folders) {
+        std::string all;
+        for (const auto& f : folders) all += fs::to_text(f) + "\n";
+        return all;
+    };
+    const HeaderFolders& h = impl_->folders;
+    const std::string windows = paths(h.w16) + "|" + paths(h.w32);
+    store_.keep_apart({"win32", "prototype"}, windows);
+    store_.keep_apart({"win16", "prototype"}, windows);
+    store_.keep_apart({"windows", "prototype.spelling"}, windows);
+    store_.keep_apart({"win64", "prototype"}, paths(h.w64));
+}
 
 Knowledge::~Knowledge() = default;
 
