@@ -223,6 +223,95 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.
 
+## 32-bit code
+
+Nothing of the 32-bit half is written yet: 32-bit C still goes through Open Watcom's generator. This is the comparison it will be built with, what the comparison
+shows, and the plan.
+
+### The comparison
+
+`compiler_compare FOLDER --32 vc20 --record COMPILER` records what a Microsoft compiler makes of the C files in a folder; without `--record` it counts how many
+functions ours makes the same. The set is `subsystems/Build/tests/testdata/compiler32`: 228 functions, each with `/O1 /Gz` and `/O2 /Gz`, recorded with Visual C++ 2.0
+(`.vc20.expected`) and 4.0 (`.vc40.expected`).
+
+**Where it starts: 119 of 456 equal, with 2.0 and with 4.0 alike** (69 of 228 with `/O1`, 50 of 228 with `/O2`).
+
+Why these switches: files of Windows 95 linked by 2.50 and 2.60 mostly push straight from memory, as `/O1` does (218 of 281); `/O2` loads a register first. Those
+linked by 2.55 lean to speed (39 of 90, 22 for size, the rest mixed or too few to say). `/Gz` rests on a count of `ret N` over all files together, not file by file.
+KERNEL32 and SHELL32 were probably over the size limit of the count.
+
+How the versions differ on the set:
+
+| | equal |
+|---|---|
+| 2.0 and 2.1, `/O1` and `/O2` each | 226 of 228 |
+| 2.0 and 4.0, `/O1` | 196 of 228 |
+| 2.0 and 4.0, `/O2` | 216 of 228 |
+| 2.0: `/O1` and `/O2` | 134 of 228 |
+| 2.0: `/O2` and `/Ox` | 223 of 228; the other five have jump tables and were not looked into |
+| 2.0 `/O1` and 1.10 `/Oxs` | 111 of 207 |
+
+So 2.0 and 2.1 are one target, 4.0 is that target with a few switches of its own, and 1.10 is another compiler.
+
+### What was measured of Visual C++ 2.0
+
+- **Frame.** Arguments are reached by ESP. With `/O1` more than three references to the stack give an EBP frame; with `/O2` none was seen. 2.0 leaves out of the count a
+  parameter that is only an operand or only loaded; what is pushed from memory and elements of arrays count. 4.0 counts them all.
+- **Registers** are taken in the order EAX, ECX, EDX, ESI, EDI, EBX, EBP. The ones to be saved are pushed EBX, ESI, EDI, EBP.
+- **Arguments.** `/O1`: `push [mem]`. `/O2`: loaded first. `add esp,N` after each call of a `__cdecl` function.
+- **Returns.** `/O1`: one exit, the others jump there. `/O2`: a `ret` for each.
+- **Multiplying by a number.** `/O1`: `imul`. `/O2`: chains of `lea`, `shl`, `add` and `sub` for every factor tried (2 to 66, and nine from 100 to 1024). Both: `shl` for powers of 2,
+  `add eax,eax` for 2.
+- **Dividing by a number.** `cdq; idiv`, never a multiplication; by a power of 2 `cdq; and edx,n-1; add; sar`.
+- **Widening.** `/O1`: `movzx`. `/O2`: `xor r,r; mov r8,m`. Signed: `movsx` in both.
+- **Numbers stored more than once.** With `/O1` 0 or 1 goes into a register for three stores through a pointer, 0 for two stores to globals.
+- **Switches.** `/O1`: tests up to 7 values, from 8 a table when the last value less the first is at most 4 times their number, else it is split. `/O2`: a table from 4 values, up to a
+  range of 255. A table of bytes stands before the table of addresses when that saves 4 bytes or more.
+- **Library functions.** `/O2` writes `strlen`, `strcpy`, `strcmp`, `strcat`, `memcpy`, `memset` and `memcmp` out.
+- **Order of two equal operands: not solved.** It depends on how many names were declared before the function: with other declarations in front, 34 of 194 functions change with `/O1` and
+  33 with `/O2`, in the order of operands, registers and instructions alone. The best formula found is wrong for 7.5% of 10,920 orders of `a * b`. Until it is found, a function
+  with such a tie can be equal only by luck, and one compiled with other headers than the original's may differ though the generator is right.
+
+4.0 also changes memory in place more often, writes 64-bit shifts by a number out with `shld`, and tests for the faulty Pentium before `fdiv`.
+
+### Design
+
+A new folder `codegen32` beside `codegen16`. Not one generator with two tables, as was planned here before: the passes that decide the bytes follow different rules.
+Microsoft C 8 picks a few variables for SI and DI by worth; Visual C++ 2.0 colours a graph of all values.
+
+| Part of codegen16 | For 32 bits |
+|---|---|
+| `webs`, `repeated` | shared as they are: no segment, far pointer or named register is in them |
+| `tree` | shared, with the size of a near pointer as a parameter (now it is a 16-bit number) and an index with a scale |
+| `simplify` | shared in part: it has to be gone through for words of 16 bits and longs of two halves; 25 of its 1501 lines name far pointers or segments |
+| `in_order` | new: the 16-bit order is by declaration, the 32-bit one is the open question above |
+| `Liveness` in `allocate` | shared, moved to a file of its own |
+| `allocate`, `kept`, `spill` | new: colouring |
+| `lower`, `machine`, `tidy` | new: other instructions, addresses with base, index and scale, no segments. `tidy`'s frame of passes can serve as the example |
+
+What is shared would move to a folder `codegen`. That touches files others work on, so it is done in one step of its own, when they are merged; `codegen32` can begin without it.
+
+New in `codegen32`:
+
+- **Colouring.** Every value is a node. Among those with fewer neighbours than there are registers the one with most is set aside first; when there are none, the one that
+  costs least to keep in memory. They get their registers in the opposite order, each the first free one. Two measures of cost are tried, by neighbour and plain, and the cheaper result
+  is kept. Only the order of the registers is confirmed by the comparison so far; the rest is a theory to be tested in step 3.
+- **The frame** is chosen after the registers, for only then is it known what stays on the stack. Every reference to the stack therefore stays a symbol, with the depth of the
+  pushes before it, until then.
+- **Size or speed** is one setting that the passes ask, not two generators. The version (2.0 or 4.0) is another, for the few rules above.
+- **Order of instructions**, a pass at the end: loads are moved in between others. Its rules are not measured yet.
+- What it does not know it refuses, as `codegen16` does, and Open Watcom's generator takes the function.
+
+Steps, each measured by the count above:
+
+1. The way in: the hook that hands functions over, for the 386 target; everything is refused. The count must stay 119.
+2. Straight integer code with `__stdcall` and `__cdecl` parameters, globals and pointers, calls, the ESP frame; `/O1` first.
+3. Colouring, saved registers, the EBP frame.
+4. Branches, truth values, one exit or many, switches.
+5. Loops, then what `/O2` adds: `lea` chains, library functions written out.
+6. Bytes and words, records, 64-bit integers, floating point.
+7. The rules of 4.0; C++ and exceptions after that.
+
 ## Order of work
 
 1. **The comparison**, and SHELL's missing result. Done: SHELL's header named the data segment's selector twice and lacked a macro.
@@ -231,7 +320,7 @@ Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 wit
 3. **16-bit, the rest of the language:** 32-bit integers, `switch`, records as values, bit fields, `_based`, `_huge`, floating point, `_asm`.
 4. **16-bit, registers and loops:** which value gets which register, and what `/Ox` does to loops.
 5. **32-bit pointers in 16-bit code**, which about 500 functions of USER need.
-6. **32-bit code** beside Visual C++ 1.10, 2.0, 2.1 and 4.0: the same generator with a second table of instructions and registers.
+6. **32-bit code** beside Visual C++ 2.0 and 4.0, in the steps above.
 7. **C++**, after the C lanes hold.
 
 When codegen16 takes every function of a lane, Open Watcom's generator for that lane is deleted.
