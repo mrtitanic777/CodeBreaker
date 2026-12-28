@@ -272,6 +272,19 @@ private:
         n->value = size;
         return( n );
     }
+    Node* record_argument( TREEPTR parm )
+    {
+        const int size = static_cast<int>( SizeOfArg( front_, parm->op.u2.result_type ) );
+        bool whole = false;
+        Node* from = record_address( parm->right, whole );
+        const bool is_volatile = ( parm->right->op.flags & OPFLAG_VOLATILE ) != 0;
+        // one of a byte or a word is that number
+        if( size <= 2 ) return( load( from, size == 1 ? Type::U8 : Type::U16, is_volatile ) );
+        Node* n = make( Op::Record, Type::Void, from );
+        n->value = size;
+        n->is_volatile = is_volatile;
+        return( n );
+    }
     // The address of an element of an array.
     Node* element_address( TREEPTR t )
     {
@@ -578,7 +591,7 @@ private:
             TYPEPTR to = *parm++;
             SkipTypedefs( to );
             if( to->decl_type == TYP_DOT_DOT_DOT ) return;
-            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && !is_record( to ) && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
         }
     }
 
@@ -588,7 +601,8 @@ private:
         Node* n = f_.make( Op::Call, type );
         for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
             if( parm->op.opr != OPR_PARM ) throw NotTaken( "a call of another form" );
-            n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
+            if( is_record( parm->op.u2.result_type ) ) n->arguments.push_back( record_argument( parm ) );
+            else n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );

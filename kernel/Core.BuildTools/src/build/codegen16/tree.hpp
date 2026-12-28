@@ -42,6 +42,7 @@ enum class Op : std::uint8_t {
     MakeFar,          // the segment a, the offset b
     Call,             // a: the function's address; arguments in the order of the C
     Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
+    Record,           // the `value` bytes of a record at the address a, as an argument
 };
 
 enum class Relation : std::uint8_t { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };

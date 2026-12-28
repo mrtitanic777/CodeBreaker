@@ -427,7 +427,7 @@ private:
             call(e);
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: break;
+        case Op::MakeFar: case Op::Copy: case Op::Record: break;
         }
         throw NotYet("an operator of 2 bytes");
     }
@@ -1503,6 +1503,7 @@ private:
 
     // --- calls ---
     int push(const Node& e) {
+        if (e.op == Op::Record) return push_record(e);
         if (is_pair(e.type)) {
             Pair p;
             if (e.op == Op::MakeFar && e.a->op == Op::SegmentRegister) {
@@ -1607,6 +1608,101 @@ private:
         return false;
     }
 
+    // Whether ES was given this segment register already, in a straight run of instructions up to here.
+    bool es_holds(Reg segment) const {
+        const std::vector<Ins>& code = out_.code;
+        for (std::size_t i = code.size(); i-- > 1;) {
+            const Ins& x = code[i];
+            if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Call || x.op == Mop::CallThrough) return false;
+            const std::vector<Reg> written = effects_of(x).writes;
+            if (segment == DS && std::find(written.begin(), written.end(), DS) != written.end()) return false;
+            if (std::find(written.begin(), written.end(), ES) == written.end()) continue;
+            const Ins& before = code[i - 1];
+            if (x.op == Mop::Pop) return before.op == Mop::Push && before.a == in(segment);
+            return x.op == Mop::Mov && before.op == Mop::Mov && before.a == x.b && before.b == in(segment);
+        }
+        return false;
+    }
+    // The registers of the end read from, before SI and DS are given them.
+    struct Source {
+        Operand si, ds;         // a word each
+        Operand read;           // or the place whose address SI is to have
+        bool through_ax = false;
+    };
+    Source source(const Node& from, const End& s, bool ax_is_taken, bool ax_has_address) {
+        Source r = {};
+        const std::size_t start = out_.code.size();
+        if (s.far) {
+            if (const auto name = far_name(s)) {
+                r.ds = kept_word(name->high, ax_has_address ? DX : AX);
+                r.si = name->low;
+            } else {
+                const Pair p = fresh_pair(from);
+                r.si = p.low;
+                r.ds = p.high;
+                for (const Operand& half : {r.si, r.ds}) of(half.reg).allowed &= kBytes;
+                if (ax_is_taken) {   // (it has the address written to)
+                    of(r.si.reg).like = DX;
+                    of(r.ds.reg).like = BX;
+                }
+                for (std::size_t i = start; i < out_.code.size(); ++i)
+                    if (out_.code[i].op == Mop::Add) out_.code[i].at_once = !f_.favour_size;
+            }
+            r.through_ax = true;
+        } else if (s.kind == End::Kind::Number) r.si = address_of(s.parts.symbol, s.parts.value);
+        else if (s.kind == End::Kind::Argument || s.kind == End::Kind::Pointer) {
+            r.si = value(*s.parts.terms[0]);
+            if (!r.si.is_register()) {
+                r.si = kept_word(r.si, ax_is_taken ? DX : AX);
+                r.through_ax = true;
+            }
+        } else r.read = place(from);
+        return r;
+    }
+    void load_source(const Source& r) {
+        if (r.read.is_memory()) {
+            Operand at = r.read;
+            at.segment = kNoReg;
+            emit(Mop::Lea, 2, in(SI), at);
+        } else move_word(SI, r.si);
+    }
+    // `size` bytes from DS:SI to ES:DI.
+    void move_string(int size) {
+        const int words = size / 2;
+        if (words >= 5) {
+            move_word(CX, immediate(words));
+            emit(Mop::RepMovs, 2);
+        } else
+            for (int i = 0; i < words; ++i) emit(Mop::Movs, 2);
+        if (size & 1) emit(Mop::Movs, 1);
+    }
+
+    // A record pushed as an argument, in whole words: one of odd size takes the byte after it along.
+    int push_record(const Node& e) {
+        const Node& from = *e.a;
+        const int bytes = (e.value + 1) & ~1;
+        if (bytes <= 10) {   // a word at a time, the last one first
+            const Operand m = place(from, e.is_volatile);
+            for (int at = bytes - 2; at >= 0; at -= 2) emit(Mop::Push, 2, at ? further(m, at) : m);
+            return bytes;
+        }
+        const End s = end_of(from);
+        const bool stack_source = s.in_stack && f_.floating_stack;
+        const bool other_segment = s.far || stack_source;
+        const Source r = source(from, s, false, false);
+        emit(Mop::Sub, 2, in(SP), immediate(bytes));
+        if (other_segment) emit(Mop::Push, 2, in(DS));
+        load_source(r);
+        move_word(DI, in(SP));
+        if (other_segment) emit(Mop::Add, 2, in(DI), immediate(2)).at_once = !f_.favour_size;
+        if (!es_holds(SS)) push_pop(SS, ES);
+        if (s.far) move_word(DS, r.ds);
+        else if (stack_source) push_pop(SS, DS);
+        move_string(bytes);
+        if (other_segment) emit(Mop::Pop, 2, in(DS));
+        return bytes;
+    }
+
     void copy_record(const Node& e) {
         const Node &to = *e.a, &from = *e.b;
         const int size = e.value;
@@ -1641,33 +1737,7 @@ private:
         }
         const std::size_t after_destination = out_.code.size();
         // then the one read from
-        Operand si = {}, ds = {}, read = {};
-        bool through_ax = false;
-        if (s.far) {
-            if (const auto name = far_name(s)) {
-                ds = kept_word(name->high, d.kind == End::Kind::Number ? DX : AX);
-                si = name->low;
-            } else {
-                const Pair p = fresh_pair(from);
-                si = p.low;
-                ds = p.high;
-                for (const Operand& half : {si, ds}) of(half.reg).allowed &= kBytes;
-                if (di.kind != Operand::Kind::None) {   // (AX has the address written to)
-                    of(si.reg).like = DX;
-                    of(ds.reg).like = BX;
-                }
-                for (std::size_t i = after_destination; i < out_.code.size(); ++i)
-                    if (out_.code[i].op == Mop::Add) out_.code[i].at_once = !f_.favour_size;
-            }
-            through_ax = true;
-        } else if (s.kind == End::Kind::Number) si = address_of(s.parts.symbol, s.parts.value);
-        else if (s.kind == End::Kind::Argument || s.kind == End::Kind::Pointer) {
-            si = value(*s.parts.terms[0]);
-            if (!si.is_register()) {
-                si = kept_word(si, di.kind == Operand::Kind::None ? AX : DX);
-                through_ax = true;
-            }
-        } else read = place(from);
+        const Source r = source(from, s, di.kind != Operand::Kind::None, d.kind == End::Kind::Number);
         if (written.is_memory() && written.segment == ES && writes_es(after_destination)) throw NotYet("two far records reached through memory");
         // the registers
         if (other_segment) emit(Mop::Push, 2, in(DS));
@@ -1679,14 +1749,13 @@ private:
                 else emit(Mop::Lea, 2, in(DI), written);
             } else move_word(DI, di);
         }
-        if (read.is_memory()) {
-            read.segment = kNoReg;
-            emit(Mop::Lea, 2, in(SI), read);
-        } else move_word(SI, si);
+        load_source(r);
         bool stack_is_set = false;
         if (!d.far) {
             const Reg segment = d.in_stack ? SS : DS;
-            if (d.kind != End::Kind::Worked || through_ax || f_.favour_size) push_pop(segment, ES);
+            if (es_holds(segment) && !(stack_source && segment == SS)) {
+                // (nothing to do)
+            } else if (d.kind != End::Kind::Worked || r.through_ax || f_.favour_size) push_pop(segment, ES);
             else {
                 const Operand t = kept_word(in(segment), AX);
                 move_word(ES, t);
@@ -1696,17 +1765,11 @@ private:
                 }
             }
         } else if (es.kind != Operand::Kind::None) move_word(ES, es);
-        if (s.far) move_word(DS, ds);
+        if (s.far) move_word(DS, r.ds);
         else if (stack_source && !stack_is_set) push_pop(SS, DS);
         if (late && d.far) emit(Mop::Les, 2, in(DI), place(*to.a));   // (the pointer is in the frame: SS reaches it whatever DS is)
         if (late && !d.far) move_word(DI, value(*d.parts.terms[0]));
-        const int words = size / 2;
-        if (words >= 5) {
-            move_word(CX, immediate(words));
-            emit(Mop::RepMovs, 2);
-        } else
-            for (int i = 0; i < words; ++i) emit(Mop::Movs, 2);
-        if (size & 1) emit(Mop::Movs, 1);
+        move_string(size);
         if (other_segment) emit(Mop::Pop, 2, in(DS));
     }
 
