@@ -433,8 +433,12 @@ private:
             return t;
         }
         case Op::Cast: return converted(e, like, allowed);
-        case Op::Add: case Op::Sub: return sum(e, like, allowed);
-        case Op::And: case Op::Or: case Op::Xor: return bits(e, like, allowed);
+        case Op::Add: case Op::Sub:
+            if (const auto made = word_of_bytes(e, like, allowed)) return *made;
+            return sum(e, like, allowed);
+        case Op::And: case Op::Or: case Op::Xor:
+            if (const auto made = word_of_bytes(e, like, allowed)) return *made;
+            return bits(e, like, allowed);
         case Op::Mul: return product(e, like, allowed);
         case Op::Div: case Op::Mod: return quotient(e, like, allowed);
         case Op::Shl: case Op::Shr: return shifted(e, like, allowed);
@@ -546,6 +550,78 @@ private:
     }
 
     // A sum: Microsoft C takes its parts from the last to the first, starting with one that is not subtracted.
+    // --- a word made of two bytes: `h << 8 | l` with an `l` that is no more than a byte ---
+    // One of the bytes: a number, a byte of memory that is reached by name, or what `e` is worked out to.
+    struct Byte {
+        const Node* e = nullptr;
+        int half = 0;            // of what is in memory: 0 the first byte, 1 the next
+        bool in_memory = false, of_frame = false;
+        std::optional<std::int32_t> number;
+
+        bool is_worked_out() const { return !in_memory && !number; }
+    };
+    std::optional<Byte> byte_of(const Node& e, int half) const {
+        const Node* x = &e;
+        while (half == 0 && x->op == Op::Cast) x = x->a;
+        if (x->op == Op::Constant) return Byte{x, half, false, false, (x->value >> (8 * half)) & 0xFF};
+        if (x->op == Op::Load && !x->is_volatile && size_of(x->type) > half && x->a->type != Type::Far && (x->a->op == Op::GlobalAddress || x->a->op == Op::LocalAddress)) {
+            if (register_at(*x->a) || pair_at(*x->a)) return std::nullopt;
+            return Byte{x, half, true, x->a->op == Op::LocalAddress, std::nullopt};
+        }
+        if (half != 0 || size_of(x->type) > 2 || x->op == Op::Load || x->is_volatile || work(*x) == Work::None) return std::nullopt;
+        return Byte{x, 0, false, false, std::nullopt};
+    }
+    std::optional<Byte> high_byte(const Node& e) const {
+        const Node* x = &e;
+        while (x->op == Op::Cast && size_of(x->a->type) == 2 && size_of(x->type) == 2) x = x->a;
+        if (size_of(x->type) != 2) return std::nullopt;
+        if (x->op == Op::Constant && x->value != 0 && (x->value & 0xFF) == 0) return byte_of(*x, 1);
+        if (!x->b || x->b->op != Op::Constant) return std::nullopt;
+        if ((x->op == Op::Shl && x->b->value == 8) || (x->op == Op::Mul && x->b->value == 256)) return byte_of(*x->a, 0);
+        if (x->op == Op::And && low_word(x->b->value) == low_word(0xFF00) && x->a->op == Op::Load) return byte_of(*x->a, 1);
+        return std::nullopt;
+    }
+    std::optional<Byte> low_byte(const Node& e) const {
+        const Node* x = &e;
+        while (x->op == Op::Cast && size_of(x->a->type) == 2 && size_of(x->type) == 2) x = x->a;
+        if (x->op == Op::Constant) return x->value > 0 && x->value <= 0xFF ? byte_of(*x, 0) : std::nullopt;
+        if (x->op == Op::Cast && x->a->type == Type::U8 && size_of(x->type) == 2) return byte_of(*x->a, 0);
+        if (x->op == Op::And && x->b->op == Op::Constant && x->b->value == 0xFF) return byte_of(*x->a, 0);
+        return std::nullopt;
+    }
+    std::optional<Operand> word_of_bytes(const Node& e, Reg like, RegSet allowed) {
+        if (size_of(e.type) != 2 || (e.op != Op::Or && e.op != Op::Add) || !(allowed & kBytes)) return std::nullopt;
+        auto high = high_byte(*e.a), low = low_byte(*e.b);
+        if (!high || !low) {
+            high = high_byte(*e.b);
+            low = low_byte(*e.a);
+        }
+        if (!high || !low || (high->number && low->number) || (high->is_worked_out() && low->is_worked_out())) return std::nullopt;
+        const auto put_byte = [&](Reg t, const Byte& b, Operand::Part part, bool first) {
+            const Operand from = b.number ? immediate(static_cast<std::int8_t>(*b.number)) : further(place(*b.e->a, false), b.half);
+            emit(Mop::Mov, 1, in(t, part), from).whole = first;
+        };
+        if (high->is_worked_out()) {   // it makes room for the other one
+            const Operand v = fresh(*high->e, AX);
+            const Reg kept = temp(kBytes, CX), t = temp(static_cast<RegSet>(allowed & kBytes), like == kNoReg ? AX : like);
+            of(v.reg).allowed &= kBytes;
+            emit(Mop::Mov, 2, in(kept), in(v.reg));
+            put_byte(t, *low, Operand::Part::Low, true);
+            emit(Mop::Mov, 1, in(t, Operand::Part::High), in(kept, Operand::Part::Low));
+            return in(t);
+        }
+        if (low->is_worked_out()) {
+            const Operand v = fresh(*low->e, AX, static_cast<RegSet>(allowed & kBytes));
+            put_byte(v.reg, *high, Operand::Part::High, false);
+            return in(v.reg);
+        }
+        const Reg t = temp(static_cast<RegSet>(allowed & kBytes), like == kNoReg ? AX : like);
+        const bool high_first = high->number || (!low->number && !high->of_frame && low->of_frame);
+        put_byte(t, high_first ? *high : *low, high_first ? Operand::Part::High : Operand::Part::Low, true);
+        put_byte(t, high_first ? *low : *high, high_first ? Operand::Part::Low : Operand::Part::High, false);
+        return in(t);
+    }
+
     Operand sum(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         std::vector<Term> terms;
@@ -641,10 +717,18 @@ private:
         const Node *first = e.b, *second = e.a;
         if (work(*first) == Work::None && work(*second) == Work::Some && (second->op != Op::Load || by_pointer(*second->a))) std::swap(first, second);
         if (work(*first) < Work::NeedsAx && work(*second) >= Work::NeedsAx) std::swap(first, second);
+        // (`h << 8 | l`: the high byte first)
+        const bool of_bytes = op == Mop::Or && size == 2 && second == e.a && second->op == Op::Shl && second->b->op == Op::Constant && second->b->value == 8;
+        if (of_bytes && work(*first) == Work::Some && work(*second) == Work::Some) std::swap(first, second);
         Operand kept;
         if (work(*first) >= Work::NeedsAx && work(*second) >= Work::NeedsAx) {
-            if (!has_call(e)) std::swap(first, second);   // the left one first, unless there are calls
+            if (!has_call(e) || of_bytes) std::swap(first, second);   // the left one first, unless there are calls
             kept = fresh(*first);
+            if (has_call(*second) && size == 2) {   // (it is put into the frame when it is ready, not at every step)
+                const Reg ready = temp(kWords);
+                emit(Mop::Mov, 2, in(ready), kept);
+                kept = in(ready);
+            }
             const Operand t = fresh(*second, like, allowed);
             emit(op, size, t, kept);
             return t;
@@ -658,7 +742,23 @@ private:
         const int size = size_of(e.type);
         if (size != 2) throw NotYet("a product of bytes");
         if (e.b->op == Op::Constant) {
+            // (a number below 0: the other sign's product, and that turned over)
+            if (const auto over = static_cast<std::int16_t>(e.b->value); over < 0 && over != INT16_MIN) {
+                Node number = *e.b, other = e;
+                number.value = -over;
+                other.b = &number;
+                const Operand t = number.value == 1 ? fresh(*e.a, like, allowed) : fresh(other, like, allowed);
+                emit(Mop::Neg, 2, t);
+                return t;
+            }
             if (const auto n = power_of_two(e.b->value)) {
+                if (*n == 8 && (allowed & kBytes)) {
+                    Node by = *e.b, shift = e;
+                    by.value = 8;
+                    shift.op = Op::Shl;
+                    shift.b = &by;
+                    return shifted_by_byte(shift, like, allowed);
+                }
                 const Operand t = fresh(*e.a, like, allowed);
                 if (*n) emit(Mop::Shl, 2, t, immediate(*n));
                 return t;
@@ -686,7 +786,7 @@ private:
         const bool with_sign = is_signed(e.type), wants_rest = e.op == Op::Mod;
         if (size_of(e.type) != 2) throw NotYet("a quotient of bytes");
         if (e.b->op == Op::Constant) {
-            if (const auto n = power_of_two(e.b->value); n && (!with_sign || e.b->value > 0)) {
+            if (const auto n = power_of_two(e.b->value); n && (!with_sign || (e.b->value > 0 && !(wants_rest && f_.processor < 1)))) {
                 if (!with_sign) {
                     const Operand t = fresh(*e.a, like, allowed);
                     if (wants_rest) emit(Mop::And, 2, t, immediate(low_word(e.b->value - 1)));
@@ -784,8 +884,19 @@ private:
             emit(Mop::Cbw, 2);
             return taken(AX, like, allowed);
         }
-        const Reg t = fresh(*e.a, like, static_cast<RegSet>(allowed & kBytes)).reg;
         const bool left = e.op == Op::Shl;
+        const Node* source = e.a;
+        while (source->op == Op::Cast) source = source->a;
+        if (left && source->op == Op::Load && !source->is_volatile && !register_at(*source->a) && !pair_at(*source->a)) {   // only its low byte is read
+            const Reg t = temp(static_cast<RegSet>(allowed & kBytes), like);
+            const Operand m = place(*source->a, false);
+            const bool of_frame = m.local >= 0 || (m.base != kNoReg && m.index == kNoReg);
+            if (of_frame) emit(Mop::Sub, 1, low(t), low(t)).whole = true;
+            emit(Mop::Mov, 1, high(t), m).whole = !of_frame;
+            if (!of_frame) emit(Mop::Sub, 1, low(t), low(t));
+            return in(t);
+        }
+        const Reg t = fresh(*e.a, like, static_cast<RegSet>(allowed & kBytes)).reg;
         emit(Mop::Mov, 1, left ? high(t) : low(t), left ? low(t) : high(t)).whole = true;
         emit(Mop::Sub, 1, left ? low(t) : high(t), left ? low(t) : high(t)).whole = false;
         return in(t);
@@ -1682,6 +1793,30 @@ private:
         if (f_.locals[local].parameter) return false;
         return f_.locals[local].home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& l) { return l.home == static_cast<int>(local); });
     }
+    // The 8086 pushes no numbers.
+    Pair numbers_in_registers(const Pair& p) {
+        const Operand low = in(temp(kWords, AX));
+        if (p.low.is_constant() && p.high.is_constant()) {
+            if (p.low.value == 0 && p.high.value == 0) {
+                emit(Mop::Sub, 2, low, low);
+                return {low, low};
+            }
+            if (p.high.value == (static_cast<std::int16_t>(p.low.value) < 0 ? -1 : 0)) {
+                emit(Mop::Mov, 2, in(AX), p.low);
+                emit(Mop::Cwd, 2);
+                return {in(AX), in(DX)};
+            }
+        }
+        const auto load = [&](const Operand& to, const Operand& from) {
+            if (from.is_constant() && from.value == 0) emit(Mop::Xor, 2, to, to);
+            else emit(Mop::Mov, 2, to, from);
+            return to;
+        };
+        Pair out = p;
+        if (p.low.is_immediate()) out.low = load(low, p.low);
+        if (p.high.is_immediate()) out.high = load(in(temp(kWords, DX)), p.high);
+        return out;
+    }
     int push(const Node& e) {
         if (e.op == Op::Record) return push_record(e);
         if (is_pair(e.type)) {
@@ -1705,6 +1840,7 @@ private:
                 emit(Mop::Sub, 2, high, high);
                 p = {value(*word), high};
             } else p = pair(e);
+            if (f_.processor < 1 && (p.low.is_immediate() || p.high.is_immediate())) p = numbers_in_registers(p);
 
             emit(Mop::Push, 2, p.high);
             emit(Mop::Push, 2, p.low);

@@ -1,0 +1,64 @@
+/* switches: /AM /G0 /Ox; /AM /G0s /Oxs */
+extern int g;
+int m3(int a) { return a * 3; }
+int m5(int a) { return a * 5; }
+int m6(int a) { return a * 6; }
+int m7(int a) { return a * 7; }
+int m9(int a) { return a * 9; }
+int m10(int a) { return a * 10; }
+int m11(int a) { return a * 11; }
+int m12(int a) { return a * 12; }
+int m13(int a) { return a * 13; }
+int m14(int a) { return a * 14; }
+int m15(int a) { return a * 15; }
+int m17(int a) { return a * 17; }
+int m18(int a) { return a * 18; }
+int m20(int a) { return a * 20; }
+int m21(int a) { return a * 21; }
+int m22(int a) { return a * 22; }
+int m24(int a) { return a * 24; }
+int m25(int a) { return a * 25; }
+int m27(int a) { return a * 27; }
+int m28(int a) { return a * 28; }
+int m30(int a) { return a * 30; }
+int m31(int a) { return a * 31; }
+int m33(int a) { return a * 33; }
+int m36(int a) { return a * 36; }
+int m40(int a) { return a * 40; }
+int m42(int a) { return a * 42; }
+int m48(int a) { return a * 48; }
+int m50(int a) { return a * 50; }
+int m60(int a) { return a * 60; }
+int m63(int a) { return a * 63; }
+int m64(int a) { return a * 64; }
+int m65(int a) { return a * 65; }
+int m68(int a) { return a * 68; }
+int m72(int a) { return a * 72; }
+int m80(int a) { return a * 80; }
+int m96(int a) { return a * 96; }
+int m100(int a) { return a * 100; }
+int m112(int a) { return a * 112; }
+int m120(int a) { return a * 120; }
+int m127(int a) { return a * 127; }
+int m128(int a) { return a * 128; }
+int m129(int a) { return a * 129; }
+int m160(int a) { return a * 160; }
+int m192(int a) { return a * 192; }
+int m200(int a) { return a * 200; }
+int m240(int a) { return a * 240; }
+int m255(int a) { return a * 255; }
+int m256(int a) { return a * 256; }
+int m257(int a) { return a * 257; }
+int m384(int a) { return a * 384; }
+int m512(int a) { return a * 512; }
+int m768(int a) { return a * 768; }
+int m1000(int a) { return a * 1000; }
+int m1023(int a) { return a * 1023; }
+int g3(void) { return g * 3; }
+int g6(void) { return g * 6; }
+int g10(void) { return g * 10; }
+int g100(void) { return g * 100; }
+int n2(int a) { return a * -2; }
+int n3(int a) { return a * -3; }
+int n8(int a) { return a * -8; }
+int n10(int a) { return a * -10; }

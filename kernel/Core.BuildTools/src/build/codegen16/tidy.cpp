@@ -618,7 +618,8 @@ void use_known_numbers(Body& body) {
 
 // A word changed by a number that says something of one of its halves only: that half is changed.
 void use_one_half(Ins& ins) {
-    if (ins.size != 2 || (ins.op != Mop::And && ins.op != Mop::Or && ins.op != Mop::Xor) || !ins.b.is_constant() || ins.a.is_volatile) return;
+    const bool adds = ins.op == Mop::Add && ins.b.is_constant() && (ins.b.value & 0xFF) == 0;   // (nothing is carried out of the low half)
+    if (ins.size != 2 || (ins.op != Mop::And && ins.op != Mop::Or && ins.op != Mop::Xor && !adds) || !ins.b.is_constant() || ins.a.is_volatile) return;
     if (ins.a.is_register() ? !(kBytes & bit(ins.a.reg)) : !ins.a.is_memory()) return;
     const int nothing = ins.op == Mop::And ? 0xFF : 0, low = ins.b.value & 0xFF, high = (ins.b.value >> 8) & 0xFF;
     if ((low == nothing) == (high == nothing)) return;
@@ -1418,6 +1419,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         pushed += 2;
         places[*i] = -room - pushed;
     }
+    const bool moves_sp = room != 0 || pushed != 0 || kept != 0 || keeps_ds || std::ranges::any_of(code, [](const Ins& ins) {
+        return ins.op == Mop::Push || ins.op == Mop::Call || ins.op == Mop::CallThrough;
+    });
+    const std::size_t leave = f.processor >= 1 ? 1 : moves_sp ? 3 : 1;
     const auto after = [&](std::vector<Ins>& out, const Ins& ret) {
         if (f.load_ds && !windows) out.push_back(make(Mop::Pop, 2, in(DS)));
         for (const Reg r : {SI, DI})
@@ -1427,6 +1432,9 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             out.push_back(make(Mop::Pop, 2, in(DS)));
             out.push_back(make(Mop::Pop, 2, in(BP)));
             out.push_back(make(Mop::Dec, 2, in(BP)));
+        } else if (frame && f.processor < 1) {
+            if (moves_sp) out.push_back(make(Mop::Mov, 2, in(SP), in(BP)));
+            out.push_back(make(Mop::Pop, 2, in(BP)));
         } else if (frame) {
             out.push_back(make(Mop::Leave));
         }
@@ -1437,7 +1445,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     };
     // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
-    const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
+    const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
     skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);
@@ -1469,10 +1477,11 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         out.push_back(make(Mop::Inc, 2, in(BP)));
     }
     if (frame) {
-        if (room && !windows) out.push_back(make(Mop::Enter, 2, immediate(room)));
+        if (room && !windows && f.processor >= 1) out.push_back(make(Mop::Enter, 2, immediate(room)));
         else {
             out.push_back(make(Mop::Push, 2, in(BP)));
             out.push_back(make(Mop::Mov, 2, in(BP), in(SP)));
+            if (room && !windows) out.push_back(make(Mop::Sub, 2, in(SP), immediate(room)));
         }
     }
     if (windows) {

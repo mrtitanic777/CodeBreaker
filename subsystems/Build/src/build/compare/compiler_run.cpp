@@ -429,6 +429,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
         std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
         args.emplace_back("-od");
+        args.emplace_back("-s");   // (no stack checks, whose routine is not here, when the switches leave /Gs out)
     }
     args.emplace_back("-fo=r.obj");
     args.emplace_back("r.c");

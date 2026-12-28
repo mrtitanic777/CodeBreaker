@@ -344,6 +344,9 @@ private:
         const int w = ins.size == 2;
         for (const Operand* o : {&ins.a, &ins.b})
             if (ins.op != Mop::Lea) prefix(*o);
+        const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar;
+        const bool later = ins.op == Mop::Enter || ins.op == Mop::Leave || ins.op == Mop::ImulBy || (ins.op == Mop::Push && ins.a.is_immediate()) || (shifts && ins.b.is_constant() && ins.b.value != 1);
+        if (processor_ < 1 && later) impossible(ins);   // (the 8086 does not have it)
         switch (ins.op) {
         case Mop::Mov: mov(ins); break;
         case Mop::Add: case Mop::Or: case Mop::Adc: case Mop::Sbb: case Mop::And: case Mop::Sub: case Mop::Xor: case Mop::Cmp: arithmetic(ins); break;

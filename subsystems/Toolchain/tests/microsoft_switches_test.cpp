@@ -14,8 +14,9 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     };
     CB_CHECK((compiler_arguments("") == base));
     CB_CHECK((compiler_arguments("/AM /Gsw /Os") == with({"-mm", "-s", "-zW", "-os"})));
-    CB_CHECK((compiler_arguments("-AL /G2 /Ox") == with({"-ml", "-2", "-obmilr"})));
-    CB_CHECK((compiler_arguments("/Oxs") == with({"-obmilr", "-os"})));
+    CB_CHECK((compiler_arguments("-AL /G2 /Ox") == with({"-ml", "-2", "-obmilr", "-s"})));
+    CB_CHECK((compiler_arguments("/Oxs") == with({"-obmilr", "-os", "-s"})));
+    CB_CHECK((compiler_arguments("/Gs /Ox") == with({"-s", "-obmilr"})));
     CB_CHECK((compiler_arguments("/Od") == with({"-od"})));
     CB_CHECK((compiler_arguments("/Ot") == with({"-ot"})));
     CB_CHECK((compiler_arguments("/AX /Zi /c") == with({"-mm"})));   // an unknown model is medium; other switches are not mapped

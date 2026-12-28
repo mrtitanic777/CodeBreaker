@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "build/codegen16/allocate.hpp"
+#include "build/codegen16/early_processors.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/repeated.hpp"
 #include "build/codegen16/simplify.hpp"
@@ -231,6 +232,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].passed >= 0) homes[i] = stays[i] != kNoReg ? bit(stays[i]) : static_cast<RegSet>(bit(SI) | bit(DI));
     Lowered low = lower(f, in_register, homes);
+    if (f.processor < 1) use_early_instructions(low, f.favour_size);
     for (Virtual& v : low.virtuals) {
         if (v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
         const Use& u = uses[static_cast<std::size_t>(v.local)];

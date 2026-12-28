@@ -138,8 +138,15 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   to, else the register it was copied to (`names_of_ax.c`). `or si,ax` gives SI a value of its own.
 - A parameter whose own value is never read is a variable like any other (`replaced_parameters.c`).
 - After `or ax,ax` and `jnz`, AX is known to be 0, so `return 0` there needs no `xor ax,ax`.
-- Not followed, being mistakes: `(long)(p * -100) >> 16` is the constant 0 with Microsoft C 8, though it is -1 for a product below 0, and
+- Not followed, being mistakes: `(long)(p * -100) >> 16` is the constant 0 with Microsoft C 8, though it is -1 for a product below 0
+  (`(long)(p * 32767) >> 16` is the sign of `-p` for it), and
   `0 <= -u` with `u` unsigned is asked as `u == 0`, though it always holds. Ours gives what C says.
+- A word made of two bytes, `h << 8 | l`, is loaded byte by byte when at least one of them is a number or is in memory reached by name: `mov al,[l]; mov ah,[h]`.
+  The high one goes first when it is a number, or when only the low one is in the frame. A high byte that was worked out makes room in CX first (`words_of_bytes.c`).
+- `x + 0x5900` is `add ah,0x59`; `x - 0x5900` stays `sub ax,0x5900` (`high_byte_changes.c`).
+- `/G0`: numbers are pushed through AX, shifts by 2 are two shifts and longer ones go by CL, and there is no `enter`, `leave` or `imul` by a number
+  (`early_processor*.c`).
+- Not done yet: the call of `__chkstk` that Microsoft C 8 makes in every function without `/Gs` and `/Ox`.
 - Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 

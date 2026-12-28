@@ -25,6 +25,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             const bool has_x = opts.find('x') != std::string_view::npos;
             out.push_back(opts == "d" ? "-od" : has_x ? "-obmilr" : "-o" + std::string(opts));
             if (has_x && opts.find('s') != std::string_view::npos) out.push_back("-os");
+            if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
     }
     return out;

@@ -433,7 +433,7 @@ private:
         const auto grown = []( Type a ) { return( own::size_of( a ) < 2 ? Type::I16 : a ); };
         const Type left = grown( type ), right = grown( by->type );
         const Type wide = shifts || own::size_of( left ) > own::size_of( right ) || ( own::size_of( left ) == own::size_of( right ) && !own::is_signed( left ) ) ? left : right;
-        if( works_on_low_bits( binary ) || ( binary == Op::Shr && own::size_of( type ) >= 2 ) || ( own::size_of( type ) == 4 && type == wide ) ) {
+        if( works_on_low_bits( binary ) || binary == Op::Shr || ( own::size_of( type ) == 4 && type == wide ) ) {
             if( type == Type::Far && binary != Op::Add && binary != Op::Sub ) throw NotTaken( "a change of a far pointer" );
             Node* n = make( Op::Update, type, address, cast( by, shifts || type == Type::Far ? Type::U16 : type ) );
             n->binary = binary;
