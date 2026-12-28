@@ -1,5 +1,6 @@
 #include "build/codegen16/machine.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <stdexcept>
@@ -69,7 +70,7 @@ Effects effects_of(const Ins& ins) {
         write(o);
     };
     switch (ins.op) {
-    case Mop::Mov: read(ins.b); write(ins.a); break;
+    case Mop::Mov: case Mop::Movsx: read(ins.b); write(ins.a); break;
     case Mop::Lea:
         for (const Reg r : {ins.b.base, ins.b.index})
             if (r != kNoReg) e.reads.push_back(r);
@@ -98,14 +99,14 @@ Effects effects_of(const Ins& ins) {
         read(ins.a);
         e.reads.push_back(AX);
         e.writes.push_back(AX);
-        if (ins.size == 2) e.writes.push_back(DX);
+        if (ins.size != 1) e.writes.push_back(DX);
         e.writes.push_back(FLAGS);
         break;
     case Mop::Div: case Mop::Idiv:
         read(ins.a);
         e.reads.push_back(AX);
         e.writes.push_back(AX);
-        if (ins.size == 2) {
+        if (ins.size != 1) {
             e.reads.push_back(DX);
             e.writes.push_back(DX);
         }
@@ -116,7 +117,7 @@ Effects effects_of(const Ins& ins) {
         [[fallthrough]];
     case Mop::Shl: case Mop::Shr: case Mop::Sar: read(ins.b); change(ins.a); e.writes.push_back(FLAGS); break;
     case Mop::Cbw: e.reads.push_back(AX); e.writes.push_back(AX); break;
-    case Mop::Cwd: e.reads.push_back(AX); e.writes.push_back(DX); break;
+    case Mop::Cwd: case Mop::Cdq: e.reads.push_back(AX); e.writes.push_back(DX); break;
     case Mop::Push: read(ins.a); e.writes_memory = true; break;
     case Mop::Pop: write(ins.a); e.reads_memory = true; break;
     case Mop::Xchg: change(ins.a); change(ins.b); break;
@@ -249,15 +250,20 @@ private:
         if (o.symbol != 0) fixup(o);
         else word(o.value);
     }
+    void number(const Operand& o, const Ins& ins) {   // an immediate of the instruction's size
+        if (ins.size == 1) byte(o.value);
+        else place(o);
+        if (ins.size == 4) word(o.value >> 16);
+    }
     static bool is_plain(const Operand& o) { return o.is_memory() && o.base == kNoReg && o.index == kNoReg; }
     static bool is_accumulator(const Operand& o) { return o.is_register() && o.reg == AX && o.part != Operand::Part::High; }
-    static bool fits_byte(const Operand& o) {
-        const auto v = static_cast<std::int16_t>(o.value);
+    static bool fits_byte(const Operand& o, int size = 2) {
+        const std::int32_t v = size == 4 ? o.value : static_cast<std::int16_t>(o.value);
         return o.is_constant() && v >= -128 && v <= 127;
     }
 
     void mov(const Ins& ins) {
-        const int w = ins.size == 2;
+        const int w = ins.size != 1;
         const Operand &a = ins.a, &b = ins.b;
         if (b.is_immediate()) {
             if (a.is_register() && !is_segment(a.reg)) {
@@ -266,8 +272,7 @@ private:
                 byte(0xC6 | w);
                 operand(0, a, ins);
             }
-            if (w) place(b);
-            else byte(b.value);
+            number(b, ins);
         } else if (a.is_register() && is_segment(a.reg)) {
             byte(0x8E);
             operand(number(a), b, ins);
@@ -290,23 +295,21 @@ private:
     }
 
     void arithmetic(const Ins& ins) {
-        const int w = ins.size == 2, n = static_cast<int>(ins.op) - static_cast<int>(Mop::Add);
+        const int w = ins.size != 1, n = static_cast<int>(ins.op) - static_cast<int>(Mop::Add);
         const Operand &a = ins.a, &b = ins.b;
         if (b.is_immediate()) {
             // (the accumulator's own form is as long as the short one, and it is what Microsoft C writes, but for adc and sbb)
-            if (w && fits_byte(b) && !(is_accumulator(a) && ins.op != Mop::Adc && ins.op != Mop::Sbb)) {
+            if (w && fits_byte(b, ins.size) && !(is_accumulator(a) && ins.op != Mop::Adc && ins.op != Mop::Sbb)) {
                 byte(0x83);
                 operand(n, a, ins);
                 byte(b.value);
             } else if (is_accumulator(a)) {
                 byte(n << 3 | 4 | w);
-                if (w) place(b);
-                else byte(b.value);
+                number(b, ins);
             } else {
                 byte(0x80 | w);
                 operand(n, a, ins);
-                if (w) place(b);
-                else byte(b.value);
+                number(b, ins);
             }
         } else if (a.is_register()) {
             byte(n << 3 | 2 | w);
@@ -318,7 +321,7 @@ private:
     }
 
     void shift(const Ins& ins) {
-        const int w = ins.size == 2;
+        const int w = ins.size != 1;
         int n = 0;
         switch (ins.op) {
         case Mop::Shl: n = 4; break;
@@ -341,10 +344,11 @@ private:
     }
 
     void one(const Ins& ins, bool is_long) {
-        const int w = ins.size == 2;
+        const int w = ins.size != 1;
         if (ins.size == 4) {
-            if (processor_ < 3 || ins.op != Mop::Push || !ins.a.is_memory()) impossible(ins);
-            byte(0x66);
+            const bool of_address = std::ranges::any_of(std::array{&ins.a, &ins.b}, [](const Operand* o) { return o->is_immediate() && o->symbol != 0; });
+            if (processor_ < 3 || of_address) impossible(ins);
+            if (ins.op != Mop::RepMovs) byte(0x66);
         }
         for (const Operand* o : {&ins.a, &ins.b})
             if (ins.op != Mop::Lea) prefix(*o);
@@ -361,8 +365,7 @@ private:
                     byte(0xF6 | w);
                     operand(0, ins.a, ins);
                 }
-                if (w) place(ins.b);
-                else byte(ins.b.value);
+                number(ins.b, ins);
             } else {
                 byte(0x84 | w);
                 if (ins.b.is_register()) operand(number(ins.b), ins.a, ins);
@@ -392,15 +395,20 @@ private:
             break;
         case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rcl: case Mop::Rcr: shift(ins); break;
         case Mop::Cbw: byte(0x98); break;
-        case Mop::Cwd: byte(0x99); break;
+        case Mop::Cwd: case Mop::Cdq: byte(0x99); break;
+        case Mop::Movsx:
+            byte(0x0F);
+            byte(0xBF);
+            operand(number(ins.a), ins.b, ins);
+            break;
         case Mop::Push:
             if (ins.a.is_immediate()) {
-                if (fits_byte(ins.a)) {
+                if (fits_byte(ins.a, ins.size)) {
                     byte(0x6A);
                     byte(ins.a.value);
                 } else {
                     byte(0x68);
-                    place(ins.a);
+                    number(ins.a, ins);
                 }
             } else if (ins.a.is_register()) {
                 if (is_segment(ins.a.reg)) byte(0x06 + 8 * (ins.a.reg - ES));
@@ -494,6 +502,7 @@ private:
         case Mop::Movs: byte(0xA4 | w); break;
         case Mop::RepMovs:
             byte(0xF3);
+            if (ins.size == 4) byte(0x66);
             byte(0xA4 | w);
             break;
         case Mop::Nothing: byte(0x90); break;
@@ -537,9 +546,9 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 45> kNames{
+    static constexpr std::array<std::string_view, 47> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
-        "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
+        "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
         "label", "return", "enter", "leave", "movs", "repmovs", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {
