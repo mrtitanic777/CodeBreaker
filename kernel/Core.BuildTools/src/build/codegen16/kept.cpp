@@ -153,10 +153,17 @@ private:
         from_ax_ = false;
     }
     std::size_t variable(int local) const { return static_cast<std::size_t>(out_.variable[static_cast<std::size_t>(local)]); }
+    // Whether the second of two values that may change places is taken first (in_order.hpp).
+    static bool second_first(const Node& e) {
+        if (e.op != Op::Compare && e.op != Op::Add && e.op != Op::Mul && e.op != Op::And && e.op != Op::Or && e.op != Op::Xor) return false;
+        const auto just_read = [](const Node& x) { return x.op == Op::Load && x.a->op == Op::LocalAddress; };
+        return e.b->op != Op::Constant && (just_read(*e.a) || (e.op == Op::Add && e.a->op == Op::Add && just_read(*e.b)));
+    }
     void walk(const Node& e) {
         const bool direct = e.a && e.a->op == Op::LocalAddress && (e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update);
         if (direct && e.op != Op::Assign) read(variable(e.a->local));
-        for (const Node* k : {direct ? nullptr : e.a, e.b, e.c})
+        const bool turned = second_first(e);
+        for (const Node* k : {turned ? e.b : direct ? nullptr : e.a, turned ? e.a : e.b, e.c})
             if (k) walk(*k);
         // (as they are pushed)
         if (e.pascal || !e.registers.empty())

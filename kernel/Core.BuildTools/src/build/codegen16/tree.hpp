@@ -76,7 +76,7 @@ struct Node {
     Op op = Op::Constant;
     Type type = Type::Void;
     std::int32_t value = 0;
-    int local = -1;
+    int local = -1;                 // LocalAddress; Constant: the variable that has just been given this number
     SymbolId symbol = 0;
     Op binary = Op::Add;            // Update
     Relation relation = Relation::Equal;
@@ -86,6 +86,7 @@ struct Node {
     bool same_segment = false;      // Call: of a far function in the caller's own segment
     bool of_variable = false;       // Call: its result was put in a variable that has other values too
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
+    bool in_place = false;          // it is what `a *= b` gives
     Node* a = nullptr;
     Node* b = nullptr;
     Node* c = nullptr;
@@ -106,6 +107,7 @@ struct Step {
     int label = -1;                 // Label, Jump, Branch; Switch: the default one
     bool when = true;               // Branch: jumps when the value is not 0 (true) or is 0 (false)
     bool repeats = false;           // Branch: at the end of a loop, back to its start
+    bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
 };
 
@@ -113,6 +115,7 @@ struct Local {
     int size = 2;
     Type type = Type::I16;          // Void: a record or an array
     bool parameter = false;
+    int declared = 0;               // where its declaration stands among all others
     int offset = 0;                 // a parameter: its place after the return address
     int passed = -1;                // ... or the register it arrives in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX); -1: the stack
     bool is_volatile = false;
@@ -131,6 +134,7 @@ struct Local {
 
 struct Function {
     std::vector<Local> locals;      // the parameters too
+    std::vector<int> declared;      // where the declaration of SymbolId n + 1 stands among all others
     std::vector<Step> body;
     int labels = 0;                 // labels are numbers below this
     int spare_words = 0;            // words of the frame that nothing uses: Microsoft C leaves one for the times a loop is counted down

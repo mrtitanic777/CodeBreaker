@@ -89,6 +89,7 @@ struct Ins {
     bool lazy = false;              // a copy that is made as late as it can be
     bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
+    bool stays = false;             // Jump: what it leads to is not put in its place
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
     bool stores_argument = false;   // at the function's start: what a register holds of a parameter, put into the frame (a `push` in the end)

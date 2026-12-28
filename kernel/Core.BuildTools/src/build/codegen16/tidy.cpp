@@ -536,7 +536,7 @@ bool bring_nearer(Body& body) {
     const auto ends = [](const Ins& ins) { return ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable; };
     for (std::size_t i = 0; i < code.size(); ++i) {
         int label = -1;
-        if (code[i].op == Mop::Jump) label = code[i].label;
+        if (code[i].op == Mop::Jump && !code[i].stays) label = code[i].label;
         else if (code[i].op == Mop::JumpTable)
             for (std::size_t k = i; k-- > 0 && label < 0 && code[k].op != Mop::Label;)
                 if (code[k].op == Mop::JumpIf) label = code[k].label;
@@ -1133,7 +1133,7 @@ void end_at_once(Body& body, std::size_t way_out, int processor) {
     std::vector<Ins>& code = body.code;
     if (way_out > kShortEnd) return;
     for (std::size_t i = 0; i < code.size(); ++i) {
-        if (code[i].op != Mop::Jump) continue;
+        if (code[i].op != Mop::Jump || code[i].stays) continue;
         const auto label = std::find_if(code.begin(), code.end(), [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == code[i].label; });
         const auto from = std::find_if(label, code.end(), [](const Ins& ins) { return ins.op != Mop::Label; });
         const auto end = std::find_if(from, code.end(), [](const Ins& ins) { return ins.op == Mop::Return || ins.op == Mop::Label; });

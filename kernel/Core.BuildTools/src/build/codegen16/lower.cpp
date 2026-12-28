@@ -108,7 +108,11 @@ private:
     Virtual& of(Reg r) { return out_.virtuals[r - kFirstVirtual]; }
     int new_label() { return out_.labels++; }
     void put_label(int label) { emit(Mop::Label, 0).label = label; }
-    void jump(int label) { emit(Mop::Jump, 0).label = label; }
+    Ins& jump(int label) {
+        Ins& ins = emit(Mop::Jump, 0);
+        ins.label = label;
+        return ins;
+    }
     void jump_if(Condition c, int label) {
         Ins& ins = emit(Mop::JumpIf, 0);
         ins.condition = c;
@@ -655,6 +659,11 @@ private:
         } else {
             const auto first = std::find_if(terms.rbegin(), terms.rend(), [](const Term& t) { return !t.minus; });
             start = first == terms.rend() ? &terms.back() : &*first;
+            // (a variable in its register is added to one in the frame)
+            if (terms.size() == 2 && start->e->op == Op::Load && register_at(*start->e->a) && f_.locals[static_cast<std::size_t>(start->e->a->local)].passed < 0) {
+                Term& other = start == &terms[0] ? terms[1] : terms[0];
+                if (!other.minus && other.e->op == Op::Load && other.e->a->op == Op::LocalAddress && !register_at(*other.e->a)) start = &other;
+            }
             // one that is worked out, when the others are only read
             const auto worked = [&](const Term& t) { return work(*t.e) != Work::None; };
             if (std::count_if(terms.begin(), terms.end(), worked) == 1) {
@@ -775,6 +784,7 @@ private:
         }
         const Node *left = e.a, *right = e.b;
         if (left->op == Op::GlobalAddress || left->op == Op::CodeAddress || left->op == Op::SegmentOf) std::swap(left, right);
+        if (work(*left) >= Work::NeedsAx && work(*right) == Work::None) std::swap(left, right);   // `a * b * c`
         if (work(*left) >= Work::Some) {
             const Operand l = in_a_register(*left);
             put(AX, *right);
@@ -1019,6 +1029,12 @@ private:
         const int size = size_of(a.type);
         const bool with_sign = is_signed(a.type);
         if (b.op == Op::Constant) {
+            // (the variable that has just been given the number is at hand)
+            if (b.local >= 0 && size == 2 && home_[static_cast<std::size_t>(b.local)] != kNoReg && a.op == Op::Load && work(a) == Work::None && !register_at(*a.a)) {
+                const Operand x = value(a);
+                emit(Mop::Cmp, size, x, in(home_[static_cast<std::size_t>(b.local)]));
+                return condition_of(e.relation, with_sign);
+            }
             if (b.value == 0) {
                 test(a, with_sign && e.relation != Relation::Equal && e.relation != Relation::NotEqual);
                 return condition_of(e.relation, with_sign);
@@ -1093,7 +1109,7 @@ private:
         const auto called = [&](const Node& n) { return homed(n) && from_call_[static_cast<std::size_t>(n.a->local)]; };
         const auto comes_first = [&](const Node& n, const Operand& x, const Node& other) {
             if (size != 2) return false;
-            if (n.op != Op::Load) return x.is_memory();
+            if (n.op != Op::Load) return x.is_memory() || x.is_register();
             return called(n) && !called(other) && (x.is_register() || (x.is_memory() && x.local >= 0));
         };
         if (work(b) >= Work::NeedsAx || (work(b) == Work::Some && work(a) == Work::None)) {
@@ -1110,7 +1126,7 @@ private:
         if (homed(b) && !homed(a)) {   // the one in memory beside the one in a register
             const Operand y = value(b);
             const Operand x = value(a);
-            if (comes_first(b, x, a) || (at_bottom_ && x.is_memory() && x.local >= 0)) {
+            if (comes_first(b, x, a) || (at_bottom_ && x.is_memory())) {
                 emit(Mop::Cmp, size, y, x);
                 return condition_of(swapped(e.relation), with_sign);
             }
@@ -1119,9 +1135,14 @@ private:
                 return condition_of(e.relation, with_sign);
             }
         }
+        if (a.op == Op::Add && b.op == Op::Add && size == 2 && work(a) == Work::Some && work(b) == Work::Some) {   // two sums: the second first
+            const Operand y = in_a_register(b);
+            emit(Mop::Cmp, size, y, value(a));
+            return condition_of(swapped(e.relation), with_sign);
+        }
         const Operand x = in_a_register(a);
         const Operand y = value(b);
-        if ((at_bottom_ && homed(a)) || comes_first(a, y, b)) {
+        if ((at_bottom_ && homed(a) && !homed(b)) || comes_first(a, y, b)) {
             emit(Mop::Cmp, size, x, y);
             return condition_of(e.relation, with_sign);
         }
@@ -2374,7 +2395,7 @@ private:
             if (s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress) from_call_[static_cast<std::size_t>(s.value->a->local)] = has_call(*s.value->b);
             return;
         case Step::Kind::Label: put_label(s.label); break;
-        case Step::Kind::Jump: jump(s.label); break;
+        case Step::Kind::Jump: jump(s.label).stays = s.leaves; break;
         case Step::Kind::Branch:
             at_bottom_ = s.repeats;
             branch(*s.value, s.label, s.when);

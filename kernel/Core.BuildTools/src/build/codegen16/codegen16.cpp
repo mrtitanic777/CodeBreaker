@@ -7,6 +7,7 @@
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
 #include "build/codegen16/early_processors.hpp"
+#include "build/codegen16/in_order.hpp"
 #include "build/codegen16/in_place.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/repeated.hpp"
@@ -280,6 +281,7 @@ std::size_t length_of(const Attempt& a, const Function& f) {
 MachineCode make_code(Function& f) {
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
+    put_in_order(f);
     share_repeated(f);
     copy_for_loops(f);
     const std::vector<bool> may = can_be_in_register(f);

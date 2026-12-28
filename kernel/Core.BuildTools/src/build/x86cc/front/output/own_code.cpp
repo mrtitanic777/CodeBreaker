@@ -138,7 +138,15 @@ private:
         names_.push_back( n );
         return( static_cast<own::SymbolId>( names_.size() ) );
     }
-    own::SymbolId symbol( SYM_HANDLE handle ) { return( name( { own::ObjectName::Kind::Symbol, handle, nullptr, 0 } ) ); }
+    // (the front end numbers what is declared)
+    static int declared( SYM_HANDLE handle ) { return( static_cast<int>( reinterpret_cast<pointer_uint>( handle ) ) ); }
+    own::SymbolId symbol( SYM_HANDLE handle )
+    {
+        const own::SymbolId id = name( { own::ObjectName::Kind::Symbol, handle, nullptr, 0 } );
+        f_.declared.resize( names_.size() );
+        f_.declared[id - 1] = declared( handle );
+        return( id );
+    }
 
     static bool is_automatic( const SYM_ENTRY& sym ) { return( sym.attribs.stg_class == SC_AUTO || sym.attribs.stg_class == SC_REGISTER ); }
 
@@ -147,6 +155,7 @@ private:
         const auto known = locals_.find( handle );
         if( known != locals_.end() ) return( known->second );
         own::Local l;
+        l.declared = declared( handle );
         TYPEPTR typ = sym.sym_type;
         SkipTypedefs( typ );
         l.size = static_cast<int>( SizeOfArg( front_, typ ) );   // (TypeSize gives how many elements an array has)
@@ -444,6 +453,7 @@ private:
         if( old_value || changes( address ) || ( op.flags & OPFLAG_VOLATILE ) ) throw NotTaken( "a change in place" );
 
         Node* value = make( binary, wide, cast( load( address, type, false ), wide ), cast( by, shifts ? Type::U16 : wide ) );
+        value->in_place = true;
         return( make( Op::Assign, type, address, cast( value, type ) ) );
     }
     static bool changes( const Node* n )

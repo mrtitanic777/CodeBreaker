@@ -101,6 +101,13 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   its result or before it, the last of those that would be kept stays in the frame.
 - What such a variable is used for last is worked out in its register (`worked_out_in_place.c`): `add si,[b]; mov [g],si`. What is given back is worked out in
   AX, from the variable on.
+- The sides of `+ * & | ^` and of a comparison are taken in one order, however the C has them (`in_order.cpp`; `sides_in_order.c`, `sides_of_all_kinds.c`,
+  `sums_in_order.c`): what was declared last comes first, a local before a parameter and a parameter before a global. `a > b` and `b < a` are both
+  `cmp b,a`. A chain of three or more is sorted whole. Values reached through pointers are sorted among themselves, by the place in the record first. The
+  variable taken first is also the one that is met first, for the choice of SI and DI. `a *= b` stays as it is written.
+- `for (i = 0; i < n; ...)`: the test before the loop asks for the number, `or di,di` where n has DI.
+- A loop whose body ends in `if (x) return 3;` goes back to its first test, which is made in one place (`returns_at_loop_ends.c`, `returns_in_loops.c`,
+  `returns_and_breaks.c`). What ends the function stays there when the loop is `while (x)` or has two ways out or more; else a jump leads to it, behind all.
 - Three variables or more for SI and DI, in a function where two ways meet again (`crowded_registers.c`, `crowded_and_called.c`): one that goes on over a
   call to another piece of code stays in the frame, unless it is read after a call inside a piece that has no more than two of them. Where each `if` only
   returns, the ways do not meet and it has its register (`crowded_and_returned.c`).
