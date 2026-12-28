@@ -165,6 +165,9 @@ struct DocContext {
     // or pointed-at type by its object (one with facts or an entity of its own is an object of its own).
     using Types = std::map<std::tuple<int, const ir::Type*, std::uint64_t, std::string>, ir::TypeP>;
     Types types_in;
+    // The symbols of the document's Names that say no more than a kind, a name and a type, each made once: a document writes the symbol at
+    // every use of a variable, and most of a function's symbols were copies. (A declaration keeps one of its own.)
+    std::map<std::tuple<ir::SymKind, const ir::Type*, std::string>, ir::SymP> named_in;
 };
 thread_local DocContext* g_doc = nullptr;
 
@@ -836,6 +839,19 @@ ir::SymP sym_from_json(const Json& d) {
     return s;
 }
 
+namespace {
+
+// The symbol of a Name: the one an earlier Name of the document has, where both say the same.
+ir::SymP named_from(const Json& d) {
+    ir::SymP s = sym_from_json(d);
+    if (!s || g_doc == nullptr || member(d, "v") != nullptr) return s;
+    for (const auto& [key, value] : d.items())
+        if (key != "kind" && key != "name" && key != "type") return s;
+    return g_doc->named_in.try_emplace({s->kind, s->type.get(), s->name}, s).first->second;
+}
+
+}  // namespace
+
 // ---- nodes ------------------------------------------------------------------------------------------------------------
 //
 // Every kind lists its slots once, in the order a document writes them (`describe`), to a visitor that either writes the
@@ -1427,8 +1443,12 @@ Node* node_from(Arena& arena, const Json& j) {
     if (ir::category(*node) == ir::Category::Expression) {
         if (const Json* v = member(j, "type")) node->type = type_from_json(*v);
     }
-    Reader r(arena, j);
-    ir::visit(*node, [&](auto& k) { describe(k, r); });
+    if (auto* name = ir::get<ir::Name>(node)) {
+        if (const Json* v = member(j, "sym")) name->sym = named_from(*v);
+    } else {
+        Reader r(arena, j);
+        ir::visit(*node, [&](auto& k) { describe(k, r); });
+    }
     if (const Json* v = member(j, "stk")) {
         const auto s = ir::from_text<ir::Stack>(str_of(*v, "stk"));
         if (!s) fail("unknown stack kind " + str_of(*v, "stk"));

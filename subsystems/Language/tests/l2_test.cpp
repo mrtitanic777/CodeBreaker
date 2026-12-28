@@ -713,7 +713,31 @@ CB_TEST("translate.l2.cil.an_ordinary_symbol_is_still_written_whole_at_each_use"
     Arena arena2;
     ir::Node* back = l2::from_json(arena2, doc);
     const auto names = ir::walk(back);
-    CB_CHECK(ir::get<ir::Name>(names[2])->sym != ir::get<ir::Name>(names[4])->sym);   // two uses, two symbols, as before
+    CB_CHECK(ir::get<ir::Name>(names[2])->sym == ir::get<ir::Name>(names[4])->sym);   // two uses that say the same: read as one symbol, held once
+    CB_CHECK(l2::to_json(*back) == doc);                                              // and written whole at each again
+});
+
+// Uses are read as one symbol only where they say the same: another type or a fact of its own is another symbol, and a declaration keeps its own.
+CB_TEST("translate.l2.cil.only_uses_that_say_the_same_are_one_symbol", [] {
+    Arena arena;
+    const auto use = [&](const ir::SymP& s) { return ir::make(arena, ir::ExprStmt{.expr = ir::make(arena, ir::Name{.sym = s}, ir::i32_type())}); };
+    const ir::SymP a = ir::make_sym(ir::SymKind::Local, "a", std::nullopt, false, ir::i32_type());
+    const ir::SymP untyped = ir::make_sym(ir::SymKind::Local, "a");
+    const ir::SymP owned = ir::make_sym(ir::SymKind::Local, "a", "f", false, ir::i32_type());
+    ir::Node* block = ir::make(arena, ir::Block{.stmts = {ir::make(arena, ir::Local{.sym = a, .type = ir::i32_type()}), use(a), use(untyped), use(owned), use(owned), use(a)}});
+    const Json doc = l2::to_json(*block);
+    Arena arena2;
+    ir::Node* back = l2::from_json(arena2, doc);
+    std::vector<ir::SymP> uses;
+    ir::SymP declared;
+    for (const ir::Node* n : ir::walk(back)) {
+        if (const auto* name = ir::get<ir::Name>(n)) uses.push_back(name->sym);
+        if (const auto* local = ir::get<ir::Local>(n)) declared = local->sym;
+    }
+    CB_CHECK_EQ(uses.size(), std::size_t{5});
+    CB_CHECK(uses[0] == uses[4] && uses[0] != uses[1] && uses[0] != uses[2] && uses[2] != uses[3]);
+    CB_CHECK(declared != nullptr && std::ranges::find(uses, declared) == uses.end());
+    CB_CHECK(l2::to_json(*back) == doc);
 });
 
 // Every new kind and slot that is not in the method above.

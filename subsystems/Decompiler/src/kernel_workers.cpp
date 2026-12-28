@@ -188,4 +188,11 @@ std::optional<Made> decompile(const std::filesystem::path& worker, const std::fi
     return made;
 }
 
+void end_idle() {
+    std::vector<std::unique_ptr<Worker>> ending;   // (ended after the lock is let go)
+    Idle& i = idle();
+    const std::lock_guard hold(i.lock);
+    ending.swap(i.workers);
+}
+
 }  // namespace cb::decompile::kernel_workers

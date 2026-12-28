@@ -1523,21 +1523,22 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
     const std::string& stem = p.stem;
     const bool dos = p.dos;
     const std::string& cpp_file = p.cpp_file;
-    const std::string& native_text = p.native_text;
     const std::string& native_companion = p.native_companion;
-    std::string text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
-    if (!header.empty()) text += header + "\n\n";
-    bool first = true;
-    for (const std::string& n : order) {
-        const std::string* body = texts.find(n);
-        if (body == nullptr) continue;
-        if (!first) text += "\n\n";
-        first = false;
-        text += text::trim(*body);
+    std::string text = std::move(p.native_text);   // (a C++ program's, whole; else the functions' one after the other)
+    if (text.empty()) {
+        text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
+        if (!header.empty()) text += header + "\n\n";
+        bool first = true;
+        for (const std::string& n : order) {
+            const std::string* body = texts.find(n);
+            if (body == nullptr) continue;
+            if (!first) text += "\n\n";
+            first = false;
+            text += text::trim(*body);
+        }
+        text += "\n";
     }
-    text += "\n";
     std::vector<std::pair<std::string, std::string>> files, class_files;
-    if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
         if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
@@ -1548,10 +1549,13 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         text = std::move(r.text);
         files = std::move(r.files);
     } else if (!pe_places.empty()) {   // a 32-bit program as its source files, where every function has its place
+        const auto written = static_cast<std::size_t>(std::count_if(order.begin(), order.end(), [&](const std::string& n) { return texts.find(n) != nullptr; }));
+        std::map<std::string, std::size_t> places;   // (a text is copied for each place but its last)
+        for (const auto& [va, name] : pe_places) ++places[name];
         std::vector<std::tuple<pe_split::Va, std::string, std::string>> named;
         for (const auto& [va, name] : pe_places)
-            if (const std::string* body = texts.find(name); body != nullptr) named.emplace_back(static_cast<pe_split::Va>(va), name, *body);
-        const auto written = static_cast<std::size_t>(std::count_if(order.begin(), order.end(), [&](const std::string& n) { return texts.find(n) != nullptr; }));
+            if (std::string* body = texts.find(name); body != nullptr)
+                named.emplace_back(static_cast<pe_split::Va>(va), name, --places[name] == 0 ? std::move(*body) : *body);
         if (named.size() == written) {
             const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
             const std::vector<pe_split::Function> functions = pe_split::functions_of(carve, named);

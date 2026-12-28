@@ -782,10 +782,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4736,
-      "publicHeaderLines": 986,
+      "lines": 4741,
+      "publicHeaderLines": 988,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 689
+      "largestFileLines": 692
     },
     {
       "binary": "Core.KnowledgeBase.lib",
@@ -872,7 +872,7 @@
       "exports": [],
       "linked": true,
       "files": 40,
-      "lines": 9007,
+      "lines": 9008,
       "publicHeaderLines": 1158,
       "largestFile": "src/format_engine.cpp",
       "largestFileLines": 1456
@@ -1266,9 +1266,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 117,
-      "lines": 43507,
-      "publicHeaderLines": 4004,
+      "files": 120,
+      "lines": 43624,
+      "publicHeaderLines": 4040,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1602,7 +1602,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 30958,
+      "lines": 30982,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27858,
+      "lines": 27878,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2750
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1653131,
+    "lines": 1653298,
     "exports": 114
   }
 }

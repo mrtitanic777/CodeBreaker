@@ -59,6 +59,7 @@
 #include "core/ordered_map.hpp"
 #include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
+#include "decompile/held_text.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/struct_text.hpp"
 #include "formats/pe.hpp"
@@ -397,7 +398,7 @@ private:
     struct NativeOutput {
         std::string out, err;
         bool whole = true;   // every function was attempted
-        std::vector<std::string> parts;   // (what it wrote in pieces, in address order, in place of `out`: each is let go once read)
+        std::vector<HeldText> parts;   // (what it wrote in pieces, in address order, in place of `out`: each is let go once read)
     };
 
     // ---- the native program (decompiler.cpp)
@@ -406,7 +407,7 @@ private:
     NativeOutput run_native(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
                             bool l2) const;
     struct Texts {
-        OrderedMap<std::string, std::string> texts;
+        OrderedMap<std::string, HeldText> texts;
         std::vector<std::string> order;
         std::map<Va, std::string> by_va;
         std::string err;

@@ -110,7 +110,7 @@ std::optional<Value> Knowledge::known(std::string_view platform_name, std::strin
         const std::lock_guard lock(impl_->mutex);
         first = impl_->authored_loaded.insert(p + ":" + std::string(kind)).second;
     }
-    if (first && store_.sources().lookup({p, std::string(kind)})) (void)store_.authored_table({p, std::string(kind)});
+    if (first) store_.ensure_authored({p, std::string(kind)});   // (its rows are not read: one is wanted)
     return store_.get(p, kind, key);
 }
 
