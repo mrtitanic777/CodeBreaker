@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <span>
 #include <utility>
@@ -549,17 +550,26 @@ bool shorten_jumps(Body& body) {
     return changed;
 }
 
-// The code a jump leads to, which nothing falls into, put where the jump is; after a jump through a table, that of the values it does not have.
+// The code a jump leads to, which nothing else leads to, put where the jump is; after a jump through a table, that of the values it does not have.
 bool bring_nearer(Body& body) {
     std::vector<Ins>& code = body.code;
+    std::vector<int> ways(static_cast<std::size_t>(body.labels), 0), last_way(ways);   // the jumps to each label, and where the last one is
+    for (std::size_t i = 0; i < code.size(); ++i)
+        if (code[i].op == Mop::Jump || code[i].op == Mop::JumpIf) {
+            ++ways[static_cast<std::size_t>(code[i].label)];
+            last_way[static_cast<std::size_t>(code[i].label)] = static_cast<int>(i);
+        }
     const auto ends = [](const Ins& ins) { return ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable; };
     for (std::size_t i = 0; i < code.size(); ++i) {
         int label = -1;
         if (code[i].op == Mop::Jump && !code[i].stays) label = code[i].label;
         else if (code[i].op == Mop::JumpTable)
             for (std::size_t k = i; k-- > 0 && label < 0 && code[k].op != Mop::Label;)
-                if (code[k].op == Mop::JumpIf) label = code[k].label;
-        if (label < 0) continue;
+                if (code[k].op == Mop::JumpIf) {
+                    label = code[k].label;
+                    if (last_way[static_cast<std::size_t>(label)] > static_cast<int>(i)) return false;
+                }
+        if (label < 0 || (code[i].op == Mop::Jump && ways[static_cast<std::size_t>(label)] > 1)) continue;
         const auto is_label = [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == label; };
         std::size_t from = static_cast<std::size_t>(std::find_if(code.begin(), code.end(), is_label) - code.begin());
         while (from > 0 && code[from - 1].op == Mop::Label) --from;
@@ -1133,8 +1143,13 @@ Operand from_bp(std::int32_t at) {
 // What the caller takes off the stack: left to the function's end when that is next, and `mov sp, bp` where that says the same.
 void clean_stack(std::vector<Ins>& code, bool only_mark, bool by_frame) {
     int pushed = 0;
+    std::map<int, int> at_label;   // what is on the stack where the jumps to a label are
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];
+        if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) at_label.emplace(ins.label, pushed);
+        for (const int t : ins.targets) at_label.emplace(t, pushed);
+        if (ins.op == Mop::Label && i > 0 && (code[i - 1].op == Mop::Jump || code[i - 1].op == Mop::Return || code[i - 1].op == Mop::JumpTable))
+            if (const auto known = at_label.find(ins.label); known != at_label.end()) pushed = known->second;
         if (ins.op == Mop::Push) pushed += 2;
         if (ins.op == Mop::Pop) pushed -= 2;
         if (ins.op == Mop::Call || ins.op == Mop::CallThrough) pushed -= ins.pops;
@@ -1330,6 +1345,24 @@ void share_tails(Body& body) {
         from -= n;
     }
     for (int n = 0; n < 4 && shorten_jumps(body); ++n) {}
+}
+
+// The most ends a function has: with more, those before the last ones jump to the last.
+constexpr std::ptrdiff_t kMostEnds = 6;
+
+void keep_last_ends(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const auto is_return = [](const Ins& ins) { return ins.op == Mop::Return; };
+    std::ptrdiff_t over = std::count_if(code.begin(), code.end(), is_return) - kMostEnds;
+    if (over <= 0) return;
+    Ins to = make(Mop::Jump), here = make(Mop::Label);
+    to.label = here.label = body.labels++;
+    code.insert(std::find_if(code.rbegin(), code.rend(), is_return).base() - 1, here);
+    for (Ins& ins : code)
+        if (over > 0 && is_return(ins)) {
+            ins = to;
+            --over;
+        }
 }
 
 // Two ends of the function that do the same: there once. The last end keeps it when it is one of them, else the first.
@@ -1559,6 +1592,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     };
     // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
     const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u) + (finds_sp ? 3u : 0u);
+    if (!f.favour_size) share_tails(body);
     clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
     skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);
@@ -1582,7 +1616,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), label);
             for (int n = 0; n < 4 && shorten_jumps(body); ++n) {}
         }
-    }
+    } else keep_last_ends(body);
     std::vector<Ins> out;
     if (windows) {
         out.push_back(make(Mop::Mov, 2, in(AX), in(DS)));
@@ -1613,6 +1647,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
 
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];
+        ins.even_table = ins.op == Mop::JumpTable && !f.favour_size;
         const bool aligned = !f.favour_size && (ins.op == Mop::Return || ins.op == Mop::Jump) && i + 1 < code.size();
         if (ins.op == Mop::Return) {
             after(out, ins);
