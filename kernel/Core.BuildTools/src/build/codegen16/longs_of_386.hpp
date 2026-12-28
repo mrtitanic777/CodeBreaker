@@ -7,7 +7,8 @@
 
 namespace cb::build::codegen16 {
 
-// Two instructions on the halves of one value become one on the whole. The code is finished: no pass after this one looks at single words.
-void join_halves(std::vector<Ins>& code);
+// Two pushes of neighbouring words become one of both, as Microsoft C 8 has it: also where they are two arguments that have nothing to do with
+// each other. The code is finished: no pass after this one looks at single words.
+void join_pushes(std::vector<Ins>& code);
 
 }  // namespace cb::build::codegen16

@@ -278,7 +278,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
 // The code with its frame, encoded.
 MachineCode finished(Body body, const Function& f, const std::vector<Local>& locals) {
     finish(body, f, locals);
-    if (f.processor >= 3) join_halves(body.code);
+    if (f.processor >= 3) join_pushes(body.code);
     return encode(body.code, body.labels, f.processor);
 }
 

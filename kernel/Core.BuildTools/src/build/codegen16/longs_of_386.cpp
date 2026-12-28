@@ -16,11 +16,11 @@ bool follows(const Operand& high, const Operand& low) {
 
 }  // namespace
 
-void join_halves(std::vector<Ins>& code) {
+void join_pushes(std::vector<Ins>& code) {
     std::vector<Ins> out;
     out.reserve(code.size());
     for (Ins& ins : code) {
-        const bool joins = ins.op == Mop::Push && ins.ends_long && !out.empty() && out.back().op == Mop::Push && out.back().size == 2 && follows(out.back().a, ins.a);
+        const bool joins = ins.op == Mop::Push && ins.size == 2 && !out.empty() && out.back().op == Mop::Push && out.back().size == 2 && follows(out.back().a, ins.a);
         if (joins) {
             ins.size = 4;
             out.back() = std::move(ins);

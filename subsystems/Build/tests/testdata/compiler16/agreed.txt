@@ -5099,6 +5099,11 @@ pointers_to_bytes.c	/AM /G2s /Oxs	b9
 pointers_to_bytes.c	/AM /G2s /Oxs	c3
 pointers_to_bytes.c	/AM /G2s /Oxs	c4
 pointers_to_bytes.c	/AM /G2s /Oxs	c5
+pushes_joined_386.c	/AM /G3s /Oxs	a1
+pushes_joined_386.c	/AM /G3s /Oxs	a2
+pushes_joined_386.c	/AM /G3s /Oxs	a3
+pushes_joined_386.c	/AM /G3s /Oxs	a4
+pushes_joined_386.c	/AM /G3s /Oxs	a5
 record_args.c	/AM /G2sw /Ox	a1
 record_args.c	/AM /G2sw /Ox	l1
 record_args.c	/AM /G2sw /Ox	p1

@@ -1912,7 +1912,7 @@ private:
             if (f_.processor < 1 && (p.low.is_immediate() || p.high.is_immediate())) p = numbers_in_registers(p);
 
             emit(Mop::Push, 2, p.high);
-            emit(Mop::Push, 2, p.low).ends_long = true;
+            emit(Mop::Push, 2, p.low);
             return 4;
         }
         if (size_of(e.type) == 1) {   // (a byte is pushed in a word whose other half says nothing)
