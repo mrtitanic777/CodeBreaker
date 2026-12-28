@@ -185,6 +185,18 @@ struct Ctx16 {
         }
         return out;
     }
+    // The switches of single functions. Today's compiler gives every far function the entry for Windows; WinCompiler those whose original has it.
+    functions::ExtraFlags of_functions() const {
+        functions::ExtraFlags out = helper_framed();
+        if (!functions::with_wincompiler()) return out;
+        for (const auto& [place, name] : at) {
+            const auto sg = segs.find(place.seg);
+            if (sg == segs.end() || sg->second.is_data()) continue;
+            const ByteView code = segment_bytes(sg->second);
+            if (decompile::describe::windows_far_prologue(code, place.off) || decompile::describe::loader_gives_data(code, place.off)) out[name].push_back("-zW");
+        }
+        return out;
+    }
     ByteView segment_bytes(const formats::ne::Segment& s) const {
         const ByteView file = ne.data();
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
@@ -381,7 +393,7 @@ void compile_functions(Ctx16& c) {
     std::vector<functions::Group> groups;
     for (const auto& [seg, names] : c.by_segment) groups.push_back({c.flags_for(seg), names, c.folder / std::format("s{:02d}", seg)});
     const std::vector<functions::Compiled> compiled =
-        c.builder().compile_groups(c.cc, c.mheader, functions::Texts(c.texts.begin(), c.texts.end()), groups, std::nullopt, c.helper_framed());
+        c.builder().compile_groups(c.cc, c.mheader, functions::Texts(c.texts.begin(), c.texts.end()), groups, std::nullopt, c.of_functions());
     std::size_t i = 0;
     for (const auto& [seg, names] : c.by_segment) {
         const functions::Compiled& done = compiled[i++];
@@ -892,7 +904,7 @@ bool loads_itself(ByteView head) {
 // Compile the function again without the Windows prologue when the original's has none, and keep that object if it is smaller. True: it is.
 bool refit_without_prologue(Ctx16& c, std::int64_t seg, std::uint32_t at, const std::string& name, OrderedMap<std::string, std::uint32_t>& size) {
     const std::uint32_t sg = static_cast<std::uint32_t>(seg);
-    if (decompile::describe::windows_far_prologue(c.segment_bytes(c.segs.at(sg)), at)) return false;
+    if (functions::with_wincompiler() || decompile::describe::windows_far_prologue(c.segment_bytes(c.segs.at(sg)), at)) return false;
     const std::string& stem = c.stems.at(name);
     const std::size_t slash = stem.find('/');
     if (slash == std::string::npos) return false;

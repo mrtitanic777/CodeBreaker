@@ -77,7 +77,7 @@ Operand segment_of(SymbolId symbol);
 
 struct Ins {
     Mop op = Mop::Nothing;
-    int size = 2;                   // the operands' bytes
+    int size = 2;                   // the operands' bytes (4: a Push of memory, by the 80386)
     Operand a, b, c;
     Condition condition = Condition::Equal;
     int label = -1;
@@ -95,6 +95,7 @@ struct Ins {
     bool stores_argument = false;   // at the function's start: what a register holds of a parameter, put into the frame (a `push` in the end)
     bool is_given = false;          // ... and it is no parameter: what the frame held when the function began
     bool of_long = false;           // the low word of a long variable is put into its register: after it is pushed
+    bool ends_long = false;         // Push: the low word of a value of four bytes, its high word pushed before it
     RegSet gives = 0;               // Return: the registers the result is in
     RegSet takes = 0;               // Call: the registers it is given values in
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack

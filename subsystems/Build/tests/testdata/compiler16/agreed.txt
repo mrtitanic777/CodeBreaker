@@ -232,6 +232,7 @@ calls.c	/AM /G3s /Oxs	call_twice
 calls.c	/AM /G3s /Oxs	call_two
 calls.c	/AM /G3s /Oxs	call_near
 calls.c	/AM /G3s /Oxs	call_pascal
+calls.c	/AM /G3s /Oxs	call_far_pascal
 calls.c	/AM /G3s /Oxs	call_near_pascal
 calls.c	/AM /G3s /Oxs	call_returns_long
 calls.c	/AM /G3s /Oxs	call_takes_long
@@ -1417,6 +1418,7 @@ fastcall_arguments.c	/AM /G3s /Oxs	a8
 fastcall_arguments.c	/AM /G3s /Oxs	a9
 fastcall_arguments.c	/AM /G3s /Oxs	b1
 fastcall_arguments.c	/AM /G3s /Oxs	b4
+fastcall_arguments.c	/AM /G3s /Oxs	b5
 fastcall_arguments.c	/AM /G3s /Oxs	b6
 fastcall_arguments.c	/AM /G3s /Oxs	b7
 fastcall_arguments.c	/AM /G3s /Oxs	c1
@@ -4058,10 +4060,12 @@ long_operators.c	/AS /G2s /Oxs	makeu
 long_operators.c	/AS /G2s /Oxs	chain
 long_operators.c	/AS /G2s /Oxs	set_mul
 long_operators.c	/AS /G2s /Oxs	muldiv
+long_operators.c	/AM /G3s /Oxs	mul10
 long_operators.c	/AM /G3s /Oxs	mul8
 long_operators.c	/AM /G3s /Oxs	mul_int
 long_operators.c	/AM /G3s /Oxs	mul_uint
 long_operators.c	/AM /G3s /Oxs	mul_int_k
+long_operators.c	/AM /G3s /Oxs	mul_long_int
 long_operators.c	/AM /G3s /Oxs	low_of_mul
 long_operators.c	/AM /G3s /Oxs	shl3
 long_operators.c	/AM /G3s /Oxs	shl8
@@ -4071,8 +4075,10 @@ long_operators.c	/AM /G3s /Oxs	ushr12
 long_operators.c	/AM /G3s /Oxs	hi
 long_operators.c	/AM /G3s /Oxs	hiu
 long_operators.c	/AM /G3s /Oxs	sh12
+long_operators.c	/AM /G3s /Oxs	div10
 long_operators.c	/AM /G3s /Oxs	div16
 long_operators.c	/AM /G3s /Oxs	mod16
+long_operators.c	/AM /G3s /Oxs	mod_int
 long_operators.c	/AM /G3s /Oxs	make
 long_operators.c	/AM /G3s /Oxs	makeu
 long_operators.c	/AM /G3s /Oxs	set_mul
@@ -4357,6 +4363,10 @@ longs.c	/AM /G2s /Oxs	add_int_to_total
 longs.c	/AM /G3s /Oxs	long_add
 longs.c	/AM /G3s /Oxs	long_subtract
 longs.c	/AM /G3s /Oxs	long_negate
+longs.c	/AM /G3s /Oxs	long_multiply
+longs.c	/AM /G3s /Oxs	long_divide
+longs.c	/AM /G3s /Oxs	long_remainder
+longs.c	/AM /G3s /Oxs	long_divide_unsigned
 longs.c	/AM /G3s /Oxs	long_and
 longs.c	/AM /G3s /Oxs	long_or_constant
 longs.c	/AM /G3s /Oxs	long_add_constant
@@ -4374,6 +4384,21 @@ longs.c	/AM /G3s /Oxs	long_shift_right
 longs.c	/AM /G3s /Oxs	long_shift_left_1
 longs.c	/AM /G3s /Oxs	long_shift_right_4
 longs.c	/AM /G3s /Oxs	get_total
+longs_386.c	/AM /G3s /Oxs	b3
+longs_386.c	/AM /G3s /Oxs	b4
+longs_386.c	/AM /G3s /Oxs	b5
+longs_386.c	/AM /G3s /Oxs	b6
+longs_386.c	/AM /G3s /Oxs	b7
+longs_386.c	/AM /G3s /Oxs	b8
+longs_386.c	/AM /G3s /Oxs	b9
+longs_386.c	/AM /G3s /Oxs	c1
+longs_386.c	/AM /G3s /Oxs	c2
+longs_386.c	/AM /G3s /Oxs	c4
+longs_386.c	/AM /G3s /Oxs	c6
+longs_386.c	/AM /G3s /Oxs	d3
+longs_386.c	/AM /G3s /Oxs	d5
+longs_386.c	/AM /G3s /Oxs	d6
+longs_386.c	/AM /G3s /Oxs	d7
 longs_beside_addresses.c	/AM /G2s /Oxs	a1
 longs_beside_addresses.c	/AM /G2s /Oxs	a2
 longs_beside_addresses.c	/AM /G2s /Oxs	a3
@@ -4477,6 +4502,31 @@ longs_kept_over_calls.c	/AM /G2s /Oxs	c8
 longs_kept_over_calls.c	/AM /G2s /Oxs	c9
 longs_kept_over_calls.c	/AM /G2s /Oxs	d1
 longs_kept_over_calls.c	/AM /G2s /Oxs	d2
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a1
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a2
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a3
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G3s /GD /Oxs	b2
+longs_pushed_386.c	/AM /G3s /GD /Oxs	b4
+longs_pushed_386.c	/AM /G3s /GD /Oxs	b5
+longs_pushed_386.c	/AM /G3s /Oxs	a1
+longs_pushed_386.c	/AM /G3s /Oxs	a2
+longs_pushed_386.c	/AM /G3s /Oxs	a3
+longs_pushed_386.c	/AM /G3s /Oxs	a8
+longs_pushed_386.c	/AM /G3s /Oxs	a9
+longs_pushed_386.c	/AM /G3s /Oxs	b1
+longs_pushed_386.c	/AM /G3s /Oxs	b2
+longs_pushed_386.c	/AM /G3s /Oxs	b4
+longs_pushed_386.c	/AM /G3s /Oxs	b5
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a1
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a2
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a3
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a7
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b2
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b3
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b4
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b5
 loops.c	/AM /G2sw /Ox	sum
 loops.c	/AM /G2sw /Ox	sum_array
 loops.c	/AM /G2sw /Ox	length

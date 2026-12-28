@@ -9,6 +9,7 @@
 #include "build/codegen16/early_processors.hpp"
 #include "build/codegen16/in_order.hpp"
 #include "build/codegen16/in_place.hpp"
+#include "build/codegen16/longs_of_386.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/repeated.hpp"
 #include "build/codegen16/simplify.hpp"
@@ -274,12 +275,15 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     return {std::move(body), std::move(locals)};
 }
 
-// The bytes it takes, frame and all.
-std::size_t length_of(const Attempt& a, const Function& f) {
-    Body whole = *a.body;
-    finish(whole, f, a.locals);
-    return encode(whole.code, whole.labels, f.processor).bytes.size();
+// The code with its frame, encoded.
+MachineCode finished(Body body, const Function& f, const std::vector<Local>& locals) {
+    finish(body, f, locals);
+    if (f.processor >= 3) join_halves(body.code);
+    return encode(body.code, body.labels, f.processor);
 }
+
+// The bytes it takes, frame and all.
+std::size_t length_of(const Attempt& a, const Function& f) { return finished(*a.body, f, a.locals).bytes.size(); }
 
 // The longs that are read in another block than the one they are given a value in, or after a call.
 void stores_whole(Function& f) {
@@ -442,8 +446,7 @@ MachineCode make_code(Function& f) {
             refused[static_cast<std::size_t>(next)] = true;
         }
     }
-    finish(*best.body, f, best.locals);
-    return encode(best.body->code, best.body->labels, f.processor);
+    return finished(std::move(*best.body), f, best.locals);
 }
 
 }  // namespace

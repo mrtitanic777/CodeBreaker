@@ -342,6 +342,10 @@ private:
 
     void one(const Ins& ins, bool is_long) {
         const int w = ins.size == 2;
+        if (ins.size == 4) {
+            if (processor_ < 3 || ins.op != Mop::Push || !ins.a.is_memory()) impossible(ins);
+            byte(0x66);
+        }
         for (const Operand* o : {&ins.a, &ins.b})
             if (ins.op != Mop::Lea) prefix(*o);
         const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar;
@@ -546,6 +550,7 @@ std::string text_of(const std::vector<Ins>& code) {
         for (const Operand* o : {&ins.a, &ins.b, &ins.c})
             if (o->kind != Operand::Kind::None) out += (o == &ins.a ? " " : ", ") + text_of(*o);
         if (ins.size == 1) out += " (byte)";
+        if (ins.size == 4) out += " (dword)";
         out += '\n';
     }
     return out;
