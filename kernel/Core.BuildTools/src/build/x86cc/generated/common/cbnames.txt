@@ -3863,3 +3863,5 @@ WordsCount
 WriteByte
 ZeroHalf
 macroSizeAlign
+Emit1String
+StringSegment

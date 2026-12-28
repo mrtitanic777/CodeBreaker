@@ -278,3 +278,5 @@ front/driver/frontrun.cpp
 codegen/base/backrun.cpp
 asm/asmrun.cpp
 support/supportrun.cpp
+front/output/own_code.cpp
+codegen/object/own_object.cpp

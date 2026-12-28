@@ -12,6 +12,9 @@ Programs reach it through the kernel's `Bd` functions (`CbBuild.h`); C++ code us
 
 The two folders are OpenWatcom's source, kept close to its origin; each has an `OPEN_WATCOM.md`.
 
+`src/build/codegen16` is CodeBreaker's own generator of 16-bit code: with `-zmsc`, `wcc` hands it each function, and it writes what Microsoft C 8
+would ([own-compiler.md](../../docs/development/own-compiler.md)).
+
 ## Exports
 
 None: it is linked into `Core.dll` only.

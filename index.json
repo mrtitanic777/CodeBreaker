@@ -640,9 +640,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1268,
-      "lines": 282090,
-      "publicHeaderLines": 393,
+      "files": 1290,
+      "lines": 287862,
+      "publicHeaderLines": 430,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -1181,9 +1181,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 100,
-      "lines": 33687,
-      "publicHeaderLines": 2692,
+      "files": 118,
+      "lines": 35335,
+      "publicHeaderLines": 2713,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1977,11 +1977,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 48,
-      "lines": 9306,
-      "publicHeaderLines": 1794,
+      "files": 51,
+      "lines": 9384,
+      "publicHeaderLines": 1810,
       "largestFile": "src/msc6_text.cpp",
-      "largestFileLines": 1058
+      "largestFileLines": 1062
     },
     {
       "binary": "Verify.lib",
@@ -2018,8 +2018,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 30894,
-      "publicHeaderLines": 5043,
+      "lines": 30851,
+      "publicHeaderLines": 5040,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649520,
+    "lines": 1656975,
     "exports": 112
   }
 }

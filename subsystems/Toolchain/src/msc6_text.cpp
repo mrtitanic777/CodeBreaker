@@ -335,6 +335,8 @@ std::string dialect(std::string_view header) {
         "#define _Packed",
         // (Microsoft's _fastcall: arguments in AX, DX, BX -- describe's __fastcall16 model)
         "#define __fastcall _fastcall", "#define __fastcall16near __near __fastcall", "#define __fastcall16far __far __fastcall",
+        // (the C runtime's long shifts take registers no keyword of Microsoft's names: their distance is what a caller's code shows)
+        "#define __lshift16near __near", "#define __lshift16far __far",
         "#define MK_FP(s,o) ((void _far *)(((unsigned long)(unsigned)(s) << 16) | (unsigned)(o)))",
         "#define FP_OFF(p) ((unsigned)(unsigned long)(void _far *)(p))",
         "#define FP_SEG(p) ((unsigned)((unsigned long)(void _far *)(p) >> 16))"};
@@ -349,7 +351,9 @@ std::string dialect(std::string_view header) {
         const bool segment_function = stripped.starts_with(kIntrinsic) && stripped.size() >= kIntrinsic.size() + 1 &&
                                       (stripped[kIntrinsic.size()] == 's' || stripped[kIntrinsic.size()] == 'd' || stripped[kIntrinsic.size()] == 'c') &&
                                       stripped.substr(kIntrinsic.size() + 1).starts_with("s(void);");
-        if (line.find("#pragma aux") != npos || segment_function) continue;
+        // (the segments are the macros above: a prototype of one would be expanded too)
+        const bool data_segment = stripped.starts_with("uint2 codebreaker_data_segment(void);");
+        if (line.find("#pragma aux") != npos || segment_function || data_segment) continue;
         std::string kept = text::replace_all(line, "unsigned long long", "unsigned long");
         kept = text::replace_all(kept, "long long", "long");
         kept = text::replace_all(kept, "long double", "double");

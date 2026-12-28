@@ -118,11 +118,14 @@ CB_TEST("toolchain.msc6.dialect_says_the_header_the_way_msc6_takes_it", [] {
         "#pragma aux codebreaker_ss = \"mov ax,ss\" value [ax] modify exact [ax];\n"
         "#define __stdcall16far __far __stdcall\ntypedef long double float10;\nlong long x; unsigned long long y; long double z;\n");
     CB_CHECK(h.starts_with("#define __far _far\n#define __near _near\n#define __stdcall _pascal\n"));
-    CB_CHECK(has(h, "#define __fastcall16far __far __fastcall\n#define MK_FP(s,o)"));
+    CB_CHECK(has(h, "#define __fastcall16far __far __fastcall\n#define __lshift16near __near\n#define __lshift16far __far\n#define MK_FP(s,o)"));
     // the 64-bit integers go, the pragma and the segment-register functions go, the rest stays in its order
     CB_CHECK(h.ends_with("typedef unsigned long uint8;\n#define __stdcall16far __far __stdcall\ntypedef double float10;\nlong x; unsigned long y; double z;\n\n"));
     CB_CHECK(!has(h, "pragma aux"));
     CB_CHECK(!has(h, "uint2 codebreaker_ss"));
+    // the data segment's selector is a macro here: its prototype would be expanded into a syntax error
+    const std::string data = msc6::dialect("extern uint1 codebreaker_data_start[];\nuint2 codebreaker_data_segment(void);\nuint2 codebreaker_si(void);\n");
+    CB_CHECK(data.ends_with("extern uint1 codebreaker_data_start[];\nuint2 codebreaker_si(void);\n\n"));
     // an empty header is the definitions alone, and a blank line from the header's own end
     CB_CHECK(msc6::dialect("").ends_with(">> 16))\n\n"));
 });

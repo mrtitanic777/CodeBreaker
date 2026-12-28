@@ -15,7 +15,9 @@ https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in 
 as libraries instead of as separate programs; every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`)
 so wcc, wcc386 and the linker can live in one program; the host (`../tools/compilers.cpp`) drives the compiler the way `wcc.exe`'s
 driver does; and the files CodeBreaker added (`x86cc.*`, `l2body.hpp`, `generated/`, the CMake files, and the replay tools in `subsystems/Build/src/build/replay`)
-are CodeBreaker's own. Every individual change, with its date and author, is in the Git history of this folder
+are CodeBreaker's own. From 2026-12-27 on `front/output/own_code.*` (reads a function's tree) and `codegen/object/own_object.cpp` (writes its code to the object file)
+hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../codegen16`, which holds nothing of Open Watcom's.
+Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

@@ -1,0 +1,148 @@
+// The input of CodeBreaker's own 16-bit code generator: one C function as a typed tree. It knows nothing of the front end that made it
+// (docs/development/own-compiler.md).
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <vector>
+
+namespace cb::build::codegen16 {
+
+// A value's type. A near pointer is a U16; Far is a segment and an offset, of which arithmetic changes only the offset.
+enum class Type : std::uint8_t { Void, I8, U8, I16, U16, I32, U32, Far };
+
+constexpr int size_of(Type t) {
+    switch (t) {
+    case Type::Void: return 0;
+    case Type::I8: case Type::U8: return 1;
+    case Type::I16: case Type::U16: return 2;
+    case Type::I32: case Type::U32: case Type::Far: return 4;
+    }
+    return 0;
+}
+constexpr bool is_signed(Type t) { return t == Type::I8 || t == Type::I16 || t == Type::I32; }
+
+enum class Op : std::uint8_t {
+    Constant,         // value
+    LocalAddress,     // the near address of `local` plus value
+    GlobalAddress,    // the address of `symbol` plus value: near (U16) or Far
+    CodeAddress,      // the address of the function `symbol`: near (U16) or Far
+    SegmentOf,        // the selector of `symbol`'s segment
+    SegmentRegister,  // what the segment register `value` (Reg::ES ... Reg::DS) holds
+    Load,             // what is at the address a
+    Assign,           // at the address a: b. Its value is b as `type`
+    Update,           // at the address a: itself `binary` b. Its value is the new one, or the old one with `old_value`
+    Negate, Complement, Not,
+    Add, Sub, Mul, Div, Mod, And, Or, Xor, Shl, Shr,   // (Shr keeps the sign when `type` is signed)
+    Compare,          // a `relation` b, as the type of a: 0 or 1
+    AndAnd, OrOr,
+    Choose,           // a ? b : c
+    Comma,            // a, then b
+    Cast,          // a as `type`
+    MakeFar,          // the segment a, the offset b
+    Call,             // a: the function's address; arguments in the order of the C
+};
+
+enum class Relation : std::uint8_t { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };
+
+constexpr Relation opposite(Relation r) {
+    switch (r) {
+    case Relation::Equal: return Relation::NotEqual;
+    case Relation::NotEqual: return Relation::Equal;
+    case Relation::Less: return Relation::GreaterEqual;
+    case Relation::LessEqual: return Relation::Greater;
+    case Relation::Greater: return Relation::LessEqual;
+    case Relation::GreaterEqual: return Relation::Less;
+    }
+    return r;
+}
+// The relation of b and a when a `r` b.
+constexpr Relation swapped(Relation r) {
+    switch (r) {
+    case Relation::Less: return Relation::Greater;
+    case Relation::LessEqual: return Relation::GreaterEqual;
+    case Relation::Greater: return Relation::Less;
+    case Relation::GreaterEqual: return Relation::LessEqual;
+    default: return r;
+    }
+}
+
+// A name of the module, by the number its owner gave it (0: none).
+using SymbolId = std::uint32_t;
+
+struct Node {
+    Op op = Op::Constant;
+    Type type = Type::Void;
+    std::int32_t value = 0;
+    int local = -1;
+    SymbolId symbol = 0;
+    Op binary = Op::Add;            // Update
+    Relation relation = Relation::Equal;
+    bool old_value = false;         // Update
+    bool is_volatile = false;       // Load, Assign, Update
+    bool pascal = false;            // Call: arguments pushed first to last, taken off by the function called
+    bool same_segment = false;      // Call: of a far function in the caller's own segment
+    Node* a = nullptr;
+    Node* b = nullptr;
+    Node* c = nullptr;
+    std::vector<Node*> arguments;
+};
+
+struct Case {
+    std::uint32_t value;
+    int label;
+};
+
+struct Step {
+    enum class Kind : std::uint8_t { Evaluate, Label, Jump, Branch, Return, Switch };
+    Kind kind = Kind::Evaluate;
+    Node* value = nullptr;          // Evaluate, Branch, Switch; Return: null for none
+    int label = -1;                 // Label, Jump, Branch; Switch: the default one
+    bool when = true;               // Branch: jumps when the value is not 0 (true) or is 0 (false)
+    bool repeats = false;           // Branch: at the end of a loop, back to its start
+    std::vector<Case> cases;        // Switch
+};
+
+struct Local {
+    int size = 2;
+    Type type = Type::I16;          // Void: a record or an array
+    bool parameter = false;
+    int offset = 0;                 // a parameter: its place after the return address
+    bool is_volatile = false;
+    bool is_record = false;         // a record or an array
+    bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
+    int home = -1;                  // the local whose place in the frame it has: one that held another value before (webs.hpp); -1: its own
+
+    bool arrives() const { return parameter || is_given; }
+};
+
+struct Function {
+    std::vector<Local> locals;      // the parameters too
+    std::vector<Step> body;
+    int labels = 0;                 // labels are numbers below this
+    Type result = Type::Void;
+    bool far_code = false;          // it is called far, and returns so
+    bool far_routines = false;      // the library's routines are called far (the models with more than one code segment)
+    int pops = 0;                   // the bytes of arguments it takes off the stack itself (pascal)
+    bool saves_si_di = true;
+    bool load_ds = false;           // _loadds: DS is set to `data_segment`
+    bool windows_entry = false;     // /Gw: a far function's entry for Windows
+    SymbolId data_segment = 0;
+    bool favour_size = false;
+    int processor = 2;              // 80286: 2, 80386: 3
+    std::deque<Node> pool;          // what the tree is made of
+
+    Node* make(Op op, Type type) {
+        Node& e = pool.emplace_back();
+        e.op = op;
+        e.type = type;
+        return &e;
+    }
+    Node* constant(Type type, std::int32_t value) {
+        Node* e = make(Op::Constant, type);
+        e->value = value;
+        return e;
+    }
+};
+
+}  // namespace cb::build::codegen16

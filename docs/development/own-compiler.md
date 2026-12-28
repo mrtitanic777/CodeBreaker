@@ -1,0 +1,89 @@
+[Documentation](../README.md) / Development
+
+# Our own compiler
+
+The plan for one C (later C++) compiler of CodeBreaker's own, which gives rebuilt programs what Microsoft's compilers of the time gave them:
+the same calling conventions, segments, record layout and integer rules and, where possible, the same instructions.
+It is developed on the branch `own-compiler`; the present compilers stay in use until this one is measured to be better.
+
+## What it starts from
+
+`kernel/Core.BuildTools/src/build/x86cc` is Open Watcom's C compiler as C++, for 16-bit and 32-bit code. Its two halves differ in worth here:
+
+| Half | What it does | Decision |
+|---|---|---|
+| `front`, `asm`, `support` | Reads C, checks types, lays out records, knows `__far`, `_based` and the pragmas | **Stays.** Extended where Microsoft's C differs |
+| `codegen/object`, `dwarf`, `owl` | Writes object files | **Stays** |
+| `codegen` (the rest) | Chooses instructions and registers | **Replaced**, a kind of function at a time |
+
+The code generator is replaced rather than tuned, because what differs is its method. The first count (27 December 2026) says so: of 681 results of
+small functions 152 were Microsoft's, and nearly every other one differed in the same few ways:
+
+- **Order.** Microsoft C 8 works out the right operand first and compares the other way round: `a + b` is `mov ax,[b]` / `add ax,[a]`.
+- **Registers.** A value used often enough lives in DX, BX, CX, DI or SI for as long as it is needed; results move to AX at the end.
+- **Shape.** A loop's test is at its bottom and written a second time before it; each `return` has its own way out.
+- **Entry and exit.** `/Gw` gives every far function the Windows prologue.
+
+What was measured of its method since, and is in `codegen16`:
+
+- **Values, not variables.** A variable that holds several values one after the other is a variable for each; a number goes where it is used.
+- **Registers.** DX for a value that is only looked at, CX for one that is the last argument of a call, SI and DI for one that lives across a call.
+- **Ends.** Ends that do the same are there once. With `/Ox` one of 6 bytes or less is there each time; with `/Oxs` the limit is 3.
+- **The frame.** The small variables are nearest BP; of one size, the one that is used more.
+- **`/Ox` beside `/Oxs`.** A place after a jump is even, the stack is mended with `add sp`, and a shift of 4 bytes is a loop, not a call.
+
+Open Watcom's generator also joins the ends of different functions with jumps when it saves space, which makes one function depend on another.
+
+## How it works
+
+```
+C source -> front (Open Watcom's) -> the function's typed tree -> codegen16 (ours) -> code and fix-ups -> object writer (Open Watcom's)
+                                                       \-> codegen (Open Watcom's), when codegen16 does not take the function yet
+```
+
+- `codegen16` is new code with its own types. It knows nothing of the front end; one adapter, `front/output/own_code.cpp`, hands it the tree and puts
+  its code into the object file.
+- It takes a function whole or not at all. A function that uses something it does not know yet goes to the old generator, so every program
+  compiles at every stage and each step can be measured alone.
+- It is used only with `-zmsc`; without it the compiler is Open Watcom's, unchanged.
+
+**Whose code it is.** Open Watcom's files keep their licence (Sybase Open Watcom Public License 1.0), their notices and their entry in
+[NOTICE](../../NOTICE), and every change to them is in this repository. `codegen16` is written from scratch. Microsoft's compilers are studied from
+outside: C goes in, the code that comes out is read, and a rule is written that gives the same. Nothing of theirs, source, program or decompiled
+source, is in the repository.
+
+## How a step is measured
+
+`cb_compiler_compare` compiles C with our compiler and compares each function with what Visual C++ 1.52c made of it, byte by byte, the bytes the
+linker fills in aside. It takes under a second.
+
+```powershell
+.\Build.cmd msvc Release cb_compiler_compare
+```
+
+```powershell
+build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\testdata\compiler16
+```
+
+- The functions are in `subsystems/Build/tests/testdata/compiler16`, all our own C. Microsoft's result for each is recorded beside them (`*.expected`), so
+  neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
+- `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
+- `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),
+  runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and three sets of switches.
+- The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
+
+A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
+every step, because the same bytes on small functions do not prove the others right: random programs must give the right results, and CodeBreaker's own check of rebuilt 16-bit modules must not find more differences than before.
+
+## Order of work
+
+1. **The comparison**, and SHELL's missing result. Done: SHELL's header named the data segment's selector twice and lacked a macro.
+2. **16-bit, functions without loops:** integers, bytes, near and far pointers, records, globals, calls of every convention, branches, returns, every
+   prologue (`/Gs`, `/Gw`, `_loadds`, `_export`).
+3. **16-bit, the rest of the language:** 32-bit integers, `switch`, records as values, bit fields, `_based`, `_huge`, floating point, `_asm`.
+4. **16-bit, registers and loops:** which value gets which register, and what `/Ox` does to loops.
+5. **32-bit pointers in 16-bit code**, which about 500 functions of USER need.
+6. **32-bit code** beside Visual C++ 1.10, 2.0, 2.1 and 4.0: the same generator with a second table of instructions and registers.
+7. **C++**, after the C lanes hold.
+
+When codegen16 takes every function of a lane, Open Watcom's generator for that lane is deleted.

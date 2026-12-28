@@ -1,0 +1,33 @@
+#include "toolchain/microsoft_switches.hpp"
+
+#include <algorithm>
+
+#include "core/text.hpp"
+
+namespace cb::toolchain {
+
+std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
+    // (dos: no Windows prolog -- /Gw gives -zW)
+    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-zastd=c99"};
+    for (const std::string_view word : text::split_ws(microsoft_switches)) {
+        const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
+        if (f.starts_with('A')) {
+            out.push_back(f == "AS" ? "-ms" : f == "AM" ? "-mm" : f == "AC" ? "-mc" : f == "AL" ? "-ml" : "-mm");
+        } else if (f.starts_with('G')) {
+            for (const char c : f.substr(1)) {
+                if (c == '2') out.push_back("-2");
+                else if (c == '3') out.push_back("-3");
+                else if (c == 's') out.push_back("-s");
+                else if (c == 'w') out.push_back("-zW");
+            }
+        } else if (f.starts_with('O')) {
+            const std::string_view opts = f.substr(1);
+            const bool has_x = opts.find('x') != std::string_view::npos;
+            out.push_back(opts == "d" ? "-od" : has_x ? "-obmilr" : "-o" + std::string(opts));
+            if (has_x && opts.find('s') != std::string_view::npos) out.push_back("-os");
+        }
+    }
+    return out;
+}
+
+}  // namespace cb::toolchain

@@ -667,6 +667,7 @@ static void CheckFunction( FrontRun& front, SYMPTR sym, SYM_NAMEPTR name )
         } else {
             if( (sym->mods & (FLAG_FAR | FLAG_NEAR)) == 0
               && (front.cvars.TargetSwitches & CGSW_X86_BIG_CODE)
+              && (front.cvars.TargetSwitches & CGSW_X86_MSC8) == 0    /* CodeBreaker: Microsoft C calls it far, after a push of CS */
               && !front.cvars.CompFlags.multiple_code_segments ) {
                 sym->mods |= FLAG_NEAR;
             }

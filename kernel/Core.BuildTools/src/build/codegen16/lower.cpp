@@ -1,0 +1,1601 @@
+#include "build/codegen16/lower.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <format>
+#include <optional>
+#include <span>
+#include <utility>
+
+#include "build/codegen16/long_routines.hpp"
+#include "build/codegen16/simplify.hpp"
+
+namespace cb::build::codegen16 {
+
+namespace {
+
+constexpr bool is_pair(Type t) { return size_of(t) == 4; }
+constexpr std::int32_t low_word(std::int32_t v) { return static_cast<std::int16_t>(v); }
+constexpr std::int32_t high_word(std::int32_t v) { return static_cast<std::int16_t>(static_cast<std::uint32_t>(v) >> 16); }
+bool is_zero(const Node& e) { return e.op == Op::Constant && e.value == 0; }
+std::optional<int> power_of_two(std::int32_t v) {
+    const auto u = static_cast<std::uint16_t>(v);
+    if (!std::has_single_bit(u)) return std::nullopt;
+    return std::countr_zero(u);
+}
+
+void find_addresses(const Node& e, const Function& f, std::vector<bool>& may) {
+    const auto local_of = [&](const Node* a) { return a->op == Op::LocalAddress ? a->local : -1; };
+    const auto refuse = [&](int local) { may[static_cast<std::size_t>(local)] = false; };
+    if (e.op == Op::LocalAddress) {
+        refuse(e.local);
+        return;
+    }
+    const Node* a = e.a;
+    if (a && local_of(a) >= 0 && (e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update)) {
+        const Local& l = f.locals[static_cast<std::size_t>(a->local)];
+        const bool whole = a->value == 0 && size_of(e.type) == l.size;
+        const bool part = e.op == Op::Load && a->value >= 0 && a->value + size_of(e.type) <= l.size;
+        if (!whole && !part) refuse(a->local);
+        a = nullptr;
+    }
+    for (const Node* k : {a, static_cast<const Node*>(e.b), static_cast<const Node*>(e.c)})
+        if (k) find_addresses(*k, f, may);
+    for (const Node* k : e.arguments) find_addresses(*k, f, may);
+}
+
+struct Pair {
+    Operand low, high;
+};
+
+class Lowering {
+public:
+    Lowering(const Function& f, const std::vector<bool>& in_register) : f_(f), home_(f.locals.size(), kNoReg) {
+        out_.labels = f.labels;
+        for (std::size_t i = 0; i < f.locals.size(); ++i) {
+            if (!in_register[i]) continue;
+            home_[i] = temp(f.locals[i].size == 1 ? kBytes : kWords);
+            out_.virtuals.back().local = static_cast<int>(i);
+        }
+    }
+
+    Lowered run() {
+        for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+            if (home_[i] == kNoReg || !f_.locals[i].arrives()) continue;
+            const int size = f_.locals[i].size;
+            Ins& in_place = emit(Mop::Mov, size == 1 ? 1 : 2, home(static_cast<int>(i)), local(static_cast<int>(i), 0));
+            in_place.whole = size == 1;
+            in_place.at_entry = true;
+        }
+        for (const Step& s : f_.body) statement(s);
+        return std::move(out_);
+    }
+
+private:
+    // --- what is written ---
+    Ins& emit(Mop op, int size, Operand a = {}, Operand b = {}, Operand c = {}) {
+        Ins& ins = out_.code.emplace_back();
+        ins.op = op;
+        ins.size = size;
+        ins.a = a;
+        ins.b = b;
+        ins.c = c;
+        return ins;
+    }
+    Reg temp(RegSet allowed, Reg like = kNoReg) {
+        out_.virtuals.push_back({allowed, like, -1});
+        return static_cast<Reg>(kFirstVirtual + out_.virtuals.size() - 1);
+    }
+    Virtual& of(Reg r) { return out_.virtuals[r - kFirstVirtual]; }
+    int new_label() { return out_.labels++; }
+    void put_label(int label) { emit(Mop::Label, 0).label = label; }
+    void jump(int label) { emit(Mop::Jump, 0).label = label; }
+    void jump_if(Condition c, int label) {
+        Ins& ins = emit(Mop::JumpIf, 0);
+        ins.condition = c;
+        ins.label = label;
+    }
+    static Operand sized(Reg r, int size) { return in(r, size == 1 ? Operand::Part::Low : Operand::Part::Word); }
+
+    // --- locals ---
+    Operand home(int local) const { return sized(home_[static_cast<std::size_t>(local)], f_.locals[static_cast<std::size_t>(local)].size); }
+    Operand local(int number, std::int32_t at) const {
+        Operand o;
+        o.kind = Operand::Kind::Memory;
+        o.local = number;
+        o.base = BP;
+        o.value = at;
+        o.is_volatile = f_.locals[static_cast<std::size_t>(number)].is_volatile;
+        return o;
+    }
+    // The register a value read or written through this address is in, if it is a local's.
+    std::optional<Reg> register_at(const Node& address) const {
+        if (address.op != Op::LocalAddress || home_[static_cast<std::size_t>(address.local)] == kNoReg) return std::nullopt;
+        if (is_far(address.local) && address.value >= 2) return std::nullopt;   // (its segment is not in it)
+        return home_[static_cast<std::size_t>(address.local)];
+    }
+    // A far pointer's offset may have a register; its segment stays in the frame.
+    bool is_far(int local) const { return f_.locals[static_cast<std::size_t>(local)].type == Type::Far; }
+    // Both halves of a far pointer whose offset has one.
+    std::optional<Pair> pair_at(const Node& address) const {
+        if (address.op != Op::LocalAddress || address.value != 0 || !is_far(address.local)) return std::nullopt;
+        const auto r = register_at(address);
+        if (!r) return std::nullopt;
+        return Pair{in(*r), local(address.local, 2)};
+    }
+    // `p++` of a local in a register, by a number.
+    std::optional<Reg> steps_after(const Node& e) const {
+        if (e.op != Op::Update || !e.old_value || e.is_volatile || e.b->op != Op::Constant || (e.binary != Op::Add && e.binary != Op::Sub)) return std::nullopt;
+        return register_at(*e.a);
+    }
+
+    // --- how much work a value is ---
+    enum class Work : std::uint8_t { None, Some, NeedsAx, Calls };
+    Work work(const Node& e) const {
+        switch (e.op) {
+        case Op::Constant: case Op::SegmentOf: return Work::None;
+        case Op::GlobalAddress: case Op::CodeAddress: return Work::None;
+        case Op::LocalAddress: case Op::SegmentRegister: return Work::Some;
+        case Op::Load: {
+            const Node& a = *e.a;
+            if (a.op == Op::LocalAddress || (a.op == Op::GlobalAddress && a.type != Type::Far)) return Work::None;
+            return std::max(Work::Some, work(a));
+        }
+        case Op::Call: return Work::Calls;
+        case Op::Div: case Op::Mod: return std::max(is_pair(e.type) ? Work::Calls : Work::NeedsAx, inside(e));
+        case Op::Shl: case Op::Shr:
+            if (is_pair(e.type)) return std::max(e.b->op == Op::Constant && (e.b->value == 1 || e.b->value >= 16) ? Work::NeedsAx : Work::Calls, inside(e));
+            return std::max(Work::Some, inside(e));
+        case Op::Mul: return std::max(e.b->op == Op::Constant && !is_pair(e.type) ? Work::Some : is_pair(e.type) && !words_multiplied(e) ? Work::Calls : Work::NeedsAx, inside(e));
+        case Op::Cast:
+            if (e.a->type == Type::I8 || is_pair(e.type)) return std::max(Work::NeedsAx, inside(e));
+            if (size_of(e.type) == size_of(e.a->type)) return work(*e.a);
+            return std::max(Work::Some, inside(e));
+        default: return std::max(is_pair(e.type) ? Work::NeedsAx : Work::Some, inside(e));
+        }
+    }
+    Work inside(const Node& e) const {
+        Work w = Work::None;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) w = std::max(w, work(*k));
+        return w;
+    }
+
+    // --- addresses ---
+    struct Parts {
+        const Node* far_base = nullptr;   // a far pointer all of it starts from
+        int local = -1;
+        SymbolId symbol = 0;
+        std::int32_t value = 0;
+        std::vector<const Node*> terms;
+    };
+    void take_apart(const Node& e, Parts& p) const {
+        if (e.op == Op::Constant && e.type != Type::Far) p.value += e.value;
+        else if (e.op == Op::LocalAddress && p.local < 0 && (home_[static_cast<std::size_t>(e.local)] == kNoReg || (is_far(e.local) && e.value >= 2))) {
+            p.local = e.local;
+            p.value += e.value;
+        } else if (e.op == Op::GlobalAddress && e.type != Type::Far && p.symbol == 0) {
+            p.symbol = e.symbol;
+            p.value += e.value;
+        } else if (e.op == Op::Add) {
+            take_apart(*e.a, p);
+            take_apart(*e.b, p);
+        } else if (e.op == Op::Cast && size_of(e.type) == 2 && size_of(e.a->type) == 2) take_apart(*e.a, p);
+        else if (e.type == Type::Far) p.far_base = &e;
+        else p.terms.push_back(&e);
+    }
+
+    // The value in a register of these, which nothing changes while it is used.
+    Reg register_of(const Node& e, RegSet allowed, Reg like = kNoReg) {
+        if (e.op == Op::Load) {
+            if (const auto r = register_at(*e.a); r && size_of(e.type) == 2 && (of(*r).allowed & allowed)) {
+                of(*r).allowed &= allowed;
+                return *r;
+            }
+        }
+        if (e.op == Op::Cast && size_of(e.type) == 2 && size_of(e.a->type) == 2) return register_of(*e.a, allowed, like);
+        return fresh(e, like, allowed).reg;
+    }
+
+    // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
+    Operand place(const Node& address, bool is_volatile = false) {
+        Parts p;
+        take_apart(address, p);
+        Operand m;
+        m.kind = Operand::Kind::Memory;
+        m.is_volatile = is_volatile;
+        const Node* base = p.far_base;
+        const Node* segment = nullptr;
+        if (base && base->op == Op::MakeFar) {
+            segment = base->a;
+            Parts inner;
+            take_apart(*base->b, inner);
+            if (inner.far_base) throw NotYet("a far pointer in an offset");
+            if (inner.local >= 0) p.local = inner.local;
+            if (inner.symbol) p.symbol = inner.symbol;
+            p.value += inner.value;
+            p.terms.insert(p.terms.end(), inner.terms.begin(), inner.terms.end());
+            base = nullptr;
+        } else if (base && base->op == Op::GlobalAddress) {
+            if (p.symbol) throw NotYet("two names in an address");
+            p.symbol = base->symbol;
+            p.value += base->value;
+        }
+
+        if (!base && !segment && p.local < 0 && p.terms.size() == 1) {   // *p++: p is changed at once, and what it was is a displacement
+            const Node& t = *p.terms[0];
+            if (const auto r = steps_after(t); r && size_of(t.type) == 2 && (of(*r).allowed & kPointers)) {
+                const std::int32_t by = t.binary == Op::Add ? t.b->value : -t.b->value;
+                of(*r).allowed &= kPointers;
+                add_constant(in(*r), by, 2);
+                m.base = *r;
+                m.symbol = p.symbol;
+                m.value = low_word(p.value - by);
+                return m;
+            }
+        }
+        const bool base_in_register = base && base->op != Op::GlobalAddress;
+        const std::size_t slots = 2 - (base_in_register ? 1 : 0) - (p.local >= 0 ? 1 : 0);
+        std::vector<Reg> got;
+        const auto choose = [&](std::size_t n, std::size_t all) -> RegSet {   // which registers the nth of `all` may be in
+            if (p.local >= 0) return bit(SI) | bit(DI);
+            if (all == 1) return kPointers;
+            return n == 0 ? bit(BX) : static_cast<RegSet>(bit(SI) | bit(DI));
+        };
+        if (p.terms.size() > slots) {   // too many: added up first
+            Reg sum = kNoReg;
+            for (auto t = p.terms.rbegin(); t != p.terms.rend(); ++t) {
+                if (sum == kNoReg) sum = fresh(**t, kNoReg, choose(0, base_in_register ? 2 : 1)).reg;
+                else emit(Mop::Add, 2, in(sum), value(**t));
+            }
+            got.push_back(sum);
+            p.terms.clear();
+        }
+        const std::size_t all = p.terms.size() + got.size() + (base_in_register ? 1 : 0);
+        // a value that is only read from the frame comes after the far pointer, the others before it
+        std::vector<const Node*> after;
+        for (const Node* t : p.terms) {
+            if (base_in_register && work(*t) == Work::None) after.push_back(t);
+            else got.push_back(register_of(*t, choose(got.size(), all), all == 1 ? BX : kNoReg));
+        }
+        if (segment) {
+            if (segment->op == Op::SegmentRegister) m.segment = static_cast<Reg>(segment->value);
+            else {
+                const Operand s = segment->op == Op::Load ? value(*segment) : in(fresh(*segment).reg);
+                emit(Mop::Mov, 2, in(ES), s);
+                m.segment = ES;
+            }
+        } else if (base && base->op == Op::GlobalAddress) {
+            const Reg s = temp(kWords);
+            emit(Mop::Mov, 2, in(s), segment_of(base->symbol));
+            emit(Mop::Mov, 2, in(ES), in(s));
+            m.segment = ES;
+        } else if (base) {
+            const RegSet allowed = choose(got.size(), all);
+            Reg r = temp(allowed, all == 1 ? BX : kNoReg);
+            const bool steps = base->op == Op::Update && base->old_value && !base->is_volatile && base->b->op == Op::Constant;
+            const auto home = base->op == Op::Load || steps ? pair_at(*base->a) : std::nullopt;
+            if (home) {
+                emit(Mop::Mov, 2, in(ES), home->high);
+                if (steps) {
+                    emit(Mop::Mov, 2, in(r), home->low);
+                    add_constant(home->low, base->binary == Op::Add ? base->b->value : -base->b->value, 2);
+                } else if (of(home->low.reg).allowed & allowed) {
+                    r = home->low.reg;
+                    of(r).allowed &= allowed;
+                } else emit(Mop::Mov, 2, in(r), home->low);
+            } else if (steps && (base->a->op == Op::LocalAddress || (base->a->op == Op::GlobalAddress && base->a->type != Type::Far))) {
+                const Operand from = place(*base->a);
+                emit(Mop::Les, 2, in(r), from);
+                add_constant(from, base->binary == Op::Add ? base->b->value : -base->b->value, 2);
+            } else if (base->op == Op::Load) {
+                const Operand from = place(*base->a, base->is_volatile);
+                emit(Mop::Les, 2, in(r), from);
+            } else {
+                const Pair v = fresh_pair(*base);
+                emit(Mop::Mov, 2, in(ES), v.high);
+                emit(Mop::Mov, 2, in(r), v.low);
+            }
+            m.segment = ES;
+            got.push_back(r);
+        }
+        for (const Node* t : after) got.push_back(register_of(*t, choose(got.size(), all)));
+        m.symbol = p.symbol;
+        m.value = p.value;
+        if (p.local >= 0) {
+            m.local = p.local;
+            m.base = BP;
+            if (!got.empty()) m.index = got[0];
+            if (m.segment == SS) m.segment = kNoReg;
+        } else {
+            if (!got.empty()) m.base = got[0];
+            if (got.size() > 1) m.index = got[1];
+            if (m.segment == DS) m.segment = kNoReg;
+        }
+        return m;
+    }
+    static Operand further(Operand m, std::int32_t by) {
+        m.value += by;
+        return m;
+    }
+
+    // --- words and bytes ---
+    // The value where it is: a number, memory or a register. It is used at once.
+    Operand value(const Node& e) {
+        const int size = size_of(e.type);
+        switch (e.op) {
+        case Op::Constant: return immediate(size == 1 ? static_cast<std::int8_t>(e.value) : low_word(e.value));
+        case Op::GlobalAddress: case Op::CodeAddress:
+            if (e.type != Type::Far) return address_of(e.symbol, e.value);
+            break;
+        case Op::SegmentOf: return segment_of(e.symbol);
+        case Op::Load:
+            if (const auto r = register_at(*e.a)) {
+                if (size == 1) {
+                    if (!(of(*r).allowed & kBytes)) {   // it has no register with halves
+                        const Reg t = temp(kBytes);
+                        emit(Mop::Mov, 2, in(t), in(*r));
+                        return in(t, e.a->value ? Operand::Part::High : Operand::Part::Low);
+                    }
+                    of(*r).allowed &= kBytes;
+                    return in(*r, e.a->value ? Operand::Part::High : Operand::Part::Low);
+                }
+                return in(*r);
+            }
+            return place(*e.a, e.is_volatile);
+        case Op::Cast:
+            if (size == 2 && size_of(e.a->type) == 2) return value(*e.a);
+            break;
+        case Op::Assign: case Op::Update:   // (what it changed is what it gives)
+            if (register_at(*e.a) && !e.old_value) return change(e, true);
+            break;
+        default: break;
+        }
+        return fresh(e);
+    }
+    Operand in_a_register(const Node& e, Reg like = kNoReg) {
+        if (e.op == Op::Load && register_at(*e.a)) return value(e);
+        if (e.op == Op::Cast && size_of(e.type) == 2 && size_of(e.a->type) == 2) return in_a_register(*e.a, like);
+        return fresh(e, like);
+    }
+
+    // The value in a register of its own, which may be changed.
+    Operand fresh(const Node& e, Reg like = kNoReg, RegSet allowed = kWords) {
+        const int size = size_of(e.type);
+        if (size != 1 && size != 2) throw NotYet("a value of 4 bytes as one of 2");
+        if (size == 1) allowed &= kBytes;
+        const auto copy = [&](const Operand& from) {
+            const bool of_local = from.is_register() && is_virtual(from.reg) && of(from.reg).local >= 0;   // (which keeps its own)
+            const Reg t = temp(allowed, from.is_register() && !of_local && like == kNoReg ? from.reg : like);
+            emit(Mop::Mov, size, sized(t, size), from).whole = size == 1;
+            return sized(t, size);
+        };
+        switch (e.op) {
+        case Op::Constant:
+            if (size == 2 && e.value == 0) {
+                const Reg t = temp(allowed, like);
+                emit(Mop::Xor, 2, in(t), in(t));
+                return in(t);
+            }
+            return copy(value(e));
+        case Op::GlobalAddress: case Op::CodeAddress: case Op::SegmentOf: case Op::Load: return copy(value(e));
+        case Op::LocalAddress: {
+            const Reg t = temp(allowed, like);
+            emit(Mop::Lea, 2, in(t), local(e.local, e.value));
+            return in(t);
+        }
+        case Op::SegmentRegister: return copy(in(static_cast<Reg>(e.value)));
+        case Op::Assign: case Op::Update: {
+            if (const auto r = steps_after(e); r && size == 2) {
+                const Operand old = copy(in(*r));
+                add_constant(in(*r), e.binary == Op::Add ? e.b->value : -e.b->value, 2);
+                return old;
+            }
+            return copy(change(e, true));
+        }
+        case Op::Negate: case Op::Complement: {
+            const Operand t = fresh(*e.a, like, allowed);
+            emit(e.op == Op::Negate ? Mop::Neg : Mop::Not, size, t);
+            return t;
+        }
+        case Op::Cast: return converted(e, like, allowed);
+        case Op::Add: case Op::Sub: return sum(e, like, allowed);
+        case Op::And: case Op::Or: case Op::Xor: return bits(e, like, allowed);
+        case Op::Mul: return product(e, like, allowed);
+        case Op::Div: case Op::Mod: return quotient(e, like, allowed);
+        case Op::Shl: case Op::Shr: return shifted(e, like, allowed);
+        case Op::Not: case Op::Compare: case Op::AndAnd: case Op::OrOr: return truth(e, like, allowed);
+        case Op::Choose: return chosen(e, like, allowed);
+        case Op::Comma: evaluate(*e.a); return fresh(*e.b, like, allowed);
+        case Op::Call: {
+            call(e);
+            return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
+        }
+        case Op::MakeFar: break;
+        }
+        throw NotYet("an operator of 2 bytes");
+    }
+
+    // A value put into one of the processor's registers, for an instruction that wants it there.
+    void put(Reg r, const Node& e) {
+        const Operand v = e.op == Op::Constant && !is_zero(e) ? value(e) : in_a_register(e, r);
+        emit(Mop::Mov, size_of(e.type), sized(r, size_of(e.type)), v).whole = size_of(e.type) == 1;
+    }
+    Operand taken(Reg from, Reg like, RegSet allowed) {
+        const Reg t = temp(allowed, like == kNoReg ? from : like);
+        emit(Mop::Mov, 2, in(t), in(from)).lazy = true;
+        return in(t);
+    }
+
+    Operand converted(const Node& e, Reg like, RegSet allowed) {
+        const Node& a = *e.a;
+        const int size = size_of(e.type), from = size_of(a.type);
+        if (e.type == Type::Far) throw NotYet("a number as a far pointer");
+        if (from == 4) {
+            Operand low;
+            if (a.type == Type::Far && a.op == Op::Load) low = pair(a).low;
+            else low = fresh_pair(a).low;
+            if (size == 1) {
+                if (low.is_register()) {
+                    of(low.reg).allowed &= kBytes;
+                    if (!of(low.reg).allowed) throw NotYet("a byte of an address");
+                    low.part = Operand::Part::Low;
+                }
+            }
+            const Reg t = temp(allowed, like == kNoReg && low.is_register() ? low.reg : like);
+            emit(Mop::Mov, size, sized(t, size), low).whole = size == 1;
+            return sized(t, size);
+        }
+        if (size == from) return fresh(a, like, allowed);
+        if (size == 1) {   // the low half of a word
+            const Reg w = fresh(a, like, static_cast<RegSet>(allowed & kBytes)).reg;
+            return in(w, Operand::Part::Low);
+        }
+        if (a.type == Type::I8) {
+            const Operand b = value(a);
+            emit(Mop::Mov, 1, in(AX, Operand::Part::Low), b).whole = true;
+            emit(Mop::Cbw, 2);
+            return taken(AX, like, allowed);
+        }
+        const RegSet halves = allowed & kBytes;
+        if (!halves) {
+            const Operand t = converted(e, kNoReg, kBytes);
+            const Reg r = temp(allowed, like);
+            emit(Mop::Mov, 2, in(r), t);
+            return in(r);
+        }
+        const auto clear = [&](Reg t, bool whole) {
+            emit(Mop::Sub, 1, in(t, Operand::Part::High), in(t, Operand::Part::High)).whole = whole;
+        };
+        const Operand b = value(a);
+        const Reg t = temp(halves, like);
+        const bool frame = b.is_memory() && b.base != kNoReg;
+        if (frame) clear(t, true);
+        emit(Mop::Mov, 1, in(t, Operand::Part::Low), b).whole = !frame;
+        if (!frame) clear(t, false);
+        return in(t);
+    }
+
+    // A constant added, in the shortest way.
+    void add_constant(const Operand& t, std::int32_t v, int size) {
+        v = size == 1 ? static_cast<std::int8_t>(v) : low_word(v);
+        if (v == 0) return;
+        if (v == 1 || v == -1) emit(v == 1 ? Mop::Inc : Mop::Dec, size, t);
+        else if (v < 0 && v != -32768 && !(size == 1 && v == -128)) emit(Mop::Sub, size, t, immediate(-v));
+        else emit(Mop::Add, size, t, immediate(v));
+    }
+
+    struct Term {
+        const Node* e;
+        bool minus;
+        Operand ready = {};
+        bool is_ready = false;
+    };
+    void take_sum(const Node& e, bool minus, std::vector<Term>& terms, std::int32_t& constant) const {
+        if (e.op == Op::Add || e.op == Op::Sub) {
+            take_sum(*e.a, minus, terms, constant);
+            take_sum(*e.b, minus != (e.op == Op::Sub), terms, constant);
+        } else if (e.op == Op::Cast && size_of(e.type) == size_of(e.a->type)) take_sum(*e.a, minus, terms, constant);
+        else if (e.op == Op::Constant) constant += minus ? -e.value : e.value;
+        else terms.push_back({&e, minus});
+    }
+
+    // A sum: Microsoft C takes its parts from the last to the first, starting with one that is not subtracted.
+    Operand sum(const Node& e, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
+        std::vector<Term> terms;
+        std::int32_t constant = 0;
+        take_sum(e, false, terms, constant);
+        const bool subtracts = std::any_of(terms.begin(), terms.end(), [](const Term& t) { return t.minus; });
+        std::vector<Term*> heavy;
+        for (Term& t : terms)
+            if (work(*t.e) >= Work::NeedsAx) heavy.push_back(&t);
+        const bool calls = std::any_of(heavy.begin(), heavy.end(), [&](const Term* t) { return work(*t->e) == Work::Calls; });
+        if (calls && !subtracts) std::reverse(heavy.begin(), heavy.end());
+        for (std::size_t i = 0; i + 1 < heavy.size(); ++i) {
+            heavy[i]->ready = fresh(*heavy[i]->e);
+            heavy[i]->is_ready = true;
+        }
+        Term* start = nullptr;
+        if (!heavy.empty()) {
+            start = heavy.back();
+            if (start->minus) {
+                const auto other = std::find_if(heavy.begin(), heavy.end(), [](const Term* t) { return !t->minus; });
+                if (other != heavy.end()) {
+                    start->ready = fresh(*start->e);
+                    start->is_ready = true;
+                    start = *other;
+                }
+            }
+        } else {
+            const auto first = std::find_if(terms.rbegin(), terms.rend(), [](const Term& t) { return !t.minus; });
+            start = first == terms.rend() ? &terms.back() : &*first;
+        }
+        if (terms.empty()) return fresh(e, like, allowed);
+        Operand t;
+        if (constant != 0 && heavy.empty() && std::all_of(terms.begin(), terms.end(), [](const Term& k) { return k.minus; })) {   // a number less something
+            t = sized(temp(allowed, like), size);
+            emit(Mop::Mov, size, t, immediate(size == 1 ? static_cast<std::int8_t>(constant) : low_word(constant))).whole = size == 1;
+            for (auto k = terms.rbegin(); k != terms.rend(); ++k) emit(Mop::Sub, size, t, value(*k->e));
+            return t;
+        }
+        if (start->is_ready) {
+            t = in(temp(allowed, like), start->ready.part);
+            emit(Mop::Mov, size, t, start->ready).whole = size == 1;
+        } else t = fresh(*start->e, like, allowed);
+        for (auto k = terms.rbegin(); k != terms.rend(); ++k) {
+            if (&*k == start) continue;
+            const Operand v = k->is_ready ? k->ready : value(*k->e);
+            emit(k->minus != start->minus ? Mop::Sub : Mop::Add, size, t, v);
+        }
+        if (start->minus) emit(Mop::Neg, size, t);
+        add_constant(t, constant, size);
+        return t;
+    }
+
+    Operand bits(const Node& e, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
+        const Mop op = e.op == Op::And ? Mop::And : e.op == Op::Or ? Mop::Or : Mop::Xor;
+        if (e.b->op == Op::Constant) {
+            const auto v = e.b->value;
+            if (op == Mop::And && size == 2 && v > 0 && v < 0x100 && (allowed & kBytes) && e.a->op == Op::Load && !register_at(*e.a->a)) {
+                // only the low byte is read
+                const Operand from = place(*e.a->a, e.a->is_volatile);
+                const Reg t = temp(allowed & kBytes, like);
+                emit(Mop::Mov, 1, in(t, Operand::Part::Low), from).whole = true;
+                emit(op, 2, in(t), immediate(v));
+                return in(t);
+            }
+            if (op == Mop::And && size == 2 && (v & 0xFF) == 0 && (v & 0xFFFF) != 0 && (allowed & kBytes) && e.a->op == Op::Load && !register_at(*e.a->a)) {
+                // only the high byte is read
+                const Operand from = further(place(*e.a->a, e.a->is_volatile), 1);
+                const Reg t = temp(allowed & kBytes, like);
+                const bool all = (v & 0xFFFF) == 0xFF00;
+                if (all) emit(Mop::Sub, 1, in(t, Operand::Part::Low), in(t, Operand::Part::Low)).whole = true;
+                emit(Mop::Mov, 1, in(t, Operand::Part::High), from).whole = !all;
+                if (!all) emit(op, 2, in(t), immediate(v));
+                return in(t);
+            }
+            const Operand t = fresh(*e.a, like, allowed);
+            emit(op, size, t, value(*e.b));
+            return t;
+        }
+        const Node *first = e.b, *second = e.a;
+        if (work(*first) == Work::None && work(*second) == Work::Some && second->op != Op::Load) std::swap(first, second);
+        if (work(*first) < Work::NeedsAx && work(*second) >= Work::NeedsAx) std::swap(first, second);
+        Operand kept;
+        if (work(*first) >= Work::NeedsAx && work(*second) >= Work::NeedsAx) {
+            if (!has_call(e)) std::swap(first, second);   // the left one first, unless there are calls
+            kept = fresh(*first);
+            const Operand t = fresh(*second, like, allowed);
+            emit(op, size, t, kept);
+            return t;
+        }
+        const Operand t = fresh(*first, like, allowed);
+        emit(op, size, t, value(*second));
+        return t;
+    }
+
+    Operand product(const Node& e, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
+        if (size != 2) throw NotYet("a product of bytes");
+        if (e.b->op == Op::Constant) {
+            if (const auto n = power_of_two(e.b->value)) {
+                const Operand t = fresh(*e.a, like, allowed);
+                if (*n) emit(Mop::Shl, 2, t, immediate(*n));
+                return t;
+            }
+            const Operand from = value(*e.a);
+            if (from.is_immediate()) throw NotYet("a product of two numbers");
+            const Reg t = temp(allowed, like);
+            emit(Mop::ImulBy, 2, in(t), from, immediate(low_word(e.b->value)));
+            return in(t);
+        }
+        const Node *left = e.a, *right = e.b;
+        if (left->op == Op::GlobalAddress || left->op == Op::CodeAddress || left->op == Op::SegmentOf) std::swap(left, right);
+        if (work(*left) >= Work::Some) {
+            const Operand l = in_a_register(*left);
+            put(AX, *right);
+            emit(Mop::Imul, 2, l);
+        } else {
+            put(AX, *right);
+            emit(Mop::Imul, 2, value(*left));
+        }
+        return taken(AX, like, allowed);
+    }
+
+    Operand quotient(const Node& e, Reg like, RegSet allowed) {
+        const bool with_sign = is_signed(e.type), wants_rest = e.op == Op::Mod;
+        if (size_of(e.type) != 2) throw NotYet("a quotient of bytes");
+        if (e.b->op == Op::Constant) {
+            if (const auto n = power_of_two(e.b->value); n && (!with_sign || e.b->value > 0)) {
+                if (!with_sign) {
+                    const Operand t = fresh(*e.a, like, allowed);
+                    if (wants_rest) emit(Mop::And, 2, t, immediate(low_word(e.b->value - 1)));
+                    else if (*n) emit(Mop::Shr, 2, t, immediate(*n));
+                    return t;
+                }
+                const Operand mask = immediate(low_word(e.b->value - 1));
+                put(AX, *e.a);
+                emit(Mop::Cwd, 2);
+                if (wants_rest) {
+                    emit(Mop::Xor, 2, in(AX), in(DX));
+                    emit(Mop::Sub, 2, in(AX), in(DX));
+                    emit(Mop::And, 2, in(AX), mask);
+                    emit(Mop::Xor, 2, in(AX), in(DX));
+                    emit(Mop::Sub, 2, in(AX), in(DX));
+                } else {
+                    if (*n == 1) emit(Mop::Sub, 2, in(AX), in(DX));
+                    else {
+                        emit(Mop::And, 2, in(DX), mask);
+                        emit(Mop::Add, 2, in(AX), in(DX));
+                    }
+                    if (*n) emit(Mop::Sar, 2, in(AX), immediate(*n));
+                }
+                return taken(AX, like, allowed);
+            }
+        }
+        Operand by;
+        bool ready = false;
+        if (work(*e.b) >= Work::Some || value_is_number(*e.b)) {
+            by = in_a_register(*e.b, CX);
+            ready = true;
+        }
+        if (with_sign) {
+            put(AX, *e.a);
+            emit(Mop::Cwd, 2);
+        } else {
+            const bool first = !ready && work(*e.a) == Work::None;
+            if (first) emit(Mop::Sub, 2, in(DX), in(DX));
+            put(AX, *e.a);
+            if (!first) emit(Mop::Sub, 2, in(DX), in(DX));
+        }
+        if (!ready) by = value(*e.b);
+        emit(with_sign ? Mop::Idiv : Mop::Div, 2, by);
+        return taken(wants_rest ? DX : AX, like, allowed);
+    }
+    static bool value_is_number(const Node& e) {
+        return e.op == Op::Constant || e.op == Op::GlobalAddress || e.op == Op::CodeAddress || e.op == Op::SegmentOf;
+    }
+
+    // The count of a shift in CL. What the shift works on may be in any other register by then.
+    void count_in_cl(const Node& count) {
+        Operand from;
+        if (count.op == Op::Load && !register_at(*count.a)) from = place(*count.a, count.is_volatile);
+        else {
+            from = in_a_register(count);
+            if (from.part == Operand::Part::Word) {
+                emit(Mop::Mov, 2, in(CX), from);
+                return;
+            }
+        }
+        emit(Mop::Mov, 1, in(CX, Operand::Part::Low), from).whole = true;
+    }
+    static Mop shift_of(const Node& e, Op op) { return op == Op::Shl ? Mop::Shl : is_signed(e.type) ? Mop::Sar : Mop::Shr; }
+
+    Operand shifted(const Node& e, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
+        const Mop op = shift_of(e, e.op);
+        if (e.b->op == Op::Constant) {
+            const Operand t = fresh(*e.a, like, allowed);
+            emit(op, size, t, immediate(e.b->value & 31));
+            return t;
+        }
+        if (work(*e.b) >= Work::Some) {
+            const Operand n = in_a_register(*e.b, CX);
+            const Operand t = fresh(*e.a, like, allowed);
+            emit(Mop::Mov, n.part == Operand::Part::Word ? 2 : 1, n.part == Operand::Part::Word ? in(CX) : in(CX, Operand::Part::Low), n).whole = true;
+            emit(op, size, t, in(CX, Operand::Part::Low));
+            return t;
+        }
+        const Operand t = fresh(*e.a, like, allowed);
+        count_in_cl(*e.b);
+        emit(op, size, t, in(CX, Operand::Part::Low));
+        return t;
+    }
+
+    // --- tests ---
+    // A value whose being 0 can be asked with `cmp value, 1` and the carry.
+    bool asks_zero(const Node& e, const Node*& of_what, bool& when_zero) const {
+        if (e.op == Op::Not) {
+            if (!asks_zero(*e.a, of_what, when_zero)) return false;
+            when_zero = !when_zero;
+            return true;
+        }
+        if (e.op == Op::Compare) {
+            if (!is_zero(*e.b) || is_pair(e.a->type) || (e.relation != Relation::Equal && e.relation != Relation::NotEqual)) return false;
+            of_what = e.a;
+            when_zero = e.relation == Relation::Equal;
+            return true;
+        }
+        if (e.op == Op::AndAnd || e.op == Op::OrOr || is_pair(e.type)) return false;
+        of_what = &e;
+        when_zero = false;
+        return true;
+    }
+    void compare_with_one(const Node& what) {
+        const Operand v = value(what);
+        emit(Mop::Cmp, size_of(what.type), v.is_immediate() ? fresh(what) : v, immediate(1));   // carry: it is 0
+    }
+
+    Operand truth(const Node& e, Reg like, RegSet allowed) {
+        const Node* what = nullptr;
+        bool when_zero = false;
+        if (asks_zero(e, what, when_zero)) {
+            compare_with_one(*what);
+            const Reg t = temp(allowed, like);
+            emit(Mop::Sbb, 2, in(t), in(t));
+            emit(when_zero ? Mop::Neg : Mop::Inc, 2, in(t));
+            return in(t);
+        }
+        const Reg t = temp(allowed, like);
+        const int no = new_label(), end = new_label();
+        if (e.op == Op::OrOr) {
+            branch(e, no, true);
+            emit(Mop::Xor, 2, in(t), in(t));
+            jump(end);
+            put_label(no);
+            emit(Mop::Mov, 2, in(t), immediate(1));
+            put_label(end);
+            return in(t);
+        }
+        branch(e, no, false);
+        emit(Mop::Mov, 2, in(t), immediate(1));
+        jump(end);
+        put_label(no);
+        emit(Mop::Xor, 2, in(t), in(t));
+        put_label(end);
+        return in(t);
+    }
+
+    Operand chosen(const Node& e, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
+        const Node* what = nullptr;
+        bool when_zero = false;
+        if (size == 2 && e.b->op == Op::Constant && e.c->op == Op::Constant && asks_zero(*e.a, what, when_zero)) {
+            compare_with_one(*what);   // all ones when it is 0
+            const std::int32_t zero = when_zero ? e.b->value : e.c->value, other = when_zero ? e.c->value : e.b->value;
+            const Reg t = temp(allowed, like);
+            if (zero == 0 && low_word(other) != 1) {   // (all ones when it is not 0)
+                emit(Mop::Cmc, 0);
+                emit(Mop::Sbb, 2, in(t), in(t));
+                if (low_word(other) != -1) emit(Mop::And, 2, in(t), immediate(low_word(other)));
+                return in(t);
+            }
+            emit(Mop::Sbb, 2, in(t), in(t));
+            if (other == 0 && low_word(zero) == 1) {
+                emit(Mop::Neg, 2, in(t));
+                return in(t);
+            }
+            if (low_word(zero - other) != -1) emit(Mop::And, 2, in(t), immediate(low_word(zero - other)));
+            add_constant(in(t), other, 2);
+            return in(t);
+        }
+        const Reg t = temp(allowed, like);
+        const int no = new_label(), end = new_label();
+        branch(*e.a, no, false);
+        move_to(sized(t, size), *e.b);
+        jump(end);
+        put_label(no);
+        move_to(sized(t, size), *e.c);
+        put_label(end);
+        return sized(t, size);
+    }
+    void move_to(const Operand& to, const Node& e) {
+        if (is_zero(e) && size_of(e.type) == 2) emit(Mop::Xor, 2, to, to);
+        else {
+            const Operand v = value_is_number(e) || e.op == Op::Load ? value(e) : fresh(e, to.reg);
+            emit(Mop::Mov, size_of(e.type), to, v).whole = size_of(e.type) == 1;
+        }
+    }
+
+    // The flags for a comparison; the condition it holds under.
+    Condition compare(const Node& e) {
+        const Node &a = *e.a, &b = *e.b;
+        const int size = size_of(a.type);
+        const bool with_sign = is_signed(a.type);
+        if (b.op == Op::Constant) {
+            if (b.value == 0) {
+                test(a);
+                return condition_of(e.relation, with_sign);
+            }
+            Operand v = value(a);
+            if (v.is_immediate()) v = fresh(a);
+            emit(Mop::Cmp, size, v, value(b));
+            return condition_of(e.relation, with_sign);
+        }
+        if (work(b) >= Work::NeedsAx || (work(b) == Work::Some && work(a) == Work::None)) {
+            const Operand y = in_a_register(b);
+            Operand x = value(a);
+            if (x.is_immediate()) x = fresh(a);
+            emit(Mop::Cmp, size, x, y);
+            return condition_of(e.relation, with_sign);
+        }
+        const auto homed = [&](const Node& n) { return n.op == Op::Load && register_at(*n.a); };
+        if (homed(b) && !homed(a)) {   // the one in memory beside the one in a register
+            const Operand y = value(b);
+            const Operand x = value(a);
+            if (!x.is_immediate()) {
+                emit(Mop::Cmp, size, x, y);
+                return condition_of(e.relation, with_sign);
+            }
+        }
+        const Operand x = in_a_register(a);
+        const Operand y = value(b);
+        if (at_bottom_ && homed(a)) {
+            emit(Mop::Cmp, size, x, y);
+            return condition_of(e.relation, with_sign);
+        }
+        if (y.is_immediate()) {
+            emit(Mop::Cmp, size, x, y);
+            return condition_of(e.relation, with_sign);
+        }
+        emit(Mop::Cmp, size, y, x);
+        return condition_of(swapped(e.relation), with_sign);
+    }
+
+    // The flags for a value beside 0.
+    void test(const Node& e) {
+        const int size = size_of(e.type);
+        if (is_pair(e.type)) {
+            const Pair p = pair(e);
+            const Reg t = temp(kWords, AX);
+            emit(Mop::Mov, 2, in(t), p.high);
+            emit(Mop::Or, 2, in(t), p.low);
+            return;
+        }
+        if (e.op == Op::And) {
+            const Node &a = *e.a, &b = *e.b;
+            if (b.op == Op::Constant) {
+                const auto v = static_cast<std::uint32_t>(b.value) & (size == 1 ? 0xFFu : 0xFFFFu);
+                if (size == 2 && a.op == Op::Load && !register_at(*a.a) && (v < 0x100 || (v & 0xFF) == 0)) {
+                    const bool high = v >= 0x100;
+                    const Operand m = place(*a.a, a.is_volatile);
+                    emit(Mop::Test, 1, high ? further(m, 1) : m, immediate(static_cast<std::int8_t>(high ? v >> 8 : v)));
+                    return;
+                }
+                Operand x = value(a);
+                if (x.is_immediate()) x = fresh(a);
+                emit(Mop::Test, size, x, value(b));
+                return;
+            }
+            const Node *first = &b, *second = &a;
+            if (work(*first) < work(*second)) std::swap(first, second);
+            const Operand r = in_a_register(*first);
+            Operand x = value(*second);
+            if (x.is_immediate()) emit(Mop::Test, size, r, x);
+            else emit(Mop::Test, size, x, r);
+            return;
+        }
+        Operand v = value(e);
+        if (v.is_immediate()) v = fresh(e);
+        if (v.is_memory()) emit(Mop::Cmp, size, v, immediate(0));
+        else emit(Mop::Or, size, v, v);
+    }
+
+    void branch(const Node& e, int label, bool when) {
+        switch (e.op) {
+        case Op::Not: branch(*e.a, label, !when); return;
+        case Op::AndAnd:
+        case Op::OrOr:
+            if ((e.op == Op::OrOr) == when) {
+                branch(*e.a, label, when);
+                branch(*e.b, label, when);
+            } else {
+                const int past = new_label();
+                branch(*e.a, past, !when);
+                branch(*e.b, label, when);
+                put_label(past);
+            }
+            return;
+        case Op::Comma:
+            evaluate(*e.a);
+            branch(*e.b, label, when);
+            return;
+        case Op::Compare: {
+            if (is_pair(e.a->type)) {
+                branch_on_pairs(e, label, when);
+                return;
+            }
+            const Condition c = compare(e);
+            jump_if(when ? c : opposite(c), label);
+            return;
+        }
+        default:
+            test(e);
+            jump_if(when ? Condition::NotEqual : Condition::Equal, label);
+        }
+    }
+
+    void branch_on_pairs(const Node& e, int label, bool when) {
+        const Node &a = *e.a, &b = *e.b;
+        const Relation r = when ? e.relation : opposite(e.relation);
+        if (b.op == Op::Constant && b.value == 0 && (r == Relation::Equal || r == Relation::NotEqual)) {
+            test(a);
+            jump_if(condition_of(r, false), label);
+            return;
+        }
+        Pair x, y = {};
+        bool turned = false;   // the memory of the second beside the registers of the first
+        const bool number = b.op == Op::Constant;
+        if (number) {
+            y = pair(b);
+            x = a.op == Op::Load && work(a) == Work::None ? pair(a) : fresh_pair(a);
+        } else if (work(b) == Work::None && b.op == Op::Load) {
+            x = pair(b);
+            y = fresh_pair(a);
+            turned = true;
+        } else {
+            y = fresh_pair(b);
+            x = fresh_pair(a);
+        }
+        const bool with_sign = is_signed(a.type);
+        const int past = new_label();
+        const Relation s = turned ? swapped(r) : r;
+        if (s == Relation::Equal || s == Relation::NotEqual) {
+            emit(Mop::Cmp, 2, x.low, y.low);
+            jump_if(Condition::NotEqual, s == Relation::Equal ? past : label);
+            emit(Mop::Cmp, 2, x.high, y.high);
+            jump_if(condition_of(s, false), label);
+        } else {
+            const bool less = s == Relation::Less || s == Relation::LessEqual;
+            emit(Mop::Cmp, 2, x.high, y.high);
+            jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
+            jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
+            emit(Mop::Cmp, 2, x.low, y.low);
+            Condition c = condition_of(s, false);
+            if (number && low_word(b.value) == 0) c = c == Condition::Above ? Condition::NotEqual : c == Condition::BelowEqual ? Condition::Equal : c;
+            jump_if(c, label);
+        }
+        put_label(past);
+    }
+
+    // --- values of 4 bytes ---
+    Pair pair(const Node& e) {
+        if (e.op == Op::Constant) return {immediate(low_word(e.value)), immediate(high_word(e.value))};
+        if (e.op == Op::Load) {
+            if (const auto halves = pair_at(*e.a)) return *halves;
+            const Operand m = place(*e.a, e.is_volatile);
+            return {m, further(m, 2)};
+        }
+        if (e.op == Op::Cast && is_pair(e.a->type)) return pair(*e.a);
+        if ((e.op == Op::GlobalAddress || e.op == Op::CodeAddress) && e.type == Type::Far) return {address_of(e.symbol, e.value), segment_of(e.symbol)};
+        return fresh_pair(e);
+    }
+    Pair fresh_pair(const Node& e) {
+        if (e.op == Op::Cast && is_pair(e.a->type)) return fresh_pair(*e.a);
+        const auto copy = [&](const Pair& from) {
+            const Reg low = temp(kWords, AX), high = temp(kWords, DX);
+            // (the high half's memory may be reached through what the low half goes to: both are read before either is given a register of that)
+            if (from.low.is_immediate() && from.low.symbol == 0 && from.low.value == 0) emit(Mop::Xor, 2, in(low), in(low));
+            else emit(Mop::Mov, 2, in(low), from.low);
+            if (from.high.is_constant() && from.high.value == 0) emit(Mop::Xor, 2, in(high), in(high));
+            else emit(Mop::Mov, 2, in(high), from.high);
+            return Pair{in(low), in(high)};
+        };
+        switch (e.op) {
+        case Op::Constant: case Op::Load: case Op::GlobalAddress: case Op::CodeAddress: return copy(pair(e));
+        case Op::Assign: case Op::Update: return copy(change_pair(e, true));
+        case Op::Cast: {
+            const Node& a = *e.a;
+            if (e.type == Type::Far) throw NotYet("a number as a far pointer");
+            if (is_signed(a.type)) {
+                if (size_of(a.type) == 1) {
+                    emit(Mop::Mov, 1, in(AX, Operand::Part::Low), value(a)).whole = true;
+                    emit(Mop::Cbw, 2);
+                } else put(AX, a);
+                emit(Mop::Cwd, 2);
+                return copy({in(AX), in(DX)});
+            }
+            if (size_of(a.type) == 2 && work(a) == Work::None) {
+                const Reg high = temp(kWords, DX);
+                emit(Mop::Sub, 2, in(high), in(high));
+                return {fresh(a, AX), in(high)};
+            }
+            Operand low;
+            if (size_of(a.type) == 1) {
+                Node wide = e;
+                wide.type = Type::U16;
+                low = converted(wide, AX, kWords);
+            } else low = fresh(a, AX);
+            const Reg high = temp(kWords, DX);
+            emit(Mop::Sub, 2, in(high), in(high));
+            return {low, in(high)};
+        }
+        case Op::Negate: {
+            const Pair p = fresh_pair(*e.a);
+            emit(Mop::Neg, 2, p.low);
+            emit(Mop::Adc, 2, p.high, immediate(0));
+            emit(Mop::Neg, 2, p.high);
+            return p;
+        }
+        case Op::Complement: {
+            const Pair p = fresh_pair(*e.a);
+            emit(Mop::Not, 2, p.low);
+            emit(Mop::Not, 2, p.high);
+            return p;
+        }
+        case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: {
+            if (e.type == Type::Far) {   // only the offset
+                const Pair p = fresh_pair(*e.a);
+                if (e.b->op == Op::Constant && e.op == Op::Add) add_constant(p.low, e.b->value, 2);
+                else emit(e.op == Op::Sub ? Mop::Sub : Mop::Add, 2, p.low, size_of(e.b->type) == 4 ? pair(*e.b).low : value(*e.b));
+                return p;
+            }
+            const Node *first = e.a, *second = e.b;
+            if (e.op != Op::Sub && second->op != Op::Constant) {
+                if (work(*first) <= work(*second)) std::swap(first, second);
+            }
+            Pair q;
+            const bool simple = second->op == Op::Constant || (second->op == Op::Load && work(*second) == Work::None);
+            if (!simple && work(*second) >= Work::NeedsAx) q = fresh_pair(*second);
+            const Pair p = fresh_pair(*first);
+            if (simple || work(*second) < Work::NeedsAx) q = pair(*second);
+            combine(e.op, p, q);
+            return p;
+        }
+        case Op::Mul: {
+            if (const auto how = words_multiplied(e)) {   // two words: the processor's own product is 4 bytes
+                Node left = *e.a, right = *e.b;
+                for (Node* n : {&left, &right}) {
+                    if (n->op == Op::Constant) n->type = Type::I16;
+                    else if (size_of(n->a->type) == 2) *n = Node(*n->a);
+                    else n->type = Type::I16;
+                }
+                const bool ready = work(left) != Work::None;
+                Operand l;
+                if (ready) l = in_a_register(left);
+                put(AX, right);
+                if (!ready) l = value(left);
+                emit(*how, 2, l);
+                return copy({in(AX), in(DX)});
+            }
+            [[fallthrough]];
+        }
+        case Op::Div: case Op::Mod: {
+            const bool second = e.op != Op::Mul || e.b->op == Op::Constant;   // (the one pushed first)
+            push(second ? *e.b : *e.a);
+            push(second ? *e.a : *e.b);
+            call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
+            return copy({in(AX), in(DX)});
+        }
+        case Op::Shl: case Op::Shr: {
+            const int n = e.b->op == Op::Constant ? e.b->value & 31 : 0;
+            const bool left = e.op == Op::Shl, with_sign = is_signed(e.type);
+            if (n != 1 && n < 16) {
+                const bool ready = work(*e.b) != Work::None;
+                Operand count;
+                if (ready) count = in_a_register(*e.b);
+                const Pair p = ready || work(*e.a) != Work::None ? fresh_pair(*e.a) : pair(*e.a);
+                emit(Mop::Mov, 2, in(AX), p.low);
+                emit(Mop::Mov, 2, in(DX), p.high);
+                if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
+                else count_in_cl(*e.b);
+                if (!f_.favour_size) {
+                    shift_by_cl(left, with_sign);
+                    return copy({in(AX), in(DX)});
+                }
+                call_routine(LongForm::Values, operator_of(e.op, e.type), static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX)));
+                return copy({in(AX), in(DX)});
+            }
+            const Pair p = fresh_pair(*e.a);
+            if (n == 1) {
+                if (left) {
+                    emit(Mop::Add, 2, p.low, p.low);
+                    emit(Mop::Adc, 2, p.high, p.high);
+                } else {
+                    emit(with_sign ? Mop::Sar : Mop::Shr, 2, p.high, immediate(1));
+                    emit(Mop::Rcr, 2, p.low, immediate(1));
+                }
+                return p;
+            }
+            if (left) {
+                emit(Mop::Mov, 2, p.high, p.low);
+                emit(Mop::Xor, 2, p.low, p.low);
+                if (n > 16) emit(Mop::Shl, 2, p.high, immediate(n - 16));
+            } else if (with_sign) {
+                emit(Mop::Mov, 2, in(AX), p.high);
+                emit(Mop::Cwd, 2);
+                const Pair q = copy({in(AX), in(DX)});
+                if (n > 16) emit(Mop::Sar, 2, q.low, immediate(n - 16));
+                return q;
+            } else {
+                emit(Mop::Mov, 2, p.low, p.high);
+                emit(Mop::Xor, 2, p.high, p.high);
+                if (n > 16) emit(Mop::Shr, 2, p.low, immediate(n - 16));
+            }
+            return p;
+        }
+        case Op::MakeFar: {
+            const Operand low = fresh(*e.b, AX);
+            const Operand high = fresh(*e.a, DX);
+            return {low, high};
+        }
+        case Op::Choose: {
+            const Reg low = temp(kWords, AX), high = temp(kWords, DX);
+            const int no = new_label(), end = new_label();
+            const auto arm = [&](const Node& x) {
+                const Pair p = pair(x);
+                // (memory reached through a register the first half may be given)
+                const Pair q = p.low.is_memory() && p.low.base != BP && p.low.base != kNoReg ? copy(p) : p;
+                emit(Mop::Mov, 2, in(low), q.low);
+                emit(Mop::Mov, 2, in(high), q.high);
+            };
+            branch(*e.a, no, false);
+            arm(*e.b);
+            jump(end);
+            put_label(no);
+            arm(*e.c);
+            put_label(end);
+            return {in(low), in(high)};
+        }
+        case Op::Comma: evaluate(*e.a); return fresh_pair(*e.b);
+        case Op::Call: call(e); return copy({in(AX), in(DX)});
+        default: break;
+        }
+        throw NotYet("an operator of 4 bytes");
+    }
+    // How two words made wider are multiplied, when both are.
+    static std::optional<Mop> words_multiplied(const Node& e) {
+        const auto fits = [](const Node& n, bool with_sign) {
+            if (n.op == Op::Constant) return with_sign ? n.value >= -0x8000 && n.value <= 0x7FFF : n.value >= 0 && n.value <= 0xFFFF;
+            if (n.op != Op::Cast || size_of(n.a->type) > 2) return false;
+            return size_of(n.a->type) == 1 ? with_sign || !is_signed(n.a->type) : is_signed(n.a->type) == with_sign;
+        };
+        if (fits(*e.a, true) && fits(*e.b, true)) return Mop::Imul;
+        if (fits(*e.a, false) && fits(*e.b, false)) return Mop::Mul;
+        return std::nullopt;
+    }
+    // DX:AX shifted CL times, one at a time.
+    void shift_by_cl(bool left, bool with_sign) {
+        const int again = new_label(), end = new_label();
+        const Operand count = in(CX, Operand::Part::Low);
+        emit(Mop::Or, 1, count, count);
+        Ins& none = emit(Mop::JumpIf, 0);
+        none.condition = Condition::Equal;
+        none.label = end;
+        put_label(again);
+        if (left) {
+            emit(Mop::Add, 2, in(AX), in(AX));
+            emit(Mop::Adc, 2, in(DX), in(DX));
+        } else {
+            emit(with_sign ? Mop::Sar : Mop::Shr, 2, in(DX), immediate(1));
+            emit(Mop::Rcr, 2, in(AX), immediate(1));
+        }
+        emit(Mop::Dec, 1, count);
+        Ins& more = emit(Mop::JumpIf, 0);
+        more.condition = Condition::NotEqual;
+        more.label = again;
+        put_label(end);
+    }
+    static LongOperator operator_of(Op op, Type type) {
+        const bool with_sign = is_signed(type);
+        switch (op) {
+        case Op::Mul: return LongOperator::Mul;
+        case Op::Div: return with_sign ? LongOperator::Div : LongOperator::UnsignedDiv;
+        case Op::Mod: return with_sign ? LongOperator::Rem : LongOperator::UnsignedRem;
+        case Op::Shl: return LongOperator::Shl;
+        default: return with_sign ? LongOperator::Shr : LongOperator::UnsignedShr;
+        }
+    }
+    void call_routine(LongForm form, LongOperator op, RegSet takes) {
+        Ins& ins = emit(Mop::Call, 0);
+        ins.symbol = kFirstLongRoutine + long_routine(f_.far_routines, form, op);
+        ins.far_call = f_.far_routines;
+        ins.takes = takes;
+    }
+    // Memory changed by one of the library's routines. False: it has to be loaded, worked out and stored.
+    bool changed_by_routine(const Node& e) {
+        if (e.is_volatile || pair_at(*e.a)) return false;
+        Parts p;
+        take_apart(*e.a, p);
+        if (p.local >= 0) return false;
+        if (e.binary == Op::Shl || e.binary == Op::Shr) {
+            if (e.b->op == Op::Constant) emit(Mop::Push, 2, immediate(e.b->value & 31));
+            else {
+                Node count = *e.b;
+                if (size_of(count.type) > 1 && count.op == Op::Load && !register_at(*count.a)) count.type = Type::U8;
+                push(count);
+            }
+        } else push(*e.b);
+        push(*e.a);
+        call_routine(e.a->type == Type::Far ? LongForm::Far : LongForm::Near, operator_of(e.binary, e.type), 0);
+        return true;
+    }
+
+    void combine(Op op, const Pair& p, const Pair& q) {
+        const auto each = [&](Mop low, Mop high) {
+            const std::int32_t nothing = op == Op::And ? -1 : 0;   // (a half that stays as it is)
+            const bool carries = op == Op::Add || op == Op::Sub;
+            if (carries || !q.low.is_constant() || low_word(q.low.value) != nothing) emit(low, 2, p.low, q.low);
+            if (carries || !q.high.is_constant() || low_word(q.high.value) != nothing) emit(high, 2, p.high, q.high);
+        };
+        switch (op) {
+        case Op::Add: each(Mop::Add, Mop::Adc); break;
+        case Op::Sub: each(Mop::Sub, Mop::Sbb); break;
+        case Op::And: each(Mop::And, Mop::And); break;
+        case Op::Or: each(Mop::Or, Mop::Or); break;
+        case Op::Xor: each(Mop::Xor, Mop::Xor); break;
+        default: throw NotYet("a change of 4 bytes in place");
+        }
+    }
+
+    // --- what changes memory ---
+    // An Assign or Update of 1 or 2 bytes; its value, when it is wanted.
+    Operand change(const Node& e, bool wanted) {
+        const int size = size_of(e.type);
+        const auto reg = register_at(*e.a);
+        if (e.op == Op::Assign) {
+            if (reg) {
+                const Operand to = sized(*reg, size);
+                if (!mentions(*e.b, e.a->local)) {
+                    const Operand v = value_is_number(*e.b) && !is_zero(*e.b) ? value(*e.b) : e.b->op == Op::Load ? value(*e.b) : fresh(*e.b, *reg);
+                    emit(Mop::Mov, size, to, v).whole = size == 1;
+                } else {
+                    const Operand v = fresh(*e.b, *reg);
+                    emit(Mop::Mov, size, to, v).whole = size == 1;
+                }
+                return to;
+            }
+            Operand v;
+            if (value_is_number(*e.b)) v = value(*e.b);
+            else if (e.b->op == Op::SegmentRegister) v = in(static_cast<Reg>(e.b->value));
+            else v = in_a_register(*e.b);
+            const Operand m = place(*e.a, e.is_volatile);
+            emit(Mop::Mov, size, m, v);
+            return v;
+        }
+        // Update
+        Operand v = {};
+        const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
+        const bool number = e.b->op == Op::Constant;
+        if (!number && !shifts && !(reg && (work(*e.b) == Work::None || (e.b->op == Op::Load && work(*e.b) == Work::Some)))) {
+            v = value_is_number(*e.b) ? value(*e.b) : in_a_register(*e.b);
+            if (size == 1 && v.is_register() && v.part == Operand::Part::Word) throw NotYet("a word added to a byte");
+        }
+        Operand count = {};
+        if (shifts && !number && work(*e.b) >= Work::Some) count = in_a_register(*e.b, CX);
+        const Operand m = reg ? sized(*reg, size) : place(*e.a, e.is_volatile);
+        Operand old;
+        if (wanted && e.is_volatile) throw NotYet("the value of a volatile one changed");
+        if (wanted && e.old_value) {
+            old = sized(temp(size == 1 ? kBytes : kWords), size);
+            emit(Mop::Mov, size, old, m).whole = size == 1;
+        }
+        if (shifts) {
+            const Mop op = shift_of(e, e.binary);
+            if (number) emit(op, size, m, immediate(e.b->value & 31));
+            else {
+                if (count.is_register()) {
+                    const bool word = count.part == Operand::Part::Word;
+                    emit(Mop::Mov, word ? 2 : 1, word ? in(CX) : in(CX, Operand::Part::Low), count).whole = true;
+                } else count_in_cl(*e.b);
+                emit(op, size, m, in(CX, Operand::Part::Low));
+            }
+        } else if (number && e.binary == Op::Add) add_constant(m, e.b->value, size);
+        else {
+            Mop op = Mop::Add;
+            switch (e.binary) {
+            case Op::Add: op = Mop::Add; break;
+            case Op::Sub: op = Mop::Sub; break;
+            case Op::And: op = Mop::And; break;
+            case Op::Or: op = Mop::Or; break;
+            case Op::Xor: op = Mop::Xor; break;
+            default: throw NotYet("a change in place");
+            }
+            if (number || v.kind == Operand::Kind::None) v = value(*e.b);
+            emit(op, size, m, v);
+        }
+        return wanted && e.old_value ? old : m;
+    }
+    static bool mentions(const Node& e, int local) {
+        if (e.op == Op::LocalAddress && e.local == local) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && mentions(*k, local)) return true;
+        return std::any_of(e.arguments.begin(), e.arguments.end(), [&](const Node* k) { return mentions(*k, local); });
+    }
+
+    Pair change_pair(const Node& e, bool wanted) {
+        if (e.op == Op::Assign) {
+            Pair v;
+            if (e.b->op == Op::Constant || ((e.b->op == Op::GlobalAddress || e.b->op == Op::CodeAddress) && e.b->type == Type::Far)) v = pair(*e.b);
+            else if (e.b->op == Op::MakeFar) {
+                v.low = e.b->b->op == Op::Load || !value_is_number(*e.b->b) ? in_a_register(*e.b->b, AX) : value(*e.b->b);
+                v.high = e.b->a->op == Op::SegmentRegister ? in(static_cast<Reg>(e.b->a->value)) : value_is_number(*e.b->a) ? value(*e.b->a) : in_a_register(*e.b->a, DX);
+            } else v = fresh_pair(*e.b);
+            if (const auto halves = pair_at(*e.a)) {
+                emit(Mop::Mov, 2, halves->low, v.low);
+                emit(Mop::Mov, 2, halves->high, v.high);
+                return *halves;
+            }
+            if (e.b->op == Op::Constant && e.b->value == 0) {   // from the high half down
+                const Reg t = temp(kWords, AX);
+                emit(Mop::Sub, 2, in(t), in(t));
+                const Operand m = place(*e.a, e.is_volatile);
+                emit(Mop::Mov, 2, further(m, 2), in(t));
+                emit(Mop::Mov, 2, m, in(t));
+                return v;
+            }
+            const Operand m = place(*e.a, e.is_volatile);
+            emit(Mop::Mov, 2, m, v.low);
+            emit(Mop::Mov, 2, further(m, 2), v.high);
+            return v;
+        }
+        const bool far = e.type == Type::Far;
+        Pair v = {};
+        const bool number = e.b->op == Op::Constant;
+        const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
+        if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
+            if (!wanted && changed_by_routine(e)) return {};
+            if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
+            Node load, made, store;
+            load.op = Op::Load;
+            made.op = e.binary;
+            store.op = Op::Assign;
+            load.type = made.type = store.type = e.type;
+            load.a = store.a = e.a;
+            load.is_volatile = store.is_volatile = e.is_volatile;
+            made.a = &load;
+            made.b = e.b;
+            store.b = &made;
+            return change_pair(store, wanted);
+        }
+        if (far) {
+            if (!number) v.low = size_of(e.b->type) == 4 ? fresh_pair(*e.b).low : in_a_register(*e.b);
+        } else if (!number) v = fresh_pair(*e.b);
+        const auto halves = pair_at(*e.a);
+        const Operand m = halves ? Operand{} : place(*e.a, e.is_volatile);
+        const Pair p = halves ? *halves : Pair{m, further(m, 2)};
+        if (wanted && e.is_volatile) throw NotYet("the value of a volatile one changed");
+        Pair old = {};
+        if (wanted && e.old_value) {
+            old = {in(temp(kWords, AX)), in(temp(kWords, DX))};
+            emit(Mop::Mov, 2, old.low, p.low);
+            emit(Mop::Mov, 2, old.high, p.high);
+        }
+        if (far) {
+            if (e.binary != Op::Add && e.binary != Op::Sub) throw NotYet("a change of a far pointer");
+            if (number) add_constant(p.low, e.binary == Op::Add ? e.b->value : -e.b->value, 2);
+            else emit(e.binary == Op::Add ? Mop::Add : Mop::Sub, 2, p.low, v.low);
+        } else if (shifts) {
+            if (e.binary == Op::Shl) {
+                emit(Mop::Shl, 2, p.low, immediate(1));
+                emit(Mop::Rcl, 2, p.high, immediate(1));
+            } else {
+                emit(is_signed(e.type) ? Mop::Sar : Mop::Shr, 2, p.high, immediate(1));
+                emit(Mop::Rcr, 2, p.low, immediate(1));
+            }
+        } else combine(e.binary, p, number ? pair(*e.b) : v);
+        return wanted && e.old_value ? old : p;
+    }
+
+    // --- calls ---
+    int push(const Node& e) {
+        if (is_pair(e.type)) {
+            Pair p;
+            if (e.op == Op::MakeFar && e.a->op == Op::SegmentRegister) {
+                const Operand low = value(*e.b);
+                p = {low, in(static_cast<Reg>(e.a->value))};
+            } else p = pair(e);
+
+            emit(Mop::Push, 2, p.high);
+            emit(Mop::Push, 2, p.low);
+            return 4;
+        }
+        if (size_of(e.type) == 1) {   // (a byte is pushed in a word whose other half says nothing)
+            Operand b = in_a_register(e);
+            if (b.part == Operand::Part::High) b = fresh(e);
+            emit(Mop::Push, 2, in(b.reg));
+            return 2;
+        }
+        if (size_of(e.type) != 2) throw NotYet("a record as an argument");
+        emit(Mop::Push, 2, e.op == Op::SegmentRegister ? in(static_cast<Reg>(e.value)) : value(e));
+        return 2;
+    }
+
+    void call(const Node& e) {
+        int bytes = 0;
+        if (e.pascal)
+            for (const Node* a : e.arguments) bytes += push(*a);
+        else
+            for (auto a = e.arguments.rbegin(); a != e.arguments.rend(); ++a) bytes += push(**a);
+        const Node& target = *e.a;
+        if (target.op == Op::CodeAddress) {
+            Ins& ins = emit(Mop::Call, 0);
+            ins.symbol = target.symbol;
+            ins.far_call = target.type == Type::Far;
+            ins.push_cs = ins.far_call && e.same_segment;
+        } else {
+            const bool far = target.type == Type::Far;
+            if (far && target.op != Op::Load) throw NotYet("a call through a far pointer that is not in memory");
+            const Operand where = far ? place(*target.a, target.is_volatile) : value(target);
+            emit(Mop::CallThrough, 2, where).far_call = far;
+        }
+        if (!e.pascal && bytes) {
+            if (bytes == 2 && f_.favour_size) emit(Mop::Pop, 2, in(BX));
+            else emit(Mop::Add, 2, in(SP), immediate(bytes));
+        }
+    }
+
+    // --- statements ---
+    void evaluate(const Node& e) {
+        switch (e.op) {
+        case Op::Assign: case Op::Update:
+            if (is_pair(e.type)) change_pair(e, false);
+            else change(e, false);
+            return;
+        case Op::Call: call(e); return;
+        case Op::Comma:
+            evaluate(*e.a);
+            evaluate(*e.b);
+            return;
+        case Op::Choose: {
+            const int no = new_label(), end = new_label();
+            branch(*e.a, no, false);
+            evaluate(*e.b);
+            jump(end);
+            put_label(no);
+            evaluate(*e.c);
+            put_label(end);
+            return;
+        }
+        case Op::AndAnd: case Op::OrOr: {
+            const int end = new_label();
+            branch(*e.a, end, e.op == Op::OrOr);
+            evaluate(*e.b);
+            put_label(end);
+            return;
+        }
+        case Op::Load:
+            if (e.is_volatile) {
+                if (is_pair(e.type)) fresh_pair(e);
+                else fresh(e);
+                return;
+            }
+            evaluate(*e.a);
+            return;
+        default:
+            for (const Node* k : {e.a, e.b, e.c})
+                if (k && has_effect(*k)) evaluate(*k);
+        }
+    }
+
+    void give_back(const Node* e) {
+        RegSet gives = 0;
+        if (e) {
+            const Node* what = nullptr;
+            bool when_zero = false;
+            const bool two_ways = (e->op == Op::Compare || e->op == Op::AndAnd || e->op == Op::OrOr || e->op == Op::Not) && !asks_zero(*e, what, when_zero);
+            const bool two_values = e->op == Op::Choose && !(size_of(e->type) == 2 && e->b->op == Op::Constant && e->c->op == Op::Constant && asks_zero(*e->a, what, when_zero));
+            if (two_ways || two_values) {   // a way out for each
+                const int no = new_label();
+                Node one, zero;
+                one.type = zero.type = e->type;
+                one.value = 1;
+                const bool any = e->op == Op::OrOr;   // (the way out that is reached last comes first)
+                branch(two_ways ? *e : *e->a, no, any);
+                give_back(two_ways ? (any ? &zero : &one) : e->b);
+                put_label(no);
+                give_back(two_ways ? (any ? &one : &zero) : e->c);
+                return;
+            }
+            if (e->op == Op::Constant && is_pair(e->type) && high_word(e->value) == (low_word(e->value) < 0 ? -1 : 0)) {
+                if (low_word(e->value) == 0) emit(Mop::Xor, 2, in(AX), in(AX));
+                else emit(Mop::Mov, 2, in(AX), immediate(low_word(e->value)));
+                emit(Mop::Cwd, 2);
+                gives = bit(AX) | bit(DX);
+            } else if (is_pair(e->type)) {
+                const Pair p = fresh_pair(*e);
+                emit(Mop::Mov, 2, in(AX), p.low);
+                emit(Mop::Mov, 2, in(DX), p.high);
+                gives = bit(AX) | bit(DX);
+            } else {
+                put(AX, *e);
+                gives = bit(AX);
+            }
+        }
+        emit(Mop::Return, 0).gives = gives;
+    }
+
+    void choose_case(const Step& s) {
+        if (size_of(s.value->type) != 2) throw NotYet("a switch on 4 bytes");
+        std::vector<Case> cases = s.cases;
+        const bool with_sign = is_signed(s.value->type);
+        const auto number = [&](const Case& c) { return with_sign ? static_cast<std::int32_t>(static_cast<std::int16_t>(c.value)) : static_cast<std::int32_t>(c.value & 0xFFFF); };
+        std::sort(cases.begin(), cases.end(), [&](const Case& a, const Case& b) { return number(a) < number(b); });
+        const Operand t = fresh(*s.value, AX);
+        if (cases.empty()) {
+            jump(s.label);
+            return;
+        }
+        const std::int32_t low = number(cases.front()), high = number(cases.back());
+        if (cases.size() >= 6 && high - low < static_cast<std::int32_t>(cases.size()) * 2) {
+            add_constant(t, -low, 2);
+            emit(Mop::Cmp, 2, t, immediate(high - low));
+            jump_if(Condition::Above, s.label);
+            emit(Mop::Mov, 2, in(AX), t);
+            emit(Mop::Add, 2, in(AX), in(AX));
+            emit(Mop::Mov, 2, in(BX), in(AX)).exchanges = true;
+            Operand table;
+            table.kind = Operand::Kind::Memory;
+            table.base = BX;
+            Ins& ins = emit(Mop::JumpTable, 2, table);
+            for (std::int32_t v = low; v <= high; ++v) {
+                const auto c = std::find_if(cases.begin(), cases.end(), [&](const Case& k) { return number(k) == v; });
+                ins.targets.push_back(c == cases.end() ? s.label : c->label);
+            }
+            return;
+        }
+        std::int32_t gone = 0;
+        for (const Case& c : cases) {
+            const std::int32_t by = number(c) - gone;
+            if (by == 0) emit(Mop::Or, 2, t, t);
+            else if (by == 1) emit(Mop::Dec, 2, t);
+            else if (by == -1) emit(Mop::Inc, 2, t);
+            else emit(Mop::Sub, 2, t, immediate(low_word(by)));
+            jump_if(Condition::Equal, c.label);
+            gone = number(c);
+        }
+        jump(s.label);
+    }
+
+    void statement(const Step& s) {
+        switch (s.kind) {
+        case Step::Kind::Evaluate: evaluate(*s.value); break;
+        case Step::Kind::Label: put_label(s.label); break;
+        case Step::Kind::Jump: jump(s.label); break;
+        case Step::Kind::Branch:
+            at_bottom_ = s.repeats;
+            branch(*s.value, s.label, s.when);
+            at_bottom_ = false;
+            break;
+        case Step::Kind::Return: give_back(s.value); break;
+        case Step::Kind::Switch: choose_case(s); break;
+        }
+    }
+
+    const Function& f_;
+    std::vector<Reg> home_;
+    bool at_bottom_ = false;   // in the test at a loop's end
+    Lowered out_;
+};
+
+}  // namespace
+
+std::vector<bool> has_no_address(const Function& f) {
+    std::vector<bool> may(f.locals.size());
+    for (std::size_t i = 0; i < may.size(); ++i) may[i] = !f.locals[i].is_record && !f.locals[i].is_volatile;
+    for (const Step& s : f.body)
+        if (s.value) find_addresses(*s.value, f, may);
+    return may;
+}
+
+std::vector<bool> can_be_in_register(const Function& f) {
+    std::vector<bool> may = has_no_address(f);
+    for (std::size_t i = 0; i < may.size(); ++i) may[i] = may[i] && f.locals[i].type != Type::Void && (f.locals[i].size <= 2 || f.locals[i].type == Type::Far);
+    return may;
+}
+
+Lowered lower(const Function& function, const std::vector<bool>& in_register) { return Lowering(function, in_register).run(); }
+
+}  // namespace cb::build::codegen16

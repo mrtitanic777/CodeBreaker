@@ -3,7 +3,7 @@
 # change to the compilers' source makes every object again, and a change elsewhere in the program makes none.
 #
 #     cmake -DROOT=<build/x86cc> -DOUT=<header> -P identity.cmake
-file(GLOB_RECURSE files LIST_DIRECTORIES false RELATIVE "${ROOT}" "${ROOT}/*")
+file(GLOB_RECURSE files LIST_DIRECTORIES false RELATIVE "${ROOT}" "${ROOT}/*" "${ROOT}/../codegen16/*" "${ROOT}/../../../include/build/codegen16/*")   # (and the code generator it gives 16-bit functions to)
 list(SORT files)
 set(all "")
 foreach(f IN LISTS files)

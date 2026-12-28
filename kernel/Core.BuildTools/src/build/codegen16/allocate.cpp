@@ -1,0 +1,187 @@
+#include "build/codegen16/allocate.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <span>
+#include <utility>
+
+namespace cb::build::codegen16 {
+
+Liveness::Liveness(const std::vector<Ins>& code, int labels, std::size_t registers) : words_((registers + 63) / 64), after_(code.size() * words_, 0) {
+    std::vector<std::size_t> at(static_cast<std::size_t>(labels), code.size());
+    for (std::size_t i = 0; i < code.size(); ++i)
+        if (code[i].op == Mop::Label) at[static_cast<std::size_t>(code[i].label)] = i;
+    std::vector<Effects> effects;
+    effects.reserve(code.size());
+    for (const Ins& ins : code) effects.push_back(effects_of(ins));
+    std::vector<std::uint64_t> before(code.size() * words_, 0), now(words_);
+    for (bool again = true; again;) {
+        again = false;
+        for (std::size_t i = code.size(); i-- > 0;) {
+            std::fill(now.begin(), now.end(), 0);
+            const auto from = [&](std::size_t next) {
+                if (next < code.size())
+                    for (std::size_t w = 0; w < words_; ++w) now[w] |= before[next * words_ + w];
+            };
+            const Ins& ins = code[i];
+            if (ins.op != Mop::Jump && ins.op != Mop::Return && ins.op != Mop::JumpTable) from(i + 1);
+            if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) from(at[static_cast<std::size_t>(ins.label)]);
+            for (const int t : ins.targets) from(at[static_cast<std::size_t>(t)]);
+            std::copy(now.begin(), now.end(), after_.begin() + static_cast<std::ptrdiff_t>(i * words_));
+            for (const Reg r : effects[i].writes) now[r / 64] &= ~(std::uint64_t{1} << (r % 64));
+            for (const Reg r : effects[i].reads) now[r / 64] |= std::uint64_t{1} << (r % 64);
+            const auto old = before.begin() + static_cast<std::ptrdiff_t>(i * words_);
+            if (!std::equal(now.begin(), now.end(), old)) {
+                std::copy(now.begin(), now.end(), old);
+                again = true;
+            }
+        }
+    }
+}
+
+namespace {
+
+// Registers that may not be the same one.
+class Conflicts {
+public:
+    explicit Conflicts(std::size_t n) : words_((n + 63) / 64), bits_(n * words_, 0) {}
+    void add(Reg a, Reg b) {
+        bits_[a * words_ + b / 64] |= std::uint64_t{1} << (b % 64);
+        bits_[b * words_ + a / 64] |= std::uint64_t{1} << (a % 64);
+    }
+    template <class Each>
+    void of(Reg r, Each&& each) const {
+        for (std::size_t w = 0; w < words_; ++w)
+            for (std::uint64_t set = bits_[r * words_ + w]; set != 0; set &= set - 1) each(static_cast<Reg>(w * 64 + static_cast<std::size_t>(std::countr_zero(set))));
+    }
+
+private:
+    std::size_t words_;
+    std::vector<std::uint64_t> bits_;
+};
+
+class Allocator {
+public:
+    Allocator(Lowered& f, const std::vector<int>& wanted) : f_(f), wanted_(wanted), all_(kFirstVirtual + f.virtuals.size()), conflicts_(all_), given_(all_, kNoReg), length_(all_, 0) {
+        for (Reg r = 0; r < kFirstVirtual; ++r) given_[r] = r;
+    }
+
+    Allocated run() {
+        const Liveness live(f_.code, f_.labels, all_);
+        find_conflicts(live);
+        std::vector<Reg> of_local;
+        for (const int local : wanted_)
+            for (std::size_t v = 0; v < f_.virtuals.size(); ++v)
+                if (f_.virtuals[v].local == local) of_local.push_back(static_cast<Reg>(kFirstVirtual + v));
+        const std::vector<Reg> few{DX, BX, CX, SI, DI}, many{DX, CX, BX, DI, SI}, last{CX, SI, DI, BX, DX}, before{SI, DI, CX, BX, DX};
+        for (const Reg r : of_local) {
+            const Passed how = passed(r);
+            if (!give(r, how == Passed::Last ? last : how == Passed::Before ? before : wanted_.size() <= 3 ? few : many)) return failed(r);
+        }
+        const std::vector<Reg> temps{AX, CX, DX, BX, SI, DI};
+        for (const bool with_wish : {true, false})   // those with a register of their own in mind first
+            for (std::size_t v = 0; v < f_.virtuals.size(); ++v) {
+                const Reg r = static_cast<Reg>(kFirstVirtual + v);
+                if (given_[r] != kNoReg || (with_wish && std::popcount(f_.virtuals[v].allowed) != 1)) continue;
+                if (!give(r, temps)) return failed(r);
+            }
+        rewrite();
+        return {true, {}};
+    }
+
+private:
+    void find_conflicts(const Liveness& live) {
+        for (std::size_t i = 0; i < f_.code.size(); ++i) {
+            const Ins& ins = f_.code[i];
+            const Effects e = effects_of(ins);
+            const bool copies = ins.op == Mop::Mov && ins.a.is_register() && ins.b.is_register() && ins.a.part == ins.b.part;
+            if (copies) partners_.emplace_back(ins.a.reg, ins.b.reg);
+            for (const Reg w : e.writes) {
+                for (std::size_t k = 0; k < live.words(); ++k)
+                    for (std::uint64_t set = live.row(i)[k]; set != 0; set &= set - 1) {
+                        const auto r = static_cast<Reg>(k * 64 + static_cast<std::size_t>(std::countr_zero(set)));
+                        if (is_virtual(r)) ++length_[r];
+                        if (r != w && !(copies && r == ins.b.reg)) conflicts_.add(w, r);
+                    }
+                for (const Reg other : e.writes)
+                    if (other != w) conflicts_.add(w, other);
+            }
+        }
+    }
+
+    // How a register is passed to the functions called: as the argument pushed last, or with others pushed after it.
+    enum class Passed { No, Last, Before };
+    Passed passed(Reg r) const {
+        Passed how = Passed::No;
+        for (std::size_t i = 0; i + 1 < f_.code.size(); ++i) {
+            const Ins& ins = f_.code[i];
+            if (ins.op != Mop::Push || !ins.a.is_register() || ins.a.reg != r) continue;
+            const Mop next = f_.code[i + 1].op;
+            if (next != Mop::Call && next != Mop::CallThrough) return Passed::Before;
+            how = Passed::Last;
+        }
+        return how;
+    }
+
+    bool give(Reg r, const std::vector<Reg>& order) {
+        const Virtual& v = f_.virtuals[r - kFirstVirtual];
+        RegSet free = v.allowed;
+        conflicts_.of(r, [&](Reg other) {
+            if (given_[other] != kNoReg) free &= static_cast<RegSet>(~bit(given_[other]));
+        });
+        if (!free) return false;
+        const auto take = [&](Reg wish) {
+            if (wish == kNoReg) return false;
+            const Reg g = given_[wish];
+            if (g == kNoReg || g >= kFirstVirtual || !(free & bit(g))) return false;
+            given_[r] = g;
+            return true;
+        };
+        if (v.local < 0) {
+            if (take(v.like)) return true;
+            for (const auto& [to, from] : partners_)
+                if ((from == r && take(to)) || (to == r && !(is_virtual(from) && f_.virtuals[from - kFirstVirtual].local >= 0) && take(from))) return true;
+        }
+        for (const Reg g : order)
+            if (free & bit(g)) {
+                given_[r] = g;
+                return true;
+            }
+        return false;
+    }
+
+    Allocated failed(Reg r) const {
+        Allocated out;
+
+        const RegSet wanted = f_.virtuals[r - kFirstVirtual].allowed;
+        const auto may_go = [&](Reg v) { return is_virtual(v) && f_.virtuals[v - kFirstVirtual].local < 0 && !f_.virtuals[v - kFirstVirtual].in_frame; };
+        if (may_go(r)) out.for_frame.push_back(r);
+        conflicts_.of(r, [&](Reg other) {
+            if (may_go(other) && (given_[other] == kNoReg || (wanted & bit(given_[other])))) out.for_frame.push_back(other);
+        });
+        std::stable_sort(out.for_frame.begin(), out.for_frame.end(), [&](Reg a, Reg b) { return length_[a] > length_[b]; });
+        return out;
+    }
+
+    void rewrite() {
+        for (Ins& ins : f_.code)
+            for (Operand* o : {&ins.a, &ins.b, &ins.c})
+                for (Reg* r : {&o->reg, &o->base, &o->index, &o->segment})
+                    if (is_virtual(*r)) *r = given_[*r];
+        std::erase_if(f_.code, [](const Ins& ins) { return ins.op == Mop::Mov && ins.a.is_register() && ins.a == ins.b; });
+    }
+
+    Lowered& f_;
+    const std::vector<int>& wanted_;
+    std::size_t all_;
+    Conflicts conflicts_;
+    std::vector<Reg> given_;
+    std::vector<int> length_;   // how many instructions a register is needed across
+    std::vector<std::pair<Reg, Reg>> partners_;
+};
+
+}  // namespace
+
+Allocated allocate(Lowered& function, const std::vector<int>& wanted) { return Allocator(function, wanted).run(); }
+
+}  // namespace cb::build::codegen16

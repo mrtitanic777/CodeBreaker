@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **CodeBreaker has the start of a 16-bit C compiler of its own** (2026-12-28), which writes what Microsoft C 8 would for the same C. It is used by
+  `score16` only; rebuilt programs are still made as before. Of 977 results of small test functions 694 are Microsoft's, byte for byte
+  ([own-compiler.md](docs/development/own-compiler.md)).
+- **`score16` gives a result for Windows 95's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.

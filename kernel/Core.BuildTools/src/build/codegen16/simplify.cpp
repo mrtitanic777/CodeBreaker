@@ -1,0 +1,725 @@
+#include "build/codegen16/simplify.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <optional>
+#include <utility>
+
+#include "build/codegen16/webs.hpp"
+
+namespace cb::build::codegen16 {
+
+std::int32_t as_type(std::int32_t value, Type type) {
+    switch (type) {
+    case Type::I8: return static_cast<std::int8_t>(value);
+    case Type::U8: return static_cast<std::uint8_t>(value);
+    case Type::I16: return static_cast<std::int16_t>(value);
+    case Type::U16: return static_cast<std::uint16_t>(value);
+    default: return value;
+    }
+}
+
+bool has_effect(const Node& e) {
+    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.is_volatile) return true;
+    for (const Node* k : {e.a, e.b, e.c})
+        if (k && has_effect(*k)) return true;
+    return false;
+}
+
+bool has_call(const Node& e) {
+    if (e.op == Op::Call) return true;
+    for (const Node* k : {e.a, e.b, e.c})
+        if (k && has_call(*k)) return true;
+    return false;
+}
+
+bool same_tree(const Node& a, const Node& b) {
+    if (a.op != b.op || a.type != b.type || a.value != b.value || a.local != b.local || a.symbol != b.symbol || a.relation != b.relation || a.op == Op::Call)
+        return false;
+    for (const auto& [x, y] : {std::pair{a.a, b.a}, std::pair{a.b, b.b}, std::pair{a.c, b.c}}) {
+        if (!x != !y) return false;
+        if (x && !same_tree(*x, *y)) return false;
+    }
+    return true;
+}
+
+namespace {
+
+bool is_constant(const Node* e) { return e->op == Op::Constant; }
+bool is_word(Type t) { return t == Type::I16 || t == Type::U16; }
+bool is_byte(Type t) { return size_of(t) == 1; }
+
+bool is_commutative(Op op) { return op == Op::Add || op == Op::Mul || op == Op::And || op == Op::Or || op == Op::Xor; }
+bool is_binary(Op op) { return op >= Op::Add && op <= Op::Shr; }
+// The low bits of its result need only the low bits of what goes in.
+bool works_on_low_bits(Op op) {
+    return op == Op::Add || op == Op::Sub || op == Op::And || op == Op::Or || op == Op::Xor || op == Op::Negate || op == Op::Complement;
+}
+
+std::optional<std::int32_t> compute(Op op, Type type, std::int32_t a, std::int32_t b) {
+    const auto ua = static_cast<std::uint32_t>(a), ub = static_cast<std::uint32_t>(b);
+    const bool with_sign = is_signed(type);
+    const int bits = size_of(type) * 8;
+    std::uint32_t r = 0;
+    switch (op) {
+    case Op::Add: r = ua + ub; break;
+    case Op::Sub: r = ua - ub; break;
+    case Op::Mul: r = ua * ub; break;
+    case Op::Div:
+    case Op::Mod: {
+        if (b == 0 || (with_sign && b == -1)) return std::nullopt;
+        const bool div = op == Op::Div;
+        r = with_sign ? static_cast<std::uint32_t>(div ? a / b : a % b) : (div ? ua / ub : ua % ub);
+        break;
+    }
+    case Op::And: r = ua & ub; break;
+    case Op::Or: r = ua | ub; break;
+    case Op::Xor: r = ua ^ ub; break;
+    case Op::Shl:
+        if (b < 0 || b >= bits) return std::nullopt;
+        r = ua << b;
+        break;
+    case Op::Shr:
+        if (b < 0 || b >= bits) return std::nullopt;
+        r = with_sign ? static_cast<std::uint32_t>(a >> b) : ua >> b;
+        break;
+    default: return std::nullopt;
+    }
+    return as_type(static_cast<std::int32_t>(r), type);
+}
+
+bool holds(Relation r, Type type, std::int32_t a, std::int32_t b) {
+    const bool less = is_signed(type) ? a < b : static_cast<std::uint32_t>(a) < static_cast<std::uint32_t>(b);
+    switch (r) {
+    case Relation::Equal: return a == b;
+    case Relation::NotEqual: return a != b;
+    case Relation::Less: return less;
+    case Relation::LessEqual: return less || a == b;
+    case Relation::Greater: return !less && a != b;
+    case Relation::GreaterEqual: return !less;
+    }
+    return false;
+}
+
+class Simplifier {
+public:
+    explicit Simplifier(Function& f) : f_(f) {}
+
+    void run() {
+        work_out();
+        if (split_values(f_)) work_out();
+        for (int n = 0; n < 10 && use_constants(); ++n) work_out();
+        use_at_once();
+        part_tests();
+        choose_numbers();
+        turn_loops();
+    }
+
+private:
+    void work_out() {
+        for (Step& s : f_.body)
+            if (s.value) s.value = s.kind == Step::Kind::Branch ? condition(expr(s.value), s.when) : expr(s.value);
+        for (Step& s : f_.body) {
+            if (s.kind != Step::Kind::Branch || !is_constant(s.value)) continue;
+            const bool jumps = (s.value->value != 0) == s.when;
+            const int label = s.label;
+            s = {};
+            if (jumps) {
+                s.kind = Step::Kind::Jump;
+                s.label = label;
+            }
+        }
+        std::erase_if(f_.body, [](const Step& s) { return s.kind == Step::Kind::Evaluate && (!s.value || !has_effect(*s.value)); });
+    }
+
+    // --- a local given a value for the next step only ---
+    struct Count {
+        int reads = 0, writes = 0, others = 0;
+    };
+    static void count(const Node& e, std::vector<Count>& of) {
+        const bool direct = e.a && e.a->op == Op::LocalAddress;
+        if (e.op == Op::LocalAddress) ++of[static_cast<std::size_t>(e.local)].others;
+        if (direct && (e.op == Op::Load || e.op == Op::Assign) && e.a->value == 0) {
+            Count& c = of[static_cast<std::size_t>(e.a->local)];
+            ++(e.op == Op::Load ? c.reads : c.writes);
+        } else if (e.a) count(*e.a, of);
+        for (const Node* k : {e.b, e.c})
+            if (k) count(*k, of);
+        for (const Node* k : e.arguments) count(*k, of);
+    }
+    // A local that only ever holds one number: the number, wherever it is read.
+    bool use_constants() {
+        std::vector<Count> of(f_.locals.size());
+        for (const Step& s : f_.body)
+            if (s.value) count(*s.value, of);
+        bool changed = false;
+        for (Step& give : f_.body) {
+            if (give.kind != Step::Kind::Evaluate || !give.value || give.value->op != Op::Assign || give.value->a->op != Op::LocalAddress || !is_constant(give.value->b)) continue;
+            const Node& a = *give.value;
+            const int local = a.a->local;
+            const Local& l = f_.locals[static_cast<std::size_t>(local)];
+            const Count& c = of[static_cast<std::size_t>(local)];
+            if (l.arrives() || l.is_volatile || l.is_record || a.a->value != 0 || size_of(a.type) != l.size || c.writes != 1 || c.others != 0) continue;
+            const std::int32_t number = a.b->value;
+            for (Step& s : f_.body)
+                if (s.value && &s != &give) put_number(s.value, local, number);
+            give.value = nullptr;
+            changed = true;
+        }
+        if (changed) std::erase_if(f_.body, [](const Step& s) { return s.kind == Step::Kind::Evaluate && !s.value; });
+        return changed;
+    }
+    void put_number(Node*& e, int local, std::int32_t number) {
+        if (e->op == Op::Load && e->a->op == Op::LocalAddress && e->a->local == local) {
+            e = f_.constant(e->type, as_type(number, e->type));
+            return;
+        }
+        for (Node** k : {&e->a, &e->b, &e->c})
+            if (*k) put_number(*k, local, number);
+        for (Node*& k : e->arguments) put_number(k, local, number);
+    }
+    static Node** find_read(Node*& e, int local) {
+        if (e->op == Op::Load && e->a->op == Op::LocalAddress && e->a->local == local) return &e;
+        for (Node** k : {&e->a, &e->b, &e->c})
+            if (*k)
+                if (Node** found = find_read(*k, local)) return found;
+        for (Node*& k : e->arguments)
+            if (Node** found = find_read(k, local)) return found;
+        return nullptr;
+    }
+    // Whether something in it is done only sometimes, or changes memory: nothing may be moved into that.
+    static bool is_plain(const Node& e) {
+        if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Choose || e.op == Op::AndAnd || e.op == Op::OrOr || e.op == Op::Comma || e.is_volatile)
+            return false;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && !is_plain(*k)) return false;
+        return true;
+    }
+    // Whether it reads memory that a call could change.
+    static bool reads_shared(const Node& e, const std::vector<Count>& of) {
+        if (e.op == Op::Load && !(e.a->op == Op::LocalAddress && of[static_cast<std::size_t>(e.a->local)].others == 0)) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && reads_shared(*k, of)) return true;
+        return false;
+    }
+    void use_at_once() {
+        for (std::size_t i = 0; i + 1 < f_.body.size(); ++i) {
+            Step &give = f_.body[i], &use = f_.body[i + 1];
+            if (give.kind != Step::Kind::Evaluate || !give.value || give.value->op != Op::Assign || give.value->is_volatile || give.value->a->op != Op::LocalAddress || !use.value) continue;
+            const Node& a = *give.value;
+            const int local = a.a->local;
+            const Local& l = f_.locals[static_cast<std::size_t>(local)];
+            if (l.arrives() || l.is_volatile || l.is_record || l.type == Type::Void || a.a->value != 0 || size_of(a.type) != l.size) continue;
+            std::vector<Count> of(f_.locals.size());
+            for (const Step& s : f_.body)
+                if (s.value) count(*s.value, of);
+            const Count& c = of[static_cast<std::size_t>(local)];
+            if (c.reads != 1 || c.writes != 1 || c.others != 0) continue;
+            // the next step may store what it works out; the rest of it only reads
+            const bool stores = use.kind == Step::Kind::Evaluate && use.value->op == Op::Assign;
+            if (stores ? !is_plain(*use.value->a) || !is_plain(*use.value->b) : !is_plain(*use.value)) continue;
+            if (has_effect(*a.b) && reads_shared(*use.value, of)) continue;
+            Node** read = find_read(use.value, local);
+            if (!read || size_of((*read)->type) != l.size) continue;
+            Node* v = a.b;
+            if (v->type != (*read)->type) v = convert(v, (*read)->type);
+            *read = v;
+            if (use.kind == Step::Kind::Branch) use.value = condition(expr(use.value), use.when);
+            else use.value = expr(use.value);
+            f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i));
+            i = i >= 1 ? i - 2 : static_cast<std::size_t>(-1);   // (what was before it may go in there too)
+        }
+    }
+
+    // A test of more than one part: a step for each.
+    void part_tests() {
+        for (std::size_t i = 0; i < f_.body.size();) {
+            const Step s = f_.body[i];
+            if (s.kind != Step::Kind::Branch || (s.value->op != Op::AndAnd && s.value->op != Op::OrOr)) {
+                ++i;
+                continue;
+            }
+            const bool any = s.value->op == Op::OrOr;
+            Step one = s, two = s;
+            const int past = any == s.when ? -1 : f_.labels++;
+            one.label = past < 0 ? s.label : past;
+            one.when = any;
+            one.value = condition(s.value->a, one.when);
+            two.value = condition(s.value->b, two.when);
+            f_.body[i] = one;
+            f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 1, two);
+            if (past >= 0) {
+                Step label;
+                label.kind = Step::Kind::Label;
+                label.label = past;
+                f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 2, label);
+            }
+        }
+    }
+
+    // Two ways that only give one of two numbers, by whether something is 0: a choice, which needs no jump.
+    void choose_numbers() {
+        std::vector<Step>& body = f_.body;
+        const auto stores_number = [](const Step& s) { return s.kind == Step::Kind::Evaluate && s.value->op == Op::Assign && !s.value->is_volatile && is_constant(s.value->b) && !has_effect(*s.value->a); };
+        const auto uses = [&](int label) {
+            std::ptrdiff_t n = 0;
+            for (const Step& s : body) {
+                if (s.kind != Step::Kind::Label && s.label == label) ++n;
+                n += std::count_if(s.cases.begin(), s.cases.end(), [&](const Case& c) { return c.label == label; });
+            }
+            return n;
+        };
+        for (std::size_t i = 0; i + 3 < body.size(); ++i) {
+            const Step& test = body[i];
+            if (test.kind != Step::Kind::Branch || test.value->op == Op::Compare || test.value->op == Op::Not || size_of(test.value->type) > 2 || uses(test.label) != 1) continue;
+            const Step& one = body[i + 1];
+            const bool returns = one.kind == Step::Kind::Return && one.value && is_constant(one.value);
+            if (!returns && !(stores_number(one) && body[i + 2].kind == Step::Kind::Jump)) continue;
+            const std::size_t at = i + (returns ? 2 : 3);
+            if (at + 1 >= body.size() || body[at].kind != Step::Kind::Label || body[at].label != test.label) continue;
+            const Step& two = body[at + 1];
+            Node *first = nullptr, *second = nullptr;
+            if (returns) {
+                if (two.kind != Step::Kind::Return || !two.value || !is_constant(two.value) || two.value->type != one.value->type) continue;
+                first = one.value;
+                second = two.value;
+            } else {
+                if (!two.value || !stores_number(two) || two.value->type != one.value->type || !same_tree(*two.value->a, *one.value->a)) continue;
+                if (at + 2 >= body.size() || body[at + 2].kind != Step::Kind::Label || body[at + 2].label != body[i + 2].label) continue;
+                first = one.value->b;
+                second = two.value->b;
+            }
+            if (size_of(first->type) != 2) continue;
+            Node* choice = f_.make(Op::Choose, first->type);
+            choice->a = test.value;
+            choice->b = test.when ? second : first;
+            choice->c = test.when ? first : second;
+            Step made = one;
+            if (returns) {
+                made.value = choice;
+            } else {
+                made.value = f_.make(Op::Assign, one.value->type);
+                made.value->a = one.value->a;
+                made.value->b = choice;
+            }
+            body[i] = made;
+            body.erase(body.begin() + static_cast<std::ptrdiff_t>(i) + 1, body.begin() + static_cast<std::ptrdiff_t>(at) + 2);
+        }
+    }
+
+    // A test: only whether it is 0 matters.
+    Node* condition(Node* e, bool& when) {
+        while (e->op == Op::Not) {
+            e = e->a;
+            when = !when;
+        }
+        if (e->op == Op::Cast && size_of(e->type) >= size_of(e->a->type) && e->type != Type::Far) return condition(e->a, when);
+        if (e->op == Op::Compare && is_constant(e->b) && e->b->value == 0 && (e->relation == Relation::Equal || e->relation == Relation::NotEqual) &&
+            e->a->type != Type::Far) {
+            if (e->relation == Relation::Equal) when = !when;
+            return condition(e->a, when);
+        }
+        // bits of a byte that was made an int for it
+        if (e->op == Op::And && is_constant(e->b) && e->a->op == Op::Cast && is_byte(e->a->a->type) && is_word(e->type) && e->b->value >= 0 &&
+            e->b->value <= (is_signed(e->a->a->type) ? 0x7F : 0xFF)) {
+            Node* n = f_.make(Op::And, e->a->a->type);
+            n->a = e->a->a;
+            n->b = f_.constant(n->type, as_type(e->b->value, n->type));
+            return n;
+        }
+        return e;
+    }
+
+    Node* expr(Node* e) {
+        for (Node** k : {&e->a, &e->b, &e->c})
+            if (*k) *k = expr(*k);
+        for (Node*& k : e->arguments) k = expr(k);
+        return one(e);
+    }
+
+    Node* convert(Node* e, Type type) {
+        Node* c = f_.make(Op::Cast, type);
+        c->a = e;
+        return one(c);
+    }
+
+    // What a value gives when only its low byte is wanted; null when that is no simpler.
+    Node* narrowed(Node* e, Type type) {
+        if (e->type == type) return e;
+        if (is_byte(e->type)) {   // the same bits
+            if (e->op == Op::Load || e->op == Op::Constant) {
+                Node* n = f_.make(e->op, type);
+                const Node was = *e;
+                *n = was;
+                n->type = type;
+                n->value = e->op == Op::Constant ? as_type(e->value, type) : e->value;
+                return n;
+            }
+            return nullptr;
+        }
+        if (e->op == Op::Constant) return f_.constant(type, as_type(e->value, type));
+        if (e->op == Op::Load && !e->is_volatile && e->type != Type::Far) {
+            Node* n = f_.make(Op::Load, type);
+            n->a = e->a;
+            return n;
+        }
+        if (e->op == Op::Cast && size_of(e->type) <= 4) return narrowed(e->a, type);
+        if (!works_on_low_bits(e->op) || e->type == Type::Far) return nullptr;
+        Node* a = narrowed(e->a, type);
+        if (!a) return nullptr;
+        Node* b = nullptr;
+        if (e->b) {
+            b = narrowed(e->b, type);
+            if (!b) return nullptr;
+        }
+        Node* n = f_.make(e->op, type);
+        n->a = a;
+        n->b = b;
+        return n;
+    }
+
+    Node* one(Node* e) {
+        switch (e->op) {
+        case Op::Cast: return conversion(e);
+        case Op::Negate:
+        case Op::Complement:
+            if (is_constant(e->a)) return f_.constant(e->type, as_type(e->op == Op::Negate ? static_cast<std::int32_t>(0u - static_cast<std::uint32_t>(e->a->value)) : ~e->a->value, e->type));
+            return e;
+        case Op::Not:
+            if (is_constant(e->a)) return f_.constant(e->type, e->a->value == 0);
+            if (e->a->op == Op::Compare) {
+                e->a->relation = opposite(e->a->relation);
+                return e->a;
+            }
+            return e;
+        case Op::Compare: return comparison(e);
+        case Op::AndAnd:
+        case Op::OrOr:
+            if (is_constant(e->a)) {
+                if ((e->a->value != 0) == (e->op == Op::OrOr)) return f_.constant(e->type, e->op == Op::OrOr);
+                bool when = true;
+                Node* b = condition(e->b, when);
+                if (!when) {
+                    Node* n = f_.make(Op::Not, e->type);
+                    n->a = b;
+                    return one(n);
+                }
+            }
+            return e;
+        case Op::Choose:
+            if (is_constant(e->a)) return e->a->value != 0 ? e->b : e->c;
+            return e;
+        case Op::Comma:
+            return has_effect(*e->a) ? e : e->b;
+        case Op::Assign: return assignment(e);
+        case Op::Update: return update(e);
+        default:
+            return is_binary(e->op) ? binary(e) : e;
+        }
+    }
+
+    Node* conversion(Node* e) {
+        Node* a = e->a;
+        if (e->type == a->type) return a;
+        if (e->type == Type::Void) return e;
+        if (is_constant(a) && e->type != Type::Far && a->type != Type::Far) return f_.constant(e->type, as_type(a->value, e->type));
+        if (e->type == Type::Far || a->type == Type::Far) return e;
+        if (size_of(e->type) == size_of(a->type) && size_of(a->type) > 1) {   // int and unsigned: the operator that uses it says which it means
+            if (a->op == Op::Add || a->op == Op::Sub || a->op == Op::And || a->op == Op::Or || a->op == Op::Xor || a->op == Op::Shl || a->op == Op::Negate ||
+                a->op == Op::Complement || a->op == Op::Load || a->op == Op::GlobalAddress || a->op == Op::LocalAddress) {
+                Node* n = f_.make(a->op, e->type);
+                const Node was = *a;
+                *n = was;
+                n->type = e->type;
+                return n;
+            }
+            return e;
+        }
+        if (a->op == Op::Cast && a->a->type != Type::Far && size_of(a->type) >= size_of(e->type)) return convert(a->a, e->type);   // wider on the way
+        if (size_of(e->type) == 1) {
+            if (Node* n = narrowed(a, e->type)) return n;
+        }
+        if (is_word(e->type) && size_of(a->type) == 4) {
+            if (a->op == Op::Load && !a->is_volatile) {
+                Node* n = f_.make(Op::Load, e->type);
+                n->a = a->a;
+                return n;
+            }
+            if (a->op == Op::MakeFar && !has_effect(*a->a)) return convert(a->b, e->type);
+            if (a->op == Op::Mul && !is_constant(a->b)) {
+                Node* n = f_.make(Op::Mul, e->type);
+                n->a = convert(a->a, e->type);
+                n->b = convert(a->b, e->type);
+                return one(n);
+            }
+            if (a->op == Op::Shr && is_constant(a->b) && a->b->value == 16 && a->a->op == Op::Load && !a->a->is_volatile) {   // the high word
+                Node* n = f_.make(Op::Load, e->type);
+                n->a = moved(a->a->a, 2);
+                return n;
+            }
+            if (works_on_low_bits(a->op)) {
+                Node* n = f_.make(a->op, e->type);
+                n->a = convert(a->a, e->type);
+                if (a->b) n->b = convert(a->b, e->type);
+                return one(n);
+            }
+        }
+        return e;
+    }
+
+    // The address, some bytes further.
+    Node* moved(Node* address, std::int32_t by) {
+        if (address->op == Op::LocalAddress || address->op == Op::GlobalAddress) {
+            Node* n = f_.make(address->op, address->type);
+            const Node was = *address;
+            *n = was;
+            n->value += by;
+            return n;
+        }
+        Node* n = f_.make(Op::Add, address->type);
+        n->a = address;
+        n->b = f_.constant(Type::U16, by);
+        return one(n);
+    }
+
+    Node* comparison(Node* e) {
+        if (is_constant(e->a) && !is_constant(e->b)) {
+            std::swap(e->a, e->b);
+            e->relation = swapped(e->relation);
+        }
+        if (is_constant(e->a) && is_constant(e->b)) return f_.constant(e->type, holds(e->relation, e->a->type, e->a->value, e->b->value));
+        if (!is_constant(e->b)) return e;
+        const Type type = e->a->type;
+        std::int32_t v = e->b->value;
+        // a byte made an int for it, and a number a byte can be: the byte is compared
+        const bool equality = e->relation == Relation::Equal || e->relation == Relation::NotEqual;
+        if (e->a->op == Op::Cast && is_byte(e->a->a->type) && as_type(v, e->a->a->type) == v && is_word(type) &&
+            (equality || is_signed(type) || !is_signed(e->a->a->type))) {
+            const Type byte = e->a->a->type;
+            e->a = e->a->a;
+            e->b = f_.constant(byte, v);
+            return comparison(e);
+        }
+        if (!is_signed(type) && type != Type::Far) {
+            if (v == 0 && e->relation == Relation::Greater) e->relation = Relation::NotEqual;
+            if (v == 0 && e->relation == Relation::LessEqual) e->relation = Relation::Equal;
+            if (v == 1 && e->relation == Relation::Less) {
+                e->relation = Relation::Equal;
+                e->b = f_.constant(type, 0);
+            } else if (v == 1 && e->relation == Relation::GreaterEqual) {
+                e->relation = Relation::NotEqual;
+                e->b = f_.constant(type, 0);
+            }
+            v = e->b->value;
+            if (v == 0 && (e->relation == Relation::Less || e->relation == Relation::GreaterEqual) && !has_effect(*e->a))
+                return f_.constant(e->type, e->relation == Relation::GreaterEqual);
+        }
+        return e;
+    }
+
+    Node* assignment(Node* e) {
+        // x = x + y, and x = y + x: x changed where it is
+        Node* b = e->b;
+        if (e->is_volatile || !is_binary(b->op) || b->type != e->type || has_effect(*e->a) || b->op == Op::Mul || b->op == Op::Div || b->op == Op::Mod) return e;
+        const auto is_target = [&](const Node* x) { return x->op == Op::Load && x->type == e->type && !x->is_volatile && same_tree(*x->a, *e->a); };
+        if (!is_target(b->a) && is_commutative(b->op) && is_target(b->b)) std::swap(b->a, b->b);
+        if (!is_target(b->a)) return e;
+        Node* n = f_.make(Op::Update, e->type);
+        n->a = e->a;
+        n->b = b->b;
+        n->binary = b->op;
+        return update(n);
+    }
+
+    Node* update(Node* e) {
+        if (e->binary == Op::Sub && is_constant(e->b) && e->type != Type::Far) {
+            e->binary = Op::Add;
+            e->b = f_.constant(e->b->type, as_type(-e->b->value, e->b->type));
+        }
+        if (size_of(e->type) == 4 && e->type != Type::Far && is_constant(e->b) && std::has_single_bit(static_cast<std::uint32_t>(e->b->value))) {
+            const auto u = static_cast<std::uint32_t>(e->b->value);
+            const Op by = e->binary == Op::Mul ? Op::Shl : e->binary == Op::Div && !is_signed(e->type) ? Op::Shr : e->binary;
+            if (by != e->binary) {
+                e->binary = by;
+                e->b = f_.constant(Type::U16, std::countr_zero(u));
+            } else if (e->binary == Op::Mod && !is_signed(e->type)) {
+                e->binary = Op::And;
+                e->b = f_.constant(e->type, static_cast<std::int32_t>(u - 1));
+            }
+        }
+        if (is_byte(e->type) && (e->binary == Op::Shl || works_on_low_bits(e->binary)) && e->binary != Op::Shl) {
+            if (Node* n = narrowed(e->b, e->type)) e->b = n;
+        }
+        return e;
+    }
+
+    static bool is_plain_load(const Node* e) { return e->op == Op::Load && is_word(e->type) && !e->is_volatile; }
+    // One byte of a word in memory, made a word again (with its sign, when the type has one).
+    Node* byte_of(Node* load, std::int32_t at, Type type) {
+        Node* b = f_.make(Op::Load, is_signed(type) ? Type::I8 : Type::U8);
+        b->a = at ? moved(load->a, at) : load->a;
+        Node* c = f_.make(Op::Cast, type);
+        c->a = b;
+        return c;
+    }
+
+    // A value of 4 bytes made of its halves.
+    Node* halves(Node* low, Node* high, Type type) {
+        Node* n = f_.make(Op::MakeFar, type);
+        n->a = high;
+        n->b = low;
+        return n;
+    }
+    // (long)high << 16 | low, either way round.
+    Node* joined(Node* e) {
+        if (e->type == Type::Far || (e->op != Op::Or && e->op != Op::Add && e->op != Op::Xor)) return e;
+        const auto is_high = [](const Node* x) { return x->op == Op::MakeFar && x->type != Type::Far && is_constant(x->b) && x->b->value == 0; };
+        const auto is_low = [](const Node* x) { return x->op == Op::Cast && size_of(x->a->type) <= 2 && !is_signed(x->a->type); };
+        if (is_high(e->a) && is_low(e->b)) return halves(convert(e->b, Type::U16), e->a->a, e->type);
+        if (is_high(e->b) && is_low(e->a)) return halves(convert(e->a, Type::U16), e->b->a, e->type);
+        return e;
+    }
+
+    Node* binary(Node* e) {
+        if (is_constant(e->a) && is_constant(e->b) && e->type != Type::Far) {
+            if (const auto v = compute(e->op, e->type, e->a->value, e->b->value)) return f_.constant(e->type, *v);
+            return e;
+        }
+        if (is_constant(e->a) && is_commutative(e->op)) std::swap(e->a, e->b);
+        if (!is_constant(e->b)) return size_of(e->type) == 4 ? joined(e) : e;
+        std::int32_t v = e->b->value;
+        if (e->op == Op::Sub) {   // (one way to add a constant)
+            e->op = Op::Add;
+            v = as_type(-v, e->b->type);
+            e->b = f_.constant(e->b->type, v);
+        }
+        switch (e->op) {
+        case Op::Add:
+            if (v == 0) return e->a;
+            if (e->a->op == Op::LocalAddress || e->a->op == Op::GlobalAddress) return moved(e->a, as_type(v, Type::I16));
+            if (e->a->op == Op::Add && is_constant(e->a->b)) {
+                Node* n = f_.make(Op::Add, e->type);
+                n->a = e->a->a;
+                n->b = f_.constant(e->b->type, as_type(static_cast<std::int32_t>(static_cast<std::uint32_t>(v) + static_cast<std::uint32_t>(e->a->b->value)), e->b->type));
+                return one(n);
+            }
+            break;
+        case Op::Mul:
+            if (v == 1) return e->a;
+            if (v == 0 && !has_effect(*e->a)) return f_.constant(e->type, 0);
+            if (size_of(e->type) == 4 && e->type != Type::Far && std::has_single_bit(static_cast<std::uint32_t>(v))) {
+                e->op = Op::Shl;
+                e->b = f_.constant(Type::U16, std::countr_zero(static_cast<std::uint32_t>(v)));
+                return binary(e);
+            }
+            if (e->a->op == Op::Add && is_constant(e->a->b) && e->type != Type::Far) {   // (a + 1) * 2: a * 2 + 2
+                Node* m = f_.make(Op::Mul, e->type);
+                m->a = e->a->a;
+                m->b = e->b;
+                Node* n = f_.make(Op::Add, e->type);
+                n->a = one(m);
+                n->b = f_.constant(e->type, *compute(Op::Mul, e->type, v, e->a->b->value));
+                return one(n);
+            }
+            break;
+        case Op::Div:
+        case Op::Mod: {
+            if (v == 1 && e->op == Op::Div) return e->a;
+            const auto u = static_cast<std::uint32_t>(v);
+            if (is_signed(e->type) || e->type == Type::Far || u == 0 || (u & (u - 1)) != 0) break;
+            const bool rest = e->op == Op::Mod;
+            e->op = rest ? Op::And : Op::Shr;
+            e->b = f_.constant(rest ? e->type : Type::U16, rest ? static_cast<std::int32_t>(u - 1) : std::countr_zero(u));
+            return binary(e);
+        }
+        case Op::Shl:
+            if (v == 0) return e->a;
+            if (v == 16 && size_of(e->type) == 4 && e->type != Type::Far) return halves(f_.constant(Type::U16, 0), convert(e->a, Type::U16), e->type);
+            break;
+        case Op::Or: case Op::Xor:
+            if (v == 0) return e->a;
+            break;
+        case Op::Shr:
+            if (v == 0) return e->a;
+            if (v == 8 && is_word(e->type) && is_plain_load(e->a)) return byte_of(e->a, 1, e->type);
+            break;
+        case Op::And:
+            if (v == 0 && !has_effect(*e->a)) return f_.constant(e->type, 0);
+            if (as_type(v, Type::I16) == -1 && is_word(e->type)) return e->a;
+            if (size_of(e->type) == 4 && e->type != Type::Far && (static_cast<std::uint32_t>(v) >> 16) == 0) {   // the low half's bits only
+                Node* n = f_.make(Op::And, Type::U16);
+                n->a = convert(e->a, Type::U16);
+                n->b = f_.constant(Type::U16, v);
+                return convert(one(n), e->type);
+            }
+            // a byte made wider, and bits it has
+            if (e->a->op == Op::Cast && e->a->a->type == Type::U8 && is_word(e->type) && (v & 0xFF) == 0xFF) return e->a;
+            if ((v & 0xFFFF) == 0xFF && is_word(e->type) && is_plain_load(e->a)) return byte_of(e->a, 0, Type::U16);
+            break;
+        default: break;
+        }
+        return e;
+    }
+
+    // `top: if (!test) goto out; ...; goto top; out:` has its test at the bottom, and once more before the loop.
+    void turn_loops() {
+        std::vector<Step>& body = f_.body;
+        for (std::size_t top = 0; top + 1 < body.size(); ++top) {
+            if (body[top].kind != Step::Kind::Label || body[top + 1].kind != Step::Kind::Branch) continue;
+            const Step test = body[top + 1];
+            const auto back = std::find_if(body.begin() + static_cast<std::ptrdiff_t>(top) + 2, body.end(),
+                                           [&](const Step& s) { return s.kind == Step::Kind::Jump && s.label == body[top].label; });
+            if (back == body.end()) continue;
+            const auto last = std::find_if(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Jump && s.label == body[top].label; });
+            if (last != body.end() || back + 1 == body.end() || (back + 1)->kind != Step::Kind::Label) continue;
+            const bool leaves = std::any_of(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == test.label; });
+            if (!leaves) continue;
+            const int inside = f_.labels++;
+            Step again = test;
+            again.repeats = true;
+            if (has_effect(*test.value)) {   // the test is made in one place: the loop starts by jumping to it
+                again.when = !test.when;
+                again.label = inside;
+                const int asks = body[top].label;
+                const auto at = back - body.begin();
+                body[top] = {};
+                body[top].kind = Step::Kind::Jump;
+                body[top].label = asks;
+                body[top + 1] = {};
+                body[top + 1].kind = Step::Kind::Label;
+                body[top + 1].label = inside;
+                Step label;
+                label.kind = Step::Kind::Label;
+                label.label = asks;
+                body[static_cast<std::size_t>(at)] = label;
+                body.insert(body.begin() + at + 1, again);
+                continue;
+            }
+            again.when = !test.when;
+            again.label = inside;
+            *back = again;
+            const int old = body[top].label;
+            body[top] = test;
+            body[top + 1] = {};
+            body[top + 1].kind = Step::Kind::Label;
+            body[top + 1].label = inside;
+            const bool used = std::any_of(body.begin(), body.end(), [&](const Step& s) {
+                return s.label == old || std::any_of(s.cases.begin(), s.cases.end(), [&](const Case& c) { return c.label == old; });
+            });
+            if (used) {   // (something else jumps to the test)
+                Step label;
+                label.kind = Step::Kind::Label;
+                label.label = old;
+                body.insert(body.begin() + static_cast<std::ptrdiff_t>(top), label);
+            }
+        }
+    }
+
+    Function& f_;
+};
+
+}  // namespace
+
+void simplify(Function& function) { Simplifier(function).run(); }
+
+}  // namespace cb::build::codegen16

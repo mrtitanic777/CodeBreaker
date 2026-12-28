@@ -1,0 +1,107 @@
+// The instructions CodeBreaker's own 16-bit code generator works with, and their bytes. Registers below kFirstVirtual are the processor's,
+// the others wait to be given one (allocate.hpp).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "build/codegen16/codegen16.hpp"
+#include "build/codegen16/tree.hpp"
+
+namespace cb::build::codegen16 {
+
+using Reg = std::uint16_t;
+inline constexpr Reg AX = 0, CX = 1, DX = 2, BX = 3, SP = 4, BP = 5, SI = 6, DI = 7, ES = 8, CS = 9, SS = 10, DS = 11;
+inline constexpr Reg FLAGS = 12;   // the arithmetic flags, as something read and written
+inline constexpr Reg kFirstVirtual = 16;
+inline constexpr Reg kNoReg = 0xFFFF;
+constexpr bool is_virtual(Reg r) { return r >= kFirstVirtual && r != kNoReg; }
+constexpr bool is_segment(Reg r) { return r >= ES && r <= DS; }
+
+// A set of the processor's registers, a bit for each.
+using RegSet = std::uint16_t;
+constexpr RegSet bit(Reg r) { return static_cast<RegSet>(1u << r); }
+inline constexpr RegSet kBytes = bit(AX) | bit(CX) | bit(DX) | bit(BX);
+inline constexpr RegSet kWords = kBytes | bit(SI) | bit(DI);
+inline constexpr RegSet kPointers = bit(BX) | bit(SI) | bit(DI);
+inline constexpr RegSet kLostInCall = kBytes | bit(ES);
+
+enum class Mop : std::uint8_t {
+    Mov, Add, Or, Adc, Sbb, And, Sub, Xor, Cmp,   // (Add ... Cmp in the processor's own order)
+    Test, Inc, Dec, Neg, Not, Mul, Imul, Div, Idiv, ImulBy,   // ImulBy: a = b * c
+    Shl, Shr, Sar, Rcl, Rcr,
+    Cbw, Cwd, Cmc, Push, Pop, Lea, Les, Xchg,
+    Call,             // of a symbol: `far`, or near; `push_cs` before a near one of a far function
+    CallThrough,      // of the address in the memory a
+    Jump, JumpIf, JumpTable,   // JumpTable: jmp cs:[a+table], the table (`targets`) after it
+    Label, Return,
+    Enter, Leave,
+    Nothing, Align,   // Align: a `nop` where the place after it would be odd
+};
+
+enum class Condition : std::uint8_t {
+    Overflow, NoOverflow, Below, AboveEqual, Equal, NotEqual, BelowEqual, Above, Sign, NoSign, Parity, NoParity, Less, GreaterEqual, LessEqual, Greater,
+};
+constexpr Condition opposite(Condition c) { return static_cast<Condition>(static_cast<std::uint8_t>(c) ^ 1); }
+Condition condition_of(Relation r, bool with_sign);
+
+struct Operand {
+    enum class Kind : std::uint8_t { None, Register, Immediate, Memory };
+    enum class Part : std::uint8_t { Word, Low, High };
+    Kind kind = Kind::None;
+    Part part = Part::Word;
+    Reg reg = kNoReg;               // Register
+    // Memory: segment:[base+index+value+symbol]
+    Reg segment = kNoReg;           // (none: what the base implies)
+    Reg base = kNoReg, index = kNoReg;
+    std::int32_t value = 0;         // Immediate too
+    SymbolId symbol = 0;            // Immediate too: its offset, or with `of_segment` its segment
+    bool of_segment = false;
+    int local = -1;                 // Memory: of this local, `value` from its start (until the frame is laid out)
+    bool is_volatile = false;
+
+    bool is_register() const { return kind == Kind::Register; }
+    bool is_memory() const { return kind == Kind::Memory; }
+    bool is_immediate() const { return kind == Kind::Immediate; }
+    bool is_constant() const { return kind == Kind::Immediate && symbol == 0; }
+    friend bool operator==(const Operand&, const Operand&) = default;
+};
+Operand in(Reg r, Operand::Part part = Operand::Part::Word);
+Operand immediate(std::int32_t value);
+Operand address_of(SymbolId symbol, std::int32_t value);
+Operand segment_of(SymbolId symbol);
+
+struct Ins {
+    Mop op = Mop::Nothing;
+    int size = 2;                   // the operands' bytes
+    Operand a, b, c;
+    Condition condition = Condition::Equal;
+    int label = -1;
+    std::vector<int> targets;       // JumpTable
+    SymbolId symbol = 0;            // Call
+    bool far_call = false;          // Call, CallThrough, Return
+    bool push_cs = false;           // Call
+    bool whole = false;             // a byte is written and the register's other half holds nothing (its old value is not needed)
+    bool lazy = false;              // a copy that is made as late as it can be
+    bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
+    bool at_entry = false;          // a parameter put into its register
+    RegSet gives = 0;               // Return: the registers the result is in
+    RegSet takes = 0;               // Call: the registers it is given values in
+    int pops = 0;                   // Return
+};
+
+// The registers an instruction reads and writes.
+struct Effects {
+    std::vector<Reg> reads, writes;
+    bool reads_memory = false, writes_memory = false;
+};
+Effects effects_of(const Ins& ins);
+
+// The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
+MachineCode encode(const std::vector<Ins>& code, int labels, int processor);
+
+// The code as text, a line for each instruction: for tests and for finding faults.
+std::string text_of(const std::vector<Ins>& code);
+
+}  // namespace cb::build::codegen16

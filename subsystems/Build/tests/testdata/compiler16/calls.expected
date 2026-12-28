@@ -1,0 +1,105 @@
+# /AM /G2sw /Ox
+call_none 8c d8 90 45 55 8b ec 1e 8e d8 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_one 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_twice 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 83 c4 02 50 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_two 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 ff 76 08 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_near 8c d8 90 45 55 8b ec 1e 8e d8 8b 46 06 40 50 e8 .. .. 8d 66 fe 1f 5d 4d cb
+call_pascal 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 ff 76 08 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_far_pascal 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 ff 76 0a ff 76 08 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_near_pascal 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 e8 .. .. 40 8d 66 fe 1f 5d 4d cb
+call_returns_long 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 05 01 00 83 d2 00 8d 66 fe 1f 5d 4d cb
+call_takes_long 8c d8 90 45 55 8b ec 1e 8e d8 8b 46 06 99 52 50 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_long_constant 8c d8 90 45 55 8b ec 1e 8e d8 6a 00 6a 00 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_constants 8c d8 90 45 55 8b ec 1e 8e d8 68 e8 03 6a 05 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_text 8c d8 90 45 55 8b ec 1e 8e d8 6a 01 1e 68 .. .. 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_local 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 02 8d 46 fc 50 9a .. .. .. .. 8b 46 fc a3 .. .. 8d 66 fe 1f 5d 4d cb
+call_far_local 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 02 8d 46 fc 16 50 9a .. .. .. .. 8b 46 fc a3 .. .. 8d 66 fe 1f 5d 4d cb
+call_buffer 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 50 8d 46 ae 50 9a .. .. .. .. 8a 46 ae 98 8d 66 fe 1f 5d 4d cb
+call_various 8c d8 90 45 55 8b ec 1e 8e d8 6a 07 ff 76 06 6a 03 9a .. .. .. .. 8d 66 fe 1f 5d 4d cb
+call_handler 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 ff 1e .. .. 8d 66 fe 1f 5d 4d cb
+call_far_handler 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 6a 00 6a 05 ff 1e .. .. 8d 66 fe 1f 5d 4d cb
+call_sequence 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 56 9a .. .. .. .. 83 c4 02 6a 01 56 9a .. .. .. .. 83 c4 04 8d 44 01 50 9a .. .. .. .. 83 c4 02 9a .. .. .. .. 5e 8d 66 fe 1f 5d 4d cb
+call_and_keep 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 03 46 08 8d 66 fe 1f 5d 4d cb
+call_in_loop 8c d8 90 45 55 8b ec 1e 8e d8 57 56 33 f6 8b fe 39 76 06 7e 11 56 9a .. .. .. .. 83 c4 02 03 f8 46 3b 76 06 7c ef 8b c7 5e 5f 8d 66 fe 1f 5d 4d cb
+call_condition 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 56 9a .. .. .. .. 83 c4 02 0b c0 74 0d 6a 02 56 9a .. .. .. .. 83 c4 04 eb 02 33 c0 5e 8d 66 fe 1f 5d 4d cb
+call_all 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 83 c4 02 0b c0 74 15 ff 76 08 9a .. .. .. .. 83 c4 02 0b c0 74 06 b8 01 00 eb 03 90 33 c0 8d 66 fe 1f 5d 4d cb
+is_pascal 8c d8 90 45 55 8b ec 1e 8e d8 8b 46 08 2b 46 06 8d 66 fe 1f 5d 4d ca 04 00
+is_near 55 8b ec 8b 46 04 05 05 00 c9 c3
+is_near_pascal 55 8b ec 8b 46 06 2b 46 04 c9 c2 04 00
+is_window 8c d8 90 45 55 8b ec 1e 8e d8 83 7e 0c 02 75 12 ff 76 0e 9a .. .. .. .. 83 c4 02 b8 01 00 99 eb 0f 90 ff 76 0a 9a .. .. .. .. 03 46 06 13 56 08 8d 66 fe 1f 5d 4d ca 0a 00
+recursive 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 83 fe 01 7f 05 b8 01 00 eb 0d 8d 44 ff 50 0e e8 .. .. 83 c4 02 f7 ee 5e 8d 66 fe 1f 5d 4d cb 90 8c d8 90 45 55 8b ec 1e 8e d8 8b 46 06 8b c8 03 c0 03 c1 8d 66 fe 1f 5d 4d cb
+call_static 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 8d 44 01 50 0e e8 .. .. 83 c4 02 56 8b f0 0e e8 .. .. 83 c4 02 03 c6 5e 8d 66 fe 1f 5d 4d cb
+locals 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 06 8d 44 01 50 8b f8 9a .. .. .. .. 83 c4 02 03 f6 03 c6 03 c7 5e 5f 8d 66 fe 1f 5d 4d cb
+far_locals 8c d8 90 45 55 8b ec 1e 8e d8 57 8b 7e 06 8b 5e 0a 8e 46 0c 26 8b 07 8e 46 08 26 89 05 8e 46 0c 26 8b 07 8e 46 08 26 03 05 5f 8d 66 fe 1f 5d 4d cb
+exported 8c d8 90 45 55 8b ec 1e 8e d8 ff 76 06 9a .. .. .. .. 8d 66 fe 1f 5d 4d ca 02 00
+loads_ds 8c d8 90 45 55 8b ec 1e 8e d8 b8 .. .. 8e d8 8b 4e 06 89 0e .. .. 51 9a .. .. .. .. 8d 66 fe 1f 5d 4d ca 02 00
+# /AM /G2s /Oxs
+call_none 9a .. .. .. .. cb
+call_one 55 8b ec ff 76 06 9a .. .. .. .. 5b c9 cb
+call_twice 55 8b ec ff 76 06 9a .. .. .. .. 5b 50 9a .. .. .. .. 5b c9 cb
+call_two 55 8b ec ff 76 06 ff 76 08 9a .. .. .. .. c9 cb
+call_near 55 8b ec 8b 46 06 40 50 e8 .. .. 5b c9 cb
+call_pascal 55 8b ec ff 76 06 ff 76 08 9a .. .. .. .. c9 cb
+call_far_pascal 55 8b ec ff 76 06 ff 76 0a ff 76 08 9a .. .. .. .. c9 cb
+call_near_pascal 55 8b ec ff 76 06 e8 .. .. 40 c9 cb
+call_returns_long 55 8b ec ff 76 06 9a .. .. .. .. 5b 05 01 00 83 d2 00 c9 cb
+call_takes_long 55 8b ec 8b 46 06 99 52 50 9a .. .. .. .. c9 cb
+call_long_constant 6a 00 6a 00 9a .. .. .. .. 83 c4 04 cb
+call_constants 68 e8 03 6a 05 9a .. .. .. .. 83 c4 04 cb
+call_text 6a 01 1e 68 .. .. 9a .. .. .. .. cb
+call_local c8 02 00 00 8d 46 fe 50 9a .. .. .. .. 5b 8b 46 fe a3 .. .. c9 cb
+call_far_local c8 02 00 00 8d 46 fe 16 50 9a .. .. .. .. 8b 46 fe a3 .. .. c9 cb
+call_buffer c8 50 00 00 8d 46 b0 50 9a .. .. .. .. 5b 8a 46 b0 98 c9 cb
+call_various 55 8b ec 6a 07 ff 76 06 6a 03 9a .. .. .. .. c9 cb
+call_handler 55 8b ec ff 76 06 ff 1e .. .. 5b c9 cb
+call_far_handler 55 8b ec ff 76 06 6a 00 6a 05 ff 1e .. .. c9 cb
+call_sequence 55 8b ec 56 8b 76 06 56 9a .. .. .. .. 5b 6a 01 56 9a .. .. .. .. 83 c4 04 8d 44 01 50 9a .. .. .. .. 5b 9a .. .. .. .. 5e c9 cb
+call_and_keep 55 8b ec ff 76 06 9a .. .. .. .. 5b 03 46 08 c9 cb
+call_in_loop 55 8b ec 57 56 33 f6 8b fe 39 76 06 7e 0f 56 9a .. .. .. .. 5b 03 f8 46 3b 76 06 7c f1 8b c7 5e 5f c9 cb
+call_condition 55 8b ec 56 8b 76 06 56 9a .. .. .. .. 5b 0b c0 74 0e 6a 02 56 9a .. .. .. .. 83 c4 04 5e c9 cb 33 c0 5e c9 cb
+call_all 55 8b ec ff 76 06 9a .. .. .. .. 5b 0b c0 74 12 ff 76 08 9a .. .. .. .. 5b 0b c0 74 05 b8 01 00 c9 cb 33 c0 c9 cb
+is_pascal 55 8b ec 8b 46 08 2b 46 06 c9 ca 04 00
+is_near 55 8b ec 8b 46 04 05 05 00 c9 c3
+is_near_pascal 55 8b ec 8b 46 06 2b 46 04 c9 c2 04 00
+is_window 55 8b ec 83 7e 0c 02 75 0f ff 76 0e 9a .. .. .. .. 5b b8 01 00 99 eb 0f ff 76 0a 9a .. .. .. .. 5b 03 46 06 13 56 08 c9 ca 0a 00
+recursive 55 8b ec 56 8b 76 06 83 fe 01 7f 06 b8 01 00 5e c9 cb 8d 44 ff 50 0e e8 .. .. 5b f7 ee 5e c9 cb 55 8b ec 6b 46 06 03 c9 cb
+call_static 55 8b ec 56 8b 76 06 8d 44 01 50 0e e8 .. .. 5b 56 8b f0 0e e8 .. .. 5b 03 c6 5e c9 cb
+locals 55 8b ec 57 56 8b 76 06 8d 44 01 50 8b f8 9a .. .. .. .. 5b 03 f6 03 c6 03 c7 5e 5f c9 cb
+far_locals 55 8b ec 57 8b 7e 06 8b 5e 0a 8e 46 0c 26 8b 07 8e 46 08 26 89 05 8e 46 0c 26 8b 07 8e 46 08 26 03 05 5f c9 cb
+exported 55 8b ec ff 76 06 9a .. .. .. .. 5b c9 ca 02 00
+loads_ds 55 8b ec 1e b8 .. .. 8e d8 8b 4e 06 89 0e .. .. 51 9a .. .. .. .. 5b 1f c9 ca 02 00
+# /AM /G3s /Oxs
+call_none 9a .. .. .. .. cb
+call_one 55 8b ec ff 76 06 9a .. .. .. .. 5b c9 cb
+call_twice 55 8b ec ff 76 06 9a .. .. .. .. 5b 50 9a .. .. .. .. 5b c9 cb
+call_two 55 8b ec ff 76 06 ff 76 08 9a .. .. .. .. c9 cb
+call_near 55 8b ec 8b 46 06 40 50 e8 .. .. 5b c9 cb
+call_pascal 55 8b ec ff 76 06 ff 76 08 9a .. .. .. .. c9 cb
+call_far_pascal 55 8b ec ff 76 06 66 ff 76 08 9a .. .. .. .. c9 cb
+call_near_pascal 55 8b ec ff 76 06 e8 .. .. 40 c9 cb
+call_returns_long 55 8b ec ff 76 06 9a .. .. .. .. 5b 05 01 00 83 d2 00 c9 cb
+call_takes_long 55 8b ec 8b 46 06 99 52 50 9a .. .. .. .. c9 cb
+call_long_constant 6a 00 6a 00 9a .. .. .. .. 83 c4 04 cb
+call_constants 68 e8 03 6a 05 9a .. .. .. .. 83 c4 04 cb
+call_text 6a 01 1e 68 .. .. 9a .. .. .. .. cb
+call_local c8 02 00 00 8d 46 fe 50 9a .. .. .. .. 5b 8b 46 fe a3 .. .. c9 cb
+call_far_local c8 02 00 00 8d 46 fe 16 50 9a .. .. .. .. 8b 46 fe a3 .. .. c9 cb
+call_buffer c8 50 00 00 8d 46 b0 50 9a .. .. .. .. 5b 8a 46 b0 98 c9 cb
+call_various 55 8b ec 6a 07 ff 76 06 6a 03 9a .. .. .. .. c9 cb
+call_handler 55 8b ec ff 76 06 ff 1e .. .. 5b c9 cb
+call_far_handler 55 8b ec ff 76 06 6a 00 6a 05 ff 1e .. .. c9 cb
+call_sequence 55 8b ec 56 8b 76 06 56 9a .. .. .. .. 5b 6a 01 56 9a .. .. .. .. 83 c4 04 8d 44 01 50 9a .. .. .. .. 5b 9a .. .. .. .. 5e c9 cb
+call_and_keep 55 8b ec ff 76 06 9a .. .. .. .. 5b 03 46 08 c9 cb
+call_in_loop 55 8b ec 57 56 33 f6 8b fe 39 76 06 7e 0f 56 9a .. .. .. .. 5b 03 f8 46 3b 76 06 7c f1 8b c7 5e 5f c9 cb
+call_condition 55 8b ec 56 8b 76 06 56 9a .. .. .. .. 5b 0b c0 74 0e 6a 02 56 9a .. .. .. .. 83 c4 04 5e c9 cb 33 c0 5e c9 cb
+call_all 55 8b ec ff 76 06 9a .. .. .. .. 5b 0b c0 74 12 ff 76 08 9a .. .. .. .. 5b 0b c0 74 05 b8 01 00 c9 cb 33 c0 c9 cb
+is_pascal 55 8b ec 8b 46 08 2b 46 06 c9 ca 04 00
+is_near 55 8b ec 8b 46 04 05 05 00 c9 c3
+is_near_pascal 55 8b ec 8b 46 06 2b 46 04 c9 c2 04 00
+is_window 55 8b ec 83 7e 0c 02 75 0f ff 76 0e 9a .. .. .. .. 5b b8 01 00 99 eb 0f ff 76 0a 9a .. .. .. .. 5b 03 46 06 13 56 08 c9 ca 0a 00
+recursive 55 8b ec 56 8b 76 06 83 fe 01 7f 06 b8 01 00 5e c9 cb 8d 44 ff 50 0e e8 .. .. 5b f7 ee 5e c9 cb 55 8b ec 6b 46 06 03 c9 cb
+call_static 55 8b ec 56 8b 76 06 8d 44 01 50 0e e8 .. .. 5b 56 8b f0 0e e8 .. .. 5b 03 c6 5e c9 cb
+locals 55 8b ec 57 56 8b 76 06 8d 44 01 50 8b f8 9a .. .. .. .. 5b 03 f6 03 c6 03 c7 5e 5f c9 cb
+far_locals 55 8b ec 57 8b 7e 06 8b 5e 0a 8e 46 0c 26 8b 07 8e 46 08 26 89 05 8e 46 0c 26 8b 07 8e 46 08 26 03 05 5f c9 cb
+exported 55 8b ec ff 76 06 9a .. .. .. .. 5b c9 ca 02 00
+loads_ds 55 8b ec 1e b8 .. .. 8e d8 8b 4e 06 89 0e .. .. 51 9a .. .. .. .. 5b 1f c9 ca 02 00

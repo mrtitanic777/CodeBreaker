@@ -522,7 +522,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/replay)
+  third_party build/x86link build/x86cc build/codegen16 build/replay build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -725,6 +725,11 @@ target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 # they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
+# CodeBreaker's own 16-bit code generator (build/codegen16; docs/development/own-compiler.md), which wcc gives its functions to.
+file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
+add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
+cb_apply_flags(cb_codegen16)
+target_link_libraries(cb_wcc_i86 INTERFACE "$<LINK_ONLY:cb_codegen16>")   # (none of its flags: they are not the old C sources')
 cb_area(build_tools)
 target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 if(NOT WIN32)
@@ -733,7 +738,7 @@ if(NOT WIN32)
   endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
@@ -757,6 +762,16 @@ target_link_libraries(x86cc_replay PRIVATE cb_build_replay)
 add_executable(x86link_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_main.cpp)
 cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
+# What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
+# cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
+add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp)
+cb_apply_flags(cb_build_compare)
+target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_core)
+cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
+cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_test.cpp")
+add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
+cb_apply_flags(cb_compiler_compare)
+target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)
 cb_area(recompile)
 
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
@@ -917,7 +932,7 @@ target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
 if(TARGET cb_build_replay)
-  target_link_libraries(cb_tests PRIVATE cb_build_replay)   # (the replay tests: the proof of x86cc and x86link, not in codebreaker)
+  target_link_libraries(cb_tests PRIVATE cb_build_compare cb_build_replay)   # (the replay tests: the proof of x86cc and x86link, not in codebreaker)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running

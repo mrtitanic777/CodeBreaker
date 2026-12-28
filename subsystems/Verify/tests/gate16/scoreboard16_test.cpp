@@ -53,23 +53,6 @@ sb::Row row_of(ByteMatch msc8, std::size_t off, sb::Agreement agree, std::option
 }
 }  // namespace
 
-CB_TEST("verify.scoreboard16.watcom_flags", [] {
-    using V = std::vector<std::string>;
-    const V base = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-zastd=c99"};
-    auto with = [&](V extra) {
-        V v = base;
-        v.insert(v.end(), extra.begin(), extra.end());
-        return v;
-    };
-    CB_CHECK((sb::watcom_flags("") == base));
-    CB_CHECK((sb::watcom_flags("/AM /Gsw /Os") == with({"-mm", "-s", "-zW", "-os"})));
-    CB_CHECK((sb::watcom_flags("-AL /G2 /Ox") == with({"-ml", "-2", "-obmilr"})));
-    CB_CHECK((sb::watcom_flags("/Oxs") == with({"-obmilr", "-os"})));
-    CB_CHECK((sb::watcom_flags("/Od") == with({"-od"})));
-    CB_CHECK((sb::watcom_flags("/Ot") == with({"-ot"})));
-    CB_CHECK((sb::watcom_flags("/AX /Zi /c") == with({"-mm"})));   // an unknown model is medium; other switches are not mapped
-});
-
 CB_TEST("verify.scoreboard16.patterns", [] {
     const std::string c =
         "x = CONCAT22(a, b); y = CONCAT22(c, d); p = MK_FP(s, o);\n"

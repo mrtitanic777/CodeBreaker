@@ -1,0 +1,72 @@
+# /AM /G2sw /Ox
+sum 8c d8 90 45 55 8b ec 1e 8e d8 8b 4e 06 33 d2 8b da 0b c9 7e 07 03 da 42 3b d1 7c f9 8b c3 8d 66 fe 1f 5d 4d cb
+sum_array 8c d8 90 45 55 8b ec 1e 8e d8 33 c9 8b 5e 06 8b 56 08 eb 06 83 c3 02 03 4f fe 8b c2 4a 0b c0 75 f3 8b c1 8d 66 fe 1f 5d 4d cb
+sum_far_array 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 04 57 56 8b 4e 0a 33 ff 0b c9 7e 0e c4 5e 06 8b f3 83 c3 02 26 03 3c 49 75 f5 8b c7 5e 5f 8d 66 fe 1f 5d 4d cb
+sum_table 8c d8 90 45 55 8b ec 1e 8e d8 33 d2 bb .. .. 83 c3 02 03 57 fe 81 fb .. .. 72 f4 8b c2 8d 66 fe 1f 5d 4d cb
+length 8c d8 90 45 55 8b ec 1e 8e d8 33 d2 8b 5e 06 eb 02 90 42 43 80 7f ff 00 75 f8 8b c2 8d 66 fe 1f 5d 4d cb
+far_length 8c d8 90 45 55 8b ec 1e 8e d8 56 33 c9 8b 5e 06 eb 01 41 8e 46 08 8b f3 43 26 80 3c 00 75 f3 8b c1 5e 8d 66 fe 1f 5d 4d cb
+copy 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 08 8b 7e 06 ac 88 05 47 0a c0 75 f8 5e 5f 8d 66 fe 1f 5d 4d cb
+far_copy 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 0a 8b 7e 06 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 0a c0 75 ea 5e 5f 8d 66 fe 1f 5d 4d cb
+far_copy_n 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 0a 8b 7e 06 8b 4e 0e eb 13 90 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 8b c1 49 0b c0 75 e7 5e 5f 8d 66 fe 1f 5d 4d cb
+fill 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 8b 56 0a eb 07 90 8a 46 08 88 04 46 8b c2 4a 0b c0 7f f3 5e 8d 66 fe 1f 5d 4d cb
+clear_table 8c d8 90 45 55 8b ec 1e 8e d8 57 33 c0 bb .. .. b9 14 00 8b fb 1e 07 f3 ab 5f 8d 66 fe 1f 5d 4d cb
+find 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 5e 06 33 d2 38 17 74 16 8b f3 8a 04 38 46 08 74 09 42 46 80 3c 00 75 f2 eb 04 8b c2 eb 03 b8 ff ff 5e 8d 66 fe 1f 5d 4d cb
+far_find 8c d8 90 45 55 8b ec 1e 8e d8 56 c4 76 06 26 80 3c 00 74 1a 8a 46 0a 26 38 04 74 0a 46 26 80 3c 00 75 f1 eb 09 90 8b c6 8b 56 08 eb 04 90 33 c0 99 5e 8d 66 fe 1f 5d 4d cb
+compare 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 06 80 3c 00 75 06 8b 7e 08 eb 11 90 8b 7e 08 8a 04 38 05 75 07 47 46 80 3c 00 75 f3 8a 05 98 8b c8 8a 04 98 2b c1 5e 5f 8d 66 fe 1f 5d 4d cb
+count_nodes 8c d8 90 45 55 8b ec 1e 8e d8 8b 5e 06 33 d2 0b db 74 08 42 8b 5f 02 0b db 75 f8 8b c2 8d 66 fe 1f 5d 4d cb
+find_node 8c d8 90 45 55 8b ec 1e 8e d8 8b 5e 06 0b db 74 0e 8b 56 08 39 17 74 07 8b 5f 02 0b db 75 f5 8b c3 8d 66 fe 1f 5d 4d cb
+greatest 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 06 57 56 8b 5e 08 8b 56 06 8b f2 bf 01 00 8b 0c 3b df 7e 1c 8b c2 05 02 00 89 46 fc 8d 47 ff 8b 5e fc 8b d0 39 0f 7e 02 8b 0f 83 c3 02 4a 75 f4 8b c1 5e 5f 8d 66 fe 1f 5d 4d cb
+power 8c d8 90 45 55 8b ec 1e 8e d8 57 8b 7e 08 bb 01 00 0b ff 7e 0a 8b 46 06 f7 eb 8b d8 4f 75 f6 8b c3 5f 8d 66 fe 1f 5d 4d cb
+gcd 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 02 57 8b 5e 08 0b db 75 05 8b 7e 06 eb 10 8b 7e 06 8b c7 99 f7 fb 8b fb 8b da 0b da 75 f3 8b c7 5f 8d 66 fe 1f 5d 4d cb
+to_number 8c d8 90 45 55 8b ec 1e 8e d8 56 8b 76 06 33 c9 80 3c 30 7c 1e 80 3c 39 7f 19 8a 04 98 8b d1 c1 e2 02 03 d1 03 d2 03 d0 83 ea 30 8b ca 46 80 3c 30 7d e2 8b c1 5e 8d 66 fe 1f 5d 4d cb
+checksum 8c d8 90 45 55 8b ec 1e 8e d8 57 56 33 c9 8b 5e 06 8b 7e 0a 8e 46 08 8b f3 43 26 8a 04 2a e4 8b d1 03 d1 03 c2 8b c8 4f 75 ed 5e 5f 8d 66 fe 1f 5d 4d cb
+count_bits 8c d8 90 45 55 8b ec 1e 8e d8 57 56 8b 76 06 33 ff 0b f6 74 0d f7 c6 01 00 74 01 47 d1 ee 0b f6 75 f3 8b c7 5e 5f 8d 66 fe 1f 5d 4d cb
+bubble 8c d8 90 45 55 8b ec 1e 8e d8 83 ec 0a 57 8b 5e 08 33 d2 8d 47 ff 0b c0 7e 45 33 ff 8b c3 2b c2 48 0b c0 7e 32 8b 46 06 05 02 00 89 46 fc 8b c3 2b c2 48 89 56 f6 8b 5e fc 8b c8 8b 47 fe 3b 07 7e 09 8b d0 8b 07 89 47 fe 89 17 83 c3 02 49 75 ea 8b 56 f6 8b 5e 08 8d 47 ff 42 3b c2 7f bb 5f 8d 66 fe 1f 5d 4d cb
+# /AM /G2s /Oxs
+sum 55 8b ec 33 d2 8b 4e 06 8b da 0b c9 7e 07 03 da 42 3b d1 7c f9 8b c3 c9 cb
+sum_array 55 8b ec 33 c9 8b 5e 06 8b 56 08 eb 05 43 43 03 4f fe 8b c2 4a 0b c0 75 f4 8b c1 c9 cb
+sum_far_array c8 04 00 00 57 56 8b 4e 0a 33 ff 0b c9 7e 0c c4 5e 06 8b f3 43 43 26 03 3c e2 f7 8b c7 5e 5f c9 cb
+sum_table 33 d2 bb .. .. 43 43 03 57 fe 81 fb .. .. 72 f5 8b c2 cb
+length 55 8b ec 33 d2 8b 5e 06 eb 01 42 43 80 7f ff 00 75 f8 8b c2 c9 cb
+far_length 55 8b ec 56 33 c9 8b 5e 06 eb 01 41 8e 46 08 8b f3 43 26 80 3c 00 75 f3 8b c1 5e c9 cb
+copy 55 8b ec 57 56 8b 76 08 8b 7e 06 ac 88 05 47 0a c0 75 f8 5e 5f c9 cb
+far_copy 55 8b ec 57 56 8b 76 0a 8b 7e 06 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 0a c0 75 ea 5e 5f c9 cb
+far_copy_n 55 8b ec 57 56 8b 76 0a 8b 7e 06 8b 4e 0e eb 12 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 8b c1 49 0b c0 75 e7 5e 5f c9 cb
+fill 55 8b ec 56 8b 76 06 8b 56 0a eb 06 8a 46 08 88 04 46 8b c2 4a 0b c0 7f f3 5e c9 cb
+clear_table 57 33 c0 bb .. .. b9 14 00 8b fb 1e 07 f3 ab 5f cb
+find 55 8b ec 57 56 8b 7e 06 33 f6 80 3d 00 74 1b 8a 46 08 8b de 03 df 38 07 74 0c 46 8b de 03 df 80 3f 00 75 eb eb 04 8b c6 eb 03 b8 ff ff 5e 5f c9 cb
+far_find 55 8b ec 56 c4 76 06 26 80 3c 00 74 19 8a 46 0a 26 38 04 74 09 46 26 80 3c 00 75 f1 eb 08 8b c6 8b 56 08 5e c9 cb 33 c0 99 5e c9 cb
+compare 55 8b ec 57 56 8b 76 06 80 3c 00 75 05 8b 7e 08 eb 10 8b 7e 08 8a 04 38 05 75 07 47 46 80 3c 00 75 f3 8a 05 98 8b c8 8a 04 98 2b c1 5e 5f c9 cb
+count_nodes 55 8b ec 33 d2 8b 5e 06 0b db 74 08 42 8b 5f 02 0b db 75 f8 8b c2 c9 cb
+find_node 55 8b ec 8b 5e 06 0b db 74 0e 8b 56 08 39 17 74 07 8b 5f 02 0b db 75 f5 8b c3 c9 cb
+greatest c8 06 00 00 57 56 8b 5e 08 8b 56 06 8b f2 bf 01 00 8b 0c 3b df 7e 1a 8b c2 40 40 89 46 fe 8d 47 ff 8b 5e fe 8b d0 39 0f 7e 02 8b 0f 43 43 4a 75 f5 8b c1 5e 5f c9 cb
+power 55 8b ec 57 8b 7e 08 bb 01 00 0b ff 7e 0a 8b 46 06 f7 eb 8b d8 4f 75 f6 8b c3 5f c9 cb
+gcd c8 02 00 00 57 8b 5e 08 0b db 75 05 8b 7e 06 eb 10 8b 7e 06 8b c7 99 f7 fb 8b fb 8b da 0b da 75 f3 8b c7 5f c9 cb
+to_number 55 8b ec 57 56 8b 76 06 33 ff 80 3c 30 7c 18 80 3c 39 7f 13 8a 04 98 6b cf 0a 03 c8 83 e9 30 8b f9 46 80 3c 30 7d e8 8b c7 5e 5f c9 cb
+checksum 55 8b ec 57 56 33 c9 8b 5e 06 8b 7e 0a 8e 46 08 8b f3 43 26 8a 04 2a e4 8b d1 03 d1 03 c2 8b c8 4f 75 ed 5e 5f c9 cb
+count_bits 55 8b ec 57 56 8b 76 06 33 ff 0b f6 74 0d f7 c6 01 00 74 01 47 d1 ee 0b f6 75 f3 8b c7 5e 5f c9 cb
+bubble c8 0a 00 00 57 8b 5e 08 33 d2 8d 47 ff 0b c0 7e 42 33 ff 8b c3 2b c2 48 0b c0 7e 2f 8b 46 06 40 40 89 46 fe 8b c3 2b c2 48 89 56 f8 8b 5e fe 8b c8 8b 47 fe 3b 07 7e 09 8b d0 8b 07 89 47 fe 89 17 43 43 e2 ec 8b 56 f8 8b 5e 08 8d 47 ff 42 3b c2 7f be 5f c9 cb
+# /AM /G3s /Oxs
+sum 55 8b ec 33 d2 8b 4e 06 8b da 0b c9 7e 07 03 da 42 3b d1 7c f9 8b c3 c9 cb
+sum_array 55 8b ec 33 c9 8b 5e 06 8b 56 08 eb 05 43 43 03 4f fe 8b c2 4a 0b c0 75 f4 8b c1 c9 cb
+sum_far_array c8 04 00 00 57 56 8b 4e 0a 33 ff 0b c9 7e 0c c4 5e 06 8b f3 43 43 26 03 3c e2 f7 8b c7 5e 5f c9 cb
+sum_table 33 d2 bb .. .. 43 43 03 57 fe 81 fb .. .. 72 f5 8b c2 cb
+length 55 8b ec 33 d2 8b 5e 06 eb 01 42 43 80 7f ff 00 75 f8 8b c2 c9 cb
+far_length 55 8b ec 56 33 c9 8b 5e 06 eb 01 41 8e 46 08 8b f3 43 26 80 3c 00 75 f3 8b c1 5e c9 cb
+copy 55 8b ec 57 56 8b 76 08 8b 7e 06 ac 88 05 47 0a c0 75 f8 5e 5f c9 cb
+far_copy 55 8b ec 57 56 8b 76 0a 8b 7e 06 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 0a c0 75 ea 5e 5f c9 cb
+far_copy_n 55 8b ec 57 56 8b 76 0a 8b 7e 06 8b 4e 0e eb 12 8e 46 0c 8b de 46 26 8a 07 8e 46 08 8b df 47 26 88 07 8b c1 49 0b c0 75 e7 5e 5f c9 cb
+fill 55 8b ec 56 8b 76 06 8b 56 0a eb 06 8a 46 08 88 04 46 8b c2 4a 0b c0 7f f3 5e c9 cb
+clear_table 57 33 c0 bb .. .. b9 14 00 8b fb 1e 07 f3 ab 5f cb
+find 55 8b ec 57 56 8b 7e 06 33 f6 80 3d 00 74 1b 8a 46 08 8b de 03 df 38 07 74 0c 46 8b de 03 df 80 3f 00 75 eb eb 04 8b c6 eb 03 b8 ff ff 5e 5f c9 cb
+far_find 55 8b ec 56 c4 76 06 26 80 3c 00 74 19 8a 46 0a 26 38 04 74 09 46 26 80 3c 00 75 f1 eb 08 8b c6 8b 56 08 5e c9 cb 33 c0 99 5e c9 cb
+compare 55 8b ec 57 56 8b 76 06 80 3c 00 75 05 8b 7e 08 eb 10 8b 7e 08 8a 04 38 05 75 07 47 46 80 3c 00 75 f3 8a 05 98 8b c8 8a 04 98 2b c1 5e 5f c9 cb
+count_nodes 55 8b ec 33 d2 8b 5e 06 0b db 74 08 42 8b 5f 02 0b db 75 f8 8b c2 c9 cb
+find_node 55 8b ec 8b 5e 06 0b db 74 0e 8b 56 08 39 17 74 07 8b 5f 02 0b db 75 f5 8b c3 c9 cb
+greatest c8 06 00 00 57 56 8b 5e 08 8b 56 06 8b f2 bf 01 00 8b 0c 3b df 7e 1a 8b c2 40 40 89 46 fe 8d 47 ff 8b 5e fe 8b d0 39 0f 7e 02 8b 0f 43 43 4a 75 f5 8b c1 5e 5f c9 cb
+power 55 8b ec 57 8b 7e 08 bb 01 00 0b ff 7e 0a 8b 46 06 f7 eb 8b d8 4f 75 f6 8b c3 5f c9 cb
+gcd c8 02 00 00 57 8b 5e 08 0b db 75 05 8b 7e 06 eb 10 8b 7e 06 8b c7 99 f7 fb 8b fb 8b da 0b da 75 f3 8b c7 5f c9 cb
+to_number 55 8b ec 57 56 8b 76 06 33 ff 80 3c 30 7c 18 80 3c 39 7f 13 8a 04 98 6b cf 0a 03 c8 83 e9 30 8b f9 46 80 3c 30 7d e8 8b c7 5e 5f c9 cb
+checksum 55 8b ec 57 56 33 c9 8b 5e 06 8b 7e 0a 8e 46 08 8b f3 43 26 8a 04 2a e4 8b d1 03 d1 03 c2 8b c8 4f 75 ed 5e 5f c9 cb
+count_bits 55 8b ec 57 56 8b 76 06 33 ff 0b f6 74 0d f7 c6 01 00 74 01 47 d1 ee 0b f6 75 f3 8b c7 5e 5f c9 cb
+bubble c8 0a 00 00 57 8b 5e 08 33 d2 8d 47 ff 0b c0 7e 42 33 ff 8b c3 2b c2 48 0b c0 7e 2f 8b 46 06 40 40 89 46 fe 8b c3 2b c2 48 89 56 f8 8b 5e fe 8b c8 8b 47 fe 3b 07 7e 09 8b d0 8b 07 89 47 fe 89 17 43 43 e2 ec 8b 56 f8 8b 5e 08 8d 47 ff 42 3b c2 7f be 5f c9 cb

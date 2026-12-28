@@ -1,0 +1,616 @@
+// The syntax tree of a function given to CodeBreaker's own 16-bit code generator (build/codegen16).
+#include "cvars.h"
+#include "cg.h"
+#include "cgdefs.h"
+#include "cgswitch.h"
+#include "cgprotos.h"
+#include "feprotos.h"
+#include "cgen.h"
+#include "cfeinfo.h"
+#include "frontrun.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "own_code.h"
+#include "build/codegen16/names.hpp"
+
+namespace own = cb::build::codegen16;
+using own::Node;
+using own::Op;
+using own::Type;
+
+namespace {
+
+// Thrown for what the tree has and the generator is not told of: the function goes to the other one.
+class NotTaken : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+class Adapter {
+public:
+    Adapter( FrontRun& front, SYM_HANDLE function ) : front_( front ), function_( function ) {}
+
+    TREEPTR run( TREEPTR tree )
+    {
+        about_the_function();
+        for( tree = tree->left; tree != NULL; tree = tree->left ) {
+            if( statement( tree ) ) {
+                break;
+            }
+        }
+        if( tree == NULL ) throw NotTaken( "no end" );
+        own::Result made = own::generate( f_ );
+        if( !made.made ) throw NotTaken( made.why );
+        write_own_code( *front_.back, function_, made.code, names_ );
+        return( tree );
+    }
+
+private:
+    static constexpr std::int32_t kSS = 10, kDS = 11;   // (codegen16/machine.hpp)
+
+    bool big_code() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_CODE) != 0 ); }
+    bool big_data() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_DATA) != 0 ); }
+
+    // --- types ---
+    Type type_of_kind( cg_type t ) const
+    {
+        switch( t ) {
+        case TY_INT_1: return( Type::I8 );
+        case TY_UINT_1: return( Type::U8 );
+        case TY_INT_2: case TY_INTEGER: return( Type::I16 );
+        case TY_UINT_2: case TY_UNSIGNED: case TY_NEAR_POINTER: case TY_NEAR_CODE_PTR: return( Type::U16 );
+        case TY_INT_4: return( Type::I32 );
+        case TY_UINT_4: return( Type::U32 );
+        case TY_LONG_POINTER: case TY_LONG_CODE_PTR: return( Type::Far );
+        case TY_POINTER: return( big_data() ? Type::Far : Type::U16 );
+        case TY_CODE_PTR: return( big_code() ? Type::Far : Type::U16 );
+        default: throw NotTaken( "a type of its own" );
+        }
+    }
+    Type type_of( TYPEPTR typ )
+    {
+        SkipTypedefs( typ );
+        switch( typ->decl_type ) {
+        case TYP_VOID: return( Type::Void );
+        case TYP_STRUCT: case TYP_UNION: case TYP_ARRAY: case TYP_FCOMPLEX: case TYP_DCOMPLEX: case TYP_LDCOMPLEX: throw NotTaken( "a record as a value" );
+        case TYP_FIELD: case TYP_UFIELD: throw NotTaken( "a bit field" );
+        case TYP_FUNCTION: throw NotTaken( "a function as a value" );
+        case TYP_POINTER:
+            if( typ->u.p.decl_flags & FLAG_BASED ) throw NotTaken( "a based pointer" );
+            break;
+        default: break;
+        }
+        return( type_of_kind( CGenType( front_, typ ) ) );
+    }
+    Type pointer_type( op_flags flags ) const
+    {
+        if( Far16Pointer( flags ) ) throw NotTaken( "a 32-bit pointer" );
+        if( flags & OPFLAG_HUGEPTR ) throw NotTaken( "a huge pointer" );
+        if( flags & OPFLAG_FARPTR ) return( Type::Far );
+        if( flags & OPFLAG_NEARPTR ) return( Type::U16 );
+        return( big_data() ? Type::Far : Type::U16 );
+    }
+
+    // --- names ---
+    own::SymbolId name( const own::ObjectName& n )
+    {
+        for( std::size_t i = 0; i < names_.size(); ++i )
+            if( names_[i].kind == n.kind && names_[i].symbol == n.symbol && names_[i].label == n.label ) return( static_cast<own::SymbolId>( i + 1 ) );
+        names_.push_back( n );
+        return( static_cast<own::SymbolId>( names_.size() ) );
+    }
+    own::SymbolId symbol( SYM_HANDLE handle ) { return( name( { own::ObjectName::Kind::Symbol, handle, nullptr, 0 } ) ); }
+
+    static bool is_automatic( const SYM_ENTRY& sym ) { return( sym.attribs.stg_class == SC_AUTO || sym.attribs.stg_class == SC_REGISTER ); }
+
+    int local( SYM_HANDLE handle, const SYM_ENTRY& sym )
+    {
+        const auto known = locals_.find( handle );
+        if( known != locals_.end() ) return( known->second );
+        own::Local l;
+        TYPEPTR typ = sym.sym_type;
+        SkipTypedefs( typ );
+        l.size = static_cast<int>( TypeSize( front_, typ ) );
+        l.is_volatile = ( sym.mods & FLAG_VOLATILE ) != 0 || ( sym.flags & ( SYM_USED_IN_PRAGMA | SYM_TRY_VOLATILE ) ) != 0;
+        l.type = l.size == 1 ? Type::U8 : l.size == 2 ? Type::U16 : Type::Void;
+        if( typ->decl_type == TYP_POINTER && l.size == 4 && type_of( typ ) == Type::Far ) l.type = Type::Far;
+        l.is_record = typ->decl_type == TYP_STRUCT || typ->decl_type == TYP_UNION || typ->decl_type == TYP_ARRAY || l.size > 4;
+        if( l.is_record ) l.type = Type::Void;
+        f_.locals.push_back( l );
+        const int n = static_cast<int>( f_.locals.size() ) - 1;
+        locals_.emplace( handle, n );
+        return( n );
+    }
+
+    // --- the function ---
+    void check_convention( SYM_HANDLE handle, bool& pascal )
+    {
+        const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
+        const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
+        if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_GROW_STACK | FECALL_X86_TOUCH_STACK | FECALL_X86_PROLOG_HOOKS | FECALL_X86_EPILOG_HOOKS | FECALL_X86_THUNK_PROLOG
+          | FECALL_X86_EMIT_FUNCTION_NAME | FECALL_X86_SPECIAL_RETURN ) ) throw NotTaken( "a convention of its own" );
+        if( cclass & ( FECALL_GEN_MAKE_CALL_INLINE | FECALL_GEN_PARMS_BY_ADDRESS | FECALL_GEN_SETJMP_KLUGE ) ) throw NotTaken( "a call made in place" );
+        SYM_ENTRY sym;
+        const aux_info* inf = FindInfo( front_, &sym, handle );
+        if( inf->code != NULL ) throw NotTaken( "a call made in place" );
+        const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
+        if( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) throw NotTaken( "arguments in registers" );
+        pascal = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
+        if( pascal == ( ( cclass & FECALL_GEN_CALLER_POPS ) != 0 ) ) throw NotTaken( "a convention of its own" );
+        far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
+        loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;
+        windows_ = ( target & FECALL_X86_PROLOG_FAT_WINDOWS ) != 0;
+    }
+
+    void about_the_function()
+    {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, function_ );
+        if( FEAttr( front_, static_cast<cg_sym_handle>( function_ ) ) & ( FE_COMMON | FE_NAKED | FE_DLLEXPORT | FE_THREAD_DATA ) ) throw NotTaken( "a function of its own kind" );
+        if( sym.mods & FLAG_SAVEREGS ) throw NotTaken( "_saveregs" );
+        TYPEPTR typ = sym.sym_type;
+        SkipTypedefs( typ );
+        result_ = type_of( typ->object );
+        f_.result = result_;
+        bool pascal = false;
+        check_convention( function_, pascal );
+        f_.far_code = far_;
+        f_.far_routines = big_code();
+        f_.load_ds = loads_ds_;
+        if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
+        f_.windows_entry = windows_ || ( far_ && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
+        f_.processor = GetCpu( front_.cvars.ProcRevision );
+        f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
+        std::vector<SYM_HANDLE> parms;
+        for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
+            SYM_ENTRY p;
+            SymGet( front_, &p, h );
+            if( p.sym_type->decl_type == TYP_DOT_DOT_DOT ) break;
+            parms.push_back( h );
+            h = p.handle;
+        }
+        int at = 0;
+        const auto place = [&]( SYM_HANDLE h ) {
+            SYM_ENTRY p;
+            SymGet( front_, &p, h );
+            own::Local& l = f_.locals[static_cast<std::size_t>( local( h, p ) )];
+            l.parameter = true;
+            l.offset = at;
+            at += ( l.size + 1 ) & ~1;
+        };
+        for( const SYM_HANDLE h : parms ) {     // (numbered in their order whatever their place)
+            SYM_ENTRY p;
+            SymGet( front_, &p, h );
+            local( h, p );
+        }
+        if( pascal ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
+        else for( const SYM_HANDLE h : parms ) place( h );
+        if( pascal ) f_.pops = at;
+    }
+
+    // --- expressions ---
+    Node* make( Op op, Type type, Node* a = nullptr, Node* b = nullptr )
+    {
+        Node* n = f_.make( op, type );
+        n->a = a;
+        n->b = b;
+        return( n );
+    }
+    static bool starts_in_frame( const Node* n )
+    {
+        if( n->op == Op::LocalAddress ) return( true );
+        return( ( n->op == Op::Add || n->op == Op::Sub ) && starts_in_frame( n->a ) );
+    }
+    Node* cast( Node* n, Type type )
+    {
+        if( type == Type::Void || n->type == type ) return( n );
+        if( n->type == Type::Void ) throw NotTaken( "the value of nothing" );
+        if( type == Type::Far && own::size_of( n->type ) < 4 ) {
+            if( n->op == Op::Constant ) return( f_.constant( Type::Far, own_zero_extended( n ) ) );
+            Node* segment = f_.make( Op::SegmentRegister, Type::U16 );
+            segment->value = starts_in_frame( n ) ? kSS : kDS;
+            if( n->op == Op::CodeAddress ) throw NotTaken( "a near function's far address" );
+            return( make( Op::MakeFar, Type::Far, segment, cast( n, Type::U16 ) ) );
+        }
+        return( make( Op::Cast, type, n ) );
+    }
+    static std::int32_t own_zero_extended( const Node* n ) { return( n->type == Type::U16 ? n->value & 0xFFFF : n->value ); }
+
+    static TREEPTR only( TREEPTR t )
+    {
+        if( ( t->left != NULL ) == ( t->right != NULL ) ) throw NotTaken( "an operator with another number of parts" );
+        return( t->left != NULL ? t->left : t->right );
+    }
+    Node* load( Node* address, Type type, bool is_volatile )
+    {
+        if( type == Type::Void ) throw NotTaken( "the value of nothing" );
+        Node* n = make( Op::Load, type, address );
+        n->is_volatile = is_volatile;
+        return( n );
+    }
+    // What an lvalue operator gives: its address, or what is there.
+    Node* lvalue( const OPNODE& op, Node* address )
+    {
+        pointer_type( op.flags );
+        if( ( op.flags & OPFLAG_RVALUE ) == 0 ) return( address );
+        return( load( address, type_of( op.u2.result_type ), ( op.flags & OPFLAG_VOLATILE ) != 0 ) );
+    }
+    Node* add_to_address( Node* address, Node* by )
+    {
+        if( address->type != Type::Far && own::size_of( address->type ) != 2 ) throw NotTaken( "an address of another kind" );
+        return( make( Op::Add, address->type, address, cast( by, Type::U16 ) ) );
+    }
+
+    Node* symbol_address( SYM_HANDLE handle, bool& is_volatile )
+    {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, handle );
+        is_volatile = ( sym.mods & FLAG_VOLATILE ) != 0;
+        if( sym.flags & SYM_FUNC_RETURN_VAR ) throw NotTaken( "the function's result" );
+        if( sym.flags & SYM_FUNCTION ) {
+            const aux_info* inf = FindInfo( front_, &sym, handle );
+            if( inf->code != NULL ) throw NotTaken( "a function made in place" );
+            const bool far = ( sym.mods & FLAG_FAR ) != 0 || ( ( sym.mods & FLAG_NEAR ) == 0 && big_code() );
+            Node* n = f_.make( Op::CodeAddress, far ? Type::Far : Type::U16 );
+            n->symbol = symbol( handle );
+            return( n );
+        }
+        if( is_automatic( sym ) || locals_.count( handle ) != 0 ) {
+            Node* n = f_.make( Op::LocalAddress, Type::U16 );
+            n->local = local( handle, sym );
+            return( n );
+        }
+        if( sym.mods & ( FLAG_HUGE | FLAG_BASED ) ) throw NotTaken( "a huge or based variable" );
+        if( sym.flags & SYM_BASED_STACK_VARS ) throw NotTaken( "a variable in the stack's segment" );
+        Node* n = f_.make( Op::GlobalAddress, ( sym.mods & FLAG_FAR ) ? Type::Far : Type::U16 );
+        n->symbol = symbol( handle );
+        return( n );
+    }
+
+    static bool works_on_low_bits( Op op ) { return( op == Op::Add || op == Op::Sub || op == Op::And || op == Op::Or || op == Op::Xor || op == Op::Shl ); }
+
+    Node* update( const OPNODE& op, Op binary, Node* address, Node* by, bool old_value )
+    {
+        const Type type = type_of( op.u2.result_type );
+        const bool shifts = binary == Op::Shl || binary == Op::Shr;
+        // (what it is worked out as: the wider type of the two, unsigned when either is)
+        const auto grown = []( Type a ) { return( own::size_of( a ) < 2 ? Type::I16 : a ); };
+        const Type left = grown( type ), right = grown( by->type );
+        const Type wide = shifts || own::size_of( left ) > own::size_of( right ) || ( own::size_of( left ) == own::size_of( right ) && !own::is_signed( left ) ) ? left : right;
+        if( works_on_low_bits( binary ) || ( binary == Op::Shr && own::size_of( type ) >= 2 ) || ( own::size_of( type ) == 4 && type == wide ) ) {
+            if( type == Type::Far && binary != Op::Add && binary != Op::Sub ) throw NotTaken( "a change of a far pointer" );
+            Node* n = make( Op::Update, type, address, cast( by, shifts || type == Type::Far ? Type::U16 : type ) );
+            n->binary = binary;
+            n->old_value = old_value;
+            n->is_volatile = ( op.flags & OPFLAG_VOLATILE ) != 0;
+            return( n );
+        }
+        if( old_value || changes( address ) || ( op.flags & OPFLAG_VOLATILE ) ) throw NotTaken( "a change in place" );
+
+        Node* value = make( binary, wide, cast( load( address, type, false ), wide ), cast( by, shifts ? Type::U16 : wide ) );
+        return( make( Op::Assign, type, address, cast( value, type ) ) );
+    }
+    static bool changes( const Node* n )
+    {
+        if( n->op == Op::Assign || n->op == Op::Update || n->op == Op::Call ) return( true );
+        for( const Node* k : { n->a, n->b, n->c } )
+            if( k != nullptr && changes( k ) ) return( true );
+        return( false );
+    }
+
+    static std::optional<Op> binary_of( opr_code opr )
+    {
+        switch( opr ) {
+        case OPR_ADD: case OPR_PLUS_EQUAL: case OPR_POSTINC: return( Op::Add );
+        case OPR_SUB: case OPR_MINUS_EQUAL: case OPR_POSTDEC: return( Op::Sub );
+        case OPR_MUL: case OPR_TIMES_EQUAL: return( Op::Mul );
+        case OPR_DIV: case OPR_DIV_EQUAL: return( Op::Div );
+        case OPR_MOD: case OPR_MOD_EQUAL: return( Op::Mod );
+        case OPR_OR: case OPR_OR_EQUAL: return( Op::Or );
+        case OPR_AND: case OPR_AND_EQUAL: return( Op::And );
+        case OPR_XOR: case OPR_XOR_EQUAL: return( Op::Xor );
+        case OPR_RSHIFT: case OPR_RSHIFT_EQUAL: return( Op::Shr );
+        case OPR_LSHIFT: case OPR_LSHIFT_EQUAL: return( Op::Shl );
+        default: return( std::nullopt );
+        }
+    }
+
+    Node* expr( TREEPTR t )
+    {
+        const OPNODE& op = t->op;
+        switch( op.opr ) {
+        case OPR_PUSHINT: {
+            Type type = Type::Void;
+            switch( op.u1.const_type ) {
+            case TYP_BOOL: case TYP_UCHAR: type = Type::U8; break;
+            case TYP_CHAR: type = Type::I8; break;
+            case TYP_SHORT: case TYP_INT: type = Type::I16; break;
+            case TYP_USHORT: case TYP_UINT: type = Type::U16; break;
+            case TYP_LONG: type = Type::I32; break;
+            case TYP_ULONG: type = Type::U32; break;
+            case TYP_POINTER: type = pointer_type( op.flags ); break;
+            default: throw NotTaken( "a number of another kind" );
+            }
+            std::int32_t v = static_cast<std::int32_t>( op.u2.ulong_value );
+            if( type == Type::I8 ) v = static_cast<std::int8_t>( v );
+            if( type == Type::U8 ) v = static_cast<std::uint8_t>( v );
+            if( type == Type::I16 ) v = static_cast<std::int16_t>( v );
+            if( type == Type::U16 ) v = static_cast<std::uint16_t>( v );
+            return( f_.constant( type, v ) );
+        }
+        case OPR_PUSHSYM: {
+            SYM_ENTRY sym;
+            SymGet( front_, &sym, op.u2.sym_handle );
+            bool is_volatile = false;
+            Node* address = symbol_address( op.u2.sym_handle, is_volatile );
+            if( address->op == Op::CodeAddress ) return( address );
+            return( load( address, type_of( sym.sym_type ), is_volatile || ( op.flags & OPFLAG_VOLATILE ) ) );
+        }
+        case OPR_PUSHADDR: {
+            bool is_volatile = false;
+            return( symbol_address( op.u2.sym_handle, is_volatile ) );
+        }
+        case OPR_PUSHSTRING: {
+            const STR_HANDLE text = op.u2.string_handle;
+            if( text->flags & STRLIT_CONST ) throw NotTaken( "a string among the code" );
+            Emit1String( front_, text );
+            Node* n = f_.make( Op::GlobalAddress, ( text->flags & STRLIT_FAR ) ? Type::Far : Type::U16 );
+            n->symbol = name( { own::ObjectName::Kind::Text, nullptr, text->back_handle, StringSegment( front_, text ) } );
+            return( n );
+        }
+        case OPR_PUSHSEG: {
+            const SYM_HANDLE h = op.u2.sym_handle;
+            if( h == SYM_NULL ) return( f_.constant( Type::U16, 0 ) );
+            if( h == front_.cvars.Sym_CS ) throw NotTaken( "the code's selector" );
+            if( h == front_.cvars.Sym_SS ) {
+                Node* n = f_.make( Op::SegmentRegister, Type::U16 );
+                n->value = kSS;
+                return( n );
+            }
+            Node* n = f_.make( Op::SegmentOf, Type::U16 );
+            n->symbol = symbol( h );
+            return( n );
+        }
+        case OPR_NEG: { const Type type = type_of( op.u2.result_type ); return( make( Op::Negate, type, cast( expr( only( t ) ), type ) ) ); }
+        case OPR_COM: { const Type type = type_of( op.u2.result_type ); return( make( Op::Complement, type, cast( expr( only( t ) ), type ) ) ); }
+        case OPR_NOT: return( make( Op::Not, Type::I16, expr( only( t ) ) ) );
+        case OPR_ADDROF: case OPR_NOP: return( expr( only( t ) ) );
+        case OPR_ADD: case OPR_SUB: case OPR_MUL: case OPR_DIV: case OPR_MOD: case OPR_OR: case OPR_AND: case OPR_XOR: case OPR_RSHIFT: case OPR_LSHIFT: {
+            const Type type = type_of( op.u2.result_type );
+            const Op binary = *binary_of( op.opr );
+            const bool shifts = binary == Op::Shl || binary == Op::Shr;
+            Node* a = expr( t->left );
+            Node* b = expr( t->right );
+            if( type == Type::Far ) {
+                if( binary != Op::Add && binary != Op::Sub ) throw NotTaken( "far pointers in an operator" );
+                if( a->type != Type::Far ) {
+                    if( binary == Op::Sub || b->type != Type::Far ) throw NotTaken( "far pointers in an operator" );
+                    std::swap( a, b );
+                }
+                return( make( binary, type, a, cast( b, Type::U16 ) ) );
+            }
+            return( make( binary, type, cast( a, type ), cast( b, shifts ? Type::U16 : type ) ) );
+        }
+        case OPR_CMP: {
+            const Type type = type_of( op.u2.compare_type );
+            Node* n = make( Op::Compare, Type::I16, cast( expr( t->left ), type ), cast( expr( t->right ), type ) );
+            switch( op.u1.cc ) {
+            case CC_EQ: n->relation = own::Relation::Equal; break;
+            case CC_NE: n->relation = own::Relation::NotEqual; break;
+            case CC_LT: n->relation = own::Relation::Less; break;
+            case CC_LE: n->relation = own::Relation::LessEqual; break;
+            case CC_GT: n->relation = own::Relation::Greater; break;
+            case CC_GE: n->relation = own::Relation::GreaterEqual; break;
+            default: throw NotTaken( "a comparison of another kind" );
+            }
+            if( type == Type::Far && n->relation != own::Relation::Equal && n->relation != own::Relation::NotEqual ) throw NotTaken( "the order of far pointers" );
+            return( n );
+        }
+        case OPR_OR_OR: return( make( Op::OrOr, Type::I16, expr( t->left ), expr( t->right ) ) );
+        case OPR_AND_AND: return( make( Op::AndAnd, Type::I16, expr( t->left ), expr( t->right ) ) );
+        case OPR_QUESTION: {
+            const Type type = type_of( op.u2.result_type );
+            if( t->right == NULL || t->right->op.opr != OPR_COLON ) throw NotTaken( "a choice of another form" );
+            Node* n = make( Op::Choose, type, expr( t->left ), cast( expr( t->right->left ), type ) );
+            n->c = cast( expr( t->right->right ), type );
+            return( n );
+        }
+        case OPR_COMMA: {
+            const Type type = type_of( op.u2.result_type );
+            Node* a = expr( t->left );
+            Node* b = expr( t->right );
+            return( make( Op::Comma, type == Type::Void ? b->type : type, a, cast( b, type ) ) );
+        }
+        case OPR_EQUALS: {
+            const Type type = type_of( op.u2.result_type );
+            Node* a = expr( t->left );
+            Node* n = make( Op::Assign, type, a, cast( expr( t->right ), type ) );
+            n->is_volatile = ( op.flags & OPFLAG_VOLATILE ) != 0;
+            return( n );
+        }
+        case OPR_OR_EQUAL: case OPR_AND_EQUAL: case OPR_XOR_EQUAL: case OPR_RSHIFT_EQUAL: case OPR_LSHIFT_EQUAL: case OPR_PLUS_EQUAL: case OPR_MINUS_EQUAL:
+        case OPR_TIMES_EQUAL: case OPR_DIV_EQUAL: case OPR_MOD_EQUAL: case OPR_POSTINC: case OPR_POSTDEC: {
+            Node* a = expr( t->left );
+            Node* b = expr( t->right );
+            return( update( op, *binary_of( op.opr ), a, b, op.opr == OPR_POSTINC || op.opr == OPR_POSTDEC ) );
+        }
+        case OPR_POINTS: {
+            pointer_type( op.flags );
+            Node* a = expr( only( t ) );
+            TYPEPTR typ = op.u2.result_type;
+            SkipTypedefs( typ );
+            if( typ->object == NULL ) throw NotTaken( "what a pointer of no kind leads to" );
+            if( ( op.flags & OPFLAG_RVALUE ) == 0 ) return( a );
+            return( load( a, type_of( typ->object ), ( op.flags & OPFLAG_VOLATILE ) != 0 ) );
+        }
+        case OPR_DOT: case OPR_ARROW: {
+            Node* a = expr( t->left );
+            return( lvalue( op, add_to_address( a, expr( t->right ) ) ) );
+        }
+        case OPR_INDEX: {
+            Node* a = expr( t->left );
+            Node* by = cast( expr( t->right ), Type::I16 );
+            const int size = static_cast<int>( SizeOfArg( front_, op.u2.result_type ) );
+            if( size != 1 ) by = make( Op::Mul, Type::I16, by, f_.constant( Type::I16, static_cast<std::int16_t>( size ) ) );
+            return( lvalue( op, add_to_address( a, by ) ) );
+        }
+        case OPR_CONVERT: {
+            TYPEPTR typ = op.u2.result_type;
+            SkipTypedefs( typ );
+            if( typ->decl_type == TYP_VOID ) return( expr( only( t ) ) );
+            return( cast( expr( only( t ) ), type_of( typ ) ) );
+        }
+        case OPR_CONVERT_SEG: {
+            Node* a = cast( expr( only( t ) ), Type::Far );
+            if( a->op == Op::MakeFar ) return( a->a );
+            return( make( Op::Shr, Type::U32, cast( a, Type::U32 ), f_.constant( Type::U16, 16 ) ) );
+        }
+        case OPR_FARPTR: {
+            Node* segment = cast( expr( t->left ), Type::U16 );
+            return( make( Op::MakeFar, Type::Far, segment, cast( expr( t->right ), Type::U16 ) ) );
+        }
+        case OPR_CALL: return( call( t ) );
+        default: throw NotTaken( "operator " + std::to_string( static_cast<int>( op.opr ) ) );
+        }
+    }
+
+    // A byte for a parameter of a word: the front end drops the conversion of a choice whose test is a number.
+    void widen( std::vector<Node*>& arguments, SYM_HANDLE called )
+    {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        TYPEPTR typ = sym.sym_type;
+        SkipTypedefs( typ );
+        if( typ->decl_type != TYP_FUNCTION || typ->u.fn.parms == NULL ) return;
+        const TYPEPTR* parm = typ->u.fn.parms;
+        for( Node*& a : arguments ) {
+            if( *parm == NULL ) return;
+            TYPEPTR to = *parm++;
+            SkipTypedefs( to );
+            if( to->decl_type == TYP_DOT_DOT_DOT ) return;
+            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+        }
+    }
+
+    Node* call( TREEPTR t )
+    {
+        const Type type = type_of( t->op.u2.result_type );
+        Node* n = f_.make( Op::Call, type );
+        for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
+            if( parm->op.opr != OPR_PARM ) throw NotTaken( "a call of another form" );
+            n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
+        }
+        const TREEPTR chain = t->left;
+        if( chain == NULL ) throw NotTaken( "a call of another form" );
+        if( chain->op.opr == OPR_FUNCNAME ) widen( n->arguments, chain->op.u2.sym_handle );
+        bool pascal = false;
+        const bool far = far_, loads_ds = loads_ds_, windows = windows_;
+        const SYM_HANDLE called = chain->op.u2.sym_handle;
+        check_convention( called, pascal );
+        const bool far_call = far_;
+        far_ = far;
+        loads_ds_ = loads_ds;
+        windows_ = windows;
+        n->pascal = pascal;
+        if( chain->op.opr == OPR_FUNCNAME ) {
+            if( IsInLineFunc( front_, called ) ) throw NotTaken( "a call made in place" );
+            Node* target = f_.make( Op::CodeAddress, far_call ? Type::Far : Type::U16 );
+            target->symbol = symbol( called );
+            n->a = target;
+            SYM_ENTRY sym;
+            SymGet( front_, &sym, called );
+            n->same_segment = ( FEAttr( front_, static_cast<cg_sym_handle>( called ) ) & FE_IMPORT ) == 0 && FESegID( front_, static_cast<cg_sym_handle>( called ) ) == FESegID( front_, static_cast<cg_sym_handle>( function_ ) );
+            // the same when it is declared here and defined further down
+            if( ( sym.flags & SYM_DEFINED ) == 0 ) n->same_segment = false;
+        } else if( chain->op.opr == OPR_CALL_INDIRECT ) {
+            n->a = cast( expr( only( chain ) ), far_call ? Type::Far : Type::U16 );
+        } else throw NotTaken( "a call of another form" );
+        return( n );
+    }
+
+    // --- statements ---
+    own::Step& step( own::Step::Kind kind )
+    {
+        own::Step& s = f_.body.emplace_back();
+        s.kind = kind;
+        return( s );
+    }
+    void value_step( own::Step::Kind kind, Node* value, int label = -1, bool when = true )
+    {
+        own::Step& s = step( kind );
+        s.value = value;
+        s.label = label;
+        s.when = when;
+    }
+
+    // One statement; true for the function's end.
+    bool statement( TREEPTR tree )
+    {
+        const TREEPTR t = tree->right;
+        const OPNODE& op = t->op;
+        switch( op.opr ) {
+        case OPR_LABELCOUNT: f_.labels = static_cast<int>( op.u2.label_count ) + 1; break;
+        case OPR_NEWBLOCK: case OPR_ENDBLOCK: case OPR_NOP: break;
+        case OPR_LABEL: step( own::Step::Kind::Label ).label = op.u2.label_index; break;
+        case OPR_CASE: if( op.u2.case_info->gen_label ) step( own::Step::Kind::Label ).label = op.u2.case_info->label; break;
+        case OPR_JUMP: step( own::Step::Kind::Jump ).label = op.u2.label_index; break;
+        case OPR_JUMPTRUE: value_step( own::Step::Kind::Branch, expr( only( t ) ), op.u2.label_index, true ); break;
+        case OPR_JUMPFALSE: value_step( own::Step::Kind::Branch, expr( only( t ) ), op.u2.label_index, false ); break;
+        case OPR_RETURN: {
+            const TREEPTR next = tree->left;
+            if( next == NULL || next->right == NULL ) throw NotTaken( "a return of another form" );
+            value_step( own::Step::Kind::Return, cast( expr( only( t ) ), result_ ) );
+            break;
+        }
+        case OPR_SWITCH: {
+            Node* value = expr( only( t ) );
+            if( own::size_of( value->type ) == 1 ) value = cast( value, Type::I16 );
+            value_step( own::Step::Kind::Switch, value );
+            const SWITCHPTR info = op.u2.switch_info;
+            f_.body.back().label = info->default_label;
+            for( CASEPTR c = info->case_list; c != NULL; c = c->next_case ) {
+                unsigned_64 v = c->value;
+                f_.body.back().cases.push_back( { static_cast<std::uint32_t>( U64Low( v ) ), c->label } );
+            }
+            break;
+        }
+        case OPR_FUNCEND: step( own::Step::Kind::Return ); return( true );
+        case OPR_STMT: case OPR_FUNCTION: case OPR_TRY: case OPR_EXCEPT: case OPR_FINALLY: case OPR_UNWIND: case OPR_END_FINALLY: throw NotTaken( "a statement of another kind" );
+        default: value_step( own::Step::Kind::Evaluate, expr( t ) ); break;
+        }
+        return( false );
+    }
+
+    FrontRun& front_;
+    SYM_HANDLE function_;
+    own::Function f_;
+    Type result_ = Type::Void;
+    std::map<SYM_HANDLE, int> locals_;
+    std::vector<own::ObjectName> names_;
+    bool far_ = false, loads_ds_ = false, windows_ = false;
+};
+
+}  // namespace
+
+TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
+{
+    static const bool tells = std::getenv( "CB_OWN_CODE_WHY" ) != nullptr;     // each function not taken, and why
+    static const bool off = std::getenv( "CB_OWN_CODE_OFF" ) != nullptr;
+    if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) == 0 || ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) ) return( NULL );
+    const OPNODE& node = function->right->op;
+    if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );
+    try {
+        return( Adapter( front, node.u2.func.sym_handle ).run( function ) );
+    } catch( const std::exception& e ) {
+        if( tells ) std::fprintf( stderr, "%s: %s\n", SymGetPtr( front, node.u2.func.sym_handle )->name, e.what() );
+        return( NULL );
+    }
+}

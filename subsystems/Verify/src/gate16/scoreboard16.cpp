@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "toolchain/microsoft_switches.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -76,30 +77,6 @@ std::vector<std::pair<std::string, std::size_t>> count_patterns(std::string_view
     return out;
 }
 
-std::vector<std::string> watcom_flags(std::string_view microsoft_switches) {
-    // (dos: no Windows prolog -- /Gw gives -zW)
-    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-zastd=c99"};
-    for (const std::string_view word : text::split_ws(microsoft_switches)) {
-        const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
-        if (f.starts_with('A')) {
-            out.push_back(f == "AS" ? "-ms" : f == "AM" ? "-mm" : f == "AC" ? "-mc" : f == "AL" ? "-ml" : "-mm");
-        } else if (f.starts_with('G')) {
-            for (const char c : f.substr(1)) {
-                if (c == '2') out.push_back("-2");
-                else if (c == '3') out.push_back("-3");
-                else if (c == 's') out.push_back("-s");
-                else if (c == 'w') out.push_back("-zW");
-            }
-        } else if (f.starts_with('O')) {
-            const std::string_view opts = f.substr(1);
-            const bool has_x = opts.find('x') != std::string_view::npos;
-            out.push_back(opts == "d" ? "-od" : has_x ? "-obmilr" : "-o" + std::string(opts));
-            if (has_x && opts.find('s') != std::string_view::npos) out.push_back("-os");
-        }
-    }
-    return out;
-}
-
 bool same_code(const Masked& a, const Masked& b) {
     if (a.code.size() != b.code.size()) return false;
     for (std::size_t i = 0; i < a.code.size(); ++i) {
@@ -153,7 +130,7 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         cb::fs::write_text(work.path() / (stem + ".c"), source);
         process::ProcessSpec spec;
         spec.argv = {wcc.string()};
-        for (std::string& f : watcom_flags(switches_of(names[0]))) spec.argv.push_back(std::move(f));
+        for (std::string& f : toolchain::compiler_arguments(switches_of(names[0]))) spec.argv.push_back(std::move(f));
         spec.argv.push_back("-fo=" + stem + ".obj");
         spec.argv.push_back(stem + ".c");
         spec.cwd = work.path();

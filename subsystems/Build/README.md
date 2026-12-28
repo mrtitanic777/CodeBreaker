@@ -13,6 +13,9 @@ It says how many functions have the original's bytes again. The OpenWatcom build
 
 `swift_program.hpp` makes a Windows program from Swift source, with these same tools and nothing else (`codebreaker compile PROGRAM.swift`).
 
+`src/build/compare` measures CodeBreaker's own 16-bit compiler (`cb_compiler_compare`): its code beside Microsoft C 8's, byte for byte, and random programs
+run ([own-compiler.md](../../docs/development/own-compiler.md)).
+
 ## Exports
 
 Its C++ headers, under `include/`.

@@ -1,0 +1,460 @@
+// cb-unity: alone
+#include "build/compare/compiler_run.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <optional>
+#include <random>
+#include <set>
+
+#include "build/long_routines16.hpp"
+#include "build/tools.hpp"
+#include "core/bytes.hpp"
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/text.hpp"
+#include "core/unicorn_api.hpp"
+#include "toolchain/microsoft_switches.hpp"
+
+namespace cb::build::compare {
+
+namespace {
+
+struct Variable {
+    std::string name;
+    std::string_view type;
+};
+
+constexpr std::string_view kGlobals =
+    "struct S { int a; char b; unsigned char c; long d; struct S *next; };\n"
+    "int g0 = 3, g1 = -7;\nunsigned u0 = 40000U;\nchar c0 = -3;\nunsigned char b0 = 200;\nlong l0 = 100000L;\nunsigned long m0 = 0xF0001234UL;\n"
+    "int ga[16] = { 1, -2, 3, -4, 5, -6, 700, 8, 9, 10 };\nchar gt[16] = \"a text of 15 by\";\nstruct S gs[4];\n"
+    "int _far *fp = ga;\nchar _far *ft = gt;\n";
+constexpr int kTimes = 4;
+
+class Maker {
+public:
+    explicit Maker(std::uint32_t seed) : random_(seed) {}
+
+    RandomProgram run() {
+        const int functions = 3 + pick(4);
+        program_.source = kGlobals;
+        for (int i = 0; i < functions; ++i) function(i);
+        std::string start = "void _far start(void) {\n    gs[0].next = &gs[1]; gs[1].next = &gs[2]; gs[2].next = &gs[3]; gs[3].next = &gs[0];\n";
+        std::size_t n = 0;
+        const auto keep = [&](const std::string& what) {
+            start += std::format("    results[{}] = (unsigned)({});\n", n++, what);
+            program_.calls.push_back(what);
+        };
+        for (int t = 0; t < kTimes; ++t)
+            for (const Made& f : made_) {
+                std::string arguments;
+                for (const std::string_view type : f.parameters) arguments += (arguments.empty() ? "" : ", ") + argument(type);
+                const std::string call = std::format("{}({})", f.name, arguments);
+                if (f.result == "long" || f.result == "unsigned long") {
+                    start += std::format("    l0 = (long){};\n", call);
+                    keep("l0");
+                    program_.calls.back() = call;
+                    keep("l0 >> 16");
+                } else keep(call);
+            }
+        for (const std::string_view g : {"g0", "g1", "u0", "c0", "b0", "l0", "l0 >> 16", "m0", "m0 >> 16"}) keep(std::string(g));
+        for (int i = 0; i < 16; ++i) keep(std::format("ga[{}]", i));
+        for (int i = 0; i < 16; ++i) keep(std::format("gt[{}]", i));
+        for (int i = 0; i < 4; ++i)
+            for (const std::string_view m : {"a", "b", "c", "d", "d >> 16"}) keep(std::format("gs[{}].{}", i, m));
+        program_.source += std::format("unsigned results[{}] = {{ 1 }};\n", n) + start + "}\n";
+        return std::move(program_);
+    }
+
+private:
+    struct Made {
+        std::string name;
+        std::string_view result;
+        std::vector<std::string_view> parameters;
+    };
+
+    int pick(int n) { return static_cast<int>(random_() % static_cast<std::uint32_t>(n)); }
+    template <class T, std::size_t N>
+    const T& one_of(const T (&a)[N]) {
+        return a[pick(static_cast<int>(N))];
+    }
+    std::string number() {
+        static constexpr std::string_view kNumbers[] = {"0", "1", "2", "3", "5", "7", "8", "10", "15", "16", "48", "100", "127", "128", "255", "256", "1000", "4096", "32767", "-1", "-2", "-100", "0x8000", "0xFF00", "0x0F"};
+        return std::string(one_of(kNumbers));
+    }
+    static constexpr std::string_view kDivisors[] = {"2", "3", "7", "10", "16", "100", "4096", "60000U", "65536L", "100000L", "-3", "-70000L"};
+    std::string argument(std::string_view type) {
+        if (type == "int *") return pick(2) ? "ga" : "ga + 4";
+        if (type == "char *") return "gt";
+        if (type == "struct S *") return pick(2) ? "gs" : "gs + 2";
+        if (type == "int _far *") return "(int _far *)ga";
+        if (type == "char _far *") return "(char _far *)gt";
+        if (type == "long" || type == "unsigned long") return pick(2) ? number() : "123456L";
+        return std::format("({}){}", type, number());
+    }
+
+    static bool is_long(std::string_view type) { return type.ends_with("long"); }
+    static bool is_pointer(std::string_view type) { return type.ends_with("*"); }
+
+    // Something a value can be stored in, of a type that is no pointer.
+    std::string place() {
+        std::vector<std::string> all{"g0", "g1", "u0", "c0", "b0", "l0", "m0", "gs[1].a", "gs[2].b", "gs[1].d"};
+        for (int again = 0; again < 3; ++again)
+            for (const Variable& v : variables_) {
+                if (!is_pointer(v.type)) all.push_back(v.name);
+                else if (v.type == "struct S *") {
+                    for (const std::string_view m : {"a", "b", "c", "d", "next->a"}) all.push_back(v.name + "->" + std::string(m));
+                } else {
+                    all.push_back("*" + v.name);
+                    all.push_back(std::format("{}[{}]", v.name, pick(4)));
+                }
+            }
+        all.push_back(std::format("ga[({}) & 15]", simple()));
+        all.push_back(std::format("gt[({}) & 15]", simple()));
+        all.push_back(std::format("fp[({}) & 7]", simple()));
+        all.push_back(std::format("ft[{}]", pick(8)));
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string simple() {
+        std::vector<std::string> all{number()};
+        for (const Variable& v : variables_)
+            if (!is_pointer(v.type) && !is_long(v.type)) all.push_back(v.name);
+        for (const std::string& c : counters_) all.push_back(c);
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string value(int depth) {
+        if (depth <= 0 || pick(5) == 0) return pick(4) == 0 ? number() : pick(3) == 0 ? simple() : place();
+        const auto a = [&] { return value(depth - 1); };
+        switch (pick(25)) {
+        case 0: case 1: case 2: return std::format("({} + {})", a(), a());
+        case 3: case 4: return std::format("({} - {})", a(), a());
+        case 5: return std::format("((int){} * {})", a(), number_or_int(depth));
+        case 6: return std::format("({} & {})", a(), a());
+        case 7: return std::format("({} | {})", a(), a());
+        case 8: return std::format("({} ^ {})", a(), a());
+        case 9: return std::format("({} << {})", a(), pick(3) ? std::to_string(pick(9)) : std::format("({} & 7)", simple()));
+        case 10: return std::format("({} >> {})", a(), pick(3) ? std::to_string(pick(9)) : std::format("({} & 7)", simple()));
+        case 11: return std::format("((int){} / {})", a(), 1 + pick(17));
+        case 12: return std::format("((unsigned){} % (({} & 15) + 1))", a(), simple());
+        case 13: return std::format("({} {} {})", a(), relation(), a());
+        case 14: return std::format("({} ? {} : {})", test(depth - 1), a(), a());
+        case 15: return std::format("(- {})", a());
+        case 16: return std::format("(~{})", a());
+        case 17: return std::format("(!{})", a());
+        case 18: return std::format("(({}){})", type(), a());
+        case 19: return std::format("((long){} * {})", a(), a());
+        case 20: return std::format("((long){} {} {})", a(), pick(2) ? "/" : "%", one_of(kDivisors));
+        case 21: return std::format("((unsigned long){} {} (({} & 0x{:X}) + 1))", a(), pick(2) ? "/" : "%", a(), 255 << pick(17));
+        case 22: return std::format("((long){} {} {})", a(), pick(2) ? "<<" : ">>", pick(3) ? std::to_string(pick(31)) : std::format("({} & 31)", simple()));
+        case 23: return std::format("(((unsigned long)(unsigned){} << 16) | (unsigned){})", a(), a());
+        default: return test(depth - 1);
+        }
+    }
+    std::string number_or_int(int depth) { return pick(2) ? number() : "(int)" + value(depth - 1); }
+    std::string_view relation() {
+        static constexpr std::string_view k[] = {"==", "!=", "<", "<=", ">", ">="};
+        return one_of(k);
+    }
+    std::string test(int depth) {
+        switch (pick(5)) {
+        case 0: return std::format("({} && {})", value(depth), value(depth));
+        case 1: return std::format("({} || {})", value(depth), value(depth));
+        case 2: return std::format("({} & {})", simple(), 1 << pick(15));
+        default: return std::format("({} {} {})", value(depth), relation(), value(depth));
+        }
+    }
+    std::string_view type() {
+        static constexpr std::string_view k[] = {"int", "int", "int", "unsigned", "char", "unsigned char", "long", "unsigned long"};
+        return one_of(k);
+    }
+    std::string_view parameter_type() {
+        static constexpr std::string_view k[] = {"int *", "char *", "struct S *", "int _far *", "char _far *"};
+        return pick(3) ? type() : one_of(k);
+    }
+
+    void line(const std::string& s) { program_.source += std::string(static_cast<std::size_t>(indent_) * 4, ' ') + s + "\n"; }
+    void block(int depth) {
+        ++indent_;
+        const int n = 1 + pick(3);
+        for (int i = 0; i < n; ++i) statement(depth);
+        --indent_;
+    }
+    std::string counter() { return std::format("n{}", counted_++); }
+
+    void statement(int depth) {
+        static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+        switch (depth > 0 ? pick(18) - 1 : pick(10) - 1) {
+        case -1: {
+            static constexpr std::string_view kOperators[] = {"*=", "/=", "%=", "<<=", ">>="};
+            const std::string_view op = one_of(kOperators);
+            const std::string to = pick(2) ? std::string(pick(2) ? "l0" : "m0") : place();
+            line(std::format("{} {} {};", to, op, op == "*=" ? value(1) : op.size() == 3 ? std::format("({} & 7)", simple()) : std::string(one_of(kDivisors))));
+            break;
+        }
+        case 0: case 1: case 2: line(std::format("{} = {};", place(), value(2))); break;
+        case 3: line(std::format("{} {} {};", place(), one_of(kChanges), value(1))); break;
+        case 4: line(std::format("({}){};", place(), pick(2) ? "++" : "--")); break;
+        case 5: line(std::format("{} {} {};", place(), pick(2) ? "<<=" : ">>=", 1 + pick(5))); break;
+        case 6: line(std::format("{0} = {0} {1} {2};", place(), pick(2) ? "+" : "-", value(1))); break;
+        case 7: case 8: call(); break;
+        case 9: case 10: case 11:
+            line(std::format("if ({}) {{", test(1)));
+            block(depth - 1);
+            if (pick(2)) {
+                line("} else {");
+                block(depth - 1);
+            }
+            line("}");
+            break;
+        case 12: {   // a loop that counts up
+            const std::string n = counter();
+            line("{");
+            ++indent_;
+            line(std::format("int {};", n));
+            line(std::format("for ({0} = 0; {0} < {1}; {0}++) {{", n, pick(2) ? std::to_string(1 + pick(9)) : std::format("({} & 7)", simple())));
+            counters_.push_back(n);
+            block(depth - 1);
+            if (pick(3) == 0) line(std::format("    if ({}) {};", test(1), pick(2) ? "break" : "continue"));
+            counters_.pop_back();
+            line("}");
+            --indent_;
+            line("}");
+            break;
+        }
+        case 13: {   // one that counts down, its test changing the count
+            const std::string n = counter();
+            line("{");
+            ++indent_;
+            line(std::format("int {} = {} & 7;", n, simple()));
+            const bool first = pick(2) != 0;
+            line(first ? std::format("while ({}--) {{", n) : "do {");
+            counters_.push_back(n);
+            block(depth - 1);
+            counters_.pop_back();
+            line(first ? "}" : std::format("}} while (--{} > 0);", n));
+            --indent_;
+            line("}");
+            break;
+        }
+        case 14: {   // a pointer that walks
+            const std::string n = counter(), p = counter();
+            const std::string_view kind = pick(2) ? "" : "_far ", of = pick(2) ? "int" : "char";
+            line("{");
+            ++indent_;
+            line(std::format("int {} = {} & 7; {} {}*{} = {};", n, simple(), of, kind, p, of == "int" ? "ga" : "gt"));
+            line(std::format("while ({}-- > 0) {{", n));
+            if (pick(2)) line(std::format("    *{}++ {} {};", p, pick(2) ? "=" : "+=", value(1)));
+            else line(std::format("    {} += *{}++;", pick(2) ? "g0" : "l0", p));
+            line("}");
+            --indent_;
+            line("}");
+            break;
+        }
+        case 15: {
+            line(std::format("switch ({}) {{", pick(2) ? simple() : std::format("({} & 7)", simple())));
+            const bool dense = pick(2) != 0;
+            const int cases = 2 + pick(6);
+            for (int i = 0; i < cases; ++i) {
+                line(std::format("case {}:", dense ? i : i * i * 5 - 3));
+                block(0);
+                if (pick(4)) line("    break;");
+            }
+            if (pick(2)) {
+                line("default:");
+                block(0);
+            }
+            line("}");
+            break;
+        }
+        default:
+            line(std::format("if ({}) return {};", test(1), result_ == "void" ? "" : value(1)));
+            break;
+        }
+    }
+    void call() {
+        if (made_.empty()) {
+            line(std::format("{} = {};", place(), value(2)));
+            return;
+        }
+        const Made& f = made_[static_cast<std::size_t>(pick(static_cast<int>(made_.size())))];
+        std::string arguments;
+        for (const std::string_view t : f.parameters) {
+            std::string a;
+            for (const Variable& v : variables_)
+                if (v.type == t && pick(2)) a = v.name;
+            if (a.empty()) a = is_pointer(t) ? argument(t) : value(1);
+            arguments += (arguments.empty() ? "" : ", ") + a;
+        }
+        if (depth_calls_ >= 2) {   // (a function calls few others: the work would double with each)
+            line(std::format("{} = {};", place(), value(1)));
+            return;
+        }
+        ++depth_calls_;
+        // (into a variable of its own: where a value goes may be worked out before the call or after it)
+        line(std::format("{} = {}({});", pick(2) ? "g0" : local_, f.name, arguments));
+    }
+
+    void function(int which) {
+        static constexpr std::string_view kKinds[] = {"", "", "_pascal ", "_near ", "_far _pascal "};
+        Made f{std::format("f{}", which), type(), {}};
+        result_ = f.result;
+        variables_.clear();
+        counters_.clear();
+        depth_calls_ = 0;
+        std::string parameters;
+        for (int i = pick(5); i > 0; --i) {
+            const std::string_view t = parameter_type();
+            const std::string n = std::format("p{}", variables_.size());
+            f.parameters.push_back(t);
+            variables_.push_back({n, t});
+            parameters += std::format("{}{} {}", parameters.empty() ? "" : ", ", t, n);
+        }
+        program_.source += std::format("{}{} {}{}({}) {{\n", pick(4) ? "" : "static ", f.result, one_of(kKinds), f.name, parameters.empty() ? "void" : parameters);
+        indent_ = 1;
+        const int locals = 1 + pick(4);
+        for (int i = 0; i < locals; ++i) {
+            const std::string_view t = i == 0 ? "int" : type();
+            const std::string n = std::format("v{}", i);
+            line(std::format("{} {} = {};", t, n, pick(3) ? number() : simple()));
+            variables_.push_back({n, t});
+        }
+        local_ = "v0";
+        const int statements = 2 + pick(5);
+        for (int i = 0; i < statements; ++i) statement(2);
+        line(std::format("return {};", value(2)));
+        program_.source += "}\n";
+        made_.push_back(std::move(f));
+    }
+
+    std::mt19937 random_;
+    RandomProgram program_;
+    std::vector<Made> made_;
+    std::vector<Variable> variables_;
+    std::vector<std::string> counters_;
+    std::string local_;
+    std::string_view result_;
+    int indent_ = 1, counted_ = 0, depth_calls_ = 0;
+};
+
+unsigned word_at(ByteView b, std::size_t at) { return at + 2 <= b.size() ? static_cast<unsigned>(b[at] | b[at + 1] << 8) : 0u; }
+
+// "0010:0024" before `name` in the linker's map.
+struct Address {
+    unsigned segment = 0, offset = 0;
+};
+std::optional<Address> in_map(std::string_view map, std::string_view name) {
+    for (const std::string_view line : text::lines(map)) {
+        const std::vector<std::string_view> words = text::split_ws(line);
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (words[i] != name) continue;
+            for (const std::string_view w : words) {
+                const std::size_t colon = w.find(':');
+                if (colon == std::string_view::npos) continue;
+                std::string_view low = w.substr(colon + 1);
+                while (!low.empty() && (low.back() == '*' || low.back() == '+')) low.remove_suffix(1);
+                const auto s = text::parse_int<unsigned>(w.substr(0, colon), 16), o = text::parse_int<unsigned>(low, 16);
+                if (s && o) return Address{*s, *o};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+RandomProgram random_program(std::uint32_t seed) { return Maker(seed).run(); }
+
+RunResult run_program(const RandomProgram& program, std::string_view switches, bool own, const std::filesystem::path& folder) {
+    fs::write_text(folder / "r.c", program.source);
+    std::vector<std::string> args = toolchain::compiler_arguments(switches);
+    if (!own) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
+        std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
+        args.emplace_back("-od");
+    }
+    args.emplace_back("-fo=r.obj");
+    args.emplace_back("r.c");
+    const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder);
+    if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};
+    std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
+    const Bytes object = fs::read_file(folder / "r.obj");
+    if (const std::set<std::string> missing = long_routines_missing({&object, 1}); !missing.empty()) {
+        fs::write_text(folder / "longs.c", long_routines_source(missing, switches.find("/AM") != std::string_view::npos));
+        args.back() = "longs.c";
+        args[args.size() - 2] = "-fo=longs.obj";
+        const tools::Run made = tools::compile(tools::Compiler::I86, args, folder);
+        if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
+        link.insert(link.end(), {"file", "longs.obj"});
+    }
+    const tools::Run linked = tools::link(link, folder);
+    if ((linked.out + linked.err).find("undefined") != std::string::npos) return {{}, "not linked: " + linked.out + linked.err};
+    if (linked.exit_code != 0) return {{}, "not linked: " + linked.out + linked.err};
+    const Bytes exe = fs::read_file(folder / "r.exe");
+    const std::string map = fs::read_text(folder / "r.map");
+    const auto group = in_map(map, "DGROUP"), results = in_map(map, "_results");
+    if (!group || !results) return {{}, "no DGROUP or results in the map"};
+
+    namespace unicorn = emu::unicorn;
+    const auto& uc = unicorn::api();
+    const unicorn::Handle handle(UC_ARCH_X86, UC_MODE_16);
+    uc_engine* engine = handle.get();
+    constexpr unsigned kLoad = 0x1000;
+    constexpr std::uint64_t kEnd = 0xF0000;
+    unicorn::check(uc.uc_mem_map(engine, 0, 0x100000, UC_PROT_ALL), "uc_mem_map");
+    Bytes image(exe.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(word_at(exe, 8) * 16u, exe.size())), exe.end());
+    for (unsigned i = 0; i < word_at(exe, 6); ++i) {
+        const std::size_t entry = word_at(exe, 24) + i * 4u, at = word_at(exe, entry + 2) * 16u + word_at(exe, entry);
+        if (at + 2 > image.size()) return {{}, "a relocation outside the program"};
+        const unsigned v = word_at(image, at) + kLoad;
+        image[at] = static_cast<std::uint8_t>(v);
+        image[at + 1] = static_cast<std::uint8_t>(v >> 8);
+    }
+    unicorn::check(uc.uc_mem_write(engine, kLoad * 16u, image.data(), image.size()), "uc_mem_write");
+
+    const std::uint64_t data = kLoad + group->segment;
+    // (DGROUP is the stack's segment too, as in the small and medium models; it returns to F000:0000)
+    const std::uint8_t back[4] = {0, 0, 0, 0xF0};
+    const std::uint64_t sp = 0xFF00, cs = kLoad + word_at(exe, 22), ip = word_at(exe, 20);
+    unicorn::check(uc.uc_mem_write(engine, data * 16 + sp, back, sizeof back), "uc_mem_write");
+    // SI, DI and BP are the caller's: they must come back as they were
+    const std::uint64_t si = 0x1357, di = 0x2468, bp = 0x369A;
+    for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, data}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
+                                 {UC_X86_REG_SI, si}, {UC_X86_REG_DI, di}, {UC_X86_REG_BP, bp}})
+        unicorn::check(uc.uc_reg_write(engine, reg, &v), "uc_reg_write");
+    constexpr std::size_t kMost = 3'000'000;
+    const auto reg = [&](int id) {
+        std::uint64_t v = 0;
+        unicorn::check(uc.uc_reg_read(engine, id, &v), "uc_reg_read");
+        return v & 0xFFFF;
+    };
+    const uc_err e = uc.uc_emu_start(engine, cs * 16 + ip, kEnd, 0, kMost);
+    const std::string where = std::format("at {:04x}:{:04x}", reg(UC_X86_REG_CS) - kLoad, reg(UC_X86_REG_IP));
+    if (e != UC_ERR_OK) return {{}, std::format("it crashed: error {} {}", static_cast<int>(e), where)};
+    if (reg(UC_X86_REG_CS) != 0xF000) return {{}, "it did not end: " + where};
+    if (reg(UC_X86_REG_SP) != sp + 4 || reg(UC_X86_REG_SI) != si || reg(UC_X86_REG_DI) != di || reg(UC_X86_REG_BP) != bp || reg(UC_X86_REG_DS) != data)
+        return {{}, "its caller's registers are not kept"};
+    Bytes kept(program.calls.size() * 2);
+    unicorn::check(uc.uc_mem_read(engine, (kLoad + results->segment) * std::uint64_t{16} + results->offset, kept.data(), kept.size()), "uc_mem_read");
+    RunResult out;
+    for (std::size_t i = 0; i < program.calls.size(); ++i) out.results.push_back(static_cast<std::uint16_t>(word_at(kept, i * 2)));
+    return out;
+}
+
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep) {
+    const auto run = [&](bool own) {
+        if (keep.empty()) return run_program(program, switches, own, fs::ScopedTempDir("cbrun").path());
+        const std::filesystem::path folder = keep / (own ? "own" : "watcom");
+        std::filesystem::create_directories(folder);
+        return run_program(program, switches, own, folder);
+    };
+    const RunResult theirs = run(false), ours = run(true);
+    if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
+    if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
+    std::string out;
+    for (std::size_t i = 0; i < program.calls.size(); ++i)
+        if (theirs.results[i] != ours.results[i]) out += std::format("{}: {} is {:04x}, not {:04x}\n", i, program.calls[i], ours.results[i], theirs.results[i]);
+    return {std::move(out), {}};
+}
+
+}  // namespace cb::build::compare

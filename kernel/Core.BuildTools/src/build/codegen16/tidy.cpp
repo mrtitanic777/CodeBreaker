@@ -1,0 +1,899 @@
+#include "build/codegen16/tidy.hpp"
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <span>
+#include <utility>
+
+#include "build/codegen16/allocate.hpp"
+
+namespace cb::build::codegen16 {
+
+namespace {
+
+bool is_arithmetic(Mop op) { return op >= Mop::Add && op <= Mop::Cmp; }
+Ins make(Mop op, int size = 2, Operand a = {}, Operand b = {}) {
+    Ins ins;
+    ins.op = op;
+    ins.size = size;
+    ins.a = a;
+    ins.b = b;
+    return ins;
+}
+bool touches(const Ins& ins, Reg r) {
+    const Effects e = effects_of(ins);
+    return std::find(e.reads.begin(), e.reads.end(), r) != e.reads.end() || std::find(e.writes.begin(), e.writes.end(), r) != e.writes.end();
+}
+
+bool same_ins(const Ins& x, const Ins& y) {
+    return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.condition == y.condition && x.symbol == y.symbol && x.far_call == y.far_call &&
+           x.push_cs == y.push_cs && x.pops == y.pops;
+}
+
+// --- values at hand ---
+
+// What each register and each place in memory holds, as numbers: the same number, the same value.
+class Values {
+public:
+    explicit Values(const std::vector<bool>& is_private) : private_(is_private) { forget_all(); }
+
+    void forget_all() {
+        places_.clear();
+        constants_.clear();
+        for (int& v : registers_) v = next_++;
+    }
+
+    // One instruction, in its better form; false when it is not needed.
+    bool pass(Ins& ins) {
+        if (ins.size == 2 && !better(ins)) return false;
+        follow(ins);
+        return true;
+    }
+
+private:
+    struct Place {
+        int segment = 0, base = 0, index = 0;   // the values of these registers (0: none)
+        std::int32_t at = 0;
+        SymbolId symbol = 0;
+        int local = -1;
+        int size = 2;
+    };
+    struct Held {
+        Place place;
+        int value;
+    };
+
+    int value_of(Reg r) const { return r == kNoReg ? 0 : registers_[r]; }
+    Place place_of(const Operand& m, int size) const {
+        return {value_of(m.segment), m.local >= 0 ? 0 : value_of(m.base), value_of(m.index), m.value, m.symbol, m.local, size};
+    }
+    static bool same(const Place& a, const Place& b) {
+        return a.segment == b.segment && a.base == b.base && a.index == b.index && a.at == b.at && a.symbol == b.symbol && a.local == b.local;
+    }
+    bool is_private(const Place& p) const { return p.local >= 0 && private_[static_cast<std::size_t>(p.local)]; }
+    bool may_overlap(const Place& a, const Place& b) const {
+        if (a.local != b.local) {
+            if (a.local >= 0 && b.local >= 0) return false;
+            if (is_private(a) || is_private(b)) return false;
+            // a name of the module is no local
+            const Place& other = a.local >= 0 ? b : a;
+            return other.symbol == 0;
+        }
+        if (a.symbol != b.symbol && a.symbol != 0 && b.symbol != 0) return false;
+        if (a.segment == b.segment && a.base == b.base && a.index == b.index && a.symbol == b.symbol) return a.at < b.at + b.size && b.at < a.at + a.size;
+        return true;
+    }
+    std::optional<int> held(const Operand& o) const {
+        if (o.is_register() && o.part == Operand::Part::Word) return value_of(o.reg);
+        if (o.is_constant()) {
+            for (const auto& [number, value] : constants_)
+                if (number == static_cast<std::int16_t>(o.value)) return value;
+        }
+        if (o.is_memory() && !o.is_volatile) {
+            const Place p = place_of(o, 2);
+            for (const Held& h : places_)
+                if (same(h.place, p)) return h.value;
+        }
+        return std::nullopt;
+    }
+    int number_of(const Operand& o) {
+        if (const auto v = held(o)) return *v;
+        const int v = next_++;
+        if (o.is_constant()) constants_.emplace_back(static_cast<std::int16_t>(o.value), v);
+        else if (o.is_memory() && !o.is_volatile) places_.push_back({place_of(o, 2), v});
+        return v;
+    }
+    std::optional<Reg> register_with(int value) const {
+        for (const Reg r : {AX, DX, CX, BX, SI, DI})
+            if (registers_[r] == value) return r;
+        return std::nullopt;
+    }
+    void written(const Operand& m, int size) {
+        const Place p = place_of(m, size);
+        std::erase_if(places_, [&](const Held& h) { return may_overlap(h.place, p); });
+    }
+
+    bool better(Ins& ins) {
+        const auto at_hand = [&](Operand& o) {
+            if (!o.is_memory() || o.is_volatile) return;
+            if (const auto v = held(o))
+                if (const auto r = register_with(*v)) o = in(*r);
+        };
+        switch (ins.op) {
+        case Mop::Mov: {
+            if (ins.a.is_register()) {
+                if (ins.b.is_memory() && ins.b.is_volatile) return true;
+                if (ins.b.is_immediate() && !ins.b.is_constant()) return true;
+                const auto v = held(ins.b);
+                if (!v) return true;
+                if (registers_[ins.a.reg] == *v) return false;
+                if (ins.b.is_memory()) {
+                    at_hand(ins.b);
+                    if (ins.b.is_memory() && !is_segment(ins.a.reg)) {   // a number that was stored
+                        for (const auto& [number, value] : constants_)
+                            if (value == *v) ins.b = immediate(number);
+                    }
+                }
+                return true;
+            }
+            if (!ins.a.is_memory() || ins.a.is_volatile) return true;
+            const auto there = held(ins.a), stored = held(ins.b);
+            if (there && stored && *there == *stored) return false;
+            if (ins.b.is_register() && !is_segment(ins.b.reg) && ins.a.base == kNoReg && ins.a.index == kNoReg && registers_[AX] == registers_[ins.b.reg])
+                ins.b = in(AX);
+            return true;
+        }
+        case Mop::Xor:
+            if (ins.a.is_register() && ins.a == ins.b)
+                if (const auto v = held(immediate(0)); v && registers_[ins.a.reg] == *v) return false;
+            at_hand(ins.b);
+            return true;
+        case Mop::Les: {
+            if (ins.b.is_volatile) return true;
+            Operand high = ins.b;
+            high.value += 2;
+            const auto low_value = held(ins.b), high_value = held(high);
+            if (!high_value || registers_[ES] != *high_value) return true;
+            if (low_value && registers_[ins.a.reg] == *low_value) return false;
+            ins.op = Mop::Mov;
+            at_hand(ins.b);
+            return true;
+        }
+        case Mop::Cmp:
+            at_hand(ins.a);
+            if (!ins.a.is_memory() || !ins.b.is_memory()) at_hand(ins.b);
+            if (ins.a.is_register() && ins.b.is_register())
+                if (const auto nothing = held(immediate(0)); nothing && registers_[ins.b.reg] == *nothing) ins.b = immediate(0);
+            if (ins.a.is_register() && ins.b.is_constant() && ins.b.value == 0) {
+                ins.op = Mop::Or;
+                ins.b = ins.a;
+            }
+            return true;
+        case Mop::Test:
+        case Mop::Push:
+        case Mop::Imul: case Mop::Mul: case Mop::Idiv: case Mop::Div:
+            at_hand(ins.a);
+            return true;
+        default:
+            if (is_arithmetic(ins.op) || ins.op == Mop::ImulBy) at_hand(ins.b);
+            return true;
+        }
+    }
+
+    void follow(const Ins& ins) {
+        const auto fresh_registers = [&] {
+            for (const Reg r : effects_of(ins).writes)
+                if (r < registers_.size()) registers_[r] = next_++;
+        };
+        if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable) {
+            forget_all();
+            return;
+        }
+        if (ins.op == Mop::Call || ins.op == Mop::CallThrough) {
+            fresh_registers();
+            std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
+            return;
+        }
+        if (ins.op == Mop::Mov && ins.size == 2) {
+            if (ins.a.is_register()) {
+                registers_[ins.a.reg] = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
+                return;
+            }
+            const int v = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
+            written(ins.a, 2);
+            if (!ins.a.is_volatile) places_.push_back({place_of(ins.a, 2), v});
+            return;
+        }
+        if ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a.is_register() && ins.a == ins.b && ins.size == 2) {
+            registers_[ins.a.reg] = number_of(immediate(0));
+            return;
+        }
+        if (ins.op == Mop::Les) {
+            Operand high = ins.b;
+            high.value += 2;
+            const int l = number_of(ins.b), h = number_of(high);
+            registers_[ins.a.reg] = l;
+            registers_[ES] = h;
+            return;
+        }
+        const Effects e = effects_of(ins);
+        if (e.writes_memory && ins.op != Mop::Push && ins.a.is_memory()) written(ins.a, ins.size);
+        fresh_registers();
+    }
+
+    const std::vector<bool>& private_;
+    std::array<int, FLAGS + 1> registers_{};
+    std::vector<Held> places_;
+    std::vector<std::pair<std::int32_t, int>> constants_;
+    int next_ = 1;
+};
+
+bool use_values_at_hand(Body& body, const std::vector<bool>& is_private) {
+    Values values(is_private);
+    std::vector<Ins> kept;
+    kept.reserve(body.code.size());
+    for (Ins& ins : body.code)
+        if (values.pass(ins)) kept.push_back(std::move(ins));
+    const bool changed = kept.size() != body.code.size();
+    body.code = std::move(kept);
+    return changed;
+}
+
+// --- what nothing reads ---
+
+bool reads_local(const Ins& ins, int local) {
+    const auto is_it = [&](const Operand& o) { return o.is_memory() && o.local == local; };
+    if (is_it(ins.b) || is_it(ins.c)) return true;
+    if (!is_it(ins.a)) return false;
+    // (inc, add and the like read it only to write it again)
+    const bool only_writes = ins.op == Mop::Mov || (is_arithmetic(ins.op) && ins.op != Mop::Cmp) || ins.op == Mop::Inc || ins.op == Mop::Dec || ins.op == Mop::Neg ||
+                             ins.op == Mop::Not || (ins.op >= Mop::Shl && ins.op <= Mop::Rcr);
+    return !only_writes;
+}
+
+bool drop_unread(Body& body, const std::vector<bool>& is_private) {
+    std::vector<bool> read(is_private.size(), false);
+    for (const Ins& ins : body.code)
+        for (const Operand* o : {&ins.a, &ins.b, &ins.c})
+            if (o->is_memory() && o->local >= 0 && reads_local(ins, o->local)) read[static_cast<std::size_t>(o->local)] = true;
+    const Liveness live(body.code, body.labels, kFirstVirtual);
+    std::vector<Ins> kept;
+    kept.reserve(body.code.size());
+    for (std::size_t i = 0; i < body.code.size(); ++i) {
+        Ins& ins = body.code[i];
+        const bool removable = ins.op == Mop::Mov || is_arithmetic(ins.op) || ins.op == Mop::Test || (ins.op >= Mop::Inc && ins.op <= Mop::Not) ||
+                               (ins.op >= Mop::ImulBy && ins.op <= Mop::Cwd) || ins.op == Mop::Mul || ins.op == Mop::Imul || ins.op == Mop::Lea || ins.op == Mop::Les;
+        bool wanted = !removable || ins.a.is_volatile || ins.b.is_volatile;
+        if (!wanted) {
+            const Effects e = effects_of(ins);
+            for (const Reg r : e.writes) wanted = wanted || r == SP || live.after(i, r);
+            if (e.writes_memory) wanted = wanted || ins.a.local < 0 || !is_private[static_cast<std::size_t>(ins.a.local)] || read[static_cast<std::size_t>(ins.a.local)];
+        }
+        if (wanted) kept.push_back(std::move(ins));
+    }
+    const bool changed = kept.size() != body.code.size();
+    body.code = std::move(kept);
+    return changed;
+}
+
+// --- jumps ---
+
+bool shorten_jumps(Body& body) {
+    std::vector<Ins>& code = body.code;
+    bool changed = false;
+    // where a label leads
+    std::vector<int> leads(static_cast<std::size_t>(body.labels));
+    for (int l = 0; l < body.labels; ++l) leads[static_cast<std::size_t>(l)] = l;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        if (code[i].op != Mop::Label) continue;
+        std::size_t k = i;
+        while (k < code.size() && code[k].op == Mop::Label) ++k;
+        if (k < code.size() && code[k].op == Mop::Jump) leads[static_cast<std::size_t>(code[i].label)] = code[k].label;
+        else leads[static_cast<std::size_t>(code[i].label)] = code[k - 1].label;
+    }
+    const auto end_of = [&](int l) {
+        for (int n = 0; n < body.labels && leads[static_cast<std::size_t>(l)] != l; ++n) l = leads[static_cast<std::size_t>(l)];
+        return l;
+    };
+    for (Ins& ins : code) {
+        if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) {
+            const int to = end_of(ins.label);
+            changed = changed || to != ins.label;
+            ins.label = to;
+        }
+        for (int& t : ins.targets) t = end_of(t);
+    }
+    std::vector<int> used(static_cast<std::size_t>(body.labels), 0);
+    for (const Ins& ins : code) {
+        if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) ++used[static_cast<std::size_t>(ins.label)];
+        for (const int t : ins.targets) ++used[static_cast<std::size_t>(t)];
+    }
+    std::vector<Ins> out;
+    out.reserve(code.size());
+    bool reached = true;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        if (ins.op == Mop::Label) {
+            if (!used[static_cast<std::size_t>(ins.label)]) {
+                changed = true;
+                continue;
+            }
+            reached = true;
+        }
+        if (!reached) {
+            changed = true;
+            continue;
+        }
+        const auto next_is = [&](std::size_t from, int label) {
+            for (std::size_t k = from; k < code.size() && code[k].op == Mop::Label; ++k)
+                if (code[k].label == label) return true;
+            return false;
+        };
+        if ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && next_is(i + 1, ins.label)) {
+            changed = true;
+            continue;
+        }
+        if (ins.op == Mop::JumpIf && i + 1 < code.size() && code[i + 1].op == Mop::Jump && next_is(i + 2, ins.label)) {
+            ins.condition = opposite(ins.condition);
+            ins.label = code[i + 1].label;
+            out.push_back(std::move(ins));
+            ++i;
+            changed = true;
+            continue;
+        }
+        if (ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable) reached = false;
+        out.push_back(std::move(ins));
+    }
+    code = std::move(out);
+    return changed;
+}
+
+// The code a jump leads to, which nothing falls into, put where the jump is; after a jump through a table, that of the values it does not have.
+bool bring_nearer(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const auto ends = [](const Ins& ins) { return ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable; };
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        int label = -1;
+        if (code[i].op == Mop::Jump) label = code[i].label;
+        else if (code[i].op == Mop::JumpTable)
+            for (std::size_t k = i; k-- > 0 && label < 0 && code[k].op != Mop::Label;)
+                if (code[k].op == Mop::JumpIf) label = code[k].label;
+        if (label < 0) continue;
+        const auto is_label = [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == label; };
+        std::size_t from = static_cast<std::size_t>(std::find_if(code.begin(), code.end(), is_label) - code.begin());
+        while (from > 0 && code[from - 1].op == Mop::Label) --from;
+        if (from <= i + 1 || !ends(code[from - 1])) continue;
+        std::size_t to = from;
+        while (to < code.size() && !ends(code[to]) && code[to].op != Mop::JumpIf) ++to;
+        if (to == code.size() || code[to].op != Mop::Return) continue;
+        std::rotate(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.begin() + static_cast<std::ptrdiff_t>(from), code.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+        if (code[i].op == Mop::Jump) code.erase(code.begin() + static_cast<std::ptrdiff_t>(i));
+        return true;
+    }
+    return false;
+}
+
+// --- shorter forms ---
+
+// A word made 0 in more than one place of memory: from AX, when that is free, made 0 before.
+void store_nothing(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.size == 2 && ins.a.is_memory() && ins.b.is_constant() && ins.b.value == 0; };
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        if (!stores(code[i])) continue;
+        std::size_t last = i;
+        for (std::size_t k = i + 1; k < code.size(); ++k) {
+            const Ins& ins = code[k];
+            if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || touches(ins, AX)) break;
+            if (stores(ins)) last = k;
+        }
+        if (last == i) continue;
+        const Liveness live(code, body.labels, kFirstVirtual);
+        if (live.after(last, AX) || live.after(i, FLAGS)) continue;
+        for (std::size_t k = i; k <= last; ++k)
+            if (stores(code[k])) code[k].b = in(AX);
+        std::size_t at = i;
+        while (at > 0 && (code[at - 1].op == Mop::Mov || code[at - 1].op == Mop::Les) && !touches(code[at - 1], AX)) --at;
+        code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), make(Mop::Xor, 2, in(AX), in(AX)));
+        i = last + 1;
+    }
+}
+
+// A word changed by a number that says something of one of its halves only: that half is changed.
+void use_one_half(Ins& ins) {
+    if (ins.size != 2 || (ins.op != Mop::And && ins.op != Mop::Or && ins.op != Mop::Xor) || !ins.b.is_constant() || ins.a.is_volatile) return;
+    if (ins.a.is_register() ? !(kBytes & bit(ins.a.reg)) : !ins.a.is_memory()) return;
+    const int nothing = ins.op == Mop::And ? 0xFF : 0, low = ins.b.value & 0xFF, high = (ins.b.value >> 8) & 0xFF;
+    if ((low == nothing) == (high == nothing)) return;
+    const bool upper = low == nothing;
+    const int left = upper ? high : low;
+    if (ins.a.is_register()) ins.a.part = upper ? Operand::Part::High : Operand::Part::Low;
+    else if (upper) ins.a.value += 1;
+    ins.size = 1;
+    ins.b = immediate(static_cast<std::int8_t>(left));
+    if (ins.op == Mop::And && left == 0 && ins.a.is_register()) {
+        ins.op = Mop::Sub;
+        ins.b = ins.a;
+    }
+}
+
+bool addresses_with(const Ins& ins, Reg r) {
+    const auto with = [r](const Operand& o) { return o.is_memory() && (o.base == r || o.index == r); };
+    return with(ins.a) || with(ins.b);
+}
+
+bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t at, Reg r) {
+    const Effects e = effects_of(code[at]);
+    if (std::find(e.reads.begin(), e.reads.end(), r) != e.reads.end()) return true;
+    return std::find(e.writes.begin(), e.writes.end(), r) == e.writes.end() && live.after(at, r);
+}
+
+// A parameter goes into its register just before it is first used there; before an address made with it, one instruction earlier.
+void load_late(Body& body) {
+    std::vector<Ins>& code = body.code;
+    std::size_t entries = 0;
+    while (entries < code.size() && code[entries].at_entry) ++entries;
+    for (std::size_t n = entries; n-- > 0;) {
+        const Reg r = code[n].a.reg;
+        const Liveness live(code, body.labels, kFirstVirtual);
+        std::size_t to = n;
+        while (to + 1 < code.size()) {
+            const Ins& next = code[to + 1];
+            if (next.op == Mop::Label || next.op == Mop::Jump || next.op == Mop::Return || next.op == Mop::JumpTable || touches(next, r)) break;
+            if (next.op == Mop::JumpIf) {
+                const auto label = std::find_if(code.begin(), code.end(), [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == next.label; });
+                const auto at = static_cast<std::size_t>(label - code.begin());
+                if (live.after(at, r)) {
+                    // wanted only where the jump leads, and nothing else leads there: put in there
+                    const auto leads = [&](const Ins& ins) {
+                        return ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == next.label) || std::find(ins.targets.begin(), ins.targets.end(), next.label) != ins.targets.end();
+                    };
+                    const bool falls = at > 0 && code[at - 1].op != Mop::Jump && code[at - 1].op != Mop::Return && code[at - 1].op != Mop::JumpTable;
+                    if (!live_before(code, live, to + 2, r) && at > to && !falls && std::count_if(code.begin(), code.end(), leads) == 1) to = at;
+                    else break;
+                    continue;
+                }
+            }
+            ++to;
+        }
+        if (to > n && to + 1 < code.size() && addresses_with(code[to + 1], r) && code[to].op == Mop::Mov && !code[to].at_entry) --to;
+        std::rotate(code.begin() + static_cast<std::ptrdiff_t>(n), code.begin() + static_cast<std::ptrdiff_t>(n) + 1, code.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+    }
+    // several at one place: SI, DI and BX before the others
+    for (auto one = code.begin(); one != code.end(); ++one) {
+        if (!one->at_entry) continue;
+        const auto end = std::find_if(one, code.end(), [](const Ins& ins) { return !ins.at_entry; });
+        std::stable_sort(one, end, [](const Ins& a, const Ins& b) { return a.a.reg > b.a.reg; });
+        one = end - 1;
+    }
+}
+
+// `p` stepped on and then `mov` through where it was: the other way round, without the displacement.
+void step_after(Body& body) {
+    std::vector<Ins>& code = body.code;
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+        const Ins& step = code[i];
+        const bool one = step.op == Mop::Inc || step.op == Mop::Dec;
+        if (step.size != 2 || !step.a.is_register() || !(one || ((step.op == Mop::Add || step.op == Mop::Sub) && step.b.is_constant()))) continue;
+        const Reg r = step.a.reg;
+        if (!(kPointers & bit(r))) continue;
+        const std::int32_t by = (one ? 1 : step.b.value) * (step.op == Mop::Inc || step.op == Mop::Add ? 1 : -1);
+        for (std::size_t k = i + 1; k < code.size(); ++k) {
+            Ins& next = code[k];
+            if (next.op != Mop::Mov) break;
+            Operand& m = next.a.is_memory() ? next.a : next.b;
+            const Operand& other = next.a.is_memory() ? next.b : next.a;
+            if (!m.is_memory() || m.base != r || m.index != kNoReg || m.local >= 0 || (other.is_register() && other.reg == r)) break;
+            if (static_cast<std::int16_t>(m.value + by) < 0) break;
+            m.value = static_cast<std::int16_t>(m.value + by);
+            std::swap(code[k - 1], code[k]);
+        }
+    }
+}
+
+// Two registers made 0: the second one is, and the first gets its value.
+void share_nothing(Body& body) {
+    const auto clears = [](const Ins& ins) { return ins.op == Mop::Xor && ins.size == 2 && ins.a.is_register() && ins.a == ins.b; };
+    for (std::size_t i = 0; i + 1 < body.code.size(); ++i) {
+        Ins &one = body.code[i], &two = body.code[i + 1];
+        if (!clears(one) || !clears(two) || one.a == two.a) continue;
+        std::swap(one, two);
+        two.op = Mop::Mov;
+        two.b = one.a;
+    }
+}
+
+// The flags are there already.
+void drop_tests(Body& body) {
+    const Liveness live(body.code, body.labels, kFirstVirtual);
+    for (std::size_t i = 1; i + 1 < body.code.size(); ++i) {
+        const Ins &before = body.code[i - 1], &next = body.code[i + 1];
+        Ins& ins = body.code[i];
+        if (ins.op != Mop::Or || ins.a != ins.b || !ins.a.is_register() || before.a != ins.a || before.size != ins.size) continue;
+        if (before.op != Mop::Dec && before.op != Mop::Inc && before.op != Mop::Add && before.op != Mop::Sub && before.op != Mop::And) continue;
+        if (next.op == Mop::JumpIf && (next.condition == Condition::Equal || next.condition == Condition::NotEqual) && !live.after(i + 1, FLAGS)) ins.op = Mop::Nothing;
+    }
+    std::erase_if(body.code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
+}
+
+// `add reg, 2` is two of `inc reg`: shorter, or as long.
+void step_twice(Body& body) {
+    const Liveness live(body.code, body.labels, kFirstVirtual);
+    std::vector<Ins> out;
+    out.reserve(body.code.size());
+    for (std::size_t i = 0; i < body.code.size(); ++i) {
+        Ins& ins = body.code[i];
+        const bool steps = (ins.op == Mop::Add || ins.op == Mop::Sub) && ins.size == 2 && ins.a.is_register() && ins.a.reg != SP && ins.b.is_constant() && ins.b.value == 2;
+        const bool only_zero = i + 1 < body.code.size() && body.code[i + 1].op == Mop::JumpIf &&
+                               (body.code[i + 1].condition == Condition::Equal || body.code[i + 1].condition == Condition::NotEqual) && !live.after(i + 1, FLAGS);
+        if (steps && (!live.after(i, FLAGS) || only_zero)) {
+            ins.op = ins.op == Mop::Add ? Mop::Inc : Mop::Dec;
+            ins.b = {};
+            out.push_back(ins);
+        }
+        out.push_back(std::move(ins));
+    }
+    body.code = std::move(out);
+}
+
+// Forms of two instructions beside each other.
+void join_two(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const Liveness live(code, body.labels, kFirstVirtual);
+    const auto word_register = [](const Operand& o) { return o.is_register() && !is_segment(o.reg) && o.part == Operand::Part::Word; };
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+        Ins &one = code[i], &two = code[i + 1];
+        if (one.op != Mop::Mov || one.size != 2 || !word_register(one.a)) continue;
+        if (word_register(one.b)) {
+            if (two.op == Mop::Or && two.a == one.a && two.b == one.a) two.b = one.b;   // `or si, ax` after `mov si, ax`
+            // `mov ax, dx` / `mov [x], ax`: `mov [x], dx`
+            if (two.op == Mop::Mov && two.size == 2 && two.a.is_memory() && two.b == one.a && two.a.base != one.a.reg && two.a.index != one.a.reg && !live.after(i + 1, one.a.reg)) {
+                two.b = one.b;
+                one.op = Mop::Nothing;
+            }
+            continue;
+        }
+        // a number of 4 bytes whose high word is its sign
+        if (one.a.reg == AX && one.b.is_constant() && one.b.value != 0 && two.size == 2 && two.a.is_register() && two.a.reg == DX) {
+            const bool nothing = (two.op == Mop::Xor || two.op == Mop::Sub) && two.a == two.b, number = two.op == Mop::Mov && two.b.is_constant();
+            const std::int32_t high = nothing ? 0 : two.b.value;
+            if ((nothing || number) && static_cast<std::int16_t>(high) == (static_cast<std::int16_t>(one.b.value) < 0 ? -1 : 0) && !(nothing && live.after(i + 1, FLAGS))) two = make(Mop::Cwd, 2);
+        }
+        // a far pointer: `les` when something is read through it first
+        if (one.a.reg == BX && one.b.is_memory() && one.b.local >= 0 && two.op == Mop::Mov && two.a.is_register() && two.a.reg == ES && i + 2 < code.size()) {
+            Operand high = one.b;
+            high.value += 2;
+            const Ins& next = code[i + 2];
+            const bool stores = next.op == Mop::Mov && next.a.is_memory();
+            if (two.b == high && !stores && (next.a.segment == ES || next.b.segment == ES)) {
+                one.op = Mop::Les;
+                two.op = Mop::Nothing;
+            }
+        }
+    }
+    std::erase_if(code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
+}
+
+void choose_forms(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const Liveness live(code, body.labels, kFirstVirtual);
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        const bool flags_wanted = live.after(i, FLAGS);
+        if (ins.op == Mop::Shl && ins.a.is_register() && ins.b.is_constant() && ins.b.value == 1 && !flags_wanted) {
+            ins.op = Mop::Add;
+            ins.b = ins.a;
+        }
+        if (ins.op == Mop::Mov && ins.exchanges && ins.a.is_register() && ins.b.is_register()) {
+            ins.op = Mop::Xchg;
+            std::swap(ins.a, ins.b);
+        }
+        if (!flags_wanted) use_one_half(ins);
+        if (ins.op == Mop::Test && ins.size == 2 && ins.a.is_register() && (kBytes & bit(ins.a.reg)) && ins.b.is_constant()) {
+            const auto v = static_cast<std::uint32_t>(ins.b.value) & 0xFFFF;
+            const bool high = (v & 0xFF) == 0;
+            // (the sign and the parity are not the same in half a word: only 0 or not is asked of a test)
+            if (v < 0x100 || high) {
+                ins.size = 1;
+                ins.a.part = high ? Operand::Part::High : Operand::Part::Low;
+                ins.b = immediate(static_cast<std::int8_t>(high ? v >> 8 : v));
+            }
+        }
+        if (i + 1 < code.size() && ins.op == Mop::Mov && ins.size == 2 && ins.a.is_register() && !is_segment(ins.a.reg) && ins.b.is_register() &&
+            (kPointers & bit(ins.b.reg))) {
+            Ins& next = code[i + 1];
+            const bool adds = next.op == Mop::Add || next.op == Mop::Sub, steps = next.op == Mop::Inc || next.op == Mop::Dec;
+            if (next.size == 2 && next.a == ins.a && (steps || (adds && next.b.is_immediate() && !next.b.of_segment)) && !live.after(i + 1, FLAGS)) {
+                Operand from;
+                from.kind = Operand::Kind::Memory;
+                from.base = ins.b.reg;
+                from.symbol = adds ? next.b.symbol : 0;
+                if (next.op == Mop::Sub && from.symbol != 0) continue;
+                from.value = steps ? (next.op == Mop::Inc ? 1 : -1) : next.op == Mop::Add ? next.b.value : -next.b.value;
+                next.op = Mop::Lea;
+                next.b = from;
+                ins.op = Mop::Nothing;
+            }
+        }
+    }
+    std::erase_if(code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
+    step_twice(body);
+    // a result is put aside when its register is needed, not before
+    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
+        const Ins& ins = code[i];
+        if (ins.op != Mop::Mov || !ins.lazy || !ins.a.is_register() || code[i + 1].op != Mop::Push || (code[i + 2].op != Mop::Call && code[i + 2].op != Mop::Push)) continue;
+        const Effects e = effects_of(code[i + 1]);
+        if (std::find(e.reads.begin(), e.reads.end(), ins.a.reg) != e.reads.end()) continue;
+        std::swap(code[i], code[i + 1]);
+    }
+}
+
+
+Operand from_bp(std::int32_t at) {
+    Operand o;
+    o.kind = Operand::Kind::Memory;
+    o.base = BP;
+    o.value = at;
+    return o;
+}
+
+// What the caller takes off the stack: left to the function's end when that is next, and `mov sp, bp` where that says the same.
+void clean_stack(std::vector<Ins>& code, bool only_mark, bool by_frame) {
+    int pushed = 0;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        if (ins.op == Mop::Push) pushed += 2;
+        if (ins.op == Mop::Pop) pushed -= 2;
+        if (ins.op != Mop::Add || !ins.a.is_register() || ins.a.reg != SP) continue;
+        pushed -= ins.b.value;
+        if (pushed != 0 || !by_frame) continue;
+        const auto keeps_on = [](const Ins& next) {
+            return next.op != Mop::Push && next.op != Mop::Pop && next.op != Mop::Call && next.op != Mop::CallThrough && next.op != Mop::Jump && next.op != Mop::JumpIf &&
+                   next.op != Mop::JumpTable && next.op != Mop::Return;
+        };
+        std::size_t k = i + 1;
+        while (k < code.size() && keeps_on(code[k])) ++k;
+        if (k + 1 == code.size() && code[k].op == Mop::Return) ins.op = Mop::Nothing;
+        else if (!only_mark) ins = make(Mop::Mov, 2, in(SP), in(BP));
+    }
+    std::erase_if(code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
+}
+
+// The bytes a stretch of code comes to; none for one with jumps, whose places are not known.
+std::optional<std::size_t> length_of(std::span<const Ins> code, int processor) {
+    std::vector<Ins> alone(code.begin(), code.end());
+    for (Ins& ins : alone) {
+        if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable) return std::nullopt;
+        for (Operand* o : {&ins.a, &ins.b})
+            if (o->is_memory() && o->local >= 0) *o = from_bp(-2);   // (a byte's distance, as most are)
+    }
+    return encode(alone, 0, processor).bytes.size();
+}
+
+// The bytes a way out may take, with what is done just before it, and still be there in each place it is needed when speed is wanted.
+constexpr std::size_t kShortEnd = 6;
+
+// A jump to a few instructions and the function's end: those instead of the jump.
+void end_at_once(Body& body, std::size_t way_out, int processor) {
+    std::vector<Ins>& code = body.code;
+    if (way_out > kShortEnd) return;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        if (code[i].op != Mop::Jump) continue;
+        const auto label = std::find_if(code.begin(), code.end(), [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == code[i].label; });
+        const auto from = std::find_if(label, code.end(), [](const Ins& ins) { return ins.op != Mop::Label; });
+        const auto end = std::find_if(from, code.end(), [](const Ins& ins) { return ins.op == Mop::Return || ins.op == Mop::Label; });
+        if (end == code.end() || end->op != Mop::Return) continue;
+        const std::vector<Ins> tail(from, end + 1);
+        const auto length = length_of(std::span(tail).first(tail.size() - 1), processor);
+        if (!length || *length + way_out > kShortEnd) continue;
+        code[i] = tail.front();
+        code.insert(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, tail.begin() + 1, tail.end());
+    }
+}
+
+// Two ends of the function that do the same: there once. The last end keeps it when it is one of them, else the first.
+void share_ends(Body& body, const Function& f, std::size_t way_out) {
+    std::vector<Ins>& code = body.code;
+    const auto same = [&](std::size_t a, std::size_t b) {
+        std::size_t n = 0;
+        while (n < a && n < b && a - n > 0 && b - n > a) {
+            const Ins &x = code[a - 1 - n], &y = code[b - 1 - n];
+            if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Return || !same_ins(x, y)) break;
+            ++n;
+        }
+        return n;
+    };
+    for (bool again = true; again;) {
+        again = false;
+        std::vector<std::size_t> ends;
+        for (std::size_t i = 0; i < code.size(); ++i)
+            if (code[i].op == Mop::Return) ends.push_back(i);
+        for (std::size_t one = 0; one < ends.size() && !again; ++one)
+            for (std::size_t two = ends.size(); two-- > one + 1 && !again;) {
+                const std::size_t a = ends[one], b = ends[two], n = same(a, b);
+                if (n == 0 || code[a].gives != code[b].gives) continue;
+                const auto length = length_of(std::span(code).subspan(b - n, n), f.processor);
+                if (!length || (f.favour_size ? *length + way_out <= 3 : *length < 3)) continue;
+                const bool last = b + 1 == code.size();
+                const std::size_t kept = last ? b : a, gone = last ? a : b;
+                const int label = body.labels++;
+                Ins to = make(Mop::Jump), here = make(Mop::Label);
+                to.label = here.label = label;
+                const auto at = [&](std::size_t k) { return code.begin() + static_cast<std::ptrdiff_t>(k); };
+                const auto drop = [&] {
+                    code.erase(at(gone - n), at(gone + 1));
+                    code.insert(at(gone - n), to);
+                };
+                if (kept > gone) {
+                    code.insert(at(kept - n), here);
+                    drop();
+                } else {
+                    drop();
+                    code.insert(at(kept - n), here);
+                }
+                again = true;
+            }
+    }
+    for (int n = 0; n < 4 && shorten_jumps(body); ++n) {}
+}
+
+}  // namespace
+
+void tidy(Body& body, const std::vector<bool>& is_private) {
+    for (int round = 0; round < 10; ++round) {
+        bool again = shorten_jumps(body);
+        again = use_values_at_hand(body, is_private) || again;
+        again = drop_unread(body, is_private) || again;
+        if (!again) break;
+    }
+    for (int n = 0; n < body.labels && bring_nearer(body); ++n) shorten_jumps(body);
+    step_after(body);
+    store_nothing(body);
+    share_nothing(body);
+    drop_tests(body);
+    load_late(body);
+    join_two(body);
+    choose_forms(body);
+}
+
+std::vector<int> uses_in_memory(const Body& body, std::size_t locals) {
+    std::vector<int> weight(body.code.size(), 1);
+    std::vector<std::size_t> at(static_cast<std::size_t>(body.labels), 0);
+    for (std::size_t i = 0; i < body.code.size(); ++i) {
+        const Ins& ins = body.code[i];
+        if (ins.op == Mop::Label) at[static_cast<std::size_t>(ins.label)] = i + 1;
+        const std::size_t to = ins.op == Mop::Jump || ins.op == Mop::JumpIf ? at[static_cast<std::size_t>(ins.label)] : 0;
+        if (to == 0) continue;
+        for (std::size_t k = to; k <= i; ++k) weight[k] = std::min(weight[k] * 4, 256);
+    }
+    std::vector<int> out(locals, 0);
+    for (std::size_t i = 0; i < body.code.size(); ++i)
+        for (const Operand* o : {&body.code[i].a, &body.code[i].b})
+            if (o->is_memory() && o->local >= 0) out[static_cast<std::size_t>(o->local)] += weight[i];
+    return out;
+}
+
+void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
+    std::vector<Ins>& code = body.code;
+    RegSet kept = 0;
+    const auto home_of = [&](int local) {
+        const int home = locals[static_cast<std::size_t>(local)].home;
+        return static_cast<std::size_t>(home >= 0 ? home : local);
+    };
+    std::vector<int> used(locals.size(), 0);
+    for (const Ins& ins : code) {
+        for (const Reg r : effects_of(ins).writes)
+            if (r == SI || r == DI) kept |= bit(r);
+        for (const Operand* o : {&ins.a, &ins.b})
+            if (o->is_memory() && o->local >= 0) ++used[home_of(o->local)];
+    }
+    if (!f.saves_si_di) kept = 0;
+    const bool windows = f.windows_entry && f.far_code, keeps_ds = windows || f.load_ds;
+    // the locals' places, downwards: the small ones first, and of one size the one that is used more
+    std::vector<std::int32_t> places(locals.size(), 0);
+    std::vector<std::size_t> in_frame;
+    std::int32_t room = 0;
+    bool frame = keeps_ds;
+    for (std::size_t i = 0; i < locals.size(); ++i) {
+        if (!used[i]) continue;
+        frame = true;
+        if (locals[i].parameter) places[i] = locals[i].offset + (f.far_code ? 6 : 4);
+        else in_frame.push_back(i);
+    }
+    std::stable_sort(in_frame.begin(), in_frame.end(), [&](std::size_t a, std::size_t b) {
+        const int size_a = locals[a].size, size_b = locals[b].size;
+        return size_a != size_b ? size_a < size_b : used[a] > used[b];
+    });
+    for (const std::size_t i : in_frame) {
+        const int size = locals[i].size;
+        room += size;
+        if (size > 1) room += room & 1;
+        places[i] = -room - (windows ? 2 : 0);
+    }
+    room += room & 1;
+    const auto after = [&](std::vector<Ins>& out, const Ins& ret) {
+        if (f.load_ds && !windows) out.push_back(make(Mop::Pop, 2, in(DS)));
+        for (const Reg r : {SI, DI})
+            if (kept & bit(r)) out.push_back(make(Mop::Pop, 2, in(r)));
+        if (windows) {
+            out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-2)));
+            out.push_back(make(Mop::Pop, 2, in(DS)));
+            out.push_back(make(Mop::Pop, 2, in(BP)));
+            out.push_back(make(Mop::Dec, 2, in(BP)));
+        } else if (frame) {
+            out.push_back(make(Mop::Leave));
+        }
+        Ins r = ret;
+        r.far_call = f.far_code;
+        r.pops = f.pops;
+        out.push_back(r);
+    };
+    // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
+    const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
+    const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
+    clean_stack(code, room != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
+    share_ends(body, f, way_out);
+    if (!f.favour_size) end_at_once(body, way_out, f.processor);
+    if (way_out > (f.favour_size ? 3 : kShortEnd)) {
+        const auto is_return = [](const Ins& ins) { return ins.op == Mop::Return; };
+        const auto last = std::find_if(code.rbegin(), code.rend(), is_return);
+        if (last != code.rend() && std::count_if(code.begin(), code.end(), is_return) > 1) {
+            const std::size_t at = static_cast<std::size_t>(code.rend() - last) - 1;
+            const int end = body.labels++;
+            for (std::size_t i = 0; i < at; ++i)
+                if (is_return(code[i])) {
+                    code[i] = make(Mop::Jump);
+                    code[i].label = end;
+                }
+            Ins label = make(Mop::Label);
+            label.label = end;
+            code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), label);
+            for (int n = 0; n < 4 && shorten_jumps(body); ++n) {}
+        }
+    }
+    std::vector<Ins> out;
+    if (windows) {
+        out.push_back(make(Mop::Mov, 2, in(AX), in(DS)));
+        out.push_back(make(Mop::Nothing));
+        out.push_back(make(Mop::Inc, 2, in(BP)));
+    }
+    if (frame) {
+        if (room && !windows) out.push_back(make(Mop::Enter, 2, immediate(room)));
+        else {
+            out.push_back(make(Mop::Push, 2, in(BP)));
+            out.push_back(make(Mop::Mov, 2, in(BP), in(SP)));
+        }
+    }
+    if (windows) {
+        out.push_back(make(Mop::Push, 2, in(DS)));
+        out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
+        if (room) out.push_back(make(Mop::Sub, 2, in(SP), immediate(room)));
+    }
+    for (const Reg r : {DI, SI})
+        if (kept & bit(r)) out.push_back(make(Mop::Push, 2, in(r)));
+    if (f.load_ds) {
+        if (!windows) out.push_back(make(Mop::Push, 2, in(DS)));
+        out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
+        out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
+    }
+
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        const bool aligned = !f.favour_size && (ins.op == Mop::Return || ins.op == Mop::Jump) && i + 1 < code.size();
+        if (ins.op == Mop::Return) {
+            after(out, ins);
+        } else {
+            for (Operand* o : {&ins.a, &ins.b})
+                if (o->is_memory() && o->local >= 0) {
+                    o->value += places[home_of(o->local)];
+                    o->local = -1;
+                }
+            out.push_back(std::move(ins));
+        }
+        if (aligned) out.push_back(make(Mop::Align));
+    }
+    code = std::move(out);
+}
+
+}  // namespace cb::build::codegen16
