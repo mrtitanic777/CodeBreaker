@@ -34,6 +34,29 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// Microsoft C 8's _fastcall: each argument, from the first, takes the first of its registers that is still free, a pointer's being
+// BX before the others. 4 bytes that are no far pointer are in DX:AX. What gets none is on the stack.
+class Fastcall {
+public:
+    std::int8_t take( Type type, bool pointer )
+    {
+        static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;   // (codegen16/machine.hpp)
+        const auto is_free = [&]( std::int8_t r ) { return( ( used_ & ( 1u << r ) ) == 0 ); };
+        const auto use = [&]( std::int8_t r ) { used_ |= 1u << r; return( r ); };
+        if( own::size_of( type ) == 4 ) {
+            if( type == Type::Far || !is_free( kAX ) || !is_free( kDX ) ) return( -1 );
+            use( kDX );
+            return( use( kAX ) );
+        }
+        for( const std::int8_t r : { pointer ? kBX : kAX, pointer ? kAX : kDX, pointer ? kDX : kBX } )
+            if( is_free( r ) ) return( use( r ) );
+        return( -1 );
+    }
+
+private:
+    unsigned used_ = 0;
+};
+
 class Adapter {
 public:
     Adapter( FrontRun& front, SYM_HANDLE function ) : front_( front ), function_( function ) {}
@@ -131,7 +154,7 @@ private:
     }
 
     // --- the function ---
-    void check_convention( SYM_HANDLE handle, bool& pascal )
+    void check_convention( SYM_HANDLE handle, bool& pascal, bool& fastcall )
     {
         const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
@@ -142,9 +165,11 @@ private:
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
-        if( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) throw NotTaken( "arguments in registers" );
-        pascal = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
-        if( pascal == ( ( cclass & FECALL_GEN_CALLER_POPS ) != 0 ) ) throw NotTaken( "a convention of its own" );
+        // (_fastcall as it is predefined; registers a #pragma aux names are not Microsoft's)
+        fastcall = inf == &FastcallInfo( front_ ) && inf->parms == front_.callinfo_file.FastcallParms;
+        if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) ) throw NotTaken( "arguments in registers" );
+        pascal = !fastcall && ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
+        if( !fastcall && pascal == ( ( cclass & FECALL_GEN_CALLER_POPS ) != 0 ) ) throw NotTaken( "a convention of its own" );
         far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
         loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;
         windows_ = ( target & FECALL_X86_PROLOG_FAT_WINDOWS ) != 0;
@@ -160,8 +185,11 @@ private:
         SkipTypedefs( typ );
         result_ = type_of( typ->object );
         f_.result = result_;
-        bool pascal = false;
-        check_convention( function_, pascal );
+        bool pascal = false, fastcall = false;
+        check_convention( function_, pascal, fastcall );
+        // (Microsoft C has near ones alone, none with `...`; DS is loaded through AX, which holds an argument)
+        if( fastcall && ( far_ || loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
+        f_.keeps_frame = ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0;
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
@@ -184,17 +212,21 @@ private:
             SymGet( front_, &p, h );
             own::Local& l = f_.locals[static_cast<std::size_t>( local( h, p ) )];
             l.parameter = true;
+            if( l.passed >= 0 ) return;
             l.offset = at;
             at += ( l.size + 1 ) & ~1;
         };
+        Fastcall registers;
         for( const SYM_HANDLE h : parms ) {     // (numbered in their order whatever their place)
             SYM_ENTRY p;
             SymGet( front_, &p, h );
-            local( h, p );
+            const int n = local( h, p );
+            if( fastcall ) f_.locals[static_cast<std::size_t>( n )].passed = registers.take( type_of( p.sym_type ), is_pointer( p.sym_type ) );
         }
-        if( pascal ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
+        const bool first_to_last = pascal || fastcall;
+        if( first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
         else for( const SYM_HANDLE h : parms ) place( h );
-        if( pascal ) f_.pops = at;
+        if( first_to_last ) f_.pops = at;
     }
 
     // --- records ---
@@ -590,45 +622,84 @@ private:
         }
     }
 
-    // A byte for a parameter of a word: the front end drops the conversion of a choice whose test is a number.
-    void widen( std::vector<Node*>& arguments, SYM_HANDLE called )
+    // The type of a function that is called, by its own name or through a pointer.
+    TYPEPTR function_type( SYM_HANDLE called )
     {
         SYM_ENTRY sym;
         SymGet( front_, &sym, called );
         TYPEPTR typ = sym.sym_type;
         SkipTypedefs( typ );
-        if( typ->decl_type != TYP_FUNCTION || typ->u.fn.parms == NULL ) return;
-        const TYPEPTR* parm = typ->u.fn.parms;
-        for( Node*& a : arguments ) {
-            if( *parm == NULL ) return;
-            TYPEPTR to = *parm++;
-            SkipTypedefs( to );
-            if( to->decl_type == TYP_DOT_DOT_DOT ) return;
-            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && !is_record( to ) && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+        if( typ->decl_type == TYP_POINTER ) {
+            typ = typ->object;
+            SkipTypedefs( typ );
         }
+        return( typ->decl_type == TYP_FUNCTION ? typ : NULL );
+    }
+
+    // A byte is a word where no parameter of a byte is declared for it: without a prototype and after `...` (C's promotion, which the
+    // front end leaves to the code generator), for a parameter of a word (it drops the conversion of a choice whose test is a number),
+    // and for an enum, which is an int to Microsoft C.
+    void widen( std::vector<Node*>& arguments, TYPEPTR function )
+    {
+        const TYPEPTR* parm = function != NULL ? function->u.fn.parms : NULL;
+        for( Node*& a : arguments ) {
+            TYPEPTR to = NULL;
+            if( parm != NULL && *parm != NULL && ( *parm )->decl_type != TYP_DOT_DOT_DOT ) {
+                to = *parm++;
+                SkipTypedefs( to );
+            }
+            if( own::size_of( a->type ) != 1 || ( to != NULL && is_record( to ) ) ) continue;
+            if( to == NULL || to->decl_type == TYP_ENUM ) a = cast( a, Type::I16 );
+            else if( to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+        }
+    }
+
+    static bool is_pointer( TYPEPTR typ )
+    {
+        SkipTypedefs( typ );
+        return( typ->decl_type == TYP_POINTER );
+    }
+    static bool takes_more( TYPEPTR function )
+    {
+        if( function == NULL || function->u.fn.parms == NULL ) return( false );
+        for( const TYPEPTR* parm = function->u.fn.parms; *parm != NULL; ++parm )
+            if( ( *parm )->decl_type == TYP_DOT_DOT_DOT ) return( true );
+        return( false );
     }
 
     Node* call( TREEPTR t )
     {
         const Type type = type_of( t->op.u2.result_type );
         Node* n = f_.make( Op::Call, type );
+        std::vector<bool> pointers;
+        bool records = false;
         for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
             if( parm->op.opr != OPR_PARM ) throw NotTaken( "a call of another form" );
             if( is_record( parm->op.u2.result_type ) ) n->arguments.push_back( record_argument( parm ) );
             else n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
+            pointers.push_back( is_pointer( parm->op.u2.result_type ) );
+            records = records || is_record( parm->op.u2.result_type );
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
-        if( chain->op.opr == OPR_FUNCNAME ) widen( n->arguments, chain->op.u2.sym_handle );
-        bool pascal = false;
+        bool pascal = false, fastcall = false;
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        check_convention( called, pascal );
+        check_convention( called, pascal, fastcall );
+        const TYPEPTR prototype = function_type( called );
+        widen( n->arguments, prototype );
         const bool far_call = far_;
         far_ = far;
         loads_ds_ = loads_ds;
         windows_ = windows;
-        n->pascal = pascal;
+        n->pascal = pascal || fastcall;   // (what is on the stack is pushed first to last and taken off by the function called)
+        if( fastcall ) {
+            if( records ) throw NotTaken( "arguments in registers and a record" );
+            if( takes_more( prototype ) ) throw NotTaken( "arguments in registers and as many as are given" );
+            Fastcall registers;
+            for( std::size_t i = 0; i < n->arguments.size(); ++i )
+                n->registers.push_back( registers.take( n->arguments[i]->type, pointers[i] ) );
+        }
         if( chain->op.opr == OPR_FUNCNAME ) {
             if( IsInLineFunc( front_, called ) ) throw NotTaken( "a call made in place" );
             Node* target = f_.make( Op::CodeAddress, far_call ? Type::Far : Type::U16 );

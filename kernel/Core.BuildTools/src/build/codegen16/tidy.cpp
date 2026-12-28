@@ -948,10 +948,21 @@ std::vector<int> uses_in_memory(const Body& body, std::size_t locals) {
 
 void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<Ins>& code = body.code;
+    // (what arrives in registers is pushed where the function begins, not stored)
+    std::erase_if(code, [](const Ins& ins) { return ins.stores_argument; });
     RegSet kept = 0;
     const auto home_of = [&](int local) {
         const int home = locals[static_cast<std::size_t>(local)].home;
         return static_cast<std::size_t>(home >= 0 ? home : local);
+    };
+    // whether the word above the first one of a local is reached
+    const auto above_reached = [&](std::size_t local) {
+        return std::any_of(code.begin(), code.end(), [&](const Ins& ins) {
+            const auto reaches = [&](const Operand& o) {
+                return o.is_memory() && o.local >= 0 && home_of(o.local) == local && (o.value >= 2 || ins.op == Mop::Lea || ins.op == Mop::Les || ins.op == Mop::CallThrough);
+            };
+            return reaches(ins.a) || reaches(ins.b);
+        });
     };
     std::vector<int> used(locals.size(), 0);
     for (const Ins& ins : code) {
@@ -966,8 +977,16 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
     std::int32_t room = 0;
-    bool frame = keeps_ds;
+    bool frame = keeps_ds || f.keeps_frame;
+    std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
+        if (locals[i].passed >= 0) {
+            if (used[i]) {
+                frame = true;
+                arriving.push_back(i);
+            }
+            continue;
+        }
         if (!used[i]) continue;
         frame = true;
         if (locals[i].parameter) places[i] = locals[i].offset + (f.far_code ? 6 : 4);
@@ -984,6 +1003,19 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         places[i] = -room - (windows ? 2 : 0);
     }
     room += room & 1;
+    // below them what arrived in registers, pushed from the last parameter to the first
+    std::vector<Reg> pushes;
+    std::int32_t pushed = 0;
+    for (auto i = arriving.rbegin(); i != arriving.rend(); ++i) {
+        const auto from = static_cast<Reg>(locals[*i].passed);
+        if (locals[*i].size == 4 && above_reached(*i)) {
+            pushes.push_back(DX);
+            pushed += 2;
+        }
+        pushes.push_back(from);
+        pushed += 2;
+        places[*i] = -room - pushed;
+    }
     const auto after = [&](std::vector<Ins>& out, const Ins& ret) {
         if (f.load_ds && !windows) out.push_back(make(Mop::Pop, 2, in(DS)));
         for (const Reg r : {SI, DI})
@@ -1004,7 +1036,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u);
     const std::size_t way_out = (windows ? 7u : (keeps_ds ? 1u : 0u) + (frame ? 1u : 0u) + 1u) + saved + (f.pops ? 2u : 0u);
-    clean_stack(code, room != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
+    clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || windows));
     share_ends(body, f, way_out);
     if (!f.favour_size) end_at_once(body, way_out, f.processor);
     if (way_out > (f.favour_size ? 3 : kShortEnd)) {
@@ -1042,6 +1074,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
         if (room) out.push_back(make(Mop::Sub, 2, in(SP), immediate(room)));
     }
+    for (const Reg r : pushes) out.push_back(make(Mop::Push, 2, in(r)));
     for (const Reg r : {DI, SI})
         if (kept & bit(r)) out.push_back(make(Mop::Push, 2, in(r)));
     if (f.load_ds) {

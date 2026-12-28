@@ -188,6 +188,10 @@ private:
             }
             Local copy = f_.locals[l];
             copy.is_given = entered;
+            if (copy.passed >= 0) {   // (only the parameter itself arrives in its register)
+                copy.passed = -1;
+                copy.parameter = false;
+            }
             if (copy.home < 0) copy.home = static_cast<int>(l);
             f_.locals.push_back(copy);
             number[r] = static_cast<int>(f_.locals.size()) - 1;

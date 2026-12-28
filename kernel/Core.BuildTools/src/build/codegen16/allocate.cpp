@@ -142,6 +142,10 @@ private:
             for (const auto& [to, from] : partners_)
                 if ((from == r && take(to)) || (to == r && !(is_virtual(from) && f_.virtuals[from - kFirstVirtual].local >= 0) && take(from))) return true;
         }
+        if (std::has_single_bit(v.allowed)) {   // (one register alone: a parameter that stays where it arrived)
+            given_[r] = static_cast<Reg>(std::countr_zero(v.allowed));
+            return true;
+        }
         for (const Reg g : order)
             if (free & bit(g)) {
                 given_[r] = g;

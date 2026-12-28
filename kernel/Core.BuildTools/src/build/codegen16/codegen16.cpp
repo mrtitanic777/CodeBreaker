@@ -137,16 +137,34 @@ std::vector<Use> uses_of(const Function& f) {
     return uses;
 }
 
+// The locals that are called through: Microsoft C keeps such a parameter in the frame.
+std::vector<bool> called_through(const Function& f) {
+    std::vector<bool> called(f.locals.size(), false);
+    const auto walk = [&](const auto& self, const Node& e, bool address) -> void {
+        if (address && e.op == Op::LocalAddress) called[static_cast<std::size_t>(e.local)] = true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) self(self, *k, address || (e.op == Op::Call && k == e.a));
+        for (const Node* k : e.arguments) self(self, *k, false);
+    };
+    for (const Step& s : f.body)
+        if (s.value) walk(walk, *s.value, false);
+    return called;
+}
+
 struct Attempt {
     std::optional<Body> body;
     std::vector<Local> locals;   // the function's, and places for values that no register was left for
 };
 
-// `with_frame`: values may go into the frame when registers run out.
-Attempt attempt(const Function& f, const std::vector<int>& wanted, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses) {
+// `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
+Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses) {
     std::vector<bool> in_register(f.locals.size(), false);
     for (const int l : wanted) in_register[static_cast<std::size_t>(l)] = true;
-    Lowered low = lower(f, in_register);
+    // (what arrives in a register and does not stay there goes to SI or DI, if to any)
+    std::vector<RegSet> homes(f.locals.size(), kWords);
+    for (std::size_t i = 0; i < f.locals.size(); ++i)
+        if (f.locals[i].passed >= 0) homes[i] = stays[i] != kNoReg ? bit(stays[i]) : static_cast<RegSet>(bit(SI) | bit(DI));
+    Lowered low = lower(f, in_register, homes);
     for (Virtual& v : low.virtuals)
         if (v.local >= 0 && uses[static_cast<std::size_t>(v.local)].given_by_call && (v.allowed & (bit(SI) | bit(DI)))) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
     std::vector<Local> locals = f.locals;
@@ -179,12 +197,41 @@ MachineCode make_code(Function& f) {
     const std::vector<bool> is_private = has_no_address(f);
     const std::vector<Use> uses = uses_of(f);
     std::vector<bool> refused(f.locals.size(), false);
+    std::vector<Reg> stays(f.locals.size(), kNoReg);   // where a parameter that arrives in a register is left
     std::vector<int> wanted;
-    Attempt best = attempt(f, wanted, false, is_private, uses);
+    Attempt best = attempt(f, wanted, stays, false, is_private, uses);
     const bool with_frame = !best.body;
-    if (with_frame) best = attempt(f, wanted, true, is_private, uses);
+    if (with_frame) best = attempt(f, wanted, stays, true, is_private, uses);
     if (!best.body) throw NotYet("too few registers");
     std::size_t length = length_of(best, f);
+    // what arrives in a register stays there when nothing else needs that one
+    const std::vector<bool> called = called_through(f);
+    for (std::size_t i = 0; i < f.locals.size(); ++i) {
+        // (with /Gw Microsoft C puts the bytes into the frame)
+        if (f.locals[i].passed < 0 || !may[i] || called[i] || (f.keeps_frame && f.locals[i].size == 1)) continue;
+        wanted.push_back(static_cast<int>(i));
+        const auto own = static_cast<Reg>(f.locals[i].passed);
+        bool found = false;
+        // (what comes in AX may also wait in CX, AX being where results are worked out)
+        for (const Reg r : {own, CX}) {
+            if (r != own && own != AX) break;
+            const Reg before = stays[i];
+            stays[i] = r;
+            Attempt now;
+            std::size_t with = 0;
+            try {
+                now = attempt(f, wanted, stays, false, is_private, uses);
+                if (now.body) with = length_of(now, f);
+            } catch (const NotYet&) {   // (something needs it in another register)
+            }
+            if (now.body && with <= length) {
+                best = std::move(now);
+                length = with;
+                found = true;
+            } else stays[i] = before;
+        }
+        if (!found) wanted.pop_back();
+    }
     for (;;) {
         // the local that would gain most
         const std::vector<int> left = uses_in_memory(*best.body, best.locals.size());
@@ -210,14 +257,20 @@ MachineCode make_code(Function& f) {
         }
         if (next < 0) break;
         wanted.push_back(next);
-        Attempt now = attempt(f, wanted, with_frame, is_private, uses);
-        const std::size_t with = now.body ? length_of(now, f) : 0;
+        Attempt now;
+        std::size_t with = 0;
+        try {
+            now = attempt(f, wanted, stays, with_frame, is_private, uses);
+            if (now.body) with = length_of(now, f);
+        } catch (const NotYet&) {
+            if (std::all_of(stays.begin(), stays.end(), [](Reg r) { return r == kNoReg; })) throw;   // (else a parameter's register is in the way)
+        }
         // (as short as without it is good enough; in a loop it may take more, and so may a far pointer)
         const Use& u = uses[static_cast<std::size_t>(next)];
         const Local& l = f.locals[static_cast<std::size_t>(next)];
         const bool only_read = u.writes == 0 && u.again >= 1;
-        const bool stays = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1));
-        const bool pays = now.body && (with <= length || gain >= 4 || only_read || stays || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
+        const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1));
+        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);
             length = with;
