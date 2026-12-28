@@ -355,6 +355,26 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 21h: original DI = 0, ours 100");
 });
 
+// BX beside ES is an offset only where the build set ES for the interrupt: left holding the stack's selector, it made BX = 0 a place in the stack.
+CB_TEST("verify.isolated16.an_interrupts_offset_is_told_with_the_segment_it_was_given", [] {
+    const auto bx = [](std::uint16_t set) {
+        auto t = std::make_shared<w16::Trace16>();
+        t->entry_regs.ds = 0x400;
+        t->entry_regs.ss = 0x330;
+        emulate::ImportHit hit;
+        hit.api = "INT 2Fh";
+        hit.interrupt = 0x2F;
+        hit.registers = {0x4A11, 0, 0, 0, 0, 0, 0x400, 0x330};
+        hit.registers_set = set;
+        t->imports_hit.push_back(hit);
+        emulate::Run run;
+        run.raw = std::shared_ptr<const w16::Trace16>(t);
+        return gate_print(run, false, 0, {}).interrupts.at(0).registers[1];
+    };
+    CB_CHECK_EQ(bx(0x03), "0");       // (AX and BX)
+    CB_CHECK_EQ(bx(0x83), "stack");   // (and ES)
+});
+
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     lanes::Vector16 v;
     v.args = {0x10, 0x20, 0xFFFF, 0x4, 0x99};

@@ -250,14 +250,20 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
         }
         return out;
     };
+    std::map<std::string, const w16::CalleeCall*> last_calls;   // the last call of each
     for (const w16::CalleeCall& c : t.calls_out) {
         std::vector<std::string> words;
+        const w16::CalleeCall*& last = last_calls[c.name];
+        // (a word that was one less in the call before is a count, no selector, though it may come to look like one: NETDI's 21:1F7C asks for the 330h-th
+        // part of a text at 400:400, and 330:400 is another imported function in the build)
+        const auto counted = [&c, was = last](std::size_t i) { return was != nullptr && i < was->args.size() && was->args[i] + 1 == c.args[i]; };
+        last = &c;
         for (std::size_t i = 0; i < c.args.size(); ++i) {
             // (where the next two words name one of its functions too, they are the pointer -- offset, selector -- and this word with the offset after it
             // only looks like one: MakeProcInstance's hInstance 0 before the procedure's offset is "segment 14's first function" when that offset happens
             // to be segment 14's selector)
             const bool later = i + 2 < c.args.size() && iso_place(c.args[i + 1], c.args[i + 2], places).has_value();
-            const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
+            const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later && !counted(i + 1) ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
             words.push_back(iso_word(c.args[i], entry, next, places));
         }
         made.push_back({c.n, std::format("{}({})", c.name, text::join(words, ",")) + own(c.own_arguments, c.args.size()), std::nullopt});
@@ -283,7 +289,10 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             for (std::size_t k = 0; k < 8; ++k)
                 if (h.registers[k] == first[k]) interrupt.entered |= static_cast<std::uint16_t>(1u << k);
             // (a register that holds an offset is told with the segment it is used with: ES:BX and ES:DI, DS:SI and DS:DX)
-            const std::int64_t ds = h.registers[6], es = h.registers[7];
+            // (an ES the build did not set for it is what its C last used it for, no segment of BX: the record the registers go in is in the stack, and the BX = 0
+            // of SHELL's 5:02D4, `int 2Fh` 4A11h, was "a place in the stack")
+            const std::int64_t ds = h.registers[6];
+            const std::optional<std::int64_t> es = h.registers_set & 0x80 ? std::optional<std::int64_t>(h.registers[7]) : std::nullopt;
             const std::optional<std::int64_t> beside[8] = {std::nullopt, es, std::nullopt, ds, ds, es, std::nullopt, std::nullopt};
             for (std::size_t k = 0; k < 8; ++k) interrupt.registers.push_back(iso_word(h.registers[k], entry, beside[k], places));
             // (a DOS function that takes nothing in AL has whatever was there: `mov ah, 19h / int 21h`, whose C passes 1900h)
@@ -920,8 +929,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
         const bool diverging = diverge_asked(name);
         emulate::Run last_orig, last_ours;
+        std::shared_ptr<const w16::Trace16> orig_trace, ours_trace;   // the record of each side's last run
         std::optional<std::tuple<std::string, GatePrint, GatePrint>> last_same;   // (the input it did the most on, of those judged the same)
         std::uint32_t fill_salt = 0;     // (Setup::fill_salt)
+        std::uint32_t longer = 1;        // how many times as many instructions the original's runs may take now
         bool unmoved = false;            // (our C over the original's data to the byte: its function pointers too)
         std::string ours_fault;          // the instruction our C's last run faulted on, if it did
         std::uint32_t fill_locals = 0;   // (Setup::fill_locals of the runs made now)
@@ -940,7 +951,11 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             side.data_image = dimg;
             emulate::Run r;
             if (ran != nullptr) r = *ran;
-            else r = runner.recorded(s.original, lanes::win16_run_options(fill_locals != 0 ? filling(base_orig) : base_orig, original_target, v, side));
+            else {
+                w16::ProbeOptions options = fill_locals != 0 ? filling(base_orig) : base_orig;
+                options.insn_cap *= longer;
+                r = runner.recorded(s.original, lanes::win16_run_options(options, original_target, v, side));
+            }
             if (diverging) last_orig = r;
             Original out;
             out.print = gate_print(r, wide, data.size(), places_orig);
@@ -949,6 +964,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
             if (trace == nullptr || !*trace) return out;
             const w16::Trace16& t = **trace;
+            orig_trace = *trace;
             out.overran = t.overran;
             const std::uint32_t segment = t.segment;
             const auto held = s.code_data.original.lower_bound({segment, 0});
@@ -972,6 +988,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(fill_locals != 0 ? filling(base_ours) : base_ours, ours_target, v, side));
             if (diverging) last_ours = r;
             const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+            ours_trace = trace != nullptr ? *trace : nullptr;
             ours_fault = trace != nullptr && *trace && (*trace)->fault && (*trace)->fault->insn ? *(*trace)->fault->insn : std::string();
             by_original_names.reset();
             if (unmoved) by_original_names = gate_print(r, wide, data.size(), places_orig);
@@ -1033,6 +1050,52 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return std::nullopt;
         };
 
+        // Whether the results the two differ in are places in their frames, which each build lays out its own way: with the stack begun lower, each is lower by as
+        // much. (NETDI's 36:38AE leaves the address of its buffer in AX when it finds nothing.)
+        const auto both_give_a_local = [&](const Vector16& v, const Bytes& dimg, const GatePrint& a, const GatePrint& b) {
+            const auto place = [](const GatePrint& p) { return p.exit == "ret" && p.result_kind == GatePrint::ResultKind::Number && 0xE000 <= (p.result & 0xFFFF) && (p.result & 0xFFFF) < 0xFFF0; };
+            GatePrint same = b;
+            same.result = a.result;
+            if (!place(a) || !place(b) || gate_difference(a, same)) return false;
+            for (const std::size_t more : {6u, 17u}) {
+                Vector16 lower = v;
+                lower.args.resize(lower.args.size() + more, 0);
+                const std::int64_t by = 2 * static_cast<std::int64_t>(more);
+                const GatePrint x = original_run(lower, dimg, nullptr).print, y = ours_run(lower, dimg);
+                if (x.exit != "ret" || y.exit != "ret" || x.result != a.result - by || y.result != b.result - by) return false;
+            }
+            return true;
+        };
+
+        // The input with each answer that is the address of a local the call was handed -- picked because the original compares the two -- made the address of the
+        // local ours hands it. (NETDI's 6:08E4 asks whether the text sub_16_0552 finds begins where its buffer does.) nullopt when there is none.
+        const auto answers_with_our_locals = [&](const Vector16& v, const Bytes& dimg) -> std::optional<GatePrint> {
+            const std::shared_ptr<const w16::Trace16> theirs = orig_trace;
+            if (theirs == nullptr || ours_trace == nullptr) return std::nullopt;
+            const auto handed = [](const w16::Trace16& t, std::string_view key) -> const w16::CalleeCall* {
+                const std::size_t mark = key.rfind('#');
+                std::size_t nth = mark == std::string_view::npos ? 0 : text::parse_int<std::size_t>(key.substr(mark + 1), 10).value_or(0);
+                for (const w16::CalleeCall& c : t.calls_out)
+                    if (c.name == key.substr(0, mark) && nth-- == 0) return &c;
+                return nullptr;
+            };
+            Vector16 there = v;
+            std::optional<GatePrint> out;
+            for (const auto& [call, answer] : v.answers) {
+                if (answer >> 16 != theirs->entry_regs.ss) continue;
+                const w16::CalleeCall* x = handed(*theirs, call);
+                const w16::CalleeCall* y = handed(*ours_trace, call);
+                if (x == nullptr || y == nullptr) continue;
+                for (std::size_t i = 0; i + 1 < std::min(x->args.size(), y->args.size()); ++i) {
+                    if (x->args[i] != (answer & 0xFFFF) || x->args[i + 1] != theirs->entry_regs.ss || y->args[i + 1] != ours_trace->entry_regs.ss) continue;
+                    there.answers[call] = static_cast<std::uint32_t>(y->args[i + 1]) << 16 | y->args[i];
+                    out = ours_run(there, dimg);
+                    break;
+                }
+            }
+            return out;
+        };
+
         bool original_returned = false;
         bool original_pops = false;    // the original has been seen to remove the bytes it is known to take
         std::optional<std::string> faulting_difference;   // what the first run to fault on both sides left otherwise
@@ -1080,6 +1143,30 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             if (fa.overran && fa.print.exit != "ret") {
                 if (const std::optional<std::string> d = gate_difference(fa.print, fb); d && !faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
                 return std::nullopt;
+            }
+            // (nor one on which it would, given the time: ours has written over its own already, and the original was cut off on the way there. NETDI's 5:12A8
+            // adds a number to a text of 256 bytes for each of a range its callee answers; its rebuilt loop is shorter, or its frame)
+            if (fa.print.exit == "truncated" && ours_trace != nullptr && ours_trace->overran && fb.exit != "ret" && !v.context) {
+                if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                    const emulate::Run kept = last_orig;
+                    const std::shared_ptr<const w16::Trace16> kept_trace = orig_trace;
+                    longer = 16;
+                    bool overruns = false;
+                    try {
+                        const Original on = original_run(v, v.noisy ? noisy : Bytes(), nullptr);
+                        overruns = on.overran && on.print.exit != "ret";
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    longer = 1;
+                    last_orig = kept;
+                    orig_trace = kept_trace;
+                    if (overruns) {
+                        if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
+                        return std::nullopt;
+                    }
+                }
             }
             // (nor one that takes it past the end of a table beside its code, into the code: SYSDETMG's 4:165A, asked for record 42h of its 20)
             if (fa.past_tables) {
@@ -1140,6 +1227,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             if (fa.print.exit == "ret" && whole) original_keeps = true;
             if (fa.print.exit == "ret") original_returned = true;
             if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                if (!v.context && (d->starts_with("returns: ") || !v.answers.empty())) {
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    try {
+                        const Bytes& dimg = v.noisy ? noisy : Bytes();
+                        if (const std::optional<GatePrint> with = answers_with_our_locals(v, dimg); with && !gate_difference(fa.print, *with)) return std::nullopt;
+                        if (d->starts_with("returns: ") && both_give_a_local(v, dimg, fa.print, fb)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                }
                 // (the original gives SI, DI and DS back, but not here: it wrote past its own locals, over where it keeps them, and what is there in the build is
                 // something else -- SETUPX's 18:0472, a '\\' stored at the end of a path whose length was answered as 13Eh, in 104h bytes)
                 if (!whole && original_keeps && fa.print.exit == "ret" && d->starts_with("keeps SI")) return std::nullopt;
