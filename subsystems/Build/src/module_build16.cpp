@@ -1612,7 +1612,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     if (functions::with_wincompiler()) {
         std::vector<Bytes> objects;
         for (const std::string& line : lines)
-            if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(fs::read_file(folder / line.substr(5)));
+            if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(c.builder().object(folder / line.substr(5)));
         if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
             if (const std::string why = c.extra("longs", long_routines_source(wanted, true)); why.empty()) lines.push_back("file longs.obj");
             else if (b.error.empty()) b.error = "the routines for integers of 4 bytes: " + why;

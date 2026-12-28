@@ -82,7 +82,8 @@ struct Node {
     Relation relation = Relation::Equal;
     bool old_value = false;         // Update
     bool is_volatile = false;       // Load, Assign, Update
-    bool pascal = false;            // Call: arguments pushed first to last, taken off by the function called
+    bool pascal = false;            // Call: arguments pushed first to last
+    bool callee_pops = false;       // Call: the function called takes them off the stack
     bool same_segment = false;      // Call: of a far function in the caller's own segment
     bool of_variable = false;       // Call: its result was put in a variable that has other values too
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
@@ -143,7 +144,7 @@ struct Function {
     Type result = Type::Void;
     bool far_code = false;          // it is called far, and returns so
     bool far_routines = false;      // the library's routines are called far (the models with more than one code segment)
-    int pops = 0;                   // the bytes of arguments it takes off the stack itself (pascal)
+    int pops = 0;                   // the bytes of arguments it takes off the stack itself (pascal, stdcall)
     bool saves_si_di = true;
     bool keeps_frame = false;       // /Gw: BP is set up even when nothing is reached through it
     bool load_ds = false;           // _loadds: DS is set to `data_segment`

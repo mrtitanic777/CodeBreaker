@@ -1159,7 +1159,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     if (with_wincompiler()) {
         std::vector<Bytes> objects;
         for (const std::string& n : in.order)
-            if (stems.contains(n)) objects.push_back(fs::read_file(outdir / (stems.at(n) + ".obj")));
+            if (stems.contains(n)) objects.push_back(object(outdir / (stems.at(n) + ".obj")));
         if (const auto wanted = long_routines_missing(objects); !wanted.empty() && compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty())
             lines.push_back("file longs.obj");
     }

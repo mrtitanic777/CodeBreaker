@@ -2042,8 +2042,8 @@ private:
             ins.far_call = far;
             ins.takes = takes;
         }
-        if (e.pascal) out_.code.back().pops = bytes;
-        if (!e.pascal && bytes) {
+        if (e.callee_pops) out_.code.back().pops = bytes;
+        else if (bytes) {
             if (bytes == 2 && f_.favour_size) emit(Mop::Pop, 2, in(BX));
             else emit(Mop::Add, 2, in(SP), immediate(bytes));
         }

@@ -171,7 +171,12 @@ private:
     }
 
     // --- the function ---
-    void check_convention( SYM_HANDLE handle, bool& pascal, bool& fastcall )
+    struct Convention {
+        bool first_to_last = false;     // the order in which the arguments are pushed
+        bool callee_pops = false;
+        bool fastcall = false;
+    };
+    Convention convention_of( SYM_HANDLE handle )
     {
         const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
@@ -182,13 +187,14 @@ private:
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         const bool cdecl_like = inf == &CdeclInfo( front_ ) || inf == front_.callinfo.DftCallConv || inf->parms == CdeclInfo( front_ ).parms;
-        fastcall = is_fastcall( front_, handle );
+        const bool fastcall = is_fastcall( front_, handle );
         if( !fastcall && ( inf == &FastcallInfo( front_ ) || inf == &WatcallInfo( front_ ) || !cdecl_like ) ) throw NotTaken( "arguments in registers" );
-        pascal = !fastcall && ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
-        if( !fastcall && pascal == ( ( cclass & FECALL_GEN_CALLER_POPS ) != 0 ) ) throw NotTaken( "a convention of its own" );
+        const bool reversed = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0, caller_pops = ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
+        if( !fastcall && reversed && caller_pops ) throw NotTaken( "a convention of its own" );
         far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
         loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;
         windows_ = ( target & FECALL_X86_PROLOG_FAT_WINDOWS ) != 0;
+        return( Convention{ fastcall || reversed, fastcall || !caller_pops, fastcall } );
     }
 
     void about_the_function()
@@ -201,8 +207,7 @@ private:
         SkipTypedefs( typ );
         result_ = type_of( typ->object );
         f_.result = result_;
-        bool pascal = false, fastcall = false;
-        check_convention( function_, pascal, fastcall );
+        const auto [first_to_last, callee_pops, fastcall] = convention_of( function_ );
         // (Microsoft C has none with `...`; DS is loaded through AX, which holds an argument)
         if( fastcall && ( loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
         f_.keeps_frame = ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0;
@@ -239,10 +244,9 @@ private:
             const int n = local( h, p );
             if( fastcall ) f_.locals[static_cast<std::size_t>( n )].passed = registers.take( type_of( p.sym_type ), is_pointer( p.sym_type ) );
         }
-        const bool first_to_last = pascal || fastcall;
         if( first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
         else for( const SYM_HANDLE h : parms ) place( h );
-        if( first_to_last ) f_.pops = at;
+        if( callee_pops ) f_.pops = at;
     }
 
     // --- records ---
@@ -699,10 +703,9 @@ private:
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
-        bool pascal = false, fastcall = false;
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        check_convention( called, pascal, fastcall );
+        const auto [first_to_last, callee_pops, fastcall] = convention_of( called );
         const TYPEPTR prototype = function_type( called );
         SYM_ENTRY callee;
         SymGet( front_, &callee, called );
@@ -711,7 +714,8 @@ private:
         far_ = far;
         loads_ds_ = loads_ds;
         windows_ = windows;
-        n->pascal = pascal || fastcall;   // (what is on the stack is pushed first to last and taken off by the function called)
+        n->pascal = first_to_last;
+        n->callee_pops = callee_pops;
         if( fastcall ) {
             if( records ) throw NotTaken( "arguments in registers and a record" );
             if( takes_more( prototype ) ) throw NotTaken( "arguments in registers and as many as are given" );

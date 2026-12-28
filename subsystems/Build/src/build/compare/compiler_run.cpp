@@ -38,7 +38,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0) {}
+    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -366,7 +366,7 @@ private:
             parameters += std::format("{}{} {}", parameters.empty() ? "" : ", ", t, n);
         }
         const std::string_view storage = pick(4) ? "" : "static ", drawn = one_of(kKinds);
-        const std::string_view kind = with_fastcall_ && drawn == "_near " ? "_near _fastcall " : with_fastcall_ && drawn.empty() ? "_fastcall " : drawn;
+        const std::string_view kind = with_fastcall_ && drawn == "_near " ? "_near _fastcall " : with_fastcall_ && drawn.empty() ? "_fastcall " : with_stdcall_ && drawn.empty() ? "_stdcall " : with_stdcall_ && drawn == "_near " ? "_near _stdcall " : drawn;
         program_.source += std::format("{}{} {}{}({}) {{\n", storage, f.result, kind, f.name, parameters.empty() ? "void" : parameters);
         indent_ = 1;
         const int locals = 1 + pick(4);
@@ -386,7 +386,9 @@ private:
     }
 
     std::mt19937 random_;
+    static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     bool with_fastcall_;   // some of its functions take their arguments in registers
+    bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;
@@ -427,7 +429,8 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
 RandomProgram random_program(std::uint32_t seed) { return Maker(seed).run(); }
 
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
-    fs::write_text(folder / "r.c", program.source);
+    // (Microsoft's 16-bit compiler has no _stdcall: what the program does is the same without)
+    fs::write_text(folder / "r.c", (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : "") + program.source);
     std::vector<std::string> args = toolchain::compiler_arguments(switches);
     if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
         std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
