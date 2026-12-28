@@ -89,9 +89,13 @@ bool same_code(const Masked& a, const Masked& b) {
 Masked trim_padding(const Masked& code) {
     std::size_t n = code.code.size();
     const auto padding = [](std::uint8_t b) { return b == 0xCC || b == 0x90 || b == 0x00; };
-    while (n > 1 && !(n - 1 < code.mask.size() && code.mask[n - 1]) && padding(code.code[n - 1])) {
-        const std::uint8_t before = code.code[n - 2];
-        if (!(before == 0xC3 || padding(before))) break;
+    // (ret, retf, and both with a count: that is no padding)
+    const auto ends_function = [&](std::size_t length) {
+        const auto at = [&](std::size_t back) { return length >= back ? code.code[length - back] : std::uint8_t{0}; };
+        return at(1) == 0xC3 || at(1) == 0xCB || at(3) == 0xC2 || at(3) == 0xCA;
+    };
+    while (n > 1 && !ends_function(n) && !(n - 1 < code.mask.size() && code.mask[n - 1]) && padding(code.code[n - 1])) {
+        if (!(ends_function(n - 1) || padding(code.code[n - 2]))) break;
         --n;
     }
     Masked out;

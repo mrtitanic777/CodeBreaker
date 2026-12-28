@@ -430,44 +430,97 @@ bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t
 }
 
 // A parameter goes into its register just before it is first used there; before an address made with it, one instruction earlier.
-void load_late(Body& body) {
-    std::vector<Ins>& code = body.code;
-    std::size_t entries = 0;
-    while (entries < code.size() && code[entries].at_entry) ++entries;
-    for (std::size_t n = entries; n-- > 0;) {
-        const Reg r = code[n].a.reg;
-        const Liveness live(code, body.labels, kFirstVirtual);
+// What is in the frame already (`is_given`) is fetched where the function begins. Where only one of two ways wants the load it is on that one;
+// where both do, on each.
+class LateLoads {
+public:
+    explicit LateLoads(Body& body) : body_(body), code_(body.code) {}
+
+    void run() {
+        std::size_t entries = 0;
+        while (entries < code_.size() && code_[entries].at_entry) ++entries;
+        for (std::size_t n = entries; n-- > 0;)
+            if (!code_[n].is_given) sink(n);
+        // several at one place: SI, DI and BX before the others
+        for (auto one = code_.begin(); one != code_.end(); ++one) {
+            if (!one->at_entry) continue;
+            const auto end = std::find_if(one, code_.end(), [](const Ins& ins) { return !ins.at_entry; });
+            std::stable_sort(one, end, [](const Ins& a, const Ins& b) { return a.is_given != b.is_given ? b.is_given : a.a.reg > b.a.reg; });
+            one = end - 1;
+        }
+    }
+
+private:
+    static bool goes_away(const Ins& ins) { return ins.op == Mop::Jump || ins.op == Mop::Return || ins.op == Mop::JumpTable; }
+
+    std::size_t place_of(int label) const {
+        return static_cast<std::size_t>(std::find_if(code_.begin(), code_.end(), [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == label; }) - code_.begin());
+    }
+
+    // Only the jump at `from` leads to the label at `at`.
+    bool leads_alone(std::size_t from, std::size_t at) const {
+        const int label = code_[at].label;
+        const auto leads = [&](const Ins& ins) {
+            return ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == label) || std::find(ins.targets.begin(), ins.targets.end(), label) != ins.targets.end();
+        };
+        return at > from && at > 0 && goes_away(code_[at - 1]) && std::count_if(code_.begin(), code_.end(), leads) == 1;
+    }
+
+    void put(std::size_t before, const Ins& ins) { code_.insert(code_.begin() + static_cast<std::ptrdiff_t>(before), ins); }
+
+    // The load at `n`, further on.
+    void sink(std::size_t n) {
+        const Reg r = code_[n].a.reg;
+        const Liveness live(code_, body_.labels, kFirstVirtual);
         std::size_t to = n;
-        while (to + 1 < code.size()) {
-            const Ins& next = code[to + 1];
-            if (next.op == Mop::Label || next.op == Mop::Jump || next.op == Mop::Return || next.op == Mop::JumpTable || touches(next, r)) break;
+        while (to + 1 < code_.size()) {
+            const Ins& next = code_[to + 1];
+            if (next.op == Mop::Label || goes_away(next) || touches(next, r)) break;
             if (next.op == Mop::JumpIf) {
-                const auto label = std::find_if(code.begin(), code.end(), [&](const Ins& ins) { return ins.op == Mop::Label && ins.label == next.label; });
-                const auto at = static_cast<std::size_t>(label - code.begin());
+                const std::size_t at = place_of(next.label);
                 if (live.after(at, r)) {
-                    // wanted only where the jump leads, and nothing else leads there: put in there
-                    const auto leads = [&](const Ins& ins) {
-                        return ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == next.label) || std::find(ins.targets.begin(), ins.targets.end(), next.label) != ins.targets.end();
-                    };
-                    const bool falls = at > 0 && code[at - 1].op != Mop::Jump && code[at - 1].op != Mop::Return && code[at - 1].op != Mop::JumpTable;
-                    if (!live_before(code, live, to + 2, r) && at > to && !falls && std::count_if(code.begin(), code.end(), leads) == 1) to = at;
-                    else break;
+                    if (at <= to) break;   // (back to the start of a loop)
+                    if (live_before(code_, live, to + 2, r)) {
+                        split(n, to + 1, at);
+                        return;
+                    }
+                    if (!leads_alone(to + 1, at)) break;
+                    to = at;
                     continue;
                 }
             }
             ++to;
         }
-        if (to > n && to + 1 < code.size() && addresses_with(code[to + 1], r) && code[to].op == Mop::Mov && !code[to].at_entry) --to;
-        std::rotate(code.begin() + static_cast<std::ptrdiff_t>(n), code.begin() + static_cast<std::ptrdiff_t>(n) + 1, code.begin() + static_cast<std::ptrdiff_t>(to) + 1);
+        if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
+        std::rotate(code_.begin() + static_cast<std::ptrdiff_t>(n), code_.begin() + static_cast<std::ptrdiff_t>(n) + 1, code_.begin() + static_cast<std::ptrdiff_t>(to) + 1);
     }
-    // several at one place: SI, DI and BX before the others
-    for (auto one = code.begin(); one != code.end(); ++one) {
-        if (!one->at_entry) continue;
-        const auto end = std::find_if(one, code.end(), [](const Ins& ins) { return !ins.at_entry; });
-        std::stable_sort(one, end, [](const Ins& a, const Ins& b) { return a.a.reg > b.a.reg; });
-        one = end - 1;
+
+    // The load at `n` wanted on both ways of the jump at `jump`, which leads to the label at `at`.
+    void split(std::size_t n, std::size_t jump, std::size_t at) {
+        const Ins load = code_[n];
+        if (leads_alone(jump, at)) {
+            put(at + 1, load);
+            sink(at + 1);
+            put(jump + 1, load);
+            sink(jump + 1);
+        } else {   // jz there / ...: jnz on / load / jmp there / on: load / ...
+            Ins on = make(Mop::Label, 0), away = make(Mop::Jump, 0);
+            on.label = body_.labels++;
+            away.label = code_[jump].label;
+            code_[jump].condition = opposite(code_[jump].condition);
+            code_[jump].label = on.label;
+            put(jump + 1, load);
+            put(jump + 2, away);
+            put(jump + 3, on);
+            put(jump + 4, load);
+            sink(jump + 4);
+        }
+        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(n));
     }
-}
+
+    Body& body_;
+    std::vector<Ins>& code_;
+};
 
 // `p` stepped on and then `mov` through where it was: the other way round, without the displacement.
 void step_after(Body& body) {
@@ -645,6 +698,7 @@ void clean_stack(std::vector<Ins>& code, bool only_mark, bool by_frame) {
         Ins& ins = code[i];
         if (ins.op == Mop::Push) pushed += 2;
         if (ins.op == Mop::Pop) pushed -= 2;
+        if (ins.op == Mop::Call || ins.op == Mop::CallThrough) pushed -= ins.pops;
         if (ins.op != Mop::Add || !ins.a.is_register() || ins.a.reg != SP) continue;
         pushed -= ins.b.value;
         if (pushed != 0 || !by_frame) continue;
@@ -752,7 +806,7 @@ void tidy(Body& body, const std::vector<bool>& is_private) {
     store_nothing(body);
     share_nothing(body);
     drop_tests(body);
-    load_late(body);
+    LateLoads(body).run();
     join_two(body);
     choose_forms(body);
 }

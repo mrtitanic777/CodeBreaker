@@ -7,6 +7,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <utility>
 
 #include "build/long_routines16.hpp"
 #include "build/tools.hpp"
@@ -115,6 +116,9 @@ private:
         all.push_back(std::format("gt[({}) & 15]", simple()));
         all.push_back(std::format("fp[({}) & 7]", simple()));
         all.push_back(std::format("ft[{}]", pick(8)));
+        for (const std::string_view a : arrays_) all.push_back(std::format("{}[({}) & 3]", a, simple()));
+        if (has_record_)
+            for (const std::string_view m : {"a", "b", "c", "d", "next->a"}) all.push_back("s0." + std::string(m));
         return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
     }
     std::string simple() {
@@ -273,6 +277,31 @@ private:
             break;
         }
     }
+    // Arrays and a record of the function's own.
+    void records() {
+        static constexpr std::pair<std::string_view, std::string_view> kArrays[] = {{"int", "ai"}, {"char", "ac"}, {"long", "al"}};
+        arrays_.clear();
+        for (const auto& [of, name] : kArrays)
+            if (pick(3) == 0) arrays_.push_back(name);
+        has_record_ = pick(3) == 0;
+        for (const auto& [of, name] : kArrays)
+            if (std::find(arrays_.begin(), arrays_.end(), name) != arrays_.end()) line(std::format("{} {}[4];", of, name));
+        if (has_record_) line("struct S s0;");
+        for (const std::string_view name : arrays_)
+            for (int i = 0; i < 4; ++i) line(std::format("{}[{}] = {};", name, i, number()));
+        if (has_record_) line(std::format("s0.a = {}; s0.b = 3; s0.c = 200; s0.d = {}; s0.next = &gs[1];", number(), simple()));
+    }
+
+    // One of them given to a function that takes such an address; "": there is none.
+    std::string address_of_own(std::string_view type) {
+        const auto has = [&](std::string_view name) { return std::find(arrays_.begin(), arrays_.end(), name) != arrays_.end(); };
+        if (type == "int *" && has("ai")) return "ai";
+        if (type == "int _far *" && has("ai")) return "(int _far *)ai";
+        if (type == "char *" && has("ac")) return "ac";
+        if (type == "char _far *" && has("ac")) return "(char _far *)ac";
+        return type == "struct S *" && has_record_ ? "&s0" : "";
+    }
+
     void call() {
         if (made_.empty()) {
             line(std::format("{} = {};", place(), value(2)));
@@ -284,6 +313,7 @@ private:
             std::string a;
             for (const Variable& v : variables_)
                 if (v.type == t && pick(2)) a = v.name;
+            if (a.empty() && pick(2)) a = address_of_own(t);
             if (a.empty()) a = is_pointer(t) ? argument(t) : value(1);
             arguments += (arguments.empty() ? "" : ", ") + a;
         }
@@ -321,6 +351,7 @@ private:
             variables_.push_back({n, t});
         }
         local_ = "v0";
+        records();
         const int statements = 2 + pick(5);
         for (int i = 0; i < statements; ++i) statement(2);
         line(std::format("return {};", value(2)));
@@ -333,6 +364,8 @@ private:
     std::vector<Made> made_;
     std::vector<Variable> variables_;
     std::vector<std::string> counters_;
+    std::vector<std::string_view> arrays_;   // of the function made
+    bool has_record_ = false;
     std::string local_;
     std::string_view result_;
     int indent_ = 1, counted_ = 0, depth_calls_ = 0;

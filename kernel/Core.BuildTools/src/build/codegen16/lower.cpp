@@ -66,6 +66,7 @@ public:
             Ins& in_place = emit(Mop::Mov, size == 1 ? 1 : 2, home(static_cast<int>(i)), local(static_cast<int>(i), 0));
             in_place.whole = size == 1;
             in_place.at_entry = true;
+            in_place.is_given = f_.locals[i].is_given;
         }
         for (const Step& s : f_.body) statement(s);
         return std::move(out_);
@@ -1201,6 +1202,9 @@ private:
     void call_routine(LongForm form, LongOperator op, RegSet takes) {
         Ins& ins = emit(Mop::Call, 0);
         ins.symbol = kFirstLongRoutine + long_routine(f_.far_routines, form, op);
+        const bool shifts = op == LongOperator::Shl || op == LongOperator::Shr || op == LongOperator::UnsignedShr;
+        if (form == LongForm::Values) ins.pops = shifts ? 0 : 8;
+        else ins.pops = (shifts ? 2 : 4) + (form == LongForm::Far ? 4 : 2);
         ins.far_call = f_.far_routines;
         ins.takes = takes;
     }
@@ -1431,6 +1435,7 @@ private:
             const Operand where = far ? place(*target.a, target.is_volatile) : value(target);
             emit(Mop::CallThrough, 2, where).far_call = far;
         }
+        if (e.pascal) out_.code.back().pops = bytes;
         if (!e.pascal && bytes) {
             if (bytes == 2 && f_.favour_size) emit(Mop::Pop, 2, in(BX));
             else emit(Mop::Add, 2, in(SP), immediate(bytes));

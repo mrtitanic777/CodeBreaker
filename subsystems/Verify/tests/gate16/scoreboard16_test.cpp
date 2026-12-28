@@ -79,6 +79,8 @@ CB_TEST("verify.scoreboard16.same_code_and_trim", [] {
     CB_CHECK_EQ(sb::trim_padding(masked({0x55, 0x8B, 0x90})).code.size(), std::size_t{3});   // a nop that is the function's own
     CB_CHECK_EQ(sb::trim_padding(masked({0x00})).code.size(), std::size_t{1});
     CB_CHECK_EQ(sb::trim_padding(masked({0x55, 0xC3, 0xCC})).mask.size(), std::size_t{2});
+    CB_CHECK_EQ(sb::trim_padding(masked({0x55, 0xCB, 0x90})).code.size(), std::size_t{2});         // after a far return
+    CB_CHECK_EQ(sb::trim_padding(masked({0x55, 0xC2, 0x04, 0x00, 0x90})).code.size(), std::size_t{4});   // after one with a count, whose 0 is its own
 });
 
 CB_TEST("verify.scoreboard16.report", [] {

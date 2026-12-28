@@ -86,9 +86,10 @@ struct Ins {
     bool lazy = false;              // a copy that is made as late as it can be
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
+    bool is_given = false;          // ... and it is no parameter: what the frame held when the function began
     RegSet gives = 0;               // Return: the registers the result is in
     RegSet takes = 0;               // Call: the registers it is given values in
-    int pops = 0;                   // Return
+    int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
 };
 
 // The registers an instruction reads and writes.

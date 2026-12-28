@@ -118,7 +118,7 @@ private:
         own::Local l;
         TYPEPTR typ = sym.sym_type;
         SkipTypedefs( typ );
-        l.size = static_cast<int>( TypeSize( front_, typ ) );
+        l.size = static_cast<int>( SizeOfArg( front_, typ ) );   // (TypeSize gives how many elements an array has)
         l.is_volatile = ( sym.mods & FLAG_VOLATILE ) != 0 || ( sym.flags & ( SYM_USED_IN_PRAGMA | SYM_TRY_VOLATILE ) ) != 0;
         l.type = l.size == 1 ? Type::U8 : l.size == 2 ? Type::U16 : Type::Void;
         if( typ->decl_type == TYP_POINTER && l.size == 4 && type_of( typ ) == Type::Far ) l.type = Type::Far;
@@ -154,7 +154,7 @@ private:
     {
         SYM_ENTRY sym;
         SymGet( front_, &sym, function_ );
-        if( FEAttr( front_, static_cast<cg_sym_handle>( function_ ) ) & ( FE_COMMON | FE_NAKED | FE_DLLEXPORT | FE_THREAD_DATA ) ) throw NotTaken( "a function of its own kind" );
+        if( FEAttr( front_, static_cast<cg_sym_handle>( function_ ) ) & ( FE_COMMON | FE_NAKED | FE_THREAD_DATA ) ) throw NotTaken( "a function of its own kind" );
         if( sym.mods & FLAG_SAVEREGS ) throw NotTaken( "_saveregs" );
         TYPEPTR typ = sym.sym_type;
         SkipTypedefs( typ );
