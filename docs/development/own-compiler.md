@@ -49,9 +49,10 @@ C source -> front (Open Watcom's) -> the function's typed tree -> codegen16 (our
 - It is used only with `-zmsc`; without it the compiler is Open Watcom's, unchanged.
 
 **Whose code it is.** Open Watcom's files keep their licence (Sybase Open Watcom Public License 1.0), their notices and their entry in
-[NOTICE](../../NOTICE), and every change to them is in this repository. `codegen16` is written from scratch. Microsoft's compilers are studied from
-outside: C goes in, the code that comes out is read, and a rule is written that gives the same. Nothing of theirs, source, program or decompiled
-source, is in the repository.
+[NOTICE](../../NOTICE), and every change to them is in this repository. `codegen16` is our own code. Until 28 December 2026 Microsoft's compilers
+were studied from outside only: C goes in, the code that comes out is read, and a rule is written that gives the same. Since then their decompiled
+programs are read as well, to learn a rule faster; the rule is put in our own words, written as our own code, and checked against what their compiler
+makes. Nothing of theirs, source, program or decompiled source, is copied into the repository.
 
 ## How a step is measured
 
