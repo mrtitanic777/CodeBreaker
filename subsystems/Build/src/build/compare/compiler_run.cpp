@@ -38,7 +38,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall) {}
+    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -367,6 +367,10 @@ private:
         }
         const std::string_view storage = pick(4) ? "" : "static ", drawn = one_of(kKinds);
         const std::string_view kind = with_fastcall_ && drawn == "_near " ? "_near _fastcall " : with_fastcall_ && drawn.empty() ? "_fastcall " : with_stdcall_ && drawn.empty() ? "_stdcall " : with_stdcall_ && drawn == "_near " ? "_near _stdcall " : drawn;
+        if (with_pragma_ && (kind.empty() || kind == "_near " || kind == "_stdcall ") && pick(3)) {
+            static constexpr std::string_view kRegisters[] = {"[ax]", "[dx]", "[bx]", "[ax] [dx]", "[ax] [bx]", "[dx] [bx]", "[ax] [dx] [bx]"};
+            program_.source += std::format("#pragma aux {} \"_*\" parm routine {} modify [ax bx cx dx es];\n", f.name, one_of(kRegisters));
+        }
         program_.source += std::format("{}{} {}{}({}) {{\n", storage, f.result, kind, f.name, parameters.empty() ? "void" : parameters);
         indent_ = 1;
         const int locals = 1 + pick(4);
@@ -387,8 +391,10 @@ private:
 
     std::mt19937 random_;
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
+    static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
+    bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;

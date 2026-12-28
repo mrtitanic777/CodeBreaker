@@ -75,10 +75,35 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   Microsoft's does not (it takes `case -3` for an `unsigned char` of 253).
 - A function our generator does not take yet goes to Open Watcom's. With `_fastcall` that is an error: Open Watcom's passes the arguments in other
   registers, and a caller made by another compiler would not agree with it.
+  From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
+  of rebuilt modules has them.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
 every step, because the same bytes on small functions do not prove the others right: random programs must give the right results, and CodeBreaker's own check of rebuilt 16-bit modules must not find more differences than before.
+
+## Whole modules
+
+`CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) use WinCompiler. It is off by default. `CB_OWN_CODE_WHY=1` names each
+function our generator does not take, and why.
+
+The decompiler's C is not Microsoft's C: its functions are `__stdcall`, or have the registers of their arguments named by a pragma, and read SS and DS
+through small functions made in place. Our generator takes these as well: a named register gets its argument last, after those on the stack are pushed in the
+convention's order.
+
+| Module | Functions | By our generator | Exports that do what the original's do |
+|---|---|---|---|
+| `SHELL.DLL` | 113 | 111 | 26 of 26 |
+| `VER.DLL` | 31 | 29 | 16 of 16 |
+| `LZEXPAND.DLL` | 45 | 45 | 31 of 31 |
+
+The exports are called with zeros only, so this says little about what they do with real arguments; the functions' own comparison does that.
+
+Far pointers are ordered by their offsets alone, as Microsoft C does it. A variable `_based(_segname("X"))` is read through ES, loaded from `seg X`; Microsoft's
+compiler loads ES from a word in the data segment where the variable is used once, which ours does not do yet.
+
+`SHELL.DLL` begins its far functions with `push ds; pop ax; nop`. Visual C++ 1.52c wrote that with no switch tried (it writes `mov ax,ds; nop`), so an older Microsoft C
+probably made it; that is not confirmed. `NETDI.DLL`, `SETUPX.DLL`, `SUWIN.EXE` and `SYSDETMG.DLL` have the newer form and are better to measure against.
 
 ## Which variable is in SI
 

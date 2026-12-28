@@ -28,7 +28,8 @@ CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
     std::mutex adding;
     cb::parallel::ThreadPool pool(4);
     cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const auto seed = static_cast<std::uint32_t>(1 + i / switches.size());
+        // (the later ones have functions as the C of a rebuilt module has them: that take their arguments off the stack, or have them in named registers)
+        const auto seed = static_cast<std::uint32_t>(1 + i / switches.size() + (i / switches.size() < kPrograms / 2 ? 0 : 3'000'000));
         const run::Verdict v = run::difference(run::random_program(seed), switches[i % switches.size()]);
         if (v.not_judged.empty()) ++judged;
         if (v.differs.empty()) return;

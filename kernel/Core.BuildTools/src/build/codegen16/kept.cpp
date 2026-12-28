@@ -165,11 +165,14 @@ private:
         const bool turned = second_first(e);
         for (const Node* k : {turned ? e.b : direct ? nullptr : e.a, turned ? e.a : e.b, e.c})
             if (k) walk(*k);
-        // (as they are pushed)
-        if (e.pascal || !e.registers.empty())
-            for (const Node* k : e.arguments) walk(*k);
-        else
-            for (const Node* k : e.arguments | std::views::reverse) walk(*k);
+        // (as they are pushed, and then those in registers)
+        const auto in_register = [&](std::size_t i) { return !e.registers.empty() && e.registers[i] >= 0; };
+        for (std::size_t n = 0; n < e.arguments.size(); ++n) {
+            const std::size_t i = e.pascal ? n : e.arguments.size() - 1 - n;
+            if (!in_register(i)) walk(*e.arguments[i]);
+        }
+        for (std::size_t i = 0; i < e.arguments.size(); ++i)
+            if (in_register(i)) walk(*e.arguments[i]);
         if (direct && e.op != Op::Load) write(variable(e.a->local));
     }
 

@@ -824,8 +824,6 @@ private:
             Registers registers( convention );
             for( std::size_t i = 0; i < n->arguments.size(); ++i )
                 n->registers.push_back( registers.take( n->arguments[i]->type, pointers[i] ) );
-            if( !n->pascal && std::ranges::count_if( n->registers, []( std::int8_t r ) { return( r < 0 ); } ) > 1 ) throw NotTaken( "arguments in registers, and others from the last to the first" );
-            n->pascal = true;
         }
         if( chain->op.opr == OPR_FUNCNAME ) {
             if( IsInLineFunc( front_, called ) ) throw NotTaken( "a call made in place" );

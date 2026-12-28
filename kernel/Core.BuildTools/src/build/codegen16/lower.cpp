@@ -2006,11 +2006,10 @@ private:
 
     void call(const Node& e) {
         int bytes = 0;
-        if (e.pascal) {
-            for (std::size_t i = 0; i < e.arguments.size(); ++i)
-                if (e.registers.empty() || e.registers[i] < 0) bytes += push(*e.arguments[i]);
-        } else
-            for (auto a = e.arguments.rbegin(); a != e.arguments.rend(); ++a) bytes += push(**a);
+        for (std::size_t n = 0; n < e.arguments.size(); ++n) {
+            const std::size_t i = e.pascal ? n : e.arguments.size() - 1 - n;
+            if (e.registers.empty() || e.registers[i] < 0) bytes += push(*e.arguments[i]);
+        }
         const Loaded loaded = work_out_registers(e);
         const Node& target = *e.a;
         if (target.op == Op::CodeAddress) {
