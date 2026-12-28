@@ -28,6 +28,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The decompiler no longer goes round without end on an array of the stack walked from its end** (2026-12-28): it moved the array's start down again and
   again, for up to 4 MB, and often gave the function up. `DOSMGR.VXD` of Windows 95 took 1.1 GB and takes 29 MB; `TSD32.DLL` took 42 seconds and takes 2, and has
   a function its C lacked. Found by decompiling all of Windows 95 on Windows XP.
+- **Whole folders are decompiled in one go** (2026-12-28): `codebreaker decompile FOLDER --out FOLDER`, or several programs one after the other. CodeBreaker
+  gets ready once, not once a program, which was most of a small program's time; it works on as many at once as there are processors and memory for, does a file
+  that is there twice once, and goes on when one program fails. Each program's C is what decompiling it alone gives: programs seen for the first time in one
+  go lend each other no function names. Several copies of CodeBreaker that start together on a new knowledge base wait for each other; one could be refused.
+- **The first check of a program's C++ takes about half the processor time on Windows** (2026-12-28): Visual Studio's setup script, some 80 programs, ran for
+  each compile and runs once now.
 - **Less is worked out twice** (2026-12-28): what a 16-bit function takes in registers, and which functions of a 32-bit program are a runtime library's, are
   found once. `KRNL386.EXE` takes a seventh less processor time.
 - **The names of Windows are known on every computer** (2026-12-27): the C of a 16-bit Windows program said `GLOBALALLOC` where Open Watcom was not installed,

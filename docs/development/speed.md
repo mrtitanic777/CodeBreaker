@@ -124,6 +124,26 @@ A whole `decompile` command, the same output byte for byte (17 files: 32- and 64
   with GCC and with Visual C++ made the table of prototypes again after each other, seconds of processor time each.
 - **The guard:** `@most=MB,SECONDS` in `tools/tests/exe_gate/cases.txt` fails a command that takes more than about twice what it does now.
 
+### Many programs, and the engine tuned (2026-12-28)
+
+38 small programs of Windows 95 (2 to 90 KB), the same output byte for byte, one job at a time:
+
+| | Processor time |
+|---|---:|
+| A start of `codebreaker decompile` for each | 141 s |
+| `codebreaker decompile FOLDER` | 93 s |
+
+148 programs up to 3 MB, eight side by side: 1,094 s one by one, 760 s together with the tuned engine.
+
+- **A start costs 2.6 s of processor time** however small the program: the tables of names, the signatures, the processor's description. Copies of
+  the program (`engine/decompile_many.hpp`) read them once and take one program after the other; one that holds too much memory ends and another goes on.
+- **What a module's calls and structures are read from is worked out once** (`KitEnvironment::method_names`, `recover_structures`), and an instruction of a
+  16-bit program is decoded once (`Code16::decode`).
+- **The engine is compiled by a record of itself at work** in a GCC build with `tools/Scripts/src/speed/tuned_engine.sh`: 5 to 9% less for a bigger program,
+  nothing for a tiny one.
+- **A profile without the program's private symbols misleads:** it gave the time of unnamed functions to the nearest exported name (`Regex::match`, 60%
+  of a 16-bit file's), which describing such a file does not use.
+
 ### Modules, writers, emulators
 
 Measured 2026-11-14, cold and warm (`measure`, fresh state folder):

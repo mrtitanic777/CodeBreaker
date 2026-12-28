@@ -137,7 +137,7 @@ public:
     std::optional<std::int64_t> pe_function_pop(const stdfs::path& module, std::uint32_t rva) override {
         return widen(sizes_.pe_function_pop(module, rva));
     }
-    std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
+    std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return env_.method_names(module); }
     std::map<core16::Va, std::string> recovered_names(const stdfs::path& module) override {
         std::map<core16::Va, std::string> out;
         for (const auto& [va, name] : env_.recovered_names(module)) out.emplace(static_cast<core16::Va>(va), name);
@@ -198,6 +198,16 @@ struct KitEnvironment::Impl {
         std::map<std::string, std::pair<std::string, std::string>> functions;
     };
     std::optional<Identified32> identified;
+    // The names of the methods in the virtual tables of the 32-bit module last asked for, and the structures its functions use: both are read of the same
+    // analysis of the whole program, made once.
+    struct Analysed32 {
+        std::string of;   // the module, its size and time
+        std::map<core16::Va, std::string> methods;
+        std::optional<std::vector<decompile::struct_text::Structure>> structures;
+    };
+    std::mutex analysed_lock;
+    std::optional<Analysed32> analysed;
+    Analysed32& analysed32(const stdfs::path& module);
     std::map<stdfs::path, std::unordered_map<std::string, toolchain::watcom::NumberedImport>> numbered;   // by module: what the description said
 
     // PowerPC images read (the last few: the facts, the functions and the names are asked in turn for one), and what names their functions.
@@ -271,12 +281,12 @@ std::map<std::string, std::string> KitEnvironment::import_dlls(const stdfs::path
 
 std::optional<std::uint32_t> KitEnvironment::argument_bytes(std::string_view dll, std::string_view name) { return impl_->sizes.stack_bytes(dll, name); }
 
-std::optional<std::vector<decompile::struct_text::Structure>> KitEnvironment::recover_structures(const stdfs::path& module) {
+namespace {
+
+std::optional<std::vector<decompile::struct_text::Structure>> structures_of(analyze::Image& image, const analyze::call_graph::Graph& graph,
+                                                                            const analyze::ConventionFacts& conventions) {
     namespace st = decompile::struct_text;
     try {   // (the analysis may throw: the plan is then empty)
-        analyze::Image image = analyze::image::load_pe(formats::pe::Image::open(module));
-        const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
-        const analyze::ConventionFacts conventions = analyze::conventions::summary(analyze::conventions::functions(image, graph));
         std::vector<st::Structure> out;
         for (const analyze::structures::Structure& s : analyze::structures::recover(image, graph, conventions)) {
             st::Structure t;
@@ -291,6 +301,33 @@ std::optional<std::vector<decompile::struct_text::Structure>> KitEnvironment::re
     } catch (const Error&) {
         return std::nullopt;
     }
+}
+
+}  // namespace
+
+KitEnvironment::Impl::Analysed32& KitEnvironment::Impl::analysed32(const stdfs::path& module) {
+    const std::string of = std::format("{}|{}|{}", fs::to_text(module), stdfs::file_size(module), fs::last_write_time(module).time_since_epoch().count());
+    if (analysed && analysed->of == of) return *analysed;
+    analysed.emplace().of = of;
+    try {
+        analyze::Image image = analyze::image::load_pe(formats::pe::Image::open(module));
+        const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
+        const analyze::ConventionFacts conventions = analyze::conventions::summary(analyze::conventions::functions(image, graph));
+        analysed->structures = structures_of(image, graph, conventions);
+        analysed->methods = analyze::classes::module_method_names(image, graph, conventions);
+    } catch (const std::exception&) {   // isolation boundary: a module whose analysis fails has no such names and no structures
+    }
+    return *analysed;
+}
+
+std::map<core16::Va, std::string> KitEnvironment::method_names(const stdfs::path& module) {
+    const std::lock_guard hold(impl_->analysed_lock);
+    return impl_->analysed32(module).methods;
+}
+
+std::optional<std::vector<decompile::struct_text::Structure>> KitEnvironment::recover_structures(const stdfs::path& module) {
+    const std::lock_guard hold(impl_->analysed_lock);
+    return impl_->analysed32(module).structures;
 }
 
 decompile::describe::PowerPcFacts KitEnvironment::powerpc_facts(const stdfs::path& module) {

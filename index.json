@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25519,
-      "publicHeaderLines": 8463,
+      "lines": 25520,
+      "publicHeaderLines": 8464,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -620,8 +620,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6730,
-      "publicHeaderLines": 1560,
+      "lines": 6738,
+      "publicHeaderLines": 1563,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 699
     },
@@ -687,10 +687,10 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 396,
-      "publicHeaderLines": 76,
+      "lines": 415,
+      "publicHeaderLines": 80,
       "largestFile": "src/sqlite.cpp",
-      "largestFileLines": 208
+      "largestFileLines": 223
     },
     {
       "binary": "Core.Decompiler.lib",
@@ -795,10 +795,10 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 587,
+      "lines": 630,
       "publicHeaderLines": 108,
       "largestFile": "src/knowledge_base.cpp",
-      "largestFileLines": 434
+      "largestFileLines": 455
     },
     {
       "binary": "Core.Store.lib",
@@ -1146,8 +1146,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14546,
-      "publicHeaderLines": 2375,
+      "lines": 14551,
+      "publicHeaderLines": 2377,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1084
     },
@@ -1258,9 +1258,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 116,
-      "lines": 43205,
-      "publicHeaderLines": 3963,
+      "files": 117,
+      "lines": 43358,
+      "publicHeaderLines": 3995,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1503,9 +1503,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 198,
-      "lines": 30998,
-      "publicHeaderLines": 3401,
+      "files": 201,
+      "lines": 31565,
+      "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -2325,7 +2325,7 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48578,
+      "lines": 48581,
       "publicHeaderLines": 5351,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1651290,
+    "lines": 1652089,
     "exports": 112
   }
 }

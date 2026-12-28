@@ -206,6 +206,7 @@ The output is the same.
 | `CB_LITTLE_MEMORY` | flag | Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same |
 | `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
+| `CB_NAMES_NOT_FROM` | path | A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
 | `CB_NO_BACKDROP` | flag | The window: no translucent backdrop (Windows), no clear corners or shadow (Linux) |
 | `CB_NO_KEPT_MACHINES` | flag | Win16 runs: open a machine for every run, not keep them from one to the next (the same results, slower) |

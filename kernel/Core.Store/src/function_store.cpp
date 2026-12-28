@@ -161,7 +161,7 @@ std::shared_ptr<FunctionStoreModule> module_db(Impl& impl, std::string_view modu
     } else {
         fs::make_dirs(impl.folder);
         made->db.emplace(sql::Database::open(file, kBusy));
-        (void)made->db->query("PRAGMA journal_mode=WAL");
+        made->db->share();
         made->db->exec("PRAGMA synchronous=NORMAL");
         sql::Database::Transaction tx(*made->db);
         for (const char* stmt : kModuleSchema) made->db->exec(stmt);
@@ -307,7 +307,7 @@ FunctionStore::FunctionStore(stdfs::path index_file, stdfs::path folder, bool re
     }
     fs::make_dirs(impl_->index_path.parent_path());
     impl_->index.emplace(sql::Database::open(impl_->index_path, kBusy));
-    (void)impl_->index->query("PRAGMA journal_mode=WAL");
+    impl_->index->share();
     impl_->index->exec("PRAGMA synchronous=NORMAL");
     for (const char* stmt : kIndexSchema) impl_->index->exec(stmt);
 }

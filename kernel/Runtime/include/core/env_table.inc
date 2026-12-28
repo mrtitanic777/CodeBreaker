@@ -115,6 +115,7 @@
 {"XEDK", P, W, "The Xbox 360 SDK folder (read when a game's SDK headers are needed)"},
 
 // ===== speed, and the game runtime (its rows carry their own effect) =====================================================
+{"CB_NAMES_NOT_FROM", P, S, "A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first"},
 {"CB_JOBS", N, S, "How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each)"},
 {"CB_LITTLE_MEMORY", F, S, "Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same"},
 {"CB_LOW_LOAD", F, S, "Keep the machine usable: cap parallel jobs and lower their priority"},

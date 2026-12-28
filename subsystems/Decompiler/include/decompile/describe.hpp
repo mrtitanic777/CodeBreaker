@@ -241,8 +241,14 @@ public:
     }
 
 private:
+    std::vector<Insn> decode_kept(std::int64_t a, std::int64_t b, std::size_t count) const;
+
     Bytes bytes_;
     mutable std::unordered_map<std::int64_t, std::unique_ptr<Insn>> seen_;   // lookup only; null: not an instruction
+    // The instructions decoded with their operands, and where each address's is in them (its place and one; 0: not decoded yet). Every fact read of a
+    // function asks for its code anew: that was half of what describing a 16-bit program took.
+    mutable std::vector<Insn> kept_;
+    mutable std::vector<std::uint32_t> place_;
     mutable std::unordered_map<std::int64_t, RegisterArguments> taken_;      // lookup only
 };
 

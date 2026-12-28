@@ -12,6 +12,7 @@
 #include "decompile/decompiler.hpp"
 #include "formats/dos.hpp"
 #include "jobs/workers.hpp"
+#include "engine/decompile_many.hpp"
 #include "engine/judge_program.hpp"
 #include "engine/pipeline_world.hpp"
 #include "source/placement.hpp"
@@ -70,16 +71,67 @@ std::optional<stdfs::path> World::find(std::string_view module) {
     return corpus().retail(module);
 }
 
-// ---- decompile <module> [--out FILE] ---------------------------------------------------------------------------------------
+// ---- decompile <module|folder>... [--out FILE|FOLDER] ---------------------------------------------------------------------------------------
+
+namespace {
+
+// More than one program, or a folder: decompile_many. Nullopt for one program, which decompile::decompiler::command does.
+std::optional<int> decompile_several(World& world, const std::vector<std::string>& words) {
+    std::vector<std::string> modules;
+    std::optional<stdfs::path> out;
+    decompile_many::Options options;
+    bool folder = false;
+    std::vector<stdfs::path> programs;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::string& word = words[i];
+        if (word == "--help" || word == "-h") return std::nullopt;
+        if (word == "--out" || word == "-o") {
+            if (i + 1 == words.size()) throw UsageError(word + " needs a folder");
+            out = fs::from_text(words[++i]);
+        } else if (word == "--by-class") {
+            options.by_class = true;
+        } else {
+            modules.push_back(word);
+            std::error_code ec;
+            folder = folder || stdfs::is_directory(fs::from_text(word), ec);
+        }
+    }
+    if (!folder && modules.size() < 2) return std::nullopt;
+    for (const std::string& module : modules) {
+        if (module.starts_with("--")) throw UsageError("decompile does not know '" + module + "' (codebreaker decompile --help)");
+        std::error_code ec;
+        if (const stdfs::path as_given = fs::from_text(module); stdfs::is_directory(as_given, ec)) {
+            const std::vector<stdfs::path> found = decompile_many::programs_in(as_given);
+            programs.insert(programs.end(), found.begin(), found.end());
+        } else if (const std::optional<stdfs::path> path = world.corpus().retail(module)) {
+            programs.push_back(*path);
+        } else {
+            throw UsageError("no module '" + module + "'");
+        }
+    }
+    std::set<stdfs::path> seen;
+    std::erase_if(programs, [&](const stdfs::path& p) { return !seen.insert(p).second; });
+    if (programs.empty()) throw UsageError("no program to decompile there");
+    const std::vector<decompile_many::Item> items = decompile_many::placed(programs, out);
+    options.new_modules = decompile_many::new_among(items, [&](const stdfs::path& p) { return world.corpus().sha(p); },
+                                                    [&](const std::string& hash) { return !world.kit().knowledge().store().bodies(hash).empty(); });
+    const decompile_many::Summary made = decompile_many::run(world.config(), jobs::WorkerLauncher::for_this_program(), items, options,
+                                                             [](std::string_view line) { cb::out("{}\n", line); });
+    cb::out("{} of {} programs decompiled{}\n", made.done, programs.size(), made.copies ? std::format(" ({} the same file as another)", made.copies) : std::string());
+    return made.failed ? 1 : 0;
+}
+
+}  // namespace
 
 cli::Command decompile(const Environment& environment) {
     cli::Command declared{"decompile",
                           "decompile any module the corpus or a path names, and write its functions as C",
-                          {cli::Positional{"args", "<module> [--out FILE]", false, true}},
+                          {cli::Positional{"args", "<module|folder>... [--out FILE|FOLDER]", false, true}},
                           {}, {}, "Reconstruct", "Nothing is built or judged; `module` does that."};
     declared.passthrough = true;
     return in_world(std::move(declared), environment, [](World& world, const cli::Args& args) {
         const std::vector<std::string> words = args.values("args");
+        if (const std::optional<int> code = decompile_several(world, words)) return *code;
         return decompile::decompiler::command(world.kit().decompiler(), world.corpus(), world.converted(), words);
     });
 }

@@ -331,7 +331,7 @@ Database open_cache_file(const stdfs::path& file) {
             const std::vector<Row> tables = db.query("SELECT name FROM sqlite_master WHERE name='entry'");
             if (tables.empty()) {
                 db.exec("PRAGMA auto_vacuum=INCREMENTAL");   // (a new file only: rows deleted give the space back)
-                db.query("PRAGMA journal_mode=WAL");         // (workers read while one writes)
+                db.share();                                  // (workers read while one writes)
                 db.exec("PRAGMA synchronous=NORMAL");
                 // The time of use is a table of its own: renewing it must not rewrite a big result.
                 db.exec("CREATE TABLE entry(k TEXT PRIMARY KEY, v BLOB)");

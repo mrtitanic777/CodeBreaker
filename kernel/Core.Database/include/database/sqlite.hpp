@@ -44,6 +44,10 @@ public:
 
     const std::filesystem::path& path() const;
 
+    // Readers work while one writes, from now on and for every connection (write-ahead mode). Waits for others that do the same to a new file:
+    // SQLite refuses all but one of them at once, whatever `busy_timeout` says.
+    void share();
+
     // Run a statement to its end, discarding any rows.
     void exec(std::string_view sql, const std::vector<Value>& params = {});
     // Run a statement and return all its rows.
