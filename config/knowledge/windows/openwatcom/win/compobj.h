@@ -1,0 +1,66 @@
+/* compobj.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+typedef IStream FAR *LPSTREAM;
+#define MARSHALINTERFACE_MIN 40
+typedef struct FARSTRUCT _LARGE_INTEGER { DWORD LowPart; LONG HighPart; } LARGE_INTEGER;
+typedef LARGE_INTEGER *PLARGE_INTEGER;
+typedef struct FARSTRUCT _ULARGE_INTEGER { DWORD LowPart; DWORD HighPart; } ULARGE_INTEGER;
+typedef ULARGE_INTEGER *PULARGE_INTEGER;
+typedef struct FARSTRUCT tagFILETIME { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME;
+typedef struct FARSTRUCT GUID { DWORD Data1; WORD Data2; WORD Data3; BYTE Data4[8]; } GUID;
+typedef IID FAR *LPIID;
+typedef CLSID FAR *LPCLSID;
+#define CLSCTX_ALL (CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER | CLSCTX_LOCAL_SERVER)
+#define CLSCTX_INPROC (CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER)
+#define CLSCTX_SERVER (CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER)
+typedef struct tagINTERFACEINFO { interface IUnknown FAR *pUnk; IID iid; WORD wMethod; } INTERFACEINFO;
+typedef INTERFACEINFO FAR *LPINTERFACEINFO;
+typedef IUnknown FAR *LPUNKNOWN;
+typedef IClassFactory FAR *LPCLASSFACTORY;
+typedef IMalloc FAR *LPMALLOC;
+typedef IMarshal FAR *LPMARSHAL;
+typedef IStdMarshalInfo FAR *LPSTDMARSHALINFO;
+typedef IMessageFilter FAR *LPMESSAGEFILTER;
+typedef IExternalConnection FAR *LPEXTERNALCONNECTION;
+typedef IEnumString FAR *LPENUMSTRING;
+typedef IEnumUnknown FAR *LPENUMUNKNOWN;
+STDAPI DllCanUnloadNow( void );
+STDAPI DllGetClassObject( REFCLSID, REFIID, LPVOID FAR * );
+STDAPI CLSIDFromProgID( LPCSTR, LPCLSID );
+STDAPI CLSIDFromString( LPSTR, LPCLSID );
+STDAPI_( DWORD ) CoBuildVersion( VOID );
+STDAPI CoCreateGuid( GUID FAR * );
+STDAPI CoCreateInstance( REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID FAR * );
+STDAPI CoCreateStandardMalloc( DWORD, IMalloc FAR * FAR * );
+STDAPI CoDisconnectObject( LPUNKNOWN, DWORD );
+STDAPI_( BOOL ) CoDosDateTimeToFileTime( WORD, WORD, FILETIME FAR * );
+STDAPI CoFileTimeNow( FILETIME FAR * );
+STDAPI_( BOOL ) CoFileTimeToDosDateTime( FILETIME FAR *, LPWORD, LPWORD );
+STDAPI_( void ) CoFreeAllLibraries( void );
+STDAPI_( void ) CoFreeLibrary( HINSTANCE );
+STDAPI_( void ) CoFreeUnusedLibraries( void );
+STDAPI CoGetClassObject( REFCLSID, DWORD, LPVOID, REFIID, LPVOID FAR * );
+STDAPI_( DWORD ) CoGetCurrentProcess( void );
+STDAPI CoGetMalloc( DWORD, LPMALLOC FAR * );
+STDAPI CoGetStandardMarshal( REFIID, LPUNKNOWN, DWORD, LPVOID, DWORD, LPMARSHAL FAR * );
+STDAPI CoGetTreatAsClass( REFCLSID, LPCLSID );
+STDAPI CoInitialize( LPMALLOC );
+STDAPI_( BOOL ) CoIsHandlerConnected( LPUNKNOWN );
+STDAPI_( BOOL ) CoIsOle1Class( REFCLSID );
+STDAPI_( HINSTANCE ) CoLoadLibrary( LPSTR, BOOL );
+STDAPI CoLockObjectExternal( LPUNKNOWN, BOOL, BOOL );
+STDAPI CoMarshalHresult( LPSTREAM, HRESULT );
+STDAPI CoMarshalInterface( LPSTREAM, REFIID, LPUNKNOWN, DWORD, LPVOID, DWORD );
+STDAPI CoRegisterClassObject( REFCLSID, LPUNKNOWN, DWORD, DWORD, LPDWORD );
+STDAPI CoRegisterMessageFilter( LPMESSAGEFILTER, LPMESSAGEFILTER FAR * );
+STDAPI CoReleaseMarshalData( LPSTREAM );
+STDAPI CoRevokeClassObject( DWORD );
+STDAPI CoTreatAsClass( REFCLSID, REFCLSID );
+STDAPI_( void ) CoUninitialize( void );
+STDAPI CoUnmarshalHresult( LPSTREAM, HRESULT FAR * );
+STDAPI CoUnmarshalInterface( LPSTREAM, REFIID, LPVOID FAR * );
+STDAPI IIDFromString( LPSTR, LPIID );
+STDAPI_( BOOL ) IsEqualGUID( REFGUID, REFGUID );
+STDAPI ProgIDFromCLSID( REFCLSID, LPSTR FAR * );
+STDAPI StringFromCLSID( REFCLSID, LPSTR FAR * );
+STDAPI_( int ) StringFromGUID2( REFGUID, LPSTR, int );
+STDAPI StringFromIID( REFIID, LPSTR FAR * );

@@ -774,8 +774,8 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4722,
-      "publicHeaderLines": 981,
+      "lines": 4736,
+      "publicHeaderLines": 986,
       "largestFile": "src/store.cpp",
       "largestFileLines": 689
     },
@@ -1259,7 +1259,7 @@
       "exports": [],
       "linked": true,
       "files": 116,
-      "lines": 42681,
+      "lines": 42682,
       "publicHeaderLines": 3936,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30981,
+      "lines": 30982,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1871,8 +1871,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 275,
-      "lines": 58460,
+      "files": 276,
+      "lines": 58660,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1909,7 +1909,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16724,
+      "lines": 16737,
       "publicHeaderLines": 2832,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649520,
+    "lines": 1649749,
     "exports": 112
   }
 }

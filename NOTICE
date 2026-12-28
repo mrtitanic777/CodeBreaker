@@ -25,6 +25,8 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                changes, is in those folders (in the repository and in every download) and at
                                https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
                                changed and when: OPEN_WATCOM.md in each folder.
+  - config/knowledge/windows/openwatcom    declarations from Open Watcom's Windows headers, read as data and compiled into nothing
+                               (Sybase Open Watcom Public License 1.0; LICENSE.txt and README.md beside them)
   - subsystems/DotNet/src/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; subsystems/DotNet/src/decompiler/NOTICE)
   - subsystems/DotNet/src/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
                                subsystems/DotNet/src/metadata/NOTICE)

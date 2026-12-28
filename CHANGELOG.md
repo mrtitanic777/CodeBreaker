@@ -20,6 +20,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `CB_LITTLE_MEMORY=1`) it works on one function's tree at a time and runs one C++ compiler at a time; what it writes is the same.
 - **A table taken for code no longer costs 370 MB** (2026-12-27): the decompiler looks ahead at where a long function leads before it keeps any of it, and
   gives up at once what it could only have given up at the end.
+- **The names of Windows are known on every computer** (2026-12-27): the C of a 16-bit Windows program said `GLOBALALLOC` where Open Watcom was not installed,
+  and `GlobalAlloc` where it was, for the names, constants and structures were read from its headers. CodeBreaker carries what it reads of them now.
 - **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence
   was saved as "no errors". It is run again, and if that fails too the program says that it is unchecked. Verdicts saved before are made again.
 - **Two faults of 16-bit decompiling found by installing Windows 95 from rebuilt files** (2026-12-27): a Windows function that takes its arguments off the stack and puts

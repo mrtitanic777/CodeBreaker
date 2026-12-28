@@ -1,0 +1,115 @@
+/* shellapi.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+#pragma pack( __push, 1 )
+DECLARE_HANDLE( HDROP );
+#define SE_ERR_SHARE 26
+#define SE_ERR_ASSOCINCOMPLETE 27
+#define SE_ERR_DDETIMEOUT 28
+#define SE_ERR_DDEFAIL 29
+#define SE_ERR_DDEBUSY 30
+#define SE_ERR_NOASSOC 31
+typedef struct _DRAGINFOA { UINT uSize; POINT pt; BOOL fNC; LPSTR lpFileList; DWORD grfKeyState; } DRAGINFOA;
+typedef DRAGINFOA *LPDRAGINFOA;
+typedef struct _DRAGINFOW { UINT uSize; POINT pt; BOOL fNC; LPWSTR lpFileList; DWORD grfKeyState; } DRAGINFOW;
+typedef DRAGINFOW *LPDRAGINFOW;
+typedef struct _AppBarData { DWORD cbSize; HWND hWnd; UINT uCallbackMessage; UINT uEdge; RECT rc; LPARAM lParam; } APPBARDATA;
+typedef APPBARDATA *PAPPBARDATA;
+typedef struct _SHFILEOPSTRUCTA { HWND hwnd; UINT wFunc; LPCSTR pFrom; LPCSTR pTo; FILEOP_FLAGS fFlags; BOOL fAnyOperationsAborted; LPVOID hNameMappings; LPCSTR lpszProgressTitle; } SHFILEOPSTRUCTA;
+typedef SHFILEOPSTRUCTA *LPSHFILEOPSTRUCTA;
+typedef struct _SHFILEOPSTRUCTW { HWND hwnd; UINT wFunc; LPCWSTR pFrom; LPCWSTR pTo; FILEOP_FLAGS fFlags; BOOL fAnyOperationsAborted; LPVOID hNameMappings; LPCWSTR lpszProgressTitle; } SHFILEOPSTRUCTW;
+typedef SHFILEOPSTRUCTW *LPSHFILEOPSTRUCTW;
+typedef struct _SHNAMEMAPPINGA { LPSTR pszOldPath; LPSTR pszNewPath; int cchOldPath; int cchNewPath; } SHNAMEMAPPINGA;
+typedef SHNAMEMAPPINGA *LPSHNAMEMAPPINGA;
+typedef struct _SHNAMEMAPPINGW { LPWSTR pszOldPath; LPWSTR pszNewPath; int cchOldPath; int cchNewPath; } SHNAMEMAPPINGW;
+typedef SHNAMEMAPPINGW *LPSHNAMEMAPPINGW;
+typedef struct _SHELLEXECUTEINFOA { DWORD cbSize; ULONG fMask; HWND hwnd; LPCSTR lpVerb; LPCSTR lpFile; LPCSTR lpParameters; LPCSTR lpDirectory; int nShow; HINSTANCE hInstApp; void *lpIDList; LPCSTR lpClass; HKEY hkeyClass; DWORD dwHotKey; union { HANDLE hIcon; #if (NTDDI_VERSION >= 0x05000000) HANDLE hMonitor; #endif } DUMMYUNIONNAME; HANDLE hProcess; } SHELLEXECUTEINFOA;
+typedef SHELLEXECUTEINFOA *LPSHELLEXECUTEINFOA;
+typedef struct _SHELLEXECUTEINFOW { DWORD cbSize; ULONG fMask; HWND hwnd; LPCWSTR lpVerb; LPCWSTR lpFile; LPCWSTR lpParameters; LPCWSTR lpDirectory; int nShow; HINSTANCE hInstApp; void *lpIDList; LPCWSTR lpClass; HKEY hkeyClass; DWORD dwHotKey; union { HANDLE hIcon; #if (NTDDI_VERSION >= 0x05000000) HANDLE hMonitor; #endif } DUMMYUNIONNAME; HANDLE hProcess; } SHELLEXECUTEINFOW;
+typedef SHELLEXECUTEINFOW *LPSHELLEXECUTEINFOW;
+typedef struct _SHCREATEPROCESSINFOW { DWORD cbSize; ULONG fMask; HWND hwnd; LPCWSTR pszFile; LPCWSTR pszParameters; LPCWSTR pszCurrentDirectory; HANDLE hUserToken; LPSECURITY_ATTRIBUTES lpProcessAttributes; LPSECURITY_ATTRIBUTES lpThreadAttributes; BOOL bInheritHandles; DWORD dwCreationFlags; LPSTARTUPINFOW lpStartupInfo; LPPROCESS_INFORMATION lpProcessInformation; } SHCREATEPROCESSINFOW;
+typedef SHCREATEPROCESSINFOW *PSHCREATEPROCESSINFOW;
+typedef struct ASSOCIATIONELEMENT_ { ASSOCCLASS ac; HKEY hkClass; PCWSTR pszClass; } ASSOCIATIONELEMENT;
+typedef struct _SHQUERYRBINFO { DWORD cbSize; __int64 i64Size; __int64 i64NumItems; } SHQUERYRBINFO;
+typedef SHQUERYRBINFO *LPSHQUERYRBINFO;
+typedef struct _NOTIFYICONDATAA { DWORD cbSize; HWND hWnd; UINT uID; UINT uFlags; UINT uCallbackMessage; HICON hIcon; #if (NTDDI_VERSION >= 0x05000000) CHAR szTip[128]; DWORD dwState; DWORD dwStateMask; CHAR szInfo[256]; union { UINT uTimeout; UINT uVersion; } DUMMYUNIONNAME; CHAR szInfoTitle[64]; DWORD dwInfoFlags; #else CHAR szTip[64]; #endif #if (NTDDI_VERSION >= 0x05010000) GUID guidItem; #endif #if (NTDDI_VERSION >= 0x06000000) HICON hBalloonIcon; #endif } NOTIFYICONDATAA;
+typedef NOTIFYICONDATAA *PNOTIFYICONDATAA;
+typedef struct _NOTIFYICONDATAW { DWORD cbSize; HWND hWnd; UINT uID; UINT uFlags; UINT uCallbackMessage; HICON hIcon; #if (NTDDI_VERSION >= 0x05000000) WCHAR szTip[128]; DWORD dwState; DWORD dwStateMask; WCHAR szInfo[256]; union { UINT uTimeout; UINT uVersion; } DUMMYUNIONNAME; WCHAR szInfoTitle[64]; DWORD dwInfoFlags; #else WCHAR szTip[64]; #endif #if (NTDDI_VERSION >= 0x05010000) GUID guidItem; #endif #if (NTDDI_VERSION >= 0x06000000) HICON hBalloonIcon; #endif } NOTIFYICONDATAW;
+typedef NOTIFYICONDATAW *PNOTIFYICONDATAW;
+typedef struct _NOTIFYICONIDENTIFIER { DWORD cbSize; HWND hWnd; UINT uID; GUID guidItem; } NOTIFYICONIDENTIFIER;
+typedef NOTIFYICONIDENTIFIER *PNOTIFYICONIDENTIFIER;
+typedef struct _SHFILEINFOA { HICON hIcon; int iIcon; DWORD dwAttributes; CHAR szDisplayName[MAX_PATH]; CHAR szTypeName[80]; } SHFILEINFOA;
+typedef struct _SHFILEINFOW { HICON hIcon; int iIcon; DWORD dwAttributes; WCHAR szDisplayName[MAX_PATH]; WCHAR szTypeName[80]; } SHFILEINFOW;
+typedef struct _SHSTOCKICONINFO { DWORD cbSize; HICON hIcon; int iSysImageIndex; int iIcon; WCHAR szPath[MAX_PATH]; } SHSTOCKICONINFO;
+#define SIID_INVALID ((SHSTOCKICONID)-1)
+typedef struct _OPEN_PRINTER_PROPS_INFOA { DWORD dwSize; LPSTR pszSheetName; UINT uSheetIndex; DWORD dwFlags; BOOL bModal; } OPEN_PRINTER_PROPS_INFOA;
+typedef OPEN_PRINTER_PROPS_INFOA *POPEN_PRINTER_PROPS_INFOA;
+typedef struct _OPEN_PRINTER_PROPS_INFOW { DWORD dwSize; LPWSTR pszSheetName; UINT uSheetIndex; DWORD dwFlags; BOOL bModal; } OPEN_PRINTER_PROPS_INFOW;
+typedef OPEN_PRINTER_PROPS_INFOW *POPEN_PRINTER_PROPS_INFOW;
+typedef struct tagNC_ADDRESS { struct NET_ADDRESS_INFO_ *pAddrInfo; USHORT PortNumber; BYTE PrefixLength; } NC_ADDRESS;
+typedef NC_ADDRESS *PNC_ADDRESS;
+SHSTDAPI_( LPWSTR * ) CommandLineToArgvW( LPCWSTR, int * );
+SHSTDAPI_( void ) DragAcceptFiles( HWND, BOOL );
+SHSTDAPI_( void ) DragFinish( HDROP );
+SHSTDAPI_( UINT ) DragQueryFileA( HDROP, UINT, LPSTR, UINT );
+SHSTDAPI_( UINT ) DragQueryFileW( HDROP, UINT, LPWSTR, UINT );
+SHSTDAPI_( BOOL ) DragQueryPoint( HDROP, LPPOINT );
+SHSTDAPI_( HICON ) DuplicateIcon( HINSTANCE, HICON );
+SHSTDAPI_( HICON ) ExtractAssociatedIconA( HINSTANCE, LPSTR, WORD * );
+SHSTDAPI_( HICON ) ExtractAssociatedIconExA( HINSTANCE, LPSTR, WORD *, WORD * );
+SHSTDAPI_( HICON ) ExtractAssociatedIconExW( HINSTANCE, LPWSTR, WORD *, WORD * );
+SHSTDAPI_( HICON ) ExtractAssociatedIconW( HINSTANCE, LPWSTR, WORD * );
+SHSTDAPI_( HICON ) ExtractIconA( HINSTANCE, LPCSTR, UINT );
+SHSTDAPI_( HICON ) ExtractIconW( HINSTANCE, LPCWSTR, UINT );
+SHSTDAPI_( HINSTANCE ) FindExecutableA( LPCSTR, LPCSTR, LPSTR );
+SHSTDAPI_( HINSTANCE ) FindExecutableW( LPCWSTR, LPCWSTR, LPWSTR );
+SHSTDAPI_( INT ) ShellAboutA( HWND, LPCSTR, LPCSTR, HICON );
+SHSTDAPI_( INT ) ShellAboutW( HWND, LPCWSTR, LPCWSTR, HICON );
+SHSTDAPI_( HINSTANCE ) ShellExecuteA( HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, INT );
+SHSTDAPI_( HINSTANCE ) ShellExecuteW( HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT );
+SHSTDAPI_( DWORD ) DoEnvironmentSubstA( LPSTR, UINT );
+SHSTDAPI_( DWORD ) DoEnvironmentSubstW( LPWSTR, UINT );
+SHSTDAPI_( UINT ) ExtractIconExA( LPCSTR, int, HICON *, HICON *, UINT );
+SHSTDAPI_( UINT ) ExtractIconExW( LPCWSTR, int, HICON *, HICON *, UINT );
+SHSTDAPI_( UINT_PTR ) SHAppBarMessage( DWORD, PAPPBARDATA );
+SHSTDAPI_( int ) SHFileOperationA( LPSHFILEOPSTRUCTA );
+SHSTDAPI_( int ) SHFileOperationW( LPSHFILEOPSTRUCTW );
+SHSTDAPI_( void ) SHFreeNameMappings( HANDLE );
+SHSTDAPI_( DWORD_PTR ) SHGetFileInfoA( LPCSTR, DWORD, SHFILEINFOA *, UINT, UINT );
+SHSTDAPI_( DWORD_PTR ) SHGetFileInfoW( LPCWSTR, DWORD, SHFILEINFOW *, UINT, UINT );
+SHSTDAPI_( BOOL ) ShellExecuteExA( SHELLEXECUTEINFOA * );
+SHSTDAPI_( BOOL ) ShellExecuteExW( SHELLEXECUTEINFOW * );
+SHSTDAPI_( BOOL ) Shell_NotifyIconA( DWORD, PNOTIFYICONDATA );
+SHSTDAPI Shell_NotifyIconGetRect( const NOTIFYICONIDENTIFIER *, RECT * );
+SHSTDAPI_( BOOL ) Shell_NotifyIconW( DWORD, PNOTIFYICONDATA );
+SHSTDAPI_( BOOL ) SHCreateProcessAsUserW( PSHCREATEPROCESSINFOW );
+SHSTDAPI SHEmptyRecycleBinA( HWND, LPCSTR, DWORD );
+SHSTDAPI SHEmptyRecycleBinW( HWND, LPCWSTR, DWORD );
+SHSTDAPI_( BOOL ) SHGetDiskFreeSpaceExA( LPCSTR, ULARGE_INTEGER *, ULARGE_INTEGER *, ULARGE_INTEGER * );
+SHSTDAPI_( BOOL ) SHGetDiskFreeSpaceExW( LPCWSTR, ULARGE_INTEGER *, ULARGE_INTEGER *, ULARGE_INTEGER * );
+SHSTDAPI_( BOOL ) SHGetNewLinkInfoA( LPCSTR, LPCSTR, LPSTR, BOOL *, UINT );
+SHSTDAPI_( BOOL ) SHGetNewLinkInfoW( LPCWSTR, LPCWSTR, LPWSTR, BOOL *, UINT );
+SHSTDAPI_( BOOL ) SHInvokePrinterCommandA( HWND, UINT, LPCSTR, LPCSTR, BOOL );
+SHSTDAPI_( BOOL ) SHInvokePrinterCommandW( HWND, UINT, LPCWSTR, LPCWSTR, BOOL );
+SHSTDAPI SHQueryRecycleBinA( LPCSTR, LPSHQUERYRBINFO );
+SHSTDAPI SHQueryRecycleBinW( LPCWSTR, LPSHQUERYRBINFO );
+SHSTDAPI AssocCreateForClasses( ASSOCIATIONELEMENT *, ULONG, REFIID, void ** );
+SHSTDAPI SHEvaluateSystemCommandTemplate( PCWSTR, PWSTR *, PWSTR *, PWSTR * );
+SHSTDAPI SHGetStockIconInfo( SHSTOCKICONID, UINT, SHSTOCKICONINFO * );
+SHSTDAPI SHQueryUserNotificationState( QUERY_USER_NOTIFICATION_STATE * );
+SHSTDAPI SHIsFileAvailableOffline( LPCWSTR, LPDWORD );
+SHSTDAPI SHLoadNonloadedIconOverlayIdentifiers( void );
+SHSTDAPI SHEnumerateUnreadMailAccountsW( HKEY, DWORD, LPWSTR, int );
+SHSTDAPI SHGetUnreadMailCountW( HKEY, LPCWSTR, DWORD *, FILETIME *, LPWSTR, int );
+SHSTDAPI SHSetUnreadMailCountW( LPCWSTR, DWORD, LPCWSTR );
+SHSTDAPI SHGetImageList( int, REFIID, void ** );
+SHSTDAPI_( BOOL ) SHTestTokenMembership( HANDLE, ULONG );
+SHSTDAPI_( BOOL ) IsLFNDriveA( LPCSTR );
+SHSTDAPI_( BOOL ) IsLFNDriveW( LPCWSTR );
+SHSTDAPI SHSetLocalizedName( LPCWSTR, LPCWSTR, int );
+SHSTDAPI_( BOOL ) InitNetworkAddressControl( void );
+SHSTDAPI SHGetDriveMedia( LPCWSTR, DWORD * );
+SHSTDAPI SHGetLocalizedName( LPCWSTR, LPWSTR, UINT, int * );
+SHSTDAPI SHRemoveLocalizedName( LPCWSTR );
+SHSTDAPI SHGetPropertyStoreForWindow( HWND, REFIID, void ** );
+WINSHELLAPI int WINAPIV ShellMessageBoxA( HINSTANCE, HWND, LPCSTR, LPCSTR, UINT, ... );
+WINSHELLAPI int WINAPIV ShellMessageBoxW( HINSTANCE, HWND, LPCWSTR, LPCWSTR, UINT, ... );
+#pragma pack( __pop )
