@@ -267,6 +267,7 @@ std::optional<std::uint64_t> label_address(std::string_view label) {
 }
 
 std::string_view without_comment(std::string_view line);
+std::vector<std::string> symbols_of(std::string_view line);
 std::vector<std::string_view> operands_of(std::string_view s);
 
 // Does what these lines hold run on into whatever stands behind them? (`mov cl, 10` before the body that several thunks share.) The int3 the
@@ -274,7 +275,7 @@ std::vector<std::string_view> operands_of(std::string_view s);
 bool runs_on(const std::vector<std::string>& lines) {
     for (std::size_t n = lines.size(); n-- > 0;) {
         const std::string_view line = text::trim(without_comment(lines[n]));
-        if (line.empty() || line.ends_with(":") || line.starts_with("global ") || line == "int3") continue;
+        if (line.empty() || line.ends_with(":") || line.starts_with("global ") || line == "int3" || line.find(" equ $") != std::string_view::npos) continue;
         const std::string_view mnemonic = line.substr(0, line.find(' '));
         if (mnemonic == "db") {
             const std::vector<std::string_view> values = operands_of(line.substr(2));
@@ -309,6 +310,29 @@ std::vector<Piece> pieces_of(std::string_view source) {
         if (line.starts_with("extern ") || out.empty()) continue;
         if (!out.back().address && line.ends_with(":")) out.back().address = label_address(line.substr(0, line.size() - 1));
         out.back().lines.emplace_back(line);
+    }
+    // `L401003 equ $-0x2`, a place inside what stands before it: MASM's EQU would keep the text, and its `$` mean another place wherever it is used. So the
+    // label is written there, or left out where nothing names it (DPLAY's tables that reach past the end).
+    std::set<std::string> named;
+    for (const Piece& p : out)
+        for (const std::string& l : p.lines)
+            if (l.find(" equ $") == std::string::npos && !l.ends_with(":"))
+                for (std::string& s : symbols_of(without_comment(l))) named.insert(std::move(s));
+    for (Piece& p : out) {
+        std::vector<std::string> lines;
+        for (std::string& l : p.lines) {
+            const std::size_t equ = l.find(" equ $");
+            const std::string distance = equ == std::string::npos ? std::string() : std::string(text::trim(without_comment(l).substr(equ + 6)));
+            if (equ == std::string::npos || (!distance.empty() && distance[0] != '-' && distance[0] != '+')) {
+                lines.push_back(std::move(l));
+                continue;
+            }
+            const std::string name(text::trim(std::string_view(l).substr(0, equ)));
+            if (!named.contains(name)) continue;
+            if (distance.empty()) lines.push_back(name + ":");
+            else lines.insert(lines.end(), {"org $" + distance, name + ":", "org $" + std::string(distance[0] == '-' ? "+" : "-") + distance.substr(1)});
+        }
+        p.lines = std::move(lines);
     }
     return out;
 }
@@ -487,10 +511,29 @@ std::vector<std::string> symbols_of(std::string_view line) {
     return out;
 }
 
+// `[bp + di + 0x74]`: MASM takes no 16-bit address in 32-bit code. The 32-bit one with the same bytes, `[ebx + 0x74]`, behind the prefix 67h is it. (Texts among
+// the code that read as instructions, NE2000.SYS.) Nothing for the few that have no such one: a distance of more than a byte, `[si]`, `[di]` alone.
+std::optional<std::string> short_address(std::string_view code) {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kSame = {
+        {{"bx + si", "eax"}, {"bx + di", "ecx"}, {"bp + si", "edx"}, {"bp + di", "ebx"}, {"bp", "esi"}, {"bx", "edi"}}};
+    const std::size_t open = code.find('['), close = code.find(']');
+    if (open == std::string_view::npos || close == std::string_view::npos || close < open) return std::nullopt;
+    const std::string_view inside = code.substr(open + 1, close - open - 1);
+    for (const auto& [address, same] : kSame) {
+        const std::size_t at = inside.find(address);
+        if (at == std::string_view::npos || (at != 0 && inside[at - 1] != ':')) continue;
+        const std::string_view distance = inside.substr(at + address.size());
+        if (distance.empty() ? address == "bp" : (!distance.starts_with(" + 0x") && !distance.starts_with(" - 0x")) || text::parse_int<std::uint32_t>(distance.substr(5), 16).value_or(0x80) >= 0x80) return std::nullopt;
+        return std::string(code.substr(0, open + 1 + at)) + std::string(same) + std::string(code.substr(open + 1 + at + address.size()));
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 std::string masm_line(std::string_view line) {
     const std::string_view code = without_comment(line);
+    if (const std::optional<std::string> same = short_address(code); same && !text::trim(code).starts_with("db ")) return "    db 67h\r\n" + masm_line(*same);
     std::string_view rest = text::trim(code);
     if (rest.empty() || rest.ends_with(":")) return std::string(code);
     std::string out = "    ";
@@ -507,6 +550,8 @@ std::string masm_line(std::string_view line) {
         for (const std::string_view o : operands_of(rest)) values.push_back(o[0] == '\'' || o[0] == '"' ? std::string(o) : expression(o));
         return out + std::string(mnemonic) + " " + text::join(values, ", ");
     }
+    if (mnemonic == "org") return out + "org " + expression(rest);
+    if (mnemonic == "int3") return out + "int 3";
     if (mnemonic.ends_with("_")) mnemonic.remove_suffix(1);   // (`mov_ eax, ecx`: the way round Microsoft's tools write it, which is MASM's own)
     std::vector<std::string> operands;
     for (const std::string_view o : operands_of(rest)) operands.push_back(operand(mnemonic, o));
@@ -1200,7 +1245,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         for (const std::size_t n : which) {
             named.insert(outside[n].begin(), outside[n].end());
             given.insert(open[n].begin(), open[n].end());
-            of += (of.empty() ? "" : ", ") + pieces[n].symbol;
+            if (of.size() < 300) of += (of.empty() ? "" : ", ") + pieces[n].symbol;   // (a line of MASM's has 512 characters at most)
+            else if (!of.ends_with(" ...")) of += " ...";
         }
         std::vector<std::string> text = {"; " + of + ", kept as the original's instructions", " .586P", " .MODEL FLAT", " OPTION CASEMAP:NONE, DOTNAME, NOSCOPED"};
         for (const std::string& x : named)

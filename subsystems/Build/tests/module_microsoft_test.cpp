@@ -50,6 +50,9 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    faddp st1", "    faddp st(1), st"},
         {"    fstp st0", "    fstp st(0)"},
         {"    fld qword [ebp - 0x8]", "    fld QWORD PTR [ebp - 8h]"},
+        {"    imul esi, dword [bp + di + 0x74], 0x10", "    db 67h\r\n    imul esi, DWORD PTR [ebx + 74h], 10h"},
+        {"    int3", "    int 3"},
+        {"    org $-0x2", "    org $-2h"},
         {"L7eca1588:", "L7eca1588:"},
     };
     for (const auto& [nasm, masm] : lines) CB_CHECK_EQ(microsoft::masm_line(nasm), std::string(masm));
@@ -117,8 +120,8 @@ CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", []
     const std::string source =
         "segment _TEXT\nglobal _a\nL1000:\n    mov cl, 0xa\n    int3\n    db 0xcc,0xcc\nglobal _b\nL1010:\n    ret 0x4\n    db 0xcc\n"
         "global _c\nL1020:\n    jmp near L1000\nglobal _d\nL1030:\n    db 0EBh,00Ah\nglobal _e\nL1040:\n    ret\nglobal _f\nL1050:\n    dd L1040\n"
-        "global _g\nL1060:\n    ret\n";
-    const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}};
+        "global _g\nL1060:\n    ret\nD5000 equ $+0x8e4\nglobal _h\nL1070:\n    ret\n";
+    const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}, {"_h"}};
     CB_CHECK(microsoft::assembly_pieces(source) == pieces);
 });
 

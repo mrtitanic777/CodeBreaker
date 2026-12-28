@@ -151,6 +151,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     where the program does (`RICHED32`: text lost its font after Enter). A function that runs on into the next one takes what that one takes (Notepad's Find
     found nothing), and stays assembly where that one would (Paint did not say that a file is not there).
   - A rebuilt function that does not give back the registers the original kept is not taken as C.
+  - More files build with Microsoft's own tools (`build --microsoft`): NTDLL, IMM32, DPLAY and others stopped at what MASM writes in another way.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday
