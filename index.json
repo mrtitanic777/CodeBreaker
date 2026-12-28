@@ -1872,7 +1872,7 @@
       "exports": [],
       "linked": true,
       "files": 276,
-      "lines": 58660,
+      "lines": 58666,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1650039,
+    "lines": 1650045,
     "exports": 112
   }
 }
