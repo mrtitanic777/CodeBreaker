@@ -8,15 +8,15 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 ## Unreleased
 
 - **WinCompiler, a C compiler of CodeBreaker's own, has its 16-bit start** (2026-12-28): it writes what Microsoft C 8 would for the same C. `score16` uses it;
-  rebuilt programs are made as before unless `CB_WINCOMPILER=1` is set. Built with it, Windows 95's `SHELL.DLL`, `VER.DLL` and `LZEXPAND.DLL` give for each of their 73
-  exports, called with zeros, what the originals give. Of 7961 results of small test functions 6626 are Microsoft's, byte for byte
+  rebuilt programs are made as before unless `CB_WINCOMPILER=1` is set. Built with it, Windows 3.1's `SHELL.DLL` gives for each of its 26 exports, called with zeros,
+  what the original gives. Of 7961 results of small test functions 6626 are Microsoft's, byte for byte
   ([own-compiler.md](docs/development/own-compiler.md)). It takes records as values, calls through any far pointer, `_fastcall`, `_stdcall` and `_based(_segname())`.
 - **A module's report names the exports that differ** (2026-12-28) and says what each gave. An export that runs long is called again with room to end; where a run
-  was cut off, what AX held there no longer counts as its result (`VERINSTALLFILE` of `VER.DLL` was found to differ for that reason alone).
+  was cut off, what AX held there no longer counts as its result.
 - **An `enum` is two bytes to `score16`** (2026-12-28), as it is to Microsoft C 8. It was one byte, which moved what follows it in a record.
 - **`1 && 1 ? v : l` with an `int` and a `long` is a `long`** (2026-12-28) in every C program CodeBreaker compiles. Where the front end knew the condition only after
   it had joined two constants, the value kept its own size, and a function called with it got two bytes too few.
-- **`score16` gives a result for Windows 95's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.
+- **`score16` gives a result for Windows 3.1's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.

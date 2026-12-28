@@ -93,10 +93,7 @@ convention's order.
 
 | Module | Functions | By our generator | Exports that do what the original's do |
 |---|---|---|---|
-| `SHELL.DLL` | 113 | 111 | 26 of 26 |
-| `VER.DLL` | 31 | 29 | 16 of 16 |
-| `NETDI.DLL` | 831 | 831 | 39 of 40 |
-| `LZEXPAND.DLL` | 45 | 45 | 31 of 31 |
+| `SHELL.DLL` of Windows 3.1 | 113 | 111 | 26 of 26 |
 
 The exports are called with zeros only, so this says little about what they do with real arguments; the functions' own comparison does that.
 
@@ -105,18 +102,21 @@ compiler loads ES from a word in the data segment where the variable is used onc
 
 ### What made the originals
 
-How a far function loads DS tells three compilers apart. Counted in the files:
+How a far function loads DS, counted by its bytes in the 16-bit files of an installed Windows 95 (an entry of another shape is not counted):
 
-| Entry | `NETDI` | `SETUPX` | `SYSDETMG` | `SUWIN` | `SHELL` |
-|---|---|---|---|---|---|
-| `mov ax,ds; nop; inc bp; push bp; mov bp,sp` (8B EC): Visual C++ 1.52c's | 28 | 25 | 44 | 24 | 6 |
-| `push ds; pop ax; nop; inc bp; push bp; mov bp,sp` (8B EC) | 0 | 0 | 0 | 0 | 54 |
-| `push ds; pop ax; nop; push bp; mov bp,sp` (89 E5) | 378 | 490 | 280 | 218 | 0 |
+| Entry | Where |
+|---|---|
+| `mov ax,ds; nop; inc bp; push bp; mov bp,sp`: Visual C++ 1.52c's with `/Gw` | nearly every file that has such entries: `NETDI` 30, `SETUPX` 25, `SYSDETMG` 46, `TWAIN` 49; linker 5.30 to 5.60 |
+| `push ds; pop ax; nop; inc bp; push bp; mov bp,sp` | `OLECLI` 262, `LZEXPAND` 68, `OLESVR` 24, `OLE2CONV` 10, all of linker 5.10 or 5.20; and Windows 3.1's `SHELL` 54 |
 
-Visual C++ 1.52c wrote the second with no switch tried. QuickC 1.0's program has those bytes in it, so an older Microsoft C is likely; not confirmed. The third is
-of a compiler not identified: it uses instructions of the 386 (`seta al`, `push dword`) and finds SP by BP before it takes SI and DI back
-(`lea sp,[bp-6]; pop di; pop si`), which Visual C++ 1.52c does only where it must. Code of the third kind cannot come out the same byte for byte while WinCompiler
-follows Visual C++ 1.52c; only what it does can be compared.
+Visual C++ 1.52c wrote the second with no switch tried, so an older Microsoft C probably made those; not confirmed. The entry fits 1.52c for the others but does not
+prove it.
+
+Visual C++ 1.52c has a second code generator, `Q23.EXE`, for `/f` and `/Od`. It ends functions with a jump to the next instruction (`E9 00 00`) before
+`pop di; pop si`. `TWAIN.DLL` has that 212 times, `TWUNK_16.EXE` 136 and `CTL3DV2.DLL` 47; the other files with these entries, but for 2 in `STDOLE.TLB`, not once.
+WinCompiler does not follow it yet.
+
+Files CodeBreaker rebuilt itself must not be taken for originals: they hold `mov bp,sp` as `89 E5`, Microsoft's as `8B EC`.
 
 ## Which variable is in SI
 
