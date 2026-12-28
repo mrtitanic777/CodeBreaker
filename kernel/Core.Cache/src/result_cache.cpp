@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <shared_mutex>
+#include <utility>
 
 // The crc32 instruction is used only on x64; every other architecture takes the table-driven path (same values).
 #if defined(__x86_64__) || defined(_M_X64)
@@ -275,6 +276,18 @@ struct ResultCache::Kind {
     stdfs::path folder;               // the generation folder of path() results
     bool folder_ready = false;
     std::atomic<std::uint64_t> found = 0, missed = 0;
+    int together = 0;                 // begin_writes not yet ended: what is put is one transaction
+    bool begun = false;               // ... and it is open
+
+    // The transaction ends: another process may write, and this one's own second look at the file.
+    void settle() {
+        if (!std::exchange(begun, false) || !db) return;
+        try {
+            db->exec("COMMIT");
+        } catch (const IoError& e) {   // (only the caching is lost)
+            log::debug(std::format("cache: writes together: {}", e.what()));
+        }
+    }
 };
 
 struct ResultCache::Impl {
@@ -284,6 +297,13 @@ struct ResultCache::Impl {
     std::map<std::string, Kind, std::less<>> kinds;
     std::atomic<std::uint64_t> written = 0;   // bytes written since the cap was looked at
     std::atomic<bool> looked = false;         // has the cap been looked at in this process yet?
+
+    // `whole` held alone, for what looks at the files of every kind through a connection of its own: no transaction is left open.
+    std::unique_lock<std::shared_mutex> alone() {
+        std::unique_lock lock(whole);
+        for (auto& [name, kind] : kinds) kind.settle();
+        return lock;
+    }
 
     Kind& kind(std::string_view name) {
         const std::lock_guard lock(names);
@@ -330,6 +350,7 @@ Database open_cache_file(const stdfs::path& file) {
         if (v == 0) {
             const std::vector<Row> tables = db.query("SELECT name FROM sqlite_master WHERE name='entry'");
             if (tables.empty()) {
+                db.exec("PRAGMA page_size=16384");           // (a result is some 20 KB: a quarter of the writes of 4 KB pages)
                 db.exec("PRAGMA auto_vacuum=INCREMENTAL");   // (a new file only: rows deleted give the space back)
                 db.share();                                  // (workers read while one writes)
                 db.exec("PRAGMA synchronous=NORMAL");
@@ -420,7 +441,12 @@ void ResultCache::put(std::string_view kind_name, std::string_view key, ByteView
         open_kind(kind_name, kind);
         if (!kind.db) return;
         try {
-            // one statement, one transaction: a trigger of the file's makes the entry's time of use
+            if (kind.together > 0 && !kind.begun) {
+                kind.db->exec("BEGIN IMMEDIATE");
+                kind.begun = true;
+            }
+            // one statement, one transaction (between begin_writes and end_writes all of them are one): a trigger of the file's makes the
+            // entry's time of use
             kind.db->exec("INSERT OR REPLACE INTO entry(k, v) VALUES(?,?)", {Value(std::string(key)), Value(std::move(sealed))});
         } catch (const IoError& e) {   // (one that loses the lock is made again next time)
             log::debug(std::format("cache: put {}: {}", kind_name, e.what()));
@@ -432,6 +458,22 @@ void ResultCache::put(std::string_view kind_name, std::string_view key, ByteView
     impl_->written = 0;
     impl_->looked = true;
     hold_as_written();
+}
+
+void ResultCache::begin_writes(std::string_view kind_name) {
+    if (config_.disabled) return;
+    const std::shared_lock whole(impl_->whole);
+    Kind& kind = impl_->kind(kind_name);
+    const std::lock_guard lock(kind.lock);
+    ++kind.together;
+}
+
+void ResultCache::end_writes(std::string_view kind_name) {
+    if (config_.disabled) return;
+    const std::shared_lock whole(impl_->whole);
+    Kind& kind = impl_->kind(kind_name);
+    const std::lock_guard lock(kind.lock);
+    if (kind.together > 0 && --kind.together == 0) kind.settle();
 }
 
 stdfs::path ResultCache::path(std::string_view kind_name, std::string_view key) {
@@ -555,7 +597,7 @@ std::uint64_t ResultCache::hold_scopes(std::optional<std::uint64_t> state_cap, b
     std::uint64_t freed = 0;
     const std::pair<stdfs::path, std::uint64_t> scopes[] = {{config_.state_dir, state_cap.value_or(config_.max_bytes)},
                                                            {config_.shared_dir, config_.shared_max_bytes}};
-    const std::unique_lock lock(impl_->whole);
+    const auto lock = impl_->alone();
     // A connection to a cache file: this process's own when it has one open, else a new one.
     auto with_db = [&](const stdfs::path& file, auto&& fn) {
         for (auto& [name, kind] : impl_->kinds) {
@@ -675,7 +717,7 @@ std::uint64_t ResultCache::hold_scopes(std::optional<std::uint64_t> state_cap, b
 // ---- seeing and emptying it ----------------------------------------------------------------------------------
 
 std::map<std::string, HitCount> ResultCache::counts() const {
-    const std::unique_lock lock(impl_->whole);
+    const auto lock = impl_->alone();
     std::map<std::string, HitCount> out;
     for (const auto& [name, kind] : impl_->kinds)
         if (kind.found != 0 || kind.missed != 0) out[name] = {kind.found, kind.missed};
@@ -683,7 +725,7 @@ std::map<std::string, HitCount> ResultCache::counts() const {
 }
 
 std::vector<KindStats> ResultCache::stats() {
-    const std::unique_lock lock(impl_->whole);
+    const auto lock = impl_->alone();
     std::vector<KindStats> out;
     auto count_rows = [&](const stdfs::path& file, bool read_only) -> std::uint64_t {
         for (auto& [name, kind] : impl_->kinds)
@@ -741,7 +783,7 @@ std::vector<KindStats> ResultCache::stats() {
 std::vector<Dropped> ResultCache::prune() {
     std::vector<Dropped> dropped;
     {
-        const std::unique_lock lock(impl_->whole);
+        const auto lock = impl_->alone();
         for (const auto& [kind, entries] : stored_under(config_.state_dir)) {
             auto declared = impl_->kinds.find(kind);
             const bool owned = declared != impl_->kinds.end() && declared->second.spec.scope == Scope::State;
@@ -772,7 +814,7 @@ std::vector<Dropped> ResultCache::prune() {
 }
 
 void ResultCache::close() {
-    const std::unique_lock lock(impl_->whole);
+    const auto lock = impl_->alone();
     for (auto& [name, kind] : impl_->kinds) {
         kind.db.reset();
         kind.opened = false;
@@ -782,7 +824,7 @@ void ResultCache::close() {
 
 std::uint64_t ResultCache::clear() {
     close();
-    const std::unique_lock lock(impl_->whole);
+    const auto lock = impl_->alone();
     const std::uint64_t total = total_size(config_.state_dir);
     std::error_code ec;
     std::vector<stdfs::path> entries;

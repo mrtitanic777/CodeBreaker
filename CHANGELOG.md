@@ -14,6 +14,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   the same verdicts there as on Windows.
 - **An old computer with two processors uses both** (2026-12-28): with 512 MB of memory the decompiler counted so much for each process that it ran one at a
   time. It counts what they take on such a computer, and a computer with up to four processors gives it all of them.
+- **Decompiling writes far less often to the disk** (2026-12-28): a program's functions are saved together, not one by one, and the database keeps
+  its undo copies in memory. `COMCTL32.DLL` of Windows 95 took 35,300 writes and takes 14,500, with the same C.
 - **CodeBreaker takes far less of the computer** (2026-12-27): decompiling a file again that has not changed takes half a second and about 30 MB, for the
   finished source is saved until the file, CodeBreaker, its data or a setting changes; a first run of a Windows program holds up to 47% less memory. How much runs at once
   now goes by the computer's memory too, so that an old one with little is not overloaded, and it no longer waits for more free memory than it has.

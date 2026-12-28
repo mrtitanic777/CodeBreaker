@@ -91,6 +91,32 @@ void TestGenerations(const std::string& state, const std::string& shared) {
     EXPECT(ObCloseHandle(cache) == CB_STATUS_SUCCESS);
 }
 
+// Written together: each is there at once for the one that writes, and for another cache on the same folder after the end; a look at the
+// limit in the middle neither waits nor loses any.
+void TestTogether(const std::string& state, const std::string& shared) {
+    CbHandle cache = CB_INVALID_HANDLE;
+    CbHandle other = CB_INVALID_HANDLE;
+    EXPECT(Open(state, shared, cache) == CB_STATUS_SUCCESS && Open(state, shared, other) == CB_STATUS_SUCCESS);
+    EXPECT(CcBeginWrites(cache, nullptr) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(CcBeginWrites(cache, "many") == CB_STATUS_SUCCESS && CcBeginWrites(cache, "many") == CB_STATUS_SUCCESS);
+    std::string found;
+    for (int i = 0; i < 100; ++i) {
+        const std::string key = "k" + std::to_string(i);
+        EXPECT(CcWriteResult(cache, "many", key.c_str(), 0, key.data(), key.size()) == CB_STATUS_SUCCESS);
+        EXPECT(CcReadResult(cache, "many", key.c_str(), 0, Keep, &found) == CB_STATUS_SUCCESS && found == key);
+        if (i == 50) {
+            EXPECT(CcHoldLimit(cache, CB_CACHE_OWN_LIMIT, nullptr) == CB_STATUS_SUCCESS);
+            EXPECT(CcReadResult(other, "many", "k50", 0, Keep, &found) == CB_STATUS_SUCCESS && found == "k50");
+        }
+    }
+    EXPECT(CcEndWrites(cache, "many") == CB_STATUS_SUCCESS && CcEndWrites(cache, "many") == CB_STATUS_SUCCESS);
+    EXPECT(CcReadResult(other, "many", "k99", 0, Keep, &found) == CB_STATUS_SUCCESS && found == "k99");
+    EXPECT(CcWriteResult(other, "many", "after", 0, "x", 1) == CB_STATUS_SUCCESS);
+    EXPECT(CcReadResult(cache, "many", "after", 0, Keep, &found) == CB_STATUS_SUCCESS && found == "x");
+    EXPECT(CcEndWrites(cache, "many") == CB_STATUS_SUCCESS);  // one too many: nothing to end
+    EXPECT(ObCloseHandle(cache) == CB_STATUS_SUCCESS && ObCloseHandle(other) == CB_STATUS_SUCCESS);
+}
+
 void TestThreads(CbHandle cache) {
     std::vector<std::thread> threads;
     std::vector<int> wrong(8);
@@ -134,6 +160,7 @@ int RunCacheTests() {
     EXPECT(ObCloseHandle(again) == CB_STATUS_SUCCESS);
     EXPECT(ObCloseHandle(cache) == CB_STATUS_SUCCESS);
     EXPECT(CcCloseFiles(cache) == CB_STATUS_INVALID_HANDLE);
+    TestTogether(state, shared);
     TestGenerations(state, shared);
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;

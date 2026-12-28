@@ -1069,6 +1069,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         cache->keep("decompiled_fn", entry_key(va), fn_packed(entries));
     };
     if (cache != nullptr) {
+        const base::cache::Cache::Together one_go(*cache, "decompiled_fn");
         for (const auto& [va, name] : out.failed)   // (it fails each time: not tried again on these lines)
             if (fn_line.contains(va) && !out.by_va.contains(va)) keep(va, FnEntry{name, "", "1", std::string(kEveryLine), all_lines()});
         for (const auto& [va, name] : out.by_va) {   // (kept for the next time, with their lines)

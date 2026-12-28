@@ -60,6 +60,10 @@ CB_API CbStatus CB_CALL CcReadResult(CbHandle cache, const char* kind, const cha
 /* Keeps a result. One that cannot be written is only not kept: that is no error. */
 CB_API CbStatus CB_CALL CcWriteResult(CbHandle cache, const char* kind, const char* key, uint32_t schema, const void* data,
                                       size_t size);
+/* Results of a kind written between the two are kept in one go: for many written one after the other, with nothing slow between
+   them (another process writing the kind waits). Pairs may be nested; every begin needs its end. */
+CB_API CbStatus CB_CALL CcBeginWrites(CbHandle cache, const char* kind);
+CB_API CbStatus CB_CALL CcEndWrites(CbHandle cache, const char* kind);
 /* Where a tool that writes its own file puts the result (UTF-8). `required` gets the size with the terminator. */
 CB_API CbStatus CB_CALL CcQueryResultPath(CbHandle cache, const char* kind, const char* key, char* path, size_t capacity,
                                           size_t* required);

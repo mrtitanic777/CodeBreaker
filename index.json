@@ -405,6 +405,14 @@
           "ordinal": 210
         },
         {
+          "name": "CcBeginWrites",
+          "ordinal": 211
+        },
+        {
+          "name": "CcEndWrites",
+          "ordinal": 212
+        },
+        {
           "name": "CmOpenBase",
           "ordinal": 300
         },
@@ -542,8 +550,8 @@
         }
       ],
       "files": 52,
-      "lines": 5926,
-      "publicHeaderLines": 899,
+      "lines": 5977,
+      "publicHeaderLines": 903,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 358,
       "longestFunction": "TestOpenImage",
@@ -620,8 +628,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6738,
-      "publicHeaderLines": 1563,
+      "lines": 6767,
+      "publicHeaderLines": 1578,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 699
     },
@@ -662,10 +670,10 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 986,
-      "publicHeaderLines": 158,
+      "lines": 1033,
+      "publicHeaderLines": 163,
       "largestFile": "src/result_cache.cpp",
-      "largestFileLines": 794
+      "largestFileLines": 836
     },
     {
       "binary": "Core.Database.lib",
@@ -1259,7 +1267,7 @@
       "exports": [],
       "linked": true,
       "files": 117,
-      "lines": 43452,
+      "lines": 43453,
       "publicHeaderLines": 3998,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -2431,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1652587,
-    "exports": 112
+    "lines": 1652715,
+    "exports": 114
   }
 }
