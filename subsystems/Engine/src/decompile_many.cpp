@@ -38,7 +38,7 @@ namespace {
 constexpr std::string_view kKind = "decompile-many";
 // A worker that holds more than this after a program ends, and a new one goes on: what a long run gathers is given back.
 constexpr std::uint64_t kHeldLittle = 160ull << 20, kHeld = 1024ull << 20;
-constexpr double kGbEach = 0.25;   // what one worker and the engine it starts take
+constexpr double kGbEach = 0.25, kGbEachLittle = 0.17;   // what one worker and the engine it starts take (and on a computer with little memory)
 
 enum class Said { Begun = 0, Done = 1, Failed = 2, NoMore = 3 };
 
@@ -56,7 +56,7 @@ int worker(const jobs::Args& args) {
     file_lock::Tickets claims(fs::from_text(args.at(2)));
     base::budget::say_waiting(false);
     fs::set_env("CB_NAMES_NOT_FROM", args.at(4));
-    fs::set_env("CB_JOBS", args.at(3));   // (the engine's processes: as many in all as there are workers)
+    fs::set_env("CB_JOBS", args.at(3));   // (the engine's processes, all workers' together)
     config::Config config = kit_detail::read_settings(in);
     const bool by_class = in.integer() != 0;
     std::vector<Item> items;
@@ -90,7 +90,7 @@ int side_by_side(const config::Config& config) {
     const parallel::WorkerPolicy policy = config.worker_policy();
     if (env::is_set("CB_JOBS") || env::is_set("CB_LOW_LOAD") || policy.workers > 0 || policy.low_load) return parallel::workers(policy);
     const std::optional<double> memory = sys::total_memory_gb();
-    const int by_memory = memory ? static_cast<int>(std::floor(*memory * 0.75 / kGbEach)) : 1;
+    const int by_memory = memory ? static_cast<int>(std::floor(*memory * 0.75 / (parallel::is_little_memory(*memory) ? kGbEachLittle : kGbEach))) : 1;
     return std::max(1, std::min(parallel::cpu_count(), by_memory));
 }
 
@@ -264,6 +264,8 @@ Summary run(const config::Config& config, const jobs::WorkerLauncher& launcher, 
     Reports reports(items, finished);
     const int most = options.at_once > 0 ? options.at_once : side_by_side(config);
     const auto at_once = static_cast<std::size_t>(std::max(1, std::min(most, static_cast<int>(own.size()))));
+    // The engine's processes, all workers' together: a program alone at the end still gets every processor.
+    const int engines = options.at_once > 0 ? options.at_once : std::max(static_cast<int>(at_once), parallel::workers(parallel::for_engines(config.worker_policy())));
     std::atomic<int> number{0};
     // One place of the run: a worker, and another when that one ended with programs left.
     const auto place = [&] {
@@ -274,7 +276,7 @@ Summary run(const config::Config& config, const jobs::WorkerLauncher& launcher, 
             jobs::WorkerResult result;
             std::thread running([&] {
                 try {
-                    result = launcher.run(kKind, {fs::to_text(hand.file("in.txt")), fs::to_text(reading.file), fs::to_text(claims), std::to_string(at_once),
+                    result = launcher.run(kKind, {fs::to_text(hand.file("in.txt")), fs::to_text(reading.file), fs::to_text(claims), std::to_string(engines),
                                                    fs::to_text(hand.file("new.txt"))});
                 } catch (const Error& e) {
                     log::warn(std::string("decompile: a worker did not start: ") + e.what());

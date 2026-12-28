@@ -87,6 +87,10 @@ Policy Policy::from_environment() {
 
 // ---- the native program's output ------------------------------------------------------------------------------------------
 
+int process_megabytes(double total_gb) {
+    return total_gb < 0 ? kProcessMegabytes : std::clamp(static_cast<int>(total_gb * 1024 / 8), 64, kProcessMegabytes);
+}
+
 namespace {
 
 // `/*@@ <name> <hex address> */` as the whole of a line: the name and the address; nullopt for any other line.
@@ -636,7 +640,10 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         chunks.emplace_back(wanted.begin() + static_cast<std::ptrdiff_t>(i),
                             wanted.begin() + static_cast<std::ptrdiff_t>(std::min(wanted.size(), i + kChunk)));
     // A job started on a busy machine gets few slots: while chunks are waiting it takes another whenever a processor has come free.
-    base::budget::Slots slots(context_.limits, static_cast<int>(chunks.size()), kProcessMegabytes, "decompile");
+    base::budget::Limits limits = context_.limits;
+    limits.workers = parallel::for_engines(limits.workers);
+    base::budget::Slots slots(limits, static_cast<int>(chunks.size()), process_megabytes(base::budget::total_gb().value_or(-1)), "decompile");
+    const double idle_needed = std::min(1.5, parallel::cpu_count() * 0.375);   // (one busy processor of two leaves one, never one and a half)
     std::vector<NativeOutput> parts(chunks.size());
     std::vector<std::exception_ptr> failed(chunks.size());
     std::atomic<std::size_t> next{0};
@@ -693,7 +700,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
                 hold.lock();
             }
             hold.unlock();
-            if (next.load() < chunks.size() && (static_cast<std::size_t>(slots.count()) > workers.threads.size() || slots.grow()))
+            if (next.load() < chunks.size() && (static_cast<std::size_t>(slots.count()) > workers.threads.size() || slots.grow(idle_needed)))
                 workers.threads.emplace_back(work);
             hold.lock();
         }

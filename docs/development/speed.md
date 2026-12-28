@@ -134,6 +134,8 @@ A whole `decompile` command, the same output byte for byte (17 files: 32- and 64
 | `codebreaker decompile FOLDER` | 93 s |
 
 148 programs up to 3 MB, eight side by side: 1,094 s one by one, 760 s together with the tuned engine.
+How many run at once goes by `parallel::fitting_engines` and `process_megabytes`: eight files of Windows 95 on Windows XP with two processors and
+512 MB took 508 s when each process counted for its whole budget (one ran at a time), 214 s now, in 245 MB for all processes together.
 
 - **A start costs 2.6 s of processor time** however small the program: the tables of names, the signatures, the processor's description. Copies of
   the program (`engine/decompile_many.hpp`) read them once and take one program after the other; one that holds too much memory ends and another goes on.

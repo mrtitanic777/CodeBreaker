@@ -183,6 +183,13 @@ string dt_names(const vector<string>& v) { return cb::text::join(v, ","); }
 
 // ---- the blocks ---------------------------------------------------------------------------------------------------------------------
 
+CB_TEST("decompile.decompiler.process_megabytes", [] {
+    CB_CHECK_EQ(dc::process_megabytes(0.5), 64);     // an old computer: room for a second process
+    CB_CHECK_EQ(dc::process_megabytes(4), 512);
+    CB_CHECK_EQ(dc::process_megabytes(32), dc::kProcessMegabytes);
+    CB_CHECK_EQ(dc::process_megabytes(-1), dc::kProcessMegabytes);
+});
+
 CB_TEST("decompile.decompiler.scan_blocks", [] {
     const string out =
         "/*@@ alpha 401000 */\nint alpha(void)\n{\n}\n"

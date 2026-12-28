@@ -81,6 +81,9 @@ inline constexpr std::int64_t kLargeInstructionLimit = 200000;
 // Functions to a process of the native program, and what the governor counts for each (the program's own budget).
 inline constexpr std::size_t kChunk = 64;
 inline constexpr int kProcessMegabytes = 1536;
+// The same on a computer with `total_gb` of memory (negative: not known): no more than an eighth of it, for few functions come near the whole
+// budget, and counting it for each would leave all but one processor of a small computer idle.
+int process_megabytes(double total_gb);
 
 // ---- what it is run with ------------------------------------------------------------------------------------------------
 

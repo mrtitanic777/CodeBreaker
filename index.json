@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25520,
-      "publicHeaderLines": 8464,
+      "lines": 25547,
+      "publicHeaderLines": 8469,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -903,8 +903,8 @@
       ],
       "linked": true,
       "files": 30,
-      "lines": 5192,
-      "publicHeaderLines": 757,
+      "lines": 5194,
+      "publicHeaderLines": 759,
       "largestFile": "src/cab.cpp",
       "largestFileLines": 679
     },
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 117,
-      "lines": 43434,
-      "publicHeaderLines": 3995,
+      "lines": 43451,
+      "publicHeaderLines": 3998,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31565,
+      "lines": 31567,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1594,7 +1594,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 30915,
+      "lines": 30958,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1703,10 +1703,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27844,
+      "lines": 27858,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
-      "largestFileLines": 2736
+      "largestFileLines": 2750
     },
     {
       "binary": "Language.Python.lib",
@@ -2018,7 +2018,7 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31034,
+      "lines": 31046,
       "publicHeaderLines": 5053,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1652420,
+    "lines": 1652537,
     "exports": 112
   }
 }
