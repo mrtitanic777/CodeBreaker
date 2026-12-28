@@ -1,4 +1,5 @@
-// CodeBreaker's own 16-bit code generator (build/codegen16) for the functions it knows how to do.
+// CodeBreaker's own code generators for the functions they know how to do: 16-bit (own_code.cpp, build/codegen16) and 32-bit (own_code_386.cpp,
+// build/codegen32).
 #pragma once
 
 struct FrontRun;

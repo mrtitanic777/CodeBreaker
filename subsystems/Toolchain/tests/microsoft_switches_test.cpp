@@ -3,6 +3,7 @@
 #include "core/testing.hpp"
 
 using cb::toolchain::compiler_arguments;
+using cb::toolchain::compiler_arguments_32;
 
 CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     using V = std::vector<std::string>;
@@ -20,4 +21,17 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     CB_CHECK((compiler_arguments("/Od") == with({"-od"})));
     CB_CHECK((compiler_arguments("/Ot") == with({"-ot"})));
     CB_CHECK((compiler_arguments("/AX /Zi /c") == with({"-mm"})));   // an unknown model is medium; other switches are not mapped
+});
+
+CB_TEST("toolchain.microsoft_switches.32_bit", [] {
+    using V = std::vector<std::string>;
+    const V base = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99"};
+    auto with = [&](V extra) {
+        V v = base;
+        v.insert(v.end(), extra.begin(), extra.end());
+        return v;
+    };
+    CB_CHECK((compiler_arguments_32("") == with({"-ecc", "-zmsc"})));
+    CB_CHECK((compiler_arguments_32("/O2 /Gz") == with({"-s", "-oilr", "-ecd", "-zmsc"})));
+    CB_CHECK((compiler_arguments_32("/O1 /Gr") == with({"-s", "-oilr", "-ecf", "-zmss"})));   // (for size)
 });

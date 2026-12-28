@@ -46,9 +46,7 @@
 #include "tryblock.h"
 #endif
 #include "frontrun.hpp"
-#if _CPU == 8086
 #include "own_code.h"
-#endif
 
 
 /* the expression values of the statement being generated are on the run's ValueStack; `index` is the generator's top of it */
@@ -1672,9 +1670,8 @@ static TREEPTR GenOptimizedCode( FrontRun& front, TREEPTR tree )
                     break;
                 }
             }
-#if _CPU == 8086
             /*
-             * CodeBreaker: its own code generator takes the function, if it can (build/codegen16)
+             * CodeBreaker: its own code generator takes the function, if it can (build/codegen16, build/codegen32)
              */
             if( front.cgen.InLineDepth == 0 ) {
                 TREEPTR last = generate_own_code( front, tree );
@@ -1683,7 +1680,6 @@ static TREEPTR GenOptimizedCode( FrontRun& front, TREEPTR tree )
                     break;
                 }
             }
-#endif
         }
         EmitNodes( front, LinearizeTree( front, tree->right ) );
 #ifdef __SEH__
