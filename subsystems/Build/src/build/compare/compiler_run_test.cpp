@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "build/long_routines16.hpp"
+#include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
 
