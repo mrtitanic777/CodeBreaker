@@ -552,7 +552,7 @@ bool live_before(const std::vector<Ins>& code, const Liveness& live, std::size_t
 
 // A parameter goes into its register just before it is first used there; before an address made with it, one instruction earlier.
 // What is in the frame already (`is_given`) is fetched where the function begins. Where only one of two ways wants the load it is on that one;
-// where both do, on each, or before them when they meet again.
+// where both do, on each, or before them when they meet again and no loop is on one of them.
 class LateLoads {
 public:
     LateLoads(Body& body, bool favour_size) : body_(body), code_(body.code), favour_size_(favour_size) {}
@@ -589,6 +589,15 @@ private:
             return ((ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == label) || std::find(ins.targets.begin(), ins.targets.end(), label) != ins.targets.end();
         };
         return at > from && at > 0 && goes_away(code_[at - 1]) && std::count_if(code_.begin(), code_.end(), leads) == 1;
+    }
+
+    // A loop begins at `from`, and the label at `at` comes after it.
+    bool starts_loop(std::size_t from, std::size_t at) const {
+        while (from < code_.size() && code_[from].at_entry) ++from;
+        if (from >= at || code_[from].op != Mop::Label) return false;
+        const int label = code_[from].label;
+        return std::any_of(code_.begin() + static_cast<std::ptrdiff_t>(from), code_.begin() + static_cast<std::ptrdiff_t>(at),
+                           [&](const Ins& ins) { return (ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == label; });
     }
 
     // What the jump at `from` leaves out, up to the label at `at`, has nothing to do with `r` and is entered and left in no other way.
@@ -637,7 +646,8 @@ private:
                             continue;
                         }
                         if (!leads_alone(to + 1, at)) {
-                            before_branch(n, to);
+                            if (starts_loop(to + 2, at)) split(n, to + 1, at);
+                            else before_branch(n, to);
                             return;
                         }
                         split(n, to + 1, at);
@@ -654,7 +664,7 @@ private:
             ++to;
         }
         // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
-        if (r == SI || r == DI)
+        if ((r == SI || r == DI) && (to + 1 >= code_.size() || code_[to + 1].op != Mop::Label))
             while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && (!code_[to].at_entry || !code_[to - 1].at_entry)) --to;
         if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
         // before the numbers other variables start with, when it is used straight after them
@@ -663,13 +673,25 @@ private:
         std::rotate(code_.begin() + static_cast<std::ptrdiff_t>(n), code_.begin() + static_cast<std::ptrdiff_t>(n) + 1, code_.begin() + static_cast<std::ptrdiff_t>(to) + 1);
     }
 
-    // The load at `n` wanted on both ways of the jump at `jump`, which alone leads to the label at `at`.
+    // The load at `n` wanted on both ways of the jump at `jump`, which leads to the label at `at`: past a loop, if anything else leads there too.
     void split(std::size_t n, std::size_t jump, std::size_t at) {
         const Ins load = code_[n];
-        put(at + 1, load);
-        sink(at + 1);
-        put(jump + 1, load);
-        sink(jump + 1);
+        if (leads_alone(jump, at)) {
+            put(at + 1, load);
+            sink(at + 1);
+            put(jump + 1, load);
+            sink(jump + 1);
+        } else {   // jz there / loop: jnz on / load / jmp there / on: load / loop
+            Ins on = make(Mop::Label, 0), away = make(Mop::Jump, 0);
+            on.label = body_.labels++;
+            away.label = code_[jump].label;
+            code_[jump].condition = opposite(code_[jump].condition);
+            code_[jump].label = on.label;
+            put(jump + 1, load);
+            put(jump + 2, away);
+            put(jump + 3, on);
+            put(jump + 4, load);
+        }
         code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(n));
     }
 
@@ -715,6 +737,12 @@ void share_nothing(Body& body) {
 
 // The flags are there already.
 void drop_tests(Body& body) {
+    // (asked again straight after the jump that asked it, as when one loop follows another)
+    for (std::size_t i = 2; i < body.code.size(); ++i) {
+        const Ins& before = body.code[i - 2];
+        if (before.op == Mop::Cmp && body.code[i - 1].op == Mop::JumpIf && same_ins(before, body.code[i]) && !before.a.is_volatile && !before.b.is_volatile) body.code[i].op = Mop::Nothing;
+    }
+    std::erase_if(body.code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
     const Liveness live(body.code, body.labels, kFirstVirtual);
     for (std::size_t i = 1; i + 1 < body.code.size(); ++i) {
         const Ins& before = body.code[i - 1];

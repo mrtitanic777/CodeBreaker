@@ -28,6 +28,10 @@ struct Kept {
     std::vector<int> beside;                  // the most parameters that one block with a call reads besides this one
 };
 
+// A parameter that a loop reads, and beside it no more than one other place or loop: the loop gets a copy of its own, made just before it, and
+// the parameter itself stays in the frame.
+void copy_for_loops(Function& function);
+
 Kept kept_over_calls(const Function& function);
 
 }  // namespace cb::build::codegen16

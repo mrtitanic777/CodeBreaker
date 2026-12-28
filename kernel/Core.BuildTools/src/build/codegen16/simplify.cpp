@@ -955,6 +955,28 @@ private:
             if (k && changes_variable(*k)) return true;
         return std::ranges::any_of(e.arguments, [](const Node* k) { return changes_variable(*k); });
     }
+    // `if (x) break;` at the end of the loop from `top` to the jump at `back`: the other way round, back to the test, which is then made in one place.
+    bool breaks_at_end(std::size_t top, std::size_t back, int out) {
+        std::vector<Step>& body = f_.body;
+        std::size_t after = back + 1;
+        while (after < body.size() && body[after].kind == Step::Kind::Label && body[after].label != out) ++after;
+        if (after == body.size() || body[after].kind != Step::Kind::Label) return false;
+        const auto erase = [&](std::size_t from) { body.erase(body.begin() + static_cast<std::ptrdiff_t>(from), body.begin() + static_cast<std::ptrdiff_t>(back) + 1); };
+        if (Step& last = body[back - 1]; back > top + 2 && last.kind == Step::Kind::Branch && last.label == out) {
+            last.when = !last.when;
+            last.label = body[top].label;
+            erase(back);
+            return true;
+        }
+        if (back < top + 5 || body[back - 1].kind != Step::Kind::Label || body[back - 2].kind != Step::Kind::Jump || body[back - 2].label != out) return false;
+        Step& over = body[back - 3];
+        const int label = body[back - 1].label;
+        const auto leads = [&](const Step& s) { return (s.kind != Step::Kind::Label && s.label == label) || std::ranges::any_of(s.cases, [&](const Case& c) { return c.label == label; }); };
+        if (over.kind != Step::Kind::Branch || over.label != label || std::ranges::count_if(body, leads) != 1) return false;
+        over.label = body[top].label;
+        erase(back - 2);
+        return true;
+    }
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -967,11 +989,21 @@ private:
             if (last != body.end() || back + 1 == body.end() || (back + 1)->kind != Step::Kind::Label) continue;
             const bool leaves = std::any_of(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == test.label; });
             if (!leaves) continue;
+            if (breaks_at_end(top, static_cast<std::size_t>(back - body.begin()), test.label)) continue;
             const int inside = f_.labels++;
             Step again = test;
             again.repeats = true;
             const bool empty = back - body.begin() == static_cast<std::ptrdiff_t>(top) + 2;
-            if (changes_variable(*test.value) || (empty && has_effect(*test.value))) {   // the test is made in one place: the loop starts by jumping to it
+            if (empty && (changes_variable(*test.value) || has_effect(*test.value))) {   // nothing but a test
+                again.when = !test.when;
+                again.label = inside;
+                *back = again;
+                body[top + 1] = {};
+                body[top + 1].kind = Step::Kind::Label;
+                body[top + 1].label = inside;
+                continue;
+            }
+            if (changes_variable(*test.value)) {   // the test is made in one place: the loop starts by jumping to it
                 again.when = !test.when;
                 again.label = inside;
                 const int asks = body[top].label;

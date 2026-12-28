@@ -99,7 +99,10 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - One that gets a new value (`changed_parameters.c`, `changed_two_parameters.c`, `changed_and_passed.c`, `changed_and_crowded.c`): in SI or DI when it goes on
   from a piece of code that calls something after its first use. Else the piece with the call that reads it decides: of the parameters read there two find a
   place, the last in CX and the one before it in SI; with three the first stays in memory, with four or more all do.
-- Not done yet: a loop has its own register for a parameter, loaded in front of it, and what reads the parameter outside goes to memory.
+- A loop has its own register for a parameter (`kept_in_branches.c`, `loops_and_parameters.c`), loaded in front of it, when a loop or a block reads the
+  parameter and just one block after that does, to which other ways lead too. What reads it outside loops goes to memory.
+- `if (x) break;` at the end of a loop jumps back to the loop's test, which is then made in one place.
+- Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.
 

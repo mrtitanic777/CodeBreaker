@@ -116,6 +116,7 @@ struct Local {
     bool is_volatile = false;
     bool is_record = false;         // a record or an array
     bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
+    bool stays = false;             // it is read from the frame only: loops have their own copies of it (kept.hpp)
     int home = -1;                  // the local whose place in the frame it has: one that held another value before (webs.hpp); -1: its own
 
     bool arrives() const { return parameter || is_given; }

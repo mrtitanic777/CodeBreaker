@@ -249,6 +249,7 @@ std::size_t length_of(const Attempt& a, const Function& f) {
 
 MachineCode make_code(Function& f) {
     simplify(f);
+    copy_for_loops(f);
     const std::vector<bool> may = can_be_in_register(f);
     const std::vector<bool> is_private = has_no_address(f);
     const std::vector<Use> uses = uses_of(f);
@@ -295,6 +296,7 @@ MachineCode make_code(Function& f) {
         int next = -1, gain = 0;
         for (std::size_t i = 0; i < f.locals.size(); ++i) {
             if (!may[i] || refused[i] || std::find(wanted.begin(), wanted.end(), static_cast<int>(i)) != wanted.end()) continue;
+            if (f.locals[i].stays) continue;
             int g = left[i];
             const Use& u = uses[i];
             const bool far = f.locals[i].type == Type::Far;
@@ -350,7 +352,8 @@ MachineCode make_code(Function& f) {
         const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && u.given_by_call && u.writes >= 2));
         const bool spread = l.parameter && l.passed < 0 && u.writes == 0 && l.size == 2 && over_calls.spread[static_cast<std::size_t>(next)] == Spread::Pays;
         const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])];
-        const bool room = crowd == Crowd::Room || crowd == Crowd::Held;
+        const bool of_loop = l.home >= 0 && f.locals[static_cast<std::size_t>(l.home)].stays;
+        const bool room = of_loop || crowd == Crowd::Room || crowd == Crowd::Held;
         const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || room || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);

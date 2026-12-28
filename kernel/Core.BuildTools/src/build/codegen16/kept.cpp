@@ -15,6 +15,72 @@ public:
     explicit Finder(const Function& f) : f_(f), count_(f.locals.size()) {}
 
     Kept run() {
+        look();
+        find_together();
+        put_in_order();
+        for (std::size_t v = 0; v < count_; ++v) {
+            out_.spread.push_back(spread(v));
+            out_.crowd.push_back(crowd(v));
+            out_.beside.push_back(beside(v));
+        }
+        return std::move(out_);
+    }
+
+    struct Loop {
+        std::size_t from, to;   // its first step, a label, and its last
+        int local;
+    };
+    // The loops that get a copy, and of what.
+    std::vector<Loop> copies() {
+        look();
+        std::vector<Loop> loops, out;
+        const auto entered_above = [&](const Loop& l) {
+            const auto inside = [&](std::size_t s) { return s >= l.from && s <= l.to; };
+            if (l.from > 0 && (f_.body[l.from - 1].kind == Step::Kind::Jump || f_.body[l.from - 1].kind == Step::Kind::Return || f_.body[l.from - 1].kind == Step::Kind::Switch)) return false;
+            for (std::size_t s = 0; s < f_.body.size(); ++s) {
+                const Step& step = f_.body[s];
+                if (inside(s) || step.kind == Step::Kind::Label) continue;
+                if (step.label >= 0 && inside(step_of(step.label))) return false;
+                if (std::ranges::any_of(step.cases, [&](const Case& c) { return inside(step_of(c.label)); })) return false;
+            }
+            return true;
+        };
+        for (std::size_t to = 0; to < f_.body.size(); ++to) {
+            if (f_.body[to].kind != Step::Kind::Label || (!loops.empty() && to <= loops.back().to)) continue;
+            for (std::size_t from = f_.body.size(); from-- > to + 1;)
+                if (const Step& s = f_.body[from]; (s.kind == Step::Kind::Jump || s.kind == Step::Kind::Branch) && s.label == f_.body[to].label) {
+                    loops.push_back({to, from, -1});
+                    break;
+                }
+        }
+        for (std::size_t v = 0; v < count_ && !loops.empty(); ++v) {
+            if (!on_stack(v) || f_.locals[v].size != 2 || f_.locals[v].is_volatile || f_.locals[v].is_record || std::ranges::any_of(given_, [&](const Bits& g) { return g[v]; })) continue;
+            std::vector<Loop> with;
+            for (const Loop& loop : loops)
+                for (std::size_t s = loop.from; s <= loop.to; ++s)
+                    if (f_.body[s].value && reads(*f_.body[s].value, v)) {
+                        with.push_back({loop.from, loop.to, static_cast<int>(v)});
+                        break;
+                    }
+            if (!std::ranges::all_of(with, entered_above)) continue;
+            // (a loop or a block reads it, and one block after that, to which other ways lead too: else one register would serve them all)
+            std::vector<std::size_t> in;
+            for (std::size_t block = 0; block < blocks_; ++block)
+                if (reads_[block][v] > 0) in.push_back(block);
+            const auto in_loop = [&](std::size_t block) { return std::ranges::any_of(with, [&](const Loop& l) { return block >= block_[l.from] && block <= block_[l.to]; }); };
+            if (with.empty() || in.size() < 2 || in[0] == 0) continue;
+            if (std::ranges::any_of(with, [&](const Loop& l) { return in[0] >= block_[l.from] && in.back() <= block_[l.to]; })) continue;
+            if (std::ranges::any_of(in, [&](std::size_t block) { return !in_loop(block) && reads_[block][v] != 1; })) continue;
+            const auto first = std::ranges::find_if(with, [&](const Loop& l) { return in[0] >= block_[l.from] && in[0] <= block_[l.to]; });
+            const Bits around = reached_from(0, first != with.end() ? block_[first->from] : in[0]);
+            if (!around[in.back()] || std::any_of(in.begin() + 1, in.end() - 1, [&](std::size_t block) { return around[block]; })) continue;
+            out.insert(out.end(), with.begin(), with.end());
+        }
+        return out;
+    }
+
+private:
+    void look() {
         for (std::size_t l = 0; l < count_; ++l) out_.variable.push_back(f_.locals[l].home >= 0 ? f_.locals[l].home : static_cast<int>(l));
         find_blocks();
         find_depths();
@@ -26,17 +92,8 @@ public:
         for (now_ = 0; now_ < f_.body.size(); ++now_)
             if (f_.body[now_].value) walk(*f_.body[now_].value);
         find_live();
-        find_together();
-        put_in_order();
-        for (std::size_t v = 0; v < count_; ++v) {
-            out_.spread.push_back(spread(v));
-            out_.crowd.push_back(crowd(v));
-            out_.beside.push_back(beside(v));
-        }
-        return std::move(out_);
     }
 
-private:
     using Bits = std::vector<bool>;
 
     void find_blocks() {
@@ -253,7 +310,7 @@ private:
     // Of the parameters that one block with a call reads, two find a place: the last two, and none when they are four or more.
     Crowd crowd(std::size_t v) const {
         if (!on_stack(v) || f_.locals[v].size != 2 || std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) < 2) return Crowd::No;
-        if (std::ranges::none_of(given_, [&](const Bits& g) { return g[v]; })) return Crowd::No;
+        if (f_.locals[v].stays || std::ranges::none_of(given_, [&](const Bits& g) { return g[v]; })) return Crowd::No;
         if (is_held(v)) return Crowd::Held;
         // (what a call gives is in AX, and passed on from there)
         const bool from_call = std::ranges::any_of(f_.body, [&](const Step& s) {
@@ -309,6 +366,46 @@ private:
 };
 
 }  // namespace
+
+void copy_for_loops(Function& function) {
+    // (a new tree: the test before a loop and the one in it are the same nodes)
+    const auto renamed = [&](const auto& self, const Node& e, int from, int to) -> Node* {
+        Node* n = function.make(e.op, e.type);
+        *n = e;
+        if (n->op == Op::LocalAddress && n->local == from) n->local = to;
+        for (Node** k : {&n->a, &n->b, &n->c})
+            if (*k) *k = self(self, **k, from, to);
+        for (Node*& k : n->arguments) k = self(self, *k, from, to);
+        return n;
+    };
+    auto copies = Finder(function).copies();
+    std::ranges::sort(copies, [](const auto& a, const auto& b) { return a.from != b.from ? a.from > b.from : a.local < b.local; });   // (the last loop first: the places of the others stay)
+    for (const auto& loop : copies) {
+        const int copy = static_cast<int>(function.locals.size());
+        Local own = function.locals[static_cast<std::size_t>(loop.local)];
+        function.locals[static_cast<std::size_t>(loop.local)].stays = true;
+        own.parameter = own.stays = false;
+        own.home = loop.local;
+        function.locals.push_back(own);
+        for (std::size_t s = loop.from; s <= loop.to; ++s)
+            if (function.body[s].value) function.body[s].value = renamed(renamed, *function.body[s].value, loop.local, copy);
+        const Type type = own.type;
+        const auto address = [&](int local) {
+            Node* a = function.make(Op::LocalAddress, Type::U16);
+            a->local = local;
+            return a;
+        };
+        Node* value = function.make(Op::Load, type);
+        value->a = address(loop.local);
+        Node* given = function.make(Op::Assign, type);
+        given->a = address(copy);
+        given->b = value;
+        Step load;
+        load.kind = Step::Kind::Evaluate;
+        load.value = given;
+        function.body.insert(function.body.begin() + static_cast<std::ptrdiff_t>(loop.from), load);
+    }
+}
 
 Kept kept_over_calls(const Function& function) { return Finder(function).run(); }
 
