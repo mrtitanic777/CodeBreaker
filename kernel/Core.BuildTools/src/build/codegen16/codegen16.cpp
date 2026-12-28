@@ -23,6 +23,8 @@ struct Use {
     int points = 0;                   // how often what it points to is used
     int given_back = 0;               // reads that only make it the function's result
     int again = 0;                    // reads that always come after another one
+    int arguments = 0;                // reads that are the whole argument of a call
+    int steps = 0;                    // statements that read it
     bool in_loop = false;             // read where the code comes round again
     bool address_by_call = false;     // makes an address and is read once more in a stretch that also calls something
 };
@@ -52,7 +54,10 @@ void find_uses(const Node& e, int block, bool calls, std::vector<Use>& uses) {
         if (const int p = pointer_of(*e.a); p >= 0) ++uses[static_cast<std::size_t>(p)].points;
     for (const Node* k : {e.a, e.b, e.c})
         if (k) find_uses(*k, block, calls, uses);
-    for (const Node* k : e.arguments) find_uses(*k, block, calls, uses);
+    for (const Node* k : e.arguments) {
+        if (k->op == Op::Load && k->a->op == Op::LocalAddress) ++uses[static_cast<std::size_t>(k->a->local)].arguments;
+        find_uses(*k, block, calls, uses);
+    }
 }
 
 void find_given_back(const Node& e, std::vector<Use>& uses) {
@@ -99,7 +104,10 @@ void find_reads_again(const Function& f, std::vector<Use>& uses) {
     }
     for (std::size_t s = 0; s < n; ++s)
         for (std::size_t l = 0; l < uses.size(); ++l)
-            if (reads[s][l] > 0) uses[l].again += reads[s][l] - (before[s][l] ? 0 : 1);
+            if (reads[s][l] > 0) {
+                uses[l].again += reads[s][l] - (before[s][l] ? 0 : 1);
+                ++uses[l].steps;
+            }
 }
 
 // Marks what makes an address and is read once more in a stretch that also calls something: Microsoft C has such a parameter in SI or DI, though
@@ -212,7 +220,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         if (v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
         const Use& u = uses[static_cast<std::size_t>(v.local)];
         const Local& l = f.locals[static_cast<std::size_t>(v.local)];
-        if (u.given_by_call || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
+        const bool held = static_cast<std::size_t>(v.local) < kept.crowd.size() && kept.crowd[static_cast<std::size_t>(kept.variable[static_cast<std::size_t>(v.local)])] == Crowd::Held;
+        if (u.given_by_call || held || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
     }
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
@@ -292,6 +301,16 @@ MachineCode make_code(Function& f) {
             // (a parameter that is only read, in several stretches: measured, see kept.cpp)
             const Spread spread = f.locals[i].parameter && f.locals[i].passed < 0 && u.writes == 0 && f.locals[i].size == 2 ? over_calls.spread[i] : Spread::No;
             if (spread == Spread::Costs) continue;
+            const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[i])];
+            if (crowd == Crowd::Full) continue;
+            if (crowd == Crowd::Room || crowd == Crowd::Held) {   // (the last one in the frame first)
+                if (next >= 0 && f.locals[static_cast<std::size_t>(next)].parameter && f.locals[static_cast<std::size_t>(next)].offset > f.locals[i].offset) continue;
+                gain = std::max(gain, 2);
+                next = static_cast<int>(i);
+                continue;
+            }
+            // (pushed more than once for one call, and another one with it: from the frame each time)
+            if (f.locals[i].parameter && f.locals[i].passed < 0 && u.writes == 0 && u.steps == 1 && u.arguments == u.reads && !u.in_loop && over_calls.beside[i] > 0) continue;
             const bool kept_result = u.given_by_call && !f.locals[i].parameter && u.points > 0;   // (what a call gave, used later)
             if (far && u.points < 2 && g < 4 && !kept_result) continue;
             if (spread == Spread::Pays || (u.address_by_call && f.locals[i].parameter && f.locals[i].size == 2)) {
@@ -330,7 +349,9 @@ MachineCode make_code(Function& f) {
         const bool only_read = u.writes == 0 && (u.again >= 1 || u.address_by_call);
         const bool kept = !l.parameter && ((l.is_given && u.writes > 0) || (u.in_several_blocks && u.again >= 1) || (!l.is_given && u.given_by_call && u.writes >= 2));
         const bool spread = l.parameter && l.passed < 0 && u.writes == 0 && l.size == 2 && over_calls.spread[static_cast<std::size_t>(next)] == Spread::Pays;
-        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
+        const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])];
+        const bool room = crowd == Crowd::Room || crowd == Crowd::Held;
+        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || room || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
         if (pays) {
             best = std::move(now);
             length = with;

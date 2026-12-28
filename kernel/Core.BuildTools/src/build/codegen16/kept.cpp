@@ -28,7 +28,11 @@ public:
         find_live();
         find_together();
         put_in_order();
-        for (std::size_t v = 0; v < count_; ++v) out_.spread.push_back(spread(v));
+        for (std::size_t v = 0; v < count_; ++v) {
+            out_.spread.push_back(spread(v));
+            out_.crowd.push_back(crowd(v));
+            out_.beside.push_back(beside(v));
+        }
         return std::move(out_);
     }
 
@@ -112,6 +116,7 @@ private:
                     for (std::size_t v = 0; v < count_; ++v)
                         if (live_[to][v] && !live_[b][v] && !given_[b][v]) live_[b][v] = again = true;
         }
+        wanted_ = live_;
         for (std::size_t b = 0; b < blocks_; ++b)
             for (std::size_t v = 0; v < count_; ++v)
                 if (used_[b][v]) live_[b][v] = true;
@@ -200,6 +205,76 @@ private:
         }
         return out;
     }
+    // Whether something is called in a block that the variable goes on from, and it has been used by then.
+    bool is_held(std::size_t v) const {
+        Bits begun(blocks_, false);
+        for (std::size_t b = 0; b < blocks_; ++b) {
+            if (!used_[b][v]) continue;
+            begun[b] = true;
+            const Bits after = reached_from(b, blocks_);
+            for (std::size_t to = 0; to < blocks_; ++to) begun[to] = begun[to] || after[to];
+        }
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            const std::size_t b = block_[s];
+            if (!begun[b] || !f_.body[s].value || !has_call(*f_.body[s].value)) continue;
+            const auto in_block = [&](std::size_t from, std::size_t to, bool only_reads) {
+                for (std::size_t i = from; i < to; ++i)
+                    if (block_[i] == b && f_.body[i].value && (reads(*f_.body[i].value, v) || (!only_reads && gives(*f_.body[i].value, v)))) return true;
+                return false;
+            };
+            // (what this very call gives it comes after the call, when no other way brings another value)
+            const Node& e = *f_.body[s].value;
+            if (e.op == Op::Assign && e.a->op == Op::LocalAddress && variable(e.a->local) == v && !in_block(0, s, false) &&
+                (static_cast<std::size_t>(e.a->local) != v || !wanted_[0][v]))
+                continue;
+            if (in_block(s + 1, f_.body.size(), true) || std::ranges::any_of(next_[b], [&](std::size_t to) { return wanted_[to][v]; })) return true;
+        }
+        return false;
+    }
+    bool gives(const Node& e, std::size_t v) const {
+        if ((e.op == Op::Assign || e.op == Op::Update) && e.a->op == Op::LocalAddress && variable(e.a->local) == v) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && gives(*k, v)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return gives(*k, v); });
+    }
+    bool on_stack(std::size_t v) const { return f_.locals[v].parameter && f_.locals[v].passed < 0 && out_.variable[v] == static_cast<int>(v); }
+    int beside(std::size_t v) const {
+        int most = 0;
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            const std::vector<int>& reads = reads_[block_[s]];
+            if (!f_.body[s].value || !has_call(*f_.body[s].value) || reads[v] == 0) continue;
+            int others = 0;
+            for (std::size_t l = 0; l < count_; ++l)
+                if (l != v && on_stack(l) && reads[l] > 0) ++others;
+            most = std::max(most, others);
+        }
+        return most;
+    }
+    // Of the parameters that one block with a call reads, two find a place: the last two, and none when they are four or more.
+    Crowd crowd(std::size_t v) const {
+        if (!on_stack(v) || f_.locals[v].size != 2 || std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) < 2) return Crowd::No;
+        if (std::ranges::none_of(given_, [&](const Bits& g) { return g[v]; })) return Crowd::No;
+        if (is_held(v)) return Crowd::Held;
+        // (what a call gives is in AX, and passed on from there)
+        const bool from_call = std::ranges::any_of(f_.body, [&](const Step& s) {
+            return s.value && s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress && variable(s.value->a->local) == v && has_call(*s.value->b);
+        });
+        if (from_call) return Crowd::No;
+        Crowd out = Crowd::No;
+        for (std::size_t s = 0; s < f_.body.size(); ++s) {
+            const std::size_t b = block_[s];
+            if (!f_.body[s].value || !has_call(*f_.body[s].value) || reads_[b][v] == 0) continue;
+            int all = 0, after = 0;
+            for (std::size_t l = 0; l < count_; ++l) {
+                if (!on_stack(l) || reads_[b][l] == 0) continue;
+                ++all;
+                if (f_.locals[l].offset > f_.locals[v].offset) ++after;
+            }
+            if (all > 3 || after > 1) return Crowd::Full;
+            out = Crowd::Room;
+        }
+        return out;
+    }
     void put_in_order() {
         std::vector<std::size_t> all;
         for (std::size_t v = 0; v < count_; ++v)
@@ -227,7 +302,7 @@ private:
     std::vector<int> depth_;
     int deepest_ = 0;
     std::vector<std::vector<int>> reads_;
-    std::vector<Bits> used_, given_, needed_, live_;   // of each block, the variables
+    std::vector<Bits> used_, given_, needed_, wanted_, live_;   // of each block, the variables; live_: wanted at its start, or used in it
     std::vector<int> seen_;            // the order in which the variables are first met
     int order_ = 0;
     bool from_ax_ = false;

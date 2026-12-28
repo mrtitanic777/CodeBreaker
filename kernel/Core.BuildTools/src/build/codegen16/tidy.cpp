@@ -643,7 +643,10 @@ private:
                         split(n, to + 1, at);
                         return;
                     }
-                    if (!leads_alone(to + 1, at)) break;
+                    if (!leads_alone(to + 1, at)) {
+                        before_branch(n, to);
+                        return;
+                    }
                     to = at;
                     continue;
                 }
@@ -652,7 +655,7 @@ private:
         }
         // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
         if (r == SI || r == DI)
-            while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && !code_[to].at_entry) --to;
+            while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && (!code_[to].at_entry || !code_[to - 1].at_entry)) --to;
         if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
         // before the numbers other variables start with, when it is used straight after them
         if (to + 1 < code_.size() && touches(code_[to + 1], r) && (!favour_size_ || r == SI || r == DI))

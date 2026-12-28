@@ -68,6 +68,8 @@ public:
     }
 
     Allocated run() {
+        drop_unread_parameters();
+        load_after_calls();
         const Liveness live(f_.code, f_.labels, all_);
         find_conflicts(live);
         std::vector<Reg> of_local;
@@ -82,6 +84,7 @@ public:
             if (!give_kept(r, over_calls)) return failed(r);
         for (const Reg r : of_local) {
             if (given_[r] != kNoReg) continue;
+            if (kept_.crowd[variable(r)] == Crowd::Room && give(r, {CX, SI, DI})) continue;
             const Passed how = passed(r);
             // (how often a loop runs, copied to what counts it down and to nothing else: in BX)
             if (how == Passed::No && is_limit(r, of_local) && give(r, {BX, DX, CX, SI, DI})) continue;
@@ -99,6 +102,40 @@ public:
     }
 
 private:
+    // A parameter that is given another value before it is read is not loaded, and takes no register from the others.
+    void drop_unread_parameters() {
+        const Liveness live(f_.code, f_.labels, all_);
+        std::size_t at = 0;
+        std::erase_if(f_.code, [&](const Ins& ins) {
+            const std::size_t here = at++;
+            return ins.at_entry && ins.op == Mop::Mov && ins.a.is_register() && !live.after(here, ins.a.reg);
+        });
+    }
+
+    // One that is first used further on is not held over the calls the function begins with.
+    void load_after_calls() {
+        std::vector<Ins>& code = f_.code;
+        const auto ends = [](const Ins& ins) { return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return; };
+        const std::size_t end = static_cast<std::size_t>(std::find_if(code.begin(), code.end(), ends) - code.begin());
+        std::size_t call = end;
+        while (call > 0 && code[call - 1].op != Mop::Call && code[call - 1].op != Mop::CallThrough) --call;
+        if (call == 0) return;
+        if (call < end && code[call].op == Mop::Add && code[call].a.is_register() && code[call].a.reg == SP) ++call;
+        for (std::size_t n = call; n-- > 0;) {
+            const Ins& load = code[n];
+            if (!load.at_entry || !load.a.is_register() || !is_virtual(load.a.reg)) continue;
+            const Reg r = load.a.reg;
+            const int local = f_.virtuals[r - kFirstVirtual].local;
+            if (local < 0 || static_cast<std::size_t>(local) >= kept_.variable.size() || kept_.crowd[variable(r)] != Crowd::Room) continue;
+            const bool used = std::any_of(code.begin() + static_cast<std::ptrdiff_t>(n) + 1, code.begin() + static_cast<std::ptrdiff_t>(end), [&](const Ins& ins) {
+                const Effects e = effects_of(ins);
+                return std::find(e.reads.begin(), e.reads.end(), r) != e.reads.end() || std::find(e.writes.begin(), e.writes.end(), r) != e.writes.end();
+            });
+            if (used) continue;
+            std::rotate(code.begin() + static_cast<std::ptrdiff_t>(n), code.begin() + static_cast<std::ptrdiff_t>(n) + 1, code.begin() + static_cast<std::ptrdiff_t>(call));
+        }
+    }
+
     void find_conflicts(const Liveness& live) {
         for (std::size_t i = 0; i < f_.code.size(); ++i) {
             const Ins& ins = f_.code[i];

@@ -15,11 +15,17 @@ enum class Spread {
     Pays,
 };
 
+// Whether a parameter that gets a new value is in a register: in SI or DI when it is held where something is called, else by how many of them
+// the call needs.
+enum class Crowd { No, Room, Full, Held };
+
 struct Kept {
     std::vector<int> variable;                // the variable of the C each local is (or is one value of)
     std::vector<int> place;                   // of each variable: its turn to get a register, 0 the first
     std::vector<std::vector<bool>> together;  // two variables that are both wanted in one straight piece of code: they never share a register
     std::vector<Spread> spread;               // of each variable
+    std::vector<Crowd> crowd;
+    std::vector<int> beside;                  // the most parameters that one block with a call reads besides this one
 };
 
 Kept kept_over_calls(const Function& function);
