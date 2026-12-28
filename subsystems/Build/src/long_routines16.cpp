@@ -1,7 +1,9 @@
 #include "build/long_routines16.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
+#include <utility>
 
 #include "build/codegen16/long_routines.hpp"
 #include "formats/omf.hpp"
@@ -85,7 +87,15 @@ std::string work_of(LongOperator op) {
     }
 }
 
-std::string routine(std::size_t index) {
+// The product of two unsigned longs has names of its own in Microsoft's library, for the same work.
+constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kOtherNames = {{{"__aNulmul", "__aNlmul"},
+                                                                                      {"__aNNaulmul", "__aNNalmul"},
+                                                                                      {"__aNFaulmul", "__aNFalmul"},
+                                                                                      {"__aFulmul", "__aFlmul"},
+                                                                                      {"__aFNaulmul", "__aFNalmul"},
+                                                                                      {"__aFFaulmul", "__aFFalmul"}}};
+
+std::string routine(std::size_t index, std::string_view name) {
     const bool far_code = index >= codegen16::kLongRoutines / 2;
     const auto form = static_cast<LongForm>(index / codegen16::kLongOperators % codegen16::kLongForms);
     const auto op = static_cast<LongOperator>(index % codegen16::kLongOperators);
@@ -112,7 +122,7 @@ std::string routine(std::size_t index) {
     body += "        pop di\n        pop si\n        pop bp\n";
     body += std::format("        {}{}\n", far_code ? "retf" : "ret", bytes ? std::format(" {}", bytes) : std::string());
     // (C puts the first of the name's underscores before it)
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", codegen16::kLongRoutineNames[index].substr(1), body);
+    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body);
 }
 
 // Open Watcom's own: DX:AX by CX:BX, the result in DX:AX, a division's rest in CX:BX.
@@ -142,6 +152,8 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
             if (externals.contains(std::string(name))) called.emplace(name);
         for (const std::string_view name : kWatcomRoutines)
             if (externals.contains(std::string(name))) called.emplace(name);
+        for (const auto& [name, same] : kOtherNames)
+            if (externals.contains(std::string(name))) called.emplace(name);
     }
     std::erase_if(called, [&](const std::string& name) { return held.contains(name); });
     return called;
@@ -151,8 +163,12 @@ std::string long_routines_source(const std::set<std::string>& names, bool far_co
     std::string out;
     for (const std::string_view name : kWatcomRoutines)
         if (names.contains(std::string(name))) out += watcom_routine(name, far_code);
-    for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i)
-        if (names.contains(std::string(codegen16::kLongRoutineNames[i]))) out += routine(i);
+    for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {
+        const std::string_view name = codegen16::kLongRoutineNames[i];
+        if (names.contains(std::string(name))) out += routine(i, name);
+        for (const auto& [other, same] : kOtherNames)
+            if (same == name && names.contains(std::string(other))) out += routine(i, other);
+    }
     return out;
 }
 

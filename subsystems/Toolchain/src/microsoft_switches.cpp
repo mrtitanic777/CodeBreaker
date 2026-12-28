@@ -8,7 +8,7 @@ namespace cb::toolchain {
 
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW)
-    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-zastd=c99"};
+    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-ei", "-zastd=c99"};
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
         if (f.starts_with('A')) {

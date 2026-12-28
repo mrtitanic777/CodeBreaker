@@ -498,8 +498,8 @@ private:
             const bool shifts = binary == Op::Shl || binary == Op::Shr;
             Node* a = expr( t->left );
             Node* b = expr( t->right );
-            // (a near address of the frame made far after a number was added to it: the front end folds the two)
-            if( type == Type::Far && a->type != Type::Far && b->type != Type::Far && ( starts_in_frame( a ) || starts_in_frame( b ) ) )
+            // (a near address made far after a number was added to it: the front end folds the two)
+            if( type == Type::Far && ( binary == Op::Add || binary == Op::Sub ) && own::size_of( a->type ) == 2 && own::size_of( b->type ) == 2 )
                 return( cast( make( binary, Type::U16, cast( a, Type::U16 ), cast( b, Type::U16 ) ), Type::Far ) );
             if( type == Type::Far ) {
                 if( binary != Op::Add && binary != Op::Sub ) throw NotTaken( "far pointers in an operator" );

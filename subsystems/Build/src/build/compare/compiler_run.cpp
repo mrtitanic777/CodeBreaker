@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 
+#include "build/compare/compiler_compare.hpp"
 #include "build/long_routines16.hpp"
 #include "build/tools.hpp"
 #include "core/bytes.hpp"
@@ -399,21 +400,29 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
 
 RandomProgram random_program(std::uint32_t seed) { return Maker(seed).run(); }
 
-RunResult run_program(const RandomProgram& program, std::string_view switches, bool own, const std::filesystem::path& folder) {
+RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft) {
     fs::write_text(folder / "r.c", program.source);
     std::vector<std::string> args = toolchain::compiler_arguments(switches);
-    if (!own) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
+    if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
         std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
         args.emplace_back("-od");
     }
     args.emplace_back("-fo=r.obj");
     args.emplace_back("r.c");
-    const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder);
-    if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};
+    if (maker == MadeBy::Microsoft) {
+        if (const std::string why = microsoft_object(microsoft, folder, "r.c", switches); !why.empty()) return {{}, "not compiled: " + why};
+        std::filesystem::rename(folder / "O.OBJ", folder / "r.obj");
+    } else {
+        const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder);
+        if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};
+    }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
     const Bytes object = fs::read_file(folder / "r.obj");
-    if (const std::set<std::string> missing = long_routines_missing({&object, 1}); !missing.empty()) {
-        fs::write_text(folder / "longs.c", long_routines_source(missing, switches.find("/AM") != std::string_view::npos));
+    const std::set<std::string> missing = long_routines_missing({&object, 1});
+    if (!missing.empty() || maker == MadeBy::Microsoft) {
+        const bool far_code = switches.find("/AM") != std::string_view::npos || switches.find("/AL") != std::string_view::npos;
+        // (every object of Microsoft's compiler asks for _acrtused, which is its library's)
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + (maker == MadeBy::Microsoft ? "int _acrtused;\n" : ""));
         args.back() = "longs.c";
         args[args.size() - 2] = "-fo=longs.obj";
         const tools::Run made = tools::compile(tools::Compiler::I86, args, folder);
@@ -474,14 +483,19 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, b
     return out;
 }
 
-Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep) {
-    const auto run = [&](bool own) {
-        if (keep.empty()) return run_program(program, switches, own, fs::ScopedTempDir("cbrun").path());
-        const std::filesystem::path folder = keep / (own ? "own" : "watcom");
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
+    const auto run = [&](MadeBy maker) {
+        if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft);
+        const std::filesystem::path folder = keep / (maker == MadeBy::Own ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
         std::filesystem::create_directories(folder);
-        return run_program(program, switches, own, folder);
+        return run_program(program, switches, maker, folder, microsoft);
     };
-    const RunResult theirs = run(false), ours = run(true);
+    RunResult theirs = run(MadeBy::OpenWatcom);
+    const RunResult ours = run(MadeBy::Own);
+    if (!microsoft.empty() && (!theirs.failed.empty() || !ours.failed.empty() || theirs.results != ours.results)) {
+        theirs = run(MadeBy::Microsoft);
+        if (!theirs.failed.empty()) return {{}, "Microsoft's: " + theirs.failed + "\n"};
+    }
     if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
     if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
     std::string out;

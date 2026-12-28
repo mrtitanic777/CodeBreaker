@@ -1934,10 +1934,11 @@ void    GenObjCode( BackRun& back, instruction *ins )
         if( IsTargetModel( back, CGSW_X86_MSC8 ) && back.data.OptForSize == 100
           && ins->head.opcode == OP_ADD && result != NULL && result->n.class_ == N_REGISTER
           && HW_CEqual( result->r.reg, HW_SP ) && right != NULL && right->n.class_ == N_CONSTANT
-          && right->c.const_type == CONS_ABSOLUTE && right->c.lo.u.int_value == 2 ) {
+          && right->c.const_type == CONS_ABSOLUTE && right->c.lo.u.int_value == 2
+          && !HW_COvlap( ins->head.next->head.live.regs, HW_BX ) ) {
             /*
-             * Microsoft C 8 at /Os takes two bytes of a call's arguments off with POP BX -- the
-             * callee may have changed BX, so nothing lives in it (-zmsc)
+             * Microsoft C 8 at /Os takes two bytes of a call's arguments off with POP BX: the callee
+             * may have changed BX. (Unless the scheduler put something in it before this, -zmsc)
              */
             Format( back, OC_CODE );
             LayOpbyte( back, 0x5b );

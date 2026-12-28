@@ -6,7 +6,7 @@ using cb::toolchain::compiler_arguments;
 
 CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     using V = std::vector<std::string>;
-    const V base = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-zastd=c99"};
+    const V base = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-ei", "-zastd=c99"};
     auto with = [&](V extra) {
         V v = base;
         v.insert(v.end(), extra.begin(), extra.end());

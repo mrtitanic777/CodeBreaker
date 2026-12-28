@@ -1,0 +1,8 @@
+# /AM /G2s /Oxs
+e1 b8 02 00 cb
+e2 b8 04 00 cb
+e3 a1 .. .. cb
+e4 55 8b ec 8b 46 06 a3 .. .. c9 cb
+e5 a1 .. .. cb
+e6 b8 02 00 cb
+e7 55 8b ec ff 76 06 9a .. .. .. .. 5b c9 cb

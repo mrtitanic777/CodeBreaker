@@ -1,7 +1,7 @@
 // cb_compiler_compare <folder> [--list]                             our compiler's code beside the recorded code of Microsoft's (compiler_compare.hpp)
 // cb_compiler_compare <folder> --agree                              agreed.txt there: the functions that are the same, which the tests hold it to
 // cb_compiler_compare <folder> --record <Visual C++ 1.52c's folder> [--switches "/AM /G2s /Ox"]     that record made
-// cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
+// cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] [--judge <Visual C++ 1.52c's folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
 //
 // --list prints every function: file, switches, name, "same" / "differs" / "refused", Microsoft's code, ours (or why there is none), tabs between.
 #include <atomic>
@@ -18,14 +18,15 @@
 
 namespace {
 
-int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, std::size_t jobs) {
+int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, const std::string& judge, std::size_t jobs) {
     namespace compare = cb::build::compare;
     std::vector<compare::Verdict> said(count);
     cb::parallel::ThreadPool pool(jobs);
     cb::parallel::parallel_for(pool, count, [&](std::size_t i) {
         const compare::RandomProgram program = compare::random_program(first + static_cast<std::uint32_t>(i));
         try {
-            said[i] = compare::difference(program, switches, keep.empty() ? std::filesystem::path() : cb::fs::from_text(keep) / std::to_string(first + i));
+            said[i] = compare::difference(program, switches, keep.empty() ? std::filesystem::path() : cb::fs::from_text(keep) / std::to_string(first + i),
+                                          judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge));
         } catch (const std::exception& e) {
             said[i].differs = std::string(e.what()) + "\n";
         }
@@ -45,7 +46,7 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
 
 int main(int argc, char** argv) {
     namespace compare = cb::build::compare;
-    std::string folder, microsoft, keep, switches = "/AM /G2s /Ox";
+    std::string folder, microsoft, keep, judge, switches = "/AM /G2s /Ox";
     bool list = false, agree = false, usage = argc < 2;
     std::uint32_t first = 0, count = 0;
     for (int i = 1; i < argc; ++i) {
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
         if (word == "--list") list = true;
         else if (word == "--agree") agree = true;
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
+        else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
         else if (word == "--run" && i + 2 < argc) {
             first = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
             count = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -62,7 +64,7 @@ int main(int argc, char** argv) {
         else if (folder.empty() && !word.starts_with("--")) folder = word;
         else usage = true;
     }
-    if (!usage && count != 0) return run_random(first, count, switches, keep, 4);
+    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, 4);
     if (usage || folder.empty()) {
         std::fprintf(stderr, "usage: cb_compiler_compare <folder> [--list | --agree] [--record <Visual C++ 1.52c's folder> [--switches \"/AM /G2s /Ox\"]]\n");
         return 2;

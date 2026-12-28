@@ -63,6 +63,9 @@ Compiled compile_ours(const std::filesystem::path& folder, std::string_view sour
 Compiled compile_microsoft(const std::filesystem::path& microsoft, const std::filesystem::path& folder, std::string_view source_name,
                            std::string_view switches);
 
+// Visual C++ 1.52c run in `folder`, where O.OBJ is left. Why there is none, or nothing.
+std::string microsoft_object(const std::filesystem::path& microsoft, const std::filesystem::path& folder, std::string_view source_name, std::string_view switches);
+
 // One function of one file under one set of switches. No `ours`: our compiler refused the file (why), or left the function out.
 struct Row {
     std::string file, switches, function;

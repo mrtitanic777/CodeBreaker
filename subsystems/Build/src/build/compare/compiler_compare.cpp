@@ -160,25 +160,29 @@ Compiled compile_ours(const stdfs::path& folder, std::string_view source_name, s
     return out;
 }
 
-Compiled compile_microsoft(const stdfs::path& microsoft, const stdfs::path& folder, std::string_view source_name, std::string_view switches) {
+std::string microsoft_object(const stdfs::path& microsoft, const stdfs::path& folder, std::string_view source_name, std::string_view switches) {
     const stdfs::path root = stdfs::absolute(microsoft).lexically_normal();
     if (!stdfs::is_regular_file(root / "BIN" / "CL.EXE")) throw NotFoundError(root / "BIN" / "CL.EXE", 2, "Visual C++ 1.52c's compiler");
-    const fs::ScopedTempDir work("cl16");
-    copy_sources(folder, source_name, work.path());
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(root / "BIN" / "CL.EXE"), "/nologo", "/c", "/W0"};
     for (const std::string_view f : text::split_ws(switches)) spec.argv.emplace_back(f);
     spec.argv.insert(spec.argv.end(), {"/FoO.OBJ", std::string(source_name)});
-    spec.cwd = work.path();
+    spec.cwd = folder;
     spec.env_remove = sys::environment_names();   // (a long environment stops it)
     spec.env = {{"PATH", fs::to_text(root / "BIN")}, {"INCLUDE", fs::to_text(root / "INCLUDE")}, {"TMP", "."}, {"TEMP", "."},
                 {"SystemRoot", env::get("SystemRoot").value_or("C:\\Windows")}};
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::minutes(2);
     const process::ProcessResult ran = process::run(spec);
-    Compiled out{std::string(switches), {}, {}};
-    if (ran.ok() && stdfs::is_regular_file(work.path() / "O.OBJ")) out.functions = functions_of(fs::read_file(work.path() / "O.OBJ"));
-    else out.refused = ran.timed_out ? "timed out" : first_error(text::from_latin1(ran.out));
+    if (ran.ok() && stdfs::is_regular_file(folder / "O.OBJ")) return {};
+    return ran.timed_out ? "timed out" : first_error(text::from_latin1(ran.out));
+}
+
+Compiled compile_microsoft(const stdfs::path& microsoft, const stdfs::path& folder, std::string_view source_name, std::string_view switches) {
+    const fs::ScopedTempDir work("cl16");
+    copy_sources(folder, source_name, work.path());
+    Compiled out{std::string(switches), {}, microsoft_object(microsoft, work.path(), source_name, switches)};
+    if (out.refused.empty()) out.functions = functions_of(fs::read_file(work.path() / "O.OBJ"));
     return out;
 }
 

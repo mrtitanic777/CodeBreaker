@@ -22,15 +22,17 @@ struct RunResult {
     std::vector<std::uint16_t> results;
     std::string failed;   // why there are none
 };
-// The program compiled in `folder` (`own`: by the generator of its own), linked, and run from `start` to its end.
-RunResult run_program(const RandomProgram& program, std::string_view switches, bool own, const std::filesystem::path& folder);
+enum class MadeBy : std::uint8_t { Own, OpenWatcom, Microsoft };
+// The program compiled in `folder` by one of them (`microsoft`: Visual C++ 1.52c's folder), linked, and run from `start` to its end.
+RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft = {});
 
 // `differs`: empty when both do the same, else a line for each result that is not. `not_judged`: why there is nothing to compare with (Open Watcom's
 // own program fails: it divides an unsigned number as a signed one now and then).
 struct Verdict {
     std::string differs, not_judged;
 };
-// `keep`: a folder the files of both are left in (own, watcom); empty: nowhere.
-Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {});
+// `keep`: a folder the files of both are left in (own, watcom, microsoft); empty: nowhere.
+// `microsoft`: Visual C++ 1.52c's folder, when there is one: where the two are not the same, or one of them fails, what its program does is right.
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {});
 
 }  // namespace cb::build::compare
