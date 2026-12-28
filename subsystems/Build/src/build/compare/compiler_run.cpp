@@ -38,7 +38,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma) {}
+    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -76,6 +76,13 @@ private:
         std::string name;
         std::string_view result;
         std::vector<std::string_view> parameters;
+    };
+
+    // The names of the variables a far pointer's halves are in, and what it points to.
+    struct Halves {
+        std::string offset, segment;
+        std::string_view of;
+        int size;
     };
 
     int pick(int n) { return static_cast<int>(random_() % static_cast<std::uint32_t>(n)); }
@@ -121,6 +128,8 @@ private:
         for (const std::string_view a : arrays_) all.push_back(std::format("{}[({}) & 3]", a, simple()));
         if (has_record_)
             for (const std::string_view m : {"a", "b", "c", "d", "next->a"}) all.push_back("s0." + std::string(m));
+        for (const Halves& h : halves_)
+            for (int again = 0; again < 3; ++again) all.push_back(std::format("(*({} _far *)(((unsigned long){} << 16) | (unsigned)({} + {})))", h.of, h.segment, h.offset, pick(4) * h.size));
         return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
     }
     std::string simple() {
@@ -164,6 +173,11 @@ private:
         return one_of(k);
     }
     std::string test(int depth) {
+        if (as_decompiled_ && pick(3) == 0) {   // two words, each compared with 0
+            const auto word = [&] { return pick(2) ? "(int)" + simple() : std::string(pick(2) ? "g0" : "gs[1].a"); };
+            const std::string a = word(), b = word();
+            return pick(2) ? std::format("({} == 0 && {} == 0)", a, b) : std::format("({} != 0 || {} != 0)", a, b);
+        }
         switch (pick(5)) {
         case 0: return std::format("({} && {})", value(depth), value(depth));
         case 1: return std::format("({} || {})", value(depth), value(depth));
@@ -188,6 +202,32 @@ private:
         --indent_;
     }
     std::string counter() { return std::format("n{}", counted_++); }
+
+    // What the decompiler writes ahead of everything else: a far pointer's halves, and copies of parameters. One of the copied may change later.
+    void copies() {
+        const std::vector<Variable> parameters = variables_;
+        const auto halve = [&](const std::string& pointer, std::string_view of) {
+            const Halves h{counter(), counter(), of, of == "int" ? 2 : 1};
+            line(std::format("unsigned {} = (unsigned)({}), {} = (unsigned)((unsigned long)({}) >> 16);", h.offset, pointer, h.segment, pointer));
+            halves_.push_back(h);
+        };
+        for (const Variable& v : parameters) {
+            if (v.type == "int _far *") halve(v.name, "int");
+            else if (v.type == "char _far *") halve(v.name, "char");
+            else if (!is_pointer(v.type) && pick(2)) {
+                const std::string n = counter();
+                line(std::format("{} {} = {};", v.type, n, v.name));
+                if (pick(2) && !is_long(v.type)) counters_.push_back(n);   // (only read)
+                else variables_.push_back({n, v.type});
+            }
+        }
+        if (pick(3) == 0) halve("(int _far *)ga", "int");
+        if (pick(3) == 0) halve("fp", "int");
+    }
+    void another_pointer() {
+        for (const Variable& v : variables_)
+            if ((v.type == "int _far *" || v.type == "char _far *") && pick(2)) line(std::format("{} = {} + {};", v.name, v.type == "int _far *" ? "(int _far *)ga" : "(char _far *)gt", pick(8)));
+    }
 
     void statement(int depth) {
         static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
@@ -356,6 +396,7 @@ private:
         result_ = f.result;
         variables_.clear();
         counters_.clear();
+        halves_.clear();
         depth_calls_ = 0;
         std::string parameters;
         for (int i = pick(5); i > 0; --i) {
@@ -381,9 +422,13 @@ private:
             variables_.push_back({n, t});
         }
         local_ = "v0";
+        if (as_decompiled_) copies();
         records();
         const int statements = 2 + pick(5);
-        for (int i = 0; i < statements; ++i) statement(2);
+        for (int i = 0; i < statements; ++i) {
+            if (as_decompiled_ && pick(6) == 0) another_pointer();
+            statement(2);
+        }
         line(std::format("return {};", value(2)));
         program_.source += "}\n";
         made_.push_back(std::move(f));
@@ -392,9 +437,12 @@ private:
     std::mt19937 random_;
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
+    static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
+    bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
+    std::vector<Halves> halves_;
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;
