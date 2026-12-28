@@ -107,9 +107,11 @@ std::string Built::report() const {
         const auto same_end = std::count_if(ran.begin(), ran.end(), [](const RanExport& r) { return r.same; });
         std::string lines;
         int named = 0;
+        const auto result = [](const std::optional<std::int64_t>& v) { return v ? std::format("{:X}", *v) : std::string("none"); };
         for (const RanExport& r : ran)
             if (!r.same && named++ < 8)
-                lines += r.rebuilt == r.original ? std::format("\n              {}: another result", r.name) : std::format("\n              {}: ends with {}, the original with {}", r.name, r.rebuilt, r.original);
+                lines += r.rebuilt == r.original ? std::format("\n              {}: gives {}, the original {}", r.name, result(r.result), result(r.original_result))
+                                                 : std::format("\n              {}: ends with {}, the original with {}", r.name, r.rebuilt, r.original);
         out.push_back(std::format("  runs        {} exported functions called with zero arguments: {} returned, {} did what the original does (same end, same result){}",
                                   ran.size(), returned, same_end, lines));
     }

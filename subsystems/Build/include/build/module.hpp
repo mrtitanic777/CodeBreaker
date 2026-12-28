@@ -98,6 +98,7 @@ struct RanExport {
     std::string name;
     std::string rebuilt, original;   // how each ended
     bool same = false;               // the same end and the same result
+    std::optional<std::int64_t> result, original_result;
 };
 
 // The original's bytes the C of a code segment reads through CS, put in that segment, and the functions that read them.
