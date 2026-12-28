@@ -734,6 +734,7 @@ CmdSysInit
 CmdSysSetMaxOptimization
 Cmp87
 CnvCFToType
+ChoiceNeedsConvert
 CnvOp
 CnvOpToInt
 Code

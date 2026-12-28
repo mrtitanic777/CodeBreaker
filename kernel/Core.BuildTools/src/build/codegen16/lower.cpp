@@ -669,10 +669,10 @@ private:
         if (work(*left) >= Work::Some) {
             const Operand l = in_a_register(*left);
             put(AX, *right);
-            emit(Mop::Imul, 2, l);
+            emit(is_signed(e.type) ? Mop::Imul : Mop::Mul, 2, l);
         } else {
             put(AX, *right);
-            emit(Mop::Imul, 2, value(*left));
+            emit(is_signed(e.type) ? Mop::Imul : Mop::Mul, 2, value(*left));
         }
         return taken(AX, like, allowed);
     }
@@ -734,7 +734,8 @@ private:
     // The count of a shift in CL. What the shift works on may be in any other register by then.
     void count_in_cl(const Node& count) {
         Operand from;
-        if (count.op == Op::Load && !register_at(*count.a)) from = place(*count.a, count.is_volatile);
+        if (count.op == Op::Constant) from = immediate(count.value & 31);
+        else if (count.op == Op::Load && !register_at(*count.a)) from = place(*count.a, count.is_volatile);
         else {
             from = in_a_register(count);
             if (from.part == Operand::Part::Word) {
@@ -1191,6 +1192,36 @@ private:
         case Op::Shl: case Op::Shr: {
             const int n = e.b->op == Op::Constant ? e.b->value & 31 : 0;
             const bool left = e.op == Op::Shl, with_sign = is_signed(e.type);
+            if (n >= 16 || (n > 1 && !f_.favour_size)) {
+                const Pair p = pair(*e.a);
+                if (n < 16) {
+                    emit(Mop::Mov, 2, in(AX), p.low);
+                    emit(Mop::Mov, 2, in(DX), p.high);
+                    shift_by(n, left, with_sign);
+                } else if (left) {
+                    emit(Mop::Mov, 2, in(AX), p.low);
+                    if (n == 17) emit(Mop::Add, 2, in(AX), in(AX));
+                    else if (n > 17) emit(Mop::Shl, 2, in(AX), immediate(n - 16));
+                    emit(Mop::Mov, 2, in(DX), in(AX));
+                    emit(Mop::Sub, 2, in(AX), in(AX));
+                } else {
+                    if (n == 16 && !with_sign) {
+                        Operand high = p.high;
+                        if (high.is_register()) {
+                            high = in(temp(kWords, AX));
+                            emit(Mop::Mov, 2, high, p.high);
+                        }
+                        emit(Mop::Sub, 2, in(DX), in(DX));
+                        emit(Mop::Mov, 2, in(AX), high);
+                        return copy({in(AX), in(DX)});
+                    }
+                    emit(Mop::Mov, 2, in(AX), p.high);
+                    if (n > 16) emit(with_sign ? Mop::Sar : Mop::Shr, 2, in(AX), immediate(n - 16));
+                    if (with_sign) emit(Mop::Cwd, 2);
+                    else emit(Mop::Sub, 2, in(DX), in(DX));
+                }
+                return copy({in(AX), in(DX)});
+            }
             if (n != 1 && n < 16) {
                 const bool ready = work(*e.b) != Work::None;
                 Operand count;
@@ -1207,31 +1238,13 @@ private:
                 call_routine(LongForm::Values, operator_of(e.op, e.type), static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX)));
                 return copy({in(AX), in(DX)});
             }
-            const Pair p = fresh_pair(*e.a);
-            if (n == 1) {
-                if (left) {
-                    emit(Mop::Add, 2, p.low, p.low);
-                    emit(Mop::Adc, 2, p.high, p.high);
-                } else {
-                    emit(with_sign ? Mop::Sar : Mop::Shr, 2, p.high, immediate(1));
-                    emit(Mop::Rcr, 2, p.low, immediate(1));
-                }
-                return p;
-            }
+            const Pair p = fresh_pair(*e.a);   // (once)
             if (left) {
-                emit(Mop::Mov, 2, p.high, p.low);
-                emit(Mop::Xor, 2, p.low, p.low);
-                if (n > 16) emit(Mop::Shl, 2, p.high, immediate(n - 16));
-            } else if (with_sign) {
-                emit(Mop::Mov, 2, in(AX), p.high);
-                emit(Mop::Cwd, 2);
-                const Pair q = copy({in(AX), in(DX)});
-                if (n > 16) emit(Mop::Sar, 2, q.low, immediate(n - 16));
-                return q;
+                emit(Mop::Add, 2, p.low, p.low);
+                emit(Mop::Adc, 2, p.high, p.high);
             } else {
-                emit(Mop::Mov, 2, p.low, p.high);
-                emit(Mop::Xor, 2, p.high, p.high);
-                if (n > 16) emit(Mop::Shr, 2, p.low, immediate(n - 16));
+                emit(with_sign ? Mop::Sar : Mop::Shr, 2, p.high, immediate(1));
+                emit(Mop::Rcr, 2, p.low, immediate(1));
             }
             return p;
         }
@@ -1274,6 +1287,52 @@ private:
         if (fits(*e.a, true) && fits(*e.b, true)) return Mop::Imul;
         if (fits(*e.a, false) && fits(*e.b, false)) return Mop::Mul;
         return std::nullopt;
+    }
+    // DX:AX shifted `n` times, 2 to 15.
+    void shift_by(int n, bool left, bool with_sign) {
+        const Operand ax = in(AX), dx = in(DX), al = in(AX, Operand::Part::Low), ah = in(AX, Operand::Part::High), dl = in(DX, Operand::Part::Low), dh = in(DX, Operand::Part::High);
+        if (n >= 12 && (left || !with_sign)) {   // the other way round, through the carry, and the halves exchanged
+            if (left) emit(Mop::Shr, 2, dx, immediate(1));
+            else emit(Mop::Add, 2, ax, ax);
+            for (int i = n; i < 16; ++i) {
+                if (left) {
+                    emit(Mop::Rcr, 2, ax, immediate(1));
+                    emit(Mop::Rcr, 2, dx, immediate(1));
+                } else {
+                    emit(Mop::Adc, 2, dx, dx);
+                    emit(Mop::Adc, 2, ax, ax);
+                }
+            }
+            emit(Mop::Xchg, 2, ax, dx);
+            emit(Mop::And, 2, left ? ax : dx, immediate(left ? low_word(0xFFFF << n) : 0xFFFF >> n));
+            return;
+        }
+        if (n >= 8) {   // by bytes first
+            if (left) {
+                emit(Mop::Mov, 1, dh, dl);
+                emit(Mop::Mov, 1, dl, ah);
+                emit(Mop::Mov, 1, ah, al);
+                emit(Mop::Sub, 1, al, al);
+            } else {
+                emit(Mop::Mov, 1, al, ah);
+                emit(Mop::Mov, 1, ah, dl);
+                emit(Mop::Mov, 1, dl, dh);
+                if (with_sign) {
+                    emit(Mop::Add, 1, dh, dh);
+                    emit(Mop::Sbb, 1, dh, dh);
+                } else emit(Mop::Sub, 1, dh, dh);
+            }
+            n -= 8;
+        }
+        for (; n > 0; --n) {
+            if (left) {
+                emit(Mop::Add, 2, ax, ax);
+                emit(Mop::Adc, 2, dx, dx);
+            } else {
+                emit(with_sign ? Mop::Sar : Mop::Shr, 2, dx, immediate(1));
+                emit(Mop::Rcr, 2, ax, immediate(1));
+            }
+        }
     }
     // DX:AX shifted CL times, one at a time.
     void shift_by_cl(bool left, bool with_sign) {
@@ -1484,8 +1543,21 @@ private:
         const bool number = e.b->op == Op::Constant;
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
-            if (!wanted && changed_by_routine(e)) return {};
+            if (!wanted && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) return {};
             if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
+            const int count = shifts && number ? e.b->value & 31 : 0;
+            if (!wanted && !f_.favour_size && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
+                // one half is made of the other, which is 0 then
+                const bool left = e.binary == Op::Shl;
+                const Operand t = in(temp(kWords, AX));
+                const Operand m = place(*e.a);
+                emit(Mop::Mov, 2, t, left ? m : further(m, 2));
+                if (left && count == 17) emit(Mop::Add, 2, t, t);
+                else if (count > 16) emit(left ? Mop::Shl : Mop::Shr, 2, t, immediate(count - 16));
+                emit(Mop::Mov, 2, m, left ? immediate(0) : t);
+                emit(Mop::Mov, 2, further(m, 2), left ? t : immediate(0));
+                return {};
+            }
             Node load, made, store;
             load.op = Op::Load;
             made.op = e.binary;

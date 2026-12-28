@@ -864,8 +864,23 @@ static bool IsConstantZero( FrontRun& front, TREEPTR tree )
 }
 
 
+bool ChoiceNeedsConvert( TYPEPTR from, TYPEPTR to )
+/*
+ * The part of a ? b : c that is left when a is a constant has its own type, not that of the
+ * whole: it has to be converted when both are numbers and not of one type.
+ */
+{
+    const auto number = []( TYPEPTR typ ) { return( typ->decl_type >= TYP_BOOL && typ->decl_type <= TYP_LONG_DOUBLE ); };
+
+    SkipTypedefs( from );
+    SkipTypedefs( to );
+    return( number( from ) && number( to ) && from->decl_type != to->decl_type );
+}
+
+
 static void FoldQuestionTree( FrontRun& front, TREEPTR tree )
 {
+    TYPEPTR     typ;
     TREEPTR     node;
     TREEPTR     true_part;
     TREEPTR     false_part;
@@ -883,7 +898,21 @@ static void FoldQuestionTree( FrontRun& front, TREEPTR tree )
         FreeExprTree( front, false_part );
     }
     ops = tree->op.flags;
+    typ = tree->u.expr_type;
     FreeExprNode( front, tree->left );
+    if( ChoiceNeedsConvert( node->u.expr_type, typ ) ) {
+        if( IsConstLeaf( node ) ) {
+            CastConstNode( front, node, typ );
+            node->u.expr_type = typ;
+        } else {
+            tree->op.opr = OPR_CONVERT;
+            tree->op.flags = OPFLAG_NONE;
+            tree->op.u2.result_type = typ;
+            tree->left = NULL;
+            tree->right = node;
+            return;
+        }
+    }
     *tree = *node;
     node->op.opr = OPR_NOP;
     FreeExprNode( front, node );

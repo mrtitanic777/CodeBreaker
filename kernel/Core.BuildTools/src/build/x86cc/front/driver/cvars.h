@@ -580,6 +580,7 @@ extern FIELDPTR     SearchFields( TYPEPTR *class_typ, target_size *field_offset,
 extern int64        LongValue64( FrontRun& front, TREEPTR leaf );
 extern void         CastConstValue( FrontRun& front, TREEPTR, DATA_TYPE );
 extern void         CastConstNode( FrontRun& front, TREEPTR leaf, TYPEPTR newtyp );
+extern bool         ChoiceNeedsConvert( TYPEPTR from, TYPEPTR to );
 extern void         DoConstFold( FrontRun& front, TREEPTR );
 extern void         FoldExprTree( FrontRun& front, TREEPTR );
 

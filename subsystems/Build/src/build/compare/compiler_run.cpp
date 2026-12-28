@@ -497,7 +497,8 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     if (e != UC_ERR_OK) return {{}, std::format("it crashed: error {} {}", static_cast<int>(e), where)};
     if (reg(UC_X86_REG_CS) != 0xF000) return {{}, "it did not end: " + where};
     if (reg(UC_X86_REG_SP) != sp + 4 || reg(UC_X86_REG_SI) != si || reg(UC_X86_REG_DI) != di || reg(UC_X86_REG_BP) != bp || reg(UC_X86_REG_DS) != data)
-        return {{}, "its caller's registers are not kept"};
+        return {{}, std::format("its caller's registers are not kept: SP {} SI {:04x} DI {:04x} BP {:04x} DS {:04x} for {:04x} {:04x} {:04x} {:04x}", static_cast<int>(reg(UC_X86_REG_SP)) - static_cast<int>(sp) - 4,
+                                reg(UC_X86_REG_SI), reg(UC_X86_REG_DI), reg(UC_X86_REG_BP), reg(UC_X86_REG_DS), si, di, bp, data)};
     Bytes kept(program.calls.size() * 2);
     unicorn::check(uc.uc_mem_read(engine, (kLoad + results->segment) * std::uint64_t{16} + results->offset, kept.data(), kept.size()), "uc_mem_read");
     RunResult out;

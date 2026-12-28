@@ -2615,6 +2615,9 @@ static TREEPTR TernOp( FrontRun& front, TREEPTR expr1, TREEPTR true_part, TREEPT
             tree = true_part;
         }
         FreeExprNode( front, expr1 );
+        if( ChoiceNeedsConvert( tree->u.expr_type, result_typ ) ) {
+            tree = CnvOp( front, tree, result_typ, true );
+        }
     } else {
         tree = ExprNode( front, true_part, OPR_COLON, false_part );
         tree->op.u2.label_index = NextLabel(front);
