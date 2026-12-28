@@ -18,6 +18,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
                 if (c == '2') out.push_back("-2");
                 else if (c == '3') out.push_back("-3");
                 else if (c == 's') out.push_back("-s");
+                else if (c == 'e') std::erase(out, "-s");
                 else if (c == 'w') out.push_back("-zW");
             }
         } else if (f.starts_with('O')) {

@@ -151,6 +151,8 @@ struct Function {
     bool loses_sp = false;          // it calls one that may take another number of bytes off the stack than it was given
     bool windows_entry = false;     // /Gw: a far function's entry for Windows
     SymbolId data_segment = 0;
+    SymbolId stack_check = 0;       // the routine that makes room for the variables and checks that there is some (without /Gs); 0: none
+    bool check_by_cx = false;       // ... it is given the size in CX, not in AX: a _fastcall function's
     bool favour_size = false;
     int processor = 2;              // 80286: 2, 80386: 3
     bool floating_stack = false;    // SS is not DS

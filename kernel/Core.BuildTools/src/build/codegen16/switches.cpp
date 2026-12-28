@@ -273,7 +273,8 @@ namespace {
 
 bool goes_away(const Step& s) { return s.kind == Step::Kind::Jump || s.kind == Step::Kind::Return || s.kind == Step::Kind::Switch; }
 
-// Where a label leads: past other labels and jumps, to the first label of the place.
+// Where a label leads: past other labels and jumps onwards, to the first label of the place. (A jump back ends a loop: what leads to it leads to
+// the loop's test, which is put there.)
 std::vector<int> places_of_labels(const Function& f) {
     std::vector<int> first(static_cast<std::size_t>(f.labels), -1), next(static_cast<std::size_t>(f.labels), -1);
     for (std::size_t i = 0; i < f.body.size(); ++i) {
@@ -284,6 +285,11 @@ std::vector<int> places_of_labels(const Function& f) {
         if (k < f.body.size() && f.body[k].kind == Step::Kind::Jump) next[static_cast<std::size_t>(name)] = f.body[k].label;
         i = k - 1;
     }
+    std::vector<std::size_t> place(first.size(), 0);
+    for (std::size_t i = 0; i < f.body.size(); ++i)
+        if (f.body[i].kind == Step::Kind::Label) place[static_cast<std::size_t>(f.body[i].label)] = i;
+    for (std::size_t l = 0; l < next.size(); ++l)
+        if (next[l] >= 0 && place[static_cast<std::size_t>(next[l])] < place[l]) next[l] = -1;
     std::vector<int> leads(first.size());
     for (std::size_t l = 0; l < leads.size(); ++l) {
         int to = first[l];
@@ -383,9 +389,9 @@ void order_cases(Function& f, std::size_t at) {
     std::vector<bool> placed(pieces.size(), false), outside(pieces.size(), false);
     // (in a loop: one that leaves the function comes after the loop)
     std::size_t loop_end = 0;
-    for (std::size_t i = next; i < body.size(); ++i)
+    for (std::size_t i = at + 1; i < body.size(); ++i)
         if ((body[i].kind == Step::Kind::Jump || body[i].kind == Step::Kind::Branch) && place[static_cast<std::size_t>(body[i].label)] < at) loop_end = i + 1;
-    if (loop_end < body.size() && loop_end > 0 && body[loop_end - 1].kind == Step::Kind::Jump)
+    if (loop_end < body.size() && loop_end >= next && body[loop_end - 1].kind == Step::Kind::Jump)
         for (std::size_t n = 0; n < pieces.size(); ++n) {
             const auto code = std::span(body).subspan(pieces[n].from, pieces[n].to - pieces[n].from);
             const bool goes_on = std::ranges::any_of(code, [](const Step& k) { return k.kind == Step::Kind::Jump || k.kind == Step::Kind::Branch || k.kind == Step::Kind::Switch; });
