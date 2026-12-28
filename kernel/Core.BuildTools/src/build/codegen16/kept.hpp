@@ -25,6 +25,7 @@ struct Kept {
     std::vector<std::vector<bool>> together;  // two variables that are both wanted in one straight piece of code: they never share a register
     std::vector<Spread> spread;               // of each variable
     std::vector<bool> is_parameter;
+    std::vector<Local::Shared> shared;
     std::vector<bool> near_bytes;             // a parameter read twice in a piece of code that also reaches a byte through a pointer
     std::vector<Crowd> crowd;
     std::vector<int> beside;                  // the most parameters that one block with a call reads besides this one

@@ -545,7 +545,9 @@ void use_known_numbers(Body& body) {
         if (ins.op == Mop::JumpIf && ins.condition == Condition::NotEqual && i > 0) {   // past it they were equal
             const Ins& before = code[i - 1];
             const bool nothing = (before.op == Mop::Or || before.op == Mop::Test) && before.a == before.b;
-            if (before.size == 2 && word(before.a) && (nothing || (before.op == Mop::Cmp && before.b.is_constant()))) known.emplace_back(before.a.reg, nothing ? 0 : before.b.value);
+            // (a value just copied is tested as `or si,ax`, which says nothing of SI alone)
+            const bool copied = nothing && i > 1 && code[i - 2].op == Mop::Mov && code[i - 2].a == before.a && word(code[i - 2].b);
+            if (before.size == 2 && !copied && word(before.a) && (nothing || (before.op == Mop::Cmp && before.b.is_constant()))) known.emplace_back(before.a.reg, nothing ? 0 : before.b.value);
         }
         if (ins.op == Mop::JumpIf || ins.op == Mop::Jump) continue;
         if (ins.size == 2) {
@@ -640,6 +642,12 @@ private:
                            [&](const Ins& ins) { return (ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == label; });
     }
 
+    // The jump at `at` leads to the test at the end of the loop that begins behind it.
+    bool enters_loop(std::size_t at) const {
+        if (code_[at].op != Mop::Jump || at + 1 >= code_.size() || code_[at + 1].op != Mop::Label) return false;
+        return std::any_of(code_.begin() + static_cast<std::ptrdiff_t>(at) + 1, code_.end(), [&](const Ins& ins) { return (ins.op == Mop::Jump || ins.op == Mop::JumpIf) && ins.label == code_[at + 1].label; });
+    }
+
     // What the jump at `from` leaves out, up to the label at `at`, has nothing to do with `r` and is entered and left in no other way.
     bool goes_round(std::size_t from, std::size_t at, Reg r) const {
         const auto inside = [&](std::size_t i) { return i > from && i < at; };
@@ -704,7 +712,7 @@ private:
             ++to;
         }
         // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
-        if ((r == SI || r == DI) && (to + 1 >= code_.size() || code_[to + 1].op != Mop::Label))
+        if ((r == SI || r == DI) && (to + 1 >= code_.size() || (code_[to + 1].op != Mop::Label && !enters_loop(to + 1))))
             while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && (!code_[to].at_entry || !code_[to - 1].at_entry)) --to;
         if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
         // before the numbers other variables start with, when it is used straight after them
@@ -788,7 +796,9 @@ void drop_tests(Body& body) {
         const Ins& before = body.code[i - 1];
         Ins& next = body.code[i + 1];
         Ins& ins = body.code[i];
-        if (ins.op != Mop::Or || ins.a != ins.b || !ins.a.is_register() || before.a != ins.a || before.size != ins.size) continue;
+        const bool memory = ins.op == Mop::Cmp && ins.a.is_memory() && !ins.a.is_volatile && ins.b.is_constant() && ins.b.value == 0;
+        if (!memory && (ins.op != Mop::Or || ins.a != ins.b || !ins.a.is_register())) continue;
+        if (before.a != ins.a || before.size != ins.size) continue;
         if (before.op != Mop::Dec && before.op != Mop::Inc && before.op != Mop::Add && before.op != Mop::Sub && before.op != Mop::And) continue;
         if (before.op == Mop::And) ins.op = Mop::Nothing;   // (it leaves the flags the same)
         else if (next.op == Mop::JumpIf && (next.condition == Condition::Equal || next.condition == Condition::NotEqual) && !live.after(i + 1, FLAGS)) ins.op = Mop::Nothing;
@@ -1122,6 +1132,37 @@ void place_clears(std::vector<Ins>& code) {
     }
 }
 
+// The order that keeps the processor from waiting for a register memory is reached through: a number is put in another register meanwhile, and AX
+// is made 0 just before that is needed.
+void fill_gaps(std::vector<Ins>& code) {
+    const auto at = [&](std::size_t n) { return code.begin() + static_cast<std::ptrdiff_t>(n); };
+    const auto memory = [](const Ins& ins) -> const Operand* { return ins.a.is_memory() ? &ins.a : ins.b.is_memory() ? &ins.b : nullptr; };
+    const auto is_zero = [](const Ins& ins) { return ins.op == Mop::Xor && ins.size == 2 && ins.a.is_register() && ins.a == ins.b; };
+    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
+        if (!is_zero(code[i]) || code[i].a.reg != AX) continue;
+        std::size_t use = i + 1;
+        while (use < code.size() && (code[use].op == Mop::Mov || code[use].op == Mop::Les) && !touches(code[use], AX)) ++use;
+        if (use == code.size() || code[use].op != Mop::Mov || !touches(code[use], AX)) continue;
+        if (const Operand* m = memory(code[use]); m && m->segment == ES)
+            while (use > i + 1 && code[use - 1].a.is_register() && (code[use - 1].op == Mop::Les || code[use - 1].a.reg == ES || code[use - 1].a.reg == m->base)) --use;
+        std::rotate(at(i), at(i + 1), at(use));
+    }
+    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
+        const Ins &load = code[i], &user = code[i + 1], &number = code[i + 2];
+        if ((load.op != Mop::Mov && load.op != Mop::Les) || !load.a.is_register() || !load.b.is_memory()) continue;
+        const Operand* m = memory(user);
+        if (!m || (m->base != load.a.reg && m->index != load.a.reg) || (user.op != Mop::Mov && !is_arithmetic(user.op) && user.op != Mop::Inc && user.op != Mop::Dec)) continue;
+        if (user.op == Mop::Adc || user.op == Mop::Sbb || number.a.reg >= kFirstVirtual) continue;
+        if (!is_zero(number) && !(number.op == Mop::Mov && number.size == 2 && number.a.is_register() && number.b.is_constant())) continue;
+        if (touches(user, number.a.reg) || touches(load, number.a.reg)) continue;
+        if (i + 3 < code.size() && code[i + 3].op == Mop::Cwd) {   // (they no longer stand together)
+            const Operand dx = in(DX);
+            code[i + 3] = !is_zero(number) && number.b.value < 0 ? make(Mop::Mov, 2, dx, immediate(-1)) : make(Mop::Xor, 2, dx, dx);
+        }
+        std::swap(code[i + 1], code[i + 2]);
+    }
+}
+
 // What is done last on two ways that meet, when it is the same: there once, where they meet.
 void share_tails(Body& body) {
     std::vector<Ins>& code = body.code;
@@ -1393,6 +1434,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     }
     code = std::move(out);
     place_clears(code);
+    fill_gaps(code);
 }
 
 }  // namespace cb::build::codegen16

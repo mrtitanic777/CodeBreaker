@@ -21,6 +21,7 @@ public:
         for (std::size_t v = 0; v < count_; ++v) {
             out_.spread.push_back(spread(v));
             out_.is_parameter.push_back(f_.locals[v].parameter);
+            out_.shared.push_back(f_.locals[v].shared);
             out_.near_bytes.push_back(near_bytes(v));
             out_.crowd.push_back(crowd(v));
             out_.beside.push_back(beside(v));

@@ -6,6 +6,7 @@
 
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/lower.hpp"
+#include "build/codegen16/repeated.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
@@ -266,6 +267,7 @@ std::size_t length_of(const Attempt& a, const Function& f) {
 
 MachineCode make_code(Function& f) {
     simplify(f);
+    share_repeated(f);
     copy_for_loops(f);
     const std::vector<bool> may = can_be_in_register(f);
     const std::vector<bool> is_private = has_no_address(f);
@@ -274,7 +276,13 @@ MachineCode make_code(Function& f) {
     std::vector<bool> refused(f.locals.size(), false);
     std::vector<Reg> stays(f.locals.size(), kNoReg);   // where a parameter that arrives in a register is left
     std::vector<int> wanted;
+    for (std::size_t i = 0; i < f.locals.size(); ++i)
+        if (f.locals[i].shared != Local::Shared::No) wanted.push_back(static_cast<int>(i));
     Attempt best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
+    while (!best.body && !wanted.empty()) {
+        wanted.pop_back();
+        best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
+    }
     const bool with_frame = !best.body;
     if (with_frame) best = attempt(f, wanted, stays, true, is_private, uses, over_calls);
     if (!best.body) throw NotYet("too few registers");

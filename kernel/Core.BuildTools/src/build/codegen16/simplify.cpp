@@ -291,6 +291,7 @@ private:
             if (stores ? !is_plain(*use.value->a) || !takes_value(*use.value->b, *read) : !takes_value(*use.value, *read)) continue;
             if (has_effect(*a.b) && (stores ? reads_shared(*use.value->a, of) || reads_shared(*use.value->b, of) : reads_shared(*use.value, of))) continue;
             Node* v = a.b;
+            if (v->op == Op::Call) v->of_variable = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == local; });
             if (at != 0) {
                 Node* const high = f_.make(Op::Shr, Type::U16);
                 high->a = convert(v, Type::U16);

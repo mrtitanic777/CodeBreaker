@@ -84,6 +84,7 @@ struct Node {
     bool is_volatile = false;       // Load, Assign, Update
     bool pascal = false;            // Call: arguments pushed first to last, taken off by the function called
     bool same_segment = false;      // Call: of a far function in the caller's own segment
+    bool of_variable = false;       // Call: its result was put in a variable that has other values too
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
     Node* a = nullptr;
     Node* b = nullptr;
@@ -119,6 +120,8 @@ struct Local {
     bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
     bool has_place = false;         // it has its place in the frame even when nothing reaches it there any more
     bool stays = false;             // it is read from the frame only: loops have their own copies of it (kept.hpp)
+    enum class Shared : std::uint8_t { No, Value, Pointer };
+    Shared shared = Shared::No;     // it holds what a piece of code uses more than once (repeated.hpp)
     int home = -1;                  // the local whose place in the frame it has: one that held another value before (webs.hpp); -1: its own
 
     bool arrives() const { return parameter || is_given; }

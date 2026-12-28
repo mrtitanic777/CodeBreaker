@@ -86,6 +86,9 @@ public:
         for (const Reg r : of_local) {
             if (given_[r] != kNoReg) continue;
             if (kept_.crowd[variable(r)] == Crowd::Room && give(r, {CX, SI, DI})) continue;
+            const Local::Shared shared = kept_.shared[variable(r)];
+            if (shared == Local::Shared::Pointer && give(r, {DI, SI, BX})) continue;
+            if (shared == Local::Shared::Value && give(r, {AX, BX, CX, DX, SI, DI})) continue;
             const Passed how = passed(r);
             // (how often a loop runs, copied to what counts it down and to nothing else: in BX)
             if (how == Passed::No && is_limit(r, of_local) && give(r, {BX, DX, CX, SI, DI})) continue;

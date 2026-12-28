@@ -116,6 +116,13 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   (`cleared_halves.c`). It is left out while the half is still 0.
 - An address in a parameter that one piece of code reads twice is in BX, but in SI when that piece also reads a byte, stores two bytes, or stores a byte
   after a long (`pointers_to_bytes.c`, `pointers_beside_bytes.c`, `fields_and_bytes.c`). `x & 0xff` of an `int` does not count as reading a byte.
+- What a straight piece of code works out twice is worked out once (`repeated.cpp`, `repeated_values.c`, `repeated_pointers.c`), up to the next label or
+  jump. An index is kept in BX, a value in AX, a pointer read through another pointer in DI. That pointer is read again after a call and after a store
+  through any other pointer; a store to a variable of the module or through the pointer itself does not count.
+- Between an instruction that loads a pointer and one that uses it, a number for another register is put when it comes next (`filled_gaps.c`).
+  `xor ax,ax` stands just before AX is first needed.
+- `or si,ax` after `mov si,ax` does not tell Microsoft C 8 that SI is 0 past the jump; `or si,si` does (`zeros_and_loops.c`).
+- A loop entered at its test has a parameter's register loaded just before the jump there.
 - Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 

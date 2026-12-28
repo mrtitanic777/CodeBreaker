@@ -1643,6 +1643,23 @@ private:
     }
 
     // --- calls ---
+    // The word whose high half was made 0 to give this value of 4 bytes.
+    static const Node* widened(const Node& e) {
+        if (e.op == Op::MakeFar) return is_zero(*e.a) ? &without_cast(*e.b) : nullptr;
+        if (e.op != Op::Cast) return nullptr;
+        if (size_of(e.a->type) == 4) return widened(*e.a);
+        return size_of(e.a->type) == 2 && !is_signed(e.a->type) ? &without_cast(*e.a) : nullptr;
+    }
+    static const Node& without_cast(const Node& e) { return e.op == Op::Cast && size_of(e.type) == 2 && size_of(e.a->type) == 2 ? without_cast(*e.a) : e; }
+    // One of the values a variable of the C has one after the other: in a register, or just given by a call.
+    bool holds_several(const Node& e) const {
+        const Node& r = without_cast(e);
+        if (r.op == Op::Call) return r.of_variable && f_.saves_si_di;
+        if (r.op != Op::Load || !register_at(*r.a)) return false;
+        const auto local = static_cast<std::size_t>(r.a->local);
+        if (f_.locals[local].parameter) return false;
+        return f_.locals[local].home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& l) { return l.home == static_cast<int>(local); });
+    }
     int push(const Node& e) {
         if (e.op == Op::Record) return push_record(e);
         if (is_pair(e.type)) {
@@ -1656,6 +1673,11 @@ private:
             if (e.op == Op::MakeFar && e.a->op == Op::SegmentRegister) {
                 const Operand low = value(*e.b);
                 p = {low, in(static_cast<Reg>(e.a->value))};
+            } else if (const Node* word = widened(e); word && holds_several(*word)) {
+                const Operand low = word->op == Op::Call ? fresh(*word, SI, static_cast<RegSet>(bit(SI) | bit(DI))) : value(*word);
+                const Operand high = in(temp(kWords, AX));
+                emit(Mop::Sub, 2, high, high);
+                p = {low, high};
             } else p = pair(e);
 
             emit(Mop::Push, 2, p.high);
