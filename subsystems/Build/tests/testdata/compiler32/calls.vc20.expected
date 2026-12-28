@@ -1,0 +1,54 @@
+# /O1 /Gz
+pass_on ff 74 24 04 e8 .. .. .. .. c2 04 00
+pass_swapped ff 74 24 04 ff 74 24 0c e8 .. .. .. .. c2 08 00
+call_c ff 74 24 08 ff 74 24 08 e8 .. .. .. .. 83 c4 08 c2 08 00
+call_fast 8b 54 24 08 8b 4c 24 04 e8 .. .. .. .. c2 08 00
+call_fast_swapped 8b 54 24 04 8b 4c 24 08 e8 .. .. .. .. c2 08 00
+call_fast_three 8b 54 24 08 8b 4c 24 04 ff 74 24 0c e8 .. .. .. .. c2 0c 00
+call_numbers 6a 00 6a 01 e8 .. .. .. .. c3
+call_large_number 68 e8 03 00 00 e8 .. .. .. .. c3
+call_sum 8b 44 24 04 03 44 24 08 50 e8 .. .. .. .. c2 08 00
+call_nested ff 74 24 04 e8 .. .. .. .. 50 e8 .. .. .. .. c2 04 00
+call_twice 56 ff 74 24 0c e8 .. .. .. .. ff 74 24 08 8b f0 e8 .. .. .. .. 03 c6 5e c2 08 00
+call_twice_c 56 6a 01 ff 74 24 0c e8 .. .. .. .. 83 c4 08 8b f0 6a 02 ff 74 24 10 e8 .. .. .. .. 83 c4 08 2b f0 8b c6 5e c2 08 00
+call_pointer ff 74 24 04 ff 15 .. .. .. .. c2 04 00
+call_given ff 74 24 08 ff 54 24 08 c2 08 00
+call_and_test 56 8b 74 24 08 56 e8 .. .. .. .. 85 c0 b8 00 00 00 00 74 08 6a 05 56 e8 .. .. .. .. 5e c2 04 00
+call_many ff 74 24 04 68 .. .. .. .. e8 .. .. .. .. 83 c4 08 c2 04 00
+call_four 6a 00 6a 00 ff 74 24 10 ff 74 24 10 e8 .. .. .. .. c2 08 00
+call_global a1 .. .. .. .. 50 e8 .. .. .. .. c3
+call_and_store ff 74 24 04 e8 .. .. .. .. a3 .. .. .. .. c2 04 00
+own_c 8b 44 24 04 2b 44 24 08 c3
+own_fast 2b ca 8b c1 c3
+own_fast_three 0f af d1 8b 44 24 04 03 c2 c2 04 00
+kept_over_call 56 ff 74 24 08 e8 .. .. .. .. ff 74 24 0c 8b f0 e8 .. .. .. .. 8b c6 5e c2 08 00
+kept_three 53 56 8b 74 24 0c 57 56 e8 .. .. .. .. 8b 5c 24 14 53 e8 .. .. .. .. 8b 7c 24 18 57 e8 .. .. .. .. 03 fe 8d 04 1f 5f 5e 5b c2 0c 00
+call_address 83 ec 04 8d 44 24 00 50 e8 .. .. .. .. 8b 44 24 00 83 c4 04 c3
+two_addresses 55 8b 44 24 08 8b ec 83 ec 08 8d 4d f8 89 45 fc 51 8d 45 fc 50 e8 .. .. .. .. 8b 45 f8 03 45 fc 8b e5 5d c2 04 00
+# /O2 /Gz
+pass_on 8b 44 24 04 50 e8 .. .. .. .. c2 04 00
+pass_swapped 8b 44 24 04 8b 4c 24 08 50 51 e8 .. .. .. .. c2 08 00
+call_c 8b 44 24 08 8b 4c 24 04 50 51 e8 .. .. .. .. 83 c4 08 c2 08 00
+call_fast 8b 54 24 08 8b 4c 24 04 e8 .. .. .. .. c2 08 00
+call_fast_swapped 8b 54 24 04 8b 4c 24 08 e8 .. .. .. .. c2 08 00
+call_fast_three 8b 44 24 0c 8b 54 24 08 8b 4c 24 04 50 e8 .. .. .. .. c2 0c 00
+call_numbers 6a 00 6a 01 e8 .. .. .. .. c3
+call_large_number 68 e8 03 00 00 e8 .. .. .. .. c3
+call_sum 8b 44 24 04 03 44 24 08 50 e8 .. .. .. .. c2 08 00
+call_nested 8b 44 24 04 50 e8 .. .. .. .. 50 e8 .. .. .. .. c2 04 00
+call_twice 8b 44 24 08 56 50 e8 .. .. .. .. 8b f0 8b 44 24 08 50 e8 .. .. .. .. 03 c6 5e c2 08 00
+call_twice_c 8b 44 24 04 56 6a 01 50 e8 .. .. .. .. 83 c4 08 8b f0 8b 44 24 0c 6a 02 50 e8 .. .. .. .. 83 c4 08 2b f0 8b c6 5e c2 08 00
+call_pointer 8b 44 24 04 50 ff 15 .. .. .. .. c2 04 00
+call_given 8b 44 24 08 50 ff 54 24 08 c2 08 00
+call_and_test 56 8b 74 24 08 56 e8 .. .. .. .. 85 c0 75 06 33 c0 5e c2 04 00 6a 05 56 e8 .. .. .. .. 5e c2 04 00
+call_many 8b 44 24 04 50 68 .. .. .. .. e8 .. .. .. .. 83 c4 08 c2 04 00
+call_four 8b 44 24 08 6a 00 8b 4c 24 08 6a 00 50 51 e8 .. .. .. .. c2 08 00
+call_global a1 .. .. .. .. 50 e8 .. .. .. .. c3
+call_and_store 8b 44 24 04 50 e8 .. .. .. .. a3 .. .. .. .. c2 04 00
+own_c 8b 44 24 04 2b 44 24 08 c3
+own_fast 2b ca 8b c1 c3
+own_fast_three 0f af d1 8b 44 24 04 03 c2 c2 04 00
+kept_over_call 8b 44 24 04 56 50 e8 .. .. .. .. 8b f0 8b 44 24 0c 50 e8 .. .. .. .. 8b c6 5e c2 08 00
+kept_three 53 56 8b 5c 24 0c 57 53 e8 .. .. .. .. 8b 74 24 14 56 e8 .. .. .. .. 8b 7c 24 18 57 03 f7 e8 .. .. .. .. 8d 04 1e 5f 5e 5b c2 0c 00
+call_address 83 ec 04 8d 44 24 00 50 e8 .. .. .. .. 8b 44 24 00 83 c4 04 c3
+two_addresses 8b 44 24 04 83 ec 08 8d 4c 24 04 89 44 24 00 8d 44 24 00 51 50 e8 .. .. .. .. 8b 44 24 04 03 44 24 00 83 c4 08 c2 04 00

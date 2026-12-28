@@ -46,20 +46,38 @@ CB_TEST("compiler_compare.fastcall_is_refused_where_our_generator_does_not_take_
     CB_CHECK(compare::compile_ours(folder.path(), "other.c", "/AM /G2s /Oxs").refused.empty());
 });
 
-// Every function agreed.txt names (file, switches, function: tabs between) is still Microsoft C 8's, byte for byte. A change that makes more of
-// them so adds them there (cb_compiler_compare <folder> --agree).
-CB_TEST("compiler_compare.what_agreed_with_microsoft_c_8_still_does", [] {
-    const std::filesystem::path folder = cb::testing::data_path("build/testdata/compiler16");
+namespace {
+
+// Every function the lane's list of agreements names (file, switches, function: tabs between) is still Microsoft's, byte for byte. A change that makes
+// more of them so adds them there (cb_compiler_compare <folder> --agree).
+void agreements_hold(const std::filesystem::path& folder, const compare::Lane& lane) {
     std::set<std::string> same;
-    for (const compare::Row& r : compare::compare_folder(folder, 4))
+    for (const compare::Row& r : compare::compare_folder(folder, 4, lane))
         if (r.same) same.insert(compare::agreement_line(r));
     std::size_t agreed = 0;
-    const std::string list = cb::fs::read_text(folder / "agreed.txt");
+    const std::string list = cb::fs::read_text(folder / lane.agreed_file());
     for (const std::string_view line : cb::text::lines(list)) {
         if (line.empty()) continue;
         ++agreed;
-        if (!same.contains(std::string(line))) std::cout << "  no longer Microsoft C 8's: " << line << "\n";
+        if (!same.contains(std::string(line))) std::cout << "  no longer Microsoft's: " << line << "\n";
         CB_CHECK(same.contains(std::string(line)));
     }
     CB_CHECK(agreed > 0);
+}
+
+}  // namespace
+
+CB_TEST("compiler_compare.what_agreed_with_microsoft_c_8_still_does", [] {
+    agreements_hold(cb::testing::data_path("build/testdata/compiler16"), {});
+});
+
+CB_TEST("compiler_compare.what_agreed_with_the_32_bit_compilers_still_does", [] {
+    for (const char* record : {"vc20", "vc40"}) agreements_hold(cb::testing::data_path("build/testdata/compiler32"), {compare::Lane::Bits::ThirtyTwo, record});
+});
+
+CB_TEST("compiler_compare.each_lane_has_its_own_records", [] {
+    const compare::Lane c8, vc20{compare::Lane::Bits::ThirtyTwo, "vc20"};
+    CB_CHECK_EQ(c8.record_of("a/loops.c").generic_string(), std::string("a/loops.expected"));
+    CB_CHECK_EQ(vc20.record_of("a/loops.c").generic_string(), std::string("a/loops.vc20.expected"));
+    CB_CHECK_EQ(vc20.agreed_file(), std::string("agreed.vc20.txt"));
 });
