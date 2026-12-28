@@ -54,7 +54,7 @@ public:
     }
 
 private:
-    static constexpr std::int32_t kSS = 10, kDS = 11;   // (codegen16/machine.hpp)
+    static constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;   // (codegen16/machine.hpp)
 
     bool big_code() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_CODE) != 0 ); }
     bool big_data() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_DATA) != 0 ); }
@@ -368,6 +368,14 @@ private:
             Node* n = f_.make( Op::LocalAddress, Type::U16 );
             n->local = local( handle, sym );
             return( n );
+        }
+        // one in the code segment is reached through CS: a far address with that for its segment
+        if( ( sym.mods & FLAG_BASED ) != 0 && ( sym.mods & FLAG_HUGE ) == 0 && sym.u.var.segid == SEG_CODE ) {
+            Node* segment = f_.make( Op::SegmentRegister, Type::U16 );
+            segment->value = kCS;
+            Node* offset = f_.make( Op::GlobalAddress, Type::U16 );
+            offset->symbol = symbol( handle );
+            return( make( Op::MakeFar, Type::Far, segment, offset ) );
         }
         if( sym.mods & ( FLAG_HUGE | FLAG_BASED ) ) throw NotTaken( "a huge or based variable" );
         if( sym.flags & SYM_BASED_STACK_VARS ) throw NotTaken( "a variable in the stack's segment" );
