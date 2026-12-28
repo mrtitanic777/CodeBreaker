@@ -306,7 +306,9 @@ private:
     static bool starts_in_frame( const Node* n )
     {
         if( n->op == Op::LocalAddress ) return( true );
-        return( ( n->op == Op::Add || n->op == Op::Sub ) && starts_in_frame( n->a ) );
+        // (made far and near again, it is the same address)
+        if( n->op == Op::Cast && own::size_of( n->type ) == 2 && own::size_of( n->a->type ) >= 2 ) return( starts_in_frame( n->a->op == Op::MakeFar ? n->a->b : n->a ) );
+        return( ( ( n->op == Op::Add || n->op == Op::Sub ) && starts_in_frame( n->a ) ) || ( n->op == Op::Add && starts_in_frame( n->b ) ) );
     }
     Node* cast( Node* n, Type type )
     {
@@ -488,6 +490,9 @@ private:
             const bool shifts = binary == Op::Shl || binary == Op::Shr;
             Node* a = expr( t->left );
             Node* b = expr( t->right );
+            // (a near address of the frame made far after a number was added to it: the front end folds the two)
+            if( type == Type::Far && a->type != Type::Far && b->type != Type::Far && ( starts_in_frame( a ) || starts_in_frame( b ) ) )
+                return( cast( make( binary, Type::U16, cast( a, Type::U16 ), cast( b, Type::U16 ) ), Type::Far ) );
             if( type == Type::Far ) {
                 if( binary != Op::Add && binary != Op::Sub ) throw NotTaken( "far pointers in an operator" );
                 if( a->type != Type::Far ) {
