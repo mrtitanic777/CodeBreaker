@@ -587,12 +587,23 @@ bool bring_nearer(Body& body) {
 // --- shorter forms ---
 
 // A number written to memory and needed again at once -- written, pushed, or in AX: from AX, when that is free, or its low byte.
-void share_number(Body& body, const std::vector<int>& place) {
+void share_number(Body& body, const std::vector<int>& place, bool joins) {
     std::vector<Ins>& code = body.code;
+    // (the halves of a long are one number, that the 80386 stores itself)
+    const auto is_half = [&](std::size_t i) {
+        const auto pair = [&](std::size_t low) {
+            if (low + 1 >= code.size() || code[low].op != Mop::Mov || code[low + 1].op != Mop::Mov || code[low].size != 2 || code[low + 1].size != 2) return false;
+            if (!code[low].a.is_memory() || !code[low].b.is_constant() || !code[low + 1].b.is_constant()) return false;
+            Operand next = code[low].a;
+            next.value += 2;
+            return next == code[low + 1].a;
+        };
+        return joins && (pair(i) || (i > 0 && pair(i - 1)));
+    };
     const auto place_of = [&](const Operand& m) { return m.local >= 0 ? place[static_cast<std::size_t>(m.local)] : m.local; };
     const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.a.is_memory() && ins.b.is_constant() && ins.size <= 2; };
     for (std::size_t i = 0; i < code.size(); ++i) {
-        if (!stores(code[i])) continue;
+        if (!stores(code[i]) || is_half(i)) continue;
         const int size = code[i].size;
         const std::int32_t number = code[i].b.value;
         if (size == 1) {   // (a byte waits for the next one that the same number is stored in)
@@ -622,13 +633,13 @@ void share_number(Body& body, const std::vector<int>& place) {
                 last = k;
                 in_place = true;
             } else if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || touches(ins, AX)) break;
-            else if ((stores(ins) && ins.size == size && ins.b.value == number) || (size == 2 && ins.op == Mop::Push && ins.a.is_constant() && ins.a.value == number)) last = k;
+            else if ((stores(ins) && ins.size == size && ins.b.value == number && !is_half(k)) || (size == 2 && ins.op == Mop::Push && ins.a.is_constant() && ins.a.value == number)) last = k;
         }
         if (last == i) continue;
         const Liveness live(code, body.labels, kFirstVirtual);
         if ((!in_place && live.after(last, AX)) || live.after(i, FLAGS) || (in_place && live.after(last, FLAGS))) continue;
         for (std::size_t k = i; k <= last; ++k) {
-            if (stores(code[k]) && code[k].size == size && code[k].b.value == number) code[k].b = ax;
+            if (stores(code[k]) && code[k].size == size && code[k].b.value == number && !is_half(k)) code[k].b = ax;
             else if (size == 2 && code[k].op == Mop::Push && code[k].a.is_constant() && code[k].a.value == number) code[k].a = ax;
         }
         if (in_place) code.erase(code.begin() + static_cast<std::ptrdiff_t>(last));
@@ -1060,9 +1071,16 @@ void segment_before_compare(std::vector<Ins>& code) {
     }
 }
 
-void choose_forms(Body& body) {
+void choose_forms(Body& body, bool joins) {
     std::vector<Ins>& code = body.code;
     segment_before_compare(code);
+    // (both halves of a long changed by numbers stay words: the two are joined)
+    std::vector<bool> is_half(code.size(), false);
+    for (std::size_t i = 0; joins && i + 1 < code.size(); ++i) {
+        const Ins &x = code[i], &y = code[i + 1];
+        const bool alike = x.op == y.op && x.size == 2 && y.size == 2 && x.a.kind == y.a.kind && x.b.is_constant() && y.b.is_constant();
+        if (alike && (x.op == Mop::And || x.op == Mop::Or || x.op == Mop::Xor)) is_half[i] = is_half[i + 1] = true;
+    }
     const Liveness live(code, body.labels, kFirstVirtual);
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];
@@ -1090,7 +1108,7 @@ void choose_forms(Body& body) {
             ins.a.part = high ? Operand::Part::High : Operand::Part::Low;
             ins.b = immediate(static_cast<std::int8_t>(high ? ins.b.value >> 8 : ins.b.value));
         }
-        if (!flags_wanted) use_one_half(ins);
+        if (!flags_wanted && !is_half[i]) use_one_half(ins);
         if (ins.op == Mop::Test && ins.size == 2 && ins.a.is_register() && (kBytes & bit(ins.a.reg)) && ins.b.is_constant()) {
             const auto v = static_cast<std::uint32_t>(ins.b.value) & 0xFFFF;
             const bool high = (v & 0xFF) == 0;
@@ -1426,7 +1444,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
 
 }  // namespace
 
-void tidy(Body& body, const LocalFacts& locals, bool favour_size) {
+void tidy(Body& body, const LocalFacts& locals, bool favour_size, bool joins) {
     for (int round = 0; round < 10; ++round) {
         bool again = shorten_jumps(body);
         again = use_values_at_hand(body, locals) || again;
@@ -1437,12 +1455,12 @@ void tidy(Body& body, const LocalFacts& locals, bool favour_size) {
     step_after(body);
     drop_tests(body);
     use_known_numbers(body);
-    share_number(body, locals.place);
+    share_number(body, locals.place, joins);
     share_nothing(body);
     LateLoads(body, locals.place, favour_size).run();
     join_two(body);
     address_from_original(body);
-    choose_forms(body);
+    choose_forms(body, joins);
 }
 
 std::vector<int> uses_in_memory(const Body& body, std::size_t locals) {

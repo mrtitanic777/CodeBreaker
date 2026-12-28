@@ -119,6 +119,26 @@ WinCompiler does not follow it yet.
 
 Files CodeBreaker rebuilt itself must not be taken for originals: they hold `mov bp,sp` as `89 E5`, Microsoft's as `8B EC`.
 
+## Longs with `/G3`
+
+With `/G3` Microsoft C 8 makes the same code on words as with `/G2`, registers and all, and joins instructions as the last thing. `longs_of_386.cpp` does the
+same: `mov ax,[g]; mov dx,[g+2]; add ax,[h]; adc dx,[h+2]` becomes `mov eax,[g]; add eax,[h]`. Every function is right without that pass, and nothing of it
+runs for `/G2`. What was measured:
+
+- A pair of registers begins with two loads that stand together, a word made longer (`movsx`) or a product or quotient of the library. It goes on
+  over every step of two instructions that stand together, and over loads of other registers in between. A shift of an index or a jump ends it, so
+  `arr[i] = g` stays in words.
+- When the high half is not wanted any more, all of it is joined. When it is, only from two steps on, and it is made again: `mov edx,eax; shr edx,16`, or
+  `mov dx,[g+2]` after a store. So `return x + y` stays in words and `return x + y + z` does not.
+- A long that is shifted and used for its low half alone stays in words.
+- The library's products, quotients and shifts are done where they stand (`imul`, `idiv`, `shl`): for size when something more is done with the result, for
+  speed always. Memory is never changed by the library through its address.
+- Comparisons of longs are one `cmp`; two `int` that stand side by side are compared by themselves, though they are stored and pushed together.
+- For speed records are copied with `rep movsd`.
+
+Microsoft's compiler makes a mistake here that ours does not: `*p * *q` of two `long *` in memory loads both pointers into BX and then multiplies
+`*q` by itself. It also stops with an error, for speed, at a function that returns a long shifted by 2 or 3.
+
 ## Which variable is in SI
 
 A variable that is wanted after a call is in SI or DI, or in memory. How Microsoft C 8 chooses was measured, not guessed: `kept_two.c`, `kept_three.c` and

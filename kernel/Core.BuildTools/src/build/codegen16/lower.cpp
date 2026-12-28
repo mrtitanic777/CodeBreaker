@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen16/long_routines.hpp"
+#include "build/codegen16/long_shifts.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/switches.hpp"
 
@@ -1281,19 +1282,19 @@ private:
         const int past = new_label();
         const Relation s = turned ? swapped(r) : r;
         if (s == Relation::Equal || s == Relation::NotEqual) {
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             jump_if(Condition::NotEqual, s == Relation::Equal ? past : label);
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             jump_if(condition_of(s, false), label);
         } else {
             const bool less = s == Relation::Less || s == Relation::LessEqual;
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             if (number && !with_sign && high_word(b.value) == 0) jump_if(Condition::NotEqual, less ? past : label);   // (nothing is below 0)
             else {
                 jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
                 jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
             }
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             Condition c = condition_of(s, false);
             if (number && low_word(b.value) == 0) c = c == Condition::Above ? Condition::NotEqual : c == Condition::BelowEqual ? Condition::Equal : c;
             jump_if(c, label);
@@ -1417,6 +1418,7 @@ private:
             push(second ? *e.b : *e.a);
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
+            out_.code.back().without_sign = !is_signed(e.type);
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1427,7 +1429,7 @@ private:
                 if (n < 16) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     emit(Mop::Mov, 2, in(DX), p.high);
-                    shift_by(n, left, with_sign);
+                    write(shifted_by(n, left, with_sign));
                 } else if (left) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     if (n == 17) emit(Mop::Add, 2, in(AX), in(AX));
@@ -1462,7 +1464,8 @@ private:
                 if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
                 else count_in_cl(*e.b);
                 if (!f_.favour_size) {
-                    shift_by_cl(left, with_sign);
+                    const int again = new_label(), end = new_label();
+                    write(shifted_by_cl(left, with_sign, again, end));
                     return copy({in(AX), in(DX)});
                 }
                 call_routine(LongForm::Values, operator_of(e.op, e.type), static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX)));
@@ -1522,74 +1525,7 @@ private:
         if (fits(*e.a, false) && fits(*e.b, false)) return Mop::Mul;
         return std::nullopt;
     }
-    // DX:AX shifted `n` times, 2 to 15.
-    void shift_by(int n, bool left, bool with_sign) {
-        const Operand ax = in(AX), dx = in(DX), al = in(AX, Operand::Part::Low), ah = in(AX, Operand::Part::High), dl = in(DX, Operand::Part::Low), dh = in(DX, Operand::Part::High);
-        if (n >= 12 && (left || !with_sign)) {   // the other way round, through the carry, and the halves exchanged
-            if (left) emit(Mop::Shr, 2, dx, immediate(1));
-            else emit(Mop::Add, 2, ax, ax);
-            for (int i = n; i < 16; ++i) {
-                if (left) {
-                    emit(Mop::Rcr, 2, ax, immediate(1));
-                    emit(Mop::Rcr, 2, dx, immediate(1));
-                } else {
-                    emit(Mop::Adc, 2, dx, dx);
-                    emit(Mop::Adc, 2, ax, ax);
-                }
-            }
-            emit(Mop::Xchg, 2, ax, dx);
-            emit(Mop::And, 2, left ? ax : dx, immediate(left ? low_word(0xFFFF << n) : 0xFFFF >> n));
-            return;
-        }
-        if (n >= 8) {   // by bytes first
-            if (left) {
-                emit(Mop::Mov, 1, dh, dl);
-                emit(Mop::Mov, 1, dl, ah);
-                emit(Mop::Mov, 1, ah, al);
-                emit(Mop::Sub, 1, al, al);
-            } else {
-                emit(Mop::Mov, 1, al, ah);
-                emit(Mop::Mov, 1, ah, dl);
-                emit(Mop::Mov, 1, dl, dh);
-                if (with_sign) {
-                    emit(Mop::Add, 1, dh, dh);
-                    emit(Mop::Sbb, 1, dh, dh);
-                } else emit(Mop::Sub, 1, dh, dh);
-            }
-            n -= 8;
-        }
-        for (; n > 0; --n) {
-            if (left) {
-                emit(Mop::Add, 2, ax, ax);
-                emit(Mop::Adc, 2, dx, dx);
-            } else {
-                emit(with_sign ? Mop::Sar : Mop::Shr, 2, dx, immediate(1));
-                emit(Mop::Rcr, 2, ax, immediate(1));
-            }
-        }
-    }
-    // DX:AX shifted CL times, one at a time.
-    void shift_by_cl(bool left, bool with_sign) {
-        const int again = new_label(), end = new_label();
-        const Operand count = in(CX, Operand::Part::Low);
-        emit(Mop::Or, 1, count, count);
-        Ins& none = emit(Mop::JumpIf, 0);
-        none.condition = Condition::Equal;
-        none.label = end;
-        put_label(again);
-        if (left) {
-            emit(Mop::Add, 2, in(AX), in(AX));
-            emit(Mop::Adc, 2, in(DX), in(DX));
-        } else {
-            emit(with_sign ? Mop::Sar : Mop::Shr, 2, in(DX), immediate(1));
-            emit(Mop::Rcr, 2, in(AX), immediate(1));
-        }
-        emit(Mop::Dec, 1, count);
-        Ins& more = emit(Mop::JumpIf, 0);
-        more.condition = Condition::NotEqual;
-        more.label = again;
-        put_label(end);
-    }
+    void write(const std::vector<Ins>& code) { out_.code.insert(out_.code.end(), code.begin(), code.end()); }
     static LongOperator operator_of(Op op, Type type) {
         const bool with_sign = is_signed(type);
         switch (op) {
@@ -1786,7 +1722,7 @@ private:
         const bool number = e.b->op == Op::Constant;
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
-            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) {
+            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && f_.processor < 3 && changed_by_routine(e)) {
                 if (!wanted) return {};
                 const Pair now = {in(temp(kWords, AX)), in(temp(kWords, DX))};   // (it gives the new value too)
                 emit(Mop::Mov, 2, now.low, in(AX));
@@ -1795,7 +1731,7 @@ private:
             }
             if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
             const int count = shifts && number ? e.b->value & 31 : 0;
-            if (!wanted && !f_.favour_size && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
+            if (!wanted && (!f_.favour_size || f_.processor >= 3) && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
                 // one half is made of the other, which is 0 then
                 const bool left = e.binary == Op::Shl;
                 const Operand t = in(temp(kWords, AX));
