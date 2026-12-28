@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -692,15 +693,15 @@ private:
         if (of_words && !is_constant(e->b) && is_same_value(*e->a, *e->b))
             return f_.constant(e->type, e->relation == Relation::Equal || e->relation == Relation::LessEqual || e->relation == Relation::GreaterEqual);
         if (of_words && (equality || is_signed(type)) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
-            e->a = e->a->a;
-            e->b = e->b->a;
+            e->a = convert(e->a->a, type);   // (what is negated may be unsigned, the comparison not)
+            e->b = convert(e->b->a, e->b->type);
             e->relation = swapped(e->relation);
             return comparison(e);
         }
         if (!is_constant(e->b)) return e;
         std::int32_t v = e->b->value;
         if (of_words && (equality || (is_signed(type) && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
-            e->a = e->a->a;
+            e->a = convert(e->a->a, type);
             e->b = f_.constant(e->b->type, as_type(-v, e->b->type));
             e->relation = swapped(e->relation);
             return comparison(e);
@@ -744,7 +745,10 @@ private:
     Node* assignment(Node* e) {
         // x = x + y, and x = y + x: x changed where it is
         Node* b = e->b;
-        if (e->is_volatile || !is_binary(b->op) || b->type != e->type || has_effect(*e->a) || b->op == Op::Mul || b->op == Op::Div || b->op == Op::Mod) return e;
+        if (e->is_volatile || !is_binary(b->op) || b->type != e->type || has_effect(*e->a)) return e;
+        // (a long that is not a variable of the function's own: a routine is given its address)
+        const bool by_routine = size_of(e->type) == 4 && e->type != Type::Far && e->a->op != Op::LocalAddress;
+        if (!by_routine && (b->op == Op::Mul || b->op == Op::Div || b->op == Op::Mod)) return e;
         const auto is_target = [&](const Node* x) { return x->op == Op::Load && x->type == e->type && !x->is_volatile && same_tree(*x->a, *e->a); };
         if (!is_target(b->a) && is_commutative(b->op) && is_target(b->b)) std::swap(b->a, b->b);
         if (!is_target(b->a)) return e;
@@ -755,11 +759,18 @@ private:
         return update(n);
     }
 
+    // What a number is divided by, when the rest is asked for: its sign says nothing about that.
+    Node* positive_divisor(Node* b) {
+        const bool turns = (b->type == Type::I32 || b->type == Type::I16) && is_constant(b) && b->value < 0 && b->value != (b->type == Type::I32 ? std::numeric_limits<std::int32_t>::min() : std::numeric_limits<std::int16_t>::min());
+        return turns ? f_.constant(b->type, -b->value) : b;
+    }
+
     Node* update(Node* e) {
         if (e->binary == Op::Sub && is_constant(e->b) && e->type != Type::Far) {
             e->binary = Op::Add;
             e->b = f_.constant(e->b->type, as_type(-e->b->value, e->b->type));
         }
+        if (e->binary == Op::Mod) e->b = positive_divisor(e->b);
         if (size_of(e->type) == 4 && e->type != Type::Far && is_constant(e->b) && std::has_single_bit(static_cast<std::uint32_t>(e->b->value))) {
             const auto u = static_cast<std::uint32_t>(e->b->value);
             const Op by = e->binary == Op::Mul ? Op::Shl : e->binary == Op::Div && !is_signed(e->type) ? Op::Shr : e->binary;
@@ -850,6 +861,7 @@ private:
         case Op::Div:
         case Op::Mod: {
             if (v == 1 && e->op == Op::Div) return e->a;
+            if (e->op == Op::Mod) e->b = positive_divisor(e->b);
             const auto u = static_cast<std::uint32_t>(v);
             if (is_signed(e->type) || e->type == Type::Far || u == 0 || (u & (u - 1)) != 0) break;
             const bool rest = e->op == Op::Mod;

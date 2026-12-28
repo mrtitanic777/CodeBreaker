@@ -194,15 +194,15 @@ private:
         f_.result = result_;
         bool pascal = false, fastcall = false;
         check_convention( function_, pascal, fastcall );
-        // (Microsoft C has near ones alone, none with `...`; DS is loaded through AX, which holds an argument)
-        if( fastcall && ( far_ || loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
+        // (Microsoft C has none with `...`; DS is loaded through AX, which holds an argument)
+        if( fastcall && ( loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
         f_.keeps_frame = ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0;
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
         f_.floating_stack = loads_ds_;   // (every build asks for -zu, so CGSW_X86_FLOATING_SS says nothing)
         if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
-        f_.windows_entry = windows_ || ( far_ && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
+        f_.windows_entry = windows_ || ( far_ && !fastcall && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
         std::vector<SYM_HANDLE> parms;

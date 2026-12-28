@@ -256,7 +256,10 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     if (!a.done) return {};
     // (a long that is not kept in registers has its place, though DX:AX serve every use of it, when it is used in another block or by halves)
     for (std::size_t i = 0; i < f.locals.size(); ++i)
-        if (const Local& l = f.locals[i]; l.size == 4 && !l.is_record && !l.arrives() && !in_register[i] && (uses[i].carried || uses[i].in_one_step >= 2)) locals[i].has_place = true;
+        if (const Local& l = f.locals[i]; l.size == 4 && !l.is_record && !l.arrives() && !in_register[i] && (uses[i].carried || uses[i].in_one_step >= 2)) {
+            locals[i].has_place = true;
+            locals[i].makes_frame = !f.favour_size || uses[i].in_one_step >= 2;
+        }
     for (std::size_t i = 0; i < kept.has_place.size(); ++i)
         if (kept.has_place[i] && !in_register[i]) locals[i].has_place = true;
     Body body{std::move(low.code), low.labels};
@@ -272,7 +275,7 @@ std::size_t length_of(const Attempt& a, const Function& f) {
 }
 
 MachineCode make_code(Function& f) {
-    const std::vector<Arriving> arriving = uses_of_arriving(f);
+    const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
     share_repeated(f);
     copy_for_loops(f);
@@ -303,17 +306,19 @@ MachineCode make_code(Function& f) {
         const auto own = static_cast<Reg>(f.locals[i].passed);
         bool found = false;
         // (a word that comes in AX is copied to DX, or to BX when DX is another one's, or waits in CX, AX being where results are worked out;
-        // one that is given back stays)
-        const Arriving& use = arriving[i];
+        // one that is given back stays, and so does one only compared with a number ahead of a call)
+        const Arriving& use = arriving.of[i];
         const bool of_two = std::any_of(f.locals.begin(), f.locals.end(), [](const Local& l) { return l.passed == DX; });
         if (f.locals[i].size == 1 && own == AX && !of_two && use.beside_byte) {   // (a byte compared with one in memory: from the frame)
             wanted.pop_back();
             continue;
         }
-        const bool copied = own == AX && f.locals[i].size == 2 && (!use.is_returned || use.meets_byte);
+        const bool ahead_of_call = use.with_number && arriving.calls && !arriving.in_cx();
+        const bool copied = own == AX && f.locals[i].size == 2 && (!use.is_returned || use.meets_byte) && !ahead_of_call;
+        const Reg first = !copied ? own : of_two ? BX : arriving.in_cx() ? CX : DX;
         const bool must = copied && !of_two && (use.with_number || (f.keeps_frame && use.has_bytes_read));
-        for (const Reg r : {copied ? (of_two ? BX : DX) : own, CX}) {
-            if (r == CX && (own != AX || (copied && found))) break;
+        for (const Reg r : {first, CX}) {
+            if (r == CX && r != first && (own != AX || (copied && found))) break;
             const Reg before = stays[i];
             stays[i] = r;
             Attempt now;
@@ -323,7 +328,7 @@ MachineCode make_code(Function& f) {
                 if (now.body) with = length_of(now, f);
             } catch (const NotYet&) {   // (something needs it in another register)
             }
-            if (now.body && (with <= length || (must && r == DX))) {
+            if (now.body && (with <= length || (must && r == first))) {
                 best = std::move(now);
                 length = with;
                 found = true;

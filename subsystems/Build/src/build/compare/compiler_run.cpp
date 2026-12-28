@@ -38,7 +38,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed) {}
+    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -365,7 +365,9 @@ private:
             variables_.push_back({n, t});
             parameters += std::format("{}{} {}", parameters.empty() ? "" : ", ", t, n);
         }
-        program_.source += std::format("{}{} {}{}({}) {{\n", pick(4) ? "" : "static ", f.result, one_of(kKinds), f.name, parameters.empty() ? "void" : parameters);
+        const std::string_view storage = pick(4) ? "" : "static ", drawn = one_of(kKinds);
+        const std::string_view kind = with_fastcall_ && drawn == "_near " ? "_near _fastcall " : with_fastcall_ && drawn.empty() ? "_fastcall " : drawn;
+        program_.source += std::format("{}{} {}{}({}) {{\n", storage, f.result, kind, f.name, parameters.empty() ? "void" : parameters);
         indent_ = 1;
         const int locals = 1 + pick(4);
         for (int i = 0; i < locals; ++i) {
@@ -384,6 +386,7 @@ private:
     }
 
     std::mt19937 random_;
+    bool with_fastcall_;   // some of its functions take their arguments in registers
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;

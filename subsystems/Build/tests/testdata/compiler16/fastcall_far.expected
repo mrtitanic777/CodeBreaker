@@ -1,0 +1,30 @@
+# /AM /G2s /Oxs
+a1 40 cb
+a2 8b d8 8b c2 03 c2 03 c3 cb
+a3 8b c8 8b c3 03 c2 03 c1 cb
+a4 98 cb
+a5 a1 .. .. cb
+a6 a3 .. .. 50 9a .. .. .. .. 5b a1 .. .. cb
+a7 9a .. .. .. .. 40 cb
+a8 55 8b ec ba 05 00 8b 46 06 9a .. .. .. .. c9 cb
+a9 55 8b ec 56 8b 46 06 9a .. .. .. .. 8b f0 b8 05 00 9a .. .. .. .. 03 c6 5e c9 cb
+b1 8b c2 cb
+b2 8b 07 cb
+b3 8b c8 8b c2 03 c1 ca 04 00
+b4 55 8b ec 2b 46 06 03 46 08 c9 ca 04 00
+# /AM /G2sw /Oxs
+! refused without a word
+# /AL /G2s /Oxs
+a1 40 cb
+a2 8b d8 8b c2 03 c2 03 c3 cb
+a3 8b c8 8b c3 03 c2 03 c1 cb
+a4 98 cb
+a5 a1 .. .. cb
+a6 a3 .. .. 50 9a .. .. .. .. 5b a1 .. .. cb
+a7 9a .. .. .. .. 40 cb
+a8 55 8b ec ba 05 00 8b 46 06 9a .. .. .. .. c9 cb
+a9 55 8b ec 56 8b 46 06 9a .. .. .. .. 8b f0 b8 05 00 9a .. .. .. .. 03 c6 5e c9 cb
+b1 8b c2 cb
+b2 55 8b ec c4 5e 06 26 8b 07 c9 ca 04 00
+b3 8b c8 8b c2 03 c1 ca 04 00
+b4 55 8b ec 2b 46 06 03 46 08 c9 ca 04 00

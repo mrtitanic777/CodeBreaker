@@ -7,18 +7,20 @@ namespace {
 
 class Reader {
 public:
-    explicit Reader(const Function& f) : f_(f), uses_(f.locals.size()) {}
+    explicit Reader(const Function& f) : f_(f) { found_.of.resize(f.locals.size()); }
 
-    std::vector<Arriving> run() {
+    ArrivingUses run() {
         for (const Step& s : f_.body) {
+            if (s.kind == Step::Kind::Branch || s.kind == Step::Kind::Switch) found_.has_ways = true;
             if (!s.value) continue;
             if (s.kind == Step::Kind::Return) {
                 if (Arriving* v = word_variable(*s.value)) v->is_returned = true;
+                if (without_widening(*s.value).op == Op::Call) found_.returns_call = true;
             }
             if (s.kind == Step::Kind::Branch) asked(*s.value);
             read(*s.value);
         }
-        return std::move(uses_);
+        return std::move(found_);
     }
 
 private:
@@ -29,7 +31,7 @@ private:
     }
     Arriving* variable(const Node& e) {
         if (e.op != Op::Load || e.a->op != Op::LocalAddress || f_.locals[static_cast<std::size_t>(e.a->local)].passed < 0) return nullptr;
-        return &uses_[static_cast<std::size_t>(e.a->local)];
+        return &found_.of[static_cast<std::size_t>(e.a->local)];
     }
     Arriving* word_variable(const Node& e) {
         const Node& x = without_widening(e);
@@ -55,6 +57,7 @@ private:
                 if (other->op == Op::Constant) asked(*one);
             }
         }
+        if (e.op == Op::Call) found_.calls = true;
         if (e.op == Op::Not) asked(*e.a);
         if (e.op == Op::Assign && size_of(e.type) == 1) {
             if (Arriving* v = byte_of_variable(*e.b)) v->meets_byte = true;
@@ -68,11 +71,11 @@ private:
     }
 
     const Function& f_;
-    std::vector<Arriving> uses_;
+    ArrivingUses found_;
 };
 
 }  // namespace
 
-std::vector<Arriving> uses_of_arriving(const Function& function) { return Reader(function).run(); }
+ArrivingUses uses_of_arriving(const Function& function) { return Reader(function).run(); }
 
 }  // namespace cb::build::codegen16

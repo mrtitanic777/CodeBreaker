@@ -153,6 +153,17 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - A word that arrives in AX is copied to DX (BX, when DX is another parameter's) before a byte of it is taken or it is compared with a number. One that the
   function gives back stays in AX, unless a byte of it meets a byte in memory. With `/Gw` the copy goes by way of the frame: `push ax; mov dx,[bp-2]`.
   A byte that arrives in AX stays in the frame when it is compared with one in memory (`fastcall_bytes.c`, `fastcall_words*.c`).
+  When the function also calls another one, the copy is in CX if what that gives is given back or there is no branch; a word that is only compared with a
+  number ahead of a call stays in AX (`fastcall_words_and_calls.c`). A far `_fastcall` function has no Windows entry code, not even with `/Gw`
+  (`fastcall_far.c`).
+- What a far pointer in memory leads to, by an index: the index is in BX and the pointer in ES:SI, or the other way round when a number is added too
+  (`far_pointer_indexes.c`).
+- A place in the frame that nothing uses makes no frame by itself, unless a long is used by halves in one step, or with `/Ox` (`unused_places.c`). The half
+  of a long that nobody reads is not stored (`unread_halves.c`).
+- A long in memory that is multiplied, divided or shifted in place is changed by the routine that takes its address, also when its new value is used, when it
+  is written `g = g * a`, and when it is an element of an array in the frame (`longs_changed*.c`). `x % -3` is done as `x % 3`.
+- `-x > 15` is asked as `x < -15`, with the comparison's own sign (`negated_comparisons.c`). For an unsigned `-u > 15` Microsoft C 8 does the same, which is
+  wrong for 0; ours works the value out.
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.

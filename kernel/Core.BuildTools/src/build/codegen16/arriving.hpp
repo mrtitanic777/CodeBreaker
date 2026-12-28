@@ -15,7 +15,17 @@ struct Arriving {
     bool has_bytes_read = false;
 };
 
-// One for each local. The tree must be as the front end made it: `(char)g` and a `char` are the same once it is simplified.
-std::vector<Arriving> uses_of_arriving(const Function& function);
+struct ArrivingUses {
+    std::vector<Arriving> of;    // one for each local
+    bool calls = false;          // the function calls another one ...
+    bool returns_call = false;   // ... and gives back what that gave
+    bool has_ways = false;       // it is no straight line
+
+    // Whether a word that arrives in AX and is copied waits in CX, not in DX.
+    bool in_cx() const { return calls && (returns_call || !has_ways); }
+};
+
+// The tree must be as the front end made it: `(char)g` and a `char` are the same once it is simplified.
+ArrivingUses uses_of_arriving(const Function& function);
 
 }  // namespace cb::build::codegen16

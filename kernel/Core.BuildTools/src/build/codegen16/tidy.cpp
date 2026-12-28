@@ -409,10 +409,20 @@ bool reads_local(const Ins& ins, int local) {
 }
 
 bool drop_unread(Body& body, const std::vector<bool>& is_private) {
-    std::vector<bool> read(is_private.size(), false);
+    // which of a local's first 4 bytes are read, or that any may be (an address, an index, what is larger)
+    constexpr unsigned kAny = 0x10;
+    const auto bytes_of = [](const Ins& ins, const Operand& o) -> unsigned {
+        const bool plain = (ins.op == Mop::Mov || ins.op == Mop::Push || is_arithmetic(ins.op) || ins.op == Mop::Test) && o.index == kNoReg && o.value >= 0 && o.value + ins.size <= 4;
+        return plain ? ((1U << ins.size) - 1) << o.value : kAny;
+    };
+    std::vector<unsigned> read(is_private.size(), 0);
     for (const Ins& ins : body.code)
         for (const Operand* o : {&ins.a, &ins.b, &ins.c})
-            if (o->is_memory() && o->local >= 0 && reads_local(ins, o->local)) read[static_cast<std::size_t>(o->local)] = true;
+            if (o->is_memory() && o->local >= 0 && reads_local(ins, o->local)) read[static_cast<std::size_t>(o->local)] |= bytes_of(ins, *o);
+    const auto is_read = [&](const Ins& ins) {
+        const unsigned bytes = read[static_cast<std::size_t>(ins.a.local)], written = bytes_of(ins, ins.a);
+        return bytes >= kAny || (written == kAny ? bytes != 0 : (bytes & written) != 0);
+    };
     const Liveness live(body.code, body.labels, kFirstVirtual);
     std::vector<Ins> kept;
     kept.reserve(body.code.size());
@@ -424,7 +434,7 @@ bool drop_unread(Body& body, const std::vector<bool>& is_private) {
         if (!wanted) {
             const Effects e = effects_of(ins);
             for (const Reg r : e.writes) wanted = wanted || r == SP || live.after(i, r);
-            if (e.writes_memory) wanted = wanted || ins.a.local < 0 || !is_private[static_cast<std::size_t>(ins.a.local)] || read[static_cast<std::size_t>(ins.a.local)];
+            if (e.writes_memory) wanted = wanted || ins.a.local < 0 || !is_private[static_cast<std::size_t>(ins.a.local)] || is_read(ins);
         }
         if (wanted) kept.push_back(std::move(ins));
     }
@@ -540,6 +550,22 @@ void share_number(Body& body) {
         if (!stores(code[i])) continue;
         const int size = code[i].size;
         const std::int32_t number = code[i].b.value;
+        if (size == 1) {   // (a byte waits for the next one that the same number is stored in)
+            const auto by_name = [](const Operand& m) { return !m.is_memory() || (!m.is_volatile && (m.base == kNoReg || m.base == BP) && m.index == kNoReg && m.segment == kNoReg); };
+            const auto apart = [&](const Operand& m) {
+                const Operand& at = code[i].a;
+                if (!m.is_memory()) return true;
+                return by_name(m) && by_name(at) && (m.local != at.local ? (m.local >= 0 || m.symbol != 0) && (at.local >= 0 || at.symbol != 0) : m.symbol != at.symbol || m.value > at.value || m.value + 2 <= at.value);
+            };
+            std::size_t k = i + 1;
+            while (k < code.size() && code[k].op == Mop::Mov && !(stores(code[k]) && code[k].size == 1) && apart(code[k].a) && apart(code[k].b)) ++k;
+            if (k > i + 1 && k < code.size() && stores(code[k]) && code[k].size == 1 && code[k].b.value == number)
+                std::rotate(code.begin() + static_cast<std::ptrdiff_t>(i), code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.begin() + static_cast<std::ptrdiff_t>(k));
+            if (k > i + 1 && k < code.size() && stores(code[k]) && code[k].size == 1 && code[k].b.value == number) {
+                --i;   // (what came here is looked at in its turn)
+                continue;
+            }
+        }
         const Operand ax = size == 1 ? in(AX, Operand::Part::Low) : in(AX);
         std::size_t last = i;
         bool in_place = false;   // the last use is the number in AX itself
@@ -1187,7 +1213,7 @@ void place_clears(std::vector<Ins>& code) {
         if (!clears(code[i]) || load.op != Mop::Mov || !low_only(load) || load.a.reg != code[i].a.reg || !load.b.is_memory() || load.b.base == kNoReg) continue;
         const std::vector<Reg> given = effects_of(code[i - 1]).writes;
         const auto gives = [&](Reg r) { return r != kNoReg && std::ranges::find(given, r) != given.end(); };
-        if (code[i - 1].op == Mop::Enter || (!gives(load.b.base) && !gives(load.b.index))) std::swap(code[i], code[i + 1]);
+        if (load.b.index != kNoReg || code[i - 1].op == Mop::Enter || (!gives(load.b.base) && !gives(load.b.index))) std::swap(code[i], code[i + 1]);
     }
 }
 
@@ -1196,21 +1222,24 @@ void place_clears(std::vector<Ins>& code) {
 void fill_gaps(std::vector<Ins>& code) {
     const auto at = [&](std::size_t n) { return code.begin() + static_cast<std::ptrdiff_t>(n); };
     const auto memory = [](const Ins& ins) -> const Operand* { return ins.a.is_memory() ? &ins.a : ins.b.is_memory() ? &ins.b : nullptr; };
+    // (two registers and no number beside them)
+    const auto is_pair = [](const Operand& m) { return m.base != kNoReg && m.index != kNoReg && m.value == 0 && m.symbol == 0 && m.local < 0; };
     const auto is_zero = [](const Ins& ins) { return ins.op == Mop::Xor && ins.size == 2 && ins.a.is_register() && ins.a == ins.b; };
     for (std::size_t i = 0; i + 2 < code.size(); ++i) {
         if (!is_zero(code[i]) || code[i].a.reg != AX) continue;
         std::size_t use = i + 1;
         while (use < code.size() && (code[use].op == Mop::Mov || code[use].op == Mop::Les) && !touches(code[use], AX)) ++use;
         if (use == code.size() || code[use].op != Mop::Mov || !touches(code[use], AX)) continue;
-        if (const Operand* m = memory(code[use]); m && m->segment == ES)
+        if (const Operand* m = memory(code[use]); m && m->segment == ES && !is_pair(*m))
             while (use > i + 1 && code[use - 1].a.is_register() && (code[use - 1].op == Mop::Les || code[use - 1].a.reg == ES || code[use - 1].a.reg == m->base)) --use;
         std::rotate(at(i), at(i + 1), at(use));
     }
     for (std::size_t i = 0; i + 2 < code.size(); ++i) {
         const Ins &load = code[i], &user = code[i + 1], &number = code[i + 2];
-        if ((load.op != Mop::Mov && load.op != Mop::Les) || !load.a.is_register() || !load.b.is_memory()) continue;
+        const bool doubles = load.op == Mop::Add && load.size == 2 && load.a.is_register() && load.b == load.a;
+        if (!doubles && ((load.op != Mop::Mov && load.op != Mop::Les) || !load.a.is_register() || !load.b.is_memory())) continue;
         const Operand* m = memory(user);
-        if (!m || (m->base != load.a.reg && m->index != load.a.reg) || (user.op != Mop::Mov && !is_arithmetic(user.op) && user.op != Mop::Inc && user.op != Mop::Dec)) continue;
+        if (!m || is_pair(*m) || (m->base != load.a.reg && m->index != load.a.reg) || (user.op != Mop::Mov && !is_arithmetic(user.op) && user.op != Mop::Inc && user.op != Mop::Dec)) continue;
         if (user.op == Mop::Adc || user.op == Mop::Sbb || number.a.reg >= kFirstVirtual) continue;
         if (!is_zero(number) && !(number.op == Mop::Mov && number.size == 2 && number.a.is_register() && number.b.is_constant())) continue;
         if (touches(user, number.a.reg) || touches(load, number.a.reg)) continue;
@@ -1350,14 +1379,24 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<Ins>& code = body.code;
     // (what arrives in registers is pushed where the function begins, not stored)
     std::erase_if(code, [](const Ins& ins) { return ins.stores_argument; });
-    if (f.keeps_frame) {   // (with /Gw a word that comes in AX and is copied to DX goes there by way of the frame)
+    // (a word that comes in AX and is copied has its place in the frame too when there is one for other variables; with /Gw it goes by way of that)
+    const bool has_variables = std::any_of(code.begin(), code.end(), [&](const Ins& ins) {
+        return std::ranges::any_of(std::array{&ins.a, &ins.b}, [&](const Operand* o) {
+            return o->is_memory() && o->local >= 0 && !locals[static_cast<std::size_t>(o->local)].parameter;
+        });
+    });
+    std::optional<std::size_t> pushed_too;
+    if (f.keeps_frame || has_variables) {
         const auto comes = std::find_if(locals.begin(), locals.end(), [](const Local& l) { return l.passed == AX && l.size == 2; });
         const auto copy = std::find_if(code.begin(), code.end(), [](const Ins& ins) { return ins.op != Mop::Nothing; });
-        if (comes != locals.end() && copy != code.end() && copy->op == Mop::Mov && copy->size == 2 && copy->a == in(DX) && copy->b == in(AX)) {
-            copy->b = Operand{};
-            copy->b.kind = Operand::Kind::Memory;
-            copy->b.local = static_cast<int>(comes - locals.begin());
-            copy->b.base = BP;
+        if (comes != locals.end() && copy != code.end() && copy->op == Mop::Mov && copy->size == 2 && (copy->a == in(DX) || copy->a == in(CX)) && copy->b == in(AX)) {
+            pushed_too = static_cast<std::size_t>(comes - locals.begin());
+            if (f.keeps_frame) {
+                copy->b = Operand{};
+                copy->b.kind = Operand::Kind::Memory;
+                copy->b.local = static_cast<int>(*pushed_too);
+                copy->b.base = BP;
+            }
         }
     }
     for (std::size_t i = 0; i + 1 < code.size(); ++i) {   // (the low word of a long goes into its register after it is pushed)
@@ -1385,6 +1424,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         for (const Operand* o : {&ins.a, &ins.b})
             if (o->is_memory() && o->local >= 0) ++used[home_of(o->local)];
     }
+    if (pushed_too) ++used[*pushed_too];
     std::vector<bool> has_place(locals.size(), false);
     for (std::size_t i = 0; i < locals.size(); ++i)
         if (locals[i].has_place) has_place[home_of(static_cast<int>(i))] = true;
@@ -1405,7 +1445,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             continue;
         }
         if (!used[i] && (!has_place[i] || locals[i].parameter)) continue;
-        frame = true;
+        if (used[i] || locals[i].makes_frame) frame = true;   // (else a place that nothing reaches has its room only when there is a frame)
         if (locals[i].parameter) places[i] = locals[i].offset + (f.far_code ? 6 : 4);
         else in_frame.push_back(i);
     }
@@ -1421,6 +1461,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     }
     room += room & 1;
     if (f.spare_words > 1) room += 2 * (f.spare_words - 1);
+    if (!frame) room = 0;
     // below them what arrived in registers, pushed from the last parameter to the first
     std::vector<Reg> pushes;
     std::int32_t pushed = 0;

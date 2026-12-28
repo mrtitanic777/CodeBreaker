@@ -259,7 +259,9 @@ private:
         const auto choose = [&](std::size_t n, std::size_t all) -> RegSet {   // which registers the nth of `all` may be in
             if (p.local >= 0) return bit(SI) | bit(DI);
             if (all == 1) return kPointers;
-            return n == 0 ? bit(BX) : static_cast<RegSet>(bit(SI) | bit(DI));
+            // (an index into what a far pointer in memory points to, with a displacement: the pointer goes to BX)
+            const bool turned = all == 2 && base && base->op == Op::Load && !pair_at(*base->a) && p.value != 0 && p.terms.size() == 1 && work(*p.terms[0]) != Work::None;
+            return (n == 0) != turned ? bit(BX) : static_cast<RegSet>(bit(SI) | bit(DI));
         };
         if (p.terms.size() > slots) {   // too many: added up first
             Reg sum = kNoReg;
@@ -271,6 +273,8 @@ private:
             p.terms.clear();
         }
         const std::size_t all = p.terms.size() + got.size() + (base_in_register ? 1 : 0);
+        // (`p[i]`: the index first, unless a number is beside them)
+        if (!base && !segment && p.local < 0 && p.terms.size() == 2 && p.value == 0 && p.symbol == 0 && work(*p.terms[0]) == Work::None) std::swap(p.terms[0], p.terms[1]);
         // a value that is only read from the frame comes after the far pointer, the others before it
         std::vector<const Node*> after;
         for (const Node* t : p.terms) {
@@ -1041,7 +1045,8 @@ private:
                 return x.op == Op::Load && x.a->op == Op::LocalAddress && f_.locals[static_cast<std::size_t>(x.a->local)].passed >= 0 ? x.a->local : -1;
             };
             const auto of_module = [](const Node& n) { return n.op == Op::Load && n.a->op == Op::GlobalAddress && n.a->type != Type::Far; };
-            const bool of_two = std::count_if(f_.locals.begin(), f_.locals.end(), [](const Local& l) { return l.passed >= 0; }) > 1;
+            const bool by_register = std::count_if(f_.locals.begin(), f_.locals.end(), [](const Local& l) { return l.passed >= 0; }) > 1 ||
+                                std::any_of(f_.body.begin(), f_.body.end(), [&](const Step& s) { return s.value && has_call(*s.value); });
             const bool turned = passed(b) >= 0;
             const Node &one = turned ? b : a, &other = turned ? a : b;
             if (passed(one) >= 0 && of_module(other)) {
@@ -1051,7 +1056,7 @@ private:
                     emit(Mop::Cmp, 1, value(one), y);
                     return condition;
                 }
-                if (of_two && home_[static_cast<std::size_t>(passed(one))] != kNoReg) {
+                if (by_register && home_[static_cast<std::size_t>(passed(one))] != kNoReg) {
                     const Operand x = value(one);
                     emit(Mop::Cmp, 1, x, value(other));
                     return condition;
@@ -1303,7 +1308,9 @@ private:
                 emit(Mop::Cwd, 2);
                 return copy({in(AX), in(DX)});
             }
-            if (size_of(a.type) == 2 && work(a) == Work::None) {
+            const Node* plain = &a;
+            while (plain->op == Op::Cast && size_of(plain->a->type) == 2) plain = plain->a;
+            if (size_of(a.type) == 2 && work(a) == Work::None && plain->op != Op::GlobalAddress) {   // (an address goes to AX first)
                 const Reg high = temp(kWords, DX);
                 emit(Mop::Sub, 2, in(high), in(high));
                 return {fresh(a, AX), in(high)};
@@ -1582,7 +1589,7 @@ private:
         if (e.is_volatile || pair_at(*e.a)) return false;
         Parts p;
         take_apart(*e.a, p);
-        if (p.local >= 0) return false;
+        if (p.local >= 0 && (p.terms.empty() || f_.floating_stack)) return false;   // (its address is a near one: DS has to be the stack's segment)
         if (e.binary == Op::Shl || e.binary == Op::Shr) {
             if (e.b->op == Op::Constant) emit(Mop::Push, 2, immediate(e.b->value & 31));
             else {
@@ -1748,7 +1755,13 @@ private:
         const bool number = e.b->op == Op::Constant;
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
-            if (!wanted && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) return {};
+            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) {
+                if (!wanted) return {};
+                const Pair now = {in(temp(kWords, AX)), in(temp(kWords, DX))};   // (it gives the new value too)
+                emit(Mop::Mov, 2, now.low, in(AX));
+                emit(Mop::Mov, 2, now.high, in(DX));
+                return now;
+            }
             if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
             const int count = shifts && number ? e.b->value & 31 : 0;
             if (!wanted && !f_.favour_size && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
