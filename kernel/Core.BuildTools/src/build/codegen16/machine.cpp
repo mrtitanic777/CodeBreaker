@@ -480,6 +480,7 @@ private:
             Operand table = ins.a;
             table.symbol = kThisFunction;
             operand(4, table, ins);
+            if (ins.even_table && here() % 2 != 0) byte(0x90);
             out_.fixups.back().plus = here();   // (the table follows the jump)
             for (const int target : ins.targets) {
                 entries_.emplace_back(static_cast<std::uint32_t>(here()), target);

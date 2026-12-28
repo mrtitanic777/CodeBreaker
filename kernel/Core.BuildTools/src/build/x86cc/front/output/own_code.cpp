@@ -191,6 +191,17 @@ private:
         return( id );
     }
 
+    // A routine of Microsoft C's library, by the name it has in C.
+    own::SymbolId library_routine( const char* wanted )
+    {
+        for( auto h = static_cast<pointer_uint>( front_.csym.NextSymHandle ); h > 0; --h ) {
+            const auto handle = reinterpret_cast<SYM_HANDLE>( h );
+            const SYMPTR sym = SymGetPtr( front_, handle );
+            if( sym->name != NULL && sym->level == 0 && std::strcmp( sym->name, wanted ) == 0 ) return( symbol( handle ) );
+        }
+        return( symbol( MakeFunction( front_, wanted, GetType( front_, TYP_VOID ) ) ) );
+    }
+
     static bool is_automatic( const SYM_ENTRY& sym ) { return( sym.attribs.stg_class == SC_AUTO || sym.attribs.stg_class == SC_REGISTER ); }
 
     int local( SYM_HANDLE handle, const SYM_ENTRY& sym )
@@ -283,9 +294,14 @@ private:
         f_.load_ds = loads_ds_;
         f_.floating_stack = loads_ds_;   // (every build asks for -zu, so CGSW_X86_FLOATING_SS says nothing)
         if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
+        if( sym.flags & SYM_CHECK_STACK ) {
+            f_.check_by_cx = convention.in_registers();
+            f_.stack_check = library_routine( f_.check_by_cx ? ( big_code() ? "_aFrchkstk" : "_aNrchkstk" ) : big_code() ? "_aFchkstk" : "_aNchkstk" );
+        }
         f_.windows_entry = windows_ || ( far_ && !in_registers && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
+        f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;   // (-oh)
         std::vector<SYM_HANDLE> parms;
         for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
             SYM_ENTRY p;
