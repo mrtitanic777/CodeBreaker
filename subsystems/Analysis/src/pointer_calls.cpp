@@ -206,6 +206,7 @@ struct Unknown {
     bool alone = true;
     bool halves = false;                   // words of two bytes are among what is pushed: a thunk that calls 16-bit code
     bool ask = false;                      // a call through a pointer that is not an import's
+    bool more = false;                     // something is pushed in front of a branch before it as well, and may be the call's
 };
 
 struct Solver {
@@ -273,7 +274,7 @@ struct Solver {
     bool saves(std::size_t k) const {
         const Operand& o = fn.insns[k].operands[0];
         if (o.kind != Operand::Kind::Register || (o.reg != "ebx" && o.reg != "esi" && o.reg != "edi" && o.reg != "ebp")) return false;
-        return std::none_of(fn.insns.begin(), fn.insns.begin() + static_cast<std::ptrdiff_t>(k), [&](const Instruction& in) { return in.writes.contains(o.reg); });
+        return std::none_of(fn.insns.begin(), fn.insns.begin() + static_cast<std::ptrdiff_t>(k), [&](const Instruction& in) { return in.addr >= fn.start && in.writes.contains(o.reg); });   // (a piece of it may stand before it)
     }
 
     bool pushes_halves(std::size_t i, const std::set<Va>& joined) const {
@@ -297,6 +298,37 @@ struct Solver {
             n += *d;
         }
         return n;
+    }
+
+    // Whether something is pushed since the call before that pushed_before does not count: in front of a branch both of whose ways use it, or on the ways
+    // that meet before the call. (KERNEL32's BFF86EAE: `push edi / jne L`, and at L two more pushes and a call of three arguments)
+    bool pushed_further(std::size_t i) const {
+        std::multimap<Va, std::size_t> jumps;
+        for (std::size_t k = 0; k < fn.insns.size(); ++k)
+            if (fn.insns[k].flow != Flow::Call && fn.insns[k].target) jumps.emplace(*fn.insns[k].target, k);
+        std::set<std::pair<std::size_t, bool>> seen;
+        std::vector<std::pair<std::size_t, bool>> left{{i, false}};   // (an instruction, and whether a branch lies between it and the call)
+        while (!left.empty()) {
+            const auto [at, branched] = left.back();
+            left.pop_back();
+            if (!seen.emplace(at, branched).second) continue;
+            const auto before = [&](std::size_t k, bool far) {   // -> whether it pushes what may be the call's
+                const Instruction& in = fn.insns[k];
+                if (in.flow == Flow::Call || in.flow == Flow::Return) return false;
+                far = far || in.flow != Flow::None;
+                const std::optional<std::int64_t> d = conventions::stack_delta(in);
+                if (!d || *d < 0) return false;
+                if (in.mnemonic == "push" && far && !in.operands.empty() && !saves(k)) return true;
+                left.emplace_back(k, far);
+                return false;
+            };
+            const auto [from, to] = jumps.equal_range(fn.insns[at].addr);
+            const bool meets = from != to;
+            for (auto it = from; it != to; ++it)
+                if (before(it->second, true)) return true;
+            if (at > 0 && fn.insns[at - 1].flow != Flow::Jump && fn.insns[at - 1].addr + fn.insns[at - 1].size == fn.insns[at].addr && before(at - 1, branched || meets)) return true;
+        }
+        return false;
     }
 
     // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known.
@@ -341,7 +373,7 @@ struct Solver {
         if (bases != 1) framed.reset();
         // where each saved register is pushed: the first push of it before anything else is called
         std::map<std::string, std::size_t> saved;
-        for (std::size_t i = 0; i < n && code[i].flow != Flow::Call; ++i)
+        for (std::size_t i = entry; i < n && code[i].flow != Flow::Call; ++i)
             if (code[i].mnemonic == "push" && !code[i].operands.empty() && code[i].operands[0].kind == Operand::Kind::Register) saved.emplace(code[i].operands[0].reg, i);
 
         bool sound = true;
@@ -363,7 +395,7 @@ struct Solver {
                 else if (plain) {
                     const std::int64_t pushed = pushed_before(i, joined);
                     const bool cleaned = pushed != 0 && i + 1 < n && code[i + 1].mnemonic == "add" && conventions::stack_delta(code[i + 1]) == -pushed;
-                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer});
+                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, pushed_further(i)});
                 }
             } else if (in.mnemonic == "leave") {
                 if (framed) join(*framed, after, -4);
@@ -457,6 +489,10 @@ struct Solver {
                 }
             }
             if (!agrees || (!checked && !framed)) continue;   // (with a frame the end says nothing: `mov esp, ebp`)
+            // (nothing says whether what was pushed before a branch is an argument of the call: better no count than one that may lose an argument)
+            bool open = false;
+            for (std::size_t i = 0; i < unknown.size(); ++i) open = open || (group[i] == g && !unknown[i].removes && unknown[i].ask && unknown[i].more);
+            if (open) continue;   // (two calls that both miss it agree with each other)
             depths = trial;
             for (std::size_t i = 0; i < unknown.size(); ++i)
                 if (group[i] == g && !unknown[i].removes) {
@@ -490,6 +526,34 @@ struct Solver {
     }
 };
 
+// The function with the code it jumps into that is no function's beginning: what stands behind the handler of a `__try`, whose address is in a table,
+// is the end of the function all the same (`jmp L`, and at L `pop edi / pop esi / pop ebx / mov esp, ebp`).
+Function with_its_end(Image& image, Va start) {
+    Function out = image.function(start);
+    if (out.insns.empty()) return out;
+    std::set<Va> have, starts(image.functions().begin(), image.functions().end());
+    for (const Instruction& in : out.insns) have.insert(in.addr);
+    std::vector<Va> left;
+    const auto follow = [&](const Instruction& in) {
+        if (in.flow != Flow::Call && in.target && !have.contains(*in.target) && !starts.contains(*in.target)) left.push_back(*in.target);
+    };
+    for (const Instruction& in : std::vector<Instruction>(out.insns)) follow(in);
+    const std::size_t own = out.insns.size();
+    while (!left.empty() && out.insns.size() < own + 4096) {
+        const Va at = left.back();
+        left.pop_back();
+        if (have.contains(at) || !image.is_code(at)) continue;
+        for (const Instruction& in : image.linear(at, 64).insns) {
+            if (starts.contains(in.addr) || !have.insert(in.addr).second) break;
+            out.insns.push_back(in);
+            follow(in);
+            if (in.flow == Flow::Jump || in.flow == Flow::Return) break;
+        }
+    }
+    if (out.insns.size() != own) std::ranges::sort(out.insns, {}, &Instruction::addr);
+    return out;
+}
+
 }  // namespace
 
 bool hands_on(const Function& function) {
@@ -514,7 +578,11 @@ bool hands_on(const Function& function) {
 
 std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments) {
     if (image.bits() != 32) return {};
-    return Solver{image, image.function(start), facts, imports, {}, {}}.run(arguments);
+    const Function whole = with_its_end(image, start);
+    std::map<Va, Call> out = Solver{image, whole, facts, imports, {}, {}}.run(arguments);
+    if (const Function& own = image.function(start); own.insns.size() != whole.insns.size())   // (the calls of the rest are the other function's to say)
+        std::erase_if(out, [&](const auto& call) { return std::ranges::find(own.insns, call.first, &Instruction::addr) == own.insns.end(); });
+    return out;
 }
 
 std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const ImportBytes& imports) {

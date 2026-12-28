@@ -1146,10 +1146,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14551,
+      "lines": 14702,
       "publicHeaderLines": 2377,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1084
+      "largestFileLines": 1122
     },
     {
       "binary": "Build.lib",
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33783,
-      "publicHeaderLines": 2695,
+      "lines": 33857,
+      "publicHeaderLines": 2698,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1259,7 +1259,7 @@
       "exports": [],
       "linked": true,
       "files": 117,
-      "lines": 43358,
+      "lines": 43434,
       "publicHeaderLines": 3995,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -1703,7 +1703,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27834,
+      "lines": 27844,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2736
@@ -1872,7 +1872,7 @@
       "exports": [],
       "linked": true,
       "files": 276,
-      "lines": 58667,
+      "lines": 58668,
       "publicHeaderLines": 8142,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2018,7 +2018,7 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31029,
+      "lines": 31034,
       "publicHeaderLines": 5053,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1652103,
+    "lines": 1652420,
     "exports": 112
   }
 }

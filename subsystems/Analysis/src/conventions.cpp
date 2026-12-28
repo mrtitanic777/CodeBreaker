@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -539,6 +541,34 @@ std::optional<std::int64_t> stack_delta(const Instruction& ins) {
     return std::nullopt;
 }
 
+namespace {
+
+// A function that runs on into the next one, with that one's code: it takes what the next takes, but for what it sets itself, and ends as that ends. (NOTEPAD's
+// 404419, `mov ax, [405080]` in front of a comparison of AX and CL: as a function of no arguments it lost the character, and Find found nothing.) Not behind a
+// call: what does not come back from one is followed by whatever function is next.
+std::optional<Function> run_on(Image& image, Va start) {
+    const auto on = [&](const Function& fn) -> std::optional<Va> {
+        if (fn.insns.empty()) return std::nullopt;
+        const Instruction& last = fn.insns.back();
+        if ((last.flow != Flow::None && last.flow != Flow::CondJump) || last.mnemonic == "hlt" || last.mnemonic == "int3" || last.mnemonic == "ud2" || last.mnemonic == "nop") return std::nullopt;
+        const Va next = last.addr + last.size;
+        return next != fn.start && image.is_function(next) ? std::optional<Va>(next) : std::nullopt;
+    };
+    std::optional<Va> next = on(image.function(start));
+    if (!next) return std::nullopt;
+    Function out = image.function(start);
+    for (int n = 0; next && n < 4; ++n) {
+        const Function& more = image.function(*next);
+        out.insns.insert(out.insns.end(), more.insns.begin(), more.insns.end());
+        out.tables.insert(out.tables.end(), more.tables.begin(), more.tables.end());
+        out.end = more.end;
+        next = on(more);
+    }
+    return out;
+}
+
+}  // namespace
+
 Facts functions(Image& image, const call_graph::Graph& graph) {
     const std::int64_t word = image.bits() == 32 ? 4 : 2;
     // what callers do with the result, what they remove after the call, what they load before it
@@ -601,12 +631,20 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
     }
 
     const Clobbers clobbers = scratch_clobbers(image);
+    std::map<Va, Function> joined;
+    if (image.bits() == 32)
+        for (const Va start : std::vector<Va>(image.functions()))
+            if (std::optional<Function> whole = run_on(image, start)) indexes[start] = index_of(joined.emplace(start, std::move(*whole)).first->second);
+    const auto code_of = [&](Va start) -> const Function& {
+        const auto it = joined.find(start);
+        return it != joined.end() ? it->second : image.function(start);
+    };
     // the functions that take ECX: those that read it, then those that pass it on to one that does, until no more are found
     std::set<Va> ecx_takers;
     if (image.bits() == 32) {
         std::vector<Va> rest;
         for (const Va start : std::vector<Va>(image.functions())) {
-            const Function& fn = image.function(start);
+            const Function& fn = code_of(start);
             if (fn.insns.empty()) continue;
             if (register_inputs(fn, indexes[start], clobbers).contains("ecx")) ecx_takers.insert(start);
             else rest.push_back(start);
@@ -615,7 +653,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             std::vector<Va> still;
             const std::size_t before = ecx_takers.size();
             for (const Va start : rest) {
-                if (register_inputs(image.function(start), indexes[start], clobbers, &ecx_takers).contains("ecx")) ecx_takers.insert(start);
+                if (register_inputs(code_of(start), indexes[start], clobbers, &ecx_takers).contains("ecx")) ecx_takers.insert(start);
                 else still.push_back(start);
             }
             rest = std::move(still);
@@ -624,7 +662,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
     }
     Facts facts;
     for (const Va start : std::vector<Va>(image.functions())) {
-        const Function& fn = image.function(start);
+        const Function& fn = code_of(start);
         Fact fact;
         fact.addr = fn.start;
         fact.name = image.function_name(fn.start);

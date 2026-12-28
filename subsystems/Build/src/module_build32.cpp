@@ -224,8 +224,13 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto uses_of = [&](std::uint64_t start) {
             Pieces32::Uses all = pieces->uses(start);
             const auto own = own_pieces.find(start);
-            if (own == own_pieces.end()) return all;
-            for (const std::uint64_t piece : own->second) {
+            // (and those of the function it runs on into: MSPAINT's CPBDoc::ReportSaveLoadException is `cmp [..], 0` in front of one that calls MFC's with the
+            // object still in ECX. Its C put an argument there, and a file that is not there was not reported)
+            std::vector<std::uint64_t> pieces_of_it;
+            if (own != own_pieces.end()) pieces_of_it.assign(own->second.begin(), own->second.end());
+            for (std::optional<std::uint64_t> on = all.runs_on; on && *on != start && std::ranges::find(pieces_of_it, *on) == pieces_of_it.end() && pieces_of_it.size() < 64; on = pieces->uses(*on).runs_on)
+                pieces_of_it.push_back(*on);
+            for (const std::uint64_t piece : pieces_of_it) {
                 Pieces32::Uses more = pieces->uses(piece);
                 for (const auto set : {&Pieces32::Uses::branches, &Pieces32::Uses::data, &Pieces32::Uses::given_to, &Pieces32::Uses::pushed_to, &Pieces32::Uses::past, &Pieces32::Uses::hands_eax,
                                        &Pieces32::Uses::entered, &Pieces32::Uses::wide, &Pieces32::Uses::gives_flags, &Pieces32::Uses::reads, &Pieces32::Uses::leaves, &Pieces32::Uses::passes})
@@ -241,6 +246,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 all.ends.merge(more.ends);
                 all.hands_number.merge(more.hands_number);
             }
+            if (own == own_pieces.end()) return all;
             const auto inside = [&](std::uint64_t a) {
                 const auto in = pieces->holder(a);
                 return in && (own->second.contains(*in) || (*in == start && a != start));
@@ -331,15 +337,21 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::map<std::uint64_t, std::pair<unsigned, unsigned>> registers;   // {function: (what is not as it was when it ends, what it keeps)}
         std::map<std::uint64_t, std::vector<std::uint64_t>> called_by;
         std::vector<std::uint64_t> changed;
+        std::set<std::uint64_t> of_a_frame;
         std::set<std::uint64_t> handlers;   // (inside a function, whose registers they are)
         for (const auto& [function, places] : own_pieces) handlers.insert(places.begin(), places.end());
         for (const std::uint64_t start : starts) {
             if (handlers.contains(start)) continue;
             const Pieces32::Uses uses = uses_of(start);
+            // What a function calls to destroy its objects, as it ends or an exception goes through it, finds them in the function's own frame. As C it has a frame
+            // of its own: MSPAINT's gave each destructor whatever was in ECX, and Cancel in a dialog ended Windows 95.
+            if (uses.callers_frame) by_code.try_emplace(start, "it uses its caller's frame"), of_a_frame.insert(start);
             registers[start] = {uses.puts & ~uses.keeps, uses.keeps};
             if (registers[start].first != 0) changed.push_back(start);
             for (const std::uint64_t to : uses.branches) called_by[to].push_back(start);
         }
+        for (const std::uint64_t piece : of_a_frame)
+            for (const std::uint64_t caller : called_by[piece]) by_code.try_emplace(caller, "it calls a piece of it that uses its frame");
         while (!changed.empty()) {
             const std::uint64_t function = changed.back();
             changed.pop_back();

@@ -378,12 +378,16 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         };
 
         const RunOriginal original = [&](const Vector& v) { return win32::fingerprint(context, context.original, item.va, shaped(v)); };
+        // The original gives EBX, ESI, EDI and EBP back as they were, or C cannot say what it does. Where it comes back without them, most often one of its calls
+        // was given a wrong count of arguments, the same for both builds, which nothing else shows (KERNEL32's BFF86EAE called a driver with one too few).
+        bool lost = false;
         const RunOriginal rebuilt = [&](const Vector& v) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
             // original itself stopped at the limit: the rebuild must reach every call the original made by then.
             const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));   // (kept: made once)
+            if (!a.err && a.saved && !*a.saved && !v.given_back && v.answers.empty()) lost = true;
             Vector given = shaped(v);
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
@@ -413,6 +417,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 return 0xFFFFFFFFu;
             });
         std::vector<std::string> limits = outcome.limit_codes();
+        if (lost && outcome.verdict != store::Verdict::Divergent) return {store::Verdict::Divergent, "registers-lost", limits, "the original comes back with EBX, ESI, EDI or EBP changed", false};
         if (outcome.verdict != store::Verdict::Divergent)
             if (const auto handled = win32::handlers(context, item)) {
                 if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};

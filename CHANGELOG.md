@@ -143,6 +143,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     Before, it gave memory wherever a function reads, and a handler was never seen to run. A function whose handler never runs in it stays assembly.
   - More of `__try` is written as C: a filter with code of its own (`__except (UnhandledExceptionFilter(_exception_info()))`, `_exception_code()`), a handler
     that uses a local its `__try` changes (it is `volatile`), and a `__try` that begins inside a condition.
+  - Four faults that only showed when the rebuilt files were used in Windows 95 are gone. `KERNEL32` stopped Windows at its first start: a call through a
+    pointer was given two of its three arguments, for a push before a branch was not counted. A clean-up piece of C++ exceptions that works in its caller's
+    frame stays assembly, and so does what calls it (Paint, WordPad, the MFC libraries). A local declared without a sign is compared with it
+    where the program does (`RICHED32`: text lost its font after Enter). A function that runs on into the next one takes what that one takes (Notepad's Find
+    found nothing), and stays assembly where that one would (Paint did not say that a file is not there).
+  - A rebuilt function that does not give back the registers the original kept is not taken as C.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

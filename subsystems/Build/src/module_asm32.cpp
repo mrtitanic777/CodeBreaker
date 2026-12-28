@@ -527,6 +527,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     }
     values_read(body, out);
     registers_kept(body, out);
+    out.callers_frame = reads_callers_frame(body);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     // (nor a number in ECX or EDX: USER32's `mov cl, 47h / jmp` into the common part of its calls. DestroyIcon's C had no number, and Explorer crashed)
     static const Regex number(R"(^(?:e?cx|c[lh]|e?dx|d[lh]),\s*(?:strict\s+)?(?:byte\s+|word\s+|dword\s+)?(?:0x[0-9a-fA-F]+|[0-9]+)$)");
@@ -568,6 +569,12 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (last == from) continue;
         const std::string& text = listing_.lines[last - 1].text;
         const std::string_view m = mnemonic_of(text);
+        if (range == start) {
+            const std::size_t comment = m == "db" ? text.find("; ") : std::string::npos;   // (an instruction written as bytes, which its comment has)
+            const std::string_view does = m != "db" ? m : comment != std::string::npos ? mnemonic_of(std::string_view(text).substr(comment + 2)) : std::string_view();
+            static const std::set<std::string_view> ends = {"", "jmp", "call", "int3", "int", "hlt", "ud2", "nop", "db", "dw", "dd"};   // (behind a call: one that does not come back)
+            if (!ends.contains(does) && !does.starts_with("ret") && !does.starts_with("iret")) out.runs_on = *behind;
+        }
         const std::string_view operands = text::trim(std::string_view(text).substr(text.find(m) + m.size()));
         if (m == "mov" && operands.starts_with("eax,")) out.hands_eax.insert(*behind);
         if (m.starts_with("mov") && number.test(operands)) out.hands_number.insert_or_assign(*behind, register_of(operands));
@@ -584,6 +591,24 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         });
     }
     return out;
+}
+
+bool Pieces32::reads_callers_frame(const std::vector<Assembly32::Line>& body) {
+    for (const Assembly32::Line& line : body) {
+        if (line.label) continue;
+        std::string_view text = line.text;
+        if (mnemonic_of(text) == "db") {   // (an instruction written as bytes, which its comment has)
+            const std::size_t comment = text.find("; ");
+            if (comment == std::string_view::npos) continue;
+            text.remove_prefix(comment + 2);
+        }
+        const std::string_view m = mnemonic_of(text);
+        if (m == "call") return false;   // (__EH_prolog makes the frame)
+        const std::string_view operands = text::trim(text.substr(text.find(m) + m.size()));
+        if (operands.find("[ebp") != std::string_view::npos || operands.find("+ ebp") != std::string_view::npos) return true;
+        if (m == "enter" || (m != "push" && m != "cmp" && m != "test" && operands.starts_with("ebp"))) return false;
+    }
+    return false;
 }
 
 void Pieces32::registers_kept(const std::vector<Assembly32::Line>& body, Uses& out) {

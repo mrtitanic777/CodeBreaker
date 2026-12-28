@@ -69,7 +69,7 @@ public:
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
     // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
-    static constexpr int kRev = 58;
+    static constexpr int kRev = 59;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

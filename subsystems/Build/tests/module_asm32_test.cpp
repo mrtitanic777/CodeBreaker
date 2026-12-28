@@ -658,3 +658,37 @@ CB_TEST("build.module_asm32.a_place_inside_a_function_is_written_with_it_and_onc
         CB_CHECK(made.source.find("L1020:") == std::string::npos);
     }
 });
+
+// MSPAINT's 4277A9, which its function calls to destroy a list: the object is in the function's frame.
+CB_TEST("build.module_asm32.a_function_that_runs_on_into_the_next_is_seen", [] {
+    const auto of = [](const char* last) {
+        Assembly32 a;
+        a.lines.push_back({0x1000, 0, true, "L1000:"});
+        a.lines.push_back({0x1000, 0, false, "    cmp dword [L5000], 0x0"});
+        a.lines.push_back({0x1007, 0, false, std::string("    ") + last});
+        a.lines.push_back({0x1008, 0, true, "L1008:"});
+        a.lines.push_back({0x1008, 0, false, "    ret"});
+        return Pieces32(a, {0x1000, 0x1008}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000).runs_on;
+    };
+    CB_CHECK(of("push ebp") == std::optional<std::uint64_t>(0x1008));
+    CB_CHECK(of("db 0x8b, 0xec   ; mov ebp, esp") == std::optional<std::uint64_t>(0x1008));
+    for (const char* last : {"ret", "ret 0x4", "jmp near L2000", "call L2000", "int3", "db 0x0"}) CB_CHECK(!of(last));
+});
+
+CB_TEST("build.module_asm32.a_piece_that_uses_its_caller_s_frame_is_seen", [] {
+    const auto of = [](std::initializer_list<const char*> body) {
+        Assembly32 a;
+        std::uint64_t at = 0x1000;
+        a.lines.push_back({at, 0, true, "L1000:"});
+        for (const char* text : body) a.lines.push_back({at++, 0, false, std::string("    ") + text});
+        return Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000).callers_frame;
+    };
+    CB_CHECK(of({"mov ecx, [ebp - 0x10]", "jmp near L16137"}));
+    CB_CHECK(of({"lea ecx, [ebp - 0x18]", "jmp near L16137"}));
+    CB_CHECK(of({"push ebp", "mov eax, [ebp - 0x10]", "mov ebp, esp", "ret"}));
+    CB_CHECK(!of({"push ebp", "mov ebp, esp", "mov ecx, [ebp + 0x8]", "pop ebp", "ret"}));
+    CB_CHECK(!of({"push ebp", "db 0x8b, 0xec   ; mov ebp, esp", "mov ecx, [ebp + 0x8]", "pop ebp", "ret"}));
+    CB_CHECK(!of({"push ebp", "xor ebp, ebp", "mov eax, [ebp + 0x401000]", "pop ebp", "ret"}));
+    CB_CHECK(!of({"mov eax, L2000", "call L3000", "mov ecx, [ebp - 0x10]", "ret"}));   // (__EH_prolog makes the frame)
+    CB_CHECK(!of({"mov ecx, [esp + 0x4]", "jmp near L16137"}));
+});

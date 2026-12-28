@@ -1007,6 +1007,29 @@ CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {
     CB_CHECK_EQ(dt_has(text, "(int2)a2->f_9 == -1") || dt_has(text, "a2->f_9 == 0xffff") ? string() : text, string());
 });
 
+// RICHED32's sub_0140C5: a local compared with its sign, one byte of which is used on its own later. It is declared a word of no known kind, unsigned in C, and
+// without its cast it was never below 0: after Enter the text lost its font.
+CB_TEST("decompile.decompiler.a_local_declared_without_sign_is_compared_with_it", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // x = *a1; if (x == a2) x = -1; if (x < 0) return 1; ((char *)&x)[3] = a2; g((char *)&x + 3); return 0
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8B, 0x45, 0x08, 0x8B, 0x08, 0x89, 0x4D, 0xF8, 0x3B, 0x4D, 0x0C, 0x75, 0x07, 0xC7, 0x45, 0xF8, 0xFF, 0xFF, 0xFF, 0xFF,
+                      0x83, 0x7D, 0xF8, 0x00, 0x7C, 0x15, 0x8A, 0x45, 0x0C, 0x88, 0x45, 0xFB, 0x8D, 0x45, 0xFB, 0x50, 0xE8, 0x11, 0, 0, 0, 0x33, 0xC0, 0xC9, 0xC2, 0x08, 0,
+                      0xB8, 0x01, 0, 0, 0, 0xC9, 0xC2, 0x08, 0};
+    code.resize(0x40, 0x90);
+    for (const int x : {0xC2, 0x04, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t43\nF\t10000000\tasks\t8\t__stdcall\t4\nF\t10000040\tg\t4\t__stdcall\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "xunknown4 axStack_c [2];") && dt_has(text, "(int4)axStack_c[0] < 0") ? string() : text, string());
+});
+
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
 // written there each time round.
 CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {
