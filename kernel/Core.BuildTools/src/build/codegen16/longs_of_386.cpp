@@ -393,20 +393,22 @@ private:
 
     std::size_t nothing_at(std::size_t i) {
         const Ins& x = code_[i];
-        if (x.op != Mop::Sub || x.size != 2 || !x.a.is_register() || x.a != x.b || !is_wide(x.a.reg) || lives(i, FLAGS)) return 0;
+        if (x.size != 2 || !x.a.is_register() || !is_wide(x.a.reg) || !is_word(x.a, x.a.reg) || lives(i, FLAGS)) return 0;
+        const bool nothing = (x.op == Mop::Sub || x.op == Mop::Xor) && x.a == x.b;
+        if (!nothing && (x.op != Mop::Mov || !x.b.is_constant())) return 0;
         const Reg r = x.a.reg;
+        const Operand number = nothing ? immediate(0) : *joined(x.b, x.b);
         const auto stored = [&](std::size_t k) -> std::optional<Operand> {
             const Ins *p = at(k), *q = at(k + 1);
             if (!q || p->op != Mop::Mov || q->op != Mop::Mov || p->size != 2 || q->size != 2 || !is_word(p->b, r) || !is_word(q->b, r)) return std::nullopt;
-            if (follows(p->a, q->a)) return q->a;
-            if (follows(q->a, p->a)) return p->a;
+            if (follows(p->a, q->a)) return q->a;   // (from the high half down only)
             return std::nullopt;
         };
         if (const auto to = stored(i + 1); to && !lives(i + 2, r)) {
-            out_.push_back(make(Mop::Mov, *to, immediate(0)));
+            out_.push_back(make(Mop::Mov, *to, number));
             return 3;
         }
-        std::vector<Ins> all{make(x.op, in(r), in(r))};
+        std::vector<Ins> all{nothing ? make(x.op, in(r), in(r)) : make(Mop::Mov, in(r), number)};
         std::size_t k = i + 1, done = 0, kept = 0;
         int stores = 0;
         bool is_read = false;   // by something else
@@ -419,20 +421,21 @@ private:
                 ++stores;
                 continue;
             }
-            if (stores > 0 && code_[k].op == x.op && code_[k].size == 2 && code_[k].a == x.a && code_[k].b == x.b && !lives(k, FLAGS)) {   // (it is 0 already)
+            if (nothing && stores > 0 && code_[k].op == x.op && code_[k].size == 2 && code_[k].a == x.a && code_[k].b == x.b && !lives(k, FLAGS)) {   // (it is 0 already)
                 ++k;
                 continue;
             }
             const Effects e = effects_of(code_[k]);
             const Mop op = code_[k].op;
             if ((op != Mop::Mov && op != Mop::Les && op != Mop::Lea && op != Mop::Push) || has(e.writes, r)) break;
+            if (op == Mop::Mov && code_[k].a.is_register()) break;
             is_read = is_read || (stores == 0 && has(e.reads, r));
             all.push_back(code_[k++]);
         }
         if (done == 0) return 0;
         all.resize(kept);
         if (stores == 1 && !is_read && !lives(i + done - 1, r)) {   // (the number itself is shorter than a register for one use)
-            all.back().b = immediate(0);
+            all.back().b = number;
             all.erase(all.begin());
         }
         append(all);
