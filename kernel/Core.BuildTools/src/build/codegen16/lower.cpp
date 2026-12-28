@@ -1515,23 +1515,108 @@ private:
         return 2;
     }
 
+    // An argument that is read where the registers are loaded: that changes no register but the one it goes to.
+    static bool loads_at_once(const Node& e) {
+        switch (e.op) {
+        case Op::Constant: case Op::SegmentOf: case Op::LocalAddress: return true;
+        case Op::GlobalAddress: case Op::CodeAddress: return e.type != Type::Far;
+        case Op::Load: return e.a->op == Op::LocalAddress || (e.a->op == Op::GlobalAddress && e.a->type != Type::Far);
+        case Op::Cast: return size_of(e.type) == size_of(e.a->type) && loads_at_once(*e.a);
+        default: return false;
+        }
+    }
+    // The registers of a _fastcall call. Arguments that take work are worked out first, those with calls before the others (two from the
+    // first, more from the last one back); what is only read is read after them. All are values of their own until every one is there:
+    // then they go to their registers, which each of them would best have from the start.
+    struct Loaded {
+        std::vector<std::optional<Pair>> values;   // (of 1 or 2 bytes: in `low`)
+        std::optional<std::size_t> last_call;      // the argument whose call was made last: what it gave is still in AX
+    };
+    Loaded work_out_registers(const Node& e) {
+        Loaded loaded{std::vector<std::optional<Pair>>(e.arguments.size()), {}};
+        const auto worked = [&](std::size_t i) {
+            const Node& a = *e.arguments[i];
+            if (is_pair(a.type)) {
+                loaded.values[i] = fresh_pair(a);
+                return;
+            }
+            const Operand v = fresh(a);
+            if (v.part != Operand::Part::High) of(v.reg).like = static_cast<Reg>(e.registers[i]);
+            if (a.op == Op::Call) out_.code.back().lazy = true;   // (put aside after what is pushed for the next call)
+            loaded.values[i] = Pair{v, {}};
+        };
+        std::vector<std::size_t> calls;
+        for (std::size_t i = 0; i < e.registers.size(); ++i)
+            if (e.registers[i] >= 0 && work(*e.arguments[i]) == Work::Calls) calls.push_back(i);
+        const auto in_registers = std::count_if(e.registers.begin(), e.registers.end(), [](std::int8_t r) { return r >= 0; });
+        if (in_registers != 2) std::reverse(calls.begin(), calls.end());
+        for (const std::size_t i : calls) worked(i);
+        if (!calls.empty()) loaded.last_call = calls.back();
+        for (std::size_t i = 0; i < e.registers.size(); ++i)
+            if (e.registers[i] >= 0 && !loaded.values[i] && !loads_at_once(*e.arguments[i])) worked(i);
+        return loaded;
+    }
+    RegSet load_registers(const Node& e, const Loaded& loaded) {
+        // first what a call has just given, then what else was worked out (the last one first), then what is only read
+        std::vector<std::size_t> order;
+        if (loaded.last_call) order.push_back(*loaded.last_call);
+        for (std::size_t i = e.registers.size(); i-- > 0;)
+            if (loaded.values[i] && i != loaded.last_call) order.push_back(i);
+        for (std::size_t i = 0; i < e.registers.size(); ++i)
+            if (e.registers[i] >= 0 && !loaded.values[i]) order.push_back(i);
+        RegSet takes = 0;
+        for (const std::size_t i : order) {
+            const Node& a = *e.arguments[i];
+            const auto to = static_cast<Reg>(e.registers[i]);
+            takes |= bit(to);
+            if (is_pair(a.type)) {
+                const Pair p = loaded.values[i] ? *loaded.values[i] : pair(a);
+                emit(Mop::Mov, 2, in(to), p.low);
+                emit(Mop::Mov, 2, in(DX), p.high);
+                takes |= bit(DX);
+                continue;
+            }
+            const int size = size_of(a.type);
+            if (!loaded.values[i] && is_zero(a)) emit(Mop::Xor, size, sized(to, size), sized(to, size)).whole = size == 1;
+            else if (!loaded.values[i] && a.op == Op::LocalAddress) emit(Mop::Lea, 2, in(to), local(a.local, a.value));
+            else if (!loaded.values[i] && a.op == Op::GlobalAddress && a.type == Type::U16) {   // (a near pointer is a `lea` here, a number made of one is not)
+                Operand at;
+                at.kind = Operand::Kind::Memory;
+                at.symbol = a.symbol;
+                at.value = a.value;
+                emit(Mop::Lea, 2, in(to), at);
+            } else {
+                const Operand v = loaded.values[i] ? loaded.values[i]->low : value(a);
+                emit(Mop::Mov, size, sized(to, size), v).whole = size == 1;
+            }
+        }
+        return takes;
+    }
+
     void call(const Node& e) {
         int bytes = 0;
-        if (e.pascal)
-            for (const Node* a : e.arguments) bytes += push(*a);
-        else
+        if (e.pascal) {
+            for (std::size_t i = 0; i < e.arguments.size(); ++i)
+                if (e.registers.empty() || e.registers[i] < 0) bytes += push(*e.arguments[i]);
+        } else
             for (auto a = e.arguments.rbegin(); a != e.arguments.rend(); ++a) bytes += push(**a);
+        const Loaded loaded = work_out_registers(e);
         const Node& target = *e.a;
         if (target.op == Op::CodeAddress) {
+            const RegSet takes = load_registers(e, loaded);
             Ins& ins = emit(Mop::Call, 0);
             ins.symbol = target.symbol;
             ins.far_call = target.type == Type::Far;
             ins.push_cs = ins.far_call && e.same_segment;
+            ins.takes = takes;
         } else {
             const bool far = target.type == Type::Far;
             if (far && target.op != Op::Load) throw NotYet("a call through a far pointer that is not in memory");
             const Operand where = far ? place(*target.a, target.is_volatile) : value(target);
-            emit(Mop::CallThrough, 2, where).far_call = far;
+            const RegSet takes = load_registers(e, loaded);
+            Ins& ins = emit(Mop::CallThrough, 2, where);
+            ins.far_call = far;
+            ins.takes = takes;
         }
         if (e.pascal) out_.code.back().pops = bytes;
         if (!e.pascal && bytes) {

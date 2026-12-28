@@ -86,6 +86,8 @@ struct Node {
     Node* b = nullptr;
     Node* c = nullptr;
     std::vector<Node*> arguments;
+    // Call: beside them, the register each is passed in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX) or -1 for the stack. Empty: all are on the stack.
+    std::vector<std::int8_t> registers;
 };
 
 struct Case {
