@@ -884,6 +884,20 @@ CB_TEST("decompile.describe.a_far_pointer_kept_in_data_names_a_function", [] {
     CB_CHECK(!found.contains(cb::core16::SegOff{1, 5}));
 });
 
+CB_TEST("decompile.describe.a_data_segment_holds_no_calls", [] {
+    const cb::Bytes ret{0xC3, 0x90};
+    const cb::Bytes calls{0x50, 0xE8, 0x06, 0x00, 0x50, 0xE8, 0x02, 0x00, 0x90, 0x90, 0xC3, 0x90};   // push ax / call 0Ah, twice, and 0Ah's ret
+    dsc::NeDescription d;
+    d.images[1] = d.segment_bytes[1] = ret;
+    d.images[2] = d.segment_bytes[2] = calls;
+    d.code[1] = static_cast<std::int64_t>(ret.size());
+    CB_CHECK(dsc::callers_say(d).empty());   // (segment 2 is data: what its bytes would read as is no call)
+    d.code[2] = static_cast<std::int64_t>(calls.size());
+    const auto said = dsc::callers_say(d);
+    CB_CHECK_EQ(said.size(), std::size_t{1});
+    CB_CHECK(said.contains(cb::core16::SegOff{2, 0x0A}));
+});
+
 CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
     cb::fs::ScopedTempDir dir("describe");
     const dsc::NeDescription d = describe_ne("formats/testdata/lzexpand.dll", {}, dir.path());

@@ -1315,6 +1315,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
 std::map<SegOff, Remover> callers_say(const NeDescription& d) {
     std::map<SegOff, std::vector<Remover>> votes;
     for (const auto& [seg, image] : d.images) {
+        if (!d.code.empty() && !d.code.contains(seg)) continue;   // (a data segment: no calls in it)
         const std::vector<Insn> ins = segment_code(d, seg, false);
         for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
             const Insn& i = ins[k];
@@ -1360,7 +1361,7 @@ const CallsOf& NeDescription::calls_of() const {
     auto made = std::make_shared<CallsOf>();
     made->functions = names.size();
     for (const auto& [seg, image] : d.images) {
-        if (image.empty()) continue;
+        if (image.empty() || (!d.code.empty() && !d.code.contains(seg))) continue;   // (a data segment read as code: 100 MB of MCIVISCA, and calls that are none)
         const std::vector<Insn> ins = segment_code(d, seg, true);   // (with detail: what each instruction writes)
         const std::set<std::int64_t> targets = jump_targets(ins);
         for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
