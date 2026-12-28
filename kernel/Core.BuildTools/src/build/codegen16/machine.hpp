@@ -37,6 +37,7 @@ enum class Mop : std::uint8_t {
     Jump, JumpIf, JumpTable,   // JumpTable: jmp cs:[a+table], the table (`targets`) after it
     Label, Return,
     Enter, Leave,
+    Movs, RepMovs,    // `size` bytes from DS:SI to ES:DI, once or CX times; SI and DI move past them
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
 };
 

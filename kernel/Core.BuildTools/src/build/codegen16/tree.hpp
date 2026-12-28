@@ -41,6 +41,7 @@ enum class Op : std::uint8_t {
     Cast,          // a as `type`
     MakeFar,          // the segment a, the offset b
     Call,             // a: the function's address; arguments in the order of the C
+    Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
 };
 
 enum class Relation : std::uint8_t { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };
@@ -130,6 +131,7 @@ struct Function {
     SymbolId data_segment = 0;
     bool favour_size = false;
     int processor = 2;              // 80286: 2, 80386: 3
+    bool floating_stack = false;    // SS is not DS
     std::deque<Node> pool;          // what the tree is made of
 
     Node* make(Op op, Type type) {
