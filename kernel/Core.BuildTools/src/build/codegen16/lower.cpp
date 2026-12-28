@@ -50,11 +50,11 @@ struct Pair {
 
 class Lowering {
 public:
-    Lowering(const Function& f, const std::vector<bool>& in_register) : f_(f), home_(f.locals.size(), kNoReg) {
+    Lowering(const Function& f, const std::vector<bool>& in_register, const std::vector<RegSet>& homes) : f_(f), home_(f.locals.size(), kNoReg) {
         out_.labels = f.labels;
         for (std::size_t i = 0; i < f.locals.size(); ++i) {
             if (!in_register[i]) continue;
-            home_[i] = temp(f.locals[i].size == 1 ? kBytes : kWords);
+            home_[i] = temp(static_cast<RegSet>(homes[i] & (f.locals[i].size == 1 ? kBytes : kWords)));
             out_.virtuals.back().local = static_cast<int>(i);
         }
     }
@@ -1802,6 +1802,6 @@ std::vector<bool> can_be_in_register(const Function& f) {
     return may;
 }
 
-Lowered lower(const Function& function, const std::vector<bool>& in_register) { return Lowering(function, in_register).run(); }
+Lowered lower(const Function& function, const std::vector<bool>& in_register, const std::vector<RegSet>& homes) { return Lowering(function, in_register, homes).run(); }
 
 }  // namespace cb::build::codegen16

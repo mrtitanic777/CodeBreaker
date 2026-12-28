@@ -35,6 +35,7 @@ std::vector<bool> has_no_address(const Function& function);
 // Which locals may be in registers at all: of 1 or 2 bytes, and their address goes nowhere.
 std::vector<bool> can_be_in_register(const Function& function);
 
-Lowered lower(const Function& function, const std::vector<bool>& in_register);
+// `homes`: of each local in a register, which ones it may be.
+Lowered lower(const Function& function, const std::vector<bool>& in_register, const std::vector<RegSet>& homes);
 
 }  // namespace cb::build::codegen16

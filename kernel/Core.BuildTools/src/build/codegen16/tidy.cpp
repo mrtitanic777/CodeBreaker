@@ -927,7 +927,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
         if (locals[i].passed >= 0) {
-            if (used[i]) arriving.push_back(i);
+            if (used[i]) {
+                frame = true;
+                arriving.push_back(i);
+            }
             continue;
         }
         if (!used[i]) continue;

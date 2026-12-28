@@ -128,7 +128,7 @@ struct Function {
     bool far_routines = false;      // the library's routines are called far (the models with more than one code segment)
     int pops = 0;                   // the bytes of arguments it takes off the stack itself (pascal)
     bool saves_si_di = true;
-    bool keeps_frame = false;       // _fastcall: BP is set up even when nothing is reached through it
+    bool keeps_frame = false;       // /Gw: BP is set up even when nothing is reached through it
     bool load_ds = false;           // _loadds: DS is set to `data_segment`
     bool windows_entry = false;     // /Gw: a far function's entry for Windows
     SymbolId data_segment = 0;
