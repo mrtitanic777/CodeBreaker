@@ -86,6 +86,11 @@ public:
             return true;
         }
         if (ins.size == 2 && !better(ins)) return false;
+        // a byte of what AX holds too, wanted in AL
+        if (ins.op == Mop::Mov && ins.size == 1 && ins.a == in(AX, Operand::Part::Low) && ins.b.is_register() && ins.b.reg != AX && registers_[ins.b.reg] == registers_[AX]) {
+            if (ins.b.part == Operand::Part::Low) return false;
+            ins.b.reg = AX;
+        }
         follow(ins);
         const bool is_test = (ins.op == Mop::Or || ins.op == Mop::Test) && ins.a == ins.b;
         compared_.reset();
@@ -1345,6 +1350,16 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<Ins>& code = body.code;
     // (what arrives in registers is pushed where the function begins, not stored)
     std::erase_if(code, [](const Ins& ins) { return ins.stores_argument; });
+    if (f.keeps_frame) {   // (with /Gw a word that comes in AX and is copied to DX goes there by way of the frame)
+        const auto comes = std::find_if(locals.begin(), locals.end(), [](const Local& l) { return l.passed == AX && l.size == 2; });
+        const auto copy = std::find_if(code.begin(), code.end(), [](const Ins& ins) { return ins.op != Mop::Nothing; });
+        if (comes != locals.end() && copy != code.end() && copy->op == Mop::Mov && copy->size == 2 && copy->a == in(DX) && copy->b == in(AX)) {
+            copy->b = Operand{};
+            copy->b.kind = Operand::Kind::Memory;
+            copy->b.local = static_cast<int>(comes - locals.begin());
+            copy->b.base = BP;
+        }
+    }
     for (std::size_t i = 0; i + 1 < code.size(); ++i) {   // (the low word of a long goes into its register after it is pushed)
         const Ins &copied = code[i], &pushed = code[i + 1];
         if (copied.of_long && copied.b == in(AX) && copied.a.is_register() && pushed.op == Mop::Push && pushed.a == in(AX)) std::swap(code[i], code[i + 1]);

@@ -146,8 +146,13 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - `x + 0x5900` is `add ah,0x59`; `x - 0x5900` stays `sub ax,0x5900` (`high_byte_changes.c`).
 - `/G0`: numbers are pushed through AX, shifts by 2 are two shifts and longer ones go by CL, and there is no `enter`, `leave` or `imul` by a number
   (`early_processor*.c`).
+- Two words stored as one long: a half that is a register variable or a number is stored as it is, also when the long goes through a far pointer type.
+- A difference that is no mistake of either: `-a < 15` is asked as `a > -15`, and Microsoft C 8 works it out ahead when it knows `a`. For -32768 the two
+  differ, which C allows.
 - Not done yet: the call of `__chkstk` that Microsoft C 8 makes in every function without `/Gs` and `/Ox`.
-- Not done yet: Microsoft C 8 copies what arrives in AX to DX before it takes a byte of it (`fastcall_bytes.c`).
+- A word that arrives in AX is copied to DX (BX, when DX is another parameter's) before a byte of it is taken or it is compared with a number. One that the
+  function gives back stays in AX, unless a byte of it meets a byte in memory. With `/Gw` the copy goes by way of the frame: `push ax; mov dx,[bp-2]`.
+  A byte that arrives in AX stays in the frame when it is compared with one in memory (`fastcall_bytes.c`, `fastcall_words*.c`).
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.

@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "build/codegen16/allocate.hpp"
+#include "build/codegen16/arriving.hpp"
 #include "build/codegen16/early_processors.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/repeated.hpp"
@@ -271,6 +272,7 @@ std::size_t length_of(const Attempt& a, const Function& f) {
 }
 
 MachineCode make_code(Function& f) {
+    const std::vector<Arriving> arriving = uses_of_arriving(f);
     simplify(f);
     share_repeated(f);
     copy_for_loops(f);
@@ -300,9 +302,18 @@ MachineCode make_code(Function& f) {
         wanted.push_back(static_cast<int>(i));
         const auto own = static_cast<Reg>(f.locals[i].passed);
         bool found = false;
-        // (what comes in AX may also wait in CX, AX being where results are worked out)
-        for (const Reg r : {own, CX}) {
-            if (r != own && own != AX) break;
+        // (a word that comes in AX is copied to DX, or to BX when DX is another one's, or waits in CX, AX being where results are worked out;
+        // one that is given back stays)
+        const Arriving& use = arriving[i];
+        const bool of_two = std::any_of(f.locals.begin(), f.locals.end(), [](const Local& l) { return l.passed == DX; });
+        if (f.locals[i].size == 1 && own == AX && !of_two && use.beside_byte) {   // (a byte compared with one in memory: from the frame)
+            wanted.pop_back();
+            continue;
+        }
+        const bool copied = own == AX && f.locals[i].size == 2 && (!use.is_returned || use.meets_byte);
+        const bool must = copied && !of_two && (use.with_number || (f.keeps_frame && use.has_bytes_read));
+        for (const Reg r : {copied ? (of_two ? BX : DX) : own, CX}) {
+            if (r == CX && (own != AX || (copied && found))) break;
             const Reg before = stays[i];
             stays[i] = r;
             Attempt now;
@@ -312,7 +323,7 @@ MachineCode make_code(Function& f) {
                 if (now.body) with = length_of(now, f);
             } catch (const NotYet&) {   // (something needs it in another register)
             }
-            if (now.body && with <= length) {
+            if (now.body && (with <= length || (must && r == DX))) {
                 best = std::move(now);
                 length = with;
                 found = true;

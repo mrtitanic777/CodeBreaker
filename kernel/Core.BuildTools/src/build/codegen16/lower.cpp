@@ -1035,6 +1035,29 @@ private:
             }
         }
         const auto homed = [&](const Node& n) { return n.op == Op::Load && register_at(*n.a); };
+        if (size == 1) {
+            const auto passed = [&](const Node& n) {
+                const Node& x = n.op == Op::Cast ? *n.a : n;
+                return x.op == Op::Load && x.a->op == Op::LocalAddress && f_.locals[static_cast<std::size_t>(x.a->local)].passed >= 0 ? x.a->local : -1;
+            };
+            const auto of_module = [](const Node& n) { return n.op == Op::Load && n.a->op == Op::GlobalAddress && n.a->type != Type::Far; };
+            const bool of_two = std::count_if(f_.locals.begin(), f_.locals.end(), [](const Local& l) { return l.passed >= 0; }) > 1;
+            const bool turned = passed(b) >= 0;
+            const Node &one = turned ? b : a, &other = turned ? a : b;
+            if (passed(one) >= 0 && of_module(other)) {
+                const auto condition = condition_of(turned ? swapped(e.relation) : e.relation, with_sign);
+                if (one.op == Op::Load && !homed(one)) {   // the one that was passed is in the frame, and the other is read
+                    const Operand y = in_a_register(other);
+                    emit(Mop::Cmp, 1, value(one), y);
+                    return condition;
+                }
+                if (of_two && home_[static_cast<std::size_t>(passed(one))] != kNoReg) {
+                    const Operand x = value(one);
+                    emit(Mop::Cmp, 1, x, value(other));
+                    return condition;
+                }
+            }
+        }
         const auto in_homes = [&](const Node& n) {   // memory reached through registers that hold variables
             Parts p;
             take_apart(*n.a, p);
@@ -1687,11 +1710,17 @@ private:
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
             Pair v;
+            const Node* from = e.b;
+            while (from->op == Op::Cast && is_pair(from->a->type)) from = from->a;
+            const auto is_variable = [&](const Node& x) { return x.op == Op::Load && size_of(x.type) == 2 && register_at(*x.a).has_value(); };
+            const bool numbered = from->op == Op::Or && from->b->op == Op::Constant && high_word(from->b->value) == 0 && from->a->op == Op::MakeFar && is_zero(*from->a->b) && is_variable(*from->a->a);
             if (e.b->op == Op::Constant || ((e.b->op == Op::GlobalAddress || e.b->op == Op::CodeAddress) && e.b->type == Type::Far)) v = pair(*e.b);
-            else if (e.b->op == Op::MakeFar) {
-                v.low = e.b->b->op == Op::Load || !value_is_number(*e.b->b) ? in_a_register(*e.b->b, AX) : value(*e.b->b);
-                v.high = e.b->a->op == Op::SegmentRegister ? in(static_cast<Reg>(e.b->a->value)) : value_is_number(*e.b->a) ? value(*e.b->a) : in_a_register(*e.b->a, DX);
-            } else v = fresh_pair(*e.b);
+            else if (from->op == Op::MakeFar) {
+                v.low = from->b->op == Op::Load || !value_is_number(*from->b) ? in_a_register(*from->b, AX) : value(*from->b);
+                v.high = from->a->op == Op::SegmentRegister ? in(static_cast<Reg>(from->a->value)) : value_is_number(*from->a) ? value(*from->a) : in_a_register(*from->a, is_variable(*from->b) ? AX : DX);
+            } else if (numbered) v = {immediate(low_word(from->b->value)), value(*from->a->a)};
+            else if (from->op == Op::Cast && !is_signed(from->a->type) && is_variable(*from->a)) v = {value(*from->a), immediate(0)};
+            else v = fresh_pair(*e.b);
             if (const auto halves = pair_at(*e.a)) {
                 emit(Mop::Mov, 2, halves->low, v.low);
                 emit(Mop::Mov, 2, halves->high, v.high);
