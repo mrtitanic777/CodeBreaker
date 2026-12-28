@@ -6397,6 +6397,14 @@ unused_places.c	/AM /G2s /Oxs	a5
 unused_places.c	/AM /G2s /Oxs	a6
 unused_places.c	/AM /G2s /Oxs	a7
 unused_places.c	/AM /G2s /Oxs	a8
+used_after_calls.c	/AM /G2s /Oxs	b5
+used_after_calls.c	/AM /G2s /Oxs	b9
+used_after_calls.c	/AM /G2s /Oxs	c7
+used_after_calls.c	/AM /G2s /Oxs	c8
+used_after_calls.c	/AM /G2s /Oxs	c9
+used_after_calls.c	/AM /G2s /Oxs	d2
+used_after_calls.c	/AM /G2s /Oxs	d3
+used_after_calls.c	/AM /G2s /Oxs	d4
 value_in_arguments.c	/AM /G2s /Oxs	a2
 value_in_arguments.c	/AM /G2s /Oxs	b1
 value_in_arguments.c	/AM /G2s /Oxs	b2

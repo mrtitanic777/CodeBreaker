@@ -319,12 +319,12 @@ private:
             if (k && !is_plain(*k)) return false;
         return true;
     }
-    // Whether it reads memory that a call could change.
-    static bool reads_shared(const Node& e, const std::vector<Count>& of) {
-        if (e.op == Op::Load && !(e.a->op == Op::LocalAddress && !of[static_cast<std::size_t>(e.a->local)].shared)) return true;
+    // Whether it reads memory that a call could change; what is read through `value`, which the call gives, is read after it anyway.
+    static bool reads_shared(const Node& e, const std::vector<Count>& of, const Node* value) {
+        if (e.op == Op::Load && !(e.a->op == Op::LocalAddress && !of[static_cast<std::size_t>(e.a->local)].shared) && !contains(*e.a, value)) return true;
         for (const Node* k : {e.a, e.b, e.c})
-            if (k && reads_shared(*k, of)) return true;
-        return std::ranges::any_of(e.arguments, [&](const Node* k) { return reads_shared(*k, of); });
+            if (k && reads_shared(*k, of, value)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return reads_shared(*k, of, value); });
     }
     // Whether a value may be worked out where it reads the local: nothing else in it changes memory, but for the calls
     // the value is an argument of, which come after it. (So Microsoft C 8 puts a value that is used once in the arguments.)
@@ -380,7 +380,7 @@ private:
             // the next step may store what it works out; the rest of it only reads, or is a call that is given the value
             const bool stores = use.kind == Step::Kind::Evaluate && use.value->op == Op::Assign && !use.value->is_volatile;
             if (stores ? !is_plain(*use.value->a) || !takes_value(*use.value->b, *read) : !takes_value(*use.value, *read)) continue;
-            if (has_effect(*a.b) && (stores ? reads_shared(*use.value->a, of) || reads_shared(*use.value->b, of) : reads_shared(*use.value, of))) continue;
+            if (has_effect(*a.b) && (stores ? reads_shared(*use.value->a, of, *read) || reads_shared(*use.value->b, of, *read) : reads_shared(*use.value, of, *read))) continue;
             Node* v = a.b;
             if (v->op == Op::Call) v->of_variable = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == local; });
             if (at != 0) {

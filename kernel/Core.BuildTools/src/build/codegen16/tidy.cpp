@@ -100,12 +100,14 @@ public:
     }
 
 private:
+    static constexpr int kOneOfSeveral = -2;
     struct Place {
         int segment = 0, base = 0, index = 0;   // the values of these registers (0: none)
         std::int32_t at = 0;
         SymbolId symbol = 0;
-        int local = -1;
+        int local = -1;   // the one whose place it is (LocalFacts::place)
         int size = 2;
+        int named = -1;   // the local it was read or written as
     };
     struct Held {
         Place place;
@@ -167,6 +169,7 @@ private:
             const auto here = std::find_if(places_.begin(), places_.end(), [&](const Held& p) { return same_values(p.place, h.place); });
             if (here == places_.end()) return true;
             h.value = join(h.value, here->value);
+            if (here->place.named != h.place.named) h.place.named = kOneOfSeveral;
             return false;
         });
     }
@@ -185,7 +188,7 @@ private:
 
     int value_of(Reg r) const { return r == kNoReg ? 0 : registers_[r]; }
     Place place_of(const Operand& m, int size) const {
-        return {value_of(m.segment), m.local >= 0 ? 0 : value_of(m.base), value_of(m.index), m.value, m.symbol, m.local >= 0 ? locals_.place[static_cast<std::size_t>(m.local)] : m.local, size};
+        return {value_of(m.segment), m.local >= 0 ? 0 : value_of(m.base), value_of(m.index), m.value, m.symbol, m.local >= 0 ? locals_.place[static_cast<std::size_t>(m.local)] : m.local, size, m.local};
     }
     static bool same(const Place& a, const Place& b) {
         return a.segment == b.segment && a.base == b.base && a.index == b.index && a.at == b.at && a.symbol == b.symbol && a.local == b.local;
@@ -215,6 +218,12 @@ private:
                 if (same(h.place, p)) return h.value;
         }
         return std::nullopt;
+    }
+    // What is known to be at `m` was read or written as the same local.
+    bool was_named(const Operand& m) const {
+        const Place p = place_of(m, 2);
+        const auto h = std::ranges::find_if(places_, [&](const Held& known) { return same(known.place, p); });
+        return h != places_.end() && h->place.named == p.named;
     }
     int number_of(const Operand& o) {
         if (const auto v = held(o)) return *v;
@@ -265,7 +274,8 @@ private:
             }
             if (!ins.a.is_memory() || ins.a.is_volatile) return true;
             const auto there = held(ins.a), stored = held(ins.b);
-            if (there && stored && *there == *stored) return false;
+            // (another value of the same variable needs a store of its own: what gives the first one may go when nothing reads that)
+            if (there && stored && *there == *stored && was_named(ins.a)) return false;
             if (ins.b.is_register() && !is_segment(ins.b.reg) && ins.a.base == kNoReg && ins.a.index == kNoReg && registers_[AX] == registers_[ins.b.reg])
                 ins.b = in(AX);
             return true;

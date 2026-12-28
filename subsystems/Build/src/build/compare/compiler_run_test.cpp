@@ -40,13 +40,14 @@ CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
     CB_CHECK(judged > static_cast<int>(kPrograms * switches.size() * 9 / 10));
 });
 
-// (1486982: a parameter's first value is wanted after its second one was put where it arrived)
+// (1486982: a parameter's first value is wanted after its second one was put where it arrived; the others: two values of a variable are the same, and
+// have one place)
 CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     struct Program {
         std::uint32_t seed;
         const char* switches;
     };
-    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}}) {
+    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
