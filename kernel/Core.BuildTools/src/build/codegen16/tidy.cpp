@@ -195,6 +195,11 @@ private:
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;
         }
+        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs) {   // where it writes is not known
+            fresh_registers();
+            std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
+            return;
+        }
         if (ins.op == Mop::Mov && ins.size == 2) {
             if (ins.a.is_register()) {
                 registers_[ins.a.reg] = ins.b.is_immediate() && !ins.b.is_constant() ? next_++ : number_of(ins.b);
@@ -666,6 +671,34 @@ void step_twice(Body& body) {
     body.code = std::move(out);
 }
 
+// A register that is a copy of another one and has a number added to it: the address made from the other one (`lea si,[bx+5]`).
+void address_from_original(Body& body) {
+    std::vector<Ins>& code = body.code;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        if (ins.op != Mop::Lea || !ins.a.is_register() || ins.a.reg != ins.b.base || ins.b.index != kNoReg || ins.b.symbol != 0 || ins.b.local >= 0 || ins.b.base == BP) continue;
+        const Reg r = ins.a.reg;
+        for (std::size_t k = i; k-- > 0;) {
+            const Ins& before = code[k];
+            if (before.op == Mop::Label || before.op == Mop::Jump || before.op == Mop::JumpIf || before.op == Mop::Call || before.op == Mop::CallThrough) break;
+            if (before.op == Mop::Mov && before.size == 2 && before.a == in(r) && before.b.is_register() && (kPointers & bit(before.b.reg))) {
+                const Reg from = before.b.reg;
+                const bool changed = std::any_of(code.begin() + static_cast<std::ptrdiff_t>(k) + 1, code.begin() + static_cast<std::ptrdiff_t>(i), [&](const Ins& x) {
+                    const std::vector<Reg> written = effects_of(x).writes;
+                    return std::find(written.begin(), written.end(), from) != written.end();
+                });
+                if (!changed) {
+                    ins.b.base = from;
+                    code[k].op = Mop::Nothing;
+                }
+                break;
+            }
+            if (touches(before, r)) break;
+        }
+    }
+    std::erase_if(code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
+}
+
 // Forms of two instructions beside each other.
 void join_two(Body& body) {
     std::vector<Ins>& code = body.code;
@@ -717,6 +750,13 @@ void choose_forms(Body& body) {
         if (ins.op == Mop::Mov && ins.exchanges && ins.a.is_register() && ins.b.is_register()) {
             ins.op = Mop::Xchg;
             std::swap(ins.a, ins.b);
+        }
+        // a register made a number more of itself by an address: an addition
+        if (!flags_wanted && ins.op == Mop::Lea && ins.a.is_register() && ins.a.reg == ins.b.base && ins.b.index == kNoReg && ins.b.symbol == 0 && ins.b.local < 0 &&
+            ins.b.base != BP && ins.b.value != 0) {
+            const std::int32_t by = static_cast<std::int16_t>(ins.b.value);
+            ins.op = by == 1 ? Mop::Inc : by == -1 ? Mop::Dec : Mop::Add;
+            ins.b = by == 1 || by == -1 ? Operand{} : immediate(by);
         }
         if (!flags_wanted) use_one_half(ins);
         if (ins.op == Mop::Test && ins.size == 2 && ins.a.is_register() && (kBytes & bit(ins.a.reg)) && ins.b.is_constant()) {
@@ -885,6 +925,7 @@ void tidy(Body& body, const std::vector<bool>& is_private, bool favour_size) {
     share_nothing(body);
     LateLoads(body, favour_size).run();
     join_two(body);
+    address_from_original(body);
     choose_forms(body);
 }
 

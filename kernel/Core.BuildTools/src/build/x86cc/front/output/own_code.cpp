@@ -54,7 +54,7 @@ public:
     }
 
 private:
-    static constexpr std::int32_t kSS = 10, kDS = 11;   // (codegen16/machine.hpp)
+    static constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;   // (codegen16/machine.hpp)
 
     bool big_code() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_CODE) != 0 ); }
     bool big_data() const { return( (front_.cvars.TargetSwitches & CGSW_X86_BIG_DATA) != 0 ); }
@@ -165,6 +165,7 @@ private:
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
+        f_.floating_stack = loads_ds_;   // (every build asks for -zu, so CGSW_X86_FLOATING_SS says nothing)
         if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
         f_.windows_entry = windows_ || ( far_ && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
         f_.processor = GetCpu( front_.cvars.ProcRevision );
@@ -196,6 +197,104 @@ private:
         if( pascal ) f_.pops = at;
     }
 
+    // --- records ---
+    static bool is_record( TYPEPTR typ )
+    {
+        SkipTypedefs( typ );
+        return( typ->decl_type == TYP_STRUCT || typ->decl_type == TYP_UNION );
+    }
+    // Where a record that is used as a value is; `whole`: it is all of a variable.
+    Node* record_address( TREEPTR t, bool& whole )
+    {
+        const OPNODE& op = t->op;
+        whole = false;
+        switch( op.opr ) {
+        case OPR_PUSHSYM: case OPR_PUSHADDR: {
+            bool is_volatile = false;
+            Node* address = symbol_address( op.u2.sym_handle, is_volatile );
+            if( address->op == Op::CodeAddress ) break;
+            whole = true;
+            return( address );
+        }
+        case OPR_POINTS:
+            pointer_type( op.flags );
+            return( expr( only( t ) ) );
+        case OPR_DOT: case OPR_ARROW: {
+            Node* a = expr( t->left );
+            return( add_to_address( a, expr( t->right ) ) );
+        }
+        case OPR_INDEX:
+            return( element_address( t ) );
+        case OPR_ADDROF: case OPR_NOP:
+            return( record_address( only( t ), whole ) );
+        default: break;
+        }
+        throw NotTaken( "a record as a value" );
+    }
+    // The same place a number of bytes further on.
+    Node* further( const Node* address, int by )
+    {
+        Node* n = f_.make( address->op, address->type );
+        *n = *address;
+        n->value += by;
+        return( n );
+    }
+    Node* record_assignment( TREEPTR t )
+    {
+        const int size = static_cast<int>( SizeOfArg( front_, t->op.u2.result_type ) );
+        const bool is_volatile = ( t->op.flags & OPFLAG_VOLATILE ) != 0;
+        bool whole_to = false, whole_from = false;
+        Node* to = record_address( t->left, whole_to );
+        Node* from = record_address( t->right, whole_from );
+        const auto assigned = [&]( Type type, Node* at, Node* source ) {
+            Node* n = make( Op::Assign, type, at, load( source, type, is_volatile ) );
+            n->is_volatile = is_volatile;
+            return( n );
+        };
+        const auto type_of_size = []( int bytes ) { return( bytes >= 4 ? Type::I32 : bytes >= 2 ? Type::U16 : Type::U8 ); };
+        // one that is as wide as a number is moved as one
+        if( size == 1 || size == 2 || size == 4 ) return( assigned( type_of_size( size ), to, from ) );
+        // two near variables of 8 bytes and less are moved a piece at a time, when speed is wanted
+        const auto in_data = [&]( const Node* n ) {
+            return( n->type != Type::Far && ( n->op == Op::GlobalAddress || ( n->op == Op::LocalAddress && !f_.floating_stack ) ) );
+        };
+        if( !f_.favour_size && size <= 8 && whole_to && whole_from && in_data( to ) && in_data( from ) ) {
+            Node* all = nullptr;
+            for( int at = 0; at < size; ) {
+                const int piece = size - at >= 4 ? 4 : size - at >= 2 ? 2 : 1;
+                Node* one = assigned( type_of_size( piece ), further( to, at ), further( from, at ) );
+                all = all == nullptr ? one : make( Op::Comma, one->type, all, one );
+                at += piece;
+            }
+            return( all );
+        }
+        Node* n = make( Op::Copy, Type::Void, to, from );
+        n->value = size;
+        return( n );
+    }
+    Node* record_argument( TREEPTR parm )
+    {
+        const int size = static_cast<int>( SizeOfArg( front_, parm->op.u2.result_type ) );
+        bool whole = false;
+        Node* from = record_address( parm->right, whole );
+        const bool is_volatile = ( parm->right->op.flags & OPFLAG_VOLATILE ) != 0;
+        // one of a byte or a word is that number
+        if( size <= 2 ) return( load( from, size == 1 ? Type::U8 : Type::U16, is_volatile ) );
+        Node* n = make( Op::Record, Type::Void, from );
+        n->value = size;
+        n->is_volatile = is_volatile;
+        return( n );
+    }
+    // The address of an element of an array.
+    Node* element_address( TREEPTR t )
+    {
+        Node* a = expr( t->left );
+        Node* by = cast( expr( t->right ), Type::I16 );
+        const int size = static_cast<int>( SizeOfArg( front_, t->op.u2.result_type ) );
+        if( size != 1 ) by = make( Op::Mul, Type::I16, by, f_.constant( Type::I16, static_cast<std::int16_t>( size ) ) );
+        return( add_to_address( a, by ) );
+    }
+
     // --- expressions ---
     Node* make( Op op, Type type, Node* a = nullptr, Node* b = nullptr )
     {
@@ -207,7 +306,9 @@ private:
     static bool starts_in_frame( const Node* n )
     {
         if( n->op == Op::LocalAddress ) return( true );
-        return( ( n->op == Op::Add || n->op == Op::Sub ) && starts_in_frame( n->a ) );
+        // (made far and near again, it is the same address)
+        if( n->op == Op::Cast && own::size_of( n->type ) == 2 && own::size_of( n->a->type ) >= 2 ) return( starts_in_frame( n->a->op == Op::MakeFar ? n->a->b : n->a ) );
+        return( ( ( n->op == Op::Add || n->op == Op::Sub ) && starts_in_frame( n->a ) ) || ( n->op == Op::Add && starts_in_frame( n->b ) ) );
     }
     Node* cast( Node* n, Type type )
     {
@@ -267,6 +368,14 @@ private:
             Node* n = f_.make( Op::LocalAddress, Type::U16 );
             n->local = local( handle, sym );
             return( n );
+        }
+        // one in the code segment is reached through CS: a far address with that for its segment
+        if( ( sym.mods & FLAG_BASED ) != 0 && ( sym.mods & FLAG_HUGE ) == 0 && sym.u.var.segid == SEG_CODE ) {
+            Node* segment = f_.make( Op::SegmentRegister, Type::U16 );
+            segment->value = kCS;
+            Node* offset = f_.make( Op::GlobalAddress, Type::U16 );
+            offset->symbol = symbol( handle );
+            return( make( Op::MakeFar, Type::Far, segment, offset ) );
         }
         if( sym.mods & ( FLAG_HUGE | FLAG_BASED ) ) throw NotTaken( "a huge or based variable" );
         if( sym.flags & SYM_BASED_STACK_VARS ) throw NotTaken( "a variable in the stack's segment" );
@@ -389,6 +498,9 @@ private:
             const bool shifts = binary == Op::Shl || binary == Op::Shr;
             Node* a = expr( t->left );
             Node* b = expr( t->right );
+            // (a near address of the frame made far after a number was added to it: the front end folds the two)
+            if( type == Type::Far && a->type != Type::Far && b->type != Type::Far && ( starts_in_frame( a ) || starts_in_frame( b ) ) )
+                return( cast( make( binary, Type::U16, cast( a, Type::U16 ), cast( b, Type::U16 ) ), Type::Far ) );
             if( type == Type::Far ) {
                 if( binary != Op::Add && binary != Op::Sub ) throw NotTaken( "far pointers in an operator" );
                 if( a->type != Type::Far ) {
@@ -430,6 +542,7 @@ private:
             return( make( Op::Comma, type == Type::Void ? b->type : type, a, cast( b, type ) ) );
         }
         case OPR_EQUALS: {
+            if( is_record( op.u2.result_type ) ) return( record_assignment( t ) );
             const Type type = type_of( op.u2.result_type );
             Node* a = expr( t->left );
             Node* n = make( Op::Assign, type, a, cast( expr( t->right ), type ) );
@@ -455,13 +568,8 @@ private:
             Node* a = expr( t->left );
             return( lvalue( op, add_to_address( a, expr( t->right ) ) ) );
         }
-        case OPR_INDEX: {
-            Node* a = expr( t->left );
-            Node* by = cast( expr( t->right ), Type::I16 );
-            const int size = static_cast<int>( SizeOfArg( front_, op.u2.result_type ) );
-            if( size != 1 ) by = make( Op::Mul, Type::I16, by, f_.constant( Type::I16, static_cast<std::int16_t>( size ) ) );
-            return( lvalue( op, add_to_address( a, by ) ) );
-        }
+        case OPR_INDEX:
+            return( lvalue( op, element_address( t ) ) );
         case OPR_CONVERT: {
             TYPEPTR typ = op.u2.result_type;
             SkipTypedefs( typ );
@@ -496,7 +604,7 @@ private:
             TYPEPTR to = *parm++;
             SkipTypedefs( to );
             if( to->decl_type == TYP_DOT_DOT_DOT ) return;
-            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+            if( own::size_of( a->type ) == 1 && to->decl_type != TYP_VOID && !is_record( to ) && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
         }
     }
 
@@ -506,7 +614,8 @@ private:
         Node* n = f_.make( Op::Call, type );
         for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
             if( parm->op.opr != OPR_PARM ) throw NotTaken( "a call of another form" );
-            n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
+            if( is_record( parm->op.u2.result_type ) ) n->arguments.push_back( record_argument( parm ) );
+            else n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
@@ -531,8 +640,33 @@ private:
             // the same when it is declared here and defined further down
             if( ( sym.flags & SYM_DEFINED ) == 0 ) n->same_segment = false;
         } else if( chain->op.opr == OPR_CALL_INDIRECT ) {
-            n->a = cast( expr( only( chain ) ), far_call ? Type::Far : Type::U16 );
+            // (near or far as the pointer is: the function it points to says nothing of a cast)
+            Node* target = expr( only( chain ) );
+            n->a = cast( target, own::size_of( target->type ) < 4 ? Type::U16 : Type::Far );
+            if( n->a->type == Type::Far && !in_memory( n->a ) ) n->b = call_place();
+            if( n->a->type == Type::U16 ) {     // (an address made longer and near again is what it was)
+                Node* back = n->a;
+                while( back->op == Op::Cast && own::size_of( back->a->type ) >= 2 ) back = back->a;
+                if( own::size_of( back->type ) == 2 ) n->a = cast( back, Type::U16 );
+            }
         } else throw NotTaken( "a call of another form" );
+        return( n );
+    }
+
+    static bool in_memory( const Node* n )
+    {
+        return( n->op == Op::Load || ( n->op == Op::Cast && n->a->op == Op::Load && own::size_of( n->a->type ) == 4 ) );
+    }
+    // Four bytes of the frame a far address is put in, to call through.
+    Node* call_place()
+    {
+        own::Local l;
+        l.size = 4;
+        l.type = Type::Void;
+        l.is_record = true;
+        f_.locals.push_back( l );
+        Node* n = f_.make( Op::LocalAddress, Type::U16 );
+        n->local = static_cast<int>( f_.locals.size() ) - 1;
         return( n );
     }
 

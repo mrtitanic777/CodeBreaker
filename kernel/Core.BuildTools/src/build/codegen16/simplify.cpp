@@ -20,7 +20,7 @@ std::int32_t as_type(std::int32_t value, Type type) {
 }
 
 bool has_effect(const Node& e) {
-    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.is_volatile) return true;
+    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.is_volatile) return true;
     for (const Node* k : {e.a, e.b, e.c})
         if (k && has_effect(*k)) return true;
     return false;

@@ -201,18 +201,16 @@ private:
                 Step& step = f_.body[s];
                 const int d = defined_[s][k];
                 if (a.whole) {
-                    Node* address = step.value->a;
+                    // (`v *= n` was made `v = v * n` with one address for both: what is read and what is written are named apart)
+                    Node* address = f_.make(Op::LocalAddress, step.value->a->type);
+                    *address = *step.value->a;
+                    step.value->a = address;
                     if (a.reads && read_as_[s][k] >= 0) rename_in(*step.value->b, a.local, variable(read_as_[s][k]));
                     if (!used_[static_cast<std::size_t>(root(d))]) {
                         unread_.push_back(s);
                         continue;
                     }
-                    if (const int to = variable(d); to != a.local) {
-                        Node* renamed = f_.make(Op::LocalAddress, address->type);
-                        *renamed = *address;
-                        renamed->local = to;
-                        step.value->a = renamed;
-                    }
+                    address->local = variable(d);
                 } else if (read_as_[s][k] < 0) {   // (nothing leads here)
                     continue;
                 } else if (const int to = variable(read_as_[s][k]); to != a.local) {
