@@ -61,13 +61,14 @@ CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
 });
 
 // (1486982: a parameter's first value is wanted after its second one was put where it arrived; the others: two values of a variable are the same, and
-// have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then)
+// have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then;
+// 3200276: a test was dropped after an instruction that was written in another form later, with other flags)
 CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     struct Program {
         std::uint32_t seed;
         const char* switches;
     };
-    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}}) {
+    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");

@@ -111,14 +111,14 @@ with Microsoft's code is made without it. In `cb_compiler_compare` the switch is
   without the second, and the shorter code is taken.
 - A far pointer made of two halves is reached through both, with numbers in the address; the halves of one pointer in memory are loaded with `les`.
 - Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
-- At the end a register that only carries something one instruction further goes (`shorter.cpp`).
+- At the end a register that only carries something one instruction further goes, and `les` loads what two instructions did (`shorter.cpp`).
 - Any local may have a register when the code gets shorter by it.
 
 | Module | Functions | The originals | Before | With `-oh` | The same as the original: before, now |
 |---|---|---|---|---|---|
-| `NETDI.DLL` | 812 | 192,888 | 223,643 | 209,942 | 25, 35 |
-| `VER.DLL` | 49 | 6,923 | 7,869 | 7,435 | 3, 3 |
-| `LZEXPAND.DLL` | 102 | 19,140 | 23,046 | 21,951 | 0, 0 |
+| `NETDI.DLL` | 812 | 192,888 | 223,643 | 209,157 | 25, 35 |
+| `VER.DLL` | 49 | 6,923 | 7,869 | 7,422 | 3, 3 |
+| `LZEXPAND.DLL` | 102 | 19,140 | 23,046 | 21,831 | 0, 0 |
 
 (Bytes of code, without the padding after functions.)
 
