@@ -267,7 +267,9 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < kept.has_place.size(); ++i)
         if (kept.has_place[i] && !in_register[i]) locals[i].has_place = true;
     Body body{std::move(low.code), low.labels};
-    tidy(body, is_private, f.favour_size);
+    std::vector<bool> stored_whole(locals.size(), false);
+    for (std::size_t i = 0; i < f.locals.size(); ++i) stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
+    tidy(body, is_private, stored_whole, f.favour_size);
     return {std::move(body), std::move(locals)};
 }
 
@@ -278,6 +280,25 @@ std::size_t length_of(const Attempt& a, const Function& f) {
     return encode(whole.code, whole.labels, f.processor).bytes.size();
 }
 
+// The longs that are read in another block than the one they are given a value in, or after a call.
+void stores_whole(Function& f) {
+    std::vector<bool> is_fresh(f.locals.size(), false);
+    const auto look = [&](const auto& self, const Node& e) -> void {
+        const bool direct = e.a && e.a->op == Op::LocalAddress && f.locals[static_cast<std::size_t>(e.a->local)].size == 4;
+        const auto n = direct ? static_cast<std::size_t>(e.a->local) : 0;
+        if (direct && e.op == Op::Load && !is_fresh[n]) f.locals[n].stored_whole = !f.locals[n].is_record && !f.locals[n].arrives();
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k) self(self, *k);
+        for (const Node* k : e.arguments) self(self, *k);
+        if (e.op == Op::Call) std::ranges::fill(is_fresh, false);
+        if (direct && e.op == Op::Assign) is_fresh[n] = true;
+    };
+    for (const Step& s : f.body) {
+        if (s.value) look(look, *s.value);
+        if (s.kind != Step::Kind::Evaluate) std::ranges::fill(is_fresh, false);
+    }
+}
+
 MachineCode make_code(Function& f) {
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
@@ -286,6 +307,8 @@ MachineCode make_code(Function& f) {
     copy_for_loops(f);
     const std::vector<bool> may = can_be_in_register(f);
     const std::vector<bool> is_private = has_no_address(f);
+    for (std::size_t i = 0; i < f.locals.size(); ++i) f.locals[i].has_address = !is_private[i];
+    if (lends_a_variable(f)) stores_whole(f);
     const std::vector<Use> uses = uses_of(f);
     const Kept over_calls = kept_over_calls(f);
     std::vector<bool> refused(f.locals.size(), false);

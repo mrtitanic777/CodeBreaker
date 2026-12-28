@@ -407,7 +407,7 @@ bool reads_local(const Ins& ins, int local) {
     return !only_writes;
 }
 
-bool drop_unread(Body& body, const std::vector<bool>& is_private) {
+bool drop_unread(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole) {
     // which of a local's first 4 bytes are read, or that any may be (an address, an index, what is larger)
     constexpr unsigned kAny = 0x10;
     const auto bytes_of = [](const Ins& ins, const Operand& o) -> unsigned {
@@ -421,6 +421,7 @@ bool drop_unread(Body& body, const std::vector<bool>& is_private) {
             if (o->is_memory() && o->local >= 0 && reads_local(ins, o->local)) read[static_cast<std::size_t>(o->local)] |= bytes_of(ins, *o);
     const auto is_read = [&](const Ins& ins) {
         const unsigned bytes = read[static_cast<std::size_t>(ins.a.local)], written = bytes_of(ins, ins.a);
+        if (ins.op == Mop::Mov && stored_whole[static_cast<std::size_t>(ins.a.local)]) return true;
         return bytes >= kAny || (written == kAny ? bytes != 0 : (bytes & written) != 0);
     };
     const Liveness live(body.code, body.labels, kFirstVirtual);
@@ -1354,11 +1355,11 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
 
 }  // namespace
 
-void tidy(Body& body, const std::vector<bool>& is_private, bool favour_size) {
+void tidy(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole, bool favour_size) {
     for (int round = 0; round < 10; ++round) {
         bool again = shorten_jumps(body);
         again = use_values_at_hand(body, is_private) || again;
-        again = drop_unread(body, is_private) || again;
+        again = drop_unread(body, is_private, stored_whole) || again;
         if (!again) break;
     }
     for (int n = 0; n < body.labels && bring_nearer(body); ++n) shorten_jumps(body);
@@ -1445,7 +1446,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (locals[i].has_place) has_place[home_of(static_cast<int>(i))] = true;
     if (!f.saves_si_di) kept = 0;
     const bool windows = f.windows_entry && f.far_code, keeps_ds = windows || f.load_ds;
-    // the locals' places, downwards: the small ones first, and of one size the one that is used more
+    // the locals' places, downwards: those whose address nobody has, then the small ones first, and of one size the one that is used more
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
     std::int32_t room = f.spare_words > 0 ? 2 : 0;
@@ -1465,6 +1466,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         else in_frame.push_back(i);
     }
     std::stable_sort(in_frame.begin(), in_frame.end(), [&](std::size_t a, std::size_t b) {
+        if (locals[a].has_address != locals[b].has_address) return locals[b].has_address;
         const int size_a = std::max(locals[a].size, locals[a].room), size_b = std::max(locals[b].size, locals[b].room);
         return size_a != size_b ? size_a < size_b : used[a] > used[b];
     });

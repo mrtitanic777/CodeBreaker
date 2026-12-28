@@ -29,7 +29,8 @@ What was measured of its method since, and is in `codegen16`:
 - **Values, not variables.** A variable that holds several values one after the other is a variable for each; a number goes where it is used.
 - **Registers.** DX for a value that is only looked at, CX for one that is the last argument of a call, SI and DI for one that lives across a call.
 - **Ends.** Ends that do the same are there once. With `/Ox` one of 6 bytes or less is there each time; with `/Oxs` the limit is 3.
-- **The frame.** The small variables are nearest BP; of one size, the one that is used more.
+- **The frame.** Nearest BP are the variables whose address nobody has; of these and of the others, the small ones first, and of one size the one that is
+  used more (`frame_and_addresses.c`).
 - **`/Ox` beside `/Oxs`.** A place after a jump is even, the stack is mended with `add sp`, and a shift of 4 bytes is a loop, not a call.
 
 Open Watcom's generator also joins the ends of different functions with jumps when it saves space, which makes one function depend on another.
@@ -106,6 +107,8 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
   `cmp b,a`. A chain of three or more is sorted whole. Values reached through pointers are sorted among themselves, by the place in the record first. The
   variable taken first is also the one that is met first, for the choice of SI and DI. `a *= b` stays as it is written.
 - `for (i = 0; i < n; ...)`: the test before the loop asks for the number, `or di,di` where n has DI.
+- A long that is read from the frame has both halves stored, though nothing reads one of them, once a call has been given the address of a variable of the
+  function's own (`longs_beside_addresses.c`); else only the half that is read is stored (`longs_kept_over_calls.c`).
 - A loop whose body ends in `if (x) return 3;` goes back to its first test, which is made in one place (`returns_at_loop_ends.c`, `returns_in_loops.c`,
   `returns_and_breaks.c`). What ends the function stays there when the loop is `while (x)` or has two ways out or more; else a jump leads to it, behind all.
 - Three variables or more for SI and DI, in a function where two ways meet again (`crowded_registers.c`, `crowded_and_called.c`): one that goes on over a

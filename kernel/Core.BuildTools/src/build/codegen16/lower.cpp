@@ -1282,8 +1282,11 @@ private:
         } else {
             const bool less = s == Relation::Less || s == Relation::LessEqual;
             emit(Mop::Cmp, 2, x.high, y.high);
-            jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
-            jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
+            if (number && !with_sign && high_word(b.value) == 0) jump_if(Condition::NotEqual, less ? past : label);   // (nothing is below 0)
+            else {
+                jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
+                jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
+            }
             emit(Mop::Cmp, 2, x.low, y.low);
             Condition c = condition_of(s, false);
             if (number && low_word(b.value) == 0) c = c == Condition::Above ? Condition::NotEqual : c == Condition::BelowEqual ? Condition::Equal : c;

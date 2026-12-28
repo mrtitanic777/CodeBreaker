@@ -44,6 +44,20 @@ bool same_tree(const Node& a, const Node& b) {
     return true;
 }
 
+bool lends_a_variable(const Function& f) {
+    const auto is_own = [&](const Node* e) {
+        while (e->op == Op::Add || e->op == Op::Cast || e->op == Op::MakeFar) e = e->op == Op::MakeFar ? e->b : e->a;
+        return e->op == Op::LocalAddress && !f.locals[static_cast<std::size_t>(e->local)].arrives();
+    };
+    const auto lends = [&](const auto& self, const Node& e) -> bool {
+        if (std::ranges::any_of(e.arguments, is_own)) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && self(self, *k)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return self(self, *k); });
+    };
+    return std::ranges::any_of(f.body, [&](const Step& s) { return s.value && lends(lends, *s.value); });
+}
+
 namespace {
 
 bool is_constant(const Node* e) { return e->op == Op::Constant; }
@@ -200,7 +214,7 @@ private:
             const bool shares = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == static_cast<int>(i); });
             narrow[i] = l.size == 4 && !l.arrives() && !l.is_volatile && !l.is_record && !shares && (of[i].low > 1 || of[i].across) && of[i].given > 0 && of[i].others == 0;
         }
-        if (std::ranges::find(narrow, true) == narrow.end()) return;
+        if (std::ranges::find(narrow, true) == narrow.end() || lends_a_variable(f_)) return;
         for (Step& s : f_.body) {
             if (!s.value) continue;
             if (s.kind == Step::Kind::Evaluate && s.value->op == Op::Assign && s.value->a->op == Op::LocalAddress && narrow[static_cast<std::size_t>(s.value->a->local)]) {

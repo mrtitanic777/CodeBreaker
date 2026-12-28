@@ -14,7 +14,8 @@ struct Body {
 };
 
 // `is_private`: the locals whose address goes nowhere.
-void tidy(Body& body, const std::vector<bool>& is_private, bool favour_size);
+// `stored_whole`: the locals of which Microsoft C stores both halves when one is read.
+void tidy(Body& body, const std::vector<bool>& is_private, const std::vector<bool>& stored_whole, bool favour_size);
 
 // How often each local is still read or written in memory, more for what is in a loop.
 std::vector<int> uses_in_memory(const Body& body, std::size_t locals);

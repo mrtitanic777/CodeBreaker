@@ -121,6 +121,8 @@ struct Local {
     bool is_volatile = false;
     bool is_record = false;         // a record or an array
     bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
+    bool has_address = false;       // its address is used as a value
+    bool stored_whole = false;      // a long: both halves are stored when one is read from the frame (lends_a_variable)
     bool has_place = false;         // it has its place in the frame even when nothing reaches it there any more
     bool makes_frame = false;       // ... and there is a frame for that place alone
     int room = 0;                   // the bytes its place in the frame takes, when that is more than its size
