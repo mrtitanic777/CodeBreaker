@@ -115,15 +115,17 @@ std::vector<Extracted> extract(const std::filesystem::path& cabinet, const std::
 std::vector<Extracted> extract_contained(const std::filesystem::path& cabinet, const std::filesystem::path& outdir,
                                          const std::optional<std::vector<std::string>>& names = std::nullopt);
 
-struct SourceFile {
-    std::string name;      // as stored in the cabinet (UTF-8; backslash-separated paths)
-    ByteView data;
-};
-
 struct DosTimestamp {
     std::uint16_t date = 0;
     std::uint16_t time = 0;
 };
+
+struct SourceFile {
+    std::string name;      // as stored in the cabinet (UTF-8; backslash-separated paths)
+    ByteView data;
+    std::optional<DosTimestamp> timestamp = std::nullopt;   // WriteOptions' if not given
+};
+
 // The local time now, in the cabinet's form.
 DosTimestamp dos_timestamp_now();
 
@@ -140,7 +142,7 @@ struct WriteOptions {
     // not compress to a 32768-byte payload is written short and stored; the block after a short one is deflated with no
     // dictionary, so it is read the same by every decoder.
     bool short_blocks = true;
-    std::optional<DosTimestamp> timestamp;           // for every file; the current time if not given
+    std::optional<DosTimestamp> timestamp;           // for every file that has none of its own; the current time if not given
 };
 
 // A cabinet holding `files` in one folder: a valid cabinet delivering the same files, not a byte copy of any original.
