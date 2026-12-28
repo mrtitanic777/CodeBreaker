@@ -61,18 +61,36 @@ public:
 
     Lowered run() {
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
-            if (home_[i] == kNoReg || !f_.locals[i].arrives()) continue;
+            if (home_[i] == kNoReg || !f_.locals[i].arrives() || f_.locals[i].passed >= 0) continue;
             const int size = f_.locals[i].size;
             Ins& in_place = emit(Mop::Mov, size == 1 ? 1 : 2, home(static_cast<int>(i)), local(static_cast<int>(i), 0));
             in_place.whole = size == 1;
             in_place.at_entry = true;
             in_place.is_given = f_.locals[i].is_given;
         }
+        arguments_in_registers();
         for (const Step& s : f_.body) statement(s);
         return std::move(out_);
     }
 
 private:
+    // What arrives in registers goes to its own place before anything else is done: nothing has changed those registers yet.
+    void arguments_in_registers() {
+        for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+            const Local& l = f_.locals[i];
+            if (l.passed < 0) continue;
+            const int number = static_cast<int>(i);
+            const auto from = static_cast<Reg>(l.passed);
+            const int size = l.size == 1 ? 1 : 2;
+            if (home_[i] != kNoReg) {
+                emit(Mop::Mov, size, home(number), sized(from, size)).whole = size == 1;
+                continue;
+            }
+            emit(Mop::Mov, size, local(number, 0), sized(from, size)).stores_argument = true;
+            if (l.size == 4) emit(Mop::Mov, 2, local(number, 2), in(DX)).stores_argument = true;
+        }
+    }
+
     // --- what is written ---
     Ins& emit(Mop op, int size, Operand a = {}, Operand b = {}, Operand c = {}) {
         Ins& ins = out_.code.emplace_back();

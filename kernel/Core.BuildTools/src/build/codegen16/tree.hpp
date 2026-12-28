@@ -110,6 +110,7 @@ struct Local {
     Type type = Type::I16;          // Void: a record or an array
     bool parameter = false;
     int offset = 0;                 // a parameter: its place after the return address
+    int passed = -1;                // ... or the register it arrives in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX); -1: the stack
     bool is_volatile = false;
     bool is_record = false;         // a record or an array
     bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
@@ -127,6 +128,7 @@ struct Function {
     bool far_routines = false;      // the library's routines are called far (the models with more than one code segment)
     int pops = 0;                   // the bytes of arguments it takes off the stack itself (pascal)
     bool saves_si_di = true;
+    bool keeps_frame = false;       // _fastcall: BP is set up even when nothing is reached through it
     bool load_ds = false;           // _loadds: DS is set to `data_segment`
     bool windows_entry = false;     // /Gw: a far function's entry for Windows
     SymbolId data_segment = 0;

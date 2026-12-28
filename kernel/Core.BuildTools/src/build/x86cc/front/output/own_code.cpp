@@ -187,7 +187,9 @@ private:
         f_.result = result_;
         bool pascal = false, fastcall = false;
         check_convention( function_, pascal, fastcall );
-        if( fastcall ) throw NotTaken( "arguments in registers" );
+        // (Microsoft C has near ones alone, none with `...`; DS is loaded through AX, which holds an argument)
+        if( fastcall && ( far_ || loads_ds_ || ( sym.mods & FLAG_EXPORT ) != 0 || takes_more( typ ) ) ) throw NotTaken( "_fastcall of another kind" );
+        f_.keeps_frame = fastcall;
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
@@ -209,17 +211,21 @@ private:
             SymGet( front_, &p, h );
             own::Local& l = f_.locals[static_cast<std::size_t>( local( h, p ) )];
             l.parameter = true;
+            if( l.passed >= 0 ) return;
             l.offset = at;
             at += ( l.size + 1 ) & ~1;
         };
+        Fastcall registers;
         for( const SYM_HANDLE h : parms ) {     // (numbered in their order whatever their place)
             SYM_ENTRY p;
             SymGet( front_, &p, h );
-            local( h, p );
+            const int n = local( h, p );
+            if( fastcall ) f_.locals[static_cast<std::size_t>( n )].passed = registers.take( type_of( p.sym_type ), is_pointer( p.sym_type ) );
         }
-        if( pascal ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
+        const bool first_to_last = pascal || fastcall;
+        if( first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
         else for( const SYM_HANDLE h : parms ) place( h );
-        if( pascal ) f_.pops = at;
+        if( first_to_last ) f_.pops = at;
     }
 
     // --- expressions ---

@@ -88,6 +88,7 @@ struct Ins {
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
+    bool stores_argument = false;   // at the function's start: what a register holds of a parameter, put into the frame (a `push` in the end)
     bool is_given = false;          // ... and it is no parameter: what the frame held when the function began
     RegSet gives = 0;               // Return: the registers the result is in
     RegSet takes = 0;               // Call: the registers it is given values in
