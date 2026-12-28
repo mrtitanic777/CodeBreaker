@@ -771,7 +771,9 @@ CB_TEST("translate.native_l2.c_backend.a_near_pointer_into_the_frame_is_read_thr
     };
     const std::string c = written(true, false);
     CB_CHECK_EQ(c.find("__based(__segname(\"_STACK\")) *)puStack_8)") != std::string::npos ? std::string() : c, std::string());
-    CB_CHECK(written(true, true).find("_STACK") == std::string::npos);
+    // (set to a place in the data after that: through SS before, through DS from there on -- NETDI's 36:3148)
+    const std::string both = written(true, true);
+    CB_CHECK_EQ(both.find("w = *((uint2 __based(__segname(\"_STACK\")) *)puStack_8)") != std::string::npos ? std::string() : both, std::string());
     // (the table handed on, a buffer the pointer's own place is part of: NETDI's 8:1034)
     const std::string part = written(true, false, true);
     CB_CHECK_EQ(part.find("w = *((uint2 __based(__segname(\"_STACK\")) *)(*(uint2 * *)(") != std::string::npos ? std::string() : part, std::string());
