@@ -106,6 +106,7 @@ public:
     explicit Simplifier(Function& f) : f_(f) {}
 
     void run() {
+        drop_unreached();
         work_out();
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
@@ -118,6 +119,16 @@ public:
     }
 
 private:
+    // What follows a return or a jump and has no label is never done.
+    void drop_unreached() {
+        bool reached = true;
+        std::erase_if(f_.body, [&](const Step& s) {
+            if (s.kind == Step::Kind::Label) reached = true;
+            const bool drop = !reached;
+            if (s.kind == Step::Kind::Return || s.kind == Step::Kind::Jump || s.kind == Step::Kind::Switch) reached = false;
+            return drop;
+        });
+    }
     void work_out() {
         for (Step& s : f_.body)
             if (s.value) s.value = s.kind == Step::Kind::Branch ? condition(expr(s.value), s.when) : expr(s.value);
@@ -137,13 +148,19 @@ private:
     // --- a local given a value for the next step only ---
     struct Count {
         int reads = 0, writes = 0, others = 0;
+        bool shared = false;   // its address is taken: what it holds may be read or changed through a pointer
     };
     static void count(const Node& e, std::vector<Count>& of) {
         const bool direct = e.a && e.a->op == Op::LocalAddress;
-        if (e.op == Op::LocalAddress) ++of[static_cast<std::size_t>(e.local)].others;
+        if (e.op == Op::LocalAddress) {
+            ++of[static_cast<std::size_t>(e.local)].others;
+            of[static_cast<std::size_t>(e.local)].shared = true;
+        }
         if (direct && (e.op == Op::Load || e.op == Op::Assign) && e.a->value == 0) {
             Count& c = of[static_cast<std::size_t>(e.a->local)];
             ++(e.op == Op::Load ? c.reads : c.writes);
+        } else if (direct && (e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update)) {
+            ++of[static_cast<std::size_t>(e.a->local)].others;
         } else if (e.a) count(*e.a, of);
         for (const Node* k : {e.b, e.c})
             if (k) count(*k, of);
@@ -199,10 +216,26 @@ private:
     }
     // Whether it reads memory that a call could change.
     static bool reads_shared(const Node& e, const std::vector<Count>& of) {
-        if (e.op == Op::Load && !(e.a->op == Op::LocalAddress && of[static_cast<std::size_t>(e.a->local)].others == 0)) return true;
+        if (e.op == Op::Load && !(e.a->op == Op::LocalAddress && !of[static_cast<std::size_t>(e.a->local)].shared)) return true;
         for (const Node* k : {e.a, e.b, e.c})
             if (k && reads_shared(*k, of)) return true;
-        return false;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return reads_shared(*k, of); });
+    }
+    // Whether a value may be worked out where it reads the local: nothing else in it changes memory, but for the calls
+    // the value is an argument of, which come after it. (So Microsoft C 8 puts a value that is used once in the arguments.)
+    static bool takes_value(const Node& e, const Node* read) {
+        if (&e == read || is_plain(e)) return true;
+        if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Choose || e.op == Op::AndAnd || e.op == Op::OrOr || e.op == Op::Comma || e.is_volatile) return false;
+        if (e.op == Op::Call && std::ranges::none_of(e.arguments, [&](const Node* k) { return contains(*k, read); })) return false;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && !takes_value(*k, read)) return false;
+        return std::ranges::all_of(e.arguments, [&](const Node* k) { return takes_value(*k, read); });
+    }
+    static bool contains(const Node& e, const Node* what) {
+        if (&e == what) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && contains(*k, what)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return contains(*k, what); });
     }
     void use_at_once() {
         for (std::size_t i = 0; i + 1 < f_.body.size(); ++i) {
@@ -211,19 +244,28 @@ private:
             const Node& a = *give.value;
             const int local = a.a->local;
             const Local& l = f_.locals[static_cast<std::size_t>(local)];
-            if (l.arrives() || l.is_volatile || l.is_record || l.type == Type::Void || a.a->value != 0 || size_of(a.type) != l.size) continue;
+            if (l.arrives() || l.is_volatile || l.is_record || l.size > 4 || a.a->value != 0 || size_of(a.type) != l.size) continue;
             std::vector<Count> of(f_.locals.size());
             for (const Step& s : f_.body)
                 if (s.value) count(*s.value, of);
             const Count& c = of[static_cast<std::size_t>(local)];
-            if (c.reads != 1 || c.writes != 1 || c.others != 0) continue;
-            // the next step may store what it works out; the rest of it only reads
-            const bool stores = use.kind == Step::Kind::Evaluate && use.value->op == Op::Assign;
-            if (stores ? !is_plain(*use.value->a) || !is_plain(*use.value->b) : !is_plain(*use.value)) continue;
-            if (has_effect(*a.b) && reads_shared(*use.value, of)) continue;
+            if (c.reads + c.others != 1 || c.writes != 1) continue;
             Node** read = find_read(use.value, local);
-            if (!read || size_of((*read)->type) != l.size) continue;
+            if (!read) continue;
+            // (its high byte alone may be what is read)
+            const std::int32_t at = (*read)->a->value;
+            if (size_of((*read)->type) > l.size || (at != 0 && (at != 1 || l.size != 2 || size_of((*read)->type) != 1))) continue;
+            // the next step may store what it works out; the rest of it only reads, or is a call that is given the value
+            const bool stores = use.kind == Step::Kind::Evaluate && use.value->op == Op::Assign && !use.value->is_volatile;
+            if (stores ? !is_plain(*use.value->a) || !takes_value(*use.value->b, *read) : !takes_value(*use.value, *read)) continue;
+            if (has_effect(*a.b) && (stores ? reads_shared(*use.value->a, of) || reads_shared(*use.value->b, of) : reads_shared(*use.value, of))) continue;
             Node* v = a.b;
+            if (at != 0) {
+                Node* const high = f_.make(Op::Shr, Type::U16);
+                high->a = convert(v, Type::U16);
+                high->b = f_.constant(Type::U16, 8);
+                v = high;
+            }
             if (v->type != (*read)->type) v = convert(v, (*read)->type);
             *read = v;
             if (use.kind == Step::Kind::Branch) use.value = condition(expr(use.value), use.when);

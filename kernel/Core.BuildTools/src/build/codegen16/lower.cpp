@@ -481,6 +481,11 @@ private:
             return sized(t, size);
         }
         if (size == from) return fresh(a, like, allowed);
+        if (size == 1 && a.op == Op::Shr && a.b->op == Op::Constant && (a.b->value & 31) == 8) {   // the high half
+            const Reg w = fresh(*a.a, like, static_cast<RegSet>(allowed & kBytes)).reg;
+            emit(Mop::Mov, 1, in(w, Operand::Part::Low), in(w, Operand::Part::High)).whole = true;
+            return in(w, Operand::Part::Low);
+        }
         if (size == 1) {   // the low half of a word
             const Reg w = fresh(a, like, static_cast<RegSet>(allowed & kBytes)).reg;
             return in(w, Operand::Part::Low);
@@ -750,6 +755,7 @@ private:
     Operand shifted(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         const Mop op = shift_of(e, e.op);
+        if (size == 2 && e.b->op == Op::Constant && (e.b->value & 31) == 8 && (allowed & kBytes)) return shifted_by_byte(e, like, allowed);
         if (e.b->op == Op::Constant) {
             const Operand t = fresh(*e.a, like, allowed);
             emit(op, size, t, immediate(e.b->value & 31));
@@ -766,6 +772,23 @@ private:
         count_in_cl(*e.b);
         emit(op, size, t, in(CX, Operand::Part::Low));
         return t;
+    }
+
+    // A word shifted by 8: one half goes to the other.
+    Operand shifted_by_byte(const Node& e, Reg like, RegSet allowed) {
+        const auto low = [](Reg r) { return in(r, Operand::Part::Low); };
+        const auto high = [](Reg r) { return in(r, Operand::Part::High); };
+        if (e.op == Op::Shr && is_signed(e.type)) {
+            emit(Mop::Mov, 2, in(AX), fresh(*e.a, AX));
+            emit(Mop::Mov, 1, low(AX), high(AX)).whole = true;
+            emit(Mop::Cbw, 2);
+            return taken(AX, like, allowed);
+        }
+        const Reg t = fresh(*e.a, like, static_cast<RegSet>(allowed & kBytes)).reg;
+        const bool left = e.op == Op::Shl;
+        emit(Mop::Mov, 1, left ? high(t) : low(t), left ? low(t) : high(t)).whole = true;
+        emit(Mop::Sub, 1, left ? low(t) : high(t), left ? low(t) : high(t)).whole = false;
+        return in(t);
     }
 
     // --- tests ---

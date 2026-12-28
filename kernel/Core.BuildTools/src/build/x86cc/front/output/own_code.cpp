@@ -646,7 +646,7 @@ private:
     // A byte is a word where no parameter of a byte is declared for it: without a prototype and after `...` (C's promotion, which the
     // front end leaves to the code generator), for a parameter of a word (it drops the conversion of a choice whose test is a number),
     // and for an enum, which is an int to Microsoft C.
-    void widen( std::vector<Node*>& arguments, TYPEPTR function )
+    void widen( std::vector<Node*>& arguments, TYPEPTR function, bool old_style )
     {
         const TYPEPTR* parm = function != NULL ? function->u.fn.parms : NULL;
         for( Node*& a : arguments ) {
@@ -657,7 +657,7 @@ private:
             }
             if( own::size_of( a->type ) != 1 || ( to != NULL && is_record( to ) ) ) continue;
             if( to == NULL || to->decl_type == TYP_ENUM ) a = cast( a, Type::I16 );
-            else if( to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, type_of( to ) );
+            else if( to->decl_type != TYP_VOID && own::size_of( type_of( to ) ) > 1 ) a = cast( a, old_style ? Type::I16 : type_of( to ) );
         }
     }
 
@@ -694,7 +694,9 @@ private:
         const SYM_HANDLE called = chain->op.u2.sym_handle;
         check_convention( called, pascal, fastcall );
         const TYPEPTR prototype = function_type( called );
-        widen( n->arguments, prototype );
+        SYM_ENTRY callee;
+        SymGet( front_, &callee, called );
+        widen( n->arguments, prototype, ( callee.flags & SYM_OLD_STYLE_FUNC ) != 0 );
         const bool far_call = far_;
         far_ = far;
         loads_ds_ = loads_ds;

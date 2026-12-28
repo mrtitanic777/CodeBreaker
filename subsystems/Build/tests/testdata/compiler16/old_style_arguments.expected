@@ -1,0 +1,34 @@
+# /AM /G2s /Oxs
+f 55 8b ec 8b 46 0c 03 46 06 99 c9 cb
+g 55 8b ec 8b 46 0a 99 03 46 06 13 56 08 c9 ca 06 00
+w 55 8b ec 8a 46 06 98 03 46 08 99 c9 cb
+k1 55 8b ec ff 76 0c ff 76 0a ff 76 08 ff 76 06 0e e8 .. .. c9 cb
+k2 55 8b ec ff 76 06 ff 76 08 0e e8 .. .. c9 cb
+k3 55 8b ec ff 76 06 ff 76 08 ff 76 0a 0e e8 .. .. c9 cb
+k4 55 8b ec ff 76 06 ff 76 0a ff 76 08 0e e8 .. .. c9 cb
+k5 55 8b ec 6a 03 ff 76 06 9a .. .. .. .. c9 cb
+k6 55 8b ec ff 76 06 8a 46 08 98 50 9a .. .. .. .. c9 cb
+k7 55 8b ec 8a 46 08 98 50 8a 46 06 50 0e e8 .. .. c9 cb
+k8 55 8b ec ff 76 06 6a 00 6a 00 0e e8 .. .. c9 cb
+later 55 8b ec 8b 46 08 8b 56 0a c9 cb
+k9 55 8b ec 8a 46 08 98 99 52 50 ff 76 06 0e e8 .. .. c9 cb
+k10 55 8b ec ff 76 08 ff 76 06 6a 00 6a 05 0e e8 .. .. ff 76 0a 8a 46 06 50 0e e8 .. .. c9 cb
+k13 6a 01 6a 05 0e e8 .. .. 6a 01 6a ff 0e e8 .. .. 6a 03 6a 00 6a 01 0e e8 .. .. 83 c4 06 cb
+k15 55 8b ec 6a 02 ff 76 06 6a 01 0e e8 .. .. c9 cb
+# /AM /G2s /Ox
+f 55 8b ec 8b 46 0c 03 46 06 99 c9 cb
+g 55 8b ec 8b 46 0a 99 03 46 06 13 56 08 c9 ca 06 00
+w 55 8b ec 8a 46 06 98 03 46 08 99 c9 cb
+k1 55 8b ec ff 76 0c ff 76 0a ff 76 08 ff 76 06 0e e8 .. .. c9 cb
+k2 55 8b ec ff 76 06 ff 76 08 0e e8 .. .. c9 cb
+k3 55 8b ec ff 76 06 ff 76 08 ff 76 0a 0e e8 .. .. c9 cb
+k4 55 8b ec ff 76 06 ff 76 0a ff 76 08 0e e8 .. .. c9 cb
+k5 55 8b ec 6a 03 ff 76 06 9a .. .. .. .. c9 cb
+k6 55 8b ec ff 76 06 8a 46 08 98 50 9a .. .. .. .. c9 cb
+k7 55 8b ec 8a 46 08 98 50 8a 46 06 50 0e e8 .. .. c9 cb
+k8 55 8b ec ff 76 06 6a 00 6a 00 0e e8 .. .. c9 cb
+later 55 8b ec 8b 46 08 8b 56 0a c9 cb
+k9 55 8b ec 8a 46 08 98 99 52 50 ff 76 06 0e e8 .. .. c9 cb
+k10 55 8b ec ff 76 08 ff 76 06 6a 00 6a 05 0e e8 .. .. ff 76 0a 8a 46 06 50 0e e8 .. .. c9 cb
+k13 6a 01 6a 05 0e e8 .. .. 6a 01 6a ff 0e e8 .. .. 6a 03 6a 00 6a 01 0e e8 .. .. 83 c4 06 cb
+k15 55 8b ec 6a 02 ff 76 06 6a 01 0e e8 .. .. c9 cb

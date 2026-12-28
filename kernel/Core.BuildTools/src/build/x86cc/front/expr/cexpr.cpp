@@ -2031,6 +2031,38 @@ static int ParmNum( FrontRun& front )
     return( parm_count );
 }
 
+static bool KeepsItsSize( FrontRun& front, TYPEPTR typ, TYPEPTR parm_typ )
+/**************************************************************************
+ * CodeBreaker: -zmsc: Microsoft C 8 does not convert an argument to the type the parameter has
+ * in a definition of the old style, as the standard says: an int is passed in two bytes where
+ * the function takes four. (To a char it is converted.)
+ */
+{
+#if _CPU == 8086
+    expr_level_type n;
+    TREEPTR         functree;
+    SYM_ENTRY       sym;
+    target_size     size;
+
+    if( (front.cvars.TargetSwitches & CGSW_X86_MSC8) == 0
+      || typ->decl_type == TYP_VOID || typ->decl_type == TYP_FLOAT || IsStruct( typ ) || IsStruct( parm_typ ) )
+        return( false );
+    size = TypeSize( front, parm_typ );
+    if( size < TARGET_INT || TypeSize( front, typ ) == size )
+        return( false );
+    for( n = front.cvars.ExprLevel; front.cvars.Token[n] != T_LEFT_PAREN; --n )
+        ;
+    functree = front.cvars.ValueStack[n];
+    if( functree->op.opr != OPR_FUNCNAME )
+        return( false );
+    SymGet( front, &sym, functree->op.u2.sym_handle );
+    return( (sym.flags & SYM_OLD_STYLE_FUNC) != 0 );
+#else
+    /* unused parameters */ (void)front; (void)typ; (void)parm_typ;
+    return( false );
+#endif
+}
+
 static TREEPTR GenNextParm( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
 {
     TYPEPTR     *plist;
@@ -2079,7 +2111,7 @@ static TREEPTR GenNextParm( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
              * skip typedefs, go into enum base
              */
             parm_typ = SkipTypeFluff( parm_typ );
-            if( parm_typ != typ ) {
+            if( parm_typ != typ && !KeepsItsSize( front, typ, parm_typ ) ) {
                 tree = FixupAss( front, tree, parm_typ );
             }
             ++*plistptr;
