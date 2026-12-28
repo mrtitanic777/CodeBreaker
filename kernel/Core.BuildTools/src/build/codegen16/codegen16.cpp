@@ -291,12 +291,12 @@ void stores_whole(Function& f) {
         for (const Node* k : {e.a, e.b, e.c})
             if (k) self(self, *k);
         for (const Node* k : e.arguments) self(self, *k);
-        if (e.op == Op::Call) std::ranges::fill(is_fresh, false);
+        if (e.op == Op::Call) is_fresh.assign(is_fresh.size(), false);
         if (direct && e.op == Op::Assign) is_fresh[n] = true;
     };
     for (const Step& s : f.body) {
         if (s.value) look(look, *s.value);
-        if (s.kind != Step::Kind::Evaluate) std::ranges::fill(is_fresh, false);
+        if (s.kind != Step::Kind::Evaluate) is_fresh.assign(is_fresh.size(), false);
     }
 }
 
