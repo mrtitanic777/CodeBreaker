@@ -96,6 +96,11 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - Read in one piece of code: when it is wanted after a call, or is read twice there, once to make an address, and something is called there too.
 - Read in several pieces: when one of them comes before all the others, or in a loop; else when those that can follow each other are worth 6 together.
   The cases of a `switch` cannot follow each other, so a parameter that each of them reads once stays in memory.
+- In one straight piece of code (`kept_beside_arguments.c` has every choice of up to four): of the variables wanted after a call the first two have SI and
+  DI, in this order, also when AX serves the first after all. When the piece has just three variables and its first call has met them all, as an argument, as
+  its result or before it, the last of those that would be kept stays in the frame.
+- What such a variable is used for last is worked out in its register (`worked_out_in_place.c`): `add si,[b]; mov [g],si`. What is given back is worked out in
+  AX, from the variable on.
 - Three variables or more for SI and DI, in a function where two ways meet again (`crowded_registers.c`, `crowded_and_called.c`): one that goes on over a
   call to another piece of code stays in the frame, unless it is read after a call inside a piece that has no more than two of them. Where each `if` only
   returns, the ways do not meet and it has its register (`crowded_and_returned.c`).

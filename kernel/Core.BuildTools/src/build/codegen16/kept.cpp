@@ -32,6 +32,7 @@ public:
             out_.with_held.push_back(with_held(v).has_value());
             out_.has_place.push_back(is_result(v) && is_crowded(v));
         }
+        share_out_blocks();
         return std::move(out_);
     }
 
@@ -400,6 +401,70 @@ private:
         }
         return true;
     }
+    // Whether something is read after a call made in the same step: beside it, not as an argument.
+    bool reads_beside_call(const Node& e, std::size_t v) const {
+        if (e.op == Op::Call || !has_call(e)) return false;
+        const auto outside = [&](const auto& self, const Node& n) -> bool {
+            if (n.op == Op::Call) return false;
+            if ((n.op == Op::Load || n.op == Op::Update) && n.a->op == Op::LocalAddress && variable(n.a->local) == v) return true;
+            return (n.a && self(self, *n.a)) || (n.b && self(self, *n.b)) || (n.c && self(self, *n.c));
+        };
+        return outside(outside, e);
+    }
+    // The words that one block, and no other, has to do with; none when one of them is wanted elsewhere too.
+    std::vector<std::size_t> words_of_block_alone(std::size_t block) const {
+        std::vector<std::size_t> words;
+        for (std::size_t v = 0; v < count_; ++v) {
+            if (!is_word_variable(v) || reads_[block][v] == 0) continue;
+            if (std::ranges::count_if(used_, [&](const Bits& u) { return u[v]; }) != 1 || f_.locals[v].passed >= 0 || f_.locals[v].stays || depth_[block] > 0) return {};
+            words.push_back(v);
+        }
+        return words;
+    }
+    // Those of a block's words that are wanted after a call by which they have been met, the one that has its turn first in front.
+    std::vector<std::size_t> kept_in_block(std::size_t block, const std::vector<std::size_t>& words) const {
+        std::vector<std::size_t> kept;
+        for (const std::size_t v : words) {
+            bool met = false, called = false, found = false;
+            for (std::size_t s = 0; s < f_.body.size(); ++s) {
+                if (block_[s] != block || !f_.body[s].value) continue;
+                const Node& e = *f_.body[s].value;
+                if (called && reads(e, v)) found = true;
+                met = met || reads(e, v) || gives(e, v);
+                called = called || (met && has_call(e));
+                if (reads_beside_call(e, v) && reads_[block][v] > 1) found = true;
+            }
+            if (found) kept.push_back(v);
+        }
+        std::ranges::sort(kept, [&](std::size_t x, std::size_t y) { return out_.place[x] < out_.place[y]; });
+        return kept;
+    }
+    // One block's words: the first has SI and the second DI. When there are just three and the first call has met them all, the last that is kept
+    // stays in the frame.
+    void share_out_blocks() {
+        out_.in_di.assign(count_, false);
+        for (std::size_t block = 0; block < blocks_; ++block) {
+            const std::vector<std::size_t> words = words_of_block_alone(block);
+            const std::vector<std::size_t> kept = kept_in_block(block, words);
+            if (kept.empty()) continue;
+            std::size_t first_call = 0;
+            while (first_call < f_.body.size() && (block_[first_call] != block || !f_.body[first_call].value || !has_call(*f_.body[first_call].value))) ++first_call;
+            const bool all_met = std::ranges::all_of(words, [&](std::size_t v) {
+                for (std::size_t s = 0; s <= first_call && s < f_.body.size(); ++s)
+                    if (f_.body[s].value && (reads(*f_.body[s].value, v) || gives(*f_.body[s].value, v))) return true;
+                return false;
+            });
+            // (a call that is another one's argument comes before the rest of those are pushed)
+            const auto nested = [](const auto& self, const Node& e) -> bool {
+                if (e.op == Op::Call && std::ranges::any_of(e.arguments, [](const Node* k) { return has_call(*k); })) return true;
+                return (e.a && self(self, *e.a)) || (e.b && self(self, *e.b)) || (e.c && self(self, *e.c));
+            };
+            const bool one_call = first_call < f_.body.size() && !nested(nested, *f_.body[first_call].value);
+            const std::size_t places = std::min<std::size_t>(2, words.size() == 3 && all_met && one_call ? kept.size() - 1 : kept.size());
+            for (std::size_t i = places; i < kept.size(); ++i) out_.crowded_out[kept[i]] = true;
+            if (places == 2) out_.in_di[kept[1]] = true;
+        }
+    }
     bool on_stack(std::size_t v) const { return f_.locals[v].parameter && f_.locals[v].passed < 0 && out_.variable[v] == static_cast<int>(v); }
     int beside(std::size_t v) const {
         int most = 0;
@@ -504,7 +569,8 @@ private:
         for (std::size_t v = 0; v < count_; ++v)
             if (out_.variable[v] == static_cast<int>(v) && seen_[v] >= 0) all.push_back(v);
         // more than there are registers for: of two worth the same the one that comes first in the code goes first, else the one that comes last
-        const bool crowded = std::ranges::count_if(all, [&](std::size_t v) { return f_.locals[v].size == 2 && is_kept(v); }) > 2;
+        bool crowded = std::ranges::count_if(all, [&](std::size_t v) { return f_.locals[v].size == 2 && is_kept(v); }) > 2;
+        for (std::size_t block = 0; block < blocks_; ++block) crowded = crowded || words_of_block_alone(block).size() > 2;
         std::ranges::stable_sort(all, [&](std::size_t x, std::size_t y) {
             for (int d = deepest_; d >= 0; --d) {
                 const int a = worth(x, d), b = worth(y, d);

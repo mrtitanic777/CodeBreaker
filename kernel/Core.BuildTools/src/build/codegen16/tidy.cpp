@@ -12,7 +12,6 @@ namespace cb::build::codegen16 {
 
 namespace {
 
-bool is_arithmetic(Mop op) { return op >= Mop::Add && op <= Mop::Cmp; }
 Ins make(Mop op, int size = 2, Operand a = {}, Operand b = {}) {
     Ins ins;
     ins.op = op;
@@ -412,7 +411,8 @@ bool drop_unread(Body& body, const std::vector<bool>& is_private) {
     // which of a local's first 4 bytes are read, or that any may be (an address, an index, what is larger)
     constexpr unsigned kAny = 0x10;
     const auto bytes_of = [](const Ins& ins, const Operand& o) -> unsigned {
-        const bool plain = (ins.op == Mop::Mov || ins.op == Mop::Push || is_arithmetic(ins.op) || ins.op == Mop::Test) && o.index == kNoReg && o.value >= 0 && o.value + ins.size <= 4;
+        const bool changes = ins.op == Mop::Inc || ins.op == Mop::Dec || ins.op == Mop::Neg || ins.op == Mop::Not || (ins.op >= Mop::Shl && ins.op <= Mop::Rcr);
+        const bool plain = (ins.op == Mop::Mov || ins.op == Mop::Push || is_arithmetic(ins.op) || ins.op == Mop::Test || changes) && o.index == kNoReg && o.value >= 0 && o.value + ins.size <= 4;
         return plain ? ((1U << ins.size) - 1) << o.value : kAny;
     };
     std::vector<unsigned> read(is_private.size(), 0);
@@ -424,6 +424,21 @@ bool drop_unread(Body& body, const std::vector<bool>& is_private) {
         return bytes >= kAny || (written == kAny ? bytes != 0 : (bytes & written) != 0);
     };
     const Liveness live(body.code, body.labels, kFirstVirtual);
+    // what is changed in its place is read as well when the flags that gives are used: the carry between the halves of a long only if the other half is read
+    for (bool again = true; again;) {
+        again = false;
+        for (std::size_t i = 0; i < body.code.size(); ++i) {
+            const Ins& ins = body.code[i];
+            if (ins.op == Mop::Mov || !ins.a.is_memory() || ins.a.local < 0 || !live.after(i, FLAGS) || std::ranges::count(effects_of(ins).writes, FLAGS) == 0) continue;
+            const Ins* const next = i + 1 < body.code.size() ? &body.code[i + 1] : nullptr;
+            const bool carries = next && (next->op == Mop::Adc || next->op == Mop::Sbb || next->op == Mop::Rcl || next->op == Mop::Rcr) && next->a.is_memory() && next->a.local == ins.a.local;
+            if (carries && !live.after(i + 1, FLAGS) && !is_read(*next)) continue;
+            unsigned& bytes = read[static_cast<std::size_t>(ins.a.local)];
+            const unsigned with = bytes | bytes_of(ins, ins.a);
+            again = again || with != bytes;
+            bytes = with;
+        }
+    }
     std::vector<Ins> kept;
     kept.reserve(body.code.size());
     for (std::size_t i = 0; i < body.code.size(); ++i) {

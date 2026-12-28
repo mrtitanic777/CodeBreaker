@@ -7,6 +7,7 @@
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
 #include "build/codegen16/early_processors.hpp"
+#include "build/codegen16/in_place.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/repeated.hpp"
 #include "build/codegen16/simplify.hpp"
@@ -233,6 +234,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].passed >= 0) homes[i] = stays[i] != kNoReg ? bit(stays[i]) : static_cast<RegSet>(bit(SI) | bit(DI));
     Lowered low = lower(f, in_register, homes);
+    work_in_place(low);
     if (f.processor < 1) use_early_instructions(low, f.favour_size);
     for (Virtual& v : low.virtuals) {
         if (v.local < 0 || !(v.allowed & (bit(SI) | bit(DI)))) continue;
@@ -240,6 +242,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         const Local& l = f.locals[static_cast<std::size_t>(v.local)];
         const bool held = static_cast<std::size_t>(v.local) < kept.crowd.size() && kept.crowd[static_cast<std::size_t>(kept.variable[static_cast<std::size_t>(v.local)])] == Crowd::Held;
         const bool with_held = static_cast<std::size_t>(v.local) < kept.with_held.size() && kept.with_held[static_cast<std::size_t>(v.local)];
+        if (static_cast<std::size_t>(v.local) < kept.in_di.size() && kept.in_di[static_cast<std::size_t>(v.local)]) v.allowed &= bit(DI);
         if (u.given_by_call || held || with_held || (u.address_by_call && l.parameter && l.passed < 0)) v.allowed &= static_cast<RegSet>(bit(SI) | bit(DI));
     }
     std::vector<Local> locals = f.locals;

@@ -30,6 +30,7 @@ struct Kept {
     std::vector<bool> near_bytes;             // a parameter read twice in a piece of code that also reaches a byte through a pointer
     std::vector<Crowd> crowd;
     std::vector<bool> crowded_out;            // of three or more in a function whose ways meet again: it stays in the frame
+    std::vector<bool> in_di;                  // the second of two that one block keeps over its calls: DI, also when AX serves the first
     std::vector<bool> held_result;            // a variable that only a call gives its value, held over another call
     std::vector<bool> has_place;              // what a call gave, crowded out as well: its word in the frame is there though AX serves every use
     std::vector<bool> with_held;              // a parameter that calls leave CX to, but wanted in one piece of code with such a result: SI or DI

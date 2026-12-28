@@ -41,6 +41,8 @@ enum class Mop : std::uint8_t {
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
 };
 
+constexpr bool is_arithmetic(Mop op) { return op >= Mop::Add && op <= Mop::Cmp; }
+
 enum class Condition : std::uint8_t {
     Overflow, NoOverflow, Below, AboveEqual, Equal, NotEqual, BelowEqual, Above, Sign, NoSign, Parity, NoParity, Less, GreaterEqual, LessEqual, Greater,
 };
