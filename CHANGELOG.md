@@ -7,7 +7,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
-- **CodeBreaker has the start of a 16-bit C compiler of its own** (2026-12-28), which writes what Microsoft C 8 would for the same C. It is used by
+- **WinCompiler, a C compiler of CodeBreaker's own, has its 16-bit start** (2026-12-28): it writes what Microsoft C 8 would for the same C. It is used by
   `score16` only; rebuilt programs are still made as before. Of 1209 results of small test functions 913 are Microsoft's, byte for byte
   ([own-compiler.md](docs/development/own-compiler.md)).
 - **`score16` gives a result for Windows 95's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.

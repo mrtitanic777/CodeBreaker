@@ -1,8 +1,8 @@
 [Documentation](../README.md) / Development
 
-# Our own compiler
+# WinCompiler
 
-The plan for one C (later C++) compiler of CodeBreaker's own, which gives rebuilt programs what Microsoft's compilers of the time gave them:
+WinCompiler is CodeBreaker's own C (later C++) compiler. This is its plan: it gives rebuilt programs what Microsoft's compilers of the time gave them:
 the same calling conventions, segments, record layout and integer rules and, where possible, the same instructions.
 It is developed on the branch `own-compiler`; the present compilers stay in use until this one is measured to be better.
 
