@@ -273,20 +273,23 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     LocalFacts facts{std::move(is_private), std::vector<bool>(locals.size(), false), {}};
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
-    tidy(body, facts, f.favour_size);
-    for (int round = 0; f.shortest && round < 4 && shorten(body, facts); ++round) tidy(body, facts, f.favour_size);
+    tidy(body, facts, f.favour_size, f.processor >= 3);
+    for (int round = 0; f.shortest && round < 4 && shorten(body, facts); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
     return {std::move(body), std::move(locals)};
 }
 
-// The code with its frame, encoded.
-MachineCode finished(Body body, const Function& f, const std::vector<Local>& locals) {
+// The code with its frame.
+Body finished(Body body, const Function& f, const std::vector<Local>& locals) {
     finish(body, f, locals);
-    if (f.processor >= 3) join_pushes(body.code);
-    return encode(body.code, body.labels, f.processor);
+    return body;
 }
 
-// The bytes it takes, frame and all.
-std::size_t length_of(const Attempt& a, const Function& f) { return finished(*a.body, f, a.locals).bytes.size(); }
+// The bytes it takes, frame and all. (Microsoft C chooses by the code on words, before the 80386 joins any; for the shortest code the joined one counts)
+std::size_t length_of(const Attempt& a, const Function& f) {
+    Body body = finished(*a.body, f, a.locals);
+    if (f.shortest && f.processor >= 3) join_words(body, f.favour_size);
+    return encode(body.code, body.labels, f.processor).bytes.size();
+}
 
 // The longs that are read in another block than the one they are given a value in, or after a call.
 void stores_whole(Function& f) {
@@ -310,6 +313,7 @@ void stores_whole(Function& f) {
 MachineCode make_code(Function& f) {
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
+    if (f.processor >= 3) store_what_changes(f);
     put_in_order(f);
     share_repeated(f);
     copy_for_loops(f);
@@ -478,7 +482,9 @@ MachineCode make_code(Function& f) {
             }
         }
     }
-    return finished(std::move(*best.body), f, best.locals);
+    Body body = finished(std::move(*best.body), f, best.locals);
+    if (f.processor >= 3) join_words(body, f.favour_size);
+    return encode(body.code, body.labels, f.processor);
 }
 
 // The shortest code for a function whose C is not the original's own (Function::shortest).

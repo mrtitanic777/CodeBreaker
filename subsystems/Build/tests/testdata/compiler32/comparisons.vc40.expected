@@ -1,0 +1,56 @@
+# /O1 /Gz
+is_zero 83 7c 24 04 01 1b c0 f7 d8 c2 04 00
+is_not_zero 83 7c 24 04 01 1b c0 40 c2 04 00
+is_equal 8b 44 24 08 2b 44 24 04 83 f8 01 1b c0 f7 d8 c2 08 00
+is_less 55 8b 44 24 08 8b ec 39 44 24 0c b8 01 00 00 00 7f 02 33 c0 5d c2 08 00
+is_below 55 8b 44 24 08 8b ec 3b 44 24 0c b8 01 00 00 00 5d 83 d0 ff c2 08 00
+is_negative 83 7c 24 04 00 b8 01 00 00 00 7c 02 33 c0 c2 04 00
+is_five 8b 44 24 04 83 e8 05 83 f8 01 1b c0 f7 d8 c2 04 00
+not_of 83 7c 24 04 01 1b c0 f7 d8 c2 04 00
+smaller 8b 44 24 08 8b 4c 24 04 3b c1 7c 02 8b c1 c2 08 00
+larger 55 8b 44 24 08 8b ec 39 44 24 0c 7c 03 8b 45 0c 5d c2 08 00
+absolute 8b 44 24 04 99 33 c2 2b c2 c2 04 00
+choose_numbers 83 7c 24 04 01 1b c0 83 e0 04 83 c0 05 c2 04 00
+choose_near 83 7c 24 04 01 b8 02 00 00 00 83 d0 ff c2 04 00
+choose_other 83 7c 24 04 00 b8 00 00 00 00 74 04 8b 44 24 08 c2 08 00
+both 83 7c 24 04 00 74 0c 83 7c 24 08 00 b8 01 00 00 00 75 02 33 c0 c2 08 00
+either 83 7c 24 04 00 75 0c 83 7c 24 08 00 b8 00 00 00 00 74 05 b8 01 00 00 00 c2 08 00
+between 83 7c 24 04 0a 7c 0c 83 7c 24 04 14 b8 01 00 00 00 7e 02 33 c0 c2 04 00
+is_digit 80 7c 24 04 30 7c 0c 80 7c 24 04 39 b8 01 00 00 00 7e 02 33 c0 c2 04 00
+hit_if 83 7c 24 04 00 74 05 e8 .. .. .. .. c2 04 00
+hit_unless 83 7c 24 04 00 75 05 e8 .. .. .. .. c2 04 00
+hit_if_both 83 7c 24 04 03 7e 0c 83 7c 24 08 07 7d 05 e8 .. .. .. .. c2 08 00
+sign_of 8b 44 24 04 85 c0 7d 07 b8 ff ff ff ff eb 09 b8 01 00 00 00 7f 02 33 c0 c2 04 00
+limit 83 7c 24 04 64 7e 08 c7 44 24 04 64 00 00 00 8b 44 24 04 c2 04 00
+three_ways 55 8b 44 24 08 8b ec 39 44 24 0c 75 04 33 c0 eb 12 8b 45 08 39 45 0c b8 ff ff ff ff 7f 05 b8 01 00 00 00 5d c2 08 00
+set_by_test 83 7c 24 04 03 c7 05 .. .. .. .. 01 00 00 00 74 0a c7 05 .. .. .. .. 02 00 00 00 c2 04 00
+test_bits 8b 44 24 04 83 e0 10 83 f8 01 b8 08 00 00 00 83 d0 ff c2 04 00
+test_high_bit 8b 44 24 04 25 00 80 00 00 83 f8 01 b8 08 00 00 00 83 d0 ff c2 04 00
+# /O2 /Gz
+is_zero 83 7c 24 04 01 1b c0 f7 d8 c2 04 00
+is_not_zero 83 7c 24 04 01 1b c0 40 c2 04 00
+is_equal 8b 4c 24 04 2b 4c 24 08 83 f9 01 1b c0 f7 d8 c2 08 00
+is_less 8b 44 24 04 39 44 24 08 b8 01 00 00 00 7f 02 33 c0 c2 08 00
+is_below 8b 4c 24 08 b8 01 00 00 00 39 4c 24 04 83 d0 ff c2 08 00
+is_negative 83 7c 24 04 00 b8 01 00 00 00 7c 02 33 c0 c2 04 00
+is_five 8b 44 24 04 83 e8 05 83 f8 01 1b c0 f7 d8 c2 04 00
+not_of 83 7c 24 04 01 1b c0 f7 d8 c2 04 00
+smaller 8b 44 24 08 8b 4c 24 04 3b c1 7c 02 8b c1 c2 08 00
+larger 8b 4c 24 08 8b 44 24 04 3b c8 7c 02 8b c1 c2 08 00
+absolute 8b 44 24 04 99 33 c2 2b c2 c2 04 00
+choose_numbers 83 7c 24 04 01 1b c0 83 e0 04 83 c0 05 c2 04 00
+choose_near 83 7c 24 04 01 b8 02 00 00 00 83 d0 ff c2 04 00
+choose_other 83 7c 24 04 00 74 07 8b 44 24 08 c2 08 00 33 c0 c2 08 00
+both 83 7c 24 04 00 74 0f 83 7c 24 08 00 74 08 b8 01 00 00 00 c2 08 00 33 c0 c2 08 00
+either 83 7c 24 04 00 75 0c 83 7c 24 08 00 75 05 33 c0 c2 08 00 b8 01 00 00 00 c2 08 00
+between 8b 44 24 04 83 f8 0a 7c 0d 83 f8 14 7f 08 b8 01 00 00 00 c2 04 00 33 c0 c2 04 00
+is_digit 8a 44 24 04 3c 30 7c 0c 3c 39 7f 08 b8 01 00 00 00 c2 04 00 33 c0 c2 04 00
+hit_if 83 7c 24 04 00 74 05 e8 .. .. .. .. c2 04 00
+hit_unless 83 7c 24 04 00 75 05 e8 .. .. .. .. c2 04 00
+hit_if_both 83 7c 24 04 03 7e 0c 83 7c 24 08 07 7d 05 e8 .. .. .. .. c2 08 00
+sign_of 8b 44 24 04 85 c0 7d 08 b8 ff ff ff ff c2 04 00 b8 01 00 00 00 7f 02 33 c0 c2 04 00
+limit 8b 44 24 04 83 f8 64 7e 05 b8 64 00 00 00 c2 04 00
+three_ways 8b 4c 24 08 8b 44 24 04 3b c8 75 05 33 c0 c2 08 00 b8 ff ff ff ff 7f 05 b8 01 00 00 00 c2 08 00
+set_by_test 83 7c 24 04 03 75 0d c7 05 .. .. .. .. 01 00 00 00 c2 04 00 c7 05 .. .. .. .. 02 00 00 00 c2 04 00
+test_bits 8b 44 24 04 83 e0 10 83 f8 01 b8 08 00 00 00 83 d0 ff c2 04 00
+test_high_bit 8b 44 24 04 25 00 80 00 00 83 f8 01 b8 08 00 00 00 83 d0 ff c2 04 00

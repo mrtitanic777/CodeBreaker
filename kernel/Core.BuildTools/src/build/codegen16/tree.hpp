@@ -152,6 +152,8 @@ struct Function {
     bool loses_sp = false;          // it calls one that may take another number of bytes off the stack than it was given
     bool windows_entry = false;     // /Gw: a far function's entry for Windows
     SymbolId data_segment = 0;
+    SymbolId stack_check = 0;       // the routine that makes room for the variables and checks that there is some (without /Gs); 0: none
+    bool check_by_cx = false;       // ... it is given the size in CX, not in AX: a _fastcall function's
     bool favour_size = false;
     bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)

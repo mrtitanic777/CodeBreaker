@@ -18,6 +18,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
                 if (c == '2') out.push_back("-2");
                 else if (c == '3') out.push_back("-3");
                 else if (c == 's') out.push_back("-s");
+                else if (c == 'e') std::erase(out, "-s");
                 else if (c == 'w') out.push_back("-zW");
             }
         } else if (f.starts_with('O')) {
@@ -29,6 +30,22 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
     }
+    return out;
+}
+
+std::vector<std::string> compiler_arguments_32(std::string_view microsoft_switches) {
+    std::vector<std::string> out = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99"};
+    std::string_view convention = "-ecc";
+    for (const std::string_view word : text::split_ws(microsoft_switches)) {
+        const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
+        if (f == "Gz") convention = "-ecd";
+        else if (f == "Gr") convention = "-ecf";
+        else if (f == "Gs" || f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-s");
+        if (f == "Od") out.emplace_back("-od");
+        // (not -os for /O1: it reaches the arguments through EBP, which Visual C++ does not)
+        else if (f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-oilr");
+    }
+    out.emplace_back(convention);
     return out;
 }
 

@@ -85,6 +85,7 @@ private:
         int size;
     };
 
+    int number_in(int n) { return static_cast<int>((random_() >> 8) % static_cast<std::uint32_t>(n)); }
     int pick(int n) { return static_cast<int>(random_() % static_cast<std::uint32_t>(n)); }
     template <class T, std::size_t N>
     const T& one_of(const T (&a)[N]) {
@@ -321,17 +322,32 @@ private:
             break;
         }
         case 15: {
-            line(std::format("switch ({}) {{", pick(2) ? simple() : std::format("({} & 7)", simple())));
-            const bool dense = pick(2) != 0;
-            const int cases = 2 + pick(6);
-            for (int i = 0; i < cases; ++i) {
-                line(std::format("case {}:", dense ? i : i * i * 5 - 3));
-                block(0);
-                if (pick(4)) line("    break;");
+            // values side by side, further and further apart, with one step and some beside, in heaps, and far apart
+            static constexpr int kSteps[] = {2, 2, 3, 4, 5, 8, 10, 16, 300};
+            const int kind = pick(6), step = one_of(kSteps), from = pick(3) ? pick(20) - 6 : 0, most = 2 + pick(12);
+            std::set<int> values;
+            for (int i = 0; i < most; ++i)
+                values.insert(kind == 0 ? i : kind == 1 ? i * i * 5 - 3 : kind == 2 ? from + i * step : kind == 3 ? from + i + (i > most / 2 ? 40 : 0) : kind == 4 ? number_in(200) - 50 : number_in(65535) - 32767);
+            if (kind == 2)
+                for (int i = pick(4); i > 0; --i) values.insert(from + number_in(step * most));
+            const std::string of = simple();
+            const std::string_view as = pick(4) ? "" : "(unsigned)";
+            switch (pick(4)) {
+            case 0: line(std::format("switch ({}{}) {{", as, of)); break;
+            case 1: line(std::format("switch ({}({} & 7)) {{", as, of)); break;
+            case 2: line(std::format("switch ({}(({} & 15) * {} + {})) {{", as, of, kind == 2 ? step : 1, from)); break;
+            default: line(std::format("switch ({}(({} & 63) + {})) {{", as, of, *values.begin() + (pick(2) ? 0 : 40))); break;
             }
-            if (pick(2)) {
-                line("default:");
+            int before_default = pick(2) ? pick(static_cast<int>(values.size())) : -1;
+            for (auto v = values.begin(); v != values.end();) {
+                if (before_default-- == 0) {
+                    line("default:");
+                    block(0);
+                    if (pick(4)) line("    break;");
+                }
+                for (int same = pick(3) ? 1 : 1 + pick(4); same > 0 && v != values.end(); --same) line(std::format("case {}:", *v++));
                 block(0);
+                if (pick(4)) line(pick(6) || result_ != "void" ? "    break;" : "    return;");
             }
             line("}");
             break;

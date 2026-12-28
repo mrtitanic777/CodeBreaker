@@ -9,7 +9,9 @@
 #include <utility>
 
 #include "build/codegen16/long_routines.hpp"
+#include "build/codegen16/long_shifts.hpp"
 #include "build/codegen16/simplify.hpp"
+#include "build/codegen16/switches.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -70,7 +72,10 @@ public:
             in_place.is_given = f_.locals[i].is_given;
         }
         arguments_in_registers();
-        for (const Step& s : f_.body) statement(s);
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            statement(f_.body[i]);
+            if (f_.body[i].kind == Step::Kind::Switch && rest_from_ != 0) default_in_switch(i);
+        }
         return std::move(out_);
     }
 
@@ -1301,19 +1306,19 @@ private:
         const int past = new_label();
         const Relation s = turned ? swapped(r) : r;
         if (s == Relation::Equal || s == Relation::NotEqual) {
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             jump_if(Condition::NotEqual, s == Relation::Equal ? past : label);
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             jump_if(condition_of(s, false), label);
         } else {
             const bool less = s == Relation::Less || s == Relation::LessEqual;
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             if (number && !with_sign && high_word(b.value) == 0) jump_if(Condition::NotEqual, less ? past : label);   // (nothing is below 0)
             else {
                 jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
                 jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
             }
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             Condition c = condition_of(s, false);
             if (number && low_word(b.value) == 0) c = c == Condition::Above ? Condition::NotEqual : c == Condition::BelowEqual ? Condition::Equal : c;
             jump_if(c, label);
@@ -1437,6 +1442,7 @@ private:
             push(second ? *e.b : *e.a);
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
+            out_.code.back().without_sign = !is_signed(e.type);
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1447,7 +1453,7 @@ private:
                 if (n < 16) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     emit(Mop::Mov, 2, in(DX), p.high);
-                    shift_by(n, left, with_sign);
+                    write(shifted_by(n, left, with_sign));
                 } else if (left) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     if (n == 17) emit(Mop::Add, 2, in(AX), in(AX));
@@ -1482,7 +1488,8 @@ private:
                 if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
                 else count_in_cl(*e.b);
                 if (!f_.favour_size) {
-                    shift_by_cl(left, with_sign);
+                    const int again = new_label(), end = new_label();
+                    write(shifted_by_cl(left, with_sign, again, end));
                     return copy({in(AX), in(DX)});
                 }
                 call_routine(LongForm::Values, operator_of(e.op, e.type), static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX)));
@@ -1542,74 +1549,7 @@ private:
         if (fits(*e.a, false) && fits(*e.b, false)) return Mop::Mul;
         return std::nullopt;
     }
-    // DX:AX shifted `n` times, 2 to 15.
-    void shift_by(int n, bool left, bool with_sign) {
-        const Operand ax = in(AX), dx = in(DX), al = in(AX, Operand::Part::Low), ah = in(AX, Operand::Part::High), dl = in(DX, Operand::Part::Low), dh = in(DX, Operand::Part::High);
-        if (n >= 12 && (left || !with_sign)) {   // the other way round, through the carry, and the halves exchanged
-            if (left) emit(Mop::Shr, 2, dx, immediate(1));
-            else emit(Mop::Add, 2, ax, ax);
-            for (int i = n; i < 16; ++i) {
-                if (left) {
-                    emit(Mop::Rcr, 2, ax, immediate(1));
-                    emit(Mop::Rcr, 2, dx, immediate(1));
-                } else {
-                    emit(Mop::Adc, 2, dx, dx);
-                    emit(Mop::Adc, 2, ax, ax);
-                }
-            }
-            emit(Mop::Xchg, 2, ax, dx);
-            emit(Mop::And, 2, left ? ax : dx, immediate(left ? low_word(0xFFFF << n) : 0xFFFF >> n));
-            return;
-        }
-        if (n >= 8) {   // by bytes first
-            if (left) {
-                emit(Mop::Mov, 1, dh, dl);
-                emit(Mop::Mov, 1, dl, ah);
-                emit(Mop::Mov, 1, ah, al);
-                emit(Mop::Sub, 1, al, al);
-            } else {
-                emit(Mop::Mov, 1, al, ah);
-                emit(Mop::Mov, 1, ah, dl);
-                emit(Mop::Mov, 1, dl, dh);
-                if (with_sign) {
-                    emit(Mop::Add, 1, dh, dh);
-                    emit(Mop::Sbb, 1, dh, dh);
-                } else emit(Mop::Sub, 1, dh, dh);
-            }
-            n -= 8;
-        }
-        for (; n > 0; --n) {
-            if (left) {
-                emit(Mop::Add, 2, ax, ax);
-                emit(Mop::Adc, 2, dx, dx);
-            } else {
-                emit(with_sign ? Mop::Sar : Mop::Shr, 2, dx, immediate(1));
-                emit(Mop::Rcr, 2, ax, immediate(1));
-            }
-        }
-    }
-    // DX:AX shifted CL times, one at a time.
-    void shift_by_cl(bool left, bool with_sign) {
-        const int again = new_label(), end = new_label();
-        const Operand count = in(CX, Operand::Part::Low);
-        emit(Mop::Or, 1, count, count);
-        Ins& none = emit(Mop::JumpIf, 0);
-        none.condition = Condition::Equal;
-        none.label = end;
-        put_label(again);
-        if (left) {
-            emit(Mop::Add, 2, in(AX), in(AX));
-            emit(Mop::Adc, 2, in(DX), in(DX));
-        } else {
-            emit(with_sign ? Mop::Sar : Mop::Shr, 2, in(DX), immediate(1));
-            emit(Mop::Rcr, 2, in(AX), immediate(1));
-        }
-        emit(Mop::Dec, 1, count);
-        Ins& more = emit(Mop::JumpIf, 0);
-        more.condition = Condition::NotEqual;
-        more.label = again;
-        put_label(end);
-    }
+    void write(const std::vector<Ins>& code) { out_.code.insert(out_.code.end(), code.begin(), code.end()); }
     static LongOperator operator_of(Op op, Type type) {
         const bool with_sign = is_signed(type);
         switch (op) {
@@ -1806,7 +1746,7 @@ private:
         const bool number = e.b->op == Op::Constant;
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
-            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) {
+            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && f_.processor < 3 && changed_by_routine(e)) {
                 if (!wanted) return {};
                 const Pair now = {in(temp(kWords, AX)), in(temp(kWords, DX))};   // (it gives the new value too)
                 emit(Mop::Mov, 2, now.low, in(AX));
@@ -1815,7 +1755,7 @@ private:
             }
             if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
             const int count = shifts && number ? e.b->value & 31 : 0;
-            if (!wanted && !f_.favour_size && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
+            if (!wanted && (!f_.favour_size || f_.processor >= 3) && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
                 // one half is made of the other, which is 0 then
                 const bool left = e.binary == Op::Shl;
                 const Operand t = in(temp(kWords, AX));
@@ -2376,46 +2316,81 @@ private:
         emit(Mop::Return, 0).gives = gives;
     }
 
+    // The default's code comes where the search for the case first gives up, ahead of the rest of the search.
+    void default_in_switch(std::size_t& at) {
+        const Step& s = f_.body[at];
+        const std::size_t rest = std::exchange(rest_from_, 0), end = out_.code.size();
+        const auto is_case = [&](const Step& k) { return k.kind == Step::Kind::Label && std::ranges::any_of(s.cases, [&](const Case& c) { return c.label == k.label; }); };
+        std::size_t to = at + 1;
+        bool has_default = false;
+        for (; to < f_.body.size() && !is_case(f_.body[to]); ++to) has_default = has_default || (f_.body[to].kind == Step::Kind::Label && f_.body[to].label == s.label && to == at + 1);
+        if (!has_default || to == f_.body.size() || (f_.body[to - 1].kind != Step::Kind::Jump && f_.body[to - 1].kind != Step::Kind::Return)) return;
+        while (at + 1 < to) statement(f_.body[++at]);
+        const auto place = [&](std::size_t n) { return out_.code.begin() + static_cast<std::ptrdiff_t>(n); };
+        std::rotate(place(rest), place(end), out_.code.end());
+    }
+
     void choose_case(const Step& s) {
         if (size_of(s.value->type) != 2) throw NotYet("a switch on 4 bytes");
-        std::vector<Case> cases = s.cases;
-        const bool with_sign = is_signed(s.value->type);
-        const auto number = [&](const Case& c) { return with_sign ? static_cast<std::int32_t>(static_cast<std::int16_t>(c.value)) : static_cast<std::int32_t>(c.value & 0xFFFF); };
-        std::sort(cases.begin(), cases.end(), [&](const Case& a, const Case& b) { return number(a) < number(b); });
-        const Operand t = fresh(*s.value, AX);
-        if (cases.empty()) {
-            jump(s.label);
-            return;
-        }
-        const std::int32_t low = number(cases.front()), high = number(cases.back());
-        if (cases.size() >= 6 && high - low < static_cast<std::int32_t>(cases.size()) * 2) {
-            add_constant(t, -low, 2);
-            emit(Mop::Cmp, 2, t, immediate(high - low));
-            jump_if(Condition::Above, s.label);
-            emit(Mop::Mov, 2, in(AX), t);
-            emit(Mop::Add, 2, in(AX), in(AX));
-            emit(Mop::Mov, 2, in(BX), in(AX)).exchanges = true;
-            Operand table;
-            table.kind = Operand::Kind::Memory;
-            table.base = BX;
-            Ins& ins = emit(Mop::JumpTable, 2, table);
-            for (std::int32_t v = low; v <= high; ++v) {
-                const auto c = std::find_if(cases.begin(), cases.end(), [&](const Case& k) { return number(k) == v; });
-                ins.targets.push_back(c == cases.end() ? s.label : c->label);
+        const std::vector<Search> plan = plan_switch(s.cases, s.label, is_signed(s.value->type), f_.favour_size, out_.labels);
+        const bool of_byte = std::ranges::any_of(plan, [](const Search& k) { return k.of_byte || k.kind == Search::Kind::TestBits; });
+        const Operand t = fresh(*s.value, AX, of_byte ? kBytes : kWords);
+        const Operand low = of_byte ? sized(t.reg, 1) : t;
+        bool in_ax = false;   // what is left of the value after a division
+        for (const Search& k : plan) {
+            const Operand& it = k.of_byte ? low : t;
+            const int size = k.of_byte ? 1 : 2;
+            switch (k.kind) {
+            case Search::Kind::Take:
+                if (k.number > 2 || k.number < -2 || (size == 1 && k.number != 1 && k.number != -1) || (k.for_range && !is_signed(s.value->type))) {   // (inc and dec leave the carry be)
+                    emit(Mop::Sub, size, it, immediate(low_word(k.number)));
+                    break;
+                }
+                for (int n = std::abs(k.number); n > 0; --n) emit(k.number > 0 ? Mop::Dec : Mop::Inc, size, it);
+                break;
+            case Search::Kind::Compare:
+                if (k.number == 0) emit(Mop::Or, size, it, it);
+                else emit(Mop::Cmp, size, it, immediate(low_word(k.number)));
+                break;
+            case Search::Kind::TestBits:
+                if (k.number <= 0xFF) emit(Mop::Test, 1, low, immediate(k.number));
+                else emit(Mop::Test, 2, t, immediate(k.number));
+                break;
+            case Search::Kind::ShiftRight: emit(Mop::Shr, 2, t, immediate(k.number)); break;
+            case Search::Kind::DivideBy: {
+                emit(Mop::Mov, 2, in(AX), t);
+                if (k.of_byte) {
+                    emit(Mop::Mov, 1, in(BX, Operand::Part::Low), immediate(k.number)).whole = true;
+                    emit(Mop::Div, 1, in(BX, Operand::Part::Low));
+                    emit(Mop::Or, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::High));
+                } else {
+                    emit(Mop::Mov, 2, in(BX), immediate(k.number));
+                    emit(Mop::Xor, 2, in(DX), in(DX));
+                    emit(Mop::Div, 2, in(BX));
+                    emit(Mop::Or, 2, in(DX), in(DX));
+                }
+                in_ax = true;
+                break;
             }
-            return;
+            case Search::Kind::JumpIf: jump_if(k.condition, k.label); break;
+            case Search::Kind::Jump:
+                jump(k.label);
+                if (rest_from_ == 0 && &k != &plan.back()) rest_from_ = out_.code.size();
+                break;
+            case Search::Kind::Label: put_label(k.label); break;
+            case Search::Kind::Table: {
+                if (!in_ax) emit(Mop::Mov, 2, in(AX), t);
+                in_ax = false;
+                if (!k.scaled) emit(Mop::Add, 2, in(AX), in(AX));
+                emit(Mop::Mov, 2, in(BX), in(AX)).exchanges = true;
+                Operand table;
+                table.kind = Operand::Kind::Memory;
+                table.base = BX;
+                emit(Mop::JumpTable, 2, table).targets = k.targets;
+                break;
+            }
+            }
         }
-        std::int32_t gone = 0;
-        for (const Case& c : cases) {
-            const std::int32_t by = number(c) - gone;
-            if (by == 0) emit(Mop::Or, 2, t, t);
-            else if (by == 1) emit(Mop::Dec, 2, t);
-            else if (by == -1) emit(Mop::Inc, 2, t);
-            else emit(Mop::Sub, 2, t, immediate(low_word(by)));
-            jump_if(Condition::Equal, c.label);
-            gone = number(c);
-        }
-        jump(s.label);
     }
 
     void statement(const Step& s) {
@@ -2441,6 +2416,7 @@ private:
     std::vector<Reg> home_;
     std::deque<Node> made_;         // nodes that the function's tree has not
     bool at_bottom_ = false;        // in the test at a loop's end
+    std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
 };

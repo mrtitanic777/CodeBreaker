@@ -1,0 +1,42 @@
+# /O1 /Gz
+word_of 0f bf 44 24 04 c2 04 00
+word_unsigned 0f b7 44 24 04 c2 04 00
+byte_of 0f be 44 24 04 c2 04 00
+byte_unsigned 0f b6 44 24 04 c2 04 00
+global_word 0f bf 05 .. .. .. .. c3
+global_byte 0f b6 05 .. .. .. .. c3
+word_set 66 8b 44 24 04 66 a3 .. .. .. .. c2 04 00
+byte_set 8a 44 24 04 a2 .. .. .. .. c2 04 00
+word_sum 66 8b 44 24 04 66 03 44 24 08 c2 08 00
+byte_sum 8a 44 24 04 02 44 24 08 c2 08 00
+low_byte 8b 44 24 04 25 ff 00 00 00 c2 04 00
+low_word 8b 44 24 04 25 ff ff 00 00 c2 04 00
+high_word 8b 44 24 04 c1 e8 10 c2 04 00
+second_byte 8a 44 24 05 25 ff 00 00 00 c2 04 00
+word_is_five 66 8b 44 24 04 66 2d 05 00 66 3d 01 00 1b c0 f7 d8 c2 04 00
+byte_next fe 05 .. .. .. .. c3
+word_or 66 a1 .. .. .. .. 0c 80 66 a3 .. .. .. .. c3
+make_long 0f b7 44 24 08 0f b7 4c 24 04 c1 e0 10 0b c1 c2 08 00
+byte_test a0 .. .. .. .. 24 04 3c 01 b8 02 00 00 00 83 d0 ff c3
+sum_of_kinds 0f b6 0d .. .. .. .. 0f be 05 .. .. .. .. 03 c8 0f b7 15 .. .. .. .. 0f bf 05 .. .. .. .. 03 ca 03 c1 c3
+# /O2 /Gz
+word_of 0f bf 44 24 04 c2 04 00
+word_unsigned 8b 44 24 04 25 ff ff 00 00 c2 04 00
+byte_of 0f be 44 24 04 c2 04 00
+byte_unsigned 33 c0 8a 44 24 04 c2 04 00
+global_word 0f bf 05 .. .. .. .. c3
+global_byte 33 c0 a0 .. .. .. .. c3
+word_set 66 8b 44 24 04 66 a3 .. .. .. .. c2 04 00
+byte_set 8a 44 24 04 a2 .. .. .. .. c2 04 00
+word_sum 66 8b 44 24 04 66 03 44 24 08 c2 08 00
+byte_sum 8a 44 24 04 02 44 24 08 c2 08 00
+low_byte 8b 44 24 04 25 ff 00 00 00 c2 04 00
+low_word 8b 44 24 04 25 ff ff 00 00 c2 04 00
+high_word 8b 44 24 04 c1 e8 10 c2 04 00
+second_byte 8a 44 24 05 25 ff 00 00 00 c2 04 00
+word_is_five 66 8b 44 24 04 66 2d 05 00 66 3d 01 00 1b c0 f7 d8 c2 04 00
+byte_next fe 05 .. .. .. .. c3
+word_or 66 a1 .. .. .. .. 0c 80 66 a3 .. .. .. .. c3
+make_long 8b 44 24 08 8b 4c 24 04 25 ff ff 00 00 81 e1 ff ff 00 00 c1 e0 10 0b c1 c2 08 00
+byte_test a0 .. .. .. .. 24 04 3c 01 b8 02 00 00 00 83 d0 ff c3
+sum_of_kinds 0f be 05 .. .. .. .. 33 c9 8a 0d .. .. .. .. 03 c8 33 c0 0f bf 15 .. .. .. .. 66 a1 .. .. .. .. 03 ca 03 c1 c3
