@@ -395,7 +395,10 @@ private:
         return n;
     }
 
+    // What an expression came down to, with a sign or without one as the expression itself was: `(unsigned)(v + 0)` is not `v`.
+    Node* with_type(Node* e, Type type) { return e->type != type && size_of(e->type) == size_of(type) && is_signed(e->type) != is_signed(type) ? convert(e, type) : e; }
     Node* one(Node* e) {
+        const Type type = e->type;
         switch (e->op) {
         case Op::Cast: return conversion(e);
         case Op::Negate:
@@ -424,14 +427,14 @@ private:
             }
             return e;
         case Op::Choose:
-            if (is_constant(e->a)) return e->a->value != 0 ? e->b : e->c;
+            if (is_constant(e->a)) return with_type(e->a->value != 0 ? e->b : e->c, type);
             return e;
         case Op::Comma:
-            return has_effect(*e->a) ? e : e->b;
+            return has_effect(*e->a) ? e : with_type(e->b, type);
         case Op::Assign: return assignment(e);
         case Op::Update: return update(e);
         default:
-            return is_binary(e->op) ? binary(e) : e;
+            return is_binary(e->op) ? with_type(binary(e), type) : e;
         }
     }
 

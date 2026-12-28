@@ -525,6 +525,16 @@ kept.c	/AM /G2sw /Ox	a3
 kept.c	/AM /G2sw /Ox	a4
 kept.c	/AM /G2sw /Ox	a5
 kept.c	/AM /G2sw /Ox	a7
+kept_unsigned.c	/AM /G2s /Oxs	t4
+kept_unsigned.c	/AM /G2s /Oxs	t6
+kept_unsigned.c	/AM /G2s /Oxs	t7
+kept_unsigned.c	/AM /G2s /Oxs	t8
+kept_unsigned.c	/AM /G2s /Oxs	t9
+kept_unsigned.c	/AM /G2s /Oxs	t11
+kept_unsigned.c	/AM /G2s /Oxs	t12
+kept_unsigned.c	/AM /G2s /Oxs	t13
+kept_unsigned.c	/AM /G2s /Oxs	t14
+kept_unsigned.c	/AM /G2s /Oxs	t15
 long_operators.c	/AM /G2s /Oxs	mul_in
 long_operators.c	/AM /G2s /Oxs	div_in
 long_operators.c	/AM /G2s /Oxs	udiv_in
