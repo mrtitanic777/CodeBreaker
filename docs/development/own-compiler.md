@@ -88,7 +88,7 @@ every step, because the same bytes on small functions do not prove the others ri
 function our generator does not take, and why.
 
 The decompiler's C is not Microsoft's C: its functions are `__stdcall`, or have the registers of their arguments named by a pragma, and read SS and DS
-through small functions made in place. Our generator takes these as well: a named register gets its argument last, after those on the stack are pushed in the
+through small functions made in place; some read their caller's frame from where SP was as they were entered. Our generator takes these as well: a named register gets its argument last, after those on the stack are pushed in the
 convention's order.
 
 | Module | Functions | By our generator | Exports that do what the original's do |

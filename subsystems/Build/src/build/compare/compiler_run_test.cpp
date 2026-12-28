@@ -55,6 +55,29 @@ CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     }
 });
 
+// As the decompiler writes a function that reads its caller's frame: from where SP was as it was entered, and near addresses in the stack's segment.
+CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
+    run::RandomProgram program;
+    program.source =
+        "unsigned codebreaker_entry_sp(void);\n#pragma aux codebreaker_entry_sp = \"lea ax,[bp+2]\" value [ax] modify exact [ax];\n"
+        "#define stack(T, off) (*(T _based(_segname(\"_STACK\")) *)(codebreaker_entry_sp() + (off)))\n"
+        "int g = 2; char c = 5;\nint twice(int n) { return n + n; }\n"
+        "int _far first(int a, int b) { return stack(int, 4) * 10 + stack(int, 6); }\n"
+        "int _near near_one(int a, char b) { return stack(int, 2) + stack(char, 4); }\n"
+        "int _far put(int a, int b) { int x = twice(a); stack(int, 6) = x; stack(int, 6)++; return stack(int, 4) + stack(int, 6); }\n"
+        "char _far through(char _far *p) { *stack(char _far *, 4) = 'x'; stack(char _far *, 4)[1] = 3; return *stack(char _far *, 4); }\n"
+        "int _far element(int i) { int v[4]; int *p = v; v[0] = 7; v[1] = 8; v[2] = i; v[3] = twice(i); return ((int _based(_segname(\"_STACK\")) *)p)[g + 1]; }\n"
+        "char text[4];\nunsigned results[8] = { 1 };\n"
+        "void _far start(void) {\n    results[0] = first(3, 4);\n    results[1] = near_one(300, -5);\n    results[2] = put(6, 1);\n"
+        "    results[3] = through(text);\n    results[4] = text[1];\n    results[5] = element(21);\n    results[6] = c;\n    results[7] = g;\n}\n";
+    program.calls = {"first(3, 4)", "near_one(300, -5)", "put(6, 1)", "through(text)", "text[1]", "element(21)", "c", "g"};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
+        const run::Verdict v = run::difference(program, switches);
+        CB_CHECK_EQ(v.not_judged, "");
+        CB_CHECK_EQ(v.differs, "");
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

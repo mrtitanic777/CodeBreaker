@@ -674,6 +674,7 @@ private:
             if( is_record( op.u2.result_type ) ) return( record_assignment( t ) );
             const Type type = type_of( op.u2.result_type );
             Node* a = expr( t->left );
+            if( Node* const place = place_at_entry( a ) ) a = place;
             Node* n = make( Op::Assign, type, a, cast( expr( t->right ), type ) );
             n->is_volatile = ( op.flags & OPFLAG_VOLATILE ) != 0;
             return( n );
@@ -691,6 +692,7 @@ private:
             SkipTypedefs( typ );
             if( typ->object == NULL ) throw NotTaken( "what a pointer of no kind leads to" );
             if( ( op.flags & OPFLAG_RVALUE ) == 0 ) return( a );
+            if( Node* const place = place_at_entry( a ) ) a = place;
             return( load( a, type_of( typ->object ), ( op.flags & OPFLAG_VOLATILE ) != 0 ) );
         }
         case OPR_DOT: case OPR_ARROW: {
@@ -704,6 +706,11 @@ private:
             SkipTypedefs( typ );
             Node* a = expr( only( t ) );
             if( typ->decl_type == TYP_VOID || ( is_place_in_segment( typ ) && a->type == Type::Far ) ) return( a );
+            if( is_place_in_segment( typ ) && typ->u.p.segid == SEG_STACK ) {   // (`_based(_segname("_STACK")) *`: a near address in the stack's segment)
+                Node* segment = f_.make( Op::SegmentRegister, Type::U16 );
+                segment->value = kSS;
+                return( make( Op::MakeFar, Type::Far, segment, cast( a, Type::U16 ) ) );
+            }
             return( cast( a, type_of( typ ) ) );
         }
         case OPR_CONVERT_SEG: {
@@ -782,10 +789,57 @@ private:
             n->symbol = symbol( static_cast<SYM_HANDLE>( of ) );
             return( n );
         }
+        if( code->length == 3 && data[0] == 0x8D && data[1] == 0x46 && data[2] == 2 ) return( entry_stack() );   // (lea ax,[bp+2])
         if( code->length != 2 || data[0] != 0x8C || ( data[1] != 0xC8 && data[1] != 0xD0 && data[1] != 0xD8 ) ) return( nullptr );
         Node* n = f_.make( Op::SegmentRegister, Type::U16 );
         n->value = data[1] == 0xC8 ? kCS : data[1] == 0xD0 ? kSS : kDS;
         return( n );
+    }
+
+    // Where the return address is, as an address in the stack's segment: a parameter of no name whose place that is.
+    Node* entry_stack()
+    {
+        if( entry_stack_ < 0 ) {
+            own::Local l;
+            l.type = Type::Void;
+            l.is_record = true;
+            l.is_volatile = true;
+            l.has_address = true;
+            l.parameter = true;
+            l.offset = far_ ? -4 : -2;
+            f_.locals.push_back( l );
+            entry_stack_ = static_cast<int>( f_.locals.size() ) - 1;
+        }
+        Node* n = f_.make( Op::LocalAddress, Type::U16 );
+        n->local = entry_stack_;
+        return( n );
+    }
+
+    static const Node* without_casts( const Node* n )
+    {
+        while( n->op == Op::Cast && own::size_of( n->type ) == 2 ) n = n->a;
+        return( n );
+    }
+    // `address`, when it is far and a known distance from there, as the place in the frame that it is; else a null pointer.
+    Node* place_at_entry( const Node* address )
+    {
+        if( entry_stack_ < 0 || address->op != Op::MakeFar || address->a->op != Op::SegmentRegister || address->a->value != kSS ) return( nullptr );
+        std::int32_t distance = 0;
+        const Node* n = address->b;
+        const auto is_word = []( const Node* x ) { return( own::size_of( x->type ) == 2 || x->op == Op::Constant ); };
+        for( ;; ) {
+            const Node* number = n->op == Op::Add ? ( without_casts( n->b )->op == Op::Constant ? n->b : n->a ) : nullptr;
+            if( number != nullptr && without_casts( number )->op == Op::Constant ) {
+                distance += without_casts( number )->value;
+                n = number == n->b ? n->a : n->b;
+            } else if( n->op == Op::Cast && is_word( n ) && n->a->op == Op::MakeFar ) n = n->a->b;
+            else if( n->op == Op::Cast && is_word( n ) && is_word( n->a ) ) n = n->a;
+            else break;
+        }
+        if( n->op != Op::LocalAddress || n->local != entry_stack_ ) return( nullptr );
+        Node* place = entry_stack();
+        place->value = n->value + distance;
+        return( place );
     }
 
     Node* call( TREEPTR t )
@@ -924,6 +978,7 @@ private:
     own::Function f_;
     Type result_ = Type::Void;
     std::map<SYM_HANDLE, int> locals_;
+    int entry_stack_ = -1;      // (entry_stack)
     std::vector<own::ObjectName> names_;
     bool far_ = false, loads_ds_ = false, windows_ = false;
 };
