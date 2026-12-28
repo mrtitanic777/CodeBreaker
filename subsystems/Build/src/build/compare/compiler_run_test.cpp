@@ -71,10 +71,12 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
         "void _far start(void) {\n    results[0] = first(3, 4);\n    results[1] = near_one(300, -5);\n    results[2] = put(6, 1);\n"
         "    results[3] = through(text);\n    results[4] = text[1];\n    results[5] = element(21);\n    results[6] = c;\n    results[7] = g;\n}\n";
     program.calls = {"first(3, 4)", "near_one(300, -5)", "put(6, 1)", "through(text)", "text[1]", "element(21)", "c", "g"};
+    // (not beside Open Watcom's: it pushes SI and DI before BP where /Gw is not asked for, and BP + 2 is then another place)
+    const std::vector<std::uint16_t> right{34, 295, 19, 'x', 3, 42, 5, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
-        const run::Verdict v = run::difference(program, switches);
-        CB_CHECK_EQ(v.not_judged, "");
-        CB_CHECK_EQ(v.differs, "");
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
     }
 });
 
