@@ -640,8 +640,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1294,
-      "lines": 291236,
+      "files": 1296,
+      "lines": 291516,
       "publicHeaderLines": 430,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1181,8 +1181,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 204,
-      "lines": 40116,
+      "files": 212,
+      "lines": 40425,
       "publicHeaderLines": 2713,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1978,7 +1978,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 9384,
+      "lines": 9386,
       "publicHeaderLines": 1810,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1665136,
+    "lines": 1665727,
     "exports": 112
   }
 }
