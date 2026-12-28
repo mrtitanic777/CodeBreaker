@@ -27,7 +27,12 @@ desktop-file-validate "$home/.local/share/applications/codebreaker.desktop"
 
 cd "$home"
 codebreaker version
-codebreaker update --check || fail "it cannot ask GitHub for a newer version (HTTPS, over the system's OpenSSL)"
+# (GitHub's 403 or 429, too many questions from this address, is an answer too: it came over HTTPS)
+codebreaker update --check >"$home/update.log" 2>&1 || grep -qE 'HTTP status (403|429)' "$home/update.log" || {
+    cat "$home/update.log"
+    fail "it cannot ask GitHub for a newer version (HTTPS, over the system's OpenSSL)"
+}
+cat "$home/update.log"
 cp "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" .   # (a conversion keeps its cache beside the program)
 codebreaker convert mingw_cpp.exe --out "$home/converted" >"$home/convert.log" 2>&1 || {
     cat "$home/convert.log"
