@@ -38,6 +38,7 @@ class StackSolver {
   vector<int4> companion;	///< Index of companion input for variable produced by CPUI_INDIRECT
   Address spacebase;		///< Starting address of the stack-pointer
   vector<int4> soln;		///< Collected solutions (corresponding to array of variables)
+  vector<bool> solved;		///< Which variables have one: 65535 stands for none in \b soln and is a solution of a 16-bit stack too
   int4 missedvariables;		///< Number of variables for which we are missing an equation
   void duplicate(void);		///< Duplicate each equation, multiplying by -1
   void propagate(int4 varnum,int4 val);	///< Propagate solution for one variable to other variables
@@ -68,8 +69,9 @@ bool StackEqn::compare(const StackEqn &a,const StackEqn &b)
 void StackSolver::propagate(int4 varnum,int4 val)
 
 {
-  if (soln[varnum] != 65535) return; // This variable already specified
+  if (solved[varnum]) return; // This variable already specified
   soln[varnum] = val;
+  solved[varnum] = true;
 
   StackEqn eqn;
   vector<int4> workstack;
@@ -85,8 +87,9 @@ void StackSolver::propagate(int4 varnum,int4 val)
     top = lower_bound(eqs.begin(),eqs.end(),eqn,StackEqn::compare);
     while((top!=eqs.end())&&((*top).var1 == varnum)) {
       int4 var2 = (*top).var2;
-      if (soln[var2] == 65535) {
+      if (!solved[var2]) {
 	soln[var2] = soln[varnum]-(*top).rhs;
+	solved[var2] = true;
 	workstack.push_back(var2);
       }
       ++top;
@@ -118,6 +121,7 @@ void StackSolver::solve(void)
 
   soln.clear();
   soln.resize(vnlist.size(),65535); // Initialize solutions vector
+  solved.assign(vnlist.size(),false);
   duplicate();			// Duplicate and sort the equations
 
   propagate(0,0);		// We know one variable
@@ -128,11 +132,11 @@ void StackSolver::solve(void)
     for(i=0;i<size;++i) {
       var1 = guess[i].var1;
       var2 = guess[i].var2;
-      if ((soln[var1]!=65535)&&(soln[var2]==65535))
+      if (solved[var1]&&!solved[var2])
 	propagate(var2,soln[var1]-guess[i].rhs);
-      else if ((soln[var1]==65535)&&(soln[var2]!=65535))
+      else if (!solved[var1]&&solved[var2])
 	propagate(var1,soln[var2]+guess[i].rhs);
-      else if ((soln[var1]==65535)&&(soln[var2]==65535))
+      else if (!solved[var1]&&!solved[var2])
 	count += 1;
     }
     if (count == lastcount) break;

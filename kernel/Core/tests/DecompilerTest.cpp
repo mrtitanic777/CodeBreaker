@@ -191,6 +191,19 @@ void TestArrayFromItsEnd() {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// A stack pointer one byte below where the function began is FFFFh from there in 16-bit code, which stood for "not found yet" where the changes of
+// the stack across calls are worked out: a loop there went round for ever and its list doubled (154 GB for VBRUN300.DLL of Windows 95).
+void TestStackOneByteDown() {
+    // dec sp; again: call g; dec cx; jnz again; inc sp; ret; g: ret
+    const CodeFile file(std::string("\x4c\xe8\x05\x00\x49\x75\xfa\x44\xc3\xc3", 10));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("down", "arch\tx86:LE:16:Real Mode:default\nbytes\t200\t" + file.path.generic_string() + "\t0\ta\nF\t200\tcalls\t0\nF\t209\tg\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "g(") && !Has(text, "decompile failed"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 }  // namespace
 
 int RunDecompilerTests() {
@@ -215,6 +228,7 @@ int RunDecompilerTests() {
     TestAddressTakenAway();
     TestLeavesTheProgram();
     TestArrayFromItsEnd();
+    TestStackOneByteDown();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }

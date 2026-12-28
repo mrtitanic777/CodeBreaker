@@ -28,6 +28,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The decompiler no longer goes round without end on an array of the stack walked from its end** (2026-12-28): it moved the array's start down again and
   again, for up to 4 MB, and often gave the function up. `DOSMGR.VXD` of Windows 95 took 1.1 GB and takes 29 MB; `TSD32.DLL` took 42 seconds and takes 2, and has
   a function its C lacked. Found by decompiling all of Windows 95 on Windows XP.
+- **A 16-bit function whose stack pointer is one byte lower no longer takes all memory** (2026-12-28): `VBRUN300.DLL` of Windows 95 took 154 GB of the
+  page file and 324 seconds, and takes 209 MB and 48. A function that asks for more than the engine's memory limit in one piece fails by itself now.
 - **Whole folders are decompiled in one go** (2026-12-28): `codebreaker decompile FOLDER --out FOLDER`, or several programs one after the other. CodeBreaker
   gets ready once, not once a program, which was most of a small program's time; it works on as many at once as there are processors and memory for, does a file
   that is there twice once, and goes on when one program fails. Each program's C is what decompiling it alone gives: programs seen for the first time in one
