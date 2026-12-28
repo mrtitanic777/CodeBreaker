@@ -376,27 +376,90 @@ bool bring_nearer(Body& body) {
 
 // --- shorter forms ---
 
-// A word made 0 in more than one place of memory: from AX, when that is free, made 0 before.
-void store_nothing(Body& body) {
+// A number written to memory and needed again at once -- written, pushed, or in AX: from AX, when that is free, or its low byte.
+void share_number(Body& body) {
     std::vector<Ins>& code = body.code;
-    const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.size == 2 && ins.a.is_memory() && ins.b.is_constant() && ins.b.value == 0; };
+    const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.a.is_memory() && ins.b.is_constant() && ins.size <= 2; };
     for (std::size_t i = 0; i < code.size(); ++i) {
         if (!stores(code[i])) continue;
+        const int size = code[i].size;
+        const std::int32_t number = code[i].b.value;
+        const Operand ax = size == 1 ? in(AX, Operand::Part::Low) : in(AX);
         std::size_t last = i;
-        for (std::size_t k = i + 1; k < code.size(); ++k) {
+        bool in_place = false;   // the last use is the number in AX itself
+        for (std::size_t k = i + 1; k < code.size() && !in_place; ++k) {
             const Ins& ins = code[k];
-            if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || touches(ins, AX)) break;
-            if (stores(ins)) last = k;
+            const bool loads = size == 2 && ins.size == 2 && ins.a == ax &&
+                               ((ins.op == Mop::Mov && ins.b.is_constant() && ins.b.value == number) || (ins.op == Mop::Xor && ins.b == ax && number == 0));
+            if (loads) {
+                last = k;
+                in_place = true;
+            } else if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || touches(ins, AX)) break;
+            else if ((stores(ins) && ins.size == size && ins.b.value == number) || (size == 2 && ins.op == Mop::Push && ins.a.is_constant() && ins.a.value == number)) last = k;
         }
         if (last == i) continue;
         const Liveness live(code, body.labels, kFirstVirtual);
-        if (live.after(last, AX) || live.after(i, FLAGS)) continue;
-        for (std::size_t k = i; k <= last; ++k)
-            if (stores(code[k])) code[k].b = in(AX);
+        if ((!in_place && live.after(last, AX)) || live.after(i, FLAGS) || (in_place && live.after(last, FLAGS))) continue;
+        for (std::size_t k = i; k <= last; ++k) {
+            if (stores(code[k]) && code[k].size == size && code[k].b.value == number) code[k].b = ax;
+            else if (size == 2 && code[k].op == Mop::Push && code[k].a.is_constant() && code[k].a.value == number) code[k].a = ax;
+        }
+        if (in_place) code.erase(code.begin() + static_cast<std::ptrdiff_t>(last));
         std::size_t at = i;
-        while (at > 0 && (code[at - 1].op == Mop::Mov || code[at - 1].op == Mop::Les) && !touches(code[at - 1], AX)) --at;
-        code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), make(Mop::Xor, 2, in(AX), in(AX)));
+        while (number == 0 && size == 2 && at > 0 && (code[at - 1].op == Mop::Mov || code[at - 1].op == Mop::Les) && !touches(code[at - 1], AX)) --at;
+        Ins first = number == 0 ? make(Mop::Xor, size, ax, ax) : make(Mop::Mov, size, ax, immediate(number));
+        first.whole = size == 1;
+        code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), first);
         i = last + 1;
+    }
+}
+
+// What a comparison or a number put in a register says of the register: the register instead of the same number after it.
+void use_known_numbers(Body& body) {
+    std::vector<Ins>& code = body.code;
+    const auto word = [](const Operand& o) { return o.is_register() && !is_segment(o.reg) && o.part == Operand::Part::Word; };
+    const auto equality = [](const Ins& ins) { return ins.op == Mop::JumpIf && (ins.condition == Condition::Equal || ins.condition == Condition::NotEqual); };
+    // `cmp ax, 1` of a value nothing needs afterwards: `dec ax`
+    {
+        const Liveness live(code, body.labels, kFirstVirtual);
+        for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+            Ins& ins = code[i];
+            if (ins.op != Mop::Cmp || ins.size != 2 || !word(ins.a) || !ins.b.is_constant() || (ins.b.value != 1 && ins.b.value != -1) || !equality(code[i + 1])) continue;
+            if (ins.of_variable) continue;
+            if (live.after(i + 1, ins.a.reg) || live.after(i + 1, FLAGS)) continue;
+            ins.op = ins.b.value == 1 ? Mop::Dec : Mop::Inc;
+            ins.b = {};
+        }
+    }
+    using Known = std::vector<std::pair<Reg, std::int32_t>>;
+    Known known;
+    const auto forget = [&](Reg r) { std::erase_if(known, [&](const auto& k) { return k.first == r; }); };
+    const auto holds = [&](std::int32_t number) {
+        const auto it = std::find_if(known.begin(), known.end(), [&](const auto& k) { return k.second == number; });
+        return it == known.end() ? kNoReg : it->first;
+    };
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        Ins& ins = code[i];
+        if (ins.op == Mop::Label || ins.op == Mop::Call || ins.op == Mop::CallThrough) {
+            known.clear();
+            continue;
+        }
+        if (ins.op == Mop::JumpIf && ins.condition == Condition::NotEqual && i > 0) {   // past it they were equal
+            const Ins& before = code[i - 1];
+            const bool nothing = (before.op == Mop::Or || before.op == Mop::Test) && before.a == before.b;
+            if (before.size == 2 && word(before.a) && (nothing || (before.op == Mop::Cmp && before.b.is_constant()))) known.emplace_back(before.a.reg, nothing ? 0 : before.b.value);
+        }
+        if (ins.op == Mop::JumpIf || ins.op == Mop::Jump) continue;
+        if (ins.size == 2) {
+            Operand* const number = ins.op == Mop::Push && ins.a.is_constant() ? &ins.a : (ins.op == Mop::Mov || ins.op == Mop::Cmp) && ins.a.is_memory() && ins.b.is_constant() ? &ins.b : nullptr;
+            if (number)
+                if (const Reg r = holds(number->value); r != kNoReg) *number = in(r);
+        }
+        for (const Reg r : effects_of(ins).writes) forget(r);
+        if (ins.size == 2 && word(ins.a)) {
+            if (ins.op == Mop::Mov && ins.b.is_constant()) known.emplace_back(ins.a.reg, ins.b.value);
+            else if ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a == ins.b) known.emplace_back(ins.a.reg, 0);
+        }
     }
 }
 
@@ -803,9 +866,10 @@ void tidy(Body& body, const std::vector<bool>& is_private) {
     }
     for (int n = 0; n < body.labels && bring_nearer(body); ++n) shorten_jumps(body);
     step_after(body);
-    store_nothing(body);
-    share_nothing(body);
     drop_tests(body);
+    use_known_numbers(body);
+    share_number(body);
+    share_nothing(body);
     LateLoads(body).run();
     join_two(body);
     choose_forms(body);

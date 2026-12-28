@@ -862,7 +862,7 @@ private:
             }
             Operand v = value(a);
             if (v.is_immediate()) v = fresh(a);
-            emit(Mop::Cmp, size, v, value(b));
+            emit(Mop::Cmp, size, v, value(b)).of_variable = v.is_register() && is_virtual(v.reg) && of(v.reg).local >= 0;
             return condition_of(e.relation, with_sign);
         }
         const auto widened = [](const Node& n) { return n.op == Op::Cast && size_of(n.type) == 2 && size_of(n.a->type) == 1; };

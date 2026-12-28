@@ -194,7 +194,8 @@ MachineCode make_code(Function& f) {
             int g = left[i];
             const Use& u = uses[i];
             const bool far = f.locals[i].type == Type::Far;
-            if (far && u.points < 2 && g < 4) continue;
+            const bool kept_result = u.given_by_call && !f.locals[i].parameter && u.points > 0;   // (what a call gave, used later)
+            if (far && u.points < 2 && g < 4 && !kept_result) continue;
             if (f.locals[i].parameter && u.writes == 0 && u.points == 0 && u.again == 0 && g < 4) continue;
             if (f.locals[i].parameter && f.locals[i].size == 1) continue;   // (a byte that is passed stays where it is)
             if (f.locals[i].parameter && u.writes == 0 && u.reads == 1 && !u.in_loop && g < 4) continue;   // (loaded where it is used)
