@@ -167,8 +167,11 @@ public:
         std::set<std::uint64_t> leaves;           // the functions whose EAX is still there as it ends: called last, or gone on into
         std::set<std::uint64_t> passes;           // the functions whose EDX it gives back as its own: called right before it ends, or gone on into
         bool stub = false;                        // an import's `jmp [slot]`
+        // Of EBX, ESI and EDI (bits 1, 2 and 4), which a C function gives back as they were: those it puts something in, and those it keeps on the stack.
+        unsigned puts = 0, keeps = 0;
     };
     Uses uses(std::uint64_t start) const;
+    static void registers_kept(const std::vector<Assembly32::Line>& body, Uses& out);   // `puts` and `keeps`
     void values_read(const std::vector<Assembly32::Line>& body, Uses& out) const;   // `reads` and `leaves`, of a function's lines
     // Whether it takes a number off the floating-point stack that it did not put there: what C calls it with is on the other stack.
     bool takes_floats(std::uint64_t start) const;

@@ -232,6 +232,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                     (all.*set).merge(more.*set);
                 for (const auto set : {&Pieces32::Uses::imports, &Pieces32::Uses::given, &Pieces32::Uses::pushed}) (all.*set).merge(more.*set);
                 for (const auto flag : {&Pieces32::Uses::object, &Pieces32::Uses::pointer, &Pieces32::Uses::frame_chain, &Pieces32::Uses::segments, &Pieces32::Uses::flags}) all.*flag = all.*flag || more.*flag;
+                all.puts |= more.puts;
+                all.keeps |= more.keeps;
                 for (const auto& [called, words] : more.cleaned) {
                     const auto [known, first] = all.cleaned.try_emplace(called, words);
                     if (!first) known->second = std::min(known->second, words);
@@ -322,6 +324,34 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 by_code.try_emplace(to, "it is handed a number in ECX or EDX");
             }
             for (const std::uint64_t to : uses.entered) by_code.try_emplace(to, "it is entered in the middle, a distance from its beginning");
+        }
+        // A C function gives EBX, ESI and EDI back as they were, and takes it that what it calls does. One of KERNEL32's gives the number of a drive in EBX: as C
+        // it gave none, every drive was one of the network's, and Windows 95 kept the short names of its folders. So such a function stays assembly, and what
+        // calls it as well; where that does not keep the register either, its callers with it.
+        std::map<std::uint64_t, std::pair<unsigned, unsigned>> registers;   // {function: (what is not as it was when it ends, what it keeps)}
+        std::map<std::uint64_t, std::vector<std::uint64_t>> called_by;
+        std::vector<std::uint64_t> changed;
+        std::set<std::uint64_t> handlers;   // (inside a function, whose registers they are)
+        for (const auto& [function, places] : own_pieces) handlers.insert(places.begin(), places.end());
+        for (const std::uint64_t start : starts) {
+            if (handlers.contains(start)) continue;
+            const Pieces32::Uses uses = uses_of(start);
+            registers[start] = {uses.puts & ~uses.keeps, uses.keeps};
+            if (registers[start].first != 0) changed.push_back(start);
+            for (const std::uint64_t to : uses.branches) called_by[to].push_back(start);
+        }
+        while (!changed.empty()) {
+            const std::uint64_t function = changed.back();
+            changed.pop_back();
+            by_code.try_emplace(function, "it does not give EBX, ESI or EDI back as it was");
+            for (const std::uint64_t caller : called_by[function]) {
+                by_code.try_emplace(caller, "it calls one that does not give EBX, ESI or EDI back as it was");
+                auto& [left, kept] = registers[caller];
+                const unsigned now = left | (registers[function].first & ~kept);
+                if (now == left) continue;
+                left = now;
+                changed.push_back(caller);
+            }
         }
         // (KERNEL32 multiplies and subtracts 64 bits in functions of its own. As C they gave 32: every time of a file was off by the time zone's upper half)
         const auto gives_64 = [&](std::uint64_t function) {

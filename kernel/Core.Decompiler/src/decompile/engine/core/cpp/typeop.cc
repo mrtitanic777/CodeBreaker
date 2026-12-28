@@ -964,7 +964,7 @@ Datatype *TypeOpEqual::getInputCast(const PcodeOp *op,int4 slot,const CastStrate
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
   othertype = op->getIn(slot)->getHighTypeReadFacing(op);
-  return castStrategy->castStandard(reqtype,othertype,false,false);
+  return castStrategy->castStandard(reqtype,othertype,castStrategy->isPromotedApart(op),false);
 }
 
 Datatype *TypeOpEqual::propagateType(Datatype *alttype,PcodeOp *op,Varnode *invn,Varnode *outvn,
@@ -1028,7 +1028,7 @@ Datatype *TypeOpNotEqual::getInputCast(const PcodeOp *op,int4 slot,const CastStr
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
   othertype = op->getIn(slot)->getHighTypeReadFacing(op);
-  return castStrategy->castStandard(reqtype,othertype,false,false);
+  return castStrategy->castStandard(reqtype,othertype,castStrategy->isPromotedApart(op),false);
 }
 
 Datatype *TypeOpNotEqual::propagateType(Datatype *alttype,PcodeOp *op,Varnode *invn,Varnode *outvn,

@@ -341,6 +341,8 @@ struct PeDescription {
     std::map<Va, std::string> names;                      // {va: name}
     std::set<std::string> in_ecx;                         // names of its functions that take an argument in ECX
     std::map<std::string, NumberedImport> by_number;      // the C name an import by number is called by
+    // The bytes of arguments removed by each import whose C name is not its own (C++'s `?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z`), by the C name.
+    std::map<std::string, std::int64_t> renamed;
 };
 
 // {va: name}: an export's own name, else sub_<rva>. A name also used by an import of this module stays with the import
@@ -355,6 +357,8 @@ std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated
 std::map<Va, std::string> decorated_names(const formats::ne::Module& module);
 // {symbol: name} for a 16-bit module's imports by number: the symbol the C text uses (`USER_91`) and the real name.
 std::map<std::string, std::string> import_names16(const formats::ne::Module& module, Knowledge& knowledge);
+// Whether a decorated C++ name says that the caller takes the arguments off the stack (`??3@YAXPAX@Z`: __cdecl).
+bool caller_cleans(std::string_view name);
 // Write the description of a PE module for the native program. `ppc` is given for a PowerPC image. UnsupportedError for a
 // machine type with no language.
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,

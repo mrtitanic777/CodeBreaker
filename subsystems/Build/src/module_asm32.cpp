@@ -526,6 +526,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (put || out.wide.contains(*called)) called.reset();
     }
     values_read(body, out);
+    registers_kept(body, out);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     // (nor a number in ECX or EDX: USER32's `mov cl, 47h / jmp` into the common part of its calls. DestroyIcon's C had no number, and Explorer crashed)
     static const Regex number(R"(^(?:e?cx|c[lh]|e?dx|d[lh]),\s*(?:strict\s+)?(?:byte\s+|word\s+|dword\s+)?(?:0x[0-9a-fA-F]+|[0-9]+)$)");
@@ -583,6 +584,44 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         });
     }
     return out;
+}
+
+void Pieces32::registers_kept(const std::vector<Assembly32::Line>& body, Uses& out) {
+    const auto bit = [](std::string_view name) -> unsigned {
+        static constexpr std::array<std::pair<std::string_view, unsigned>, 8> kNames = {{{"ebx", 1}, {"bx", 1}, {"bl", 1}, {"bh", 1}, {"esi", 2}, {"si", 2}, {"edi", 4}, {"di", 4}}};
+        const auto it = std::ranges::find(kNames, name, &std::pair<std::string_view, unsigned>::first);
+        return it == kNames.end() ? 0U : it->second;
+    };
+    for (const Assembly32::Line& line : body) {
+        if (line.label) continue;
+        std::string_view text = line.text;
+        if (mnemonic_of(text) == "db") {   // (an instruction written as bytes, which its comment has)
+            const std::size_t comment = text.find("; ");
+            if (comment == std::string_view::npos) continue;
+            text.remove_prefix(comment + 2);
+        }
+        std::string_view m = mnemonic_of(text), operands = text::trim(text.substr(text.find(m) + m.size()));
+        if (m.starts_with("rep") || m == "lock") {
+            m = mnemonic_of(operands);
+            operands = text::trim(operands.substr(operands.find(m) + m.size()));
+        }
+        const std::size_t comma = operands.find(',');
+        const std::string_view first = text::trim(operands.substr(0, comma)), second = comma == std::string_view::npos ? std::string_view() : text::trim(operands.substr(comma + 1));
+        if (m.starts_with("pusha")) out.keeps |= 7;
+        else if (m == "push") out.keeps |= first.size() == 3 ? bit(first) : 0;
+        else if (m.starts_with("mov") && first.find('[') != std::string_view::npos && (first.find("esp") != std::string_view::npos || first.find("ebp") != std::string_view::npos))
+            out.keeps |= second.size() == 3 ? bit(second) : 0;
+        if (m.starts_with("movs") && !m.starts_with("movsx")) out.puts |= 6;
+        else if (m.starts_with("cmps")) out.puts |= 6;
+        else if (m.starts_with("lods")) out.puts |= 2;
+        else if (m.starts_with("stos") || m.starts_with("scas")) out.puts |= 4;
+        else if (m == "cpuid") out.puts |= 1;
+        else if (m == "xchg") out.puts |= bit(first) | bit(second);
+        else if (m != "push" && m != "cmp" && m != "test" && m != "call" && m != "jmp" && m != "bt" && m != "mul" && m != "div" && m != "idiv" && !(m == "imul" && comma == std::string_view::npos) &&
+                 first != second && !(m == "lea" && second.starts_with("[" + std::string(first)) && (second.size() == 5 || second.ends_with("+ 0]"))))
+            out.puts |= bit(first);   // (`mov edi, edi` and `lea esi, [esi]` only fill space)
+        else if (first == second && (m == "xor" || m == "sub" || m == "sub_" || m == "xor_" || m == "sbb" || m == "sbb_")) out.puts |= bit(first);
+    }
 }
 
 // Whether an instruction reads or writes an element of a table by its number, `[edi*4 + table]`: written so, or as bytes with the instruction in the comment.

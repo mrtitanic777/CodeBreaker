@@ -1146,8 +1146,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14519,
-      "publicHeaderLines": 2374,
+      "lines": 14546,
+      "publicHeaderLines": 2375,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1084
     },
@@ -1182,8 +1182,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 33687,
-      "publicHeaderLines": 2692,
+      "lines": 33783,
+      "publicHeaderLines": 2695,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1259,8 +1259,8 @@
       "exports": [],
       "linked": true,
       "files": 116,
-      "lines": 42682,
-      "publicHeaderLines": 3936,
+      "lines": 42768,
+      "publicHeaderLines": 3945,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -2325,7 +2325,7 @@
       "exports": [],
       "linked": true,
       "files": 227,
-      "lines": 48576,
+      "lines": 48578,
       "publicHeaderLines": 5351,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2485
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1649749,
+    "lines": 1649960,
     "exports": 112
   }
 }

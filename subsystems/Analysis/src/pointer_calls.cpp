@@ -493,6 +493,15 @@ struct Solver {
 }  // namespace
 
 bool hands_on(const Function& function) {
+    const auto through_far_pointer = [](const Instruction& in) {   // (`call far [402000h]`)
+        return in.mnemonic == "lcall" && !in.operands.empty() && in.operands[0].kind == Operand::Kind::Memory && in.operands[0].base.empty() && in.operands[0].index.empty();
+    };
+    if (function.insns.size() >= 2) {
+        const Instruction& number = function.insns[0];
+        if (number.mnemonic == "mov" && number.operands.size() == 2 && is_register(number.operands[0], "eax") && number.operands[1].kind == Operand::Kind::Immediate &&
+            through_far_pointer(function.insns[1]))
+            return true;
+    }
     for (const Instruction& in : function.insns) {
         if (in.mnemonic == "pop" && !in.operands.empty()) {
             const Operand& to = in.operands[0];

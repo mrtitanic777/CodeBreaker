@@ -947,6 +947,27 @@ CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_numb
     CB_CHECK_EQ(dt_has(text, "stack0xfff8 >> 0x10") && !dt_has(text, "*)stack0xfff8") ? string() : text, string());
 });
 
+// WINHLP32's 41210C: a word of a record, copied and never counted with, compared with FFFFh. Written as an unsigned number it is never -1, and the C compiler
+// left the test out: Windows 95's first start said it could not open WINDOWS.CNT.
+CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [esp+4] / mov ecx, [esp+8] / mov dx, [ecx] / mov [ecx+9], dx / mov dx, [ecx+7] / mov [eax+9], dx / cmp word [ecx+9], -1 / jne no /
+    // mov eax, 1 / ret 8 / no: xor eax, eax / ret 8
+    const cb::Bytes code = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x4C, 0x24, 0x08, 0x66, 0x8B, 0x11, 0x66, 0x89, 0x51, 0x09, 0x66, 0x8B, 0x51, 0x07, 0x66, 0x89, 0x50, 0x09,
+                            0x66, 0x83, 0x79, 0x09, 0xFF, 0x75, 0x08, 0xB8, 0x01, 0, 0, 0, 0xC2, 0x08, 0, 0x33, 0xC0, 0xC2, 0x08, 0};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t2b\nF\t10000000\tasks\t8\t__stdcall\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "(int2)a2->f_9 == -1") || dt_has(text, "a2->f_9 == 0xffff") ? string() : text, string());
+});
+
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
 // written there each time round.
 CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {

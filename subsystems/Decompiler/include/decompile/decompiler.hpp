@@ -75,7 +75,7 @@ using core16::FunctionNotes;
 using Va = std::int64_t;
 
 // Bump when what is fed to / taken from the native program changes: results kept under another revision are not used.
-inline constexpr int kRevision = 34;
+inline constexpr int kRevision = 35;
 // Instructions a function may have, tried again when the first limit stops it.
 inline constexpr std::int64_t kLargeInstructionLimit = 200000;
 // Functions to a process of the native program, and what the governor counts for each (the program's own budget).
@@ -326,6 +326,7 @@ public:
     struct ModuleRun {
         Run run;
         std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
+        std::map<std::string, std::int64_t> renamed;                // the bytes removed by imports whose C name is not their own
     };
     ModuleRun run_module(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir,
                          const RunOptions& options = {});

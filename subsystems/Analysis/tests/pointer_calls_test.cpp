@@ -210,4 +210,21 @@ CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own
     CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
 });
 
+// The same with the service's number in the function itself (KERNEL32's BFF713E2).
+CB_TEST("analyze.pointer_calls.a_function_that_has_the_services_number_hands_on_too", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 3 / push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xE8, 0x02, 0, 0, 0});           // call gate
+    a.ret();
+    a.raw({0xCC});
+    const Va gate = a.here();
+    a.raw({0xB8, 0x01, 0, 0x01, 0});        // gate: mov eax, 10001h
+    a.raw({0x2E, 0xFF, 0x1D, 0, 0x20, 0x40, 0});   // call far cs:[402000h]
+    a.ret();
+    const auto found = calls(a, nullptr, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(!found.at(one).caller_removes);
+});
+
 }  // namespace pointer_calls_test

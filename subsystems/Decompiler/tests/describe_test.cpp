@@ -25,6 +25,7 @@
 
 namespace dsc = cb::decompile::describe;
 namespace formats = cb::formats;
+using cb::ByteView;
 using cb::Bytes;
 using std::string;
 
@@ -1434,4 +1435,14 @@ CB_TEST("decompile.describe.a_decorated_name_says_the_prototype_of_an_x64_functi
     CB_CHECK(!dsc::x64_prototype_of_decorated("?h@@YAXVFoo@@@Z").has_value());   // a class by value: left to the analysis
     CB_CHECK(!dsc::x64_prototype_of_decorated("?_Xlen_string@std@@YAXXZ").has_value());
     CB_CHECK(!dsc::x64_prototype_of_decorated("memcpy").has_value());
+});
+
+CB_TEST("decompile.describe.a_decorated_name_says_who_removes_the_arguments", [] {
+    CB_CHECK(dsc::caller_cleans("??2@YAPAXI@Z"));   // operator new, operator delete, a function given and returning a function
+    CB_CHECK(dsc::caller_cleans("??3@YAXPAX@Z"));
+    CB_CHECK(dsc::caller_cleans("?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z"));
+    CB_CHECK(dsc::caller_cleans("?terminate@@YAXXZ"));
+    CB_CHECK(!dsc::caller_cleans("?AfxMessageBox@@YGHPBDII@Z"));   // __stdcall
+    CB_CHECK(!dsc::caller_cleans("?Attach@CWnd@@QAEHPAUHWND__@@@Z"));   // __thiscall
+    CB_CHECK(!dsc::caller_cleans("malloc"));   // (nothing said)
 });

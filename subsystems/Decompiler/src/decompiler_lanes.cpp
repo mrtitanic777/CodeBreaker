@@ -883,6 +883,7 @@ c_text::Decompiled Decompiler::raw(const std::filesystem::path& module, std::spa
         out.by_va = std::move(r.by_va);
         out.notes = std::move(r.notes);
         out.numbered = std::move(d.by_number);
+        out.renamed = std::move(d.renamed);
         out.described = d.names;
         return out;
     }
@@ -899,6 +900,7 @@ c_text::Decompiled Decompiler::raw_x86(const std::filesystem::path& module, std:
     out.notes = std::move(r.run.notes);
     out.packed = std::move(r.run.packed);
     out.numbered = std::move(r.numbered);
+    out.renamed = std::move(r.renamed);
     return out;
 }
 
@@ -937,6 +939,7 @@ c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& modul
     out.notes = std::move(r.notes);
     out.packed = std::move(r.packed);
     out.numbered = std::move(description.by_number);
+    out.renamed = std::move(description.renamed);
     return out;
 }
 
@@ -947,6 +950,7 @@ Decompiler::ModuleRun Decompiler::run_module(const std::filesystem::path& module
     ModuleRun out;
     out.run = run(description.path, {}, options);
     out.numbered = std::move(description.by_number);
+    out.renamed = std::move(description.renamed);
     return out;
 }
 
@@ -999,6 +1003,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     out.by_va = std::move(r.by_va);
     out.notes = std::move(r.notes);
     out.numbered = described->description.by_number;
+    out.renamed = described->description.renamed;
     out.tries = described->tries;
     return c_text::compilable32(*this, module, std::move(out));
 }

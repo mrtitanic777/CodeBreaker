@@ -107,6 +107,10 @@ std::string Built::report() const {
         const auto same_end = std::count_if(ran.begin(), ran.end(), [](const RanExport& r) { return r.same; });
         out.push_back(std::format("  runs        {} exported functions called with zero arguments: {} returned, {} did what the original does (same end, same result)",
                                   ran.size(), returned, same_end));
+        std::vector<std::string> others;
+        for (const RanExport& r : ran)
+            if (!r.same) others.push_back(r.rebuilt == r.original ? r.name + " (another result)" : std::format("{} (ours: {}, the original: {})", r.name, r.rebuilt, r.original));
+        if (!others.empty()) out.push_back("              NOT as the original: " + first_of(others, 8));
     }
     if (source_form) {
         std::string line = std::format("  source      {}: {} imports, {} functions, {} globals, {} parameters and {} locals named", fs::to_text(*source_form),

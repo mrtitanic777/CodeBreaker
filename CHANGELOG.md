@@ -111,6 +111,16 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     - The C compiler inside CodeBreaker no longer loses the caller's EBX, ESI and EDI when an exception is caught, and an exception in a handler goes to the
       `__try` around it: it came back to the same handler until the program died.
     - The check loads the constants and tables of the rebuilt program, and calls a module's own functions where the C names them, not the library's of that name.
+  - A function that does not give EBX, ESI or EDI back as they were stays assembly, and so do those that call it and rely on that: C keeps the three.
+    The rebuilt KERNEL32 took every drive for one it did not know, and made long folder names wrong at Windows 95's first start.
+  - A word or byte of a record that is compared with a negative number is read with its sign where nothing else says what it is. As an unsigned number it is
+    never -1, and the C compiler left the test out: the rebuilt Windows Help could not open its own contents file.
+  - More of KERNEL32 and GDI32 is C again, VirtualAlloc among it: calls into the drivers through a gate that is given the service's number, and registers of
+    which only the lower half is used.
+  - C++ functions of the C runtime that a 32-bit program imports, `new` and `delete` among them, are declared as they take their arguments. The rebuilt
+    MFC30.DLL left the stack wrong at each such call, and WordPad, Paint and the Font Viewer of Windows 95 crashed when they started.
+  - The report of a build names the exported functions that do not end as the original's do; it only counted them. `CB_LOG` and `CB_LOG_TIME` work: no program
+    read them.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

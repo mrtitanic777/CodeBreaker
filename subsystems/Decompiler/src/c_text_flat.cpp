@@ -201,6 +201,19 @@ bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8
 
 }  // namespace
 
+std::string without_leftover_halves(std::string text) {
+    static const Regex half(R"(\((u?int2|xunknown2)\)\(\(uint4\)unaff_E(?:BX|SI|DI) >> 0x10\))");
+    if (text.find("unaff_E") == std::string::npos || !half.test(text)) return text;
+    text = half.replace_all(text, [](const RegexMatch& m) { return "(" + std::string(m.group(1)) + ")0"; });
+    for (const std::string_view name : {"unaff_EBX", "unaff_ESI", "unaff_EDI"}) {
+        const std::size_t at = text.find(name);
+        if (at == std::string::npos || text.find(name, at + 1) != std::string::npos) continue;
+        const std::size_t line = text.rfind('\n', at) + 1, end = text.find('\n', at);
+        if (end != std::string::npos && text.compare(at + name.size(), end - at - name.size(), ";") == 0 && text.find_first_of("=(", line) > at) text.erase(line, end + 1 - line);
+    }
+    return text;
+}
+
 // ---- 32-bit ---------------------------------------------------------------------------------------------------
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
@@ -386,6 +399,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& n : used) {
         std::optional<std::int64_t> pop;
         if (const auto it = got.numbered.find(n); it != got.numbered.end()) pop = it->second.pop;
+        else if (const auto by_c_name = got.renamed.find(n); by_c_name != got.renamed.end()) pop = by_c_name->second;   // (no library knows it by the C name)
         else if (const auto bytes = services.argument_bytes(imports.at(n), n)) pop = *bytes;
         decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "();");
     }
@@ -489,6 +503,10 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         c_calls = true;
     }
     if (c_calls) preamble += "typedef int __cdecl ccode();\n";
+
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr && text->find("unaff_E") != std::string::npos)
+            if (std::string without = without_leftover_halves(*text); without != *text) out.insert_or_assign(name, std::move(without));
 
     // Each `__try` the decompiler was shown, in its own words.
     for (const auto& [va, frame] : got.tries) {

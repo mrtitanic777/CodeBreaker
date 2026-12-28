@@ -487,6 +487,25 @@ CB_TEST("build.module_asm32.a_piece_of_a_function_behind_the_last_one_is_not_the
     CB_CHECK(o.source.find("L1020:") == std::string::npos);
 });
 
+// KERNEL32's BFF752F8 gives the number of a drive in EBX, which C cannot: what a function puts something in without keeping what was there.
+CB_TEST("build.module_asm32.the_registers_a_function_does_not_give_back_are_seen", [] {
+    const auto of = [](std::initializer_list<const char*> body) {
+        Assembly32 a;
+        std::uint64_t at = 0x1000;
+        a.lines.push_back({at, 0, true, "L1000:"});
+        for (const char* text : body) a.lines.push_back({at++, 0, false, std::string("    ") + text});
+        const Pieces32::Uses uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+        return std::pair(uses.puts, uses.keeps);
+    };
+    using Bits = std::pair<unsigned, unsigned>;   // (EBX 1, ESI 2, EDI 4)
+    CB_CHECK(of({"mov bl, byte [eax]", "ret"}) == Bits(1, 0));
+    CB_CHECK(of({"push ebx", "mov_ ebx, eax", "pop ebx", "ret"}) == Bits(1, 1));
+    CB_CHECK(of({"push esi", "push edi", "rep movsd", "pop edi", "pop esi", "ret"}) == Bits(6, 6));
+    CB_CHECK(of({"mov dword [esp + 0x4], esi", "sub_ esi, esi", "ret"}) == Bits(2, 2));
+    CB_CHECK(of({"db 0x64,0x8b,0x1d,0,0,0,0          ; mov ebx, dword ptr fs:[0]", "ret"}) == Bits(1, 0));
+    CB_CHECK(of({"mov edi, edi", "lea esi, [esi]", "cmp ebx, 1", "push dword [ebx]", "mov dword [esi], edi", "ret"}) == Bits(0, 0));
+});
+
 // KERNEL32's row of returns behind its handler of a fault: only the first was kept, and RealAudio Player crashed.
 CB_TEST("build.module_asm32.a_function_entered_at_a_distance_is_seen_and_kept_whole", [] {
     Assembly32 a;
