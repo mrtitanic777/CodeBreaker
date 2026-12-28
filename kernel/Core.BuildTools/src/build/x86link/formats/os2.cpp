@@ -37,7 +37,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
+#include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 #include "wio.h"
 #include "build/x86link/link/linkstd.h"
@@ -262,52 +264,51 @@ static void AssignOrdinals(Link& link)
     }
 }
 
-static unsigned long WriteChainedRelocs(Link& link,  group_entry *group, unsigned long seg_start, unsigned long relocsize )
-/***********************************************************************************************************
- * CodeBreaker (OPTION SELECTORFIXUPS): a selector to a segment of the module, wherever it is
- * wanted, is one record and a chain through the places -- each holds where the next is, the
- * last 0FFFFh -- as the original linker wrote them (KRNL386 follows them itself)
+static bool Chains( const os2_reloc_item &item )
+/***********************************************
+ * whether other places that want the same may follow this one in a chain
  */
 {
-    unsigned long   n, i, j, kept, at;
-    unsigned_16     next;
+    if( item.reloc_type == INTERNAL_REFERENCE )
+        return( item.fixtype == OSF_SOURCE_SEG );
+    return( ( item.reloc_type == IMPORTED_ORDINAL || item.reloc_type == IMPORTED_NAME )
+      && ( item.fixtype == OSF_SOURCE_SEG || item.fixtype == OSF_SOURCE_PTR_32 || item.fixtype == OSF_SOURCE_OFF_16 ) );
+}
 
-    n = relocsize / sizeof( os2_reloc_item );
-    std::vector<os2_reloc_item> items( n );
+static unsigned long WriteChainedRelocs(Link& link,  group_entry *group, unsigned long seg_start, unsigned long relocsize )
+/***********************************************************************************************************
+ * CodeBreaker (OPTION SELECTORFIXUPS): a selector to a segment of the module, or a function of
+ * another module, wherever it is wanted, is one record and a chain through the places -- each
+ * holds where the next is, the last 0FFFFh -- as the original linker wrote them (KRNL386 follows
+ * them itself). A record for each place made SHELL.DLL 7 KB longer, NETDI.DLL 17
+ */
+{
+    std::vector<os2_reloc_item>                             items( relocsize / sizeof( os2_reloc_item ) );
+    std::vector<os2_reloc_item>                             kept;
+    std::map<std::tuple<int, int, int, int>, unsigned_16>   last;   /* what is wanted -> the last place that wants it */
+
     CopyRelocList(link,  group->g.reloclist, items.data() );
-    kept = 0;
-    at = PosLoad(link);
-    for( i = 0; i < n; i++ ) {
-        if( items[i].fixtype == 0xFF )      /* (taken into an earlier chain) */
-            continue;
-        if( items[i].reloc_type == INTERNAL_REFERENCE && items[i].fixtype == OSF_SOURCE_SEG ) {
-            /* the others to the same segment, after this one, in its chain */
-            for( j = i + 1; j < n; j++ ) {
-                if( items[j].reloc_type == INTERNAL_REFERENCE && items[j].fixtype == OSF_SOURCE_SEG
-                  && items[j].put.internal.grp_num == items[i].put.internal.grp_num ) {
-                    break;
-                }
-            }
-            {
-                unsigned long   last = i;
-                for( ; j < n; j++ ) {
-                    if( items[j].reloc_type == INTERNAL_REFERENCE && items[j].fixtype == OSF_SOURCE_SEG
-                      && items[j].put.internal.grp_num == items[i].put.internal.grp_num ) {
-                        next = items[j].reloc_offset;
-                        SeekLoad(link,  seg_start + items[last].reloc_offset );
-                        WriteLoad(link,  &next, 2 );
-                        items[j].fixtype = 0xFF;
-                        last = j;
-                    }
-                }
+    const unsigned long at = PosLoad(link);
+    for( const os2_reloc_item &item : items ) {
+        if( Chains( item ) ) {
+            const bool  internal = item.reloc_type == INTERNAL_REFERENCE;
+            const int   module = internal ? item.put.internal.grp_num : item.put.ordinal.modref_idx;
+            const int   entry = internal ? 0 : item.put.ordinal.ord_num;    /* (or where its name is) */
+            const auto  [place, is_first] = last.try_emplace( { item.fixtype, item.reloc_type, module, entry }, item.reloc_offset );
+            if( !is_first ) {
+                const unsigned_16   next = item.reloc_offset;
+                SeekLoad(link,  seg_start + place->second );
+                WriteLoad(link,  &next, 2 );
+                place->second = next;
+                continue;
             }
         }
-        items[kept++] = items[i];
+        kept.push_back( item );
     }
     SeekLoad(link,  at );
-    WriteLoadU16(link,  kept );
-    WriteLoad(link,  items.data(), kept * sizeof( os2_reloc_item ) );
-    return( kept * sizeof( os2_reloc_item ) );
+    WriteLoadU16(link,  kept.size() );
+    WriteLoad(link,  kept.data(), kept.size() * sizeof( os2_reloc_item ) );
+    return( kept.size() * sizeof( os2_reloc_item ) );
 }
 
 static unsigned long WriteOS2Relocs(Link& link,  group_entry *group, unsigned long seg_start )

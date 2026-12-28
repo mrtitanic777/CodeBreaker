@@ -152,6 +152,34 @@ CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_mo
     stdfs::remove_all(folder, ec);
 });
 
+// As Microsoft's linker does it: one record for each function called, however often, and the places in a chain.
+CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation", [] {
+    if (!x86cc::available() || !x86link::available()) return;
+    std::error_code ec;
+    const stdfs::path folder = fresh("ln-chain");
+    fs::write_text(folder / "t.c", "extern int __far __pascal ONE(int);\nextern int __far __pascal TWO(int);\nextern int __far __pascal NAMED(int);\n"
+                                   "int __far f(int a) { return ONE(1) + TWO(2) + ONE(a) + NAMED(3) + ONE(4) + NAMED(a); }\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-fo=t.obj", "t.c"}, folder).exit_code, 0);
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_, selectorfixups\nfile t.obj\n"
+                                     "import ONE KERNEL.1\nimport TWO KERNEL.2\nimport NAMED KERNEL.NAMED\n");
+    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
+    const formats::ne::Segment code = made.segments().at(0);
+    const ByteView file = made.data();
+    const auto word = [&](std::size_t at) { return static_cast<std::size_t>(file[at]) | static_cast<std::size_t>(file[at + 1]) << 8; };
+    const std::size_t records = code.file_offset + code.length;
+    CB_CHECK_EQ(word(records), std::size_t{3});
+    std::vector<std::size_t> places;
+    for (std::size_t n = 0; n < word(records); ++n) {
+        std::size_t count = 1;
+        for (std::size_t at = word(records + 2 + 8 * n + 2); word(code.file_offset + at) != 0xFFFF && count < 10; ++count) at = word(code.file_offset + at);
+        places.push_back(count);
+    }
+    std::sort(places.begin(), places.end());
+    CB_CHECK(places == (std::vector<std::size_t>{1, 2, 3}));
+    stdfs::remove_all(folder, ec);
+});
+
 // The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
 // make changes these too, on every system alike.)
 CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {
