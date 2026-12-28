@@ -1122,6 +1122,16 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
 
         bool original_returned = false;
         bool original_pops = false;    // the original has been seen to remove the bytes it is known to take
+        // The inputs not judged, for the original writes over its own return address on them and the two differ: where it went, and the difference. What ours does
+        // there may be a fault of its own, so the function passes only where a run on which both came to their ends went the same way.
+        std::vector<std::pair<std::set<std::uint64_t>, std::string>> overruns;
+        std::set<std::set<std::uint64_t>> ended;
+        const auto in_function = [&](const std::set<std::uint64_t>& path) {
+            std::set<std::uint64_t> out;
+            if (orig_trace != nullptr)
+                std::copy(path.lower_bound(orig_trace->code_base + std::uint64_t{ooff}), path.lower_bound(orig_trace->code_base + std::uint64_t{later}), std::inserter(out, out.end()));
+            return out;
+        };
         std::optional<std::string> faulting_difference;   // what the first run to fault on both sides left otherwise
         bool original_keeps = false;   // the original has been seen to give SI, DI and DS back
         bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
@@ -1165,7 +1175,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             // An input on which the original writes over its own return address -- a text with no end copied into 128 bytes, NETDI's 16:068A -- is no behavior to
             // match: what lies in the way is the compiler's order of the locals. (Unless it returns on no input at all, and the two differ.)
             if (fa.overran && fa.print.exit != "ret") {
-                if (const std::optional<std::string> d = gate_difference(fa.print, fb); d && !faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
+                if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                    if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
+                    overruns.emplace_back(in_function(went), gate_input_text(v) + ": " + *d);
+                }
                 return std::nullopt;
             }
             // (nor one on which it would, given the time: ours has written over its own already, and the original was cut off on the way there. NETDI's 5:12A8
@@ -1175,10 +1188,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     const emulate::Run kept = last_orig;
                     const std::shared_ptr<const w16::Trace16> kept_trace = orig_trace;
                     longer = 16;
-                    bool overruns = false;
+                    bool overran = false;
                     try {
                         const Original on = original_run(v, v.noisy ? noisy : Bytes(), nullptr);
-                        overruns = on.overran && on.print.exit != "ret";
+                        overran = on.overran && on.print.exit != "ret";
                     } catch (const NotFoundError&) {
                         throw;
                     } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
@@ -1186,7 +1199,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     longer = 1;
                     last_orig = kept;
                     orig_trace = kept_trace;
-                    if (overruns) {
+                    if (overran) {
+                        overruns.emplace_back(in_function(went), gate_input_text(v) + ": " + *d);
                         if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
                         return std::nullopt;
                     }
@@ -1371,6 +1385,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
             }
             agreed.insert(went.begin(), went.end());
+            if (fa.print.exit == "ret" && fb.exit == "ret") ended.insert(in_function(went));
             if (diverging && (!last_same || fa.print.calls.size() > std::get<1>(*last_same).calls.size())) last_same.emplace(gate_input_text(v), fa.print, fb);
             // A local it reads and never set: both sides find the same bytes below their frames, so a store the C lost (SUWIN's 2:7DDE: the first word
             // of a table its loop reads, cut as dead) reads the same nothing on both. Run once more with other bytes there: a function whose original
@@ -1582,6 +1597,13 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         if (!verdict && faulting_difference && !original_returned) verdict = Isolated16Answer{name, store::Verdict::Divergent, *faulting_difference};
         if (verdict) {
             answers.push_back(*verdict);
+            continue;
+        }
+        const auto unjudged = std::find_if(overruns.begin(), overruns.end(), [&](const auto& input) {
+            return std::none_of(ended.begin(), ended.end(), [&](const auto& path) { return std::includes(path.begin(), path.end(), input.first.begin(), input.first.end()); });
+        });
+        if (unjudged != overruns.end()) {
+            answers.push_back({name, store::Verdict::Inconclusive, "not judged: overruns its frame: " + unjudged->second});
             continue;
         }
         // (a function asked for by name that passes shows what it was judged on: a pass can mean the calls that matter were never made)
