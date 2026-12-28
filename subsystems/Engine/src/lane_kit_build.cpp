@@ -327,6 +327,9 @@ build::module::Services LaneKit::module_services() {
             emulate::windows16::Runner runner(win16_environment_of(kb, sizes, governor));
             emulate::windows16::ProbeOptions o;
             o.function = emulate::windows16::Ordinal{e.ordinal};
+            // (zeros for more words than Windows' functions take: with none, their arguments are the sixteen bytes above the stack's start and what is past the
+            // segment's end. NETDI's NDIREGQUERYVALUE pushes two of them in one `push dword [bp+14h]` and faulted there; two `push word` wrapped round)
+            o.arity = 32;
             emulate::Run r = runner.recorded(file, o);
             if (r.ended() == "truncated") {   // a long loop: with room to end, there is a result to compare
                 o.insn_cap = 200 * emulate::emulator::kMaxInsns;
@@ -379,8 +382,9 @@ build::module::Services LaneKit::module_services() {
         emulate::pcode::LifterSet* lifters = i.lifters();
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
-        // 5 only for real-mode modules)
-        std::string text = "gate16 checker 50, emulators 14, explorers; compiler ";
+        // 5 only for real-mode modules; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
+        // call to call, running on past a segment's code, and places in a frame that are each build's own)
+        std::string text = "gate16 checker 51, emulators 15, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
         // never changes -- verdicts on objects the edited compiler no longer makes were served)
