@@ -172,6 +172,8 @@ struct Function {
     bool steps_pointers = true;     // arrays in loops are reached through pointers that move along (step_pointers.hpp) ...
     bool has_stepped = false;       // ... and one was
     bool tries_every_local = false; // any local may get a register that makes the code shorter
+    std::uint32_t chains = 0;       // which chains of tests of one value become a switch, a bit for each (rebuilt_switches.hpp)
+    int chains_found = 0;           // ... and how many there were
     int processor = 2;              // 80286: 2, 80386: 3
     bool floating_stack = false;    // SS is not DS
     std::deque<Node> pool;          // what the tree is made of
