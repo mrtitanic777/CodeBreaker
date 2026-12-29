@@ -352,6 +352,10 @@ Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, Decl
         const bool is_named = use != DeclaratorUse::Abstract && ((cpp_ != nullptr && cpp_->declarator_name(*this, d)) || at_name());
         if (is_named && d.name == nullptr && d.special == SpecialMember::None && at_name()) d.name = take().text;
         else if (!is_named && use == DeclaratorUse::Named) syntax_error();
+        if (unit_.target.is_16() && m.attributes.is_export) {       // (what is exported is far, functions and variables)
+            if (m.qualifiers.distance == Distance::Default) m.qualifiers.distance = Distance::Far;
+            else if (m.qualifiers.distance == Distance::Near) unit_.diagnostics.error(d.at, 2217, "'export' must be used with 'far'");
+        }
         d.type = with(parse_suffixes(type, d, true), m);
         d.modifiers = m;
         d.modifiers.attributes = {};

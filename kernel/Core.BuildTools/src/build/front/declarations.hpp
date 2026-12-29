@@ -15,6 +15,7 @@ struct Expression;
 struct Statement;
 struct CompoundStatement;
 struct Initializer;
+struct TextExpression;
 class Scope;
 
 enum class DeclarationKind : std::uint8_t {
@@ -168,6 +169,7 @@ struct FunctionDeclaration : ValueDeclaration {
     std::vector<MemberInitializer> initializers;
     TemplateDeclaration* made_from = nullptr;       // the template it was made from
     std::vector<TemplateArgument*> template_arguments;
+    std::vector<const TextExpression*> texts;       // in the order of the source, when statements with some were left out and the texts stay
     CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
     const FunctionDeclaration* stand_in = nullptr;  // called in its place when no module defines it
 

@@ -271,6 +271,7 @@ private:
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
+            for (const TextExpression* const t : f.texts) placed_texts_.emplace(t, text(*t));
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
             if (has_floats || f.drops_float) has_floats_ = true;
@@ -511,6 +512,7 @@ private:
     }
 
     Placed text(const TextExpression& t) {
+        if (const auto known = placed_texts_.find(&t); known != placed_texts_.end()) return known->second;
         if (unit_.target.pools_texts)
             if (const auto known = pool_.find(t.bytes); known != pool_.end()) return known->second;
         std::vector<std::uint8_t>& bytes = at(data_).bytes;
@@ -717,6 +719,7 @@ private:
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
     std::map<std::string, Placed> pool_;                        // /Gf
+    std::unordered_map<const TextExpression*, Placed> placed_texts_;   // before the function that has them (FunctionDeclaration::texts)
     std::map<const ValueDeclaration*, bool> failed_;
     std::optional<CodeView> debug_;                             // /Z7, /Zi
     std::map<const Scope*, std::vector<const VariableDeclaration*>> statics_;

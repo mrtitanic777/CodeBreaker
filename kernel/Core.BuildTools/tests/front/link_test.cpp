@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "build/front/link_command.hpp"
@@ -347,22 +348,55 @@ CB_TEST("front_link._alloca_is_done_in_the_function", [] {
     }
 });
 
-// (measured with Visual C++ 2.0 and 1.52c: the variables of such a part have no room, its texts are not there)
-CB_TEST("front_link.what_a_constant_condition_never_comes_to_is_left_out", [] {
+// (measured with Visual C++ 2.0, C and C++ the same: the texts that stay; what is left out has no room for its variables either)
+CB_TEST("front_link.what_nothing_comes_to_is_left_out", [] {
     const Folder f("never");
-    const auto made = [&](const char* body, const char* how, Bits bits) {
-        f.write("a.c", std::string("int g(char *), v;\nint k(void) { ") + body + " return 0; }\n");
-        f.run({"/c", how, "a.c"}, 0, bits);
-        return f.read("a.obj").find("neverseen") != std::string::npos;
+    const auto made = [&](std::string body, const char* how, const std::string& name, Bits bits) {
+        for (std::size_t at = 0; (at = body.find('#', at)) != std::string::npos;) body.replace(at, 2, "\"seen" + body.substr(at + 1, 1) + "\"");
+        f.write(name.c_str(), std::string(name == "a.cpp" ? "extern \"C\"" : "extern") + " int N(char *);\nint v;\nint k(void) { " + body + " return 0; }\n");
+        f.run({"/c", how, name}, 0, bits);
+        const std::string object = f.read("a.obj");
+        std::string out;
+        for (const char* text : {"seenA", "seenB", "seenC"})
+            if (object.find(text) != std::string::npos) out += text[4];
+        return out;
     };
-    for (const Bits bits : {Bits::Sixteen, Bits::ThirtyTwo}) {
-        CB_CHECK(!made("if (0 == 1) { char b[100]; while (v) g(b); g(\"neverseen\"); }", "/Ox", bits));
-        CB_CHECK(!made("if (0) switch (v) { case 1: switch (v + 1) { case 2: g(\"neverseen\"); } default: g(0); }", "/Ox", bits));
-        CB_CHECK(!made("if (1) g(0); else { do g(\"neverseen\"); while (v); }", "/Ox", bits));
-        CB_CHECK(made("if (0) { while (v) g(0); in: g(\"neverseen\"); } if (v) goto in;", "/Ox", bits));
-        CB_CHECK(made("switch (v) { case 1: if (0) { case 2: g(\"neverseen\"); } }", "/Ox", bits));
-        CB_CHECK(made("if (0) g(\"neverseen\");", "/Od", bits));
+    const std::vector<std::pair<std::string, std::string>> measured = {
+        {"while (0) { N(#A); }", ""},
+        {"for (; 0; ) { N(#A); }", ""},
+        {"for (N(#A); 0; N(#B)) { N(#C); }", "A"},
+        {"do { N(#A); } while (0);", "A"},
+        {"if (0 && N(#A)) N(#B);", ""},
+        {"if (1 || N(#A)) N(#B); else N(#C);", "B"},
+        {"if (N(#A) && 0) N(#B);", "A"},
+        {"if (v && 0) N(#B);", ""},
+        {"if (v || 1) N(#A); else N(#B);", "A"},
+        {"return 1; N(#A);", ""},
+        {"goto x; N(#A); x: N(#B);", "B"},
+        {"switch (2) { case 1: N(#A); break; case 2: N(#B); }", "AB"},
+        {"switch (v) { N(#A); case 1: N(#B); break; N(#C); }", "B"},
+        {"for (;;) { N(#A); } N(#B);", "A"},
+        {"while (1) { if (v) break; } N(#B);", "B"},
+        {"if (0) { while (v) N(#A); } else N(#B);", "B"},
+        {"if (0) { static char *t = #A; N(t); }", "A"},
+        {"if (!\"x\") N(#A);", "A"},
+        {"{ const int c = 0; if (c) N(#A); }", ""},
+        {"while (v) { continue; N(#A); }", ""},
+        {"if (0) { q: N(#A); }", ""},
+        {"if (0) { q: N(#A); } if (v) goto q;", "A"},
+        {"switch (v) { case 1: if (0) { case 2: N(#A); } }", "A"},
+        {"if (0) switch (v) { case 1: N(#A); }", ""},
+    };
+    for (const auto& [body, stays] : measured) {
+        CB_CHECK_EQ(body + made(body, "/O2", "a.c", Bits::ThirtyTwo), body + stays);
+        CB_CHECK_EQ(body + made(body, "/O2", "a.cpp", Bits::ThirtyTwo), body + stays);
+        made(body, "/Ox", "a.c", Bits::Sixteen);
     }
+    CB_CHECK_EQ(made("if (0) N(#A);", "/Od", "a.c", Bits::ThirtyTwo), "A");
+    // (1.52c keeps the texts, in the order they are written)
+    CB_CHECK_EQ(made("if (0) { N(#A); while (v) N(#B); } N(#C);", "/Ox", "a.c", Bits::Sixteen), "ABC");
+    CB_CHECK_EQ(made("return 1; N(#A);", "/Ox", "a.c", Bits::Sixteen), "A");
+    CB_CHECK_EQ(made("if (0 && N(#A)) N(#B);", "/Ox", "a.c", Bits::Sixteen), "B");
 });
 
 CB_TEST("front_link.an_object_that_is_not_there_is_said_in_links_words", [] {

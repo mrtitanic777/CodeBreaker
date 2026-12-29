@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/inline_expansion.hpp"
+#include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
 #include "build/front/link_words.hpp"
 
@@ -122,6 +123,7 @@ private:
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         expand_inline(unit);
+        leave_out_unreachable(unit);
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
         if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
         ModuleOptions options = command_.module;
