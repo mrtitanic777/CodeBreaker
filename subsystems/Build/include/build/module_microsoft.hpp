@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "build/module.hpp"
@@ -51,6 +52,9 @@ std::string masm_line(std::string_view line);
 // The build's header (m.h) as Microsoft's compiler takes it: `imports` are the C names of the functions other modules have. A C++ method, which
 // OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
+
+// The module and the function (a name or a number) of an import as the linker's list says them: `'WINSPOOL.DRV'.'ClosePrinter'`, `'KERNEL32'.35`.
+std::pair<std::string, std::string> imported_from(std::string_view s);
 
 // An export: its number, its name ("" = by number alone) and the symbol it is.
 struct Exported {

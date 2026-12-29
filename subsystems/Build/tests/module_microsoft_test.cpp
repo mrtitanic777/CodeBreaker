@@ -131,6 +131,14 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(without.find("__int64") == std::string::npos);
 });
 
+CB_TEST("build.module_microsoft.a_module_s_name_may_have_a_dot", [] {
+    using Import = std::pair<std::string, std::string>;
+    CB_CHECK(microsoft::imported_from(" 'WINSPOOL.DRV'.'ClosePrinter'") == (Import{"WINSPOOL.DRV", "ClosePrinter"}));
+    CB_CHECK(microsoft::imported_from(" 'KERNEL32'.'CloseHandle'") == (Import{"KERNEL32", "CloseHandle"}));
+    CB_CHECK(microsoft::imported_from(" 'WINSPOOL.DRV'.203") == (Import{"WINSPOOL.DRV", "203"}));
+    CB_CHECK(microsoft::imported_from(" KERNEL32.35") == (Import{"KERNEL32", "35"}));
+});
+
 CB_TEST("build.module_microsoft.every_number_of_a_function_is_exported", [] {
     std::map<std::string, std::string> linked_as;
     const std::vector<std::string> expected = {"    sub_0013D4 @1 NONAME", "    codebreaker_export_2=sub_0013D4 @2 NONAME", "    codebreaker_export_3=Beep @3 NONAME", "    Beep @4", "    ?ed$8=sub_002000 @5"};

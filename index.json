@@ -1190,8 +1190,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 34918,
-      "publicHeaderLines": 2724,
+      "lines": 34953,
+      "publicHeaderLines": 2728,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1655360,
+    "lines": 1655395,
     "exports": 114
   }
 }

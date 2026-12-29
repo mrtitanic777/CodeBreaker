@@ -219,6 +219,18 @@ struct Lines {
 
 std::string unquoted(std::string_view s) { return std::string(text::trim(s, "' ")); }
 
+}  // namespace
+
+std::pair<std::string, std::string> imported_from(std::string_view s) {
+    std::size_t dot = s.find("'.");   // (behind the module's quote: a module's own name may have a dot)
+    if (dot != std::string_view::npos) ++dot;
+    else dot = s.rfind('.');
+    if (dot == std::string_view::npos) return {};
+    return {unquoted(s.substr(0, dot)), unquoted(s.substr(dot + 1))};
+}
+
+namespace {
+
 Lines read_lines(std::string_view text) {
     Lines out;
     for (const std::string_view raw : text::lines(text)) {
@@ -227,9 +239,11 @@ Lines read_lines(std::string_view text) {
             return line.starts_with(prefix) ? std::optional(line.substr(prefix.size())) : std::nullopt;
         };
         if (const auto rest = after("import ")) {   // import '_X@0' 'KERNEL32'.'CloseHandle'    import '_X@0' 'KERNEL32'.35
-            const std::size_t space = rest->find(' '), dot = rest->find('.', space == std::string_view::npos ? 0 : space);
-            if (space == std::string_view::npos || dot == std::string_view::npos) continue;
-            Lines::Imported i{unquoted(rest->substr(0, space)), unquoted(rest->substr(space, dot - space)), unquoted(rest->substr(dot + 1)), 0};
+            const std::size_t space = rest->find(' ');
+            if (space == std::string_view::npos) continue;
+            const auto [module, name] = imported_from(rest->substr(space));
+            if (name.empty()) continue;
+            Lines::Imported i{unquoted(rest->substr(0, space)), module, name, 0};
             if (all_digits(i.name)) {
                 i.number = static_cast<std::uint16_t>(text::parse_int<int>(i.name).value_or(0));
                 i.name.clear();
@@ -1751,6 +1765,15 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
             if (const auto at = there.find(e.ordinal); at == there.end() || at->second != e.name) lacking.push_back(std::format("{}{}", e.ordinal, e.name.empty() ? "" : " " + e.name));
         if (!lacking.empty()) {
             made.problems.push_back(std::format("{} exports are not in the linked file as they are in the original: {}", lacking.size(), text::join(lacking, ", ").substr(0, 300)));
+            return made;
+        }
+        std::set<std::string> theirs_named;   // (and an import of a name the module has not is a program that does not start)
+        for (const formats::pe::Import& i : original.imports()) theirs_named.insert(text::lower(i.dll) + " " + i.name);
+        std::vector<std::string> strange;
+        for (const formats::pe::Import& i : formats::pe::Image::open(image).imports())
+            if (!theirs_named.contains(text::lower(i.dll) + " " + i.name) && !(library && text::lower(i.dll) == "kernel32.dll")) strange.push_back(i.dll + " " + i.name);   // (the compiler's library has calls of its own)
+        if (!strange.empty()) {
+            made.problems.push_back(std::format("{} imports of the linked file are not in the original: {}", strange.size(), text::join(strange, ", ").substr(0, 300)));
             return made;
         }
         made.image = image;
