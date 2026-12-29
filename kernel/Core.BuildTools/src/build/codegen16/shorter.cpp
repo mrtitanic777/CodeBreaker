@@ -11,13 +11,42 @@ namespace cb::build::codegen16 {
 
 namespace {
 
-bool among(const std::vector<Reg>& some, Reg r) { return std::ranges::find(some, r) != some.end(); }
+bool among(const Registers& some, Reg r) { return std::ranges::find(some, r) != some.end(); }
 bool is_word_register(const Operand& o) { return o.is_register() && o.part == Operand::Part::Word && !is_segment(o.reg); }
 bool ends_block(const Ins& ins) {
     return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call ||
            ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::RepneScas ||
            ins.op == Mop::InPlace;
 }
+
+// Code that instructions are taken out of, one after the other from its beginning to its end: the room they leave stays where the last one was, and
+// what is behind it is not moved each time.
+class CodeWithGap {
+public:
+    explicit CodeWithGap(std::vector<Ins>& code) : code_(code) {}
+    std::size_t size() const { return code_.size() - room_; }
+    Ins& operator[](std::size_t i) { return code_[i < gap_ ? i : i + room_]; }
+    const Ins& operator[](std::size_t i) const { return code_[i < gap_ ? i : i + room_]; }
+    void erase(std::size_t at) {
+        const auto from = [&](std::size_t n) { return code_.begin() + static_cast<std::ptrdiff_t>(n); };
+        if (room_ == 0) gap_ = at;
+        else if (at < gap_) std::move_backward(from(at), from(gap_), from(gap_ + room_));
+        else std::move(from(gap_ + room_), from(at + room_), from(gap_));
+        gap_ = at;
+        ++room_;
+    }
+    // The code without room in it.
+    std::vector<Ins>& whole() {
+        const auto from = code_.begin() + static_cast<std::ptrdiff_t>(gap_);
+        code_.erase(from, from + static_cast<std::ptrdiff_t>(room_));
+        gap_ = room_ = 0;
+        return code_;
+    }
+
+private:
+    std::vector<Ins>& code_;
+    std::size_t gap_ = 0, room_ = 0;
+};
 
 class Shortener {
 public:
@@ -27,7 +56,7 @@ public:
         bool changed = false;
         for (bool again = true; again;) {
             again = false;
-            live_ = std::make_unique<Liveness>(code_, labels_, kFirstVirtual);
+            live_ = std::make_unique<Liveness>(code_.whole(), labels_, kFirstVirtual);
             removed_ = 0;
             for (std::size_t i = 0; i < code_.size();) {
                 next_ = i + 1;
@@ -36,6 +65,7 @@ public:
             }
             changed = changed || again;
         }
+        code_.whole();
         for (std::size_t i = 0; i + 2 < code_.size(); ++i) address_first(i);
         return changed;
     }
@@ -45,7 +75,7 @@ private:
     bool wanted(std::size_t at, Reg r) const { return live_->after(at + removed_, r); }
     // Takes out the instruction at `at`, for a change that goes as far as `last`: up to there it is not known any more what is wanted.
     void drop(std::size_t at, std::size_t last) {
-        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(at));
+        code_.erase(at);
         ++removed_;
         next_ = last;
     }
@@ -234,7 +264,7 @@ private:
         if (last == i + 1 || !asks_for_zero(last) || wanted(last, r.reg)) return false;
         code_[last].condition = code_[last].condition == Condition::Equal ? Condition::AboveEqual : Condition::Below;
         for (std::size_t n = last - i; n > 1; --n) {
-            code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+            code_.erase(i);
             ++removed_;
         }
         drop(i, i);
@@ -256,7 +286,7 @@ private:
         low.value -= 2;
         code_[i + 2].a = low;
         code_[i + 2].size = 4;
-        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+        code_.erase(i);
         ++removed_;
         drop(i, i);
         return true;
@@ -272,7 +302,7 @@ private:
         if (i + 1 >= code_.size() || (code_[i].op != Mop::Neg && code_[i].op != Mop::Not) || !code_[i].a.is_register()) return false;
         const Ins &one = code_[i], &two = code_[i + 1];
         if (two.op != one.op || two.size != one.size || !(two.a == one.a) || wanted(i + 1, FLAGS)) return false;
-        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+        code_.erase(i);
         ++removed_;
         drop(i, i);
         return true;
@@ -306,7 +336,7 @@ private:
         if (segment.op == Mop::Push && segment.a == in(SS) && load.op == Mop::Lea && is_word_register(load.a) && offset.op == Mop::Push && offset.a == load.a) std::swap(code_[i], code_[i + 1]);
     }
 
-    std::vector<Ins>& code_;
+    CodeWithGap code_;
     int labels_;
     const LocalFacts& locals_;
     int processor_;

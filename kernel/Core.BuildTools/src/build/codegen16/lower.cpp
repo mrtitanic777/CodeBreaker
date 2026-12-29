@@ -2346,7 +2346,7 @@ private:
     }
     bool writes_es(std::size_t from) const {
         for (std::size_t i = from; i < out_.code.size(); ++i) {
-            const std::vector<Reg> written = effects_of(out_.code[i]).writes;
+            const Registers written = effects_of(out_.code[i]).writes;
             if (std::find(written.begin(), written.end(), ES) != written.end()) return true;
         }
         return false;
@@ -2358,7 +2358,7 @@ private:
         for (std::size_t i = code.size(); i-- > 1;) {
             const Ins& x = code[i];
             if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Call || x.op == Mop::CallThrough) return false;
-            const std::vector<Reg> written = effects_of(x).writes;
+            const Registers written = effects_of(x).writes;
             if (segment == DS && std::find(written.begin(), written.end(), DS) != written.end()) return false;
             if (std::find(written.begin(), written.end(), ES) == written.end()) continue;
             const Ins& before = code[i - 1];
