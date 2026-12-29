@@ -82,14 +82,18 @@ CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
 // (1486982: a parameter's first value is wanted after its second one was put where it arrived; the others: two values of a variable are the same, and
 // have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then;
 // 3200276: a test was dropped after an instruction that was written in another form later, with other flags;
-// 4300163: a loop at the end of a case, whose way out went with the next case to another place; 5002421: a switch exchanged AX, whose 0 a case used)
+// 4300163: a loop at the end of a case, whose way out went with the next case to another place;
+// 5002421: a switch exchanged AX, whose 0 a case used;
+// 6001235: as 4300163, with a loop that is counted down)
 CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     struct Program {
         std::uint32_t seed;
         const char* switches;
     };
     for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"},
-                             Program{4300163, "/AMw /G2s /Oxs"}, Program{5002421, "/AM /G2s /Oxs"}}) {
+                             Program{4300163, "/AMw /G2s /Oxs"},
+                             Program{5002421, "/AM /G2s /Oxs"},
+                             Program{6001235, "/AM /G2s /Oxs"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
