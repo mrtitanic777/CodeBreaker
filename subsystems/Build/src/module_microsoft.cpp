@@ -649,7 +649,15 @@ std::string header_for(std::string_view header, const std::set<std::string>& imp
             std::size_t from = open;
             while (from > 0 && name_char(line[from - 1])) --from;
             const std::string name(line.substr(from, open - from));
-            if (const auto c = conventions.find(name); c != conventions.end()) {
+            const auto c = conventions.find(name);
+            // Microsoft's compilers have this one built in and take no other declaration of it, nor a definition: the data may name it, C that calls it does not compile.
+            if (name == "_setjmp" && (c != conventions.end() || line.find("__stdcall ") != std::string_view::npos)) {
+                if (!unsaid) out += "struct codebreaker_unsaid;\n";
+                unsaid = true;
+                out += "int __cdecl _setjmp();\nextern struct codebreaker_unsaid codebreaker_setjmp;\n#define _setjmp(p0) codebreaker_setjmp(p0)\n";
+                continue;
+            }
+            if (c != conventions.end()) {
                 if (!c->second.said) {   // (a call of it is an error: a function that makes one stays its instructions)
                     if (!unsaid) out += "struct codebreaker_unsaid;\n";
                     unsaid = true;

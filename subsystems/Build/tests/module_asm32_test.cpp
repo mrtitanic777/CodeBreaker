@@ -675,6 +675,34 @@ CB_TEST("build.module_asm32.a_function_that_runs_on_into_the_next_is_seen", [] {
     for (const char* last : {"ret", "ret 0x4", "jmp near L2000", "call L2000", "int3", "db 0x0"}) CB_CHECK(!of(last));
 });
 
+// MSHTML's sub_0302C0 takes its object in ECX and ends in a jump through a table: no declaration says so, and C that called it gave it none.
+CB_TEST("build.module_asm32.the_registers_a_function_takes_are_seen", [] {
+    const auto of = [](std::initializer_list<const char*> body) {
+        Assembly32 a;
+        std::uint64_t at = 0x1000;
+        a.lines.push_back({at, 0, true, "L1000:"});
+        for (const char* text : body) {
+            const bool label = std::string_view(text).ends_with(":");
+            if (label) at = 0x1000 + (text[3] - '0') * 0x10;   // (L1010: and so on)
+            a.lines.push_back({label ? at : at++, 0, label, label ? std::string(text) : std::string("    ") + text});
+        }
+        a.lines.push_back({0x2000, 0, true, "L2000:"});
+        a.lines.push_back({0x2000, 0, false, "    ret"});
+        return Pieces32(a, {0x1000, 0x2000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+    };
+    CB_CHECK_EQ(of({"mov ecx, dword [ecx + 0x30]", "mov eax, strict dword 0", "test ecx, ecx", "add ecx, 0x34", "mov eax, dword [ecx]", "jmp dword [eax + 0x10]"}).takes, 1U);
+    CB_CHECK_EQ(of({"mov eax, dword [edx]", "ret"}).takes, 2U);
+    CB_CHECK_EQ(of({"push ecx", "xor ecx, ecx", "mov eax, ecx", "cdq", "idiv ecx", "ret"}).takes, 0U);
+    CB_CHECK_EQ(of({"push ecx", "call L2000", "mov eax, ecx", "ret"}).takes, 0U);   // (what the call left)
+    CB_CHECK_EQ(of({"mov edx, edx", "or ecx, 0xffffffff", "repne scasb", "ret"}).takes, 0U);
+    CB_CHECK_EQ(of({"rep movsd", "ret"}).takes, 1U);
+    // (on one of two ways only)
+    CB_CHECK_EQ(of({"test eax, eax", "je near L1010", "mov ecx, 5", "ret", "L1010:", "mov eax, dword [ecx]", "ret"}).takes, 1U);
+    // what it leaves to a function it calls, or goes on into, as it was given
+    CB_CHECK(of({"mov edx, 5", "jmp near L2000"}).leaves_to == (std::map<std::uint64_t, unsigned>{{0x2000, 1U}}));
+    CB_CHECK(of({"mov ecx, dword [eax + 0x14]", "call L2000", "ret"}).leaves_to == (std::map<std::uint64_t, unsigned>{{0x2000, 2U}}));
+});
+
 CB_TEST("build.module_asm32.a_piece_that_uses_its_caller_s_frame_is_seen", [] {
     const auto of = [](std::initializer_list<const char*> body) {
         Assembly32 a;

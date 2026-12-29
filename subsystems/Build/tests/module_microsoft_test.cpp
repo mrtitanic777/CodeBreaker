@@ -89,6 +89,11 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(with.find("int4 __fastcall sub_002000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_002000(p0,p1) (sub_002000)(p0,0,p1)\n") != std::string::npos);
     CB_CHECK(with.find("int4 __fastcall sub_003000(int4 self);\n") != std::string::npos);
     CB_CHECK(with.find("extern struct codebreaker_unsaid sub_004000;\n") != std::string::npos);
+    // (_setjmp is built into the compilers, which take one declaration of it: MSVCRT20.DLL of Windows 95 has its own)
+    const std::string jumps = microsoft::header_for("int4 __cdecl _setjmp(int4 a);\n#pragma aux _setjmp \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n", {}, true);
+    CB_CHECK(jumps.find("extern struct codebreaker_unsaid _setjmp;") == std::string::npos);
+    CB_CHECK(jumps.find("int __cdecl _setjmp();\nextern struct codebreaker_unsaid codebreaker_setjmp;\n#define _setjmp(p0) codebreaker_setjmp(p0)\n") != std::string::npos);
+    CB_CHECK(microsoft::header_for("int __cdecl _setjmp();\n", {"_setjmp"}, true).find("CODEBREAKER_IMPORT int __cdecl _setjmp();") != std::string::npos);
     // (C 8.00 has no 64-bit integers: eight bytes that no arithmetic takes)
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);

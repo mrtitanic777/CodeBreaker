@@ -169,12 +169,16 @@ public:
         bool stub = false;                        // an import's `jmp [slot]`
         // Of EBX, ESI and EDI (bits 1, 2 and 4), which a C function gives back as they were: those it puts something in, and those it keeps on the stack.
         unsigned puts = 0, keeps = 0;
+        // Of ECX and EDX (bits 1 and 2): those it reads as its caller left them, and {a function it calls or goes on into: those it leaves to that one so}.
+        unsigned takes = 0;
+        std::map<std::uint64_t, unsigned> leaves_to;
         std::optional<std::uint64_t> runs_on;     // the function it runs on into, with no jump: its C has that one's code too
         bool callers_frame = false;               // it reads by EBP before it gives it a value: a piece of its caller, `lea ecx, [ebp-10h] / jmp destructor`
     };
     Uses uses(std::uint64_t start) const;
     static bool reads_callers_frame(const std::vector<Assembly32::Line>& body);   // `callers_frame`
     static void registers_kept(const std::vector<Assembly32::Line>& body, Uses& out);   // `puts` and `keeps`
+    static void registers_taken(const std::vector<Assembly32::Line>& body, Uses& out);   // `takes` and `leaves_to`
     void values_read(const std::vector<Assembly32::Line>& body, Uses& out) const;   // `reads` and `leaves`, of a function's lines
     // Whether it takes a number off the floating-point stack that it did not put there: what C calls it with is on the other stack.
     bool takes_floats(std::uint64_t start) const;
