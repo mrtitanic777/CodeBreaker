@@ -830,6 +830,49 @@ static bool IsInt( DATA_TYPE op )
 }
 
 
+#if _CPU == 386
+/*
+ * CodeBreaker: the variable a pointer of Microsoft C's 32-bit __based( variable ) counts from
+ */
+static SYM_HANDLE BaseOfPointer( FrontRun& front, TYPEPTR typ )
+{
+    if( ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 )
+        return( SYM_NULL );
+    SkipTypedefs( typ );
+    if( typ->decl_type != TYP_POINTER || ( typ->u.p.decl_flags & FLAG_BASED ) == 0 || typ->u.p.based_kind != BASED_VAR )
+        return( SYM_NULL );
+    return( typ->u.p.based_sym );
+}
+
+/*
+ * ... from one base to another, or to none: the address itself lies between
+ */
+static TREEPTR ChangeBase( FrontRun& front, TREEPTR opnd, TYPEPTR typ, TYPEPTR newtyp )
+{
+    SYM_HANDLE  base = BaseOfPointer( front, newtyp );
+    TREEPTR     base_sym;
+
+    if( BaseOfPointer( front, typ ) != SYM_NULL )
+        opnd = BasedPtrNode( front, typ, opnd );
+    if( base != SYM_NULL ) {
+        TYPEPTR base_typ = SymGetPtr( front, base )->sym_type;
+
+        SkipTypedefs( base_typ );
+        base_sym = VarLeaf( front, SymGetPtr( front, base ), base );
+        base_sym->op.opr = OPR_PUSHSYM;
+        if( base_typ->u.p.decl_flags & FLAG_BASED )
+            base_sym = BasedPtrNode( front, base_typ, base_sym );
+        opnd = ExprNode( front, opnd, OPR_SUB, base_sym );
+        opnd->op.u2.result_type = GetType( front, TYP_INT );
+    }
+    opnd->u.expr_type = GetType( front, TYP_INT );
+    opnd = ExprNode( front, NULL, OPR_CONVERT, opnd );
+    opnd->u.expr_type = newtyp;
+    opnd->op.u2.result_type = newtyp;
+    return( opnd );
+}
+#endif
+
 TREEPTR RelOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
 {
     TYPEPTR         typ1;
@@ -858,6 +901,16 @@ TREEPTR RelOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
         op1 = BaseConv( front, typ2, op1 );
         typ1 = TypeOf( op1 );
         typ2 = TypeOf( op2 );
+#if _CPU == 386
+        if( BaseOfPointer( front, typ1 ) != BaseOfPointer( front, typ2 ) ) {
+            if( BaseOfPointer( front, typ1 ) != SYM_NULL )
+                op1 = ChangeBase( front, op1, typ1, PtrNode( front, typ1->object, FLAG_NONE, SEG_DATA ) );
+            if( BaseOfPointer( front, typ2 ) != SYM_NULL )
+                op2 = ChangeBase( front, op2, typ2, PtrNode( front, typ2->object, FLAG_NONE, SEG_DATA ) );
+            typ1 = TypeOf( op1 );
+            typ2 = TypeOf( op2 );
+        }
+#endif
     }
     op1_type = DataTypeOf( typ1 );
     op2_type = DataTypeOf( typ2 );
@@ -1726,6 +1779,10 @@ TREEPTR CnvOp( FrontRun& front, TREEPTR opnd, TYPEPTR newtyp, bool cast_op )
         opnd = RValue( front, opnd );
     }
     typ = TypeOf( opnd );
+#if _CPU == 386
+    if( newtyp->decl_type == TYP_POINTER && typ->decl_type == TYP_POINTER && BaseOfPointer( front, newtyp ) != BaseOfPointer( front, typ ) )
+        return( ChangeBase( front, opnd, typ, newtyp ) );
+#endif
     SetDiagType2( front, newtyp, typ );
     if( newtyp->decl_type > TYP_POINTER ) {
         if( newtyp->decl_type == TYP_VOID ) {

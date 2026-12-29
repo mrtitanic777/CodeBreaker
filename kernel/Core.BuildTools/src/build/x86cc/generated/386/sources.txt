@@ -297,3 +297,4 @@ codegen/object/own_object_386.cpp
 front/output/own_code_386_whole.cpp
 front/output/own_debug_386.cpp
 owl/owlines.cpp
+front/stmt/own_asm_386.cpp

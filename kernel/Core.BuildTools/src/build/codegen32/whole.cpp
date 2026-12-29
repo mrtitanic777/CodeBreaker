@@ -14,6 +14,7 @@ namespace {
 
 constexpr int kRecordOfScopes = 24;      // the bytes below EBP that __try has: scope, table, handler, the frame before, the exception's pointers, ESP
 constexpr std::int32_t kScope = -4, kPrevious = -16, kPointers = -20, kStack = -24;
+constexpr std::int32_t kState = -4, kPreviousOfCpp = -12, kStackOfCpp = -16;       // C++'s: state, handler, the frame before, and with a try ESP
 constexpr int kPage = 4096;
 
 bool commutes(Op op) { return op == Op::Add || op == Op::Mul || op == Op::And || op == Op::Or || op == Op::Xor; }
@@ -43,6 +44,7 @@ public:
 
     Result run(std::string* steps) {
         exit_ = labels_++;
+        handler_ = labels_++;
         places();
         const int body = labels_++;
         label(body);
@@ -54,8 +56,9 @@ public:
             }
             statement(s);
         }
+        if (f_.cpp_frame) handler_of_cpp();
         label(exit_);
-        framed_ = !f_.optimize || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_;
+        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_;
         std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
         code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         if (!f_.naked) {
@@ -77,6 +80,8 @@ public:
             const Scope& s = f_.scopes[i];
             out.scopes.push_back({s.parent, s.is_finally ? 0 : at[static_cast<std::size_t>(filters_[i])], at[static_cast<std::size_t>(handlers_[i])], s.is_finally});
         }
+        for (const int l : cleanups_) out.cleanups.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
+        for (const int l : catches_) out.catches.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
         return out;
     }
 
@@ -163,7 +168,8 @@ private:
 
     // --- the frame ---
     void places() {
-        size_ = f_.scopes.empty() ? 0 : kRecordOfScopes;
+        if (f_.cpp_frame && (!f_.scopes.empty() || f_.naked)) throw std::logic_error("a frame of C++ beside one of __try");
+        size_ = f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : kRecordOfScopes;
         const bool pointer = f_.result == Type::Record && by_pointer();
         if (pointer) result_place_ = frame(8);
         for (const Local& l : f_.locals)
@@ -212,12 +218,27 @@ private:
             raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ESP));
             size -= 16;
         }
+        if (f_.cpp_frame) {
+            emit(Mop::Push, codegen32::number(-1));
+            address_inside({0x68}, handler_);
+            raw({0x64});
+            emit(Mop::Mov, in(EAX), memory(kNoReg, 0, f_.routine("_except_list")));
+            emit(Mop::Push, in(EAX));
+            raw({0x64});
+            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ESP));
+            size += kPreviousOfCpp;
+            if (f_.cpp_catches && !f_.optimize) {
+                emit(Mop::Sub, in(ESP), codegen32::number(4));
+                size -= 4;
+            }
+        }
         if (size >= kPage) {
             emit(Mop::Mov, in(EAX), codegen32::number(size));
             call("_chkstk", -size);
         } else if (size != 0) emit(Mop::Sub, in(ESP), codegen32::number(size));
         for (const Reg r : saved()) emit(Mop::Push, in(r));
         if (!f_.scopes.empty()) emit(Mop::Mov, frame(kStack), in(ESP));
+        if (f_.cpp_catches) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
         for (std::size_t i = 0; i < f_.locals.size(); ++i)
             if (const Local& l = f_.locals[i]; l.parameter && l.passed >= 0) emit(Mop::Mov, frame(offsets_[i]), in(static_cast<Reg>(l.passed)), l.size == 3 ? 4 : std::min(l.size, 4));
         return std::exchange(code_, std::move(body));
@@ -225,12 +246,41 @@ private:
     std::vector<Reg> saved() const {
         std::vector<Reg> r;
         for (const Reg x : {EBX, ESI, EDI})
-            if (!f_.optimize || !f_.scopes.empty() || saves_all_ || (used_ & bit(x))) r.push_back(x);
+            if (!f_.optimize || !f_.scopes.empty() || f_.cpp_frame || saves_all_ || (used_ & bit(x))) r.push_back(x);
         return r;
     }
+    // `bytes`, then the address of `l` in this function.
+    void address_inside(std::vector<std::uint8_t> bytes, int l) {
+        const std::size_t at = bytes.size();
+        bytes.resize(at + 4);
+        raw(std::move(bytes));
+        Ins::Patch p;
+        p.at = at;
+        p.symbol = f_.self;
+        p.label = l;
+        code_.back().patches.push_back(p);
+    }
+    // What the exception's dispatcher calls: it gives the function's table to the library.
+    void handler_of_cpp() {
+        if (code_.empty() || (code_.back().op != Mop::Jump && code_.back().op != Mop::Return)) jump(exit_);
+        label(handler_);
+        emit(Mop::Mov, in(EAX), address(f_.cpp_table, 0));
+        raw({0xE9, 0, 0, 0, 0});
+        Ins::Patch p;
+        p.at = 1;
+        p.relative = true;
+        p.symbol = f_.routine("__CxxFrameHandler");
+        code_.back().patches.push_back(p);
+    }
+    int numbered(std::vector<int>& labels, std::int64_t n) {
+        const auto i = static_cast<std::size_t>(n);
+        if (labels.size() <= i) labels.resize(i + 1, -1);
+        if (labels[i] < 0) labels[i] = labels_++;
+        return labels[i];
+    }
     void leave() {
-        if (!f_.scopes.empty()) {
-            emit(Mop::Mov, in(ECX), frame(kPrevious));
+        if (!f_.scopes.empty() || f_.cpp_frame) {
+            emit(Mop::Mov, in(ECX), frame(f_.cpp_frame ? kPreviousOfCpp : kPrevious));
             raw({0x64});
             raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ECX));
         }
@@ -299,7 +349,7 @@ private:
     static bool loses(const Node* n) {
         if (n == nullptr) return false;
         switch (n->op) {
-        case Op::Call: case Op::InPlace: case Op::Math: case Op::Alloca: return true;
+        case Op::Call: case Op::InPlace: case Op::Math: case Op::Alloca: case Op::RunCleanup: return true;
         case Op::Div: case Op::Mod: if (!is_float(n->type)) return true; break;
         case Op::Mul: if (is_long(n->type)) return true; break;
         case Op::Shl: case Op::Shr: if (is_long(n->type) || n->b->op != Op::Constant) return true; break;
@@ -592,6 +642,7 @@ private:
     }
 
     Reg alloca_of(const Node* n) {
+        if (f_.cpp_frame) throw std::logic_error("_alloca with a frame of C++");
         move_to(EAX, ints(n->a));
         emit(Mop::Add, in(EAX), codegen32::number(3));
         emit(Mop::And, in(EAX), codegen32::number(-4));
@@ -1523,6 +1574,8 @@ private:
         case Op::Constant: case Op::Number: case Op::LocalAddress: case Op::GlobalAddress: case Op::ThreadAddress: return;
         case Op::Comma: effects(n->a); return effects(n->b);
         case Op::Cast: return effects(n->a);
+        case Op::State: emit(Mop::Mov, frame(kState), codegen32::number(static_cast<std::int32_t>(n->value)), n->size == 1 ? 1 : 4); return;
+        case Op::RunCleanup: emit(Mop::CallLabel).label = numbered(cleanups_, n->value); return;
         case Op::Assign: assign(n, false); return;
         case Op::Update: update(n, false); return;
         case Op::Choose: {
@@ -1699,6 +1752,23 @@ private:
             label(ends_.back());
             ends_.pop_back();
             break;
+        case Step::Kind::Cleanup:
+            // (it is called in the midst of a statement too: its values wait in places of their own)
+            std::swap(waiting_, waiting_of_cleanups_);
+            label(numbered(cleanups_, s.label));
+            break;
+        case Step::Kind::EndCleanup:
+            emit(Mop::Return);
+            std::swap(waiting_, waiting_of_cleanups_);
+            break;
+        case Step::Kind::Catch:
+            label(numbered(catches_, s.label));
+            if (s.has_try) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
+            break;
+        case Step::Kind::EndCatch:
+            address_inside({0xB8}, s.label);
+            emit(Mop::Return);
+            break;
         }
         nothing_is_live();
         if (depth_ != 0) throw std::logic_error("a float is left on the stack");
@@ -1719,7 +1789,9 @@ private:
     int depth_ = 0;                    // the floats on the processor's stack
     int size_ = 0;                     // of the frame
     std::vector<int> offsets_;         // of each local from EBP
-    std::vector<Waiting> waiting_;
+    std::vector<Waiting> waiting_, waiting_of_cleanups_;
+    std::vector<int> cleanups_, catches_;      // C++: the label of each
+    int handler_ = 0;
     Operand result_place_;             // where the address is that a record goes to
     bool saves_all_ = false, moves_stack_ = false, framed_ = true;
     std::vector<int> filters_, handlers_, codes_, ends_;

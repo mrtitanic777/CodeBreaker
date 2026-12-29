@@ -40,4 +40,9 @@ extern void         AsmSysFini( FrontRun& front );
 extern char const   *AsmSysDefineByte( void );
 extern void         AsmSysLine( FrontRun& front, const char * );
 
+#include <string>
+#include <vector>
+/* 386, Microsoft's shape (own_asm_386.cpp): the words of an instruction, those of C's names put into the assembler's */
+extern void         MicrosoftAsm( FrontRun& front, std::vector<std::string>& words );
+
 #endif
