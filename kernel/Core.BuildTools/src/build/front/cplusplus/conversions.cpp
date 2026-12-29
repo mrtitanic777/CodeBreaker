@@ -113,13 +113,23 @@ Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) 
     return w;
 }
 
-// The type of a member as a pointer to it has it: a function's const and volatile belong to that.
+// The type of a member as a pointer to it has it: a function's const and volatile belong to that, and one that says
+// nothing of how it is called is called as members are, not as other functions.
 bool Semantics::same_member(QualifiedType a, QualifiedType b) const {
     const auto *const f = as<FunctionType>(a.type), *const g = as<FunctionType>(b.type);
     if (f != nullptr && g != nullptr &&
         (f->of_this.is_const != g->of_this.is_const || f->of_this.is_volatile != g->of_this.is_volatile))
         return false;
-    return same(a, b);
+    if (f == nullptr || g == nullptr) return same(a, b);
+    const auto as_member = [&](const FunctionType* one) -> const Type* {
+        if (one->convention != Convention::Default) return one;
+        FunctionType type = *one;
+        type.convention = one->variadic          ? Convention::Cdecl
+                          : unit_.target.is_16() ? Convention::Pascal
+                                                 : Convention::Thiscall;
+        return unit_.types.function(type);
+    };
+    return same(as_member(f), as_member(g));
 }
 
 Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool functions_too) {

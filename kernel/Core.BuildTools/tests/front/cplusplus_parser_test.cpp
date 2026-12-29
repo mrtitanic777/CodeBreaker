@@ -218,6 +218,11 @@ CB_TEST("front_cplusplus.casts_of_pointers_to_members", [] {
     CB_CHECK_EQ(numbers(c + "H a = (H)&W::g;"), "2642");
     CB_CHECK_EQ(numbers(c + "int U::*p; void f() { int T::*q = (int T::*)p; }"), "2642");
     CB_CHECK_EQ(numbers(c + "int T::*p; void f() { long T::*q = (long T::*)p; H h = (H)p; }"), "2642");
+    // (a member that says nothing of how it is called is _pascal in 16 bits)
+    const std::string p = "struct T { int t; }; struct W : T { void p(); void _cdecl c(); };\n"
+                          "typedef void (_pascal T::*H)();\n";
+    CB_CHECK_EQ(numbers(p + "H a = (H)&W::p;", 800), "");
+    CB_CHECK_EQ(numbers(p + "H a = (H)&W::c;", 800), "2642");
     // (a function's const is part of its type)
     CB_CHECK_EQ(numbers("struct T { void c() const; }; void (T::*a)() = &T::c; void (T::*b)() const = &T::c;"), "2440");
     CB_CHECK_EQ(numbers("struct T { void c() const; }; int f(void (T::*)()); int f(void (T::*)() const);\n"
