@@ -157,3 +157,19 @@ CB_TEST("front_parser.pragmas_hold_from_where_they_stand", [] {
     CB_CHECK(!a->options.checks_stack && b->options.checks_stack);
     CB_CHECK_EQ(r.unit.comments.at(0).text, "x.lib");
 });
+
+CB_TEST("front_parser.static_variables_know_their_block", [] {
+    const Reading r("void f(void) { static int a; { { } } { static int b; } if (a) { a = 1; } { static int c; } } void g(void) { static int d; }");
+    CB_CHECK_EQ(r.said(), std::string());
+    std::string blocks;
+    const auto walk = [&](const auto& self, const Statement* s) -> void {
+        if (const auto* c = as<CompoundStatement>(s))
+            for (const Statement* one : c->statements) self(self, one);
+        if (const auto* d = as<DeclarationStatement>(s))
+            for (const auto* one : d->declarations)
+                if (const auto* v = as<VariableDeclaration>(one)) blocks += *v->name + std::to_string(v->block) + " ";
+    };
+    for (const ValueDeclaration* d : r.unit.defined)
+        if (const auto* f = as<FunctionDeclaration>(d)) walk(walk, f->body);
+    CB_CHECK_EQ(blocks, std::string("a1 b4 c6 d1 "));
+});

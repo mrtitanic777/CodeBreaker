@@ -1,0 +1,130 @@
+// The whole of the front end: a command line in, object files out (build/front/compile.hpp).
+#include <map>
+#include <string>
+#include <vector>
+
+#include "build/codegen16/codegen16.hpp"
+#include "build/front/compile.hpp"
+#include "core/testing.hpp"
+
+using namespace cb::build::front;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+struct Done {
+    int exit_code = 0;
+    std::string out;
+    std::map<std::string, Bytes> written;
+};
+
+Done run(const std::vector<std::string>& arguments, const std::map<std::string, std::string>& files, Machine machine = Machine::Bits16) {
+    Done done;
+    Host host;
+    host.read = [&](const std::string& path) -> std::optional<std::string> {
+        const auto at = files.find(path);
+        return at == files.end() ? std::nullopt : std::optional(at->second);
+    };
+    host.write = [&](const std::string& path, const Bytes& bytes) {
+        done.written[path] = bytes;
+        return true;
+    };
+    host.generate_16 = [](cb::build::codegen16::Function& f) { return cb::build::codegen16::generate(f); };
+    host.generate_32 = [](cb::build::codegen16::Function&) {
+        cb::build::codegen16::Result r;
+        r.why = "not here";
+        return r;
+    };
+    const Compiled made = compile(CommandLine::parse(arguments, machine, host.read), host);
+    done.exit_code = made.exit_code;
+    done.out = made.out;
+    return done;
+}
+
+// The kinds of an OMF file's records; "!" for one whose bytes do not add up to 0.
+struct Record {
+    int kind = 0;
+    std::string body;
+};
+std::vector<Record> records(const Bytes& b) {
+    std::vector<Record> out;
+    for (std::size_t at = 0; at + 3 <= b.size();) {
+        const std::size_t size = b[at + 1] + b[at + 2] * 256u, end = at + 3 + size;
+        if (size == 0 || end > b.size()) return {};
+        unsigned sum = 0;
+        for (std::size_t i = at; i < end; ++i) sum += b[i];
+        out.push_back({(sum & 0xFF) == 0 ? b[at] : -1, std::string(b.begin() + static_cast<std::ptrdiff_t>(at + 3), b.begin() + static_cast<std::ptrdiff_t>(end - 1))});
+        at = end;
+    }
+    return out;
+}
+bool has(const std::vector<Record>& all, int kind, const std::string& text) {
+    for (const Record& r : all)
+        if (r.kind == kind && r.body.find(text) != std::string::npos) return true;
+    return false;
+}
+
+}  // namespace
+
+CB_TEST("front_compile.the_command_line", [] {
+    const auto read = [](const std::string& name) -> std::optional<std::string> { return name == "more" ? std::optional<std::string>("/DB#2 \"/Ia b\"\n/W3 y.cpp") : std::nullopt; };
+    const CommandLine c = CommandLine::parse({"/c", "/AM", "-G2s", "/Oxs", "/D", "A", "@more", "/UC", "/Foout\\", "/Zi", "x.c", "/link", "/NOD"}, Machine::Bits16, read);
+    CB_CHECK(c.target.model == Model::Medium);
+    CB_CHECK(c.definitions == (std::vector<std::string>{"A=1", "B=2", "!C"}));
+    CB_CHECK(c.include_folders == std::vector<std::string>{"a b"});
+    CB_CHECK_EQ(c.warning_level, 3);
+    CB_CHECK(c.line_numbers);
+    CB_CHECK_EQ(c.sources.size(), std::size_t{2});
+    CB_CHECK(c.sources[0].language == Language::Cpp && c.sources[1].language == Language::C);
+    CB_CHECK_EQ(c.object_of(c.sources[1]), std::string("out\\x.obj"));
+    CB_CHECK(c.linker_arguments == std::vector<std::string>{"/NOD"});
+    CB_CHECK(c.module.libraries == (std::vector<std::string>{"MLIBCE", "OLDNAMES.LIB"}));
+    CB_CHECK(CommandLine::parse({"/Zl", "x.c"}, Machine::Bits16, read).module.libraries.empty());
+});
+
+CB_TEST("front_compile.preprocesses_only", [] {
+    const Done d = run({"/EP", "/DN=3", "a.c"}, {{"a.c", "#include \"b.h\"\nint a[N];\n"}, {"b.h", "int b;\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    CB_CHECK(d.written.empty());
+    CB_CHECK(d.out.find("int b;") != std::string::npos && d.out.find("int a[3];") != std::string::npos);
+});
+
+CB_TEST("front_compile.an_object_file_of_16_bits", [] {
+    const Done d = run({"/c", "/AM", "/G2s", "/Oxs", "a.c"}, {{"a.c", "extern int far_off(int); int given = 5; int open; static char text[] = \"words\";\nint f(int a) { return far_off(a + given) + text[a] + open; }\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    CB_CHECK_EQ(d.written.size(), std::size_t{1});
+    const std::vector<Record> all = records(d.written.at("a.obj"));
+    CB_CHECK(!all.empty());
+    for (const Record& r : all) CB_CHECK(r.kind > 0);
+    CB_CHECK_EQ(all.front().kind, 0x80);                // THEADR
+    CB_CHECK_EQ(all.back().kind, 0x8A);                 // MODEND
+    CB_CHECK(has(all, 0x96, "A_TEXT"));                 // LNAMES
+    CB_CHECK(has(all, 0x90, "_f") && has(all, 0x90, "_given"));     // PUBDEF
+    CB_CHECK(has(all, 0x8C, "_far_off"));               // EXTDEF
+    CB_CHECK(has(all, 0xB0, "_open"));                  // COMDEF
+    CB_CHECK(has(all, 0xA0, "words"));                  // LEDATA
+    CB_CHECK(has(all, 0x88, "MLIBCE"));                 // COMENT
+});
+
+CB_TEST("front_compile.an_object_file_of_32_bits", [] {
+    const Done d = run({"/c", "a.c"}, {{"a.c", "int given = 5; int *at = &given; char open[100];\n"}}, Machine::Bits32);
+    CB_CHECK_EQ(d.exit_code, 0);
+    const Bytes& b = d.written.at("a.obj");
+    CB_CHECK(b.size() > 20);
+    CB_CHECK_EQ(b[0] + b[1] * 256, 0x14C);
+    const std::string s(b.begin(), b.end());
+    for (const char* name : {".data", "_given", "_at", "_open"}) CB_CHECK(s.find(name) != std::string::npos);
+});
+
+CB_TEST("front_compile.what_is_wrong_is_said", [] {
+    const Done bad = run({"/c", "a.c"}, {{"a.c", "int f(void) { return x; }\n"}});
+    CB_CHECK_EQ(bad.exit_code, 2);
+    CB_CHECK(bad.written.empty());
+    CB_CHECK(bad.out.find("a.c(1) : error C2065") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "none.c"}, {}).exit_code, 2);
+    // Code that no generator makes is an error, never left out in silence.
+    const Done refused = run({"/c", "a.c"}, {{"a.c", "int f(void) { return 1; }\n"}}, Machine::Bits32);
+    CB_CHECK_EQ(refused.exit_code, 2);
+    CB_CHECK(refused.written.empty());
+});

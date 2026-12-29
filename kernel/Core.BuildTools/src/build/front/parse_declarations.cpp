@@ -731,6 +731,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     v->attributes = s.modifiers.attributes;
     add(v->attributes, d.modifiers.attributes);
     v->is_local = in_function && s.storage != Storage::Extern;
+    if (v->is_local) v->block = blocks_;
     v->is_defined = defines;
     // (one that is static in a function has a second name in the object file)
     v->order = in_function && s.storage == Storage::Static ? numbered(2) + 1 : numbered();

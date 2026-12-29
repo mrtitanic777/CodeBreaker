@@ -231,6 +231,7 @@ private:
     int loops_ = 0;                                     // how many `continue` may mean
     int breaks_ = 0;                                    // ... and `break`
     int tries_ = 0;                                     // __leave
+    int blocks_ = 0;                                    // begun in this function (VariableDeclaration::block)
     std::unordered_map<Name, LabelDeclaration*> labels_;
     // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
     int next_number_ = 105;                             // (what cl defines came before)

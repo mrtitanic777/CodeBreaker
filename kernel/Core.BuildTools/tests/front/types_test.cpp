@@ -111,3 +111,36 @@ CB_TEST("front_types.what_is_said_and_what_is_not", [] {
     }
     CB_CHECK_EQ(u.diagnostics.errors(), std::size_t{1});
 });
+
+CB_TEST("front_types.what_leads_to_a_far_class_is_far", [] {
+    Unit u(Target::bits16(Model::Small));
+    ClassDeclaration near_one, far_one;
+    far_one.distance = Distance::Far;
+    const ClassType *n = u.types.class_type(&near_one), *f = u.types.class_type(&far_one);
+    CB_CHECK_EQ(static_cast<int>(u.types.size_of(u.types.pointer_to(n))), 2);
+    CB_CHECK_EQ(static_cast<int>(u.types.size_of(u.types.pointer_to(f))), 4);
+    CB_CHECK_EQ(static_cast<int>(u.types.size_of(u.types.pointer_to(at(f, Distance::Near)))), 2);
+    CB_CHECK(u.types.pointer_to(f) == u.types.pointer_to(at(f, Distance::Far)));
+    CB_CHECK(u.types.reference_to(f) == u.types.reference_to(at(f, Distance::Far)));
+});
+
+CB_TEST("front_types.pointers_to_members_grow_with_the_bases", [] {
+    Unit u(Target::bits16(Model::Small));
+    ClassDeclaration c;
+    const ClassType* type = u.types.class_type(&c);
+    FunctionType like;
+    like.result = u.types.basic(TypeKind::Int);
+    const Type *function = u.types.member_pointer(type, u.types.function(like)), *member = u.types.member_pointer(type, u.types.basic(TypeKind::Int));
+    const auto words = [&](const Type* t, Inheritance how) {
+        c.inheritance = how;
+        return static_cast<int>(u.types.size_of(t)) / 2;
+    };
+    CB_CHECK_EQ(words(function, Inheritance::Single), 1);
+    CB_CHECK_EQ(words(function, Inheritance::Multiple), 2);
+    CB_CHECK_EQ(words(function, Inheritance::Virtual), 3);
+    CB_CHECK_EQ(words(function, Inheritance::Unspecified), 4);
+    CB_CHECK_EQ(words(member, Inheritance::Single), 1);
+    CB_CHECK_EQ(words(member, Inheritance::Multiple), 1);
+    CB_CHECK_EQ(words(member, Inheritance::Virtual), 2);
+    CB_CHECK_EQ(words(member, Inheritance::Unspecified), 3);
+});
