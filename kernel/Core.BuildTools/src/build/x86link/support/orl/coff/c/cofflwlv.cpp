@@ -204,6 +204,18 @@ orl_return CoffCreateSymbolHandles( coff_file_handle file_hnd )
         case COFF_IMAGE_SYM_CLASS_FILE:
             current->binding = ORL_SYM_BINDING_LOCAL;
             current->type |= ORL_SYM_TYPE_FILE;
+            // (the name takes as many records as it needs, and need not end with a zero)
+            if( current->symbol->num_aux != 0 ) {
+                const char      *file = reinterpret_cast<const char *>( current->symbol + 1 );
+                const size_t    len = strnlen( file, current->symbol->num_aux * sizeof( coff_symbol ) );
+
+                if( current->name_alloced )
+                    _ClientFree( file_hnd, current->name );
+                current->name = static_cast<char *>( _ClientAlloc( file_hnd, len + 1 ) );
+                memcpy( current->name, file, len );
+                current->name[len] = '\0';
+                current->name_alloced = true;
+            }
             break;
         }
         prev = i;
@@ -464,6 +476,27 @@ orl_return CoffCreateRelocs( coff_sec_handle orig_sec, coff_sec_handle reloc_sec
     return ORL_OKAY;
 }
 
+// Where the function's first line is said: its record names the .bf symbol. In older files that one follows the function.
+static const coff_sym_bfef *begin_of_function( coff_file_handle fhdl, coff_symbol_handle sym )
+{
+    const size_t    own = static_cast<size_t>( sym - fhdl->symbol_handles );
+
+    if( sym->symbol->num_aux != 0 ) {
+        const size_t    at = reinterpret_cast<const coff_sym_func *>( sym->symbol + 1 )->bf;
+
+        if( at > own && at + 1 < fhdl->num_symbols ) {
+            const coff_symbol   *bf = sym->symbol + ( at - own );
+
+            if( bf->num_aux != 0 && strncmp( bf->name.u.name_string, ".bf", COFF_SYM_NAME_LEN ) == 0 ) {
+                return reinterpret_cast<const coff_sym_bfef *>( bf + 1 );
+            }
+        }
+    }
+    if( sym->has_bf )
+        return reinterpret_cast<const coff_sym_bfef *>( sym->symbol + sym->symbol->num_aux + 2 );
+    return nullptr;
+}
+
 orl_linnum CoffConvertLines( coff_sec_handle hdl, orl_table_index numlines )
 /**************************************************************************/
 {
@@ -488,10 +521,8 @@ orl_linnum CoffConvertLines( coff_sec_handle hdl, orl_table_index numlines )
             coff_symbol_handle  sym = fhdl->symbol_handles + coffline->ir.symbol_table_index;
 
             coffline->ir.RVA = sym->symbol->value;
-            if( sym->has_bf ) {
-                const coff_sym_bfef *csym = reinterpret_cast<const coff_sym_bfef *>( sym->symbol + sym->symbol->num_aux + 2 );
-
-                linebase = csym->linenum;
+            if( const coff_sym_bfef *begin = begin_of_function( fhdl, sym ) ) {
+                linebase = begin->linenum;
             }
         }
         const unsigned_32   offset = coffline->ir.RVA;

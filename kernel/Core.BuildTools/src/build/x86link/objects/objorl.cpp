@@ -678,6 +678,7 @@ orl_return ProcSymbol( Link& link, orl_symbol_handle symhdl )
     type = ORLSymbolGetType( symhdl );
     name = ORLSymbolGetName( symhdl );
     if( type & ORL_SYM_TYPE_FILE ) {
+        SetSourceName( link, name );
         return ORL_OKAY;
     }
     if( type & ORL_SYM_TYPE_DEBUG )

@@ -17,7 +17,10 @@ others), its state passed as one object instead of globals, and it runs in-proce
 replay tools (`subsystems/Build/src/build/replay`) and the CMake files are CodeBreaker's own. On 2026-12-29 the linker
 learned to place the COMDATs of an OMF object that name no segment (`symbols/wcomdef.cpp`, `symbols/wcomdef.h`,
 `driver/wlink.cpp`): it makes the segments COMDAT_SEG1, COMDAT_SEG2 and so on for them. On the same day a fixup of a segment alone
-stopped adding the displacement of its target to the segment (`objects/omfreloc.cpp`). Every individual change, with its date and author,
+stopped adding the displacement of its target to the segment (`objects/omfreloc.cpp`). And CodeView lines name the source an object
+says it was compiled from, and those of Microsoft's COFF objects are counted from the function's beginning; the list of segments
+there leaves out the empty ones it does not count (`debuginfo/dbgall.cpp`,
+`debuginfo/dbgcv.cpp`, `objects/objomf.cpp`, `objects/objorl.cpp`, `support/orl/coff/c/cofflwlv.cpp`, `support/orl/coff/c/coffentr.cpp`). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

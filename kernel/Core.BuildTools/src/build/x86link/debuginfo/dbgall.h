@@ -32,6 +32,8 @@
 
 #pragma once   /* CodeBreaker: each header once (the directive layer includes them as C++ headers) */
 
+#include <string_view>
+
 
 
 extern void         DBIInit(Link& link);
@@ -53,6 +55,7 @@ extern void         DBIAddLocal(Link& link,  seg_leader *, offset );
 extern void         DBIAddGlobal(Link& link,  symbol * );
 extern void         DBIGenGlobal(Link& link,  symbol *, section * );
 extern void         DBIAddLines(Link& link,  segdata *, const void *, size_t, bool );
+extern void         SetSourceName(Link& link, std::string_view name);
 extern void         DBIAddrStart(Link& link);
 extern void         DBIAddrSectStart(Link& link,  section * );
 extern void         DBIP2Start(Link& link,  section * );
