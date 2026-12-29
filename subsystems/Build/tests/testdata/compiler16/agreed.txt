@@ -8734,6 +8734,7 @@ switches_of_kinds.c	/AM /G2s /Oxs	v39
 switches_of_kinds.c	/AM /G2s /Oxs	r40
 switches_of_kinds.c	/AM /G2s /Oxs	v40
 switches_of_kinds.c	/AM /G2s /Oxs	w1
+switches_of_kinds.c	/AM /G2s /Oxs	w2
 switches_of_kinds.c	/AM /G2s /Oxs	w3
 switches_of_kinds.c	/AM /G2s /Oxs	w4
 switches_of_kinds.c	/AM /G2s /Oxs	w5
@@ -8820,6 +8821,7 @@ switches_of_kinds.c	/AM /G2sw /Ox	v39
 switches_of_kinds.c	/AM /G2sw /Ox	r40
 switches_of_kinds.c	/AM /G2sw /Ox	v40
 switches_of_kinds.c	/AM /G2sw /Ox	w1
+switches_of_kinds.c	/AM /G2sw /Ox	w2
 switches_of_kinds.c	/AM /G2sw /Ox	w4
 switches_of_kinds.c	/AM /G2sw /Ox	w5
 switches_of_kinds.c	/AM /G2sw /Ox	w6
