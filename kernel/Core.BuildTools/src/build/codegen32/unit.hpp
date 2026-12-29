@@ -35,6 +35,7 @@ struct Unit {
     int labels = 0;
     bool favour_size = false;
     bool calls = false;
+    bool framed = false;    // EBP points at the frame
     int entry = 0;          // the bytes on the stack below the return address between statements
 
     Reg make(Value v = {}) {

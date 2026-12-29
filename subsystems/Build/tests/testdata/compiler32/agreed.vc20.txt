@@ -199,6 +199,7 @@ narrow.c	/O2 /Gz	high_word
 narrow.c	/O2 /Gz	byte_next
 narrow.c	/O2 /Gz	word_or
 narrow.c	/O2 /Gz	byte_test
+records.c	/O1 /Gz	point_set
 records.c	/O1 /Gz	point_clear
 records.c	/O1 /Gz	point_by_value
 records.c	/O1 /Gz	point_pass
@@ -211,6 +212,7 @@ records.c	/O1 /Gz	element
 records.c	/O1 /Gz	element_next
 records.c	/O1 /Gz	element_word
 records.c	/O1 /Gz	swap_two
+records.c	/O1 /Gz	local_array
 records.c	/O1 /Gz	next_call
 records.c	/O2 /Gz	point_clear
 records.c	/O2 /Gz	point_by_value

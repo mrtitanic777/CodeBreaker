@@ -62,14 +62,14 @@ struct Cycle {
 bool is_reg(const Operand& o, Reg r) { return o.is_register() && o.reg == r; }
 bool names(const Operand& o, Reg r) { return is_reg(o, r) || (o.is_memory() && (o.base == r || o.index == r)); }
 // (where a local's address has a register of its own it is the index)
-Reg base_of(const Operand& o) { return o.local >= 0 && o.base == kNoReg ? ESP : o.local >= 0 && o.scale == 1 ? ESP : o.base; }
+Reg base_of(const Operand& o, bool framed) { return o.local >= 0 && (o.base == kNoReg || o.scale == 1) ? (framed ? EBP : ESP) : o.base; }
 Reg index_of(const Operand& o) { return o.local >= 0 && o.base != kNoReg && o.scale == 1 ? o.base : o.index; }
 const Operand* address_in(const Ins& i) { return i.a.is_memory() ? &i.a : i.b.is_memory() ? &i.b : nullptr; }
 bool moves_stack(const Ins& i) { return i.op == Mop::Push || i.op == Mop::Pop; }
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
 bool ends_region(const Ins& i) { return i.op == Mop::Label || ends_block(i.op); }
 
-Footprint footprint_of(const Ins& i) {
+Footprint footprint_of(const Ins& i, const Unit& u) {
     Footprint f;
     const Effects e = effects_of(i);
     for (const Reg r : e.reads) f.reads |= bit(r);
@@ -81,7 +81,10 @@ Footprint footprint_of(const Ins& i) {
     f.address = address_in(i);
     f.memory = f.address != nullptr && i.op != Mop::Lea;
     f.stores = f.memory && f.address == &i.a && writes_first(i);
-    if (f.address != nullptr && f.address->local >= 0) f.reads |= bit(ESP);
+    if (f.address != nullptr && f.address->local >= 0) {      // (what is in the frame is there as long as ESP is below it)
+        if (u.framed) f.reads |= bit(EBP);
+        if (!u.framed || !u.slots[static_cast<std::size_t>(f.address->local)].parameter) f.reads |= bit(ESP);
+    }
     if (f.call || f.stack || i.op == Mop::Return || i.op == Mop::MakeFrame || i.op == Mop::DropFrame) {
         f.reads |= bit(ESP);
         f.writes |= bit(ESP);
@@ -167,7 +170,7 @@ private:
     void mark_flags() {
         bool live = false;
         for (std::size_t i = items_.size(); i-- > 0;) {
-            const Footprint f = footprint_of(items_[i].ins);
+            const Footprint f = footprint_of(items_[i].ins, u_);
             if (live && f.writes_flags) {
                 items_[i].flags_matter = true;
                 live = false;
@@ -204,17 +207,27 @@ private:
         return (fx.stores || fy.stores) && may_overlap(u_, *fx.address, x.size, *fy.address, y.size);
     }
     static bool share_flags(const Item& x, const Footprint& fx, const Item& y, const Footprint& fy) { return (x.flags_matter && fy.writes_flags) || (y.flags_matter && fx.writes_flags); }
+    // A pointer may be to a local: what is read through it is not to leave the frame.
+    bool leaves_frame(const Ins& x, const Ins& y) const {
+        const auto moves = [](const Ins& i) { return !moves_stack(i) && is_reg(i.a, ESP) && writes_first(i); };
+        const auto through_pointer = [](const Ins& i) {
+            const Operand* m = address_in(i);
+            return m != nullptr && i.op != Mop::Lea && m->local < 0 && (m->base != kNoReg || m->index != kNoReg);
+        };
+        if (!(moves(x) && through_pointer(y)) && !(moves(y) && through_pointer(x))) return false;
+        return std::ranges::any_of(u_.slots, [](const Slot& s) { return !s.parameter && s.is_array; });
+    }
     // Whether `y`, which comes after `x`, has to.
     bool depends(int x, int y) const {
         const Item &a = item(x), &b = item(y);
-        const Footprint f = footprint_of(a.ins), g = footprint_of(b.ins);
+        const Footprint f = footprint_of(a.ins, u_), g = footprint_of(b.ins, u_);
         return share_flags(a, f, b, g) || (f.writes & g.writes) != 0 || (g.reads & f.writes) != 0 || (f.reads & g.writes) != 0 || (will_read(y) & f.writes) != 0 || (will_read(x) & g.writes) != 0
-               || same_memory(a.ins, f, b.ins, g);
+               || same_memory(a.ins, f, b.ins, g) || leaves_frame(a.ins, b.ins);
     }
     // Whether the only thing between them is that `y` writes a register that `x` reads: begun together, `x` still has the old value.
     bool only_overwrites(int x, int y) const {
         const Ins &a = item(x).ins, &b = item(y).ins;
-        const Footprint f = footprint_of(a), g = footprint_of(b);
+        const Footprint f = footprint_of(a, u_), g = footprint_of(b, u_);
         if (a.a.kind == Operand::Kind::None || b.a.kind == Operand::Kind::None) return false;
         if ((g.reads & f.writes) != 0 || (f.reads & g.writes) == 0 || (f.writes & g.writes) != 0) return false;
         if (a.b.kind == Operand::Kind::None || b.b.kind == Operand::Kind::None) return true;
@@ -224,7 +237,7 @@ private:
     }
     bool nothing_to_do(int x, int y) const {      // (both of registers only)
         const Ins &a = item(x).ins, &b = item(y).ins;
-        const Footprint f = footprint_of(a), g = footprint_of(b);
+        const Footprint f = footprint_of(a, u_), g = footprint_of(b, u_);
         if (a.a.kind == Operand::Kind::None || b.a.kind == Operand::Kind::None || ((g.reads | g.writes) & f.writes) != 0) return false;
         return f.address == nullptr && g.address == nullptr;
     }
@@ -232,13 +245,13 @@ private:
     bool waits_for(int i, int before) const {
         if (before < 0 || is_call(item(before).ins)) return false;
         const Ins& b = item(before).ins;
-        const RegSet written = footprint_of(b).writes;
+        const RegSet written = footprint_of(b, u_).writes;
         if (written == 0) return false;
         const Ins& x = item(i).ins;
         if (moves_stack(x) && (written & bit(ESP)) != 0 && !moves_stack(b)) return true;
         const Operand* m = address_in(x);
         if (m == nullptr) return false;
-        const Reg base = base_of(*m), index = index_of(*m);
+        const Reg base = base_of(*m, u_.framed), index = index_of(*m);
         if (base != kNoReg && (written & bit(base)) != 0) return !moves_stack(b);
         return (index != kNoReg && (written & bit(index)) != 0) || (will_read(i) & written) != 0;
     }
@@ -250,6 +263,10 @@ private:
     std::optional<std::int32_t> moved_along(const Ins& reader, const Ins& adder, bool now_after) const {
         const Operand* m = address_in(reader);
         if (m == nullptr) return std::nullopt;
+        if (u_.framed && adder.op == Mop::Mov && is_reg(adder.a, EBP)) {      // (before EBP is set a parameter is found from ESP)
+            if (now_after || m->local < 0 || !u_.slots[static_cast<std::size_t>(m->local)].parameter || moves_stack(reader) || is_call(reader)) return std::nullopt;
+            return 0;
+        }
         if (adder.op == Mop::Push || is_reg(adder.a, ESP)) {
             if (adder.op != Mop::Push && ((adder.op != Mop::Add && adder.op != Mop::Sub) || !adder.b.is_number())) return std::nullopt;
             if (m->local < 0 || moves_stack(reader) || is_call(reader)) return std::nullopt;
@@ -333,16 +350,16 @@ private:
     // Whether `moving` may go to the other side of `still`; what has to be changed for that is added to `changes`.
     bool may_pass(int still, int moving, Way way, std::vector<Change>& changes) const {
         const Item &x = item(still), &c = item(moving);
-        const Footprint f = footprint_of(x.ins), g = footprint_of(c.ins);
+        const Footprint f = footprint_of(x.ins, u_), g = footprint_of(c.ins, u_);
         if (share_flags(x, f, c, g) || (f.writes & g.writes) != 0 || (will_read(changes) & f.writes) != 0 || (will_read(still) & g.writes) != 0 || same_memory(x.ins, f, c.ins, g)) return false;
         // what one of them reads and the other writes: only an operand that can be changed
         const auto changed = [&](int reader, int writer, bool now_after) {
             Ins alone = item(reader).ins;
             const Ins& other = item(writer).ins;
-            const RegSet needed = footprint_of(other).writes;
+            const RegSet needed = footprint_of(other, u_).writes;
             if (const auto to = moved_along(alone, other, now_after)) {
                 address_of(alone) = {};
-                if ((footprint_of(alone).reads & needed) != 0) return false;
+                if ((footprint_of(alone, u_).reads & needed) != 0) return false;
                 changes.push_back({reader, still, item(reader).ins.a.is_memory(), *to, kNoReg, {}});
                 return true;
             }
@@ -350,7 +367,7 @@ private:
             if (!direct) return false;
             if (auto change = without_copy(alone, other, false)) {
                 apply(alone, *change);
-                if ((footprint_of(alone).reads & needed) != 0) return false;
+                if ((footprint_of(alone, u_).reads & needed) != 0) return false;
                 change->item = reader;
                 change->still = still;
                 changes.push_back(*change);
@@ -394,7 +411,7 @@ private:
             r.waits_for_prefix = r.prefix && !long_one(now().first) && !long_one(now().second);
             r.waits = !r.waits_for_prefix && waits_for(r.item, now());
             if (r.stalls()) r.key -= 8;
-            if (footprint_of(i).writes != 0) r.key += 1;
+            if (footprint_of(i, u_).writes != 0) r.key += 1;
         }
         if (ready_.size() == 1) return;
         std::vector<int> lets(ready_.size(), 0);
@@ -453,7 +470,7 @@ private:
             if (first.waits_for_prefix) pull_down_before(cycle_[1].first, 1);
             else if (first.waits || (second && second->waits)) avoid_wait();
         }
-        const auto writes = [&](int i) { return i >= 0 && footprint_of(item(i).ins).writes != 0; };
+        const auto writes = [&](int i) { return i >= 0 && footprint_of(item(i).ins, u_).writes != 0; };
         if (c.alone && !u_.favour_size && now().second == kNone && (writes(cycle_[1].first) || writes(cycle_[1].second))) {
             now().second = kEmpty;
             item(now().first).paired = true;

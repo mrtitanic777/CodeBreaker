@@ -21,7 +21,7 @@ int lay_out(Unit& u) {
     std::vector<bool> used(u.slots.size(), false);
     each_slot(u, [&](Operand& o, Slot&) { used[static_cast<std::size_t>(o.local)] = true; });
     int size = 0;
-    for (std::size_t i = 0; i < u.slots.size(); ++i) {
+    for (std::size_t i = u.slots.size(); i-- > 0;) {      // (the first is the highest)
         Slot& s = u.slots[i];
         if (s.parameter || !used[i]) continue;
         s.offset = size;
@@ -30,6 +30,19 @@ int lay_out(Unit& u) {
     return size;
 }
 
+// For size EBP is worth its instructions when what is on the stack is named more than three times: [ebp+n] is a byte shorter. Parameters that are only loaded
+// or used as operands do not count.
+bool wants_frame(const Unit& u) {
+    if (!u.favour_size) return false;
+    int named = 0;
+    for (const Ins& i : u.code)
+        for (const Operand* o : {&i.a, &i.b, &i.c})
+            if (o->is_memory() && o->local >= 0) named += !u.slots[static_cast<std::size_t>(o->local)].parameter || i.op == Mop::Push || i.op == Mop::Lea;
+    return named > 3;
+}
+bool begins_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == EBP && i.b.is_register() && i.b.reg == ESP; }
+bool ends_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == ESP; }
+
 }  // namespace
 
 void add_entry_and_exit(Unit& u) {
@@ -37,6 +50,7 @@ void add_entry_and_exit(Unit& u) {
     RegSet written = 0;
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
+    u.framed = (written & bit(EBP)) == 0 && wants_frame(u);
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
         Ins i;
@@ -46,6 +60,11 @@ void add_entry_and_exit(Unit& u) {
         code.push_back(i);
     };
     u.entry = room;
+    if (u.framed) {
+        u.entry += 4;
+        put(Mop::Push, in(EBP));
+        put(Mop::Mov, in(EBP), in(ESP));
+    }
     if (room != 0) put(Mop::Sub, in(ESP), number(room));
     for (const Reg r : kKept)
         if (written & bit(r)) {
@@ -56,7 +75,9 @@ void add_entry_and_exit(Unit& u) {
         if (i.op == Mop::Return) {
             for (std::size_t k = kKept.size(); k-- > 0;)
                 if (written & bit(kKept[k])) put(Mop::Pop, in(kKept[k]));
-            if (room != 0) put(Mop::Add, in(ESP), number(room));
+            if (room != 0 && u.framed) put(Mop::Mov, in(ESP), in(EBP));
+            else if (room != 0) put(Mop::Add, in(ESP), number(room));
+            if (u.framed) put(Mop::Pop, in(EBP));
         }
         code.push_back(i);
     }
@@ -67,7 +88,7 @@ void place_operands(Unit& u) {
     const int room = lay_out(u);
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
     int depth = 0;      // the bytes between ESP and the return address
-    bool known = true;
+    bool known = true, framed = false;
     const auto reach = [&](int label) {
         int& there = at_label[static_cast<std::size_t>(label)];
         if (there >= 0 && there != depth) throw std::logic_error("two depths of the stack at one place");
@@ -78,20 +99,26 @@ void place_operands(Unit& u) {
             if (known) reach(i.label);
             else if (at_label[static_cast<std::size_t>(i.label)] >= 0) depth = at_label[static_cast<std::size_t>(i.label)];
             else depth = u.entry;      // (only reached from below: a loop's, between statements)
+            if (!known) framed = u.framed;
             known = true;
         }
         for (Operand* o : {&i.a, &i.b, &i.c}) {
             if (!o->is_memory() || o->local < 0) continue;
             const Slot& s = u.slots[static_cast<std::size_t>(o->local)];
-            o->value += s.parameter ? depth + 4 + s.offset : depth - room + s.offset;
+            const Reg base = framed ? EBP : ESP;
+            if (framed) o->value += s.parameter ? 8 + s.offset : s.offset - room;
+            else o->value += s.parameter ? depth + 4 + s.offset : depth - room - (u.framed ? 4 : 0) + s.offset;
             o->local = -1;
             if (o->base != kNoReg && o->index != kNoReg) throw std::logic_error("an address of three registers");
-            if (o->base == kNoReg) o->base = ESP;
+            if (o->base == kNoReg) o->base = base;
             else if (o->scale == 1) {
                 o->index = o->base;
-                o->base = ESP;
+                o->base = base;
             }
         }
+        if (begins_frame(i)) framed = true;
+        if (ends_frame(i)) depth = 4;
+        if (i.op == Mop::Pop && i.a.reg == EBP && u.framed) framed = false;
         switch (i.op) {
         case Mop::Push: depth += 4; break;
         case Mop::Pop: depth -= 4; break;

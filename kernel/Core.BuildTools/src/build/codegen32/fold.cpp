@@ -251,7 +251,7 @@ private:
                     }
                 }
                 // a number that has bits in one byte only
-                if ((i.op == Mop::Or || i.op == Mop::Xor) && i.size != 1 && i.b.is_number() && i.a.is_register() && (kWithBytes & bit(i.a.reg)) != 0) {
+                if ((i.op == Mop::Or || i.op == Mop::Xor) && i.size != 1 && !flags_wanted(b, at) && i.b.is_number() && i.a.is_register() && (kWithBytes & bit(i.a.reg)) != 0) {
                     const auto v = static_cast<std::uint32_t>(i.b.value) & (i.size == 2 ? 0xFFFFu : 0xFFFFFFFFu);
                     if (v <= 0xFF) {
                         i.size = 1;

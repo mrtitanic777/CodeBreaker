@@ -9,6 +9,7 @@
 #include "build/codegen32/lower.hpp"
 #include "build/codegen32/schedule.hpp"
 #include "build/codegen32/simplify.hpp"
+#include "build/codegen32/take_turns.hpp"
 #include "build/codegen32/tidy.hpp"
 
 namespace cb::build::codegen32 {
@@ -34,6 +35,7 @@ Result generate(Function& function, std::string* steps) {
             share_ends(u);
             drop_jumps(u);
         }
+        take_turns(u);
         add_entry_and_exit(u);
         show("folded", u);
         schedule(u);
