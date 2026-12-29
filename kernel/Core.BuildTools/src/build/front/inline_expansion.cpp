@@ -328,10 +328,12 @@ public:
         const References before = references([](const FunctionDeclaration*) { return true; });
         for (ValueDeclaration* const d : unit_.defined)
             if (auto* const f = as<FunctionDeclaration>(d); f != nullptr && f->body != nullptr) candidate(*f, before);
-        if (candidates_.empty()) return;
-        for (ValueDeclaration* const d : unit_.defined)
-            if (auto* const f = as<FunctionDeclaration>(d); f != nullptr && f->body != nullptr && !f->attributes.is_naked) function(*f);
-        if (!expanded_.empty()) leave_out_what_nobody_names(before);
+        if (!candidates_.empty()) {
+            for (ValueDeclaration* const d : unit_.defined)
+                if (auto* const f = as<FunctionDeclaration>(d); f != nullptr && f->body != nullptr && !f->attributes.is_naked) function(*f);
+        }
+        const bool some_are_imported = leave_out_what_is_imported();
+        if (some_are_imported || !expanded_.empty()) leave_out_what_nobody_names(before);
     }
 
 private:
@@ -396,10 +398,29 @@ private:
         return all;
     }
 
+    // The functions of an imported class were here for their bodies only: what is still a call goes to the other module.
+    bool leave_out_what_is_imported() {
+        std::unordered_set<const ValueDeclaration*> out;
+        for (const ValueDeclaration* const d : unit_.defined) {
+            const auto* const f = as<FunctionDeclaration>(d);
+            if (f == nullptr || !f->attributes.is_import || f->is_defined) continue;
+            out.insert(f);
+            if (f->frame == nullptr) continue;
+            out.insert(f->frame->table);
+            out.insert(f->frame->parts.begin(), f->frame->parts.end());
+        }
+        std::erase_if(unit_.defined, [&](const ValueDeclaration* d) { return out.contains(d); });
+        return !out.empty();
+    }
+
     // One that was named before and that nothing leads to any more goes; a name in one that goes does not count.
     void leave_out_what_nobody_names(const References& before) {
         const auto may_go = [&](const FunctionDeclaration& f) {
-            if (f.frame != nullptr || f.attributes.is_export || f.storage == Storage::Extern || !before.contains(first_of(&f))) return false;
+            // (in 16 bits an inline function of an exported class is only there while somebody calls it, or when it is a
+            // virtual one that is written)
+            const bool is_there_anyway = !is_16() || (f.is_virtual && !f.is_implicit);
+            const bool is_given_away = f.attributes.is_export && (is_there_anyway || !(f.is_inline || f.attributes.is_common));
+            if (f.frame != nullptr || is_given_away || f.storage == Storage::Extern || !before.contains(first_of(&f))) return false;
             return f.is_inline || f.attributes.is_common || (f.storage == Storage::Static && f.options.optimizes && expanded_.contains(first_of(&f)));
         };
         std::unordered_set<const FunctionDeclaration*> stays;

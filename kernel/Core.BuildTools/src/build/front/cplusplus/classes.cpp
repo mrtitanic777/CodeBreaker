@@ -129,6 +129,8 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
     }
     if (m.qualifiers.distance != Distance::Default) c->distance = m.qualifiers.distance;
     add(c->attributes, m.attributes);
+    // (in 16 bits what is exported is far, whatever the memory model says: measured with 1.52c)
+    if (c->attributes.is_export && unit_.target.is_16()) c->distance = Distance::Far;
     specifiers.defined = c;
     if (!defines) return c->type;
     if (c->is_defined || c->is_being_defined) {
@@ -229,6 +231,9 @@ void Cplusplus::finish_class(Parser&, ClassDeclaration& c) {
     c.has_constructor = c.members->find(constructor_name(unit_.arena)) != nullptr;
     c.has_destructor = c.members->find(destructor_name(unit_.arena)) != nullptr;
     declare_missing_members(unit_, c);
+    for (Declaration* const d : c.members->all())
+        for (FunctionDeclaration* const f : functions_of(d))
+            if (f->is_implicit && f->of == &c) add(f->attributes, c.attributes);
     if (!c.has_destructor)
         if (FunctionDeclaration* const f = destructor_of(c)) c.in_order.push_back(f);
     lay_out(c, unit_.types);
@@ -476,6 +481,8 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             v->attributes = s.modifiers.attributes;
             add(v->attributes, d.modifiers.attributes);
             add(v->attributes, c.attributes);
+            if (c.attributes.is_export && unit_.target.is_16() && v->type.qualifiers.distance == Distance::Default)
+                v->type.qualifiers.distance = Distance::Far;
             v->order = p.numbered();
             if (c.members->find(d.name) != nullptr)
                 unit_.diagnostics.error(d.at, 2086, "'" + text_of_class(c) + "::" + *d.name + "' : redefinition");
@@ -536,6 +543,9 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     if (d.special == SpecialMember::Constructor || d.special == SpecialMember::Destructor)
         type.result = unit_.types.basic(TypeKind::Void);
     if (d.special == SpecialMember::Conversion) type.result = d.converts_to;
+    const bool is_exported = s.modifiers.attributes.is_export || d.modifiers.attributes.is_export ||
+                             (of != nullptr && of->attributes.is_export);
+    if (is_exported && unit_.target.is_16() && type.distance == Distance::Default) type.distance = Distance::Far;
     const bool new_or_delete = d.op == Operator::New || d.op == Operator::Delete;
     // (without a result's type it is an int, and Microsoft's compilers say nothing)
     const QualifiedType whole(unit_.types.function(type));

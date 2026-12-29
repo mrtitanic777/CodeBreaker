@@ -617,6 +617,7 @@ Expression* Lowering::made_new(NewExpression* e) {
         if (const auto* const n = as<IntegerExpression>(count()))
             bytes = c_.number(static_cast<std::int64_t>(n->value) * size + before, size_type);
     }
+    e->allocate = &for_memory_of(e->made, *e->allocate);
     std::vector<Expression*> arguments{c_.pointer(bytes, c_.type(e->allocate->function_type()->parameters[0]).type)};
     for (Expression* const a : e->placement) arguments.push_back(argument(a));
     need(*e->allocate);
@@ -705,6 +706,7 @@ Expression* Lowering::deleted(DeleteExpression* e) {
     const ClassDeclaration* const c = class_of(static_cast<const PointerType*>(e->pointer->type.type)->to);
     Expression* const pointer = value(e->pointer);
     const Type* const nothing = c_.basic(TypeKind::Void);
+    if (e->release != nullptr && c != nullptr) e->release = &for_memory_of(c->type, *e->release);
     const auto give_back = [&](Expression* p) {
         need(*e->release);
         const FunctionType& type = *header_of(*e->release).type;

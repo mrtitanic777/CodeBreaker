@@ -319,6 +319,7 @@ void declare_missing_members(Unit& unit, ClassDeclaration& c) {
         FunctionType type;
         type.result = result;
         type.parameters = std::move(parameters);
+        if (c.attributes.is_export && unit.target.is_16()) type.distance = Distance::Far;
         for (const QualifiedType& p : type.parameters) {
             auto* const parameter = unit.arena.make<ParameterDeclaration>();
             parameter->name = unit.arena.name("__that");

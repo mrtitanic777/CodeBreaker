@@ -113,10 +113,20 @@ std::vector<Expression*> Lowering::arranged(const Header& h, Expression* self, E
     return arguments;
 }
 
+// (what only the functions the compiler makes call is used, too: a class's operator delete)
 void Lowering::need(FunctionDeclaration& f) {
+    f.is_used = true;
+    know(f);
+}
+
+void Lowering::know(FunctionDeclaration& f) {
     if (!known_.insert(&f).second) return;
     f.link_name = unit_.arena.name(names_.of(f));
-    if (f.is_defined || bring_(f)) wanted_.push_back(&f);
+    if (is_elsewhere(f) && unit_.target.inline_level == 0) {
+        // (nothing is put in place: nobody asks for the body)
+    } else if (f.is_defined || bring_(f)) {
+        wanted_.push_back(&f);
+    }
     types_[&f] = header_of(f).type;
 }
 
@@ -129,7 +139,7 @@ void Lowering::need(VariableDeclaration& v) {
 
 void Lowering::function(FunctionDeclaration& f) {
     if (!done_.insert(&f).second || f.body == nullptr) return;
-    need(f);
+    know(f);
     now_ = {};
     now_.function = &f;
     now_.header = header_of(f);
@@ -751,7 +761,20 @@ bool Lowering::has_constructed(const Initializer& i) const {
     return std::ranges::any_of(i.elements, [this](const Initializer::Element& e) { return has_constructed(*e.value); });
 }
 
+// The address of what is imported stands in the table of imports: it is known when the program runs.
+bool names_an_import(const Expression* e) {
+    if (const auto* const r = as<ReferenceExpression>(e)) {
+        const auto* const d = as<ValueDeclaration>(r->declaration);
+        return d != nullptr && d->attributes.is_import;
+    }
+    bool found = false;
+    for_each_part(const_cast<Expression&>(*e), [&](Expression*& part) { found = found || names_an_import(part); });
+    return found;
+}
+
 bool Lowering::is_constant(const Initializer& i) const {
+    if (i.kind == Initializer::Kind::Value && i.value != nullptr && !unit_.target.is_16() && names_an_import(i.value))
+        return false;
     if (i.kind == Initializer::Kind::Value)
         return i.value == nullptr || i.value->kind == ExpressionKind::Text || known_value(unit_, i.value).has_value();
     return std::ranges::all_of(i.elements, [this](const Initializer::Element& e) { return is_constant(*e.value); });
@@ -1032,12 +1055,13 @@ void Lowering::unit_ended() {
         if (auto* const f = as<FunctionDeclaration>(d)) {
             // (one that is inline is there when it is called)
             if (f->is_inline && f->storage != Storage::Extern && !f->attributes.is_export) continue;
-            need(*f);
+            know(*f);
             function(*f);
         } else if (auto* const v = as<VariableDeclaration>(d)) {
             if (!v->is_local) variable(*v); // (one in a function comes with it)
         }
     }
+    export_classes(*unit_.file_scope);
     while (!wanted_.empty()) {
         FunctionDeclaration* const f = wanted_.back();
         wanted_.pop_back();
@@ -1047,6 +1071,9 @@ void Lowering::unit_ended() {
     for (const auto& [f, type] : types_) const_cast<FunctionDeclaration*>(f)->type = type;
     for (auto& [f, all] : parameters_) f->parameters = std::move(all);
     const auto as_c = [&](VariableDeclaration& v) { v.type = c_.type(v.type); };
+    for (const Declaration* const d : known_)
+        if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && is_elsewhere(*f))
+            const_cast<FunctionDeclaration*>(f)->is_defined = false;
     for (const Declaration* const d : known_)
         if (const auto* const v = as<VariableDeclaration>(d)) as_c(*const_cast<VariableDeclaration*>(v));
     for (ValueDeclaration* const d : made_)
