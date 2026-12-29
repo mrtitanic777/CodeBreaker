@@ -183,13 +183,18 @@ private:
             failed_.emplace(&f, true);
             unit_.diagnostics.error(f.at, 1001, "'" + *f.name + "' : not compiled: " + std::string(why));
         };
-        const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
-        const auto its_section = [&] { return is_common ? common_section(in, at(in).alignment) : in; };
+        const bool is_kept_once = f.attributes.is_common && f.storage != Storage::Static, is_common = is_kept_once || unit_.target.functions_apart;
+        const auto its_section = [&] {
+            if (!is_common) return in;
+            const int made = common_section(in, at(in).alignment);
+            at(made).is_alone = !is_kept_once;
+            return made;
+        };
         std::string why = optimized(f, its_section, true);
         if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
-        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
+        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 

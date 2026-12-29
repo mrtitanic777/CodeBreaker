@@ -75,6 +75,9 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - `--front` reads the C with WinCompiler's own front end instead of Open Watcom's, for the comparison and for `--programs`. `testdata/front/programs16` has programs only that one takes.
 - `/Zd` with our own front end writes line numbers (LINNUM). At `/Od` they are Microsoft's but for three things: the jump over an `else` has the line of the statement
   before it, a statement of several lines has its first line and not its last, and Microsoft's line 0 at each `ret` is not written. With optimization they follow our own order of the code.
+- 16 bits have no `__int64` and no `_declspec`, as Microsoft C 8. `long long` can be declared, for the headers of rebuilt modules do, but a value of it is refused.
+- `/Gy` gives each 16-bit function a COMDAT of its own, as Microsoft C 8 does.
+- `--judge` keeps the record of a program that Microsoft's compiler, or the linker, cannot make there, and says so.
 - `--programs <folder>` runs the programs of `tests/testdata/programs16`, C and C++, each with the switches its first line names, both the usual way and in small steps,
   and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again, with its LIB for C++).
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),

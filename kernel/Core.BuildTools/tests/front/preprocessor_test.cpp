@@ -128,7 +128,12 @@ CB_TEST("front_preprocessor.numbers_and_characters", [] {
     CB_CHECK(read_number(a, "1.5e3", {}).floating == 1500.0);
     CB_CHECK_EQ(a.diagnostics.errors(), std::size_t{0});
     CB_CHECK_EQ(kind(a, "08"), "<error>");
+<<<<<<< HEAD
     CB_CHECK_EQ(kind(b, "4294967296"), "__int64");
+=======
+    CB_CHECK_EQ(kind(a, "1i64"), "<error>");
+    CB_CHECK_EQ(kind(b, "4294967296"), "<error>");
+>>>>>>> ede2a3f88
     CB_CHECK_EQ(read_characters(a, "\"a\\n\\x41\\101\\0\"", {}).bytes, std::string("a\nAA\0", 5));
     CB_CHECK_EQ(read_characters(a, "L\"a\"", {}).bytes, std::string("a\0", 2));
     CB_CHECK_EQ(value_of(a, read_characters(a, "'\\377'", {}), {}), std::int64_t{-1});

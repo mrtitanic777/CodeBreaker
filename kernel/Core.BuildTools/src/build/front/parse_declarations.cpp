@@ -154,7 +154,7 @@ Specifiers Parser::parse_specifiers() {
         TypeKind k = base;
         switch (base) {
         case TypeKind::Error: case TypeKind::Int:
-            // (`long long` is not Microsoft's: __int64)
+            // (`long long` is not Microsoft's: __int64. With 16 bits it has neither, but the headers of rebuilt modules declare types of it)
             k = longs == 2 ? (is_unsigned ? TypeKind::UnsignedInt64 : TypeKind::Int64) : longs != 0 ? (is_unsigned ? TypeKind::UnsignedLong : TypeKind::Long) : shorts != 0 ? (is_unsigned ? TypeKind::UnsignedShort : TypeKind::Short) : is_unsigned ? TypeKind::UnsignedInt : TypeKind::Int;
             break;
         case TypeKind::Char:

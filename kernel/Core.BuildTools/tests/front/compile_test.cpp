@@ -165,6 +165,29 @@ int g(int a)
     CB_CHECK(lines_of(made({"/Od"})).empty());
 });
 
+// As Microsoft C 8 has them: no two modules may have one of a name, a static one's name is this module's alone, and where a far one goes is the linker's choice.
+CB_TEST("front_compile.functions_by_themselves", [] {
+    const Done d = run({"/c", "/AM", "/G2s", "/Ox", "/Gy", "a.c"}, {{"a.c", "static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * 3; }\nint _near n(int a) { return f(a); }\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    const std::vector<Record> all = records(d.written.at("a.obj"));
+    CB_CHECK(!has(all, 0x90, "_f") && !has(all, 0x96, "_s"));
+    CB_CHECK(has(all, 0xCA, "_s"));                     // LLNAMES
+    const std::vector<std::string> apart = bodies(all, 0xC2);   // COMDAT
+    CB_CHECK_EQ(apart.size(), std::size_t{3});
+    CB_CHECK(apart.at(0).starts_with(std::string("\4\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(1).starts_with(std::string("\0\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(2).starts_with(std::string("\0\0\0\0\0\0\0\1", 8)));
+    // (a far function may be in another segment: it is called as such)
+    CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
+});
+
+CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
+    for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
+        CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);
+    // (types the headers of rebuilt modules declare, which nothing uses)
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long uint8; int f(void) { return 1; }\n"}}).exit_code, 0);
+});
+
 CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     const Done d = run({"/c", "a.c"}, {{"a.c", "int given = 5; int *at = &given; char open[100];\n"}}, Machine::Bits32);
     CB_CHECK_EQ(d.exit_code, 0);
