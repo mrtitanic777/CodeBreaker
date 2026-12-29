@@ -115,7 +115,12 @@ public:
         return out;
     }
 
-    bool has_string_loop() { return why_not_shortened() == nullptr && has_strings(f_); }
+    bool is_better_in_loops() {
+        if (why_not_shortened() != nullptr) return false;
+        if (has_strings(f_)) return true;
+        turn_loops(f_);
+        return step_addresses(f_);
+    }
 
 private:
     bool has_exceptions() const { return f_.cpp_frame || !f_.scopes.empty(); }
@@ -1897,9 +1902,23 @@ private:
     // --- calls ---
     static bool in_a_register(const Node* n) { return !is_float(n->type) && !is_long(n->type) && n->type != Type::Record; }
     static int bytes_of(const Node* n) { return n->type == Type::Record ? (n->size + 3) & ~3 : std::max(size_of(n->type), 4); }
+    void reserve(int bytes) {
+        if (bytes >= kPage) {      // (each page of the stack is touched in its order)
+            emit(Mop::Mov, in(EAX), codegen32::number(bytes));
+            call("_alloca_probe", -bytes);
+        } else emit(Mop::Sub, in(ESP), codegen32::number(bytes));
+    }
     // Pushed; the bytes that takes.
     int push(const Node* n) {
         const int bytes = bytes_of(n);
+        if (n->op == Op::MakeArgument) {
+            if (moves_stack(n->b)) throw std::logic_error("_alloca in an argument that is made in its place");
+            reserve(bytes);
+            emit(Mop::Mov, direct(n->a), in(ESP));
+            effects(n->b);
+            nothing_is_live();
+            return bytes;
+        }
         if (n->type == Type::Record) {
             const Reg from = record(n);
             if (bytes <= 16 && n->size == bytes) {
@@ -1917,10 +1936,7 @@ private:
             }
             emit(Mop::Mov, in(ESI), in(from));
             release(from);
-            if (bytes >= kPage) {      // (each page of the stack is touched in its order)
-                emit(Mop::Mov, in(EAX), codegen32::number(bytes));
-                call("_alloca_probe", -bytes);
-            } else emit(Mop::Sub, in(ESP), codegen32::number(bytes));
+            reserve(bytes);
             emit(Mop::Mov, in(EDI), in(ESP));
             string_copy(n->size);
             return bytes;
@@ -1980,6 +1996,8 @@ private:
         std::vector<Node*> arguments = n->arguments;
         for (Node*& a : arguments)
             if (moves_stack(a) && a->type != Type::Record) a = kept(a);
+        if ((n->op == Op::InPlace || n->passing != nullptr) && std::ranges::any_of(arguments, [](const Node* a) { return a->op == Op::MakeArgument; }))
+            throw std::logic_error("an argument made in its place, for a convention of its own");
         if (n->op == Op::InPlace) return in_place_code(n, arguments);
         Node* function = n->a;
         const bool named = function->op == Op::GlobalAddress;
@@ -2531,6 +2549,6 @@ private:
 }  // namespace
 
 Result generate(Function& function, std::string* steps) { return Generator(function).run(steps); }
-bool has_string_loop(Function& function) { return Generator(function).has_string_loop(); }
+bool is_better_in_loops(Function& function) { return Generator(function).is_better_in_loops(); }
 
 }  // namespace cb::build::codegen32::whole
