@@ -166,6 +166,9 @@ private:
                              Distance distance = Distance::Default);
     Expression* made_new(NewExpression* e);
     Expression* deleted(DeleteExpression* e);
+    // The function in the table of an object, which destroys it and does what `how` says: see deleting_destructor.
+    Expression* destroyed_by_table(const FunctionDeclaration& destructor, const Again& object, std::int64_t how);
+    std::vector<Expression*> deleting_arguments(const FunctionType& type, Expression* object, std::int64_t how);
 
     // ---- pointers to members
     Expression* member_pointer(PointerToMemberExpression* e);
@@ -200,7 +203,8 @@ private:
     Expression* all_elements(Iterator which, Expression* first, QualifiedType element, Expression* count,
                              FunctionDeclaration* f, FunctionDeclaration* destructor);
     FunctionDeclaration* deleting_destructor(const ClassDeclaration& c, bool of_vectors);
-    FunctionDeclaration* whole_destructor(const ClassDeclaration& c); // the virtual bases as well
+    FunctionDeclaration* virtual_deleting_destructor(const ClassDeclaration& c); // for the tables of a class
+    FunctionDeclaration* whole_destructor(const ClassDeclaration& c);            // the virtual bases as well
     FunctionDeclaration* destructor_of_whole(const ClassDeclaration& c);
     FunctionDeclaration* closure(FunctionDeclaration& constructor, bool of_copies);
     FunctionDeclaration* thunk(const VirtualEntry& entry, FunctionDeclaration& to);

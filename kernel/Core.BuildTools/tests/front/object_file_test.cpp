@@ -70,3 +70,25 @@ CB_TEST("front_object_file.omf_of_32_bits", [] {
     CB_CHECK(has({0x9D, 11, 0, 0xA4, 1, 0x16, 2, 1, 0xE4, 6, 0x14, 2, 2}));         // from the next instruction on, by name; an address, by segment
     CB_CHECK(has({0x95, 9, 0, 0, 1, 7, 0, 5, 0, 0, 0}));
 });
+
+// A name that leads to another where no module defines it.
+CB_TEST("front_object_file.weak_names", [] {
+    using Kind = ObjectFile::Section::Kind;
+    ObjectFile f;
+    f.source = "a.cpp";
+    f.sections = {{"_TEXT", "CODE", Kind::Code, 2, false, false, false, {0xC3}, 0, {}, {}},
+                  {"_DATA", "DATA", Kind::Data, 2, true, false, false, {}, 0, {}, {}}};
+    ObjectFile::Symbol other, weak;
+    weak.name = "weak";
+    weak.stand_in = 1;
+    other.name = "other";
+    f.symbols = {weak, other};
+    const auto has = [](const std::vector<std::uint8_t>& b, std::initializer_list<int> bytes) {
+        std::string s;
+        for (const int c : bytes) s += static_cast<char>(c);
+        return std::string(b.begin(), b.end()).find(s) != std::string::npos;
+    };
+    CB_CHECK(has(f.as_omf(), {0x88, 5, 0, 0, 0xA8, 1, 2}));
+    // (the file's name, 2 sections with their sizes: the first name is the 7th entry, the other behind its second half)
+    CB_CHECK(has(f.as_coff(), {'w', 'e', 'a', 'k', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 1, 8, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'o', 't', 'h', 'e', 'r'}));
+});
