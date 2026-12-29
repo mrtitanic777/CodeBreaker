@@ -44,6 +44,7 @@ struct Result {
     bool made = false;
     MachineCode code;
     std::string why;    // not made: what it does not know yet
+    std::string fault = {};   // made in another way than it should be, because a check found the generator itself wrong (ungiven.hpp)
 };
 
 // The function's code, or why there is none. The function's tree is changed on the way.
