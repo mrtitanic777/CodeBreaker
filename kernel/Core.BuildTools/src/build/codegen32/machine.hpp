@@ -89,7 +89,8 @@ struct Ins {
     std::vector<int> targets;       // JumpTable: the labels its addresses are of
     std::vector<std::uint8_t> places;    // ... and the bytes, when it has some
     SymbolId symbol = 0;            // Call
-    RegSet takes = 0;               // Call: the registers it is given values in; Return: those the result is in
+    RegSet takes = 0;               // Call, Raw: the registers it is given values in; Return: those the result is in
+    RegSet changes = 0;             // Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
     std::vector<std::uint8_t> bytes;    // Raw
     struct Patch {                  // ... `size` of them: a number, or an address of `symbol`, `relative` to the byte behind it

@@ -451,6 +451,8 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
     }
     auto d = std::make_shared<decompile::data::Data>(decompile::data::data16(c.ne, names, carried_keys));
     const std::string far = decompile::data::far_segments(carried_bytes, &c.ne, names);
+    c.b.data_error.clear();
+    c.b.is_data_misplaced = false;
     if (const std::string why = c.extra("data", d->source + far); !why.empty()) {   // the code still needs a data segment to exist
         c.b.data_error = "the data does not compile: " + why;
         if (c.b.error.empty()) c.b.error = c.b.data_error;   // (a program without its data starts, and fails wherever it reads it)
@@ -1423,6 +1425,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // (in a segment of their own; for a module that loads itself, whose start-up sets up the original's segments and no more, at the end of its last code
     // segment: KRNL386's 2:564C, run at every read of WIN.INI, called INT 21h's in a fifth segment that was never loaded)
     bool interrupts_last = false;
+    b.left_out.clear();     // (a module is made in rounds: the last one's count)
     if (!m.interrupts.empty() && uses_interrupts) {
         // the interrupts the module's C takes (none, with every function rebuilt from its instructions: then nothing is added to the original's segments)
         std::set<std::uint32_t> vectors;
@@ -1437,6 +1440,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             if (!interrupts_last) lines.push_back("file interrupts.obj");
         } else {
             b.error = "the interrupt routines: " + trimmed_tail(!r.out.empty() ? r.out : r.err, 200);
+            b.left_out.push_back(b.error);
         }
     }
     for (const std::string& stem : b.lead_ins) lines.push_back("file " + stem + ".obj");   // each code segment starts with its lead-in
@@ -1468,7 +1472,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         const std::string why = c.builder().compile(c.cc, c.flags_for(static_cast<std::uint32_t>(seg)), folder, std::format("code{:02d}", seg), c_text);
         if (!why.empty()) {
-            if (b.error.empty()) b.error = std::format("the data code segment {}'s C reads through CS: {}", seg, why);
+            b.left_out.push_back(std::format("the data code segment {}'s C reads through CS: {}", seg, why));
+            if (b.error.empty()) b.error = b.left_out.back();
         } else {
             if (!b.code_data_placed.contains(static_cast<std::uint32_t>(seg))) lines.push_back(std::format("file code{:02d}.obj", seg));
             b.code_data.push_back({seg, readers});
@@ -1686,7 +1691,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                 c.builder().note_made(folder / "longs.obj", {"x86asm", {}, "longs.asm", source, folder});
             } else why = c.extra("longs", long_routines_source(wanted, true));
             if (why.empty()) lines.push_back("file longs.obj");
-            else if (b.error.empty()) b.error = "the routines for integers of 4 bytes: " + why;
+            else {
+                b.left_out.push_back("the routines for integers of 4 bytes: " + why);
+                if (b.error.empty()) b.error = b.left_out.back();
+            }
         }
     }
     lines.push_back("library clibm.lib");
@@ -1805,6 +1813,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const auto k = mine.search(map_text);
         if (!(g && k && g->group(1) == k->group(1) && g->group(2) == k->group(2))) b.data_error = "the data did not land at the start of the automatic data segment";
         if (self_loading && b.data_error.empty() && c.segs.contains(c.autodata)) b.data_error = data_past_its_room(map_text, c.segs.at(c.autodata).min_alloc);
+        b.is_data_misplaced = !b.data_error.empty();
     }
     // (each export declared as the back end wrote its function's heading from L2: m.declarations)
     const std::string file_name = original.filename().string();

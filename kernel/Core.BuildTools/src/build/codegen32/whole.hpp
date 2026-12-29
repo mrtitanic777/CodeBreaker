@@ -193,6 +193,8 @@ struct Function {
     bool optimize = false;          // not /Od
     bool favour_size = false;
     bool shortest = false;                  // shorter than Microsoft's compiler makes it: for the C of rebuilt modules
+    bool traced = false;            // `shortest` too: a debugger is told of each line, and nothing is joined across them
+    bool returns_twice = false;             // it calls setjmp: its variables stay in memory
     bool old_handler = false;       // Visual C++ 1.10: the scopes are for _except_handler2, not _except_handler3
     bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory
     bool cpp_catches = false;       // ... and try blocks

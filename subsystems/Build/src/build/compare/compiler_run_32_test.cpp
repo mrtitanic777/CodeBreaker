@@ -4,10 +4,10 @@
 
 using namespace cb::build::compare;
 
-// What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size and for speed.
+// What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size, for speed and as short as it can be.
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
     for (int level = 0; level <= static_cast<int>(kLastLevel); ++level)
-        for (const std::string_view switches : {"/O1", "/O2"}) {
+        for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
             const RandomFunctions program = random_functions(100 + static_cast<std::uint32_t>(level), static_cast<Level>(level));
             const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
             CB_CHECK_EQ(said.differs, std::string());
@@ -29,7 +29,7 @@ CB_TEST("build.compare.compiler_run_32.unsigned_divided", [] {
         made.parameters = 1;
         for (const std::uint32_t a : {0x80000010U, 0xFFFFFFF1U, 100U}) program.calls.push_back({f, {a}});
     }
-    for (const std::string_view switches : {"/O1", "/O2"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
 });
 
 // More values at a time than there are registers, changed in a loop and across a call: some are kept on the stack, and loaded only when no register has them.
@@ -53,7 +53,7 @@ CB_TEST("build.compare.compiler_run_32.more_values_than_registers", [] {
     }
     for (int f = 1; f <= 2; ++f)
         for (const std::uint32_t a : {0U, 7U, 0xFFFFFFF0U}) program.calls.push_back({f, {a, 5, a ^ 0x2BU, 0x1234}});
-    for (const std::string_view switches : {"/O1", "/O2"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
 });
 
 // A signed char as an unsigned short, and that as an int: the upper half is zeros. (Open Watcom's generator made one conversion of the two, with the
@@ -80,7 +80,7 @@ CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {
         program.calls.push_back({1, {kAt}});
         for (int f = 2; f <= 5; ++f) program.calls.push_back({f, {kAt, 1000}});
     }
-    for (const std::string_view switches : {"/O1", "/O2"}) {
+    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
         const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());
@@ -112,7 +112,7 @@ CB_TEST("build.compare.compiler_run_32.every_function", [] {
         made.parameters = 2;
         for (const std::uint32_t k : {0U, 1U, 5U, 0xFFFFFFFDU, 1000U}) program.calls.push_back({f, {f == 7 ? k : kAt, f == 7 ? k + 77 : k}});
     }
-    for (const std::string_view switches : {"/Od", "/O1", "/O2"}) {
+    for (const std::string_view switches : {"/Od", "/O1", "/O2", "/O1 /Oh"}) {
         const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());
@@ -163,7 +163,39 @@ CB_TEST("build.compare.compiler_run_32.conventions_of_their_own", [] {
         made.parameters = 2;
         for (const std::uint32_t k : {5U, 1234567U, 0xFFFFFF83U}) program.calls.push_back({f, {0x20060, k}});
     }
-    for (const std::string_view switches : {"/O1", "/O2", "/Od"}) {
+    for (const std::string_view switches : {"/O1", "/O2", "/Od", "/O1 /Oh"}) {
+        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        CB_CHECK_EQ(said.differs, std::string());
+        CB_CHECK_EQ(said.not_judged, std::string());
+    }
+});
+
+// The shortest code (/Oh) gives registers to what the generator for every function keeps in its frame: carries, copies of records, values of 4 bytes beside
+// those whose address is taken, shifts and quotients that ask for a register by its number, and variables that nothing has set.
+CB_TEST("build.compare.compiler_run_32.places_of_the_frame_in_registers", [] {
+    RandomFunctions program;
+    program.source =
+        "struct big { int a[9]; unsigned char b[7]; short c; }; struct two { int q[2]; unsigned short h; unsigned char k; };\n"
+        "static int seen(struct two *p, int k) { p->h += k; return p->q[k & 1]; }\n"
+        "static void fill(struct big *r, int n) { int i = 0; do { r->a[i] = n + i; r->b[i % 7] = n * i; } while (++i < 9); r->c = -n; }\n"
+        "int f0(int *p, int n) { struct big x, y; int t = 0, i; fill(&x, n); y = x; for (i = 0; i < 9; i++) t += y.a[i] * (i + 1); for (i = 0; i < 7; i++) t ^= y.b[i] << i; p[3] = t; return t + y.c; }\n"
+        "int f1(int *p, int n) { struct { unsigned long long a, b; int k; } s; s.a = p[0]; s.b = (unsigned)p[1]; s.k = n; s.a += 1; s.b -= 1; s.a += s.b; s.b = s.a - 0xFFFFFFFFu;\n"
+        "  s.a += s.a; s.b -= s.a; if (s.a > s.b) s.a -= 5; else s.b += 0xFFFFFFFF; p[2] = s.a > 0x123456789; p[3] = (int)s.b; return (int)(s.a ^ s.b); }\n"
+        "int f2(int *p, int n) { struct two s; int a = p[0], b = p[1]; s.q[0] = a; s.q[1] = b; s.h = a + b; s.k = n; a += seen(&s, n); if (s.k >= 200) a += 3; if (s.h & 0x80) a ^= 0x55;\n"
+        "  if ((unsigned char)(s.k + 1) == 0) a = ~a; if (b) a = a / b * n + a % b; a = (unsigned)a / ((n & 15) + 1) + (a << (n & 7)) - (a >> (b & 31)); return a + s.k * s.h + s.q[1]; }\n"
+        "int f3(int *p, int n) { struct two s; int never, i; s.q[0] = n; s.h = 1; seen(&s, 0); if (n > 5) never = n; else never = 9; for (i = 0; i < 6; i++) { if (p[i] == n) break; p[i] = s.h + i; } return never + i; }\n"
+        "int f4(int *p, int n) { struct two s; int v = p[0]; s.q[0] = v; s.q[1] = n; s.h = n; seen(&s, 2); switch (n & 7) { case 1: v *= 3; break; case 2: v -= 9; case 3: v ^= v >> 2; break;\n"
+        "  case 4: return seen(&s, v); } return v + s.h; }\n"
+        "int f5(int *p, int e) { int a = p[0], b = p[1], c = p[2], d = p[3], g = a + b, h = b + c, i = c + d, j = d + e, k = e + a, l = a ^ c, m = b ^ d, n = c ^ e; struct two s; s.q[1] = a; s.h = 0; e &= 15;\n"
+        "  while (e-- > 0) { g += h * i; h ^= j + k; i -= l; j += m * n; k ^= g; l += h; m -= i; n ^= j; if (g & 1) seen(&s, g); } return g + h + i + j + k + l + m + n + s.q[1] + s.h; }\n"
+        "int f6(int *p, int n) { struct two s; int x; s.q[0] = p[0]; s.q[1] = n; s.h = 5; return (x = seen(&s, 0), x != 0) && (x = seen(&s, 1), x == n) && (x = seen(&s, n), x != p[0]) ? x : -1; }\n";
+    for (int f = 0; f <= 6; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.parameters = 2;
+        for (const std::uint32_t k : {0U, 1U, 6U, 255U, 0xFFFFFFF4U, 123456U}) program.calls.push_back({f, {0x20060, k}});
+    }
+    for (const std::string_view switches : {"/O1 /Oh", "/O1"}) {
         const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/assembler.hpp"
+#include "build/front/cplusplus/cplusplus.hpp"
 #include "build/front/parser.hpp"
 #include "build/front/preprocessor.hpp"
 #include "core/testing.hpp"
@@ -13,10 +14,13 @@ using namespace cb::build::front;
 namespace {
 
 // The bytes of a function's _asm, and what was said.
-std::pair<std::string, std::string> made(const std::string& body, bool short_jumps = true) {
+std::pair<std::string, std::string> made(const std::string& body, bool short_jumps = true, const char* file = "a.c") {
     Unit unit(Target::bits32());
+    const bool is_cpp = std::string_view(file) == "a.cpp";
+    if (is_cpp) unit.target.language = Language::Cpp;
     Preprocessor before(unit, [](const std::string&) { return std::nullopt; });
-    Parser parser(unit, before.run("struct r { int a; short b; struct { int d, e; } i; } g; int v, list[4]; char c; int f(int); enum { FIVE = 5 };\nvoid t(int x) { __asm {\n" + body + "\n} }\n", "a.c"));
+    const auto cpp = is_cpp ? cplusplus::make_cpp_parts(unit, file, false) : nullptr;
+    Parser parser(unit, before.run("struct r { int a; short b; struct { int d, e; } i; } g; int v, list[4]; char c; int f(int); enum { FIVE = 5 };\nstruct R { char k; short w[3]; long m; }; typedef struct { short x, y; } T[5]; enum E { one };\nvoid t(int x) { __asm {\n" + body + "\n} }\n", file), cpp.get());
     parser.parse_unit();
     std::string bytes, said;
     for (const ValueDeclaration* d : unit.defined)
@@ -41,7 +45,8 @@ CB_TEST("front_assembler.instructions_have_microsofts_bytes", [] {
              {"push offset v", "68 00 00 00 00"}, {"call f", "E8 00 00 00 00"}, {"call v", "FF 15 00 00 00 00"}, {"inc eax", "40"}, {"dec byte ptr [ebx]", "FE 0B"}, {"shl eax, 1", "C1 E0 01"},
              {"shr v, cl", "D3 2D 00 00 00 00"}, {"test al, 1", "A8 01"}, {"xchg eax, ebx", "93"}, {"xchg bl, al", "86 D8"}, {"imul ebx, 500", "69 DB F4 01 00 00"}, {"mov ax, ds", "66 8C D8"},
              {"mov eax, fs:[0]", "64 A1 00 00 00 00"}, {"rep movsd", "F3 A5"}, {"lock inc v", "F0 FF 05 00 00 00 00"}, {"mov eax, FIVE*2+1", "B8 0B 00 00 00"}, {"mov eax, SIZE list", "B8 10 00 00 00"},
-             {"mov eax, LENGTH list", "B8 04 00 00 00"}, {"mov eax, TYPE g", "B8 10 00 00 00"}, {"mov eax, 'AB'", "B8 42 41 00 00"}, {"mov eax, 7 and 3 or 8", "B8 0B 00 00 00"}, {"mov eax, [5]", "B8 05 00 00 00"},
+             {"mov eax, LENGTH list", "B8 04 00 00 00"}, {"mov eax, TYPE g", "B8 10 00 00 00"}, {"mov eax, 'AB'", "B8 42 41 00 00"}, {"mov eax, SIZE g.i", "B8 18 00 00 00"}, {"mov eax, SIZE list[4]", "B8 14 00 00 00"}, {"mov eax, 2 + TYPE f * 2", "B8 00 00 00 00"},
+             {"mov eax, SIZE f", "B8 04 00 00 00"}, {"mov eax, 7 and 3 or 8", "B8 0B 00 00 00"}, {"mov eax, [5]", "B8 05 00 00 00"},
              {"movzx eax, word ptr v", "0F B7 05 00 00 00 00"}, {"cmpxchg [ebx], ecx", "0F B1 0B"}, {"mov eax, cr0", "0F 20 C0"}, {"out 20h, al", "E6 20"}, {"enter 8, 0", "C8 08 00 00"},
              {"fadd", "DE C1"}, {"fsub", "DE E9"}, {"fsub st(1), st", "DC E9"}, {"fsub st, st(3)", "D8 E3"}, {"fdivrp st(1), st", "DE F1"}, {"fstsw ax", "9B DF E0"}, {"fild v", "DB 05 00 00 00 00"},
              {"fld tbyte ptr [eax]", "DB 28"}, {"fcomp", "D8 D9"}, {"_emit 0x90", "90"},
@@ -52,6 +57,13 @@ CB_TEST("front_assembler.instructions_have_microsofts_bytes", [] {
         const auto [ours, said] = made(text);
         CB_CHECK_EQ(std::string(text) + ": " + ours + said, std::string(text) + ": " + bytes);
     }
+});
+
+CB_TEST("front_assembler.the_size_of_a_class_is_asked_for_by_its_name", [] {
+    for (const auto& [name, bytes] : std::initializer_list<std::pair<const char*, const char*>>{{"SIZE R", "B8 0C 00 00 00"}, {"TYPE R", "B8 0C 00 00 00"}, {"LENGTH R", "B8 01 00 00 00"}, {"SIZE T", "B8 14 00 00 00"}, {"TYPE T", "B8 04 00 00 00"}, {"LENGTH T", "B8 05 00 00 00"}, {"SIZE E", "B8 04 00 00 00"}, {"SIZE R.w", "B8 0E 00 00 00"}, {"SIZE R + 2", "B8 0E 00 00 00"}})
+        CB_CHECK_EQ(std::string(name) + ": " + made(std::string("mov eax, ") + name, true, "a.cpp").first, std::string(name) + ": " + bytes);
+    // (in C a tag is no name)
+    CB_CHECK(!made("mov eax, SIZE R").second.empty());
 });
 
 CB_TEST("front_assembler.jumps_are_short_when_that_is_asked_for", [] {

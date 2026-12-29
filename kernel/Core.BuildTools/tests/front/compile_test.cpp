@@ -94,6 +94,36 @@ bool has(const std::vector<Record>& all, int kind, const std::string& text) {
 
 }  // namespace
 
+bool has(const Bytes& object, std::string_view name) { return std::string(object.begin(), object.end()).find(name) != std::string::npos; }
+
+// (measured: a number that is worked with, not a variable of that kind alone)
+CB_TEST("front_compile.floating_numbers_are_asked_for", [] {
+    const auto asks = [](const char* text, Machine m, const char* o = "/Zl") { return has(run({"/c", o, "a.c"}, {{"a.c", text}}, m).written.at("a.obj"), "__fltused"); };
+    {
+        const Machine m = Machine::Bits16;      // (32 bits: link_test.cpp, which has their generator)
+        for (const char* s : {"extern double x; double y; void f(void) { y = x; }", "double f(void), x; void g(void) { x = f(); }", "float *p; float f(void) { return *p; }", "void g(char *, ...); void f(void) { g(\"x\", 1.0); }"}) {
+            CB_CHECK(asks(s, m));
+            CB_CHECK(!asks(s, m, "/NF"));
+        }
+        for (const char* s : {"float x = 1.0f;", "extern double x; int f(void) { return sizeof(x); }", "struct s { double d; } a, b; void f(void) { a = b; }", "double *f(double *p) { return p + 1; }", "int f(void) { return (int)1.5; }"})
+            CB_CHECK(!asks(s, m));
+    }
+});
+
+// (measured with Visual C++ 1.52c)
+CB_TEST("front_compile.what_is_exported_with_ga_and_gd", [] {
+    const auto exports = [](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/Zl", "a.c"});
+        return has(run(switches, {{"a.c", "int __far __pascal __export f(int a) { return a; }"}}).written.at("a.obj"), std::string("\xA0\2\0\1F", 5));
+    };
+    CB_CHECK(exports({}) && exports({"/GD"}) && exports({"/Gw"}) && exports({"/GA", "/GEe"}));
+    CB_CHECK(!exports({"/GA"}) && !exports({"/GA", "/GEs"}));
+    const std::map<std::string, std::string> source = {{"a.c", "int a;"}};
+    CB_CHECK(run({"/c", "/GA", "/Gw", "a.c"}, source).out.find("D2016 : '/GA' and '/Gw'") != std::string::npos);
+    CB_CHECK(run({"/c", "/GEr", "a.c"}, source).out.find("D4007") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "/GEf", "a.c"}, source).out, "a.c\n");
+});
+
 // Every switch a module's rebuild gives (subsystems/Build/src/own_front.cpp makes them of wcc's).
 CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
     const auto said = [](Machine machine, std::vector<std::string> more) {
@@ -103,7 +133,7 @@ CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
         for (const std::string& s : CommandLine::parse(all, machine, [](const std::string&) { return std::optional<std::string>(); }).said) out += s + "\n";
         return out;
     };
-    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
+    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/NF", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
         CB_CHECK_EQ(said(Machine::Bits16, {s}), "");
     for (const char* s : {"/NF", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/G3", "/G4", "/G5"}) CB_CHECK_EQ(said(Machine::Bits32, {s}), "");
     CB_CHECK(CommandLine::parse({"/c", "/Gz", "a.c"}, Machine::Bits16, [](const std::string&) { return std::optional<std::string>(); }).target.convention == Convention::Stdcall);
@@ -338,7 +368,7 @@ CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     for (const char* name : {".data", "_given", "_at", "_open"}) CB_CHECK(s.find(name) != std::string::npos);
 });
 
-// /NF: 32-bit code in OMF. What a debugger is told has no place in it yet, and that is said.
+// /NF: 32-bit code in OMF.
 CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
     const std::map<std::string, std::string> files = {{"a.c", "int __based(__segname(\"ELSEWHERE\")) x = 5;\nint *p = &x;\n"}};
     const Done made = run({"/c", "/NF", "a.c"}, files, Machine::Bits32);
@@ -347,10 +377,6 @@ CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
     CB_CHECK_EQ(int(object.at(0)), 0x80);
     CB_CHECK(std::string(object.begin(), object.end()).find("ELSEWHERE") != std::string::npos);
     CB_CHECK(run({"/c", "a.c"}, files, Machine::Bits32).exit_code != 0);       // (Visual C++ 2.0 has no __segname)
-    const Done told = run({"/c", "/NF", "/Zi", "a.c"}, files, Machine::Bits32);
-    CB_CHECK_EQ(told.exit_code, 2);
-    CB_CHECK(told.written.empty());
-    CB_CHECK(told.out.find("C1001: /Zi and /Z7 cannot be written with /NF yet") != std::string::npos);
 });
 
 CB_TEST("front_compile.what_is_wrong_is_said", [] {
@@ -363,6 +389,40 @@ CB_TEST("front_compile.what_is_wrong_is_said", [] {
     const Done refused = run({"/c", "a.c"}, {{"a.c", "int f(void) { return 1; }\n"}}, Machine::Bits32);
     CB_CHECK_EQ(refused.exit_code, 2);
     CB_CHECK(refused.written.empty());
+});
+
+// ... and with what a debugger is told: an offset of 32 bits and its segment are one place there (location 11), whose frame is its target's.
+CB_TEST("front_compile.what_a_debugger_is_told_in_an_omf_file_of_32_bits", [] {
+    const std::string source = "struct pair { int a, b; } given = {5, 6};\nstatic int seen = 7;\n";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "a.c"});
+        const Done d = run(switches, {{"a.c", source}}, Machine::Bits32);
+        CB_CHECK_EQ(d.out, std::string("a.c\n"));
+        return d.written.at("a.obj");
+    };
+    const std::vector<Record> told = records(made({"/NF", "/Z7"}));
+    for (const Record& r : told) CB_CHECK(r.kind > 0);
+    CB_CHECK(has(told, 0x88, "\1CV") && has(told, 0x96, "$$SYMBOLS") && has(told, 0x96, "$$TYPES"));
+    std::vector<std::string> places;        // the fixups behind the data of the segments that no other module adds to
+    char symbols = 0, types = 0, segment = 0;
+    for (const Record& r : told) {
+        if (r.kind == 0x99) {
+            ++segment;
+            if (r.body.at(0) == 0x21) (symbols == 0 ? symbols : types) = segment;
+        }
+    }
+    for (std::size_t i = 0; i + 1 < told.size(); ++i)
+        if (told[i].kind == 0xA1 && told[i].body.at(0) == symbols && told[i + 1].kind == 0x9D) places.push_back(told[i + 1].body);
+    CB_CHECK_EQ(places.size(), 1u);
+    CB_CHECK_EQ(places.at(0).size(), 8u);       // (given, seen)
+    for (std::size_t at = 0; at < places.at(0).size(); at += 4) {
+        CB_CHECK_EQ(int(static_cast<unsigned char>(places[0].at(at)) & 0xFC), 0xEC);
+        CB_CHECK_EQ(int(places[0].at(at + 2)), 0x54);
+    }
+    CB_CHECK(!debug_records(told, symbols).empty() && !debug_records(told, types).empty());
+    // (the same is said in COFF, but for the places)
+    const Bytes coff = made({"/Z7"});
+    CB_CHECK(std::string(coff.begin(), coff.end()).find(".debug$S") != std::string::npos);
 });
 
 // What changes the code and is not known is refused, not passed over.

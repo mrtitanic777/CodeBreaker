@@ -1,4 +1,4 @@
-// Programs and libraries of 32 bits made by one command, from the source to the linked file (build/own_compiler.hpp).
+// Programs and libraries made by one command, from the source to the linked file (build/own_compiler.hpp).
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
@@ -25,8 +25,8 @@ struct Folder {
         stdfs::remove_all(path, error);
         stdfs::create_directories(path);
     }
-    std::string run(const std::vector<std::string>& arguments, int exit_code = 0) const {
-        const auto run = compile_c(Bits::ThirtyTwo, arguments, path);
+    std::string run(const std::vector<std::string>& arguments, int exit_code = 0, Bits bits = Bits::ThirtyTwo) const {
+        const auto run = compile_c(bits, arguments, path);
         CB_CHECK_EQ(run.exit_code, exit_code);
         return run.out;
     }
@@ -104,6 +104,53 @@ CB_TEST("front_link.what_is_missing_is_said", [] {
     f.write("a.c", "int other(void);\nint start(void) { return other(); }\n");
     const std::string said = f.run({"/Zl", "a.c", "/link", "/entry:start", "/subsystem:console"}, 2);
     CB_CHECK(said.find("_other") != std::string::npos && said.find("Open Watcom") == std::string::npos);
-    CB_CHECK(f.run({"/Zl", "a.c", "/link", "/nosuch"}, 2).find("'nosuch'") != std::string::npos);
-    CB_CHECK_EQ(compile_c(Bits::Sixteen, {"/Zl", "a.c"}, f.path).exit_code, 2);
+    CB_CHECK(f.run({"/Zl", "a.c", "/link", "/nosuch"}, 2).find("LNK4044") != std::string::npos);
+    f.run({"/Zl", "a.c"}, 2, Bits::Sixteen);
+});
+
+// (the numbers LINK 2.50 of Visual C++ 2.0 writes)
+CB_TEST("front_link.the_versions_in_a_program", [] {
+    const Folder f("versions");
+    f.write("a.c", "int start(void) { return 0; }\n");
+    f.run({"/Zl", "a.c", "/link", "/entry:start", "/subsystem:console"});
+    const std::string program = f.read("a.exe");
+    const std::size_t at = number(program, 0x3C) + 0x18;
+    CB_CHECK_EQ(program.substr(at + 2, 2), std::string("\2\62", 2));
+    CB_CHECK_EQ(program.substr(at + 0x28, 4), std::string("\1\0\0\0", 4));
+    CB_CHECK_EQ(program.substr(at + 0x30, 4), std::string("\3\0\12\0", 4));
+});
+
+CB_TEST("front_link.numbers_are_asked_for", [] {
+    const Folder f("numbers");
+    f.write("a.c", "extern double x; double y; void f(void) { y = x; }\n");
+    f.write("b.c", "double *f(double *p) { return p + 1; }\n");
+    f.run({"/c", "a.c", "b.c"});
+    CB_CHECK(f.read("a.obj").find("__fltused") != std::string::npos);
+    CB_CHECK(f.read("b.obj").find("__fltused") == std::string::npos);
+});
+
+// A library for Windows 3.1, as LINK 5.60 makes it of the same definition file.
+CB_TEST("front_link.a_library_of_16_bits", [] {
+    const Folder f("library16");
+    f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");
+    f.write("a.def", "LIBRARY Lib16\nDESCRIPTION 'a test'\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE DISCARDABLE\nDATA PRELOAD MOVEABLE SINGLE\nHEAPSIZE 1024\nIMPORTS\n TICK=KERNEL.13\nEXPORTS\n OTHER @4\n _Third @2 RESIDENTNAME ; a comment\n");
+    // (Microsoft's libraries are not there: that is a warning, and nothing here needs them)
+    const std::string said = f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def", "/link", "/NOSUCH"}, 0, Bits::Sixteen);
+    CB_CHECK(said.starts_with("a.c\nLINK : warning L4017: /NOSUCH : unrecognized option name; option ignored\n"));
+    const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
+    const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
+    CB_CHECK_EQ(ne.substr(0, 2), "NE");
+    CB_CHECK_EQ(word(0x0C), 0x8009u);        // a library with one data segment, for protected mode
+    CB_CHECK_EQ(word(0x10), 1024u);
+    CB_CHECK_EQ(word(0x32), 9u);             // sectors of 512 bytes
+    CB_CHECK_EQ(word(0x3E), 0x30Au);
+    const std::size_t segments = word(0x22);
+    CB_CHECK_EQ(word(0x1C), 2u);
+    CB_CHECK_EQ(word(segments + 4) & 0xF0F0u, 0x1050u);          // code: preload, moveable, discardable
+    CB_CHECK_EQ(word(segments + 12) & 0xF0F1u, 0x71u);           // data: preload, moveable, shared
+    const std::string resident = ne.substr(word(0x26), word(0x28) - word(0x26));
+    CB_CHECK(resident.find(std::string("\5LIB16\0\0\6_THIRD\2\0", 16)) != std::string::npos);
+    CB_CHECK(all.find(std::string("\6a test\0\0", 9)) != std::string::npos && all.find(std::string("\5OTHER\4\0", 8)) != std::string::npos);
+    CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/DOS"}, 2, Bits::Sixteen).find("L1001: DOS : option name ambiguous") != std::string::npos);
+    CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/HIGH"}, 2, Bits::Sixteen).find("L1002") != std::string::npos);
 });

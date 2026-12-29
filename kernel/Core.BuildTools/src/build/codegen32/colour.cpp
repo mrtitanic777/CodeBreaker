@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <set>
+#include <utility>
 
 #include "build/codegen32/flow.hpp"
 #include "build/codegen32/lower.hpp"
@@ -14,13 +15,15 @@ namespace {
 
 constexpr std::array<Reg, 7> kOrder{EAX, ECX, EDX, ESI, EDI, EBX, EBP};
 constexpr int kColours = 6;
+constexpr int kMostRounds = 200;
+constexpr int kOneByOne = 12;       // so many times one value is put in memory and all is tried again; a long function puts more there at once then
 
 class Colouring {
 public:
     explicit Colouring(Unit& u) : u_(u) {}
 
     void run() {
-        for (int round = 0; round < 40; ++round) {
+        for (int round = 0; round < kMostRounds; ++round) {
             // First with every copy joined; if that leaves one without a register, without those of the processor's own.
             for (const bool fixed_too : {true, false}) {
                 build();
@@ -30,7 +33,13 @@ public:
                     return;
                 }
             }
-            put_to_memory(victim());
+            std::vector<Reg> out{victim()};
+            for (const Reg r : std::exchange(all_failed_, {})) {
+                if (round < kOneByOne || out.size() > static_cast<std::size_t>(round)) break;
+                failed_ = r;
+                if (const Reg v = victim(); std::ranges::find(out, v) == out.end()) out.push_back(v);
+            }
+            for (const Reg v : out) put_to_memory(v);
         }
         throw NotYet("too few registers");
     }
@@ -122,8 +131,9 @@ private:
         const auto place = [&](Reg r) { return name_of(r) >= 0 ? std::pair{name_of(r) & 31, r} : std::pair{32, r}; };
         std::ranges::sort(left, [&](Reg a, Reg b) { return place(a) < place(b); });
         std::vector<Reg> taken;
-        std::vector<bool> gone(n, false);
-        const auto degree = [&](Reg r) { return static_cast<int>(std::ranges::count_if(near_[r], [&](Reg k) { return !gone[k]; })); };
+        std::vector<int> degrees(n);      // of the neighbours that are not taken yet
+        for (Reg r = 0; r < n; ++r) degrees[r] = static_cast<int>(near_[r].size());
+        const auto degree = [&](Reg r) { return degrees[r]; };
         while (!left.empty()) {
             // The one with most neighbours among those that will find a register; the last of equals.
             auto best = left.end();
@@ -134,13 +144,14 @@ private:
                     best = i;
                 }
             if (best == left.end()) best = std::ranges::min_element(left, {}, [&](Reg r) { return u_.value(r).no_spill ? 1e9 : static_cast<double>(uses_[r]) / degree(r); });
-            gone[*best] = true;
+            for (const Reg k : near_[*best]) --degrees[k];
             taken.push_back(*best);
             left.erase(best);
         }
         chosen_.assign(n, kNoReg);
         for (Reg r = 0; r < kFirstVirtual; ++r) chosen_[r] = r;
         failed_ = kNoReg;
+        all_failed_.clear();
         for (std::size_t i = taken.size(); i-- > 0;) {
             const Reg r = taken[i];
             RegSet open = static_cast<RegSet>(needs_byte_[r] ? kWithBytes : 0xFF & ~bit(ESP));
@@ -149,6 +160,7 @@ private:
             const auto free = std::ranges::find_if(kOrder, [&](Reg k) { return (open & bit(k)) != 0; });
             if (free == kOrder.end()) {
                 if (failed_ == kNoReg) failed_ = r;
+                else all_failed_.push_back(r);
             } else chosen_[r] = *free;
         }
         return failed_ == kNoReg;
@@ -249,6 +261,7 @@ private:
     std::vector<int> uses_, names_;
     std::vector<bool> needs_byte_;
     Reg failed_ = kNoReg;
+    std::vector<Reg> all_failed_;       // the others
 };
 
 }  // namespace

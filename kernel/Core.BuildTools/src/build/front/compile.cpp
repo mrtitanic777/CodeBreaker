@@ -35,16 +35,17 @@ private:
             say(why);
             result_.exit_code = 2;
         };
-        if (command_.target.is_16()) return failed("LINK : fatal error L1000: a 16-bit program is not linked here: compile with /c");
         if (!host_.link) return failed("LINK : fatal error LNK1000: the linker is not built into this compiler");
         std::vector<std::string> objects;
         for (const CommandLine::Piece& p : command_.link.pieces) objects.push_back(p.source ? command_.object_of(command_.sources[*p.source]) : p.path);
-        const LinkPlan plan = plan_link(command_, objects, host_.library_folders, host_.read);
+        const LinkPlan plan = (command_.target.is_16() ? plan_link16 : plan_link)(command_, objects, host_.library_folders, host_.read);
+        for (const std::string& s : plan.warnings) say(s);
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
-        const auto [exit_code, said] = host_.link(plan.directives);
+        const auto [exit_code, said] = host_.link(plan.directives, plan.files);
         result_.out += said;
         if (exit_code != 0) result_.exit_code = 2;
+        if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
         const std::string list = host_.read(plan.import_list).value_or("");
         if (host_.remove) host_.remove(plan.import_list);
@@ -116,7 +117,6 @@ private:
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
         if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
-        if (unit.target.in_omf && command_.symbols) unit.diagnostics.fatal({}, 1001, "/Zi and /Z7 cannot be written with /NF yet");
         ModuleOptions options = command_.module;
         options.source = source.path;
         options.line_numbers = command_.line_numbers;

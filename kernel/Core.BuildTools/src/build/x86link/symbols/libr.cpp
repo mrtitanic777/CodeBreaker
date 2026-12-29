@@ -619,6 +619,25 @@ static bool ARSearchExtLib( file_list *file, const char *name, unsigned long *of
     return( false );
 }
 
+bool LibPosition(Link& link,  file_list *file, const char *name, unsigned long *pos )
+/**********************************************************************
+ * Where in the library the module with that name is
+ */
+{
+    *pos = 0;
+    if( file->u.dict == nullptr ) {
+        if( CheckLibraryType(link,  file, pos, true ) == -1 )
+            return( false );
+        if( (file->flags_file & STAT_IS_LIB) == 0 ) {
+            BadLibrary(link,  file );
+            return( false );
+        }
+    }
+    if( file->flags_file & STAT_OMF_LIB )
+        return( OMFSearchExtLib(link,  file, name, pos ) );
+    return( ARSearchExtLib( file, name, pos ) );
+}
+
 mod_entry *SearchLib(Link& link,  file_list *file, const char *name )
 /********************************************************
  * Search the specified library file for the specified name & make a module
@@ -627,24 +646,9 @@ mod_entry *SearchLib(Link& link,  file_list *file, const char *name )
     mod_entry       *obj;
     unsigned long   pos;
     unsigned long   dummy;
-    bool            retval;
     char            *objname;
 
-    pos = 0;
-    if( file->u.dict == nullptr ) {
-        if( CheckLibraryType(link,  file, &pos, true ) == -1 )
-            return( nullptr );
-        if( (file->flags_file & STAT_IS_LIB) == 0 ) {
-            BadLibrary(link,  file );
-            return( nullptr );
-        }
-    }
-    if( file->flags_file & STAT_OMF_LIB ) {
-        retval = OMFSearchExtLib(link,  file, name, &pos );
-    } else {
-        retval = ARSearchExtLib( file, name, &pos );
-    }
-    if( !retval )
+    if( !LibPosition(link,  file, name, &pos ) )
         return( nullptr );
 
     /*

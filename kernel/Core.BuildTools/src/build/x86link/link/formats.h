@@ -120,6 +120,7 @@ struct fmt_os2fam_data {
     boolbit                 no_stub        : 1;
     boolbit                 mixed1632      : 1;
     boolbit                 selector_fixups : 1;    // CodeBreaker: see OPTION SELECTORFIXUPS
+    boolbit                 upper_exports : 1;      // CodeBreaker: see OPTION UPPEREXPORTS
     boolbit                 stub_verbatim : 1;      // CodeBreaker: see OPTION STUBVERBATIM
     boolbit                 entry_offsets : 1;      // CodeBreaker: see OPTION ENTRYOFFSETS
     boolbit                 real_mode : 1;          // CodeBreaker: see OPTION REALMODE
