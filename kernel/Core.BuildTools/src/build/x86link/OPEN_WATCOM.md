@@ -14,7 +14,9 @@ https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in 
 **What was changed, and when.** Changes made by CodeBreaker from 2026-11-20 on: the linker was rewritten into typed
 C++ in module folders (`base`, `directives`, `fixups`, `formats`, `layout`, `link`, `map`, `messages`, `objects` and the
 others), its state passed as one object instead of globals, and it runs in-process instead of as `wlink.exe`; the
-replay tools (`subsystems/Build/src/build/replay`) and the CMake files are CodeBreaker's own. Every individual change, with its date and author,
+replay tools (`subsystems/Build/src/build/replay`) and the CMake files are CodeBreaker's own. On 2026-12-29 the linker
+learned to place the COMDATs of an OMF object that name no segment (`symbols/wcomdef.cpp`, `symbols/wcomdef.h`,
+`driver/wlink.cpp`): it makes the segments COMDAT_SEG1, COMDAT_SEG2 and so on for them. Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

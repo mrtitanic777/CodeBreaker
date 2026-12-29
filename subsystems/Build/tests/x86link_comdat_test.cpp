@@ -1,0 +1,217 @@
+// The linker and the 16-bit COMDATs whose segment it is to choose: Microsoft's C++ compiler and ours write the inline
+// functions of the medium and large models so. The objects are written here, record by record.
+#include "build/x86link/x86link.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "core/testing_work.hpp"
+
+namespace cb::build {
+namespace {
+
+namespace stdfs = std::filesystem;
+
+stdfs::path fresh(const std::string& name) {
+    const stdfs::path folder = testing::work_path("x86link-comdat-test") / name;
+    std::error_code ec;
+    stdfs::remove_all(folder, ec);
+    stdfs::create_directories(folder);
+    return folder;
+}
+
+constexpr std::uint8_t far_code = 0x11; // (any of several equal ones is taken; the low digit is the kind of segment)
+constexpr std::uint8_t far_data = 0x12;
+
+struct Comdat {
+    std::string_view name;
+    std::uint8_t place = far_code;
+    std::vector<std::size_t> pieces; // the bytes in the first record and in those that go on with it
+    std::uint8_t fill = 0;
+};
+
+void append_word(Bytes& to, std::size_t value) {
+    to.push_back(static_cast<std::uint8_t>(value));
+    to.push_back(static_cast<std::uint8_t>(value >> 8));
+}
+
+void append_record(Bytes& object, std::uint8_t type, const Bytes& content) {
+    object.push_back(type);
+    append_word(object, content.size() + 1);
+    object.insert(object.end(), content.begin(), content.end());
+    object.push_back(0); // (no checksum)
+}
+
+void append_name(Bytes& to, std::string_view name) {
+    to.push_back(static_cast<std::uint8_t>(name.size()));
+    to.insert(to.end(), name.begin(), name.end());
+}
+
+// An object with a segment SEGMENT of the class CODE that holds far pointers to `wanted`, then a function `start` when
+// `starts`; behind it the comdats.
+Bytes object_of(std::string_view segment, const std::vector<std::string_view>& wanted, bool starts,
+                const std::vector<Comdat>& comdats) {
+    Bytes object, names, header;
+    append_name(header, segment);
+    append_record(object, 0x80, header);
+    for (const std::string_view name : {std::string_view(), segment, std::string_view("CODE")})
+        append_name(names, name);
+    for (const Comdat& c : comdats) append_name(names, c.name);
+    append_record(object, 0x96, names);
+
+    const std::size_t pointers = 4 * wanted.size();
+    Bytes definition = {0x68}; // on a paragraph, public
+    append_word(definition, pointers + 1);
+    definition.insert(definition.end(), {2, 3, 1});
+    append_record(object, 0x98, definition);
+    if (starts) {
+        Bytes start = {0, 1};
+        append_name(start, "start");
+        append_word(start, pointers);
+        start.push_back(0);
+        append_record(object, 0x90, start);
+    }
+    Bytes externals, data = {1, 0, 0}, fixups;
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+        append_name(externals, wanted[i]);
+        externals.push_back(0);
+        data.insert(data.end(), 4, std::uint8_t{0});
+        fixups.insert(fixups.end(), {0xCC, static_cast<std::uint8_t>(4 * i), 0x56,
+                                     static_cast<std::uint8_t>(i + 1)}); // the far address of the external
+    }
+    data.push_back(0xC3);
+    if (!wanted.empty()) append_record(object, 0x8C, externals);
+    append_record(object, 0xA0, data);
+    if (!wanted.empty()) append_record(object, 0x9C, fixups);
+    for (std::size_t i = 0; i < comdats.size(); ++i) {
+        std::size_t offset = 0;
+        for (const std::size_t size : comdats[i].pieces) {
+            Bytes comdat = {static_cast<std::uint8_t>(offset == 0 ? 0 : 1), comdats[i].place, 0};
+            append_word(comdat, offset);
+            comdat.insert(comdat.end(), {0, static_cast<std::uint8_t>(i + 4)});
+            comdat.insert(comdat.end(), size, comdats[i].fill);
+            append_record(object, 0xC2, comdat);
+            offset += size;
+        }
+    }
+    append_record(object, 0x8A, {0});
+    return object;
+}
+
+struct Linked {
+    int exit_code = -1;
+    Bytes image; // the program behind its header
+    std::string map;
+};
+
+Linked link_dos(const stdfs::path& folder, const std::vector<Bytes>& objects) {
+    std::vector<std::string> arguments = {
+        "format", "dos", "option", "quiet,nodefaultlibs,map,packcode=1,packdata=1,start=start", "name", "t.exe"};
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        const std::string name = std::string(1, static_cast<char>('a' + i)) + ".obj";
+        fs::write_file(folder / name, objects[i]);
+        arguments.insert(arguments.end(), {"file", name});
+    }
+    Linked made;
+    const x86link::Run run = x86link::link(arguments, folder, {});
+    made.exit_code = run.exit_code;
+    if (run.exit_code != 0) std::cout << run.out << run.err;
+    std::error_code ec;
+    if (stdfs::is_regular_file(folder / "t.exe", ec)) {
+        const Bytes program = fs::read_file(folder / "t.exe");
+        const std::size_t header =
+            (static_cast<std::size_t>(program.at(8)) | static_cast<std::size_t>(program.at(9)) << 8) * 16;
+        made.image.assign(program.begin() + static_cast<std::ptrdiff_t>(header), program.end());
+        made.map = fs::read_text(folder / "t.map");
+    }
+    return made;
+}
+
+// The segment and the offset that the far pointer at `at` holds.
+std::pair<std::size_t, std::size_t> pointer(const Bytes& image, std::size_t at) {
+    const auto word = [&](std::size_t i) {
+        return static_cast<std::size_t>(image.at(i)) | static_cast<std::size_t>(image.at(i + 1)) << 8;
+    };
+    return {word(at + 2), word(at)};
+}
+
+bool holds(const Bytes& image, std::pair<std::size_t, std::size_t> place, std::size_t size, std::uint8_t fill) {
+    const std::size_t from = place.first * 16 + place.second;
+    if (from + size > image.size()) return false;
+    for (std::size_t i = 0; i < size; ++i)
+        if (image[from + i] != fill) return false;
+    return true;
+}
+
+CB_TEST("build.x86link.functions_without_a_segment_share_one_of_the_linkers", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("shared");
+    const Linked made = link_dos(
+        folder,
+        {object_of("ONE_TEXT", {"both", "one"}, true, {{"both", far_code, {3}, 0x11}, {"one", far_code, {5}, 0x22}}),
+         object_of("TWO_TEXT", {"both", "two"}, false, {{"both", far_code, {3}, 0x11}, {"two", far_code, {7}, 0x33}})});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto both = pointer(made.image, 0), one = pointer(made.image, 4);
+    CB_CHECK(pointer(made.image, 16) == both); // (the second object's own is left out)
+    const auto two = pointer(made.image, 20);
+    CB_CHECK(holds(made.image, both, 3, 0x11));
+    CB_CHECK(holds(made.image, one, 5, 0x22));
+    CB_CHECK(holds(made.image, two, 7, 0x33));
+    CB_CHECK(both.first == one.first && one.first == two.first && both.first != 0);
+    CB_CHECK_EQ(both.second, std::size_t{0});
+    CB_CHECK_EQ(one.second, std::size_t{4}); // (each at an even place)
+    CB_CHECK_EQ(two.second, std::size_t{10});
+    CB_CHECK(made.map.find("COMDAT_SEG1") != std::string::npos);
+    CB_CHECK(made.map.find("COMDAT_SEG2") == std::string::npos);
+});
+
+// The third fits at first and no more when its next record comes: it moves to a segment of its own.
+CB_TEST("build.x86link.functions_without_a_segment_get_another_one_after_64_kb", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("64k");
+    const Linked made = link_dos(
+        folder, {object_of("ONE_TEXT", {"first", "second", "third", "fourth"}, true,
+                           {{"first", far_code, {20000, 10000}, 0x11},
+                            {"second", far_code, {30000}, 0x22},
+                            {"third", far_code, {5000, 1000}, 0x33},
+                            {"fourth", far_code, {8}, 0x44}}),
+                 object_of("TWO_TEXT", {"first", "fifth"}, false,
+                           {{"first", far_code, {20000, 10000}, 0x11}, {"fifth", far_code, {40000, 19490}, 0x55}})});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto first = pointer(made.image, 0), second = pointer(made.image, 4), third = pointer(made.image, 8),
+               fourth = pointer(made.image, 12);
+    CB_CHECK(holds(made.image, first, 30000, 0x11));
+    CB_CHECK(holds(made.image, second, 30000, 0x22));
+    CB_CHECK(holds(made.image, third, 6000, 0x33));
+    CB_CHECK(holds(made.image, fourth, 8, 0x44));
+    // the pointers of the second object; its own `first` takes no room, so that `fifth` fits behind `fourth`
+    CB_CHECK(pointer(made.image, 32) == first);
+    CB_CHECK(holds(made.image, pointer(made.image, 36), 59490, 0x55));
+    CB_CHECK(pointer(made.image, 36).first == third.first);
+    CB_CHECK(first.first == second.first && third.first != first.first && fourth.first == third.first);
+    CB_CHECK_EQ(second.second, std::size_t{30000});
+    CB_CHECK_EQ(third.second, std::size_t{0});
+});
+
+CB_TEST("build.x86link.data_without_a_segment_is_far_data", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("data");
+    const Linked made = link_dos(folder, {object_of("ONE_TEXT", {"code", "data"}, true,
+                                                    {{"code", far_code, {4}, 0x11}, {"data", far_data, {6}, 0x22}})});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto code = pointer(made.image, 0), data = pointer(made.image, 4);
+    CB_CHECK(holds(made.image, code, 4, 0x11));
+    CB_CHECK(holds(made.image, data, 6, 0x22));
+    CB_CHECK(code.first != data.first);
+    CB_CHECK(made.map.find("FAR_DATA") != std::string::npos);
+});
+
+} // namespace
+} // namespace cb::build

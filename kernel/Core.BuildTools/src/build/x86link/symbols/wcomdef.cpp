@@ -32,8 +32,10 @@
 
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "build/x86link/base/virtmem.h"
@@ -64,11 +66,27 @@ constexpr unsigned CDAT_STATIC          = 0x4;
 constexpr unsigned CDAT_SELECT_MASK     = 0xF0;
 constexpr unsigned CDAT_SELECT_SHIFT    = 12;
 
+/* the values of the allocation: 0 names a segment, the others leave the place to the linker */
+constexpr unsigned CDAT_ALLOC_FAR_DATA   = 0x2;
+constexpr unsigned CDAT_ALLOC_CODE32     = 0x3;
+constexpr unsigned CDAT_ALLOC_DATA32     = 0x4;
+constexpr unsigned CDAT_ALLOC_KINDS      = CDAT_ALLOC_DATA32 + 1;
+
+constexpr offset   MAX_16BIT_SEGMENT     = 0x10000;
+
+// The segment the linker is filling with comdats of one kind (of allocation).
+struct ComdatSegment {
+    seg_leader      *leader;        // nullptr: none yet
+    offset          size;           // of the comdats in it, each with its alignment
+};
+
 // The communal definitions in progress and the blocks given back for reuse.
 struct ComdefState {
     comdat_info     *CDatList;
     comdat_info     *FreedInfos;
     comdat_piece    *FreedPieces;
+    ComdatSegment   Filling[CDAT_ALLOC_KINDS];
+    std::vector<seg_leader *> Made;     // every one of these segments, in the order of their numbers
 };
 
 ComdefState &state()
@@ -246,6 +264,79 @@ void ProcLinsym(Link& link)
     }
 }
 
+static offset EndInSegment( const ComdatSegment &segment, const segdata *sdata )
+/*****************************************************************************/
+/* where the comdat ends when it is put behind the others of the segment */
+{
+    offset      mask;
+
+    mask = ( static_cast<offset>( 1 ) << sdata->align ) - 1;
+    return( ( ( segment.size + mask ) & ~mask ) + sdata->length );
+}
+
+static void PlaceComdat(Link& link,  segdata *sdata, unsigned alloc )
+/********************************************************************/
+/* put a comdat whose place is the linker's choice into the segment for its kind: a new one when 64 KB would not hold it */
+{
+    ComdefState     &st = state();
+    ComdatSegment   &segment = st.Filling[alloc];
+    bool            isdata;
+    bool            isnew;
+    segnode         place;
+    char            name[32];
+
+    isdata = ( alloc == CDAT_ALLOC_FAR_DATA || alloc == CDAT_ALLOC_DATA32 );
+    isnew = ( segment.leader == nullptr
+      || sdata->bits == BITS_16
+      && EndInSegment( segment, sdata ) > MAX_16BIT_SEGMENT );
+    if( isnew ) {
+        std::snprintf( name, sizeof( name ), "COMDAT_SEG%zu", st.Made.size() + 1 );
+        segment = ComdatSegment{};
+    } else {
+        std::snprintf( name, sizeof( name ), "%s", segment.leader->segname.u.ptr );
+    }
+    sdata->iscode = !isdata;
+    sdata->u.name.u.ptr = name;
+    place = segnode{};
+    place.entry = sdata;
+    AllocateSegment(link,  &place, ( isdata ) ? FarDataClassName : CodeClassName );
+    segment.leader = sdata->u.leader;
+    if( isnew ) {
+        if( sdata->bits == BITS_16 )
+            segment.leader->align = OMFAlignTab[ALIGN_PARA];    // (its offsets begin at 0)
+        st.Made.push_back( segment.leader );
+    }
+    segment.leader->info |= SEGINF_LXDATA_SEEN;
+    segment.size = EndInSegment( segment, sdata );
+}
+
+static void GrowComdat(Link& link,  segdata *sdata, offset more )
+/****************************************************************/
+/* a comdat goes on in another record: one the linker placed moves on when its segment cannot hold it any more */
+{
+    unsigned        alloc;
+
+    sdata->length += more;
+    alloc = 0;
+    for( unsigned kind = 1; kind < CDAT_ALLOC_KINDS; kind++ ) {
+        if( state().Filling[kind].leader != nullptr
+          && state().Filling[kind].leader == sdata->u.leader ) {
+            alloc = kind;
+        }
+    }
+    if( alloc == 0 )
+        return;
+    ComdatSegment &segment = state().Filling[alloc];
+    segment.size += more;
+    if( sdata->bits == BITS_16
+      && segment.size > MAX_16BIT_SEGMENT
+      && RingFirst( segment.leader->pieces ) != sdata ) {
+        RingPrune( &segment.leader->pieces, sdata );
+        Ring2Prune( &link.CurrMod->segs, sdata );
+        PlaceComdat(link,  sdata, alloc );
+    }
+}
+
 static void DoAltDef(Link& link,  comdat_info *info )
 /***************************************/
 {
@@ -270,6 +361,16 @@ static void FinishComdat(Link& link,  void *inf )
     }
     RingWalk( info->pieces, FreeCDatPiece );
     FreeCDatInfo( info );
+}
+
+void MoveComdatSegments( void )
+/*****************************/
+/* the segments the linker made for comdats go behind the others of their class, as Microsoft's linker has them */
+{
+    for( seg_leader *leader : state().Made ) {
+        RingPrune( &leader->class_->segs, leader );
+        RingAppend( &leader->class_->segs, leader );
+    }
 }
 
 void ResolveComdats(Link& link)
@@ -374,6 +475,7 @@ void ProcComdat(Link& link)
     }
     SkipIdx(link);  /* not interested in the type index */
     alloc = attr & CDAT_ALLOC_MASK;
+    snode = nullptr;
     if( alloc == 0 ) {  /* if explicit allocation */
         SkipIdx(link);                              /* get public base */
         segidx = GetIdx(link);
@@ -386,7 +488,11 @@ void ProcComdat(Link& link)
             BadObject(link);        // do not support absolute comdats
             return;             // NOTE: premature return
         }
-    } else {    // do not support linker defined comdats
+    } else if( alloc < CDAT_ALLOC_KINDS ) {     /* the linker chooses the segment */
+        if( usealign ) {
+            align = OMFAlignTab[( alloc >= CDAT_ALLOC_CODE32 ) ? ALIGN_DWORD : ALIGN_WORD];
+        }
+    } else {
         BadObject(link);
         return;
     }
@@ -414,17 +520,29 @@ void ProcComdat(Link& link)
     if( flags & CDAT_CONTINUATION ) {
         info = static_cast<comdat_info *>( RingLookup( cdat_list, CompInfoSym, sym ) );
         RingAppend( &info->pieces, piece );
-        info->sdata->length += piece->length;
+        if( info->flags & SYM_DEAD ) {
+            info->sdata->length += piece->length;       // (it is in no segment)
+        } else {
+            GrowComdat(link,  info->sdata, piece->length );
+        }
     } else {
         sdata = AllocSegData(link);
         sdata->length = piece->length;
         sdata->combine = COMBINE_ADD;
         sdata->iscdat = true;
-        sdata->isabs = ( snode == nullptr );
         sdata->align = align;
-        sdata->u.leader = snode->entry->u.leader;
-        sdata->iscode = ( (snode->info & SEGINF_CODE) != 0 );
-        sdata->bits = ( link.ObjFormat & OBJ_FMT_32BIT_REC ) ? BITS_32 : BITS_16;
+        if( snode != nullptr ) {
+            sdata->u.leader = snode->entry->u.leader;
+            sdata->iscode = ( (snode->info & SEGINF_CODE) != 0 );
+            sdata->bits = ( link.ObjFormat & OBJ_FMT_32BIT_REC ) ? BITS_32 : BITS_16;
+        } else {
+            sdata->bits = ( alloc >= CDAT_ALLOC_CODE32 ) ? BITS_32 : BITS_16;
+            if( ( IS_SYM_REGULAR( sym ) || IS_SYM_COMDAT( sym ) )
+              && (sym->info & SYM_DEFINED)
+              && sym->p.seg != nullptr ) {
+                sdata->u.leader = sym->p.seg->u.leader;     // (for a definition that is not used)
+            }
+        }
         info = AllocCDatInfo(link);
         info->sdata = sdata;
         info->sym = sym;
@@ -444,6 +562,8 @@ void ProcComdat(Link& link)
                 snode->entry->u.leader->info |= SEGINF_LXDATA_SEEN;
                 RingAppend( &sdata->u.leader->pieces, sdata );
                 Ring2Append( &link.CurrMod->segs, sdata );
+            } else {
+                PlaceComdat(link,  sdata, alloc );
             }
             sym->info = static_cast<sym_info>( sym->info | ( (attr & CDAT_SELECT_MASK) << CDAT_SELECT_SHIFT ) );
             SetComdatSym(link,  sym, sdata );
