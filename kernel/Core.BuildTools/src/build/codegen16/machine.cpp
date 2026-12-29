@@ -46,8 +46,12 @@ Operand segment_of(SymbolId symbol) {
     return o;
 }
 
-Effects effects_of(const Ins& ins) {
-    Effects e;
+namespace {
+
+// `E`: Effects, or something made in the same way.
+template <class E>
+E find_effects(const Ins& ins) {
+    E e;
     const auto read = [&](const Operand& o) {
         if (o.is_register()) e.reads.push_back(o.reg);
         if (o.is_memory()) {
@@ -196,6 +200,23 @@ Effects effects_of(const Ins& ins) {
     case Mop::Jump: case Mop::Label: case Mop::Enter: case Mop::Leave: case Mop::Nothing: case Mop::Align: break;
     }
     return e;
+}
+
+struct EffectBits {
+    struct Bits {
+        std::uint64_t bits = 0;
+        void push_back(Reg r) { bits |= std::uint64_t{1} << r; }
+    };
+    Bits reads, writes;
+    bool reads_memory = false, writes_memory = false;
+};
+
+}  // namespace
+
+Effects effects_of(const Ins& ins) { return find_effects<Effects>(ins); }
+RegisterBits register_bits_of(const Ins& ins) {
+    const EffectBits e = find_effects<EffectBits>(ins);
+    return {e.reads.bits, e.writes.bits};
 }
 
 namespace {

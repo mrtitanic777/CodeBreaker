@@ -358,8 +358,20 @@ MachineCode code_of_small_steps(Function& f) {
     return code_of(std::move(made), f);
 }
 
-MachineCode make_code(Function& f) {
-    if (f.in_small_steps) return code_of_small_steps(f);
+// What was found out about a function on the way to its code, and the best code so far.
+struct Search {
+    std::vector<bool> may, is_private;
+    std::vector<Use> uses;
+    Kept over_calls;
+    Attempt by_ranges, best;
+    std::vector<Reg> stays;     // where a parameter that arrives in a register is left
+    std::vector<int> wanted;    // the locals in registers
+    bool with_frame = false;
+    std::size_t length = 0;     // of `best`
+};
+
+// Gives registers to the locals that gain by it. The code itself, when there was nothing to choose.
+std::optional<MachineCode> choose_registers(Function& f, Search& search) {
     take_changes_apart(f);
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
@@ -368,29 +380,33 @@ MachineCode make_code(Function& f) {
     share_repeated(f);
     if (f.processor >= 3 && !f.favour_size) find_late_divisors(f);
     copy_for_loops(f);
-    const std::vector<bool> may = can_be_in_register(f);
-    const std::vector<bool> is_private = has_no_address(f);
+    auto& [may, is_private, uses, over_calls, by_ranges, best, stays, wanted, with_frame, best_length] = search;
+    may = can_be_in_register(f);
+    is_private = has_no_address(f);
     for (std::size_t i = 0; i < f.locals.size(); ++i) f.locals[i].has_address = !is_private[i];
     if (lends_a_variable(f)) stores_whole(f);
-    const std::vector<Use> uses = uses_of(f);
-    const Kept over_calls = kept_over_calls(f);
-    Attempt by_ranges = with_ranges(f, may, is_private, uses, over_calls);
+    uses = uses_of(f);
+    over_calls = kept_over_calls(f);
+    by_ranges = with_ranges(f, may, is_private, uses, over_calls);
     if (by_ranges.body && !f.shortest) return code_of(std::move(by_ranges), f);
     std::vector<bool> refused(f.locals.size(), false);
-    std::vector<Reg> stays(f.locals.size(), kNoReg);   // where a parameter that arrives in a register is left
-    std::vector<int> wanted;
+    stays.assign(f.locals.size(), kNoReg);
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].shared != Local::Shared::No) wanted.push_back(static_cast<int>(i));
-    Attempt best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
+    best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
     while (!best.body && !wanted.empty()) {
         wanted.pop_back();
         best = attempt(f, wanted, stays, false, is_private, uses, over_calls);
     }
-    const bool with_frame = !best.body;
+    with_frame = !best.body;
     if (with_frame) best = attempt(f, wanted, stays, true, is_private, uses, over_calls);
     if (!best.body && by_ranges.body) return code_of(std::move(by_ranges), f);
     if (!best.body) throw NotYet("too few registers");
-    std::size_t length = length_of(best, f);
+    std::optional<std::size_t> known_length;   // (worked out only when something is compared with it)
+    const auto length = [&] {
+        if (!known_length) known_length = length_of(best, f);
+        return *known_length;
+    };
     // what arrives in a register stays there when nothing else needs that one
     const std::vector<bool> called = called_through(f);
     for (std::size_t i = 0; i < f.locals.size(); ++i) {
@@ -422,9 +438,9 @@ MachineCode make_code(Function& f) {
                 if (now.body) with = length_of(now, f);
             } catch (const NotYet&) {   // (something needs it in another register)
             }
-            if (now.body && (with <= length || (must && r == first))) {
+            if (now.body && (with <= length() || (must && r == first))) {
                 best = std::move(now);
-                length = with;
+                known_length = with;
                 found = true;
             } else stays[i] = before;
         }
@@ -483,10 +499,8 @@ MachineCode make_code(Function& f) {
         wanted.push_back(next);
         f.looked_at += best.body->code.size();
         Attempt now;
-        std::size_t with = 0;
         try {
             now = attempt(f, wanted, stays, with_frame, is_private, uses, over_calls);
-            if (now.body) with = length_of(now, f);
         } catch (const NotYet&) {
             if (std::all_of(stays.begin(), stays.end(), [](Reg r) { return r == kNoReg; })) throw;   // (else a parameter's register is in the way)
         }
@@ -499,19 +513,30 @@ MachineCode make_code(Function& f) {
         const Crowd crowd = over_calls.crowd[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])];
         const bool of_loop = l.home >= 0 && f.locals[static_cast<std::size_t>(l.home)].stays;
         const bool room = of_loop || over_calls.held_result[static_cast<std::size_t>(over_calls.variable[static_cast<std::size_t>(next)])] || crowd == Crowd::Room || crowd == Crowd::Held;
-        const bool pays = now.body && (with <= length || gain >= 4 || only_read || kept || spread || room || f.locals[static_cast<std::size_t>(next)].type == Type::Far);
-        if (pays) {
+        std::optional<std::size_t> with;
+        bool pays = gain >= 4 || only_read || kept || spread || room || f.locals[static_cast<std::size_t>(next)].type == Type::Far;
+        if (now.body && !pays) {
+            with = length_of(now, f);
+            pays = *with <= length();
+        }
+        if (now.body && pays) {
             best = std::move(now);
-            length = with;
+            known_length = with;
         } else {
             wanted.pop_back();
             refused[static_cast<std::size_t>(next)] = true;
         }
     }
-    // (shorter is all that counts: any other variable, as long as one helps)
+    best_length = length();
+    return std::nullopt;
+}
+
+// Shorter is all that counts: any other local in a register, as long as one helps.
+void try_every_local(Function& f, Search& search) {
+    auto& [may, is_private, uses, over_calls, by_ranges, best, stays, wanted, with_frame, length] = search;
     constexpr std::size_t kEffort = 60'000;   // (instructions looked at again)
     std::size_t effort = 0;
-    for (bool better = f.tries_every_local; better;) {
+    for (bool better = true; better;) {
         better = false;
         const std::vector<int> left = uses_in_memory(*best.body, best.locals.size());
         std::vector<std::size_t> order;
@@ -538,33 +563,55 @@ MachineCode make_code(Function& f) {
             }
         }
     }
-    if (by_ranges.body && length_of(by_ranges, f) < length) best = std::move(by_ranges);
-    return code_of(std::move(best), f);
+}
+
+MachineCode code_of(const Search& search, const Function& f) {
+    const bool by_ranges = search.by_ranges.body && length_of(search.by_ranges, f) < search.length;
+    return code_of(by_ranges ? search.by_ranges : search.best, f);
+}
+
+MachineCode make_code(Function& f) {
+    if (f.in_small_steps) return code_of_small_steps(f);
+    Search search;
+    if (std::optional<MachineCode> made = choose_registers(f, search)) return *std::move(made);
+    return code_of(search, f);
 }
 
 // The shortest code for a function whose C is not the original's own (Function::shortest).
 Result shortest(const Function& function) {
     Result best;
+    // the function the best code is made of, and how its registers were chosen (when there was a choice)
+    struct Chosen {
+        Function function;
+        Search search;
+        bool had_choice = false;
+    };
+    std::optional<Chosen> chosen;
     constexpr std::size_t kMostLookedAt = 1'000'000;   // (a function of thousands of statements is not made in every way)
     std::size_t looked_at = 0;
     std::uint32_t chains = 0;
     int chains_found = 0;
     bool has_stepped = false;
+    const auto is_shorter = [&](const MachineCode& made) { return !best.made || made.bytes.size() < best.code.bytes.size(); };
     const auto attempt_with = [&](bool further, bool originals, bool every_local, bool steps_pointers = true) {
         if (best.made && looked_at > kMostLookedAt) return false;
-        Function f = copy_of(function);
+        Chosen now{copy_of(function), {}};
+        Function& f = now.function;
         f.chains = chains;
         f.steps_pointers = steps_pointers;
         f.shortest = further;
         f.uses_originals = originals;
-        f.tries_every_local = every_local;
         try {
-            MachineCode made = make_code(f);
+            std::optional<MachineCode> made = choose_registers(f, now.search);
+            now.had_choice = !made;
+            if (!made && every_local) try_every_local(f, now.search);
+            if (!made) made = code_of(now.search, f);
             looked_at += f.looked_at;
             chains_found = f.chains_found;
             has_stepped = has_stepped || f.has_stepped;
-            if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;
-            best = {true, std::move(made), {}};
+            if (!is_shorter(*made)) return false;
+            best = {true, *std::move(made), {}};
+            chosen = std::move(now);
             return true;
         } catch (const std::exception& e) {
             if (!best.made) best.why = e.what();
@@ -581,9 +628,22 @@ Result shortest(const Function& function) {
         chains ^= 1U << n;
         if (!attempt_with(true, false, false)) chains ^= 1U << n;
     }
-    const bool originals = attempt_with(true, true, false);
+    // (where no variable is a copy of what only this looks at, the code would be the same)
+    bool originals = false;
+    if (chosen && !chosen->function.originals_differ) looked_at += chosen->function.looked_at;
+    else originals = attempt_with(true, true, false);
     if (best.made) {
-        attempt_with(true, originals, true);
+        // on from where the best one was left
+        if (chosen->had_choice && looked_at <= kMostLookedAt) {
+            Function& f = chosen->function;
+            try {
+                try_every_local(f, chosen->search);
+                MachineCode made = code_of(chosen->search, f);
+                looked_at += f.looked_at;
+                if (is_shorter(made)) best.code = std::move(made);
+            } catch (const std::exception&) {   // (what there is stays)
+            }
+        }
         if (has_stepped) attempt_with(true, originals, true, false);   // (an index may do with less)
     }
     else attempt_with(false, false, false);

@@ -25,7 +25,7 @@ Operand from_bp(std::int32_t value) {
     return o;
 }
 
-bool has_flags(const std::vector<Reg>& registers) { return std::ranges::find(registers, FLAGS) != registers.end(); }
+bool has_flags(const Registers& registers) { return std::ranges::find(registers, FLAGS) != registers.end(); }
 bool changes_flags(const Ins& ins) {
     return has_flags(effects_of(ins).writes);
 }
