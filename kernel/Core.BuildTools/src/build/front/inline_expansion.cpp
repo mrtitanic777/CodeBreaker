@@ -420,7 +420,7 @@ private:
             // virtual one that is written)
             const bool is_there_anyway = !is_16() || (f.is_virtual && !f.is_implicit);
             const bool is_given_away = f.attributes.is_export && (is_there_anyway || !(f.is_inline || f.attributes.is_common));
-            if (f.frame != nullptr || is_given_away || f.storage == Storage::Extern || !before.contains(first_of(&f))) return false;
+            if (f.stays || f.frame != nullptr || is_given_away || f.storage == Storage::Extern || !before.contains(first_of(&f))) return false;
             return f.is_inline || f.attributes.is_common || (f.storage == Storage::Static && f.options.optimizes && expanded_.contains(first_of(&f)));
         };
         std::unordered_set<const FunctionDeclaration*> stays;

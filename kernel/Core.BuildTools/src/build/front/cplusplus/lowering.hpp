@@ -62,8 +62,10 @@ private:
                                       std::vector<Expression*> arguments);
     bool is_by_hidden_pointer(QualifiedType result, bool is_member) const;
     // The declaration as others may name it: with its name for the linker, and brought here when nobody else has it.
-    void know(FunctionDeclaration& f); // it gets its name, and its body is asked for
-    void need(FunctionDeclaration& f); // the same for one that is called
+    void unwound(QualifiedType type); // an object of the type is destroyed when something is thrown
+    void keep_what_makes(const CallExpression& e, bool is_argument); // the object that is the result of a call
+    void know(FunctionDeclaration& f);                               // it gets its name, and its body is asked for
+    void need(FunctionDeclaration& f);                               // the same for one that is called
     // An inline or implicit function of a class that is imported: the other module has it, and its body is here only to
     // go into the place of calls.
     bool is_elsewhere(const FunctionDeclaration& f) const {

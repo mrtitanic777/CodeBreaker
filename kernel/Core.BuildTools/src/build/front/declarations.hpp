@@ -168,6 +168,7 @@ struct FunctionDeclaration : ValueDeclaration {
     TemplateDeclaration* made_from = nullptr;       // the template it was made from
     std::vector<TemplateArgument*> template_arguments;
     CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
+    bool stays = false;                     // is in the object file even when every call of it was expanded
     const FunctionDeclaration* stand_in = nullptr;  // called in its place when no module defines it
 
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}

@@ -15,8 +15,8 @@ using namespace cb::build::front::cplusplus;
 namespace {
 
 struct Module {
-    explicit Module(const std::string& text, int inline_level = 0, int version = 900)
-        : reading(text, target(inline_level, version), true) {
+    explicit Module(const std::string& text, int inline_level = 0, int version = 900, bool exceptions = false)
+        : reading(text, target(inline_level, version, exceptions), true) {
         CB_CHECK_EQ(reading.said(), std::string());
         expand_inline(reading.unit);
         for (const ValueDeclaration* const d : reading.unit.defined) {
@@ -25,9 +25,10 @@ struct Module {
             if (d->attributes.is_export) exported.insert(*name);
         }
     }
-    static Target target(int inline_level, int version) {
+    static Target target(int inline_level, int version, bool exceptions) {
         Target t = target_of(version);
         t.inline_level = inline_level;
+        t.exceptions = exceptions;
         return t;
     }
     Reading reading;
@@ -133,4 +134,25 @@ CB_TEST("front_exported_classes.in_16_bits_their_objects_lie_in_the_far_heap", [
         0, 800);
     CB_CHECK(m.defined.contains("??_EC@@RECPEXI@Z") && m.defined.contains("??_H@YCXPEXIHP6CX0@Z@Z"));
     CB_CHECK(!m.defined.contains("??_H@YCXPAXIHP6CX0@Z@Z"));
+});
+
+// Every call of them is expanded, but the object file has them all the same: a list of exported names may count on
+// them.
+CB_TEST("front_exported_classes.inline_functions_that_stay", [] {
+    const std::string classes =
+        "struct C { int c, d; C(const C& o) { c = o.c + 1; } C(int k) { c = k; } }; void t(C);\n"
+        "struct N { int n; N() { n = 1; } ~N() { n = 0; } }; void h();\n";
+    const auto of = [&](const std::string& body, bool exceptions = false) {
+        return Module(classes + body, 1, 900, exceptions).defined;
+    };
+    CB_CHECK(of("void f() { t(1); }\n").contains("??0C@@QAE@H@Z"));
+    CB_CHECK(!of("void f() { t(C(1)); }\n").contains("??0C@@QAE@H@Z"));
+    CB_CHECK(of("void f(C& c) { t(c); }\n").contains("??0C@@QAE@ABU0@@Z"));
+    CB_CHECK(!of("C f(C& c) { return c; }\n").contains("??0C@@QAE@ABU0@@Z"));
+    CB_CHECK(of("void f() { N n; h(); }\n", true).contains("??1N@@QAE@XZ"));
+    CB_CHECK(!of("void f() { N n; h(); }\n").contains("??1N@@QAE@XZ"));
+    const std::string holder = "struct Z { C c; N n; C one() { return c; } N two() { return n; } };\n";
+    CB_CHECK(of(holder + "void f(Z& z) { t(z.one()); }\n").contains("?one@Z@@QAE?AUC@@XZ"));
+    CB_CHECK(!of(holder + "int f(Z& z) { return z.one().c; }\n").contains("?one@Z@@QAE?AUC@@XZ"));
+    CB_CHECK(of(holder + "int f(Z& z) { return z.two().n; }\n", true).contains("?two@Z@@QAE?AUN@@XZ"));
 });

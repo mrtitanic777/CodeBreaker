@@ -497,7 +497,14 @@ Expression* Semantics::convert(Expression* e, QualifiedType to, For why) {
                                           : why == For::Assignment ? "="
                                           : why == For::Argument   ? "function"
                                                                    : "initializing");
-        return converted(e, to, w);
+        Expression* const made = converted(e, to, w);
+        // The constructor that makes an argument nobody wrote one for stays in the object file, whether a call of it is
+        // left or not (measured with 2.0 and 4.0).
+        if (why == For::Argument && made != e && to->is_class() && !unit_.target.is_16())
+            if (const auto* const one = as<ConstructExpression>(made);
+                one != nullptr && one->constructor != nullptr && !is_trivial(*one->constructor))
+                one->constructor->stays = true;
+        return made;
     }
     if (e->kind == ExpressionKind::Overloaded)
         return wrong(e->at, 2563,

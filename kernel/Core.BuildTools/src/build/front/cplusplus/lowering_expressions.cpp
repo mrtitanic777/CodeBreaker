@@ -161,6 +161,7 @@ Expression* Lowering::temporary_place(TemporaryExpression* e) {
     const Again where = [this, v] { return c_.address(c_.name(v)); };
     Expression* made = put(where, e->type.type, e->value);
     if (!is_kept && has_destructor(e->type) && full_ != nullptr) {
+        unwound(e->type);
         VariableDeclaration* flag = nullptr;
         if (conditional_ > 0 || now_.guards_state) {
             flag = c_.temporary(c_.word());
@@ -518,12 +519,36 @@ Expression* Lowering::put(const Again& where, QualifiedType type, Expression* e)
 
 // ---- calls
 
+namespace {
+
+// The function a call names, if it names one.
+FunctionDeclaration* named_by(const CallExpression& e) {
+    if (const auto* const m = as<MemberExpression>(e.function)) return as<FunctionDeclaration>(m->member);
+    if (const auto* const r = as<ReferenceExpression>(e.function)) return as<FunctionDeclaration>(r->declaration);
+    return nullptr;
+}
+
+} // namespace
+
+// An inline function whose result is an object to unwind, or one that takes a constructor to copy and is passed on as
+// an argument, stays in the object file, whether a call of it is left or not (measured with 2.0 and 4.0).
+void Lowering::keep_what_makes(const CallExpression& e, bool is_argument) {
+    const ClassDeclaration* const c = class_of(e.type);
+    FunctionDeclaration* const f = c != nullptr && !unit_.target.is_16() ? named_by(e) : nullptr;
+    if (f == nullptr) return;
+    const FunctionDeclaration* const copies = is_argument ? copy_constructor_of(*c) : nullptr;
+    if ((unit_.target.exceptions && has_destructor(e.type)) || (copies != nullptr && !is_trivial(*copies)))
+        f->stays = true;
+}
+
 Expression* Lowering::argument(Expression* e) {
     if (e->is_lvalue) return c_.address(place(e)); // (for a reference)
     if (!e->type->is_class()) return value(e);
     // An object of the function that is called, which destroys it. It is made in a variable, its bytes then passed.
     if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)
         return value(e);
+    unwound(e->type);
+    if (const auto* const call = as<CallExpression>(e)) keep_what_makes(*call, true);
     VariableDeclaration* const v = c_.temporary(e->type.type);
     const Again where = [this, v] { return c_.address(c_.name(v)); };
     Expression* const made = put(where, e->type.type, e);
@@ -531,6 +556,7 @@ Expression* Lowering::argument(Expression* e) {
 }
 
 Expression* Lowering::called(CallExpression* e, const Again* where) {
+    keep_what_makes(*e, false);
     std::vector<Expression*> arguments;
     Expression *self = nullptr, *first = nullptr, *target = nullptr;
     FunctionDeclaration* f = nullptr;

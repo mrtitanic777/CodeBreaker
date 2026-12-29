@@ -119,6 +119,16 @@ void Lowering::need(FunctionDeclaration& f) {
     know(f);
 }
 
+// Its destructor stays in the object file then, whether a call of it is left or not (measured with 2.0 and 4.0).
+void Lowering::unwound(QualifiedType type) {
+    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+    const ClassDeclaration* const c = class_of(type);
+    FunctionDeclaration* const f = c != nullptr && unit_.target.exceptions ? destructor_of(*c) : nullptr;
+    if (f == nullptr) return;
+    need(*f);
+    f->stays = true;
+}
+
 void Lowering::know(FunctionDeclaration& f) {
     if (!known_.insert(&f).second) return;
     f.link_name = unit_.arena.name(names_.of(f));
@@ -259,6 +269,7 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
             // (when something is thrown they go too, if they were made here)
             Expression* const gone = destroy(base_place(*v.type, at), v.type->type, true);
             Object o{.place = base_place(*v.type, at), .type = v.type->type, .only_unwound = true, .as_base = true};
+            unwound(o.type);
             o.before = now_.state;
             o.state = new_state(now_.state, c_.statement(c_.when(c_.load(c_.name(now_.makes_virtual_bases)), gone)));
             enter(o.state, first);
@@ -297,6 +308,7 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
 void Lowering::add_object(Object o, Statements& out) {
     o.block = now_.blocks.empty() ? nullptr : now_.blocks.back();
     o.before = now_.state;
+    unwound(o.type);
     if (unit_.target.exceptions)
         if (Expression* const gone = destroy(o.place, o.type, o.as_base)) {
             o.state = new_state(now_.state, c_.statement(gone));
