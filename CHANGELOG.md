@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
+  take a structure or an 8-byte value by value were too small or missing), and a call that fills a structure, such as `GetClientRect` or `GetTextMetrics`, does so in every
+  run, where a function had read what earlier calls left in memory. Of `COMCTL32.DLL`'s 1,119 functions 723 are verified, 692 before. Of 643 functions broken on
+  purpose in three programs it misses one more than before. Programs are judged again the next time they are checked.
 - **A folder of programs stays within 256 MB on an old computer** (2026-12-29): a big program was begun by a process that still held what the ones before it
   had left. With little memory it starts in a new one: `MSJT3032.DLL`, the heaviest of Windows 95, no longer goes over 300 MB behind others. The C is the same.
 - **C no longer calls a function without the object it takes in a register** (2026-12-29): `MSHTML.DLL` of Windows 95 has a small function that takes its object in ECX

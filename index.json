@@ -782,7 +782,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4760,
+      "lines": 4764,
       "publicHeaderLines": 989,
       "largestFile": "src/store.cpp",
       "largestFileLines": 692
@@ -2026,7 +2026,7 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31396,
+      "lines": 31376,
       "publicHeaderLines": 5062,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1681
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1654989,
+    "lines": 1654973,
     "exports": 114
   }
 }
