@@ -57,13 +57,15 @@ VariableDeclaration* Lowering::own_data(const std::string& name, QualifiedType t
 }
 
 FunctionDeclaration* Lowering::library_function(const char* name, const Type* result,
-                                                std::vector<QualifiedType> parameters, Convention convention) {
+                                                std::vector<QualifiedType> parameters, Convention convention,
+                                                Distance distance) {
     FunctionDeclaration*& f = own_functions_[name];
     if (f != nullptr) return f;
     FunctionType type;
     type.result = result;
     type.parameters = std::move(parameters);
     type.convention = convention;
+    type.distance = distance;
     f = unit_.arena.make<FunctionDeclaration>();
     f->name = unit_.arena.name(name);
     f->type = unit_.types.function(type);
@@ -75,10 +77,11 @@ FunctionDeclaration* Lowering::library_function(const char* name, const Type* re
     return f;
 }
 
-Expression* Lowering::library_call(const char* name, std::vector<Expression*> arguments, const Type* result) {
+Expression* Lowering::library_call(const char* name, std::vector<Expression*> arguments, const Type* result,
+                                   Distance distance) {
     std::vector<QualifiedType> types;
     for (const Expression* a : arguments) types.push_back(a->type.type);
-    return c_.call(library_function(name, result, std::move(types), Convention::Cdecl), std::move(arguments));
+    return c_.call(library_function(name, result, std::move(types), Convention::Cdecl, distance), std::move(arguments));
 }
 
 std::string Lowering::next_own_name() {

@@ -981,7 +981,9 @@ Statement* Lowering::at_exit(Statements gone) {
     now_ = now;
     f->storage = Storage::Static;
     f->body = c_.compound(std::move(gone));
-    return c_.statement(library_call(is_16 ? "_fatexit" : "atexit", {c_.address_of(f)}, c_.word()));
+    if (is_16) // (a far function in every memory model)
+        return c_.statement(library_call("_fatexit", {c_.address_of(f)}, c_.word(), Distance::Far));
+    return c_.statement(library_call("atexit", {c_.address_of(f)}, c_.word()));
 }
 
 void Lowering::variable(VariableDeclaration& v) {
