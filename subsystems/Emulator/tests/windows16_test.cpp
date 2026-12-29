@@ -734,6 +734,78 @@ CB_TEST("emulate.windows16.callproc32w_removes_as_many_parameters_as_it_is_told"
     CB_CHECK(!removed(0x7FFF).has_value());   // (no such call: not known)
 });
 
+// DOS3Call answers with the carry clear, whatever the code before the call left in it; another function's return leaves the flags alone.
+CB_TEST("emulate.windows16.dos3call_returns_with_the_carry_clear", [] {
+    World w;
+    fs::ScopedTempDir dir("dos3call");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t sentinel = selector(kStackSlot + 1);
+    // stc / lcall sentinel:10h / sbb ax, ax / retf
+    const Bytes code{0xF9, 0x9A, 0x10, 0, static_cast<std::uint8_t>(sentinel), static_cast<std::uint8_t>(sentinel >> 8), 0x1B, 0xC0, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    const auto after = [&](const char* api) {
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.stub = [&](ImportHit& hit, core16::Uc&, HeapContext&) -> StubResult {
+            hit.api = api;
+            return StubResult{0, 0, 0};
+        };
+        const Trace16 t = w.runner.probe(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        return t.ax;
+    };
+    CB_CHECK_EQ(after("KERNEL.@102"), 0);
+    CB_CHECK_EQ(after("KERNEL.@1"), 0xFFFF);
+});
+
+// A number counted up from call to call is no selector when it comes to be the stack's: the word before it is no place to write to.
+CB_TEST("emulate.windows16.a_count_that_comes_to_be_the_stacks_selector_is_a_count", [] {
+    World w;
+    fs::ScopedTempDir dir("count");
+    const auto left = [&](std::uint8_t between) {
+        const std::filesystem::path copy = dir.path() / std::format("lz{:x}.dll", between);
+        Bytes bytes = fs::read_file(module_path("lz"));
+        const formats::ne::Module m = formats::ne::Module::open(bytes);
+        // enter 4, 0 / mov word [bp-4], 0 / push ss / pop ax / dec ax (or nop) / push ax / lea bx, [bp-4] / push bx / push cs / call 200h
+        // / push ss / lea ax, [bp-4] / push ax / push cs / call 200h / mov ax, [bp-4] / leave / retf
+        const Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, 0xFC, 0, 0, 0x16, 0x58, between, 0x50, 0x8D, 0x5E, 0xFC, 0x53, 0x0E, 0xE8, 0xB1, 0,
+                         0x16, 0x8D, 0x46, 0xFC, 0x50, 0x0E, 0xE8, 0xA8, 0, 0x8B, 0x46, 0xFC, 0xC9, 0xCB};
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+        fs::write_file(copy, bytes);
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.callees[{4, 0x200}] = {"part", 4, true};
+        const Trace16 t = w.runner.probe(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        CB_CHECK_EQ(t.calls_out.size(), std::size_t{2});
+        return t.ax;
+    };
+    CB_CHECK_EQ(left(0x48), 0);
+    CB_CHECK(left(0x90) != 0);   // (the selector twice: a place both times)
+});
+
+// Running on through the nothing after a segment's code to where a near return goes is no return.
+CB_TEST("emulate.windows16.running_on_past_the_code_is_no_return", [] {
+    World w;
+    fs::ScopedTempDir dir("ran_on");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    const auto ends = [&](Bytes code) {
+        Bytes bytes = fs::read_file(module_path("lz"));
+        const formats::ne::Module m = formats::ne::Module::open(bytes);
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+        fs::write_file(copy, bytes);
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.near_entry = true;
+        return w.runner.probe(copy, o).ending;
+    };
+    CB_CHECK(ends({0x33, 0xC0, 0xC3}) == Ending::Returned);
+    CB_CHECK(ends({0x33, 0xC0, 0xE9, 0xC1, 0xEE}) == Ending::Faulted);   // xor ax, ax / jmp 0F000h
+});
+
 CB_TEST("emulate.windows16.heap_blocks_are_distinct_selectors_over_real_windows", [] {
     fs::ScopedTempDir dir("cb-windows16-heap");
     auto machine = unicorn_uc::open_x86(32);

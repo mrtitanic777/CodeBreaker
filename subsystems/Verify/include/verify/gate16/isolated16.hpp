@@ -144,6 +144,7 @@ struct GatePrint {
     std::int64_t result = 0;
     std::optional<std::string> result_place;                       // four bytes that are a far pointer to one of the module's functions, or to its data beside the code
     bool low_word_only = false;                                    // four bytes, DX as it came in: SETUPX's 24:0000 answers 0Dh on a way that sets AX alone
+    std::optional<std::int64_t> frame_through_ds;                  // where it first read or wrote a place of its own frame through DS, its stack in another segment
     std::optional<std::int64_t> pop;                               // bytes the stack moved
     std::optional<std::array<bool, 3>> kept;                       // SI, DI, DS
 };
@@ -156,7 +157,8 @@ bool names_alone_differ(const std::vector<std::string>& a, const std::vector<std
 
 // What the run `r` of a function did; `wide`: four-byte result; `data_length`: bytes of the data segment; `places`: the module's own functions by the
 // (segment, offset) a far pointer to one names, as callbacks are told.
-GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places);
+GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places,
+                     bool stack_in_data = false);   // (stack_in_data: a program, whose frame DS reaches as well as SS)
 
 // An input as a verdict names it: its first argument words, and for a guided one what else it sets.
 std::string gate_input_text(const lanes::Vector16& v);

@@ -27,6 +27,7 @@ namespace dsc = cb::decompile::describe;
 namespace formats = cb::formats;
 using cb::ByteView;
 using cb::Bytes;
+using cb::ByteView;
 using std::string;
 
 namespace {
@@ -426,6 +427,9 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // push bp / mov bp, sp / les bx, [bp+6] / mov es:[bx], al / leave / ret: one byte through the pointer at the second word; by mov es:[bx], ax, two
     CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x26, 0x88, 0x07, 0xC9, 0xC3}), 0, false), 2u);
     CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x26, 0x89, 0x07, 0xC9, 0xC3}), 0, false), 0u);
+    // ... les bx, [52h] / mov al, es:[bx] before it (LZEXPAND's 6:0000): the pointer it reads through is a global, no argument; one in a local may be any
+    CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x1E, 0x52, 0x00, 0x26, 0x8A, 0x07, 0xC4, 0x5E, 0x06, 0x26, 0x88, 0x07, 0xC9, 0xC3}), 0, false), 2u);
+    CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0xFC, 0x26, 0x8A, 0x07, 0xC4, 0x5E, 0x06, 0x26, 0x88, 0x07, 0xC9, 0xC3}), 0, false), 0u);
     const dsc::RegisterArguments two = dsc::register_argument_bits(code_of({0x8B, 0xF2, 0x8A, 0xCF, 0x33, 0xC0, 0xC3}), 0);
     CB_CHECK(two.ax == 0 && two.dx == 0xFFFF && two.bx == 0xFF00);
     // push ax / push bx / mov bx, 3Ah / mov ax, 14h / lcall / pop bx / pop ax / ret: both saved, though the first pop follows a call (KEYBOARD's 9:0367)
@@ -527,6 +531,20 @@ CB_TEST("decompile.describe.a_thunk_that_jumps_to_another_segment_takes_what_its
     CB_CHECK(dsc::forwards(d, 2, 0x3E4, dsc::Distance::Far).value_or(-1) != 4);
     dsc::relocate_far_pointers(d, m, 2);
     CB_CHECK_EQ(dsc::forwards(d, 2, 0x3E4, dsc::Distance::Far).value_or(-1), 4);
+});
+
+// LZEXPAND's 14:0224 is a far jump to 14:08A4 and no more: its callers clean up after it where that ends in a plain `retf`, and it takes what a `retf n` takes.
+CB_TEST("decompile.describe.a_far_jump_and_no_more_takes_what_its_body_takes", [] {
+    const auto takes = [](Bytes body, std::uint16_t selector) {
+        dsc::NeDescription d;
+        d.segment_bytes[1] = Bytes{0xEA, 0x00, 0x00, static_cast<std::uint8_t>(selector), static_cast<std::uint8_t>(selector >> 8)};
+        d.segment_bytes[2] = std::move(body);
+        return dsc::forwards(d, 1, 0, dsc::Distance::Far).value_or(-1);
+    };
+    const auto second = static_cast<std::uint16_t>(dsc::kFirstSelector + 8);
+    CB_CHECK_EQ(takes({0x55, 0x8B, 0xEC, 0x5D, 0xCB}, second), 0);
+    CB_CHECK_EQ(takes({0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x06, 0x00}, second), 6);
+    CB_CHECK_EQ(takes({0xCB}, static_cast<std::uint16_t>(dsc::kExternSelector)), -1);   // (another module's: not known here)
 });
 
 // Of f(int a, char b, char far *p): b is read as a byte; one also read whole, or whose place is taken, is told whole.
