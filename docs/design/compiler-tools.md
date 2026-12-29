@@ -145,7 +145,7 @@ The following options make a link look like Microsoft's LINK had made it. WinCom
 | Option | Bits | What it does |
 |---|---|---|
 | `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error |
-| `unusedcomdats` | 32 | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`) |
+| `unusedcomdats` | both | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`). With `likelink` (16 bits) it is LINK 5.60's rule: what no object names as an external one goes |
 | `onedefinition` | 32 | Says which module had a name first when it is defined twice |
 | `leaveoutlib='NAME'` | 32 | Does not take this library though an object asks for it |
 | `sectionflags='NAME:HEX'` | 32 | Keeps a section of the objects apart and gives it these flags |

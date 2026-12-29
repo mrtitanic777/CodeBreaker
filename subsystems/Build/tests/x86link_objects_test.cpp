@@ -38,6 +38,7 @@ struct Comdat {
     std::vector<std::size_t> pieces; // the bytes in the first record and in those that go on with it
     std::uint8_t fill = 0;
     bool is_static = false;
+    std::uint8_t added = 0; // to its first byte, by a record that follows it (Microsoft C writes jumps so)
 };
 
 void append_word(Bytes& to, std::size_t value) {
@@ -110,6 +111,7 @@ Bytes object_of(std::string_view segment, const std::vector<std::string_view>& w
             append_record(object, 0xC2, comdat);
             offset += size;
         }
+        if (comdats[i].added != 0) append_record(object, 0xC8, {0, static_cast<std::uint8_t>(i + 4), 0, 0, comdats[i].added, 0});
     }
     append_record(object, 0x8A, {0});
     return object;
@@ -121,9 +123,9 @@ struct Linked {
     std::string map;
 };
 
-Linked link_dos(const stdfs::path& folder, const std::vector<Bytes>& objects) {
+Linked link_dos(const stdfs::path& folder, const std::vector<Bytes>& objects, const std::string& option = {}) {
     std::vector<std::string> arguments = {
-        "format", "dos", "option", "quiet,nodefaultlibs,map,packcode=1,packdata=1,start=start", "name", "t.exe"};
+        "format", "dos", "option", "quiet,nodefaultlibs,map,packcode=1,packdata=1,start=start" + option, "name", "t.exe"};
     for (std::size_t i = 0; i < objects.size(); ++i) {
         const std::string name = std::string(1, static_cast<char>('a' + i)) + ".obj";
         fs::write_file(folder / name, objects[i]);
@@ -236,6 +238,21 @@ CB_TEST("build.x86link.a_static_function_of_its_own_is_the_objects", [] {
     CB_CHECK(holds(made.image, pointer(made.image, 16), 8, 0x22));
     CB_CHECK(pointer(made.image, 20) == pointer(made.image, 16));
     CB_CHECK(holds(made.image, pointer(made.image, 32), 10, 0x33));
+});
+
+// LINK 5.60 looks at names alone: what an object names stays, whether or not what names it does.
+CB_TEST("build.x86link.a_function_that_no_object_names_is_left_out", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("named");
+    const std::vector<Bytes> objects = {
+        object_of("ONE_TEXT", {"used"}, true, {{"used", far_code, {4}, 0x11, false, 1}, {"alone", far_code, {4}, 0x22, false, 1}, {"alone", far_code, {4}, 0x33, true, 1}}),
+        object_of("TWO_TEXT", {"own"}, false, {{"own", far_code, {4}, 0x44, true, 1}})};
+    const auto has = [](const Linked& made, std::uint8_t fill) { return std::ranges::find(made.image, fill) != made.image.end(); };
+    const Linked all = link_dos(folder, objects), named = link_dos(folder, objects, ",likelink,unusedcomdats");
+    CB_CHECK_EQ(all.exit_code, 0);
+    CB_CHECK_EQ(named.exit_code, 0);
+    for (const std::uint8_t fill : Bytes{0x11, 0x12, 0x44, 0x45}) CB_CHECK(has(all, fill) && has(named, fill));
+    for (const std::uint8_t fill : Bytes{0x22, 0x23, 0x33, 0x34}) CB_CHECK(has(all, fill) && !has(named, fill));
 });
 
 // Microsoft's compiler writes the two halves of a far address with a fixup each, both with the displacement of what is

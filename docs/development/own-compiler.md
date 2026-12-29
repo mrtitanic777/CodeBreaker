@@ -179,14 +179,16 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 ## Linking
 
-The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/CODEVIEW`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
+The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
+
+`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. The lines of a module are all counted to one source file and one segment, so code out of a header, or of a module with several code segments, has wrong lines.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
 | | Options |
 |---|---|
 | Done | `/ALIGN`, `/BASE`, `/DEF`, `/DEFAULTLIB`, `/DLL`, `/ENTRY`, `/EXPORT`, `/FIXED`, `/FORCE`, `/HEAP`, `/IMPLIB`, `/INCLUDE`, `/MAP`, `/NODEFAULTLIB`, `/NOENTRY`, `/OPT:REF` and `NOREF`, `/OUT`, `/RELEASE`, `/SECTION`, `/STACK`, `/SUBSYSTEM`, `/VERSION` |
-| Taken, with less effect | `/DEBUG` and `/INCREMENTAL` only keep what nothing refers to: no debug information is written and every link is a whole one |
+| Taken, with less effect | `/INCREMENTAL` only keeps what nothing refers to: every link is a whole one |
 | Refused | `/COMMENT`, `/DRIVER`, `/EXETYPE`, `/MERGE`, `/ORDER`, `/PROFILE`, `/STUB`, `/VXD`, and those for the Macintosh |
 
 A DLL gets an import library as well, which Microsoft's LINK can use. An export may be written with the plain name of a function or variable, C or C++. No `.exp` file and no `.pdb` is written.

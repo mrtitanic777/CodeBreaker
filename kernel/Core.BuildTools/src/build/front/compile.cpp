@@ -3,6 +3,7 @@
 #include <exception>
 #include <utility>
 
+#include "build/front/code_view_packing.hpp"
 #include "build/front/inline_expansion.hpp"
 #include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
@@ -55,6 +56,7 @@ private:
         const bool has_failed = exit_code != 0 || words.starts_with("LINK : error LNK1104") || words.find("LINK : fatal error L4") != std::string::npos;
         if (has_failed) result_.exit_code = 2;
         if (has_failed && exit_code == 0 && host_.remove) host_.remove(plan.program);
+        if (!has_failed && plan.has_debug_information) pack_debug_information(plan.program);
         if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
         const std::string list = host_.read(plan.import_list).value_or("");
@@ -62,6 +64,15 @@ private:
         if (has_failed) return;
         const std::vector<std::uint8_t> library = import_library(list, command_.target.version);
         if (!library.empty()) write(plan.import_library, library);
+    }
+
+    void pack_debug_information(const std::string& program) {
+        const auto text = host_.read(program);
+        if (!text) return;
+        std::vector<std::uint8_t> bytes(text->begin(), text->end());
+        const std::string why = pack_code_view(bytes);
+        if (why.empty()) write(program, bytes);
+        else say("LINK : warning: " + program + " : debug information not packed: " + why);
     }
 
     void one(const CommandLine::Source& source) {

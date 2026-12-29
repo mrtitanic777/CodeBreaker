@@ -390,6 +390,9 @@ void DoBakPats( void )
         data = bkptr->data;
         off = 0;
         value = 0;
+        if( bkptr->sdata->isdead ) {    // (CodeBreaker: a COMDAT that was left out is nowhere)
+            bkptr->len = 0;
+        }
         while( bkptr->len > 0 ) {
             if( bkptr->is32bit ) {
                 off = MGET_LE_U32_UN( data );
@@ -438,8 +441,14 @@ void ProcNbkpat(Link& link)
     byte                loctype;
 
     loctype = *link.ObjBuff++;
-    symname = FindName(link,  GetIdx(link) );
-    sym = RefISymbol(link,  symname->name );
+    /* CodeBreaker: a static function in a COMDAT has a name of the object itself (LLNAMES) */
+    const unsigned index = GetIdx(link);
+    symname = FindName(link,  index );
+    if( link.LocalNames.contains( index ) ) {
+        sym = SymOp(link,  ST_CREATE_REFERENCE | ST_STATIC, symname->name, std::strlen( symname->name ) );
+    } else {
+        sym = RefISymbol(link,  symname->name );
+    }
     if( !IS_SYM_COMDAT( sym ) )         /* can't handle these otherwise */
         return;
     if( sym->info & SYM_DEAD )

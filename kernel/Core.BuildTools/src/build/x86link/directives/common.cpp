@@ -753,7 +753,7 @@ bool ProcModTrace(Link& link) {
 }
 
 // CodeBreaker: a COMDAT that nothing refers to is left out, as LINK does it without /OPT:NOREF; whatever is not in one stays. (OPTION ELIMINATE asks that of all
-// code and of no data.)
+// code and of no data.) With OPTION LIKELINK it is LINK 5.60's rule: what no object names as an external one goes, whoever refers to it.
 bool ProcUnusedComdats(Link& link) {
     link.LinkFlags |= LF_STRIP_CODE;
     link.OnlyComdats = true;
@@ -1321,7 +1321,7 @@ constexpr Entry MainOptions[] = {
     {"ELiminate", ProcEliminate, MK_ALL},
     {"FARcalls", ProcFarCalls, MK_ALL},
     {"LIKELink", ProcLikeLink, MK_ALL},
-    {"UNUSEDcomdats", ProcUnusedComdats, MK_PE},
+    {"UNUSEDcomdats", ProcUnusedComdats, MK_ALL},
     {"ONEDefinition", ProcOneDefinition, MK_PE},
     {"MAXErrors", ProcMaxErrors, MK_ALL},
     {"NOCASEexact", ProcNoCaseExact, MK_ALL},
