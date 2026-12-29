@@ -30,7 +30,8 @@ bool is_for_object(const FunctionDeclaration& f) {
            f.op != Operator::Delete;
 }
 
-// Whether the object is one of just its class: a variable or a temporary, or a member of one.
+// Whether the object is one of just its class: a variable or a temporary, or a member of one. (Seen as a base by a cast
+// it is not.)
 bool is_known_whole(const Expression* e) {
     for (;;) {
         if (const auto* const m = as<MemberExpression>(e)) {
@@ -43,7 +44,7 @@ bool is_known_whole(const Expression* e) {
         }
         if (e->kind == ExpressionKind::Temporary) return true;
         const auto* const c = as<CastExpression>(e);
-        if (c == nullptr || (c->cast != CastKind::Qualifiers && c->cast != CastKind::DerivedToBase)) return false;
+        if (c == nullptr || c->cast != CastKind::Qualifiers) return false;
         e = c->operand;
     }
 }

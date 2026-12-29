@@ -28,6 +28,11 @@
 
 namespace cb::build::front::cplusplus {
 
+// An object made for the function that is called, which destroys it.
+bool is_object_argument(const Expression* e);
+// Whether such an object is there already while something else is worked out that may throw.
+bool are_arguments_guarded(const std::vector<Expression*>& arguments, const Expression* function);
+
 class Lowering {
 public:
     // `bring`: reads or makes the body of a function that is used, when it was only kept so far; false: another
@@ -90,6 +95,10 @@ private:
     bool has_constructed(const Initializer& i) const;
     bool is_constant(const Initializer& i) const;
     void lower_constants(Initializer& i, QualifiedType type);
+    void store_lowered(const Again& place, QualifiedType type, Initializer*& i,
+                       Statements& out); // ... put in their place
+    Again place_of_element(const Again& place, QualifiedType type, const Initializer::Element& e);
+    bool holds_member_pointer(QualifiedType type) const;
 
     // What is destroyed when a block is left.
     struct Object {
@@ -107,6 +116,9 @@ private:
 
     // ---- statements
     void statement(Statement* s, Statements& out);
+    // What `make` adds, with a flag for each temporary that says whether it is there when something is thrown.
+    // `goes_on`: control comes out behind it.
+    template <class Make> void guarded(Statements& out, bool goes_on, const Make& make);
     Statement* inner(Statement* s);
     void compound(CompoundStatement* s, Statements& out);
     void local(VariableDeclaration& v, Statements& out);
@@ -172,6 +184,8 @@ private:
 
     Expression* called(CallExpression* e, const Again* where);
     Expression* argument(Expression* e);
+    std::vector<Expression*> guarded_arguments(const std::vector<Expression*>& given, Expression* last,
+                                               Expression*& first);
     Expression* temporary_place(TemporaryExpression* e);
     Expression* as_temporary(Expression* e); // a value that is an object, in one
     Expression* assigned(AssignExpression* e, bool is_used);

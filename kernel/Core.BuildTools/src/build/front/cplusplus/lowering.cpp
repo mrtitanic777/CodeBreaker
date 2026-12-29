@@ -14,6 +14,46 @@ namespace cb::build::front::cplusplus {
 
 namespace {
 
+// Whether an exception can come out of it: something is called, or thrown.
+bool may_throw(const Expression* e) {
+    bool found = false;
+    const std::function<void(Expression*&)> look = [&](Expression*& part) {
+        switch (part->kind) {
+        case ExpressionKind::Call:
+        case ExpressionKind::Construct:
+        case ExpressionKind::New:
+        case ExpressionKind::Delete:
+        case ExpressionKind::Throw:
+        case ExpressionKind::Temporary:
+        case ExpressionKind::TypeId: found = true; break;
+        case ExpressionKind::Cast: found |= static_cast<const CastExpression*>(part)->cast == CastKind::Dynamic; break;
+        default: break;
+        }
+        if (!found) for_each_part(*part, look);
+    };
+    auto* whole = const_cast<Expression*>(e);
+    look(whole);
+    return found;
+}
+
+} // namespace
+
+// An object made for the function that is called, which destroys it.
+bool is_object_argument(const Expression* e) {
+    if (e->is_lvalue || !e->type || !e->type->is_class()) return false;
+    if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue) return false;
+    const ClassDeclaration* const c = class_of(e->type);
+    return c != nullptr && destructor_of(*c) != nullptr;
+}
+
+// Whether such an object is there already while something else is worked out that may throw.
+bool are_arguments_guarded(const std::vector<Expression*>& arguments, const Expression* function) {
+    if (std::ranges::none_of(arguments, is_object_argument)) return false;
+    return std::ranges::count_if(arguments, may_throw) + (function != nullptr && may_throw(function) ? 1 : 0) > 1;
+}
+
+namespace {
+
 // An expression among a statement's own (not those of the statements in it) for which something is to be undone.
 bool needs_guards(const Expression* e) {
     bool found = false;
@@ -23,6 +63,8 @@ bool needs_guards(const Expression* e) {
         if (const auto* const n = as<NewExpression>(part)) found |= n->release != nullptr && n->value != nullptr;
         if (part->type && part->type->is_class() && !part->is_lvalue && part->kind == ExpressionKind::Call)
             found |= class_of(part->type) != nullptr && destructor_of(*class_of(part->type)) != nullptr;
+        if (const auto* const c = as<CallExpression>(part)) found |= are_arguments_guarded(c->arguments, c->function);
+        if (const auto* const c = as<ConstructExpression>(part)) found |= are_arguments_guarded(c->arguments, nullptr);
         if (!found) for_each_part(*part, look);
     };
     if (e != nullptr) {
@@ -248,8 +290,14 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
             Expression* e = i.value->value;
             if (auto* const w = as<WithTemporariesExpression>(e)) e = w->value;
             c_.at_ = i.at;
-            Expression* const made = put_base(where, base.type, e);
-            if (made != nullptr) into.push_back(c_.statement(made));
+            const auto make = [&](Statements& there) {
+                Expression* const made = put_base(where, base.type, e);
+                if (made != nullptr) there.push_back(c_.statement(made));
+            };
+            if (unit_.target.exceptions && needs_guards(e))
+                guarded(into, true, make);
+            else
+                make(into);
         }
     };
     if (now_.makes_virtual_bases != nullptr) {
@@ -291,13 +339,20 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
     for (MemberInitializer& i : f.initializers) {
         if (i.member == nullptr) continue;
         c_.at_ = i.at;
-        if (i.member->is_bit_field) {
-            Expression* const v = whole(i.value->value, As::Value);
-            out.push_back(c_.statement(c_.assign(field_in(i.member), v)));
-            continue;
-        }
         const Again where = field_place(i.member);
-        if (i.value != nullptr) first_value(where, i.member->type, i.value, out);
+        const auto make = [&](Statements& there) {
+            if (i.member->is_bit_field) {
+                Expression* const v = whole(i.value->value, As::Value);
+                there.push_back(c_.statement(c_.assign(field_in(i.member), v)));
+            } else {
+                first_value(where, i.member->type, i.value, there);
+            }
+        };
+        if (unit_.target.exceptions && needs_guards(i.value))
+            guarded(out, true, make);
+        else if (i.value != nullptr)
+            make(out);
+        if (i.member->is_bit_field) continue;
         if (unit_.target.exceptions && has_destructor(i.member->type))
             add_object({.place = where, .type = i.member->type.type, .only_unwound = true}, out);
     }
@@ -418,7 +473,7 @@ void Lowering::find_labels(Statement* s, std::vector<const CompoundStatement*>& 
     case StatementKind::TryCatch: {
         auto* const t = static_cast<TryCatchStatement*>(s);
         find_labels(t->body, around);
-        for (CatchClause& clause : t->clauses) find_labels(clause.handler, around);
+        for (const CatchClause& clause : t->clauses) find_labels(clause.handler, around);
         break;
     }
     case StatementKind::TryExcept:
@@ -467,38 +522,43 @@ void Lowering::loop_body(Statement*& body, Loop loop, Statements& behind) {
     if (loop.break_label != nullptr) behind.push_back(label(loop.break_label));
 }
 
+template <class Make> void Lowering::guarded(Statements& out, bool goes_on, const Make& make) {
+    now_.guards_state = true;
+    const std::vector<Guard> outer = std::exchange(now_.guards, {});
+    const int before = now_.state;
+    auto* const cleanup = c_.compound({});
+    const int state = new_state(before, cleanup);
+    Statements inside;
+    now_.state = state;
+    make(inside);
+    for (auto g = now_.guards.rbegin(); g != now_.guards.rend(); ++g) {
+        out.push_back(c_.statement(c_.assign(c_.name(g->flag), g->flag->type->is_pointer()
+                                                                   ? c_.pointer(c_.number(0), g->flag->type.type)
+                                                                   : c_.number(0))));
+        cleanup->statements.push_back(c_.statement(c_.when(c_.load(c_.name(g->flag)), g->cleanup)));
+    }
+    now_.guards = outer;
+    now_.guards_state = false;
+    now_.state = before;
+    enter(state, out);
+    out.insert(out.end(), inside.begin(), inside.end());
+    now_.state = state;
+    if (goes_on)
+        enter(before, out);
+    else
+        now_.state = before;
+}
+
 void Lowering::statement(Statement* s, Statements& out) {
     c_.at_ = s->at;
-    // While an exception can come out of a full expression, a flag says of each temporary whether it is there.
     if (unit_.target.exceptions && !now_.guards_state && needs_guards(s)) {
-        now_.guards_state = true;
-        const std::vector<Guard> outer = std::exchange(now_.guards, {});
-        const int before = now_.state;
-        auto* const cleanup = c_.compound({});
-        const int state = new_state(before, cleanup);
-        Statements inside;
-        now_.state = state;
         const bool returns = s->kind == StatementKind::Return;
-        if (returns)
-            return_statement(static_cast<ReturnStatement*>(s), inside);
-        else
-            statement(s, inside);
-        for (auto g = now_.guards.rbegin(); g != now_.guards.rend(); ++g) {
-            out.push_back(c_.statement(c_.assign(c_.name(g->flag), g->flag->type->is_pointer()
-                                                                       ? c_.pointer(c_.number(0), g->flag->type.type)
-                                                                       : c_.number(0))));
-            cleanup->statements.push_back(c_.statement(c_.when(c_.load(c_.name(g->flag)), g->cleanup)));
-        }
-        now_.guards = outer;
-        now_.guards_state = false;
-        now_.state = before;
-        enter(state, out);
-        out.insert(out.end(), inside.begin(), inside.end());
-        now_.state = state;
-        if (!returns)
-            enter(before, out);
-        else
-            now_.state = before;
+        guarded(out, !returns, [&](Statements& inside) {
+            if (returns)
+                return_statement(static_cast<ReturnStatement*>(s), inside);
+            else
+                statement(s, inside);
+        });
         return;
     }
     // (what stands in a statement has guards of its own)
@@ -731,7 +791,8 @@ void Lowering::first_value(const Again& place, QualifiedType type, Initializer*&
         return;
     }
     // Each member and element on its own; what has no value is 0.
-    if (!has_constructed(*i)) {
+    const bool is_lowered = !has_constructed(*i);
+    if (is_lowered) {
         lower_constants(*i, type);
         VariableDeclaration* const whole_one = c_.data("$SG" + std::to_string(c_.next_order()), c_.type(type).type);
         if (is_constant(*i)) {
@@ -747,20 +808,67 @@ void Lowering::first_value(const Again& place, QualifiedType type, Initializer*&
     zero->type = type.type;
     zero->zeroes = true;
     if (Expression* const e = construct(place, type.type, zero)) out.push_back(c_.statement(e));
+    if (is_lowered) return store_lowered(place, type, i, out);
+    // (what is made already is destroyed when a later one throws; then the whole variable is)
+    const bool unwinds = unit_.target.exceptions && now_.function != nullptr;
+    const std::size_t depth = now_.objects.size();
+    const int before = now_.state;
     for (Initializer::Element& e : i->elements) {
-        const QualifiedType t =
-            e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
-        const std::int64_t offset =
-            e.member != nullptr ? e.member->offset : static_cast<std::int64_t>(e.index) * unit_.types.size_of(t);
+        QualifiedType t = e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
         if (e.member != nullptr && e.member->is_bit_field) {
             Expression* const v = whole(e.value->value, As::Value);
             out.push_back(c_.statement(c_.assign(c_.member(c_.at(place()), e.member), v)));
             continue;
         }
-        const Type* const pointer = c_.pointer_to(c_.type(t));
-        first_value([this, place, offset, pointer] { return c_.pointer(c_.plus(place(), offset), pointer); }, t,
-                    e.value, out);
+        const Again there = place_of_element(place, type, e);
+        if (e.count > 1) t = unit_.types.array_of(t, e.count);
+        first_value(there, t, e.value, out);
+        if (unwinds && &e != &i->elements.back() && has_destructor(t))
+            add_object({.place = there, .type = t.type, .only_unwound = true}, out);
     }
+    if (now_.objects.size() > depth) {
+        enter(before, out);
+        now_.objects.resize(depth);
+    }
+}
+
+Again Lowering::place_of_element(const Again& place, QualifiedType type, const Initializer::Element& e) {
+    const QualifiedType t = e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
+    const std::int64_t offset =
+        e.member != nullptr ? e.member->offset : static_cast<std::int64_t>(e.index) * unit_.types.size_of(t);
+    return [this, place, offset, pointer = c_.pointer_to(c_.type(t))] {
+        return c_.pointer(c_.plus(place(), offset), pointer);
+    };
+}
+
+void Lowering::store_lowered(const Again& place, QualifiedType type, Initializer*& i, Statements& out) {
+    if (i->kind == Initializer::Kind::List) {
+        for (Initializer::Element& e : i->elements) {
+            const QualifiedType t =
+                e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
+            if (e.member != nullptr && e.member->is_bit_field)
+                out.push_back(c_.statement(c_.assign(c_.member(c_.at(place()), e.member), e.value->value)));
+            else
+                store_lowered(place_of_element(place, type, e), t, e.value, out);
+        }
+    } else if (as<TextExpression>(i->value) != nullptr && type->kind == TypeKind::Array) {
+        first_value(place, type, i, out);
+    } else if (i->value != nullptr) {
+        out.push_back(c_.statement(c_.assign(c_.at(place()), i->value)));
+    }
+}
+
+// Whether a structure in it has a pointer to a member: C's part does not know of them.
+bool Lowering::holds_member_pointer(QualifiedType type) const {
+    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+    const ClassDeclaration* const c = class_of(type);
+    return c != nullptr && std::ranges::any_of(c->in_order, [this](const Declaration* d) {
+               const auto* const field = as<FieldDeclaration>(d);
+               if (field == nullptr) return false;
+               QualifiedType of = field->type;
+               while (const auto* const a = as<ArrayType>(of.type)) of = a->element;
+               return of->kind == TypeKind::MemberPointer || holds_member_pointer(of);
+           });
 }
 
 // Whether something in the list is made by a function.
@@ -838,27 +946,8 @@ void Lowering::local(VariableDeclaration& v, Statements& out) {
         // (it begins with what is there, and is destroyed all the same)
     } else if (unit_.target.exceptions && needs_guards(v.initializer) && !now_.guards_state) {
         // (as in a statement of its own: the variable lives when it is over)
-        now_.guards_state = true;
-        const std::vector<Guard> outer = std::exchange(now_.guards, {});
-        const int before = now_.state;
-        auto* const cleanup = c_.compound({});
-        const int state = new_state(before, cleanup);
-        Statements inside;
-        now_.state = state;
         keep_temporary(v, out);
-        first_value(place, v.type, v.initializer, inside);
-        for (auto g = now_.guards.rbegin(); g != now_.guards.rend(); ++g) {
-            out.push_back(c_.statement(c_.assign(c_.name(g->flag), g->flag->type->is_pointer()
-                                                                       ? c_.pointer(c_.number(0), g->flag->type.type)
-                                                                       : c_.number(0))));
-            cleanup->statements.push_back(c_.statement(c_.when(c_.load(c_.name(g->flag)), g->cleanup)));
-        }
-        now_.guards = outer;
-        now_.guards_state = false;
-        now_.state = before;
-        enter(state, out);
-        out.insert(out.end(), inside.begin(), inside.end());
-        enter(before, out);
+        guarded(out, true, [&](Statements& inside) { first_value(place, v.type, v.initializer, inside); });
         v.initializer = nullptr;
     } else {
         keep_temporary(v, out);
@@ -872,7 +961,8 @@ void Lowering::local(VariableDeclaration& v, Statements& out) {
                                       : whole(v.initializer->value, As::Value);
             v.initializer->value = e->type->is_pointer() && as_c->is_pointer() ? c_.pointer(e, as_c.type) : e;
         } else if (!is_plain_text &&
-                   (has_constructed(*v.initializer) || v.initializer->kind == Initializer::Kind::Value)) {
+                   (has_constructed(*v.initializer) || v.initializer->kind == Initializer::Kind::Value ||
+                    holds_member_pointer(v.type))) {
             first_value(place, v.type, v.initializer, out);
             v.initializer = nullptr;
         } else if (!is_plain_text) {
@@ -994,17 +1084,16 @@ void Lowering::split_constants(const Again& place, QualifiedType type, Initializ
     for (Initializer::Element& e : i.elements) {
         const QualifiedType t =
             e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
-        const std::int64_t offset =
-            e.member != nullptr ? e.member->offset : static_cast<std::int64_t>(e.index) * unit_.types.size_of(t);
         if (is_constant(*e.value)) {
             stay.push_back(e);
             continue;
         }
-        const Type* const pointer = c_.pointer_to(c_.type(t));
-        const Again there = [this, place, offset, pointer] { return c_.pointer(c_.plus(place(), offset), pointer); };
+        const Again there = place_of_element(place, type, e);
         if (e.value->kind == Initializer::Kind::List) {
             split_constants(there, t, *e.value, made);
             if (!e.value->elements.empty()) stay.push_back(e);
+        } else if (e.member != nullptr && e.member->is_bit_field) {
+            made.push_back(c_.statement(c_.assign(c_.member(c_.at(place()), e.member), e.value->value)));
         } else {
             made.push_back(c_.statement(c_.assign(c_.at(there()), e.value->value)));
         }

@@ -160,6 +160,7 @@ public:
     // Statements.
     Statement* parse_statement();
     Statement* parse_statement_alone();                 // ... that does not know yet where it ends
+    Statement* parse_body();                            // of an if, a loop or a switch
     Position last_token() const;                        // where the one taken last is
     CompoundStatement* parse_compound(Scope* scope = nullptr);      // at its {; in a scope of its own, or in this
 
@@ -299,6 +300,8 @@ public:
     virtual bool initialize(Parser& p, VariableDeclaration* variable) = 0;
     // The first value of an element or a member that is a class: A a[2] = { A(1), 2 };
     virtual Initializer* element(Parser& p, QualifiedType type) = 0;
+    // What makes each element a list leaves out; null: they are 0.
+    virtual Initializer* left_out(Parser& p, QualifiedType type) = 0;
 
     // Whether a statement is a declaration, where both could be.
     virtual bool is_declaration(Parser& p) = 0;

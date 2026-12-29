@@ -42,6 +42,7 @@ public:
     void before_body(Parser& p, FunctionDeclaration* f) override;
     bool initialize(Parser& p, VariableDeclaration* v) override;
     Initializer* element(Parser& p, QualifiedType type) override;
+    Initializer* left_out(Parser& p, QualifiedType type) override;
 
     bool is_declaration(Parser& p) override;
     Statement* statement(Parser& p) override;

@@ -41,7 +41,8 @@ public:
     Expression* name(ValueDeclaration* d); // the place; its type is that of C
     Expression* load(Expression* place);
     Expression* address(Expression* place);
-    Expression* at(Expression* pointer); // *pointer
+    Expression* at(Expression* pointer);                      // *pointer
+    Expression* behind(Expression* first, Expression* place); // the place, when `first` is done
     Expression* pointer(Expression* e, const Type* to);
     Expression* plus(Expression* pointer, Expression* bytes); // as a pointer to bytes
     Expression* plus(Expression* pointer, std::int64_t bytes);
@@ -98,5 +99,6 @@ private:
 
 // Whether a node of C can be worked out twice, and gives the same as long as nobody assigns to its variables.
 bool is_simple(const Expression* e);
+bool is_bit_field(const Expression* place); // it has no address
 
 } // namespace cb::build::front::cplusplus
