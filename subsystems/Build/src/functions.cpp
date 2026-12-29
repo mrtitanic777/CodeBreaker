@@ -586,7 +586,7 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
     std::vector<std::string> args(cflags.begin(), cflags.end());
     args.push_back(source);
     std::error_code ec;
-    if (own_front::takes(cc.exe)) {
+    if (own_front::takes(cc.exe, text)) {
         const x86cc::Run r = own_front::compile(cc.exe, args, outdir, cc.env);
         if (r.exit_code == 0 && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
         const Complaint c = complaint_own(text::sanitize_utf8(r.out), source, text);
@@ -883,7 +883,7 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
                                              std::string_view stem, std::string_view text, const std::optional<std::string>& header) {
     BuildCache* cache = impl_->options.cache;
     std::optional<std::string> key;
-    const bool is_own = own_front::takes(cc.exe);
+    const bool is_own = own_front::takes(cc.exe, text);
     if (cache && header && !header->empty())
         key = KeyBuilder().add(is_own ? "own-object " + std::string(own_front::identity()) : "wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
