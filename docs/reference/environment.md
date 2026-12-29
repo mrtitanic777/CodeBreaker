@@ -116,6 +116,7 @@ Set them the same way in the runs you compare.
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WINCOMPILER` | flag | 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
+| `CB_WINCOMPILER_OD` | flag | with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od |
 | `CB_WLINK` | text | Set to exe: run the real wlink.exe instead of CodeBreaker's own linker |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |

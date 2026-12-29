@@ -312,6 +312,11 @@ CB_TEST("engine.win16.the_steps_make_what_the_recorded_steps_made_of_a_real_modu
     for (const auto& c : w.engine.last_run(*w.db())) CB_CHECK_EQ(c.made, std::size_t{0});
 });
 
+CB_TEST("engine.win16.code_without_optimization_is_not_asked_for_size_as_well", [] {
+    CB_CHECK((cflags({"-ms", "-zq"}) == std::vector<std::string>{"-zq", "-mm", "-fpi87", "-os", "-nc=MCODE"}));
+    CB_CHECK((cflags({"-ms", "-zq", "-od"}) == std::vector<std::string>{"-zq", "-od", "-mm", "-fpi87", "-nc=MCODE"}));
+});
+
 CB_TEST("engine.win16.the_module_document_round_trips", [] {
     const Module16 m = golden_module();
     const KV doc = to_value(m);

@@ -181,7 +181,9 @@ std::vector<std::string> cflags(const std::vector<std::string>& platform_options
     std::vector<std::string> out;
     for (const std::string& f : platform_options)
         if (f != "-ms") out.push_back(f);   // (the module build compiles in the medium model)
-    for (const char* extra : {"-mm", "-fpi87", "-os", "-nc=MCODE"}) out.emplace_back(extra);
+    const bool is_optimized = std::ranges::find(platform_options, "-od") == platform_options.end();   // (-os behind it would optimize again)
+    for (const char* extra : {"-mm", "-fpi87", "-os", "-nc=MCODE"})
+        if (is_optimized || extra != std::string_view("-os")) out.emplace_back(extra);
     return out;
 }
 

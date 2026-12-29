@@ -205,6 +205,14 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
     CB_CHECK(!name_of_stem("s02/f1", stems));
 });
 
+CB_TEST("build.module.a_name_without_a_place_is_told", [] {
+    const std::string map = "Address        Symbol\r\n0000:0000      _sub_2_6801\r\n0000:0000      _codebreaker_code_6\r\n0000:0113      __AHINCR\r\n"
+                            "0000:0000      FIDRQQ\r\n0005:a275*     _codebreaker_code_5\r\n0002:0000      _sub_2_0000\r\n";
+    const std::vector<std::string> names = internal::names_without_place(map, {"_sub_2_6801", "_sub_2_0000"});
+    const std::vector<std::string> expected{"_sub_2_6801", "_codebreaker_code_6"};
+    CB_CHECK(names == expected);
+});
+
 CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
     using namespace internal;
     const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"

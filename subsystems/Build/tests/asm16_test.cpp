@@ -302,6 +302,16 @@ CB_TEST("build.asm16.a_whole_segment_and_a_run_of_functions", [] {
     const std::string half = piece.write(std::set<std::uint32_t>{}, std::pair<std::uint32_t, std::uint32_t>{178, 230});
     CB_CHECK(has(half, "1:00b2-00e6"));
     CB_CHECK(!has(half, "_f1_b6:\n") || has(half, "public _f1_b6"));
+    // a place named afterwards, for the C that reads its bytes: a label there, beside the one the place has, and none in a piece that does not hold it
+    piece.name_place(182, "_codebreaker_code_1");
+    const std::set<std::uint32_t> none;
+    const std::string named = piece.write(none, std::pair<std::uint32_t, std::uint32_t>{178, 230});
+    CB_CHECK(has(named, "        public _codebreaker_code_1\n"));
+    CB_CHECK(has(named, "\n_codebreaker_code_1:\n"));
+    CB_CHECK(has(named, "\n_f1_b6:\n"));
+    CB_CHECK(!has(piece.write(none, std::pair<std::uint32_t, std::uint32_t>{230, 278}), "\n_codebreaker_code_1:"));
+    piece.unname_place("_codebreaker_code_1");
+    CB_CHECK_EQ(piece.write(none, std::pair<std::uint32_t, std::uint32_t>{178, 230}), half);
 });
 
 // NETDI's segment 54 is flagged code and holds only strings that far pointers name: read as instructions they gave 666 functions
@@ -540,6 +550,9 @@ CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {
     const std::string text = f.write(std::nullopt);
     CB_CHECK(has(text, "near ptr _made_from_c"));
     CB_CHECK(!has(text, "short L_0004"));
+    // a symbol inside the call has its label there: the assembler gives a public without one the value 0, with no word of it
+    f.name_place(4, "_inside");
+    CB_CHECK(has(f.write(std::nullopt), "near ptr _made_from_c\n        org  $-1\n_inside:\n        org  $+1\n"));
     CB_CHECK(has(text, "db   074h, 002h") || has(text, "db   74h, 02h") || has(text, "db   074h,002h"));
 });
 

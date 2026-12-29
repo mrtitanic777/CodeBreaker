@@ -92,7 +92,7 @@ CB_TEST("knowledge.sources.real_files_every_kind_loads", [] {
     MemoryStore store;
     // The counts are what the repository's data files hold (checked against the files by hand, 2026-11-11).
     const std::map<KindId, std::size_t> expected = {
-        {{"windows", "ordinal_names"}, 66},       {{"win32", "argument_bytes.header"}, 7292},
+        {{"windows", "ordinal_names"}, 66},       {{"win32", "argument_bytes.header"}, 7436},
         {{"win32", "signature"}, 10712},           {{"win16", "signature"}, 10292},
         {{"win64", "signature"}, 10418},
         {{"vxd", "device"}, 109},                 {{"vxd", "service_table"}, 38},
@@ -126,6 +126,8 @@ CB_TEST("knowledge.sources.real_rows_content", [] {
     CB_CHECK_EQ(*sources.authored({"win32", "argument_bytes.header"}, store).at("AVIFileInfoA").integer(), 12);
     // a structure by value counts with all its bytes: a rectangle's address and a POINT
     CB_CHECK_EQ(*sources.authored({"win32", "argument_bytes.header"}, store).at("PtInRect").integer(), 12);
+    CB_CHECK_EQ(*sources.authored({"win32", "argument_bytes.header"}, store).at("SetupDiDrawMiniIcon").integer(), 28);
+    CB_CHECK_EQ(*sources.authored({"win32", "argument_bytes.header"}, store).at("VarI4FromI8").integer(), 12);
     CB_CHECK_EQ(*sources.authored({"dos", "interrupt"}, store).at("10").get("name")->text(), "Video");
     const Rows ordinals = sources.authored({"windows", "ordinal_names"}, store);
     const Value& comctl = ordinals.at("COMCTL32");

@@ -1259,8 +1259,9 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const std::string& f : functions::cflags16()) {
         if (f != "-ms") c.cflags.push_back(real_mode && f == "-3" ? "-0" : f);
     }
-    for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"}) c.cflags.push_back(f);
-    b.byte_aligned_code = true;   // (-os: the code segment of each object is byte-aligned)
+    for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"})
+        if (f != std::string_view("-os") || !functions::without_optimization()) c.cflags.emplace_back(f);   // (-os behind -od would optimize again)
+    b.byte_aligned_code = !functions::without_optimization();   // (-os: the code segment of each object is byte-aligned)
 
     compile_functions(c);
     const std::shared_ptr<const decompile::data::Data> d = make_data(c);
@@ -1803,6 +1804,12 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const auto& [va, name] : c.by_va) {
         const auto place = m.where.find(static_cast<core16::Va>(va));
         if (b.rejected.contains(name) && place != m.where.end()) b.stand_in_addresses.insert(Address(place->second));
+    }
+    if (std::error_code ec; image && stdfs::is_regular_file(folder / "m.map", ec)) {   // (what refers to such a name refers to 0)
+        std::set<std::string> symbols;
+        for (const auto& [name, published] : b.publics) symbols.insert(published.symbol);
+        const std::vector<std::string> names = names_without_place(read_text_lossy(folder / "m.map"), symbols);
+        if (!names.empty()) b.left_out.push_back(std::format("A PLACE FOR {} OF ITS NAMES (0000:0000 in the image): {}", names.size(), text::join(names, ", ")));
     }
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;

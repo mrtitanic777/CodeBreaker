@@ -269,6 +269,7 @@
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
 {"CB_OWN_FRONT", F, R, "16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER", F, R, "16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
+{"CB_WINCOMPILER_OD", F, R, "with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od"},
 {"CB_OWN_CODE_ALONE", F, R, "WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests)"},
 {"CB_OWN_CODE_OFF", F, R, "WinCompiler: every function goes to Open Watcom's generator"},
 {"CB_OWN_CODE_SMALL_STEPS", F, R, "WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests)"},
