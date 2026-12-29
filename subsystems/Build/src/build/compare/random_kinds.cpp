@@ -86,9 +86,14 @@ struct Writer {
         const std::string_view sign = t.is_signed ? "" : "unsigned ";
         if (t.bytes == 1) return t.is_signed ? "char" : "unsigned char";
         if (t.bytes == word) return t.is_signed ? "int" : "unsigned";
-        return std::string(sign) + (t.bytes == 2 ? "short" : t.bytes == 4 ? "long" : "__int64");
+        return std::string(sign) + (t.bytes == 2 ? "short" : t.bytes == 4 ? "long" : word == 2 ? "long long" : "__int64");
     }
     std::string number(std::int64_t v, Type t) const {
+        if (t.bytes == 8 && word == 2) {        // (no number of the C is as big)
+            const std::uint64_t bits = static_cast<std::uint64_t>(v);
+            const std::string low = std::format("(unsigned long long)0x{:X}UL", bits & 0xFFFFFFFFu);
+            return std::format("({}){}", name(t), bits >> 32 == 0 ? low.substr(20) : std::format("((unsigned long long)0x{:X}UL << 32 | {})", bits >> 32, low));
+        }
         const std::string_view end = t.bytes == 8 ? (t.is_signed ? "i64" : "ui64") : t.bytes > word ? (t.is_signed ? "L" : "UL") : t.is_signed ? "" : "U";
         if (!t.is_signed) return std::format("{}{}", static_cast<std::uint64_t>(v), end);
         if (v >= 0) return std::format("{}{}", v, end);
@@ -364,7 +369,8 @@ std::vector<Value> Run::called(const Function& f, const std::vector<Argument>& a
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, Kind kind, int word, bool own_stack) : random_(seed), kind_(kind), word_(word), own_stack_(own_stack), has_floats_(seed % 2 != 0), has_wide_(seed % 4 == 0) {}
+    Maker(std::uint32_t seed, Kind kind, int word, bool own_stack, bool long_long)
+        : random_(seed), kind_(kind), word_(word), own_stack_(own_stack), has_eight_(word == 4 || long_long), has_floats_(seed % 2 != 0), has_wide_(seed % 4 == 0) {}
 
     std::optional<KindProgram> run();
 
@@ -386,7 +392,7 @@ private:
     }
     Type whole_type() {
         const bool is_wide = has(Kind::Wide) && pick(2) == 0;
-        const int bytes = is_wide ? (word_ == 4 && pick(3) != 0 ? 8 : 4) : pick(8) == 0 ? 4 : pick(2) ? word_ : pick(2) ? 1 : 2;
+        const int bytes = is_wide ? (has_eight_ && pick(3) != 0 ? 8 : 4) : pick(8) == 0 ? 4 : pick(2) ? word_ : pick(2) ? 1 : 2;
         return {bytes, pick(3) != 0};
     }
     Type type() { return has(Kind::Floats) && pick(3) == 0 ? Type{pick(2) ? 4 : 8, true, true} : whole_type(); }
@@ -415,7 +421,7 @@ private:
     }
     NodeP cast(NodeP v, Type t, bool is_silent) {
         // (of an unsigned number of 8 bytes Visual C++ 2.0 makes no floating one)
-        if (t.is_float && v->type == Type{8, false}) v = cast(v, {8, true}, false);
+        if (word_ == 4 && t.is_float && v->type == Type{8, false}) v = cast(v, {8, true}, false);
         if (is_silent && v->type.is_float == t.is_float && (t.is_float || v->type == t)) return v;
         NodeP n = make(Op::Cast, t, {std::move(v)});
         n->is_silent = is_silent;
@@ -577,7 +583,7 @@ private:
         case 4: case 5: return cast(a(), whole_type(), false);
         case 6: return choose(depth, floats);
         case 7: case 8: return test(depth - 1);
-        case 9: return binary(Op::Mul, cast(a(), {has(Kind::Wide) && word_ == 4 ? 8 : 4, pick(2) == 0}, false), a());
+        case 9: return binary(Op::Mul, cast(a(), {has(Kind::Wide) && has_eight_ ? 8 : 4, pick(2) == 0}, false), a());
         default: return binary(kPlain[pick(10)], a(), a());
         }
     }
@@ -1642,6 +1648,7 @@ private:
         const bool is_inline = has(Kind::Inline) && pick(3) != 0;
         f.is_pure = is_pure_ = pick(2) == 0;
         result_ = f.result = type();
+        if (word_ == 2 && result_.bytes == 8 && !result_.is_float) result_.bytes = f.result.bytes = 4;      // (no function of 16 bits gives such a number)
         record_ = f.record = has(Kind::Records) && pick(3) == 0 ? pick(static_cast<int>(records_.size())) : has(Kind::BitFields) && pick(5) == 0 ? pick(static_cast<int>(records_.size())) : -1;
         const Writer w{word_, {}, 0};
         std::string parameters;
@@ -1798,7 +1805,7 @@ private:
     std::mt19937 random_;
     Kind kind_;
     int word_;
-    bool own_stack_, has_floats_, has_wide_;
+    bool own_stack_, has_eight_, has_floats_, has_wide_;
     std::string head_, kept_convention_;
     std::vector<Record> records_;
     std::vector<Value> memory_;             // the globals' first values
@@ -1896,10 +1903,10 @@ std::string wrong_in(const KindProgram& program, int word, std::string_view swit
     return out;
 }
 
-KindProgram random_kind(std::uint32_t seed, Kind kind, int word, bool own_stack) {
+KindProgram random_kind(std::uint32_t seed, Kind kind, int word, bool own_stack, bool long_long) {
     // (one that takes too long to work out is made anew)
     for (std::uint32_t again = 0;; ++again)
-        if (auto made = Maker(seed + again * 1'000'003u, kind, word, own_stack).run()) return std::move(*made);
+        if (auto made = Maker(seed + again * 1'000'003u, kind, word, own_stack, long_long).run()) return std::move(*made);
 }
 
 }  // namespace cb::build::compare

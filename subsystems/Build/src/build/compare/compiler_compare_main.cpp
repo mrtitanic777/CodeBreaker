@@ -98,7 +98,8 @@ int run_kind(std::uint32_t first, std::uint32_t count, compare::Kind kind, const
                 return std::string(e.what()) + "\n";
             }
         };
-        compare::KindProgram program = compare::random_kind(seed, kind, word, word == 2 && cb::toolchain::has_own_stack_segment(switches));
+        compare::KindProgram program = compare::random_kind(seed, kind, word, word == 2 && cb::toolchain::has_own_stack_segment(switches),
+                                                               word == 2 && ours == compare::MadeBy::OwnFront && judge.empty() && switches.find("/G3") != std::string::npos);
         if (i == 0 && !source.empty()) program.source = cb::fs::read_text(cb::fs::from_text(source));
         said[i].ours = run(program, ours, "own", switches);
         if (judge.empty()) return;
