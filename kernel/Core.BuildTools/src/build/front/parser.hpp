@@ -245,6 +245,8 @@ private:
     int breaks_ = 0;                                    // ... and `break`
     int tries_ = 0;                                     // __leave
     int blocks_ = 0;                                    // begun in this function (VariableDeclaration::block)
+    int cases_ = 0;                                     // of the innermost switch so far
+    int ways_in_ = 0;                                   // labels, cases and _asm read so far: what they are in can be come to from elsewhere
     std::unordered_map<Name, LabelDeclaration*> labels_;
     std::vector<const ClassDeclaration*> records_;      // all that were read
     // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.

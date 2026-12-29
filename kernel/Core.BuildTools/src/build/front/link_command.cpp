@@ -80,7 +80,8 @@ public:
         d.push_back("option quiet, caseexact");
         d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
         d.push_back("option rdata, likelink32");
-        if (leaves_out_.value_or(!is_debugged_)) d.push_back("option unusedcomdats");
+        if (is_incremental_ && leaves_out_ == true) out_.warnings.push_back("LINK : warning LNK4075: ignoring /INCREMENTAL due to /OPT specification");
+        if (leaves_out_.value_or(!is_debugged_ && !is_incremental_)) d.push_back("option unusedcomdats");
         d.push_back("option onedefinition");
         d.push_back(takes_two_ ? "option redefsok" : "option noredefsok");
         const std::string start = entry();
@@ -176,7 +177,9 @@ private:
         else if (name == "machine") {
             const std::string m = lower_case(value);
             if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option \"" + a.substr(1) + "\"");
-        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "verbose" && name != "release" && name != "warn") {
+        } else if (name == "incremental") {
+            is_incremental_ = lower_case(value) != "no";       // (nothing is left out then, and that is all of it here)
+        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "verbose" && name != "release" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
@@ -337,7 +340,8 @@ private:
     std::string program_, definitions_, resources_, entry_, subsystem_, version_;
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
-    std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG keeps it unless /OPT:REF is said
+    std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
+    bool is_incremental_ = false;
     bool is_debugged_ = false, takes_two_ = false;
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
 };

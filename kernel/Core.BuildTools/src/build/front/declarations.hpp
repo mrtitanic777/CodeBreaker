@@ -146,6 +146,7 @@ struct FunctionDeclaration : ValueDeclaration {
         bool optimizes = true;
         bool checks_stack = true;
         bool keeps_frame = false;
+        bool moves_stack = false;           // it calls _alloca, in 32 bits
     } options;
     Position end;                           // its last }
     bool drops_float = false;               // a statement of it calls for a floating number and does nothing with it

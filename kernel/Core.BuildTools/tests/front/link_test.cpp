@@ -205,6 +205,8 @@ CB_TEST("front_link.exports_have_the_numbers_of_LINK", [] {
     CB_CHECK(f.read("w.exe").find("zz") == std::string::npos);
     f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console", "/opt:noref"});
     CB_CHECK(f.read("w.exe").find("zz") != std::string::npos);
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console", "/incremental:yes"});
+    CB_CHECK(f.read("w.exe").find("zz") != std::string::npos);
 });
 
 // (measured with Visual C++ 1.52c)
@@ -331,4 +333,41 @@ CB_TEST("front_link.a_library_of_16_bits", [] {
     CB_CHECK(all.find(std::string("\6a test\0\0", 9)) != std::string::npos && all.find(std::string("\5OTHER\4\0", 8)) != std::string::npos);
     CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/DOS"}, 2, Bits::Sixteen).find("L1001: DOS : option name ambiguous") != std::string::npos);
     CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/HIGH"}, 2, Bits::Sixteen).find("L1002") != std::string::npos);
+});
+
+// (measured with Visual C++ 2.0 and 4.0: C knows _alloca without a declaration, with /Za too, C++ does not)
+CB_TEST("front_link._alloca_is_done_in_the_function", [] {
+    const Folder f("alloca");
+    for (const char* declared : {"", "void *_alloca(unsigned);", "extern void *__cdecl _alloca(unsigned);"}) {
+        f.write("a.c", std::string(declared) + "int u(char *, int);\nint f(int n) { char *p; if (p = _alloca(n)) return u(p, n); return 0; }\n");
+        for (const char* how : {"/Od", "/O1", "/O2", "/Ox"}) {
+            CB_CHECK(f.run({"/c", "/W3", how, "a.c"}).find("C4013") == std::string::npos);
+            CB_CHECK(f.read("a.obj").find("__alloca_probe") != std::string::npos);
+        }
+    }
+});
+
+// (measured with Visual C++ 2.0 and 1.52c: the variables of such a part have no room, its texts are not there)
+CB_TEST("front_link.what_a_constant_condition_never_comes_to_is_left_out", [] {
+    const Folder f("never");
+    const auto made = [&](const char* body, const char* how, Bits bits) {
+        f.write("a.c", std::string("int g(char *), v;\nint k(void) { ") + body + " return 0; }\n");
+        f.run({"/c", how, "a.c"}, 0, bits);
+        return f.read("a.obj").find("neverseen") != std::string::npos;
+    };
+    for (const Bits bits : {Bits::Sixteen, Bits::ThirtyTwo}) {
+        CB_CHECK(!made("if (0 == 1) { char b[100]; while (v) g(b); g(\"neverseen\"); }", "/Ox", bits));
+        CB_CHECK(!made("if (0) switch (v) { case 1: switch (v + 1) { case 2: g(\"neverseen\"); } default: g(0); }", "/Ox", bits));
+        CB_CHECK(!made("if (1) g(0); else { do g(\"neverseen\"); while (v); }", "/Ox", bits));
+        CB_CHECK(made("if (0) { while (v) g(0); in: g(\"neverseen\"); } if (v) goto in;", "/Ox", bits));
+        CB_CHECK(made("switch (v) { case 1: if (0) { case 2: g(\"neverseen\"); } }", "/Ox", bits));
+        CB_CHECK(made("if (0) g(\"neverseen\");", "/Od", bits));
+    }
+});
+
+CB_TEST("front_link.an_object_that_is_not_there_is_said_in_links_words", [] {
+    const Folder f("missing");
+    f.write("a.c", "int start(void) { return 0; }\n");
+    CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj", "/link", "/entry:start", "/subsystem:console"}, 2).find("LINK : error LNK1104: cannot open file \"nothere.obj\"") != std::string::npos);
+    CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj"}, 2, Bits::Sixteen).find("LINK : fatal error L1093: nothere.obj : object file not found") != std::string::npos);
 });

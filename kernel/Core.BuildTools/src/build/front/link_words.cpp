@@ -39,6 +39,7 @@ public:
         for (std::string line; std::getline(in, line);) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (const auto library = between(line, "W1008: cannot open ", " : ")) return missing_library(*library);
+            if (const auto object = between(line, "E2008: cannot open ", " : ")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
             if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
                 has_start_ = false;
                 continue;

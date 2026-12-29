@@ -484,6 +484,7 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         }
         const Specifiers s = parse_specifiers();
         const Declarator d = parse_declarator(s, DeclaratorUse::Either);
+        if (d.type->is_void() && d.name == nullptr && out.empty() && d.type.qualifiers == Qualifiers{} && accept(Mark::RightParenthesis)) return out;    // (a type that is void)
         if (d.type->is_void()) unit_.diagnostics.error(d.at, 2182, "illegal use of 'void' type");
         ParameterDeclaration* const p = added(d.name, d.type, d.at);
         p->storage = s.storage;

@@ -257,6 +257,7 @@ private:
     std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
+        if (f.options.moves_stack) return "_alloca";
         if (f.frame != nullptr) return "objects to unwind";
         try {
             Lowered l = lower(unit_, f, may_be_quick);

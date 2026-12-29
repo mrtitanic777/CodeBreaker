@@ -54,6 +54,9 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     auto labels = std::exchange(labels_, {});
     const int blocks = std::exchange(blocks_, 0);
     const int loops = std::exchange(loops_, 0), breaks = std::exchange(breaks_, 0), tries = std::exchange(tries_, 0);
+    // Whether it calls _alloca.
+    Declaration* const alloca = unit_.target.is_16() ? nullptr : unit_.file_scope->find(unit_.arena.name("_alloca"));
+    const bool was_called = alloca != nullptr && std::exchange(alloca->is_used, false);
     // The parameters and what is declared outermost are in one scope.
     Scope* const scope = new_scope(ScopeKind::Function, f);
     for (ParameterDeclaration* p : f->parameters) {
@@ -65,6 +68,10 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
         if (cpp_ != nullptr) cpp_->before_body(*this, f);
         if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
         else expect(Mark::LeftBrace);
+    }
+    if (alloca != nullptr) {
+        f->options.moves_stack = alloca->is_used;
+        alloca->is_used |= was_called;
     }
     if (f->body != nullptr) f->end = f->body->end;
     for (const auto& [name, label] : labels_)
@@ -127,7 +134,9 @@ Expression* Parser::parse_test(bool jumps_when) {
 Statement* Parser::parse_label_or_case() {
     const Position position = peek().at;
     const std::uint32_t position_of_case = at_;
+    ++ways_in_;
     if (at(Word::Case) || at(Word::Default)) {
+        if (!switches_.empty()) ++cases_;
         auto* c = make<CaseStatement>(position, at(Word::Case) ? StatementKind::Case : StatementKind::Default);
         next();
         SwitchStatement* const around = switches_.empty() ? nullptr : switches_.back();
@@ -201,12 +210,19 @@ Statement* Parser::parse_statement_alone() {
         numbered();
         s->test = parse_test();
         s->head_end = last_token();
-        s->then = parse_statement();
+        // (with optimization Microsoft's compilers leave out what a constant condition never comes to, its variables and texts too)
+        const std::optional<std::int64_t> known = unit_.target.is_cpp() || !options_.optimizes ? std::nullopt : expressions_.constant(s->test);
+        const auto part = [&](bool is_left_out) {
+            const int before = ways_in_;
+            Statement* const read = parse_statement();
+            return is_left_out && ways_in_ == before ? make<Statement>(read->at, StatementKind::Empty) : read;
+        };
+        s->then = part(known && *known == 0);
         const Position at_else = peek().at;
         if (accept(Word::Else)) {
             s->at_else = at_else;
             numbered();
-            s->otherwise = parse_statement();
+            s->otherwise = part(known && *known != 0);
         }
         return s;
     }
@@ -270,7 +286,9 @@ Statement* Parser::parse_statement_alone() {
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
         switches_.push_back(s);
         ++breaks_;
+        const int cases = std::exchange(cases_, 0);
         s->body = parse_statement();
+        ways_in_ -= std::exchange(cases_, cases);       // (only this switch comes to its cases)
         --breaks_;
         switches_.pop_back();
         return s;
@@ -427,6 +445,7 @@ AssemblyLine Parser::line_of_assembly(const std::string& text, Position at) {
 }
 
 Statement* Parser::parse_assembly() {
+    ++ways_in_;
     auto* out = make<AssemblyStatement>(peek().at);
     next();
     int braces = accept(Mark::LeftBrace) ? 1 : 0;
