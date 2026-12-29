@@ -104,6 +104,7 @@ void note_assembled(Built& b, const std::string& name, std::map<std::string, std
     } else {
         const std::string* why = b.rejected.find(name);
         if (why != nullptr) {
+            b.refused.insert_or_assign(name, *why);
             b.assembled.insert_or_assign(name, "its C does not compile: " + *why);
         } else {
             // (C the build did not trust -- the gate, a check of its calls, a run of the whole module -- and the evidence it recorded: kept as

@@ -438,6 +438,29 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     CB_CHECK(mt_has(report, "resources   the original has none"));
 });
 
+// The counts of the first lines leave out what the compiler refused and the original's instructions stand in for: a line of its own says it.
+CB_TEST("build.module.report_tells_where_the_code_comes_from", [] {
+    fs::ScopedTempDir dir("cb-module");
+    mt_write(dir.path() / "orig.dll", Bytes(1000, 1));
+    mt_write(dir.path() / "built.dll", Bytes(500, 1));
+    Built b(dir.path() / "orig.dll", "pe");
+    b.image = dir.path() / "built.dll";
+    b.functions = b.with_text = 10;
+    CB_CHECK(mt_has(b.report(), "from C      10 of 10 functions; the original's instructions: 0 because the compiler refused their C, 0 because their C was not seen to be right, 0 for other reasons\n"));
+    b.refused = {{"f", "E1: no"}, {"g", "E2: no"}, {"h", "E3: no"}, {"m", "E4: no"}};
+    b.rejected = {{"h", "E3: no"}};         // (a stand-in)
+    b.assembled = {{"f", "the compiler rejects its C: E1: no"},
+                   {"g", "its C reads what nothing gave"},
+                   {"m", "its C is not seen to do what it does: E4: no"},
+                   {"i", "its C is not seen to do what it does: ret-differs"},
+                   {"j", "too little of it ran to say its C does what it does: truncated"},
+                   {"k", "its C is not used: returns"},
+                   {"l", "an import's stub: one jump"}};
+    b.gated = {{"k", "returns: original 1, ours 2"}};
+    CB_CHECK(mt_has(b.report(), "from C      2 of 10 functions; the original's instructions: 2 because the compiler refused their C, 3 because their C was not seen to be right, "
+                                "2 for other reasons (the compiler refused the C of 1 of these as well)\n"));
+});
+
 // A function found the same on inputs that never ran a part of it is told apart from one that was run whole, the least run first.
 CB_TEST("build.module.report_tells_how_much_of_each_function_was_run", [] {
     fs::ScopedTempDir dir("cb-module");

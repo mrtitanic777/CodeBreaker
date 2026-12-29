@@ -2,13 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <initializer_list>
 #include <string_view>
+#include <system_error>
+#include <utility>
 
 namespace cb::build::front {
-namespace {
 
-std::string lower(std::string_view s) {
+std::string lower_case(std::string_view s) {
     std::string out(s);
     std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return out;
@@ -24,6 +26,8 @@ std::string base_name(std::string_view path) {
     path.remove_prefix(std::min(path.find_last_of("/\\:") + 1, path.size()));
     return std::string(path.substr(0, path.size() - extension(path).size()));
 }
+
+namespace {
 
 // The words of a response file: "..." is one, and \" is a mark in it.
 std::vector<std::string> words_of(std::string_view text) {
@@ -56,13 +60,68 @@ bool is_beyond(std::string_view o, bool is_16) {
     const auto starts = [&](std::initializer_list<std::string_view> all) { return std::ranges::any_of(all, [&](std::string_view s) { return o.starts_with(s); }); };
     const auto has = [&](char c) { return o.find(c) != std::string_view::npos; };
     if (starts({"Gh", "GT", "GZ"})) return true;                                // (a call of _penter, thread variables of fibers, checks while it runs)
-    if (starts({"Zr", "Zc", "Zg", "Mq"})) return true;                          // (checked pointers, _pascal names of any case, prototypes alone, QuickWin)
+    if (o.starts_with('Z') && (has('r') || has('c') || has('g'))) return true;  // (checked pointers, _pascal names of any case, prototypes alone)
+    if (o == "Mq") return true;                                                 // (QuickWin)
     if (starts({"ND", "NM", "NQ", "NV", "vm", "vd"})) return o != "vmb" && o != "vd1";      // (names of segments; how a pointer to a member is made)
     if (o.starts_with('H') && o.size() > 1 && o[1] >= '0' && o[1] <= '9') return true;      // (names cut off)
     if (o.starts_with("QI")) return !o.ends_with('-');                          // (checks for the first Pentiums)
     if (is_16 && o.starts_with('O') && has('q')) return true;            // (p-code)
     if (is_16 && o.starts_with('A')) return has('h') && (has('s') || !has('l'));    // (near code and huge data)
     return false;
+}
+
+// The switches of Visual C++ 1.52c, or those of 2.0 and 4.0 (as their cl takes them); /Oh, /NC, /TC, /TP and /Fi are ours, and in 16 bits /Gz, /G4, /G5 and /Oy, which a module's rebuild gives.
+bool is_known(std::string_view o, bool is_16) {
+    const auto any = [](std::string_view what, std::initializer_list<std::string_view> all) { return std::ranges::find(all, what) != all.end(); };
+    const auto starts = [&](std::initializer_list<std::string_view> all) { return std::ranges::any_of(all, [&](std::string_view s) { return o.starts_with(s); }); };
+    const auto are_digits = [](std::string_view s) { return std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); };
+    const auto only = [&](std::string_view letters) { return o.size() > 1 && o.find_first_not_of(letters, 1) == std::string_view::npos; };
+    if (any(o, {"c", "C", "E", "EP", "P", "J", "X", "u", "w", "WX", "nologo", "help", "HELP", "?", "batch", "Bd", "TC", "TP", "Zp", "vmb", "vmg", "vmm", "vms", "vmv", "vd0", "vd1", "Yd"})) return true;
+    if (o.starts_with('W') || o.starts_with('H')) return o.size() > 1 && are_digits(o.substr(1));
+    if (starts({"V", "Yc", "Yu", "YX", "Yl", "Fa", "Fc", "Fd", "Fe", "Fi", "Fl", "Fm", "Fo", "Fp", "Fr", "FR"})) return true;
+    switch (o[0]) {
+    case 'A': return is_16 && only("TSMCLHslnfhdwu");
+    case 'G':
+        if (is_16) {
+            if (any(o, {"GA", "GD", "Gx-"})) return true;
+            if (starts({"GE"})) return o.find_first_not_of("adefmrs", 2) == std::string_view::npos;
+            if (starts({"Gt", "Gp"})) return are_digits(o.substr(2));
+            return only("012345cdefhinqrswWxyz");
+        }
+        return only("345Bdefhrsyz") || (starts({"Gs"}) && are_digits(o.substr(2))) || any(o, {"GF", "GX", "GX-", "GR", "GR-", "Gm", "Gm-", "Gi", "Gi-", "GT", "GZ"});
+    case 'O': {
+        if (o == "O") return true;
+        if (o == "Ox-" || o == "Oh-") return false;
+        const std::string_view letters = is_16 ? "12abcdefghilnopqrstvwxyzV" : "12abdghiopstwxy";
+        for (std::size_t i = 1; i < o.size(); ++i) {
+            const bool is_number = o[i] >= '0' && o[i] <= '9' && (o[i - 1] == 'b' || o[i - 1] == 'V');
+            const bool is_off = o[i] == '-' && std::string_view(is_16 ? "fopvy" : "py").find(o[i - 1]) != std::string_view::npos;
+            if (!is_number && !is_off && letters.find(o[i]) == std::string_view::npos) return false;
+        }
+        return true;
+    }
+    case 'Z':
+        for (std::size_t i = 1; i < o.size(); ++i) {
+            if (o[i] == 'p') {
+                while (i + 1 < o.size() && o[i + 1] >= '0' && o[i + 1] <= '9') ++i;
+            } else if (std::string_view(is_16 ? "acdegilnrs" : "adegilns").find(o[i]) == std::string_view::npos && o != "Z7") {
+                return false;
+            }
+        }
+        return o.size() > 1;
+    case 'F':
+        if (o.size() > 1 && o[1] == 'P') return is_16 && any(o.substr(2), {"a", "c", "c87", "i", "i87"});
+        return is_16 ? starts({"Fs"}) : starts({"FA"}) && o.find_first_not_of("cs", 2) == std::string_view::npos;
+    case 'M': return any(o, {"MD", "ML", "MT"}) || (is_16 ? o == "Mq" : any(o, {"MDd", "MLd", "MTd"}));
+    case 'L': return is_16 ? any(o, {"Lc", "Ld", "Ln", "Lp", "Lr", "Lw"}) : any(o, {"LD", "LDd"});
+    case 'N': return is_16 && starts({"ND", "NM", "NQ", "NV"});
+    case 'B': return is_16 && starts({"Bm"}) && are_digits(o.substr(2));
+    case 'S': return is_16 && starts({"Sl", "Sp", "Ss", "St"});
+    case 'Q': return !is_16 && starts({"QI"});
+    case 'f': return is_16 && any(o, {"f", "f-"});
+    case 'q': return is_16 && o == "qc";
+    default: return false;
+    }
 }
 
 class Reading {
@@ -79,7 +138,7 @@ public:
             }
             const std::string_view option = w.substr(1);
             if (option == "link") {
-                out_.linker_arguments.assign(words.begin() + static_cast<std::ptrdiff_t>(i) + 1, words.end());
+                out_.link.arguments.assign(words.begin() + static_cast<std::ptrdiff_t>(i) + 1, words.end());
                 break;
             }
             // Those whose text may be the next word.
@@ -91,16 +150,20 @@ public:
             else if (option.starts_with("I")) out_.include_folders.push_back(text(1));
             else if (option.starts_with("D")) out_.definitions.push_back(definition(text(1)));
             else if (option.starts_with("U")) out_.definitions.push_back("!" + text(1));
-            else if (option.starts_with("Tc") || option.starts_with("Tp")) out_.sources.push_back({text(2), option[1] == 'c' ? Language::C : Language::Cpp});
-            else if (option.starts_with("NT")) out_.module.code_segment = text(2);
-            else if (option.starts_with("NC") && machine_ == Machine::Bits16) out_.module.code_class = text(2);
-            else if (option == "NF" && machine_ == Machine::Bits32) in_omf_ = true;
-            else one(option);
+            else if (option.starts_with("Tc") || option.starts_with("Tp")) source(text(2), option[1] == 'c' ? Language::C : Language::Cpp);
+            else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
+            else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
+            else if (option == "NF" && !is_16()) in_omf_ = true;
+            else if (option == "F" || (option.starts_with("F") && option[1] >= '0' && option[1] <= '9')) stack(text(1));
+            else if (option == "V" || option == "H" || option == "W") one(std::string(option) + text(1));
+            else if (!option.empty()) one(option);
         }
         finish();
     }
 
 private:
+    bool is_16() const { return machine_ == Machine::Bits16; }
+
     // /DNAME is NAME=1; # may stand for =
     static std::string definition(std::string d) {
         const std::size_t at = d.find_first_of("=#");
@@ -109,100 +172,166 @@ private:
         return d;
     }
 
+    void error(int number, const std::string& text) { out_.said.push_back("Command line error D" + std::to_string(number) + " : " + text); }
+    void warning(int number, const std::string& text) { out_.said.push_back("Command line warning D" + std::to_string(number) + " : " + text); }
+
+    void source(std::string path, Language language) {
+        out_.link.pieces.push_back({path, out_.sources.size()});
+        out_.sources.push_back({std::move(path), language});
+    }
+
     void file(std::string_view w) {
-        const std::string e = lower(extension(w));
-        if (e == ".obj" || e == ".lib" || e == ".def" || e == ".res") {
-            out_.linker_arguments.emplace_back(w);
-            return;
+        const std::string e = lower_case(extension(w));
+        if (e == ".c" || e == ".cpp" || e == ".cxx" || e == ".cc") return source(std::string(w), e == ".c" ? Language::C : Language::Cpp);
+        if (e == ".lib") out_.link.libraries.emplace_back(w);
+        else if (e == ".def") out_.link.definitions = w;
+        else if (e == ".res") out_.link.resources = w;
+        else if (e == ".asm") error(2021, "not assembled: '" + std::string(w) + "'");
+        else {
+            if (e != ".obj") warning(4024, "unrecognized source file type '" + std::string(w) + "', object file assumed");
+            out_.link.pieces.push_back({std::string(w), std::nullopt});
         }
-        out_.sources.push_back({std::string(w), e == ".cpp" || e == ".cxx" || e == ".cc" ? Language::Cpp : Language::C});
+    }
+
+    // /F: 16 bits write it as a hexadecimal number
+    void stack(const std::string& number) {
+        const bool is_hex = is_16() || number.starts_with("0x") || number.starts_with("0X");
+        const std::string_view digits = std::string_view(number).substr(number.starts_with("0x") || number.starts_with("0X") ? 2 : 0);
+        const auto [end, fault] = std::from_chars(digits.data(), digits.data() + digits.size(), out_.link.stack, is_hex ? 16 : 10);
+        if (fault != std::errc() || end != digits.data() + digits.size()) error(2021, "invalid numeric argument '/F" + number + "'");
     }
 
     void one(std::string_view o) {
-        if (is_beyond(o, machine_ == Machine::Bits16)) {
-            out_.said.push_back("Command line error D2021 : not compiled: the switch '/" + std::string(o) + "'");
-            return;
-        }
-        if (o == "vmb" || o == "vd1") return;       // (what is done without them)
+        if (!is_known(o, is_16())) return error(2021, "unknown switch '/" + std::string(o) + "'");
+        if (is_beyond(o, is_16())) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
+        if (o == "vmb" || o == "vd1" || o == "help" || o == "HELP" || o == "batch") return;       // (what is done without them)
         switch (o[0]) {
         case 'A': case 'G': case 'O': case 'J': code_ += " /" + std::string(o); return;
         case 'E': case 'P':
             out_.action = o == "P" ? CommandLine::Action::PreprocessToFile : CommandLine::Action::Preprocess;
             if (o == "EP") out_.with_lines = false;
             return;
-        case 'C': case 'c': return;                                 // (comments left in; only compiled, which is all this does)
+        case 'c': out_.only_compiles = true; return;
         case 'F':
-            if (o.starts_with("Fo")) out_.object = o.substr(2);
-            else if (o.starts_with("Fi")) out_.preprocessed = o.substr(2);
-            else if (o.starts_with("FP")) code_ += " /" + std::string(o);
-            return;                                                 // (/Fe, /Fm: the linker's; /Fa, /Fc, /Fd, /Fp, /Fr: files that are not made)
-        case 'M':
-            if (o.starts_with("MT")) library_ = "LIBCMT";
-            if (o.starts_with("MD")) library_ = "MSVCRT";
-            if (o.starts_with("ML")) library_ = "LIBC";
-            if (o.starts_with("MT") || o.starts_with("MD")) out_.definitions.insert(out_.definitions.begin(), "_MT=1");
-            if (o.starts_with("MD")) out_.definitions.insert(out_.definitions.begin(), "_DLL=1");
-            if (o.ends_with('d')) library_ += "D";
+            if (o.starts_with("FP")) code_ += " /" + std::string(o);
+            else if (o.starts_with("Fm")) out_.link.map = o.substr(2);
+            else if (o.starts_with("Fo") || o.starts_with("Fe") || o.starts_with("Fi")) {
+                if (o.size() == 2) return warning(4020, "'/" + std::string(o) + "' : missing argument; option ignored");
+                (o[1] == 'o' ? out_.object : o[1] == 'e' ? out_.link.program : out_.preprocessed) = o.substr(2);
+            } else if (o.starts_with("Fa") || o.starts_with("FA") || o.starts_with("Fc") || o.starts_with("Fl") || o.starts_with("Fs")) {
+                warning(4002, "no listing is made: '/" + std::string(o) + "'");
+            }
+            return;                                 // (/Fd, /Fp, /Fr: files that are not made)
+        case 'M': runtime(o[1], o.ends_with('d')); return;
+        case 'L':
+            if (is_16()) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
+            out_.link.is_library = true;
+            if (library_ == "LIBC") library_ = "LIBCMT";
+            if (o == "LDd") library_ += "D";
+            is_threaded_ = true;
             return;
-        case 'T':
-            if (o == "TC" || o == "TP") all_ = o[1] == 'C' ? Language::C : Language::Cpp;
-            return;
+        case 'T': all_ = o[1] == 'C' ? Language::C : Language::Cpp; return;
         case 'W': case 'w':
             if (o == "w") out_.warning_level = 0;
             else if (o == "WX") out_.warnings_are_errors = true;
-            else if (o.size() == 2 && o[1] >= '0' && o[1] <= '4') out_.warning_level = o[1] - '0';
-            else break;
+            else if (o.size() == 2 && o[1] <= '4') out_.warning_level = o[1] - '0';
+            else {
+                warning(4014, "invalid value '" + std::string(o.substr(1)) + "' for '/W'; assuming '1'");
+                out_.warning_level = 1;
+            }
             return;
         case 'X': out_.no_standard_folders = true; return;
-        case 'Y': case 'V': case 'H': case 'n': case 'b': case 'i': case 'f': case 'q': case 'S': case 'R': case 'Q': return;   // (precompiled headers, versions, listings and so on)
-        case 'Z':
-            if (o == "Zs") out_.action = CommandLine::Action::CheckOnly;
-            else if (o == "Zl") no_libraries_ = true;
-            else if (o == "Zd" || o == "Zi" || o == "Z7") {
-                out_.line_numbers = true;
-                if (o != "Zd") out_.symbols = true;
-            }
-            else code_ += " /" + std::string(o);
-            return;
-        default: break;
+        case 'u': out_.no_predefined = true; return;
+        case 'Z': letters(o.substr(1)); return;
+        default: return;                            // (/C comments left in, /Y precompiled headers, /V versions, /H long names, /nologo ...)
         }
-        out_.said.push_back("Command line warning D4002 : ignoring unknown option '/" + std::string(o) + "'");
+    }
+
+    // /Zip1 is /Zi /Zp1
+    void letters(std::string_view all) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            switch (all[i]) {
+            case 's': out_.action = CommandLine::Action::CheckOnly; break;
+            case 'l': no_libraries_ = true; break;
+            case 'd': out_.line_numbers = true; break;
+            case 'i': case '7': out_.line_numbers = out_.symbols = true; break;
+            case 'p': {
+                const std::size_t end = std::min(all.find_first_not_of("0123456789", i + 1), all.size());
+                const std::string_view number = all.substr(i + 1, end - i - 1);
+                if (number.empty() || number == "1" || number == "2" || number == "4" || (!is_16() && (number == "8" || number == "16"))) code_ += " /Zp" + std::string(number);
+                else error(2021, "invalid numeric argument '/Zp" + std::string(number) + "'");
+                i = end - 1;
+                break;
+            }
+            default: code_ += std::string(" /Z") + all[i]; break;
+            }
+        }
+    }
+
+    // /MD, /MT, /ML: for 16 bits they name a large model whose stack is its own, too
+    void runtime(char which, bool is_debug) {
+        if (is_16()) {
+            runtime_ = which;
+            return;
+        }
+        library_ = which == 'T' ? "LIBCMT" : which == 'D' ? "MSVCRT" : "LIBC";
+        is_threaded_ = which != 'L';
+        is_shared_ = which == 'D';
+        is_debug_ = is_debug;
+        if (is_debug) library_ += "D";
     }
 
     void finish() {
+        if (is_16() && runtime_ != 0) {
+            code_ = " /ALw /G2" + std::string(runtime_ == 'L' ? " /FPa" : "") + code_;
+            is_threaded_ = true;
+            is_shared_ = runtime_ == 'D';
+        }
+        for (const auto& [is_on, name] : {std::pair{is_debug_, "_DEBUG=1"}, {is_shared_, "_DLL=1"}, {is_threaded_, "_MT=1"}})
+            if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
         out_.target = Target::of_switches(code_, machine_);
         out_.target.in_omf = in_omf_;
+        const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;
+        if (is_16() && runtime_ != 0 && out_.target.processor < 2) error(2016, "'/G0' or '/G1' and '/M" + std::string(1, runtime_) + "' command-line options are incompatible");
+        if (is_16() && ((runtime_ == 'L' && is_87) || (runtime_ != 0 && runtime_ != 'L' && is_calls))) error(2016, "'/M" + std::string(1, runtime_) + "' and '/FP" + (is_87 ? "...87" : "a") + "' command-line options are incompatible");
         if (all_)
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
-        if (no_libraries_) return;
-        if (machine_ == Machine::Bits32) {
-            out_.module.libraries = {library_, "OLDNAMES"};
-            return;
-        }
+        if (out_.sources.size() > 1 && !out_.object.empty() && !out_.object.ends_with('/') && !out_.object.ends_with('\\')) error(2036, "'/Fo" + out_.object + "' not allowed with multiple source files");
+        if (!no_libraries_) out_.module.libraries = libraries(is_calls, is_87);
+    }
+
+    std::vector<std::string> libraries(bool is_calls, bool is_87) const {
+        if (!is_16()) return {library_, "OLDNAMES"};
+        if (runtime_ == 'D') return {};
+        if (runtime_ != 0) return {"OLDNAMES.LIB", runtime_ == 'T' ? "LLIBCMT.LIB" : "LLIBCDLL.LIB"};
+        char model = 'S';
         switch (out_.target.model) {
-        case Model::Medium: out_.module.libraries = {"MLIBCE"}; break;
-        case Model::Compact: out_.module.libraries = {"CLIBCE"}; break;
-        case Model::Large: case Model::Huge: out_.module.libraries = {"LLIBCE"}; break;
-        default: out_.module.libraries = {"SLIBCE"}; break;
+        case Model::Medium: model = 'M'; break;
+        case Model::Compact: model = 'C'; break;
+        case Model::Large: case Model::Huge: model = 'L'; break;
+        default: break;
         }
-        out_.module.libraries.emplace_back("OLDNAMES.LIB");
+        return {std::string(1, model) + "LIBC" + (is_87 ? '7' : is_calls ? 'A' : 'E'), "OLDNAMES.LIB"};
     }
 
     CommandLine& out_;
     Machine machine_;
     std::string code_;                  // the switches the target reads
-    bool in_omf_ = false;               // /NF
-    std::string library_ = "LIBC";
+    bool in_omf_ = false;               // /NF: 32-bit objects as OMF
+    std::string library_ = "LIBC";      // 32 bits
+    char runtime_ = 0;                  // 16 bits: D, T or L of /MD, /MT, /ML
+    bool is_threaded_ = false, is_shared_ = false, is_debug_ = false;
     bool no_libraries_ = false;         // /Zl
     std::optional<Language> all_;       // /TC, /TP
 };
 
 }  // namespace
 
-CommandLine CommandLine::parse(const std::vector<std::string>& arguments, Machine machine, const std::function<std::optional<std::string>(const std::string&)>& read) {
+CommandLine CommandLine::parse(const std::vector<std::string>& arguments, Machine machine, const std::function<std::optional<std::string>(const std::string&)>& read, std::string_view before) {
     CommandLine out;
-    std::vector<std::string> words;
-    for (const std::string& a : arguments) {
+    std::vector<std::string> words, given = words_of(before);
+    given.insert(given.end(), arguments.begin(), arguments.end());
+    for (const std::string& a : given) {
         if (!a.starts_with('@')) {
             words.push_back(a);
             continue;

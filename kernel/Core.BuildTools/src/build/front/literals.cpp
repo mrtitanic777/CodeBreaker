@@ -38,13 +38,18 @@ struct Suffix {
     bool is_unsigned = false, is_long = false, is_wrong = false;
     int bits = 0;       // i64 and so on
 };
-Suffix read_suffix(std::string_view s) {
+// LL is of no compiler of Microsoft's before 7.1; it is taken where `long long` is.
+Suffix read_suffix(std::string_view s, bool takes_long_long) {
     Suffix out;
     while (!s.empty() && !out.is_wrong) {
         const char c = lower(s.front());
         if (c == 'u' && !out.is_unsigned) {
             out.is_unsigned = true;
             s.remove_prefix(1);
+        } else if (c == 'l' && takes_long_long && s.size() > 1 && s[0] == s[1] && !out.is_long) {
+            out.is_long = true;
+            out.bits = 64;
+            s.remove_prefix(2);
         } else if (c == 'l' && !out.is_long) {
             out.is_long = true;
             s.remove_prefix(1);
@@ -78,7 +83,7 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
         value = value * base + d;
     }
     if (is_hex && i == first) return wrong(unit, at, 2153, "hex constants must have at least one hex digit");
-    Suffix suffix = read_suffix(text.substr(i));
+    Suffix suffix = read_suffix(text.substr(i), !unit.target.is_16());
     if (suffix.is_wrong || (unit.target.is_16() && text.substr(i).find_first_of("iI") != std::string_view::npos)) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
     // (32 bits: one that needs more is an __int64, whatever stands behind it: measured with Visual C++ 2.0 and 4.0)
     if (value > UINT32_MAX && !unit.target.is_16()) suffix.bits = 64;

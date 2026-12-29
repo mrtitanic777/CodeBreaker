@@ -150,7 +150,7 @@ Cplusplus::Qualifier Cplusplus::read_qualifier(Parser& p) {
             complete(p, *c);
             q.scope = c->members;
             q.of = c;
-            if (c->members == nullptr) {
+            if (c->members == nullptr && !p.at(Mark::Star)) {
                 q.is_wrong = true;
                 unit_.diagnostics.error(name.at, 2027, "use of undefined type '" + text_of_class(*c) + "'");
             }
@@ -322,8 +322,12 @@ const Type* Cplusplus::member_pointer_of(Parser& p) {
     }
     p.take();
     if (q.of == nullptr) return unit_.types.basic(TypeKind::Error);
-    if (q.of->inheritance == Inheritance::Unspecified && !q.of->is_defined && !q.of->is_being_defined)
-        unit_.diagnostics.warning(p.peek().at, 4000, 4, "pointer to a member of an undefined class");
+    if (q.of->inheritance == Inheritance::Unspecified && !q.of->is_defined && !q.of->is_being_defined) {
+        // (Visual C++ 4.0 takes it, and says so where it needs the size)
+        const std::string text = "basis class '" + text_of_class(*q.of) + "' for pointer to member has not been defined";
+        if (unit_.target.version < 1000) unit_.diagnostics.error(p.peek().at, 2644, text);
+        else unit_.diagnostics.warning(p.peek().at, 4000, 4, text);
+    }
     return q.of->type;
 }
 

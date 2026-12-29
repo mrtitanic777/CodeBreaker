@@ -1,17 +1,43 @@
 #include "build/own_compiler.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <string_view>
+#include <utility>
 
 #include "build/codegen16/codegen16.hpp"
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/tool_files.hpp"
+#include "core/fs.hpp"
 
 namespace cb::build::tools {
+namespace {
 
-Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const std::vector<std::string>& include_folders) {
+constexpr const char* kDirectives = "cl.lnk";       // in memory only
+
+std::string_view value_of(const Environment& variables, const char* name) {
+    const auto at = variables.find(name);
+    return at == variables.end() ? std::string_view() : std::string_view(at->second);
+}
+
+// a;b;c
+std::vector<std::string> folders_of(std::string_view all) {
+    std::vector<std::string> out;
+    while (!all.empty()) {
+        const std::size_t end = std::min(all.find(';'), all.size());
+        if (end != 0) out.emplace_back(all.substr(0, end));
+        all.remove_prefix(std::min(end + 1, all.size()));
+    }
+    return out;
+}
+
+}  // namespace
+
+Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
     front::Host host;
     host.read = [&](const std::string& name) -> std::optional<std::string> {
         const std::filesystem::path path = folder / name;
@@ -26,12 +52,27 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return file.good();
     };
-    host.standard_folders = include_folders;
+    host.remove = [&](const std::string& name) {
+        std::error_code error;
+        std::filesystem::remove(folder / name, error);
+    };
+    host.standard_folders = folders_of(value_of(variables, "INCLUDE"));
+    host.library_folders = folders_of(value_of(variables, "LIB"));
+    host.link = [&](const std::vector<std::string>& directives) {
+        // (as a file of directives: what stands on its command line is read differently)
+        std::string text;
+        for (const std::string& d : directives) text += d + "\n";
+        tool_files::Table files;
+        files.give(fs::to_text(folder / kDirectives), text);
+        const tool_files::Scope scope(files);
+        const Run linked = link({"@" + std::string(kDirectives)}, folder, {});
+        return std::pair(linked.exit_code, linked.out + linked.err);
+    };
     host.generators_16.optimizing = [](codegen16::Function& f) { return codegen16::generate(f); };
     host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
-    const front::Compiled made = front::compile(front::CommandLine::parse(arguments, bits == Bits::Sixteen ? front::Machine::Bits16 : front::Machine::Bits32, host.read), host);
+    const front::Compiled made = front::compile(front::CommandLine::parse(arguments, bits == Bits::Sixteen ? front::Machine::Bits16 : front::Machine::Bits32, host.read, value_of(variables, "CL")), host);
     Run run;
     run.exit_code = made.exit_code;
     run.out = made.out;

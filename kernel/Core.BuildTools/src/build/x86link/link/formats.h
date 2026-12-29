@@ -153,6 +153,7 @@ struct fmt_pe_data {
     boolbit                 checksumfile        : 1;    /* Create checksum for file? */
     boolbit                 largeaddressaware   : 1;
     boolbit                 nolargeaddressaware : 1;
+    boolbit                 rdata               : 1;    /* CodeBreaker: what COFF objects only read stays apart */
 };
 
 // structures used in processing DOS/16M load files.

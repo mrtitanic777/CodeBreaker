@@ -1,9 +1,12 @@
 // The command line of Microsoft's cl.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build/front/module.hpp"
@@ -23,14 +26,34 @@ struct CommandLine {
         CheckOnly,          // /Zs
     };
 
+    // What is linked, in the order it was written: a source's object file, or a file that is one already.
+    struct Piece {
+        std::string path;
+        std::optional<std::size_t> source;      // its place in `sources`
+    };
+    // What cl hands on to the linker.
+    struct Link {
+        std::vector<Piece> pieces;
+        std::vector<std::string> libraries;     // NAME.lib
+        std::string definitions, resources;     // NAME.def, NAME.res
+        std::string program;                    // /Fe
+        std::optional<std::string> map;         // /Fm; empty: the program's name
+        std::uint32_t stack = 0;                // /F
+        bool is_library = false;                // /LD
+        std::vector<std::string> arguments;     // behind /link
+    };
+
     Target target;                              // (its language is the source's)
     std::vector<Source> sources;
+    bool only_compiles = false;                 // /c
+    Link link;
     Action action = Action::Compile;
     bool with_lines = true;                     // /EP: without #line
     std::string object;                         // /Fo; ends in \ or /: a folder
     std::string preprocessed;                   // /Fi
     std::vector<std::string> include_folders;   // /I, then those of INCLUDE
     bool no_standard_folders = false;           // /X
+    bool no_predefined = false;                 // /u: none of the compiler's own macros
     std::vector<std::string> definitions;       // /D as `NAME=text`, /U as `!NAME`, in their order
     std::vector<std::string> forced_includes;   // /FI
     int warning_level = 1;
@@ -38,13 +61,17 @@ struct CommandLine {
     bool line_numbers = false;                  // /Zd, /Zi, /Z7
     bool symbols = false;                       // /Zi, /Z7
     ModuleOptions module;                       // (its source is filled in for each)
-    std::vector<std::string> linker_arguments;  // behind /link
     std::vector<std::string> said;              // what cl says of the command line itself
 
-    // `read` reads the files of @NAME.
-    static CommandLine parse(const std::vector<std::string>& arguments, Machine machine, const std::function<std::optional<std::string>(const std::string&)>& read);
+    // `read` reads the files of @NAME. `before`: what the variable CL says, as if it stood first.
+    static CommandLine parse(const std::vector<std::string>& arguments, Machine machine, const std::function<std::optional<std::string>(const std::string&)>& read, std::string_view before = {});
 
     std::string object_of(const Source& source) const;
 };
+
+// Names of files: its ending, with the dot; and the name alone, without folder and ending.
+std::string_view extension(std::string_view path);
+std::string base_name(std::string_view path);
+std::string lower_case(std::string_view s);
 
 }  // namespace cb::build::front

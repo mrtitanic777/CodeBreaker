@@ -36,11 +36,11 @@ void drop_padding(FunctionCode& f) {
     }
 }
 
-std::string first_error(std::string_view said) {
+std::string first_error(std::string_view said, int exit_code = 0) {
     for (const std::string_view line : text::lines(said))
         if (line.find("rror") != std::string_view::npos) return std::string(text::trim(line));
     const std::string_view all = text::trim(said);
-    return all.empty() ? "refused without a word" : std::string(all);
+    return all.empty() ? std::format("refused without a word, exit code {}", exit_code) : std::string(all);
 }
 
 std::vector<stdfs::path> c_files(const stdfs::path& folder) {
@@ -232,7 +232,11 @@ std::string microsoft_object(const stdfs::path& microsoft, const stdfs::path& fo
     spec.timeout = std::chrono::minutes(2);
     const process::ProcessResult ran = process::run(spec);
     if (ran.ok() && stdfs::is_regular_file(folder / "O.OBJ")) return {};
-    return ran.timed_out ? "timed out" : first_error(text::from_latin1(ran.out));
+    // (the compiler names the source on a line of its own, whatever comes of it)
+    std::string said;
+    for (const std::string& all = text::from_latin1(ran.out); const std::string_view line : text::lines(all))
+        if (!text::iequals(text::trim(line), source_name)) said += std::string(line) + "\n";
+    return ran.timed_out ? "timed out" + (text::trim(said).empty() ? std::string() : ": " + first_error(said)) : first_error(said, ran.exit_code);
 }
 
 Compiled compile_microsoft(const stdfs::path& microsoft, const stdfs::path& folder, std::string_view source_name, std::string_view switches,

@@ -19,6 +19,24 @@ std::string first_of(const std::vector<std::string>& names, std::size_t n) {
     return text::join(head, ", ") + (names.size() > n ? " ..." : "");
 }
 
+// Where the functions' code comes from: a compiler, or the original. A function has one reason to be the original's instructions, the first that was found;
+// that its C was refused is told of the others too.
+std::string origins_of_code(const Built& b) {
+    std::size_t refused = 0, not_right = 0, refused_as_well = 0;
+    for (const auto& [name, why] : b.assembled) {
+        const bool is_refused = b.refused.contains(name), is_judged = why.starts_with(Services::kNotSeenRight) || why.starts_with(Services::kTooLittleRan);
+        // (the judge says of C that is refused that it is not seen to be right)
+        if (is_refused && (is_judged || why.ends_with(b.refused.at(name)))) ++refused;
+        else if (is_judged || b.gated.contains(name)) ++not_right;
+        else if (is_refused) ++refused_as_well;
+    }
+    const std::size_t kept = b.assembled.size() + b.rejected.size();
+    std::string out = std::format("  from C      {} of {} functions; the original's instructions: {} because the compiler refused their C, {} because their C was not seen to be right, {} for other reasons",
+                                  b.with_text - std::min(b.with_text, kept), b.with_text, refused, not_right, b.assembled.size() - refused - not_right);
+    if (refused_as_well != 0) out += std::format(" (the compiler refused the C of {} of these as well)", refused_as_well);
+    return out;
+}
+
 }  // namespace
 
 std::string Built::report() const {
@@ -32,6 +50,7 @@ std::string Built::report() const {
                               with_text, with_text - rejected.size(), rejected.size()));
     out.push_back(std::format("              {} called but not reconstructed (stand-ins), {} left unresolved", absent.size(), undefined.size()));
     if (kind == "pe" && !assembled.empty()) out.push_back(std::format("              {} linked as the module's own instructions", assembled.size()));
+    out.push_back(origins_of_code(*this));
     if (!undefined.empty()) out.push_back("  undefined   " + text::join(undefined, ", ") + ": in none of the objects, and 0 in the image");
     if (!data_error.empty()) {
         out.push_back("  data        NOT CARRIED: " + data_error);
