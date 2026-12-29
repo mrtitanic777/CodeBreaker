@@ -5,6 +5,7 @@
 #include "build/front/layout.hpp"
 #include "build/front/literals.hpp"
 #include "build/front/parser.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -561,6 +562,7 @@ void Parser::parse_members(ClassDeclaration* record) {
                 auto* f = make<FieldDeclaration>(s.at);
                 f->type = s.type;
                 f->is_unnamed_record = true;
+                Warnings(unit_).of_nameless_record(last_token());
                 add_field(f);
             }
             continue;

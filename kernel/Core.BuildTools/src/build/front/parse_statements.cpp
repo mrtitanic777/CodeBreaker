@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "build/front/parser.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -66,7 +67,10 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
         if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
         else expect(Mark::LeftBrace);
     }
-    if (f->body != nullptr) f->end = f->body->end;
+    if (f->body != nullptr) {
+        f->end = f->body->end;
+        Warnings(unit_).of_parameters(*f, f->end);
+    }
     for (const auto& [name, label] : labels_)
         if (!label->is_defined) unit_.diagnostics.error(label->at, 2094, "label '" + *name + "' was undefined");
     function_ = before;
@@ -194,12 +198,14 @@ Statement* Parser::parse_statement_alone() {
         --breaks_;
         return s;
     };
+    const Warnings warn_of(unit_);
     switch (word()) {
     case Word::If: {
         next();
         auto* s = make<IfStatement>(t.at);
         numbered();
         s->test = parse_test();
+        warn_of.of_condition(s->test, Warnings::Condition::If, function_);
         s->head_end = last_token();
         s->then = parse_statement();
         const Position at_else = peek().at;
@@ -215,6 +221,7 @@ Statement* Parser::parse_statement_alone() {
         auto* s = make<WhileStatement>(t.at);
         numbered(3);
         s->test = parse_test();
+        warn_of.of_condition(s->test, Warnings::Condition::Loop, function_);
         s->head_end = last_token();
         s->body = body_of_loop();
         return s;
@@ -226,6 +233,7 @@ Statement* Parser::parse_statement_alone() {
         s->body = body_of_loop();
         if (!accept(Word::While)) syntax_error();
         s->test = parse_test(true);
+        warn_of.of_condition(s->test, Warnings::Condition::EndOfLoop, function_);
         s->head_end = last_token();
         accept(Mark::Semicolon);        // (Microsoft C does without)
         return s;
@@ -242,6 +250,7 @@ Statement* Parser::parse_statement_alone() {
             } else {
                 auto* first = make<ExpressionStatement>(peek().at);
                 first->expression = whole(parse_expression());
+                warn_of.of_statement(first->expression, first->at, function_);
                 s->first = first;
                 expect(Mark::Semicolon);
             }
@@ -250,10 +259,14 @@ Statement* Parser::parse_statement_alone() {
         numbered(3);
         if (!at(Mark::Semicolon)) {
             s->test = whole(tested(parse_expression()));
+            warn_of.of_condition(s->test, Warnings::Condition::Loop, function_);
             numbered(labels_of(s->test, false));
         }
         expect(Mark::Semicolon);
-        if (!at(Mark::RightParenthesis)) s->step = whole(parse_expression());
+        if (!at(Mark::RightParenthesis)) {
+            s->step = whole(parse_expression());
+            warn_of.of_statement(s->step, s->step->at, function_);
+        }
         expect(Mark::RightParenthesis);
         s->head_end = last_token();
         s->body = body_of_loop();
@@ -331,6 +344,7 @@ Statement* Parser::parse_statement_alone() {
     if (starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) return parse_declaration_statement();
     auto* s = make<ExpressionStatement>(t.at);
     s->expression = whole(parse_expression());
+    warn_of.of_statement(s->expression, s->at, function_);
     const Expression* called = s->expression;
     while (const auto* c = as<CastExpression>(called)) called = c->operand;
     if (function_ != nullptr && as<CallExpression>(called) != nullptr && called->type->is_floating()) function_->drops_float = true;

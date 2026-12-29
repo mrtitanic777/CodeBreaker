@@ -316,6 +316,8 @@ public:
     virtual Expression* full(Parser& p, Expression* e) = 0;
 
     virtual void end_of_unit(Parser& p) = 0;
+    // The functions of classes that are inline and that nobody names.
+    virtual std::vector<const FunctionDeclaration*> unused_members() const = 0;
 };
 
 }  // namespace cb::build::front

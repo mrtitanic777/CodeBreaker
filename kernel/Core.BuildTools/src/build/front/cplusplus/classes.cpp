@@ -7,6 +7,7 @@
 #include "build/front/cplusplus/class_layout.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "build/front/literals.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -403,6 +404,8 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             auto* const f = p.make<FieldDeclaration>(s.at);
             f->type = s.type;
             f->is_unnamed_record = true;
+            // (a union without a name is in the language)
+            if (inner->key != ClassKey::Union) Warnings(unit_).of_nameless_record(p.last_token());
             add_field(p, c, f, s, access);
         }
         return;

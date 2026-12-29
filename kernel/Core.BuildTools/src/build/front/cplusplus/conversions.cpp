@@ -5,6 +5,7 @@
 
 #include "build/front/cplusplus/class_layout.hpp"
 #include "build/front/cplusplus/semantics.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -487,7 +488,17 @@ Expression* Semantics::convert(Expression* e, QualifiedType to, For why) {
     const Way w = way(e, to);
     if (w.is_ambiguous)
         return wrong(e->at, 2667, std::format("ambiguous conversion from '{}' to '{}'", text_of(e->type), text_of(to)));
-    if (w.is_possible()) return converted(e, to, w);
+    if (w.is_possible()) {
+        QualifiedType wanted = to;
+        if (const auto* const r = as<ReferenceType>(to.type)) wanted = r->to;
+        if (e->type->is_arithmetic() && wanted->is_arithmetic())
+            Warnings(unit_).of_conversion(make_.value(e), wanted,
+                                          why == For::Return       ? "return"
+                                          : why == For::Assignment ? "="
+                                          : why == For::Argument   ? "function"
+                                                                   : "initializing");
+        return converted(e, to, w);
+    }
     if (e->kind == ExpressionKind::Overloaded)
         return wrong(e->at, 2563,
                      "mismatch in formal parameter list: none of the functions of this name has the type '" +

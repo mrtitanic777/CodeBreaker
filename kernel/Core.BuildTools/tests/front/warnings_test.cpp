@@ -1,0 +1,167 @@
+// What is said of code that is right but looks wrong (build/front/warnings.hpp, uninitialized.hpp). Every line below
+// was given to Visual C++ 1.52c, 2.0 and 4.0 at /W4: the numbers, the lines and the words are theirs.
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/parser.hpp"
+#include "build/front/preprocessor.hpp"
+#include "build/front/uninitialized.hpp"
+#include "core/testing.hpp"
+
+using namespace cb::build::front;
+
+namespace {
+
+struct Compiler {
+    int version;
+    Language language = Language::C;
+    int level = 4;
+};
+constexpr Compiler kC16{800}, kC20{900}, kC40{1000};
+constexpr Compiler kCpp16{800, Language::Cpp}, kCpp20{900, Language::Cpp}, kCpp40{1000, Language::Cpp};
+
+// "4100(2) 4244(3)": the numbers with their lines; with their words in `words`.
+struct Said {
+    std::string numbers, words;
+};
+Said said(Compiler with, const std::string& text) {
+    Target target = Target::of_switches("/Ox", with.version < 900 ? Machine::Bits16 : Machine::Bits32);
+    target.version = with.version;
+    target.language = with.language;
+    Unit unit(target);
+    unit.diagnostics.set_warning_level(with.level);
+    Preprocessor preprocessor(unit, [](const std::string&) { return std::nullopt; }, {});
+    TokenList tokens = preprocessor.run(text, "a.cpp");
+    const std::unique_ptr<CppParts> cpp =
+        with.language == Language::Cpp ? cplusplus::make_cpp_parts(unit, "a.cpp", true) : nullptr;
+    Parser(unit, std::move(tokens), cpp.get()).parse_unit();
+    warn_of_uninitialized(unit);
+    CB_CHECK_EQ(int(unit.diagnostics.errors()), 0);
+    Said out;
+    for (const Diagnostic& d : unit.diagnostics.all()) {
+        out.numbers +=
+            (out.numbers.empty() ? "" : " ") + std::to_string(d.number) + "(" + std::to_string(d.at.line) + ")";
+        out.words += d.text + "\n";
+    }
+    return out;
+}
+std::string numbers(Compiler with, const std::string& text) {
+    return said(with, text).numbers;
+}
+bool says(Compiler with, const std::string& text, std::string_view words) {
+    return said(with, text).words.find(words) != std::string::npos;
+}
+
+const std::string kNames =
+    "extern int i, g(int); extern unsigned u; extern long l; extern char c; extern short s; extern unsigned short w; "
+    "extern float f; extern double d; void h(char);\n";
+std::string in_function(const std::string& statements) {
+    return kNames + "void t(void) {\n" + statements + "\n}\n";
+}
+
+} // namespace
+
+CB_TEST("front_warnings.numbers_that_may_be_cut_off", [] {
+    for (const char* one : {"c = i;", "s = i;", "w = u;", "c = l;", "i = d;", "f = d;", "c += i;"})
+        CB_CHECK_EQ(numbers(kC20, in_function(one)), std::string("4244(3)"));
+    for (const char* one : {"c = 1;", "c = (char)i;", "u = i;", "i = u;", "i = l;", "f = s;", "d = f;", "w |= i;",
+                            "w &= i;", "w <<= i;", "i = c;", "c = 'a';"})
+        CB_CHECK_EQ(numbers(kC20, in_function(one)), std::string());
+    CB_CHECK(says(kC20, in_function("c = i;"), "'=' : conversion from 'int ' to 'char ', possible loss of data"));
+    CB_CHECK(says(kCpp20, in_function("h(i);"), "'function' : conversion from 'int' to 'char', possible loss of data"));
+    CB_CHECK(says(kCpp20, in_function("w = w + 1;"),
+                  "'=' : conversion from 'const int' to 'unsigned short', possible loss of data"));
+    CB_CHECK(says(kCpp20, in_function("w = i + u;"), "'=' : conversion from 'unsigned int' to"));
+    CB_CHECK_EQ(numbers(kC20, in_function("c = 300;")), std::string("4305(3)"));
+    CB_CHECK_EQ(numbers(kCpp20, in_function("c = 300;")), std::string("4305(3) 4309(3)"));
+    CB_CHECK_EQ(numbers(kC20, in_function("u = -1;")), std::string("4245(3)"));
+});
+
+CB_TEST("front_warnings.numbers_that_may_be_cut_off_in_16_bits", [] {
+    // There a long is longer than an int, an int is no longer than a short, and what is worked out of short numbers
+    // stays short.
+    for (const char* one : {"i = l;", "s = l;", "c = i;", "c = s;"})
+        CB_CHECK_EQ(numbers(kC16, in_function(one)), std::string("4135(3)"));
+    for (const char* one : {"u = i;", "i = u;", "w = w + 1;", "w = s >> 3;", "l = i;", "w |= l;"})
+        CB_CHECK_EQ(numbers(kC16, in_function(one)), std::string());
+    CB_CHECK_EQ(numbers(kC16, in_function("i = d;")), std::string("4051(3)"));
+    CB_CHECK_EQ(numbers(kC16, in_function("f = d;")), std::string("4136(3)"));
+    CB_CHECK_EQ(numbers(Compiler{800, Language::C, 3}, in_function("i = l; c = i;")),
+                std::string("4135(3)")); // the one from an int is of level 4
+});
+
+CB_TEST("front_warnings.conditions", [] {
+    CB_CHECK_EQ(numbers(kC20, in_function("while (1) g(1);")), std::string("4127(3)"));
+    CB_CHECK_EQ(numbers(kC16, in_function("while (1) g(1);")), std::string());
+    CB_CHECK_EQ(numbers(kC16, in_function("do g(1); while (0);")), std::string("4127(3)"));
+    CB_CHECK_EQ(numbers(kC20, in_function("for (;;) g(1);")), std::string());
+    CB_CHECK_EQ(numbers(kC20, in_function("if (i = g(1)) g(2);")), std::string("4706(3)"));
+    CB_CHECK_EQ(numbers(kC20, in_function("if ((i = g(1)) != 0) g(2);")), std::string());
+    CB_CHECK_EQ(numbers(kC16, in_function("if (!(i = g(1))) g(2);")), std::string("4706(3)"));
+    CB_CHECK_EQ(numbers(kC20, in_function("if (!(i = g(1))) g(2);")), std::string());
+});
+
+CB_TEST("front_warnings.statements_without_effect", [] {
+    for (const char* one : {"i == 3;", "i;", "i + 1;", "(void)i;", "0;", "for (i; g(1);) ;"}) {
+        CB_CHECK_EQ(numbers(kC20, in_function(one)), std::string("4705(3)"));
+        CB_CHECK_EQ(numbers(kC40, in_function(one)), std::string());
+    }
+    for (const char* one : {"g(1);", "i++;", "g(1) + 1;", "i && g(1);", "(void)g(1);", ";"})
+        CB_CHECK_EQ(numbers(kC20, in_function(one)), std::string());
+});
+
+CB_TEST("front_warnings.parameters_and_records", [] {
+    CB_CHECK_EQ(numbers(kC20, "int f(int a, int b,\n int c)\n{\n return b;\n}\n"), std::string("4100(5) 4100(5)"));
+    CB_CHECK_EQ(said(kC20, "int f(int a, int b, int c) { return b; }\n").words,
+                std::string("'c' : unreferenced formal parameter\n'a' : unreferenced formal parameter\n"));
+    CB_CHECK_EQ(numbers(kC20, "int f(int a) { return sizeof(a); }\n"), std::string("4100(1)"));
+    CB_CHECK_EQ(numbers(kCpp20, "int f(int) { return 1; }\n"), std::string());
+    CB_CHECK_EQ(numbers(kC20, "struct S { int a; union { int b; long c; }; };\n"), std::string("4201(1)"));
+    CB_CHECK_EQ(numbers(kCpp20, "struct S { int a; union { int b; long c; }; };\n"), std::string());
+    CB_CHECK_EQ(numbers(kCpp20, "struct S { int a; struct { int b; long c; }; };\n"), std::string("4201(1)"));
+});
+
+CB_TEST("front_warnings.functions_nobody_calls", [] {
+    // (they are told of behind the last line)
+    const std::string text = "struct A { A() {} ~A() {} int m() { return 1; } int operator+(int) { return 2; } "
+                             "operator int() { return 3; }\n"
+                             "  virtual int v() { return 4; } };\nstatic int alone() { return 5; }\n";
+    CB_CHECK_EQ(numbers(kCpp20, text), std::string("4514(4) 4514(4) 4514(4) 4514(4) 4514(4) 4505(4)"));
+    CB_CHECK_EQ(numbers(kCpp16, text), std::string("4505(4) 4505(4) 4505(4) 4505(4) 4505(4) 4505(4)"));
+    CB_CHECK(said(kCpp20, text)
+                 .words.starts_with(
+                     "'A::A' : unreferenced inline function has been removed\n'A::~A' : unreferenced inline"));
+    CB_CHECK(says(kCpp20, text, "'+' : unreferenced inline function"));
+    CB_CHECK(says(kCpp20, text, "'operator`int'' : "));
+    CB_CHECK(says(kCpp40, text, "'operator`int (void)'' : "));
+    CB_CHECK_EQ(numbers(kCpp20, "struct A { int m(); };\ninline int A::m() { return 1; }\n"), std::string("4514(3)"));
+});
+
+CB_TEST("front_warnings.variables_without_a_value", [] {
+    const auto of = [](Compiler with, const std::string& body) {
+        const std::string text = "int g(int); void h(int*);\nint t(int k)\n{\n" + body + "\n}\n";
+        with.language = Language::Cpp;
+        const std::string in_cpp = numbers(with, text);
+        with.language = Language::C;
+        const std::string in_c = numbers(with, text);
+        CB_CHECK_EQ(in_c, in_cpp);
+        return in_c;
+    };
+    CB_CHECK_EQ(of(kC20, "int x;\nreturn x + k;"), std::string("4700(5)"));
+    CB_CHECK_EQ(of(kC20, "int x; if (k) x = 1;\nreturn x;"), std::string("4701(5)"));
+    CB_CHECK_EQ(of(kC16, "int x; if (k) x = 1;\nreturn x;"), std::string("4701(3)")); // at the function's {
+    CB_CHECK_EQ(of(kC20, "int x; while (k--) x = k;\nreturn x;"), std::string("4701(5)"));
+    CB_CHECK_EQ(of(kC20, "int x; switch (k) { case 1: x = 1; break; case 2: x = 3; }\nreturn x;"),
+                std::string("4701(5)"));
+    CB_CHECK_EQ(of(kC20, "int x; if (k && (x = g(1)) != 0) return x;\nreturn x;"), std::string("4701(5)"));
+    for (const char* one :
+         {"int x; if (k) x = 1; else x = 2; return x;", "int x; for (;;) { x = g(k); if (x) break; } return x;",
+          "int x; if (k) x = 1; else return 2; return x;",
+          "int x; switch (k) { case 1: x = 1; break; default: x = 3; } return x;",
+          "int x; goto b; a: return x; b: x = k; goto a;", "int x; h(&x); return x + k;", "int x; x++; return k;",
+          "int x; if (k) x = 1; x = x; return 0;", "int a[3]; return a[k];"})
+        CB_CHECK_EQ(of(kC20, one), std::string());
+});
