@@ -224,3 +224,17 @@ CB_TEST("front_compile.memory_models_by_their_letters", [] {
     for (const char* o : {"/GA", "/Gw", "/GW"}) CB_CHECK(preprocessed(o).find('2') != std::string::npos);
     CB_CHECK(preprocessed("/GEf").find('2') == std::string::npos);
 });
+
+// (measured with Visual C++ 1.52c, 2.0 and 4.0; winnt.h asks for _INTEGRAL_MAX_BITS before it uses __int64)
+CB_TEST("front_compile.macros_that_are_there_already", [] {
+    const auto is_defined = [](const char* name, const std::vector<std::string>& switches, Machine m) {
+        std::vector<std::string> all{"/EP"};
+        all.insert(all.end(), switches.begin(), switches.end());
+        all.emplace_back("a.c");
+        return run(all, {{"a.c", "#ifdef " + std::string(name) + "\nyes\n#endif\n"}}, m).out.find("yes") != std::string::npos;
+    };
+    CB_CHECK(is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits32) && !is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits16));
+    CB_CHECK(is_defined("M_I86TM", {"/AT"}, Machine::Bits16) && is_defined("M_I86SM", {"/AT"}, Machine::Bits16));
+    CB_CHECK(is_defined("_M_I86SM", {"/AT", "/Za"}, Machine::Bits16) && !is_defined("M_I86SM", {"/AT", "/Za"}, Machine::Bits16));
+    CB_CHECK(!is_defined("M_I86TM", {}, Machine::Bits16));
+});

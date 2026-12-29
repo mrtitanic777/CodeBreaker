@@ -300,6 +300,7 @@ enum class StatementKind : std::uint8_t {
 struct Statement {
     StatementKind kind;
     Position at;
+    Position end;               // its last token: the ; or the }
     explicit Statement(StatementKind k) : kind(k) {}
 };
 
@@ -316,7 +317,6 @@ struct DeclarationStatement : Statement {
 struct CompoundStatement : Statement {
     Scope* scope = nullptr;
     std::vector<Statement*> statements;
-    Position end;
     CompoundStatement() : Statement(StatementKind::Compound) {}
     static bool is(StatementKind k) { return k == StatementKind::Compound; }
 };
@@ -324,6 +324,7 @@ struct IfStatement : Statement {
     Expression* test = nullptr;
     Statement* then = nullptr;
     Statement* otherwise = nullptr;
+    Position at_else;
     IfStatement() : Statement(StatementKind::If) {}
     static bool is(StatementKind k) { return k == StatementKind::If; }
 };
