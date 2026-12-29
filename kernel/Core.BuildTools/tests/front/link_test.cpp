@@ -81,6 +81,24 @@ CB_TEST("front_link.data_that_is_only_read_stays_apart", [] {
     CB_CHECK(kind != 0 && (kind & 0x80000000u) == 0);
 });
 
+// Reserved and used at once, of the stack and of the heap: LINK's own numbers, and those given.
+CB_TEST("front_link.stack_and_heap", [] {
+    const Folder f("stack");
+    f.write("a.c", "int start(void) { return 0; }\n");
+    const auto sizes = [&](std::vector<std::string> more) {
+        std::vector<std::string> all = {"/Zl", "a.c"};
+        all.insert(all.end(), more.begin(), more.end());
+        all.insert(all.end(), {"/link", "/entry:start", "/subsystem:console"});
+        if (more.empty()) all.push_back("/heap:0x30000,0x3000");
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        const std::string program = f.read("a.exe");
+        const std::size_t at = number(program, 0x3C) + 0x60;
+        return std::vector<std::uint32_t>{number(program, at), number(program, at + 4), number(program, at + 8), number(program, at + 12)};
+    };
+    CB_CHECK(sizes({"/F", "20000"}) == std::vector<std::uint32_t>{20000, 0x1000, 0x100000, 0x1000});
+    CB_CHECK(sizes({}) == std::vector<std::uint32_t>{0x100000, 0x1000, 0x30000, 0x3000});
+});
+
 CB_TEST("front_link.what_is_missing_is_said", [] {
     const Folder f("missing");
     f.write("a.c", "int other(void);\nint start(void) { return other(); }\n");

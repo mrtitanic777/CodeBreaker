@@ -74,6 +74,8 @@ public:
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
         d.push_back("runtime " + subsystem_ + "=" + version_);
+        d.push_back("option heapsize=0x100000");
+        d.push_back("commit stack=4096, heap=4096");      // (as LINK, unless /STACK or /HEAP say more)
         d.push_back("name " + in_marks(out_.program));
         d.push_back("option offset=" + std::to_string(base_ ? *base_ : is_library_ ? 0x10000000u : 0x400000u));
         if (!start.empty()) d.push_back("option start=" + in_marks(start));
