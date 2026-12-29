@@ -486,6 +486,7 @@ private:
                 line("default:");
                 block(0);
             }
+            line("    ;");   // (a label needs a statement, and the last block may have none)
             line("}");
             break;
         }
