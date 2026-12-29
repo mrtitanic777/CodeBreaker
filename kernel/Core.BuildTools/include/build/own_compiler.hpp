@@ -16,4 +16,8 @@ enum class Bits { Sixteen, ThirtyTwo };
 // the variables given here count, not the process's.) Exit code 0, or 2 when something is wrong; what cl writes to the screen is in `out`.
 Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables = {});
 
+// LINK called without cl, as makefiles do: in 16 bits `objects,program,map,libraries,definitions;`, in 32 bits files and options; @NAME is a
+// response file. LINK holds options that stand before the others.
+Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables = {});
+
 }  // namespace cb::build::tools

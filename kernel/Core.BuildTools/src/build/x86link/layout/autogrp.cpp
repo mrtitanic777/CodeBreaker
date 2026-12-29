@@ -31,6 +31,9 @@
 
 
 #include <string.h>
+#include <algorithm>
+#include <utility>
+#include <vector>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "build/x86link/base/ring.h"
@@ -405,11 +408,49 @@ static void NumberNonAutos(Link& link)
     }
 }
 
+static void OrderAsLink32(Link& link, const std::vector<group_entry *> &met)
+/**************************************************************************
+ * CodeBreaker, OPTION LIKELINK32: code, .bss, .rdata, .data, .idata and the others, each kind in the order the objects brought them
+ */
+{
+    const auto place = [&](const group_entry *group) {
+        if( (group->segflags & SEG_DATA) == 0 ) {
+            return( 0 );
+        }
+        if( strcmp( group->sym->name.u.ptr, ".bss" ) == 0 ) {
+            return( 1 );
+        }
+        if( strcmp( group->sym->name.u.ptr, CoffRdataSegName ) == 0 ) {
+            return( 2 );
+        }
+        return( group == link.DataGroup ? 3 : group == link.IDataGroup ? 4 : 5 );
+    };
+    std::vector<group_entry *> all;
+
+    for( group_entry *group = link.Groups; group != nullptr; group = group->next ) {
+        all.push_back( group );
+    }
+    std::ranges::stable_sort( all, {}, [&](group_entry *group) { return( std::pair( place( group ), std::ranges::find( met, group ) - met.begin() ) ); } );
+    group_entry **next = &link.Groups;
+    for( group_entry *group : all ) {
+        *next = group;
+        next = &group->next;
+    }
+    *next = nullptr;
+}
+
 void AutoGroup(Link& link)
 /********************/
 {
     WalkAllSects(link,  bind_link( link, AutoGroupSect ) );
+    std::vector<group_entry *> met;
+    for( group_entry *group = link.Groups; group != nullptr; group = group->next ) {
+        met.push_back( group );
+    }
     SortGroupList(link);
+    if( link.LikeLink32 ) {
+        OrderAsLink32(link, met);
+    }
 #ifdef _EXE
     FindSplitGroups(link);
 #endif

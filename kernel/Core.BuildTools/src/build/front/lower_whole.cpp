@@ -505,7 +505,7 @@ private:
         if (f == nullptr || f->storage == Storage::Static || f->is_defined) return nullptr;
         const std::string_view name = *f->name;
         const std::size_t count = c->arguments.size();
-        if ((name == "_alloca" || name == "alloca" || name == "__alloca") && count == 1) return make(Op::Alloca, WholeType::U32, cast(value(c->arguments[0]), WholeType::U32));
+        if (name == "_alloca" && count == 1) return make(Op::Alloca, WholeType::U32, cast(value(c->arguments[0]), WholeType::U32));
         if (name == "_exception_code" && count == 0) {
             if (handled_ < 0) throw NotTaken("an exception's code outside its handler");
             return constant_of_scope(Op::ExceptionCode, type_of(c->type.type));

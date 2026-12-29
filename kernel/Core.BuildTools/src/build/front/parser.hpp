@@ -59,6 +59,7 @@ struct Declarator {
     std::vector<ParameterDeclaration*> parameters;
     Scope* parameter_scope = nullptr;
     bool old_style = false;                     // f(a, b)
+    Convention of_name = Convention::Default;   // said right before the name: a variable has it in its name
     // C++
     Scope* of = nullptr;                        // A::f: A's members
     SpecialMember special = SpecialMember::None;

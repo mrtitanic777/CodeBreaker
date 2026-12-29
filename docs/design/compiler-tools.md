@@ -131,16 +131,20 @@ and `wlink`'s output. Linking from memory (inputs through a callback) and a type
 
 **More than `wlink`, for objects of Microsoft's 32-bit compilers:** `-export:` directives with all they say (`name=internal,@ordinal,DATA`),
 `-include:`, objects for any processor (OLDNAMES.LIB), exports of a definition file that name a function as the source does, and `option rdata`,
-which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes. Two options are given by
-WinCompiler's own `cl` only: `option unusedcomdats` leaves out functions and data in COMDATs that nothing refers to (LINK's /OPT:REF; everything
+which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes. These are given by
+WinCompiler's own `cl` and `link` only: `option unusedcomdats` leaves out functions and data in COMDATs that nothing refers to (LINK's /OPT:REF; everything
 outside a COMDAT stays and counts as a reference), and `option onedefinition` says a name defined twice with the module that had it first, also for
-COMDATs that may be there only once. `build/front/link_words.cpp` turns the linker's messages into LINK's (LNK2005, LNK1169, LNK2001, LNK1120).
+COMDATs that may be there only once; `option likelink32` names the sections and fills the header as LINK 2.50 does, puts data without a value into a section `.bss`
+and sections with names of their own apart, orders them as LINK does (code as it is met, `.bss`, `.rdata`, `.data`, `.idata`, the others as they are met, `.edata`, `.reloc`), makes
+a jump only for imported functions that are called by their own name, and numbers exports without a number after the highest one given, in the order of their names; `option sectionflags='NAME:FLAGS'` (SECTIONS of a definition file, /SECTION) keeps a section of the
+objects apart and gives it those flags. `build/front/link_words.cpp` turns the linker's messages into LINK's (LNK2005, LNK1169, LNK2001, LNK1120)
+and knows what LINK ends with after each error; options of LINK that are not done (/MERGE, /ORDER, /STUB ...) are errors.
 
 **For 16-bit programs with Microsoft's libraries:** relocations in iterated data; in Windows programs an imported function whose object names
 another segment as its frame (LINK leaves the whole address to the loader); `option upperexports` (names that objects export are written in upper
 case; exports without a number get the lowest free ones in the order of LINK's table of names, which `PlaceInLink` in `symbols/impexp.cpp`
 works out, and the tables of names are in that order too); `option likelink`, for which a library's modules are taken in the library's order, all
-pieces of a COMMON segment keep their data, a `.com` file has one frame for every offset, an alias asks for the other name only when somebody asks
+pieces of a COMMON segment keep their data, a `.com` file has one frame for every offset, offsets within the module are written in and only selectors left to the loader, an alias asks for the other name only when somebody asks
 for the alias, and a Windows module's segments have their true lengths, without the zeros at their end. The two options are WinCompiler's own `cl` command line's; nothing else gives them.
 
 **Proof.** With `CB_WLINK_CAPTURE=<folder>` (`subsystems/Build/src/capture.cpp`) every `wlink` run saves its arguments, scripts, every

@@ -12,6 +12,7 @@
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -37,11 +38,9 @@ std::vector<std::string> folders_of(std::string_view all) {
     return out;
 }
 
-}  // namespace
-
-Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
+front::Host host_in(const std::filesystem::path& folder, const Environment& variables) {
     front::Host host;
-    host.read = [&](const std::string& name) -> std::optional<std::string> {
+    host.read = [folder](const std::string& name) -> std::optional<std::string> {
         const std::filesystem::path path = folder / name;
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
@@ -49,18 +48,18 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
         if (!file) return std::nullopt;
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
-    host.write = [&](const std::string& name, const std::vector<std::uint8_t>& bytes) {
+    host.write = [folder](const std::string& name, const std::vector<std::uint8_t>& bytes) {
         std::ofstream file(folder / name, std::ios::binary);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return file.good();
     };
-    host.remove = [&](const std::string& name) {
+    host.remove = [folder](const std::string& name) {
         std::error_code error;
         std::filesystem::remove(folder / name, error);
     };
     host.standard_folders = folders_of(value_of(variables, "INCLUDE"));
     host.library_folders = folders_of(value_of(variables, "LIB"));
-    host.link = [&](const std::vector<std::string>& directives, const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& more) {
+    host.link = [folder](const std::vector<std::string>& directives, const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& more) {
         // (as a file of directives: what stands on its command line is read differently)
         std::string text;
         for (const std::string& d : directives) text += d + "\n";
@@ -79,11 +78,27 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
     host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
-    const front::Compiled made = front::compile(front::CommandLine::parse(arguments, bits == Bits::Sixteen ? front::Machine::Bits16 : front::Machine::Bits32, host.read, value_of(variables, "CL")), host);
+    return host;
+}
+
+Run run_of(const front::Compiled& made) {
     Run run;
     run.exit_code = made.exit_code;
     run.out = made.out;
     return run;
+}
+front::Machine machine_of(Bits bits) { return bits == Bits::Sixteen ? front::Machine::Bits16 : front::Machine::Bits32; }
+
+}  // namespace
+
+Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
+    const front::Host host = host_in(folder, variables);
+    return run_of(front::compile(front::CommandLine::parse(arguments, machine_of(bits), host.read, value_of(variables, "CL")), host));
+}
+
+Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
+    const front::Host host = host_in(folder, variables);
+    return run_of(front::compile(front::parse_link_line(arguments, machine_of(bits), host.read, value_of(variables, "LINK")), host));
 }
 
 }  // namespace cb::build::tools

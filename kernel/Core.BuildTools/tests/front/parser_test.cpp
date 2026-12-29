@@ -70,7 +70,7 @@ CB_TEST("front_parser.declarators", [] {
     CB_CHECK_EQ(type_of("_based(_segname(\"_CODE\")) char x[2];", "x"), "char x[2]");
     CB_CHECK_EQ(type_of("unsigned __int64 x;", "x", Target::bits32()), "unsigned __int64 x");
     CB_CHECK_EQ(type_of("int __stdcall f(int);", "f", Target::bits32()), "int _stdcall f(int)");
-    CB_CHECK_EQ(type_of("int _pascal f(int); int f(a) int a; { return a; }", "f"), "int _pascal f(int)");
+    CB_CHECK_EQ(type_of("int _pascal f(int); int _pascal f(a) int a; { return a; }", "f"), "int _pascal f(int)");
 });
 
 CB_TEST("front_parser.records", [] {

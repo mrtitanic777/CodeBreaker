@@ -340,6 +340,8 @@ static void ProcModuleEnd(Link& link)
         switch( target ) {
         case TARGET_SEG:
             if( link.StartInfo.type != START_UNDEFED ) {
+                if( link.LikeLink )
+                    return;             /* (LINK keeps the first one and says nothing) */
                 LnkMsg(link,  MILD_ERR+LOC+MSG_MULT_START_ADDRS, "12", link.StartInfo.mod->u1.source->infile->name, link.StartInfo.mod->name );
                 return;                 /* <-------- NOTE: premature return */
             }

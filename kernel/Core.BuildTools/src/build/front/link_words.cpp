@@ -1,5 +1,7 @@
 #include "build/front/link_words.hpp"
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -38,11 +40,21 @@ public:
         std::istringstream in(said);
         for (std::string line; std::getline(in, line);) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (!defined_twice(line) && !undefined(line)) out_ += line + "\n";
+            if (const auto library = between(line, "W1008: cannot open ", " : ")) return missing_library(*library);
+            if (const auto object = between(line, "E2008: cannot open ", " : ")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
+            if (const auto made = between(line, "E3008: cannot open ", " : "); made && !is_16_) return "LINK : error LNK1104: cannot open file \"" + *made + "\"\n";
+            if (!is_16_ && line.find(": exported symbol ") != std::string::npos && line.ends_with(" not found")) continue;      // (said once more as a missing name)
+            if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
+                has_start_ = false;
+                continue;
+            }
+            if (!defined_twice(line) && !not_exported(line) && !undefined(line)) out_ += line + "\n";
         }
         for (const std::string& name : unplaced_)
             if (!placed_.contains(name)) say_undefined("LINK", name);
-        if (is_16_) {
+        if (!has_start_) {
+            out_ += "LINK : fatal error L4038: program has no starting address\n";
+        } else if (is_16_) {
             if (errors_ == 1) out_ += "\nThere was 1 error detected\n";
             else if (errors_ > 1) out_ += "\nThere were " + std::to_string(errors_) + " errors detected\n";
         } else if (stops_ && !(placed_.empty() && unplaced_.empty())) {
@@ -56,6 +68,9 @@ public:
     }
 
 private:
+    std::string missing_library(const std::string& name) const {
+        return is_16_ ? "LINK : fatal error L4051: " + name + " : cannot find library\n" : "LINK : error LNK1104: cannot open file \"" + name + "\"\n";
+    }
     bool defined_twice(const std::string& line) {
         const auto name = between(line, "): redefinition of ", " ignored");
         const auto where = between(line, ": file ", ": redefinition of ");
@@ -72,6 +87,14 @@ private:
         }
         twice_ += is_error ? 1 : 0;
         errors_ += is_error ? 1 : 0;
+        return true;
+    }
+    bool not_exported(const std::string& line) {
+        const auto name = between(line, ": exported symbol ", " not found");
+        if (!name || !is_16_) return false;
+        out_ += "LINK : error L2022: " + *name + " : export undefined\n";
+        placed_.insert(*name);
+        ++errors_;
         return true;
     }
     // Each place that wants the name comes first, then that the name is nowhere.
@@ -93,7 +116,7 @@ private:
     }
 
     std::string program_, out_;
-    bool is_16_ = false, stops_ = false;
+    bool is_16_ = false, stops_ = false, has_start_ = true;
     int twice_ = 0, errors_ = 0;
     std::set<std::string> placed_, unplaced_;
 };
@@ -101,5 +124,15 @@ private:
 }  // namespace
 
 std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16) { return Translation(program, is_16).run(said); }
+
+int exit_code_of_link(const std::string& words) {
+    // (measured, each of them: the last error's place among LINK's messages)
+    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1120", 24}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1147", 43}, {"1169", 64}, {"1561", 94}};
+    constexpr std::string_view kError = " : error LNK";
+    const std::size_t at = words.rfind(kError);
+    if (at == std::string::npos) return 2;
+    const auto known = kCodes.find(std::string_view(words).substr(at + kError.size(), 4));
+    return known == kCodes.end() ? 2 : known->second;
+}
 
 }  // namespace cb::build::front
