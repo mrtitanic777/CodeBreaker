@@ -130,6 +130,8 @@ struct ArrayType : Type {
     static bool is(TypeKind k) { return k == TypeKind::Array; }
 };
 
+struct CallRules;       // (call_rules.hpp)
+
 struct FunctionType : Type {
     QualifiedType result;
     std::vector<QualifiedType> parameters;  // as the function sees them: an array is a pointer by now
@@ -140,6 +142,7 @@ struct FunctionType : Type {
     Qualifiers of_this;                     // a member function's `const`, `volatile`, and _near or _far for `this`
     bool throws_listed = false;             // `throw(...)` stands after it
     std::vector<QualifiedType> throws;
+    const CallRules* rules = nullptr;       // #pragma aux with a type's name
     FunctionType() : Type(TypeKind::Function) {}
     static bool is(TypeKind k) { return k == TypeKind::Function; }
 };

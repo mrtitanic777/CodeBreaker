@@ -128,3 +128,32 @@ CB_TEST("front_compile.what_is_wrong_is_said", [] {
     CB_CHECK_EQ(refused.exit_code, 2);
     CB_CHECK(refused.written.empty());
 });
+
+// What changes the code and is not known is refused, not passed over.
+CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
+    const auto source = [](const std::string& text) { return std::map<std::string, std::string>{{"a.c", text}, {"a.cpp", text}}; };
+    for (const char* o : {"/Gh", "/NDX", "/Zr", "/Zc", "/Oq", "/Ashd", "/H8", "/vmg"}) {
+        const Done d = run({"/c", o, "a.c"}, source("int a = 1;\n"));
+        CB_CHECK_EQ(d.exit_code, 2);
+        CB_CHECK(d.written.empty());
+        CB_CHECK(d.out.find("not compiled: the switch '" + std::string(o) + "'") != std::string::npos);
+    }
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(on)\nint a = 1;\n")).exit_code, 2);
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(off)\n#pragma page(1)\nint a = 1;\n")).out, "a.c\n");
+    CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(on)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma nothing_known(1)\nint a = 1;\n")).out, "a.c\na.c(1) : warning C4068: unknown pragma\n");
+    // a rule of how a function is called that is not understood
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);
+});
+
+CB_TEST("front_compile.memory_models_by_their_letters", [] {
+    const auto model = [](const char* o) { return Target::of_switches(o, Machine::Bits16); };
+    CB_CHECK(model("/Asnd").model == Model::Small && model("/Alnd").model == Model::Medium && model("/Asfd").model == Model::Compact && model("/Alhd").model == Model::Huge);
+    CB_CHECK(model("/Alfw").model == Model::Large && model("/Alfw").stack_is_elsewhere);
+    CB_CHECK(model("/Alnu").loads_ds);
+    const std::string macros = "#ifdef _WINDLL\n1\n#elif defined(_WINDOWS)\n2\n#endif\n";
+    const auto preprocessed = [&](const char* o) { return run({"/EP", o, "a.c"}, {{"a.c", macros}}).out; };
+    CB_CHECK(preprocessed("/GD").find('1') != std::string::npos);
+    for (const char* o : {"/GA", "/Gw", "/GW"}) CB_CHECK(preprocessed(o).find('2') != std::string::npos);
+    CB_CHECK(preprocessed("/GEf").find('2') == std::string::npos);
+});

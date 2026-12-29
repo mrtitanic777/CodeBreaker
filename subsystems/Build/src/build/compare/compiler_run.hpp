@@ -51,6 +51,7 @@ Verdict difference(const RandomProgram& program, std::string_view switches, cons
 
 // The programs of a folder, each NAME.c or NAME.cpp (our own front end compiles that) with the switches its first line names (compiler_compare.hpp), `unsigned results[N]` and `void _far start(void)`:
 // what each puts there beside NAME.results, where what Microsoft's compiler makes of it did (`microsoft`: its folder; that record is made anew first).
+// Each is run as its switches say, in small steps, and without optimization (/Od), which gives the same.
 // A line for each program that does another thing, or that our own generator does not take whole.
 struct ProgramsRun {
     std::size_t programs = 0;

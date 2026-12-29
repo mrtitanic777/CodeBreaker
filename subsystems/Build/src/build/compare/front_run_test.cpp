@@ -12,7 +12,7 @@ namespace run = cb::build::compare;
 
 CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
     const auto folder = cb::testing::data_path("build/testdata/front");
-    for (const char* name : {"statements", "expressions"}) {
+    for (const char* name : {"statements", "expressions", "values16", "registers16"}) {
         run::RandomProgram program;
         program.source = cb::fs::read_text(folder / (std::string(name) + ".c"));
         std::vector<std::uint16_t> right;

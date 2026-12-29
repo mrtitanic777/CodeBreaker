@@ -481,6 +481,7 @@ MachineCode make_code(Function& f) {
         }
         if (next < 0) break;
         wanted.push_back(next);
+        f.looked_at += best.body->code.size();
         Attempt now;
         std::size_t with = 0;
         try {
@@ -518,6 +519,7 @@ MachineCode make_code(Function& f) {
         std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return left[a] > left[b]; });
         for (const std::size_t i : order) {
             effort += best.body->code.size();
+            f.looked_at += best.body->code.size();
             if (effort > kEffort) break;
             if (!may[i] || f.locals[i].stays || (f.locals[i].passed >= 0 && stays[i] == kNoReg)) continue;
             std::vector<int> other = wanted;
@@ -543,10 +545,13 @@ MachineCode make_code(Function& f) {
 // The shortest code for a function whose C is not the original's own (Function::shortest).
 Result shortest(const Function& function) {
     Result best;
+    constexpr std::size_t kMostLookedAt = 1'000'000;   // (a function of thousands of statements is not made in every way)
+    std::size_t looked_at = 0;
     std::uint32_t chains = 0;
     int chains_found = 0;
     bool has_stepped = false;
     const auto attempt_with = [&](bool further, bool originals, bool every_local, bool steps_pointers = true) {
+        if (best.made && looked_at > kMostLookedAt) return false;
         Function f = copy_of(function);
         f.chains = chains;
         f.steps_pointers = steps_pointers;
@@ -555,6 +560,7 @@ Result shortest(const Function& function) {
         f.tries_every_local = every_local;
         try {
             MachineCode made = make_code(f);
+            looked_at += f.looked_at;
             chains_found = f.chains_found;
             has_stepped = has_stepped || f.has_stepped;
             if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;

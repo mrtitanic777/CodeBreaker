@@ -30,6 +30,11 @@ namespace {
 void put_label_fixup( BackRun& back, label_handle label, segment_id segid, const Fixup& f )
 {
     TellKeepLabel( back, label );
+    if( f.kind == Fixup::Kind::Segment ) {
+        OutReloc( back, segid, F_BASE, false );
+        OutDataShort( back, 0 );
+        return;
+    }
     OutReloc( back, segid, F_OFFSET, f.kind == Fixup::Kind::NearCall );
     OutLblPatch( back, label, F_OFFSET, static_cast<offset>( f.plus ) );
 }
@@ -53,6 +58,11 @@ void put_fixup( BackRun& back, cg_sym_handle function, const Fixup& f, const std
     }
     if( !UseImportForm( back, FEAttr( *back.front, symbol ) ) ) {
         put_label_fixup( back, FEBack( *back.front, symbol )->lbl, FESegID( *back.front, symbol ), f );
+        return;
+    }
+    if( f.kind == Fixup::Kind::Segment ) {
+        OutImport( back, symbol, F_BASE, false );
+        OutDataShort( back, 0 );
         return;
     }
     OutImport( back, symbol, F_OFFSET, f.kind == Fixup::Kind::NearCall );
@@ -86,7 +96,7 @@ unsigned write_own_code( BackRun& back, void* function, const MachineCode& code,
         plain( f.at );
         SetUpObj( back, false );
         put_fixup( back, self, f, names );
-        at += 4;
+        at += f.kind == Fixup::Kind::Segment ? 2 : 4;
     }
     plain( code.bytes.size() );
     // the next function starts at an address in sixteens (/O2), or behind this one (/O1)

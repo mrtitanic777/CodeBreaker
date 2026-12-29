@@ -1,6 +1,8 @@
 #include "build/codegen16/quick_frame.hpp"
 
 #include <algorithm>
+#include <initializer_list>
+#include <memory>
 #include <utility>
 
 namespace cb::build::codegen16 {
@@ -95,11 +97,43 @@ void go_over(std::vector<Ins>& code, int labels) {
     code = std::move(out);
 }
 
+// (bytes that need no more said about them)
+Ins plain(std::initializer_list<std::uint8_t> bytes) {
+    InlineCode code;
+    code.bytes = bytes;
+    Ins ins = make(Mop::Call);
+    ins.code = std::make_shared<const InlineCode>(std::move(code));
+    return ins;
+}
+
+// The variables' places in what refers to them.
+void put_places_in(Ins& ins, const std::vector<std::int32_t>& places) {
+    for (Operand* o : {&ins.a, &ins.b})
+        if (o->is_memory() && o->local >= 0) {
+            o->value += places[static_cast<std::size_t>(o->local)];
+            o->local = -1;
+        }
+    if (!ins.code || ins.code->in_frame.empty()) return;
+    InlineCode placed = *ins.code;
+    for (const InlineCode::InFrame& o : placed.in_frame) {
+        const std::int32_t at = places[static_cast<std::size_t>(o.local)] + o.plus;
+        placed.bytes[o.at] = static_cast<std::uint8_t>(at);
+        placed.bytes[o.at + 1] = static_cast<std::uint8_t>(at >> 8);
+    }
+    placed.in_frame.clear();
+    ins.code = std::make_shared<const InlineCode>(std::move(placed));
+}
+
 }  // namespace
 
 MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vector<Reg>& in_register) {
-    const bool windows = f.windows_entry && f.far_code;
-    const bool ds_first = windows || (f.load_ds && f.stack_check != 0);   // DS is pushed above the variables
+    const bool naked = f.entry == Entry::Naked, interrupt = f.entry == Entry::Interrupt, saves_all = interrupt || f.entry == Entry::SavesRegisters;
+    const bool usual = !naked && !saves_all, windows = usual && f.windows_entry && f.far_code;
+    const bool sets_ds = usual && !windows && f.ds_from != Function::DsFrom::Nothing, loads_ds = !naked && f.load_ds;   // (AX has it before the frame is made, or it is loaded then)
+    const bool marked = windows || (usual && f.marked && f.far_code);
+    const SymbolId stack_check = interrupt || naked ? 0 : f.stack_check;
+    const bool ds_first = windows || ((loads_ds || sets_ds) && stack_check != 0);   // DS is pushed above the variables
+    const bool ds_later = (loads_ds || sets_ds) && !ds_first;
     if (f.processor >= 3) go_over(code, f.labels);
 
     // a word that is not used, then the variables, downwards; under DS there are two more
@@ -111,9 +145,11 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
         places[i] = -end;
         room = std::max(room, end);
     };
+    constexpr std::int32_t kSaved = 18;   // (what is pushed of the registers beside BP)
+    const std::int32_t to_parameters = interrupt ? 0 : (f.far_code ? 6 : 4) + (saves_all ? kSaved : 0);
     for (std::size_t i = f.locals.size(); i-- > 0;)
         if (f.locals[i].parameter && f.locals[i].passed >= 0) put(i, ends[0]);
-        else if (f.locals[i].parameter) places[i] = f.locals[i].offset + (f.far_code ? 6 : 4);
+        else if (f.locals[i].parameter) places[i] = f.locals[i].offset + to_parameters;
     for (std::size_t b = 0; b < f.blocks.size(); ++b) {
         if (f.blocks[b] >= 0) ends[b] = ends[static_cast<std::size_t>(f.blocks[b])];
         for (std::size_t i = 0; i < f.locals.size(); ++i)
@@ -123,86 +159,120 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
         if (f.locals[i].block < 0) put(i, room);
 
     std::vector<Ins> out;
+    if (naked) {
+        for (Ins& ins : code) {
+            put_places_in(ins, places);
+            out.push_back(std::move(ins));
+        }
+        return encode(out, f.labels, f.processor);
+    }
     const auto load_ds = [&] {
         out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
         out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
     };
-    if (windows) {
+    const auto ds_from_ax = [&] { out.push_back(make(Mop::Mov, 2, in(DS), in(AX))); };
+    const auto make_room = [&] {
+        Ins& less = out.emplace_back(make(Mop::Sub, 2, in(SP), immediate(room)));
+        less.full = true;
+    };
+    if ((windows && f.takes_ds) || (sets_ds && f.ds_from == Function::DsFrom::Ds)) {
         out.push_back(make(Mop::Mov, 2, in(AX), in(DS)));
         out.push_back(make(Mop::Nothing));
-        out.push_back(make(Mop::Inc, 2, in(BP)));
-    }
-    if (!ds_first && f.stack_check == 0 && f.processor >= 1) out.push_back(make(Mop::Enter, 2, immediate(room)));
+    } else if (sets_ds) out.push_back(make(Mop::Mov, 2, in(AX), f.ds_from == Function::DsFrom::Stack ? in(SS) : segment_of(f.data_segment)));
+    if (marked) out.push_back(make(Mop::Inc, 2, in(BP)));
+    if (usual && !marked && !ds_first && stack_check == 0 && f.processor >= 1) out.push_back(make(Mop::Enter, 2, immediate(room)));
     else {
-        out.push_back(make(Mop::Push, 2, in(BP)));
+        if (saves_all) out.push_back(f.processor >= 1 ? plain({0x60, 0x1E, 0x06}) : plain({0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x1E, 0x06}));   // (AX, CX, DX, BX, SP, BP, SI, DI, DS, ES)
+        else out.push_back(make(Mop::Push, 2, in(BP)));
         out.push_back(make(Mop::Mov, 2, in(BP), in(SP)));
-        if (windows) {
+        if (ds_first) {
             out.push_back(make(Mop::Push, 2, in(DS)));
-            out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
-        } else if (ds_first) {
-            out.push_back(make(Mop::Push, 2, in(DS)));
-            load_ds();
+            if (sets_ds || (windows && f.takes_ds)) ds_from_ax();
+            else if (!windows) load_ds();
         }
-        if (f.stack_check) {
+        if (stack_check != 0) {
             out.push_back(make(Mop::Mov, 2, in(f.check_by_cx ? CX : AX), immediate(room)));
             Ins& check = out.emplace_back(make(Mop::Call));
-            check.symbol = f.stack_check;
+            check.symbol = stack_check;
             check.far_call = f.far_routines;
-        } else {
-            Ins& less = out.emplace_back(make(Mop::Sub, 2, in(SP), immediate(room)));
-            less.full = true;
+        } else make_room();
+    }
+    std::vector<Reg> saved;
+    const auto gives = [&](Reg r) { return r == static_cast<Reg>(f.gives_low) || r == static_cast<Reg>(f.gives_high); };
+    if (usual) {
+        if (f.saves_si_di)
+            for (const Reg r : {SI, DI})
+                if (!gives(r)) saved.push_back(r);
+        for (const Reg r : {AX, CX, DX, BX, ES}) {
+            if ((f.keeps & bit(r)) == 0 || gives(r)) continue;
+            const bool is_written = (r == AX && loads_ds) || std::ranges::any_of(code, [&](const Ins& ins) { return std::ranges::count(effects_of(ins).writes, r) != 0; });
+            if (is_written) saved.push_back(r);
         }
     }
-    int saved = 0;   // bytes
-    if (f.saves_si_di) {
-        out.push_back(make(Mop::Push, 2, in(SI)));
-        out.push_back(make(Mop::Push, 2, in(DI)));
-        saved = 4;
-    }
-    if (f.load_ds && (windows || !ds_first)) {
-        if (!windows) {
-            out.push_back(make(Mop::Push, 2, in(DS)));
-            saved += 2;
-        }
-        load_ds();
-    }
+    for (const Reg r : saved) out.push_back(make(Mop::Push, 2, in(r)));
+    if (ds_later) out.push_back(make(Mop::Push, 2, in(DS)));
     // parameters that come in registers go to their places, the last one first; those that have SI or DI go there
-    for (std::size_t i = f.locals.size(); i-- > 0;) {
+    // (after the others, when one comes in SI or DI itself; and all before AX is used for DS)
+    const auto arrive = [&](std::size_t i, bool to_registers) {
         const Local& l = f.locals[i];
-        if (!l.parameter || l.passed < 0) continue;
+        if (!l.parameter || l.passed < 0 || (in_register[i] != kNoReg) != to_registers) return;
         const auto from = static_cast<Reg>(l.passed);
-        if (in_register[i] != kNoReg) out.push_back(make(Mop::Mov, 2, in(in_register[i]), in(from)));
+        if (to_registers) out.push_back(make(Mop::Mov, 2, in(in_register[i]), in(from)));
         else if (l.size == 1) out.push_back(make(Mop::Mov, 1, from_bp(places[i]), in(from, Operand::Part::Low)));
         else out.push_back(make(Mop::Mov, 2, from_bp(places[i]), in(from)));
         if (l.size == 4) out.push_back(make(Mop::Mov, 2, from_bp(places[i] + 2), in(DX)));
+    };
+    const bool in_indexes = std::ranges::any_of(f.locals, [](const Local& l) { return l.passed == SI || l.passed == DI; });
+    for (std::size_t i = f.locals.size(); i-- > 0;) {
+        arrive(i, false);
+        if (!in_indexes) arrive(i, true);
     }
+    if (in_indexes)
+        for (std::size_t i = f.locals.size(); i-- > 0;) arrive(i, true);
+    if (ds_later && sets_ds) ds_from_ax();
+    if (loads_ds && (windows || ds_later)) load_ds();
+    if (interrupt) out.push_back(plain({0xFC}));   // cld
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].parameter && f.locals[i].passed < 0 && in_register[i] != kNoReg) out.push_back(make(Mop::Mov, 2, in(in_register[i]), from_bp(places[i])));
 
     for (Ins& ins : code) {
-        for (Operand* o : {&ins.a, &ins.b})
-            if (o->is_memory() && o->local >= 0) {
-                o->value += places[static_cast<std::size_t>(o->local)];
-                o->local = -1;
-            }
+        put_places_in(ins, places);
         out.push_back(std::move(ins));
     }
 
-    if (f.loses_sp) out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-(room + (ds_first ? 2 : 0) + saved))));
-    if (f.load_ds && !ds_first) out.push_back(make(Mop::Pop, 2, in(DS)));
-    if (f.saves_si_di) {
-        out.push_back(make(Mop::Pop, 2, in(DI)));
-        out.push_back(make(Mop::Pop, 2, in(SI)));
+    if (saves_all) {
+        constexpr std::int32_t kSavedAx = 18, kSavedDx = 14;
+        if (!interrupt && f.result != Type::Void) {
+            out.push_back(make(Mop::Mov, 2, from_bp(kSavedAx), in(AX)));
+            if (size_of(f.result) == 4) out.push_back(make(Mop::Mov, 2, from_bp(kSavedDx), in(DX)));
+        }
+        if (ds_first) {
+            out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-2)));
+            out.push_back(make(Mop::Pop, 2, in(DS)));
+        } else out.push_back(make(Mop::Mov, 2, in(SP), in(BP)));
+        out.push_back(f.processor >= 1 ? plain({0x07, 0x1F, 0x61}) : plain({0x07, 0x1F, 0x5F, 0x5E, 0x5D, 0x5B, 0x5B, 0x5A, 0x59, 0x58}));
+        if (interrupt) {
+            out.push_back(plain({0xCF}));   // iret
+            return encode(out, f.labels, f.processor);
+        }
+    } else {
+        if (f.gives_high >= 0) {
+            for (const Reg r : {DX, AX}) out.push_back(make(Mop::Push, 2, in(r)));
+            for (const int r : {f.gives_low, f.gives_high}) out.push_back(make(Mop::Pop, 2, in(static_cast<Reg>(r))));
+        } else if (f.gives_low >= 0 && static_cast<Reg>(f.gives_low) != AX) out.push_back(make(Mop::Mov, 2, in(static_cast<Reg>(f.gives_low)), in(AX)));
+        if (f.loses_sp) out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-(room + (ds_first || ds_later ? 2 : 0) + 2 * static_cast<std::int32_t>(saved.size())))));
+        if (ds_later) out.push_back(make(Mop::Pop, 2, in(DS)));
+        for (auto r = saved.rbegin(); r != saved.rend(); ++r) out.push_back(make(Mop::Pop, 2, in(*r)));
+        if (ds_first) {
+            out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-2)));
+            out.push_back(make(Mop::Pop, 2, in(DS)));
+            out.push_back(make(Mop::Pop, 2, in(BP)));
+        } else if (f.processor < 1 || marked) {
+            out.push_back(make(Mop::Mov, 2, in(SP), in(BP)));
+            out.push_back(make(Mop::Pop, 2, in(BP)));
+        } else out.push_back(make(Mop::Leave));
+        if (marked) out.push_back(make(Mop::Dec, 2, in(BP)));
     }
-    if (ds_first) {
-        out.push_back(make(Mop::Lea, 2, in(SP), from_bp(-2)));
-        out.push_back(make(Mop::Pop, 2, in(DS)));
-        out.push_back(make(Mop::Pop, 2, in(BP)));
-        if (windows) out.push_back(make(Mop::Dec, 2, in(BP)));
-    } else if (f.processor < 1) {
-        out.push_back(make(Mop::Mov, 2, in(SP), in(BP)));
-        out.push_back(make(Mop::Pop, 2, in(BP)));
-    } else out.push_back(make(Mop::Leave));
     Ins leave = make(Mop::Return);
     leave.far_call = f.far_code;
     leave.pops = f.pops;

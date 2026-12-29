@@ -1,0 +1,85 @@
+// What `#pragma aux` says of how a function is called (build/front/call_rules.hpp).
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "build/codegen16/codegen16.hpp"
+#include "build/front/call_rules.hpp"
+#include "build/front/compile.hpp"
+#include "core/testing.hpp"
+
+using namespace cb::build::front;
+
+namespace {
+
+RegisterSet set_of(std::initializer_list<const char*> names) {
+    RegisterSet s;
+    for (const char* n : names) s.add(RegisterSet::named(n, true).value());
+    return s;
+}
+
+struct Made {
+    std::string said;
+    std::string object;
+    bool has(std::initializer_list<int> bytes) const {
+        std::string b;
+        for (const int v : bytes) b += static_cast<char>(v);
+        return object.find(b) != std::string::npos;
+    }
+    bool has(const std::string& text) const { return object.find(text) != std::string::npos; }
+};
+Made made_of(const std::string& source) {
+    Made made;
+    Host host;
+    host.read = [&](const std::string& path) { return path == "a.c" ? std::optional(source) : std::nullopt; };
+    host.write = [&](const std::string&, const std::vector<std::uint8_t>& bytes) {
+        made.object.assign(bytes.begin(), bytes.end());
+        return true;
+    };
+    host.generators_16.optimizing = [](cb::build::codegen16::Function& f) { return cb::build::codegen16::generate(f); };
+    made.said = compile(CommandLine::parse({"/c", "/Zl", "/AS", "/G2s", "/Oxs", "a.c"}, Machine::Bits16, host.read), host).out;
+    return made;
+}
+
+}  // namespace
+
+CB_TEST("front_call_rules.a_value_finds_its_registers", [] {
+    using R = RegisterSet;
+    const auto long_one = place_in_registers(set_of({"dx", "ax"}), 4);
+    CB_CHECK(long_one && long_one->words == (std::vector<int>{R::kAX, R::kDX}));
+    const auto byte = place_in_registers(set_of({"al"}), 1);
+    CB_CHECK(byte && byte->words == std::vector<int>{R::kAX} && !byte->upper_half);
+    CB_CHECK(!place_in_registers(set_of({"ax"}), 4));
+    bool leaves_a_choice = false;
+    try {
+        (void)place_in_registers(set_of({"ax", "bx"}), 2);
+    } catch (const std::invalid_argument&) {
+        leaves_a_choice = true;
+    }
+    CB_CHECK(leaves_a_choice);
+    CB_CHECK(!RegisterSet::named("nothing", true));
+});
+
+CB_TEST("front_call_rules.code_is_done_in_the_place_of_a_call", [] {
+    const Made bytes = made_of("unsigned char in(unsigned); \n#pragma aux in = 0xEC parm [dx] value [al];\nunsigned char f(unsigned p) { return in(p); }\n");
+    CB_CHECK_EQ(bytes.said, std::string("a.c\n"));
+    CB_CHECK(bytes.has({0xEC}) && !bytes.has("_in"));
+    const Made lines = made_of("unsigned g(unsigned);\n#pragma aux g = \"not ax\" \"neg ax\" parm [ax] value [ax] modify exact [ax];\nunsigned f(unsigned p) { return g(p); }\n");
+    CB_CHECK_EQ(lines.said, std::string("a.c\n"));
+    CB_CHECK(lines.has({0xF7, 0xD0, 0xF7, 0xD8}));
+});
+
+CB_TEST("front_call_rules.a_name_has_its_pattern", [] {
+    const Made m = made_of("int _pascal f(int);\n#pragma aux f \"x_*\" parm [ax] value [ax];\nint g(int a) { return f(a); }\n");
+    CB_CHECK_EQ(m.said, std::string("a.c\n"));
+    CB_CHECK(m.has("x_f"));
+});
+
+CB_TEST("front_call_rules.what_is_not_understood_is_refused", [] {
+    for (const char* rule : {"f nonsense [ax]", "f parm [nothing]", "f = \"no_such_instruction ax\"", "f parm [ax", "f value [ax bx]"}) {
+        const Made m = made_of("int f(int);\n#pragma aux " + std::string(rule) + ";\nint g(int a) { return f(a); }\n");
+        CB_CHECK(m.said.find("error") != std::string::npos);
+        CB_CHECK(m.object.empty());
+    }
+});

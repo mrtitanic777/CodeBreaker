@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "build/front/arena.hpp"
@@ -33,6 +34,7 @@ struct Unit {
     Scope* file_scope;
     std::vector<ValueDeclaration*> defined;     // the functions and variables of the object file, in the order of the source
     std::vector<LinkerComment> comments;
+    std::unordered_map<Name, const CallRules*> call_rules;      // #pragma aux with the name of a function or a variable
 };
 
 }  // namespace cb::build::front

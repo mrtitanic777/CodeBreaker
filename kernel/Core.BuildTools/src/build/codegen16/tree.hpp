@@ -238,6 +238,7 @@ struct Function {
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
     bool steps_pointers = true;     // arrays in loops are reached through pointers that move along (step_pointers.hpp) ...
     bool has_stepped = false;       // ... and one was
+    std::size_t looked_at = 0;      // the instructions of every version made of it
     bool tries_every_local = false; // any local may get a register that makes the code shorter
     bool in_small_steps = false;    // each value is worked out by itself and waits in the frame (small_steps.hpp)
     std::uint32_t chains = 0;       // which chains of tests of one value become a switch, a bit for each (rebuilt_switches.hpp)

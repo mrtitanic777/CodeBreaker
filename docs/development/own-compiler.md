@@ -94,6 +94,9 @@ every step, because the same bytes on small functions do not prove the others ri
 
 ## Whole modules
 
+`CB_OWN_FRONT=1` has the builds of 16-bit and 32-bit modules read the C with WinCompiler's own front end as well (`subsystems/Build/src/own_front.cpp` turns wcc's switches into cl's).
+It is off by default. The check for variables that are never given a value still uses Open Watcom's compiler.
+
 `CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) use WinCompiler. It is off by default. `CB_OWN_CODE_WHY=1` names each
 function our generator does not take, and why.
 
@@ -166,6 +169,7 @@ writes; it has not been read. The tree is walked once, statement by statement. V
 registers until something else needs those, and then in new words of the frame, so it never runs out of registers. `quick_order.cpp` puts the test of a loop at its
 bottom; the front end gives each switch a label at its end, where its tests stand, and a jump past each `else`. `quick_frame.cpp` makes the frame, the entry and the
 exit and, for the 80386 alone, goes over the code once more. The machine code is written by the encoder of the other generator.
+What it refuses (floating point, entries for Windows, calls with rules of their own) the adapter makes as with optimization: right, but not Microsoft's bytes.
 
 Not as Microsoft's:
 
@@ -173,6 +177,11 @@ Not as Microsoft's:
 - The segment of a far variable is a number in the instruction, not a word of `CONST`.
 - `/Od` with `/Oi` or `/f-`, for which Microsoft C uses its other generator without optimization.
 - Which jumps are short with `/G3`: ours are all that can be.
+- Floating point: right, but with the steps of the other generator (`floats.cpp`). Microsoft compares by a routine of the library and exchanges the two on top of the stack.
+- Where a bit field is assigned to and its value is used as well: `Q23.EXE` gives that value without its sign, which is wrong; ours has it.
+- A variable that assembly names is reached with 16 bits of displacement.
+
+What Microsoft C recorded for the programs in `testdata/programs16` is also what their code does without optimization; the tests run them that way too.
 
 ## Longs with `/G3`
 

@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -215,8 +217,10 @@ Statement* Parser::parse_statement() {
         next();
         auto* s = make<ForStatement>(t.at);
         expect(Mark::LeftParenthesis);
+        std::optional<InScope> own;     // (C of today: a variable declared here is the loop's)
+        if (!unit_.target.is_cpp() && starts_type()) own.emplace(*this, new_scope(ScopeKind::Block));
         if (!accept(Mark::Semicolon)) {
-            if (unit_.target.is_cpp() && starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) {
+            if (starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) {
                 s->first = parse_declaration_statement();
             } else {
                 auto* first = make<ExpressionStatement>(peek().at);
@@ -374,6 +378,29 @@ FieldDeclaration* Parser::member_of_assembly(const QualifiedType& record, const 
         found = f;
     }
     return found;
+}
+
+AssemblyLine Parser::line_of_assembly(const std::string& text, Position at) {
+    AssemblyLine out;
+    out.at = at;
+    out.text = text;
+    const auto is_of_name = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$' || c == '@'; };
+    for (std::size_t i = 0, words = 0; i < text.size();) {
+        if (!is_of_name(text[i])) {
+            ++i;
+            continue;
+        }
+        const std::size_t first = i;
+        while (i < text.size() && is_of_name(text[i])) ++i;
+        const std::string word = text.substr(first, i - first);
+        // (the first word is the instruction)
+        if (words++ == 0 || std::isdigit(static_cast<unsigned char>(word[0])) != 0 || is_register(word) || is_operator(word)) continue;
+        if (Declaration* d = find(unit_.arena.name(word))) {
+            d->is_used = true;
+            out.uses.push_back({static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(i), d});
+        }
+    }
+    return out;
 }
 
 Statement* Parser::parse_assembly() {

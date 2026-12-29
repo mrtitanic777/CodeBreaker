@@ -184,7 +184,8 @@ private:
 
 class Adapter {
 public:
-    Adapter( FrontRun& front, SYM_HANDLE function ) : front_( front ), function_( function ) {}
+    // `may_be_quick`: a function that is not to be optimized is made by the generator for those (codegen16/quick.hpp), else as any other.
+    Adapter( FrontRun& front, SYM_HANDLE function, bool may_be_quick ) : front_( front ), function_( function ), may_be_quick_( may_be_quick ) {}
 
     TREEPTR run( TREEPTR tree )
     {
@@ -493,7 +494,7 @@ private:
             f_.stack_check = library_routine( f_.check_by_cx ? ( big_code() ? "_aFrchkstk" : "_aNrchkstk" ) : big_code() ? "_aFchkstk" : "_aNchkstk" );
         }
         f_.windows_entry = windows_ || ( far_ && !in_registers && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
-        f_.quick = ( front_.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0;
+        f_.quick = may_be_quick_ && ( front_.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0;
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
         f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;   // (-oh)
@@ -1947,6 +1948,7 @@ private:
 
     FrontRun& front_;
     SYM_HANDLE function_;
+    const bool may_be_quick_;
     own::Function f_;
     own::TreeBuilder trees_{ f_ };
     Type result_ = Type::Void;
@@ -1997,7 +1999,14 @@ TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
     const OPNODE& node = function->right->op;
     if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );
     try {
-        return( Adapter( front, node.u2.func.sym_handle ).run( function ) );
+        if( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) {
+            try {
+                return( Adapter( front, node.u2.func.sym_handle, true ).run( function ) );
+            } catch( const std::exception& e ) {
+                if( tells ) std::fprintf( stderr, "%s: made as with optimization: %s\n", SymGetPtr( front, node.u2.func.sym_handle )->name, e.what() );
+            }
+        }
+        return( Adapter( front, node.u2.func.sym_handle, false ).run( function ) );
     } catch( const std::exception& e ) {
         if( tells ) std::fprintf( stderr, "%s: %s\n", SymGetPtr( front, node.u2.func.sym_handle )->name, e.what() );
         if( alone ) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 #include <string_view>
 
 namespace cb::build::front {
@@ -50,6 +51,20 @@ std::vector<std::string> words_of(std::string_view text) {
     return out;
 }
 
+// A switch that would change the code, and is not known here: it is refused.
+bool is_beyond(std::string_view o, bool is_16) {
+    const auto starts = [&](std::initializer_list<std::string_view> all) { return std::ranges::any_of(all, [&](std::string_view s) { return o.starts_with(s); }); };
+    const auto has = [&](char c) { return o.find(c) != std::string_view::npos; };
+    if (starts({"Gh", "GT", "GZ"})) return true;                                // (a call of _penter, thread variables of fibers, checks while it runs)
+    if (starts({"Zr", "Zc", "Zg", "Mq"})) return true;                          // (checked pointers, _pascal names of any case, prototypes alone, QuickWin)
+    if (starts({"ND", "NM", "NQ", "NV", "vm", "vd"})) return o != "vmb" && o != "vd1";      // (names of segments; how a pointer to a member is made)
+    if (o.starts_with('H') && o.size() > 1 && o[1] >= '0' && o[1] <= '9') return true;      // (names cut off)
+    if (o.starts_with("QI")) return !o.ends_with('-');                          // (checks for the first Pentiums)
+    if (is_16 && o.starts_with('O') && has('q')) return true;            // (p-code)
+    if (is_16 && o.starts_with('A')) return has('h') && (has('s') || !has('l'));    // (near code and huge data)
+    return false;
+}
+
 class Reading {
 public:
     Reading(CommandLine& out, Machine machine) : out_(out), machine_(machine) {}
@@ -78,6 +93,7 @@ public:
             else if (option.starts_with("U")) out_.definitions.push_back("!" + text(1));
             else if (option.starts_with("Tc") || option.starts_with("Tp")) out_.sources.push_back({text(2), option[1] == 'c' ? Language::C : Language::Cpp});
             else if (option.starts_with("NT")) out_.module.code_segment = text(2);
+            else if (option.starts_with("NC") && machine_ == Machine::Bits16) out_.module.code_class = text(2);
             else one(option);
         }
         finish();
@@ -102,6 +118,11 @@ private:
     }
 
     void one(std::string_view o) {
+        if (is_beyond(o, machine_ == Machine::Bits16)) {
+            out_.said.push_back("Command line error D2021 : not compiled: the switch '/" + std::string(o) + "'");
+            return;
+        }
+        if (o == "vmb" || o == "vd1") return;       // (what is done without them)
         switch (o[0]) {
         case 'A': case 'G': case 'O': case 'J': code_ += " /" + std::string(o); return;
         case 'E': case 'P':
@@ -112,6 +133,7 @@ private:
         case 'F':
             if (o.starts_with("Fo")) out_.object = o.substr(2);
             else if (o.starts_with("Fi")) out_.preprocessed = o.substr(2);
+            else if (o.starts_with("FP")) code_ += " /" + std::string(o);
             return;                                                 // (/Fe, /Fm: the linker's; /Fa, /Fc, /Fd, /Fp, /Fr: files that are not made)
         case 'M':
             if (o.starts_with("MT")) library_ = "LIBCMT";

@@ -107,4 +107,50 @@ CB_TEST("codegen32.the_stack_after_alloca_is_kept_for_a_handler", [] {
     CB_CHECK(refused);
 });
 
+// __asm: a place in the frame and a jump take 1 byte where that is enough, and only the registers it writes are saved.
+CB_TEST("codegen32.code_in_its_place_is_as_short_as_it_can_be", [] {
+    const auto made = [](int size) {
+        InPlaceCode code;
+        // mov ebx,[near] / mov ebx,[far] / jnz 0 / mov ax,seg s / loop 0
+        code.bytes = {0x8B, 0x9D, 0, 0, 0, 0, 0x8B, 0x9D, 0, 0, 0, 0, 0x0F, 0x85, 0, 0, 0, 0, 0x66, 0xB8, 0, 0, 0xE2, 0};
+        for (int i = 0; i < 2; ++i) {
+            InPlaceCode::Patch& p = code.patches.emplace_back();
+            p.at = 2 + 6 * static_cast<std::size_t>(i);
+            p.local = i;
+            p.modrm = 1;
+        }
+        InPlaceCode::Patch& jump = code.patches.emplace_back();
+        jump.at = 14;
+        jump.label = 0;
+        jump.shortens = true;
+        InPlaceCode::Patch& segment = code.patches.emplace_back();
+        segment.at = 20;
+        segment.symbol = 1;
+        segment.section = true;
+        InPlaceCode::Patch& loop = code.patches.emplace_back();
+        loop.at = 23;
+        loop.label = 0;
+        loop.size = 1;
+        code.writes = 1U << EBX;
+        Function f;
+        f.optimize = true;
+        f.labels = 1;
+        f.locals.resize(2);
+        f.locals[0].size = 8;
+        f.locals[1].size = size;
+        f.body.push_back(step(Step::Kind::Label, 0));
+        Node* n = f.make(Op::InPlace, Type::Void);
+        n->code = &code;
+        f.body.push_back(step(Step::Kind::Evaluate, -1, n));
+        return generate(f);
+    };
+    const Result r = made(400);
+    // push ebp / mov ebp,esp / sub esp,408 / push ebx
+    CB_CHECK(holds(r.code, 0, {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x98, 1, 0, 0, 0x53}));
+    CB_CHECK(holds(r.code, r.body, {0x8B, 0x5D, 0xF8, 0x8B, 0x9D, 0x68, 0xFE, 0xFF, 0xFF, 0x75, 0xF5, 0x66, 0xB8, 0, 0, 0xE2, 0xEF, 0x5B, 0xC9, 0xC3}));
+    CB_CHECK_EQ(r.code.fixups.size(), 1U);
+    CB_CHECK(r.code.fixups.at(0).kind == codegen16::Fixup::Kind::Segment);
+    CB_CHECK(holds(made(4).code, 6, {0x53, 0x8B, 0x5D, 0xF8, 0x8B, 0x5D, 0xF4}));
+});
+
 }  // namespace cb::build::codegen32::whole
