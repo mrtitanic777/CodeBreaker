@@ -16,6 +16,7 @@
 #include "build/compare/compiler_run.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
+#include "toolchain/microsoft_switches.hpp"
 
 namespace {
 
@@ -24,7 +25,7 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
     std::vector<compare::Verdict> said(count);
     cb::parallel::ThreadPool pool(jobs);
     cb::parallel::parallel_for(pool, count, [&](std::size_t i) {
-        const compare::RandomProgram program = compare::random_program(first + static_cast<std::uint32_t>(i));
+        const compare::RandomProgram program = compare::random_program(first + static_cast<std::uint32_t>(i), cb::toolchain::has_own_stack_segment(switches));
         try {
             said[i] = compare::difference(program, switches, keep.empty() ? std::filesystem::path() : cb::fs::from_text(keep) / std::to_string(first + i),
                                           judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge));

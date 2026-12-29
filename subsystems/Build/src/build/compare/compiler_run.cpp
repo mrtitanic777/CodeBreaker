@@ -33,16 +33,22 @@ constexpr std::string_view kGlobals =
     "int g0 = 3, g1 = -7;\nunsigned u0 = 40000U;\nchar c0 = -3;\nunsigned char b0 = 200;\nlong l0 = 100000L;\nunsigned long m0 = 0xF0001234UL;\n"
     "int ga[16] = { 1, -2, 3, -4, 5, -6, 700, 8, 9, 10 };\nchar gt[16] = \"a text of 15 by\";\nstruct S gs[4];\n"
     "int _far *fp = ga;\nchar _far *ft = gt;\n";
+// (what a program with a stack segment of its own has too)
+constexpr std::string_view kFarGlobals =
+    "struct R { int a; long d; int b[5]; int (_far *f)(int); };\nstruct O { char t[7]; };\ntypedef int (_far *FN)(int);\n"
+    "int _far h0(int a) { return a + 3; }\nint _far h1(int a) { return g0 ^ a; }\nint _far h2(struct R r, int k) { return r.a + r.b[k & 3] + (int)r.d; }\n"
+    "struct R gr = { 5, 70000L, { 1, 2, 3, 4, 5 }, h0 };\nstruct O go = { \"seven.\" };\nFN gf = h1;\n";
 constexpr int kTimes = 4;
 constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
         program_.source = kGlobals;
+        if (own_stack_) program_.source += kFarGlobals;
         for (int i = 0; i < functions; ++i) function(i);
         std::string start = "void _far start(void) {\n    gs[0].next = &gs[1]; gs[1].next = &gs[2]; gs[2].next = &gs[3]; gs[3].next = &gs[0];\n";
         std::size_t n = 0;
@@ -67,6 +73,11 @@ public:
         for (int i = 0; i < 16; ++i) keep(std::format("gt[{}]", i));
         for (int i = 0; i < 4; ++i)
             for (const std::string_view m : {"a", "b", "c", "d", "d >> 16"}) keep(std::format("gs[{}].{}", i, m));
+        if (own_stack_) {
+            for (const std::string_view g : {"gr.a", "gr.d", "gr.d >> 16"}) keep(std::string(g));
+            for (int i = 0; i < 5; ++i) keep(std::format("gr.b[{}]", i));
+            for (int i = 0; i < 7; ++i) keep(std::format("go.t[{}]", i));
+        }
         program_.source += std::format("unsigned results[{}] = {{ 1 }};\n", n) + start + "}\n";
         return std::move(program_);
     }
@@ -102,6 +113,8 @@ private:
         if (type == "struct S *") return pick(2) ? "gs" : "gs + 2";
         if (type == "int _far *") return "(int _far *)ga";
         if (type == "char _far *") return "(char _far *)gt";
+        if (type == "struct R _far *") return "(struct R _far *)&gr";
+        if (type == "FN") return pick(2) ? "h0" : "h1";
         if (type == "long" || type == "unsigned long") return pick(2) ? number() : "123456L";
         return std::format("({}){}", type, number());
     }
@@ -129,6 +142,11 @@ private:
         for (const std::string_view a : arrays_) all.push_back(std::format("{}[({}) & 3]", a, simple()));
         if (has_record_)
             for (const std::string_view m : {"a", "b", "c", "d", "next->a"}) all.push_back("s0." + std::string(m));
+        if (own_stack_)
+            for (const std::string& r : records_) {
+                for (const std::string_view m : {"a", "d", "b[4]"}) all.push_back(r + std::string(m));
+                all.push_back(std::format("{}b[({}) & 3]", r, simple()));
+            }
         for (const Halves& h : halves_)
             for (int again = 0; again < 3; ++again) all.push_back(std::format("(*({} _far *)(((unsigned long){} << 16) | (unsigned)({} + {})))", h.of, h.segment, h.offset, pick(4) * h.size));
         return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
@@ -230,7 +248,52 @@ private:
             if ((v.type == "int _far *" || v.type == "char _far *") && pick(2)) line(std::format("{} = {} + {};", v.name, v.type == "int _far *" ? "(int _far *)ga" : "(char _far *)gt", pick(8)));
     }
 
+    // Records and pointers to functions in the frame, and far pointers to both.
+    void far_locals(const std::vector<Variable>& given) {
+        line("struct R r0, r1; struct O o0; struct O _far *t0 = &go; struct R _far *q0; FN w0;");
+        line(std::format("r0.a = {}; r0.d = {}; r0.f = {};", simple(), number(), pick(2) ? "h0" : "h1"));
+        for (int i = 0; i < 5; ++i) line(std::format("r0.b[{}] = {};", i, number()));
+        line(std::format("r1 = {}; o0 = {}; w0 = h0;", pick(2) ? "r0" : "gr", pick(2) ? "go" : "*t0"));
+        records_ = {"r0.", "r1.", "gr.", "q0->"};
+        copied_ = {"r0", "r1", "gr", "*q0"};
+        called_ = {"w0", "r0.f", "r1.f", "q0->f", "gf", "h1"};
+        std::vector<std::string> pointers{"(struct R _far *)&r0", "(struct R _far *)&r1", "(struct R _far *)&gr"};
+        for (const Variable& v : given) {
+            if (v.type == "FN") {
+                called_.push_back(v.name);
+                called_.push_back(v.name);
+            } else {
+                records_.push_back(v.name + "->");
+                copied_.push_back("*" + v.name);
+                called_.push_back(v.name + "->f");
+                pointers.push_back(v.name);
+            }
+        }
+        line(std::format("q0 = {};", drawn(pointers)));
+        if (pick(2)) line("t0 = (struct O _far *)&o0;");
+    }
+    const std::string& drawn(const std::vector<std::string>& from) { return from[static_cast<std::size_t>(pick(static_cast<int>(from.size())))]; }
+    void far_statement() {
+        switch (pick(9)) {
+        case 0: case 1: line(std::format("{} = {};", drawn(copied_), drawn(copied_))); break;
+        case 2: line(std::format("{} = {};", pick(2) ? "o0" : pick(2) ? "go" : "*t0", pick(2) ? "*t0" : pick(2) ? "o0" : "go")); break;
+        case 3: line(std::format("{}t[{}] = {};", pick(2) ? "o0." : "t0->", pick(7), value(1))); break;
+        case 4: case 5: line(std::format("{} = {}({});", pick(2) ? "g0" : local_, drawn(called_), simple())); break;
+        case 6: line(std::format("{} = {};", pick(2) ? "w0" : "r1.f", pick(2) ? "h1" : pick(2) ? "r0.f" : "gf")); break;
+        case 7: line(std::format("{} = h2({}, {});", pick(2) ? "g0" : local_, drawn(copied_), simple())); break;
+        default: {   // a far pointer that walks over an array of the frame
+            const std::string n = counter(), p = counter();
+            line(std::format("{{ int {} = {} & 3; int _far *{} = (int _far *){}.b; while ({}-- > 0) {{ {} += *{}; *{}++ ^= {}; }} }}", n, simple(), p, pick(2) ? "r0" : "gr", n, pick(2) ? "g0" : "l0", p, p, simple()));
+            break;
+        }
+        }
+    }
+
     void statement(int depth) {
+        if (own_stack_ && pick(3) == 0) {
+            far_statement();
+            return;
+        }
         static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
         switch (depth > 0 ? pick(18) - 1 : pick(10) - 1) {
         case -1: {
@@ -375,6 +438,9 @@ private:
     // One of them given to a function that takes such an address; "": there is none.
     std::string address_of_own(std::string_view type) {
         const auto has = [&](std::string_view name) { return std::find(arrays_.begin(), arrays_.end(), name) != arrays_.end(); };
+        if (own_stack_ && (type == "int *" || type == "char *" || type == "struct S *")) return "";   // (a near pointer to it would be one in DS)
+        if (own_stack_ && type == "struct R _far *") return pick(2) ? "(struct R _far *)&r0" : "q0";
+        if (own_stack_ && type == "FN") return pick(2) ? "w0" : "r0.f";
         if (type == "int *" && has("ai")) return "ai";
         if (type == "int _far *" && has("ai")) return "(int _far *)ai";
         if (type == "char *" && has("ac")) return "ac";
@@ -394,7 +460,7 @@ private:
             for (const Variable& v : variables_)
                 if (v.type == t && pick(2)) a = v.name;
             if (a.empty() && pick(2)) a = address_of_own(t);
-            if (a.empty()) a = is_pointer(t) ? argument(t) : value(1);
+            if (a.empty()) a = is_pointer(t) || t == "FN" ? argument(t) : value(1);
             arguments += (arguments.empty() ? "" : ", ") + a;
         }
         if (depth_calls_ >= 2) {   // (a function calls few others: the work would double with each)
@@ -415,11 +481,13 @@ private:
         halves_.clear();
         depth_calls_ = 0;
         std::string parameters;
+        std::vector<Variable> far_ones;
+        records_.clear();
         for (int i = pick(5); i > 0; --i) {
-            const std::string_view t = parameter_type();
-            const std::string n = std::format("p{}", variables_.size());
+            const std::string_view t = own_stack_ && pick(3) == 0 ? (pick(2) ? "FN" : "struct R _far *") : parameter_type();
+            const std::string n = std::format("p{}", variables_.size() + far_ones.size());
             f.parameters.push_back(t);
-            variables_.push_back({n, t});
+            (t == "FN" || t == "struct R _far *" ? far_ones : variables_).push_back({n, t});
             parameters += std::format("{}{} {}", parameters.empty() ? "" : ", ", t, n);
         }
         const std::string_view storage = pick(4) ? "" : "static ", drawn = one_of(kKinds);
@@ -440,17 +508,27 @@ private:
         local_ = "v0";
         if (as_decompiled_) copies();
         records();
+        if (own_stack_) {
+            line("{");
+            ++indent_;
+            far_locals(far_ones);
+        }
         const int statements = 2 + pick(5);
         for (int i = 0; i < statements; ++i) {
             if (as_decompiled_ && pick(6) == 0) another_pointer();
             statement(2);
         }
         line(std::format("return {};", value(2)));
+        if (own_stack_) {
+            --indent_;
+            line("}");
+        }
         program_.source += "}\n";
         made_.push_back(std::move(f));
     }
 
     std::mt19937 random_;
+    bool own_stack_;
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
@@ -459,6 +537,7 @@ private:
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
     std::vector<Halves> halves_;
+    std::vector<std::string> records_, copied_, called_;   // own_stack_: `r0.` and the like, the whole ones, and what can be called
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;
@@ -496,7 +575,7 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
 
 }  // namespace
 
-RandomProgram random_program(std::uint32_t seed) { return Maker(seed).run(); }
+RandomProgram random_program(std::uint32_t seed, bool own_stack) { return Maker(seed, own_stack).run(); }
 
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
     // (Microsoft's 16-bit compiler has no _stdcall: what the program does is the same without)
@@ -555,13 +634,21 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     unicorn::check(uc.uc_mem_write(engine, kLoad * 16u, image.data(), image.size()), "uc_mem_write");
 
     const std::uint64_t data = kLoad + group->segment;
-    // (DGROUP is the stack's segment too, as in the small and medium models; it returns to F000:0000)
+    // (DGROUP is the stack's segment too, as in the small and medium models, but for /AMw; it returns to F000:0000)
+    const bool own_stack = toolchain::has_own_stack_segment(switches);
+    const std::uint64_t stack = own_stack ? 0x8000 : data;
     const std::uint8_t back[4] = {0, 0, 0, 0xF0};
     const std::uint64_t sp = 0xFF00, cs = kLoad + word_at(exe, 22), ip = word_at(exe, 20);
-    unicorn::check(uc.uc_mem_write(engine, data * 16 + sp, back, sizeof back), "uc_mem_write");
+    if (own_stack) {   // what is reached in the wrong one of the two is something else for certain
+        constexpr std::uint64_t kDeepest = 0x8000;
+        if (kLoad * 16u + image.size() > data * 16 + kDeepest) return {{}, "the program's data reach the frame's offsets"};
+        unicorn::check(uc.uc_mem_write(engine, data * 16 + kDeepest, Bytes(0x10000 - kDeepest, 0xA5).data(), 0x10000 - kDeepest), "uc_mem_write");
+        unicorn::check(uc.uc_mem_write(engine, stack * 16, Bytes(0x10000, 0x5A).data(), 0x10000), "uc_mem_write");
+    }
+    unicorn::check(uc.uc_mem_write(engine, stack * 16 + sp, back, sizeof back), "uc_mem_write");
     // SI, DI and BP are the caller's: they must come back as they were
     const std::uint64_t si = 0x1357, di = 0x2468, bp = 0x369A;
-    for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, data}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
+    for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, stack}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
                                  {UC_X86_REG_SI, si}, {UC_X86_REG_DI, di}, {UC_X86_REG_BP, bp}})
         unicorn::check(uc.uc_reg_write(engine, reg, &v), "uc_reg_write");
     const auto reg = [&](int id) {

@@ -30,7 +30,7 @@ public:
             removed_ = 0;
             for (std::size_t i = 0; i < code_.size();) {
                 next_ = i + 1;
-                again = use_directly(i) || test_halves(i) || into_address(i) || again;
+                again = use_directly(i) || test_halves(i) || into_address(i) || tested_already(i) || load_together(i) || again;
                 i = next_;
             }
             changed = changed || again;
@@ -153,6 +153,39 @@ private:
         return false;
     }
     bool wanted_after(std::size_t at, Reg r, const Effects& e) const { return wanted(at, r) && !among(e.writes, r); }
+
+    // `or ax,dx; or ax,ax`: the first gives the flags of the second.
+    bool tested_already(std::size_t i) {
+        if (i + 1 >= code_.size()) return false;
+        const Ins &work = code_[i], &test = code_[i + 1];
+        // (two registers only: `and` and `xor` with a number may still get another form, whose flags are others)
+        if (work.op != Mop::Or || work.size != 2 || !is_word_register(work.a) || !is_word_register(work.b) || work.a == work.b) return false;
+        if ((test.op != Mop::Or && test.op != Mop::Test) || test.size != work.size || !(test.a == work.a) || !(test.b == work.a)) return false;
+        drop(i + 1, i);
+        return true;
+    }
+
+    // `mov bx,[bp-4]; mov es,[bp-2]`, either way round: `les bx,[bp-4]`.
+    bool load_together(std::size_t i) {
+        if (i + 1 >= code_.size()) return false;
+        const auto loads = [](const Ins& ins) { return ins.op == Mop::Mov && ins.size == 2 && ins.a.is_register() && ins.a.part == Operand::Part::Word && ins.b.is_memory() && !ins.b.is_volatile; };
+        if (!loads(code_[i]) || !loads(code_[i + 1])) return false;
+        const bool segment_first = code_[i].a.reg == ES;
+        const Ins &segment = segment_first ? code_[i] : code_[i + 1], &offset = segment_first ? code_[i + 1] : code_[i];
+        if (segment.a.reg != ES || is_segment(offset.a.reg)) return false;
+        Operand next = offset.b;
+        next.value += 2;
+        if (!(next == segment.b)) return false;
+        // (the second address must not need what the first load gives)
+        const Reg given = code_[i].a.reg;
+        const Operand& second = code_[i + 1].b;
+        if (second.base == given || second.index == given || second.segment == given) return false;
+        Ins both = offset;
+        both.op = Mop::Les;
+        code_[i + 1] = std::move(both);
+        drop(i, i);
+        return true;
+    }
 
     // `lea ax,[bp-4]; push ss; push ax`, as Microsoft C 8 has it for a far address of a local.
     void address_first(std::size_t i) {

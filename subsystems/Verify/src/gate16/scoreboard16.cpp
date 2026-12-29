@@ -135,6 +135,7 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         process::ProcessSpec spec;
         spec.argv = {wcc.string()};
         for (std::string& f : toolchain::compiler_arguments(switches_of(names[0]))) spec.argv.push_back(std::move(f));
+        spec.argv.emplace_back("-zu");   // (a module's stack is not in its data segment)
         spec.argv.push_back("-fo=" + stem + ".obj");
         spec.argv.push_back(stem + ".c");
         spec.cwd = work.path();

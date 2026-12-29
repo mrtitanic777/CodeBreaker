@@ -1515,6 +1515,12 @@ private:
         erase(back - 2);
         return true;
     }
+    // Whether what stands at `at` is the label, or a jump there.
+    bool goes_on_at(std::size_t at, int label) const {
+        for (; at < f_.body.size() && f_.body[at].kind == Step::Kind::Label; ++at)
+            if (f_.body[at].label == label) return true;
+        return at < f_.body.size() && f_.body[at].kind == Step::Kind::Jump && f_.body[at].label == label;
+    }
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -1528,6 +1534,14 @@ private:
             if (last != body.end() || back + 1 == body.end() || ((back + 1)->kind != Step::Kind::Label && (back + 1)->kind != Step::Kind::Jump)) continue;
             const bool leaves = std::any_of(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == test.label; });
             if (!leaves) continue;
+            if (!goes_on_at(static_cast<std::size_t>(back - body.begin()) + 1, test.label)) {   // (a case's code may have been moved behind the loop)
+                Step out;
+                out.kind = Step::Kind::Jump;
+                out.label = test.label;
+                body.insert(back + 1, out);
+                --top;   // (the same loop again)
+                continue;
+            }
             if (breaks_at_end(top, static_cast<std::size_t>(back - body.begin()), test.label)) continue;
             const int inside = f_.labels++;
             Step again = test;

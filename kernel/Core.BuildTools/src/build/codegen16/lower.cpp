@@ -455,6 +455,8 @@ private:
         case Op::SegmentOf: return copy(segment_of(e.symbol));
         case Op::GlobalAddress: case Op::CodeAddress: case Op::Load: return copy(value(e));
         case Op::LocalAddress: {
+            // (what is in the frame would be an old value, and a near pointer reaches it only where DS is the stack's segment)
+            if (register_at(e)) throw NotYet("the address of a local in a register");
             const Reg t = temp(allowed, like);
             emit(Mop::Lea, 2, in(t), local(e.local, e.value));
             return in(t);
@@ -2145,7 +2147,10 @@ private:
             if (!far) where = value(target);
             else if (!e.b) {
                 const Node& memory = target.op == Op::Cast ? *target.a : target;
-                where = place(*memory.a, memory.is_volatile);
+                if (const auto home = pair_at(*memory.a)) {   // (its offset is in a register: it goes beside its segment, for the call reads both from the frame)
+                    where = local(memory.a->local, 0);
+                    emit(Mop::Mov, 2, where, home->low);
+                } else where = place(*memory.a, memory.is_volatile);
             } else {   // (after the arguments, and the high word first)
                 Pair p = pair(target);
                 if (p.high.is_immediate()) {

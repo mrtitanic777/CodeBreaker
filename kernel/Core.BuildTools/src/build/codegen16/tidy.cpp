@@ -1095,7 +1095,7 @@ void choose_forms(Body& body, bool joins) {
             ins.op = Mop::Add;
             ins.b = ins.a;
         }
-        if (ins.op == Mop::Mov && ins.exchanges && ins.a.is_register() && ins.b.is_register()) {
+        if (ins.op == Mop::Mov && ins.exchanges && ins.a.is_register() && ins.b.is_register() && !live.after(i, ins.b.reg)) {   // (a number the register held may be used behind the jump)
             ins.op = Mop::Xchg;
             std::swap(ins.a, ins.b);
         }
