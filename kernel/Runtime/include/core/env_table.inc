@@ -290,7 +290,7 @@
 {"CB_DRIVER_KIT", P, X, "Driver build test: the Windows 95 DDK include folder (opt-in)", "tests"},
 {"CB_L2CC_ROUNDS", N, X, "L2 C compiler corpus test: how many timing rounds (best of these)", "tests"},
 {"CB_X86ASM_CORPUS", P, X, "x86 assembler corpus test: the folder of programs", "tests"},
-{"INCLUDE", L, Y, "Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs)"},
+{"INCLUDE", L, Y, "Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too)"},
 {"WATCOM", P, Y, "The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it for the tools it runs)"},
 {"CL", T, Y, "Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs)"},
 {"LINK", T, Y, "Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL)"},

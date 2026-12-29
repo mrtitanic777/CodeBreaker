@@ -1,8 +1,56 @@
 #include "build/rc/resource_file.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+
 #include "build/rc/data.hpp"
 
 namespace cb::build::rc {
+namespace {
+
+// Numbers and names from the start to the end of a file. Behind the end there is nothing but noughts, and it is `failed`.
+class Cursor {
+public:
+    explicit Cursor(ByteView bytes) : bytes_(bytes) {}
+
+    std::uint32_t u8() {
+        if (at_ < bytes_.size()) return bytes_[at_++];
+        has_failed_ = true;
+        return 0;
+    }
+    std::uint32_t u16() {
+        const std::uint32_t low = u8();
+        return low | u8() << 8;
+    }
+    std::uint32_t u32() {
+        const std::uint32_t low = u16();
+        return low | u16() << 16;
+    }
+    Name name(bool is_32) {
+        const std::uint32_t first = is_32 ? u16() : u8();
+        if (first == (is_32 ? 0xFFFFu : 0xFFu)) return static_cast<std::uint16_t>(u16());
+        std::string out;
+        for (std::uint32_t c = first; c != 0; c = is_32 ? u16() : u8()) out += static_cast<char>(c);
+        return out;
+    }
+    ByteView bytes(std::size_t count) {
+        has_failed_ |= count > bytes_.size() - at_;
+        const ByteView out = bytes_.subspan(at_, std::min(count, bytes_.size() - at_));
+        at_ += out.size();
+        return out;
+    }
+    void align() { at_ = std::min((at_ + 3) / 4 * 4, bytes_.size()); }
+    bool at_end() const { return at_ >= bytes_.size(); }
+    bool has_failed() const { return has_failed_; }
+
+private:
+    ByteView bytes_;
+    std::size_t at_ = 0;
+    bool has_failed_ = false;
+};
+
+}  // namespace
 
 ResourceFile::ResourceFile(const Options& options) : options_(options) {
     if (options.is_32) add({std::uint16_t{0}, std::uint16_t{0}, 0}, {});        // (by this one a file of 32 bits is known)
@@ -34,6 +82,38 @@ void ResourceFile::add(const Heading& heading, ByteView data) {
         out.bytes(data);
     }
     append(out_, out.take());
+}
+
+std::optional<std::vector<Entry>> entries_of(ByteView file, bool is_32) {
+    std::vector<Entry> out;
+    Cursor in(file);
+    while (!in.at_end()) {
+        Entry e;
+        std::uint32_t size = 0;
+        if (is_32) {
+            size = in.u32();
+            in.u32();                               // (the header's size)
+        }
+        e.heading.kind = in.name(is_32);
+        e.heading.name = in.name(is_32);
+        if (is_32) {
+            in.align();
+            in.u32();
+        }
+        e.heading.memory = static_cast<std::uint16_t>(in.u16());
+        if (is_32) {
+            e.heading.language = static_cast<std::uint16_t>(in.u16());
+            e.heading.version = in.u32();
+            e.heading.characteristics = in.u32();
+        } else {
+            size = in.u32();
+        }
+        e.data = in.bytes(size);
+        if (is_32) in.align();
+        if (in.has_failed()) return std::nullopt;
+        if (!is_32 || e.heading.kind != Name(std::uint16_t{0})) out.push_back(std::move(e));
+    }
+    return out;
 }
 
 }  // namespace cb::build::rc

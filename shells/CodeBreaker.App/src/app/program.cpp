@@ -58,7 +58,7 @@ void results_off_a_locked_disk() {
 void state_beside_input(const std::vector<std::string>& args) {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || config.path("state")) return;
-    if (!args.empty() && (args[0] == "cl" || args[0] == "link" || args[0] == "lib")) return;     // (a makefile's folder holds what its tools make, nothing else)
+    if (!args.empty() && (args[0] == "cl" || args[0] == "link" || args[0] == "lib" || args[0] == "rc")) return;     // (a makefile's folder holds what its tools make, nothing else)
     for (const std::string& a : args) {
         if (a.empty() || a[0] == '-') continue;
         std::error_code ec;
