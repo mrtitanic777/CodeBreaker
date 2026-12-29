@@ -285,6 +285,7 @@ private:
     std::string whole(const FunctionDeclaration& f, const Where& its_section) {
         try {
             const std::unique_ptr<LoweredWhole> l = lower_whole(unit_, f);
+            l->function.traced = debug_ || options_.line_numbers;
             has_floats_ |= std::ranges::any_of(l->function.pool, [](const codegen32::whole::Node& n) { return codegen32::whole::is_float(n.type); });
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();

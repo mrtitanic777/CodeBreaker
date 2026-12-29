@@ -26,6 +26,8 @@ struct Slot {
     bool parameter = false;
     int offset = 0;         // a parameter: after the return address; else, when `placed`, in the frame
     bool is_array = false;
+    bool stays = false;     // it has room though nothing names it
+    bool is_fixed = false;  // `offset` says where it is, from EBP
     bool is_spill = false;  // of a value that found no register: only ever loaded and stored whole
 };
 
@@ -38,6 +40,9 @@ struct Unit {
     bool shortest = false;  // shorter than Microsoft's compiler makes it
     bool calls = false;
     bool framed = false;    // EBP points at the frame
+    bool keeps_frame = false;       // EBP is the frame's whatever is done: a function with exceptions
+    bool loads_may_fault = false;   // ... and one of them may be handled: such a load is made though nothing wants it, and does not change places with a store
+    std::vector<int> ways_in;       // labels that are come to from outside, with no register but EBP as it was
     int entry = 0;          // the bytes on the stack below the return address between statements
 
     Reg make(Value v = {}) {

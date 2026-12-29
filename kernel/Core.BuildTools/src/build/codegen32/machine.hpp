@@ -47,6 +47,7 @@ enum class Mop : std::uint8_t {
     MakeFrame, DropFrame,    // push ebp; mov ebp,esp / mov esp,ebp (with `size` 1), pop ebp
     Pop,
     Nothing,
+    ReturnPart,       // of a part of the function that is called: a filter, a __finally block, what C++ runs for a state or an exception
     CallLabel,        // of the function's own code at `label`
     Raw,              // `bytes`, then the operand a with `extension` in the place of its register
     JumpAway,         // to the function `symbol`, which returns for this one
@@ -89,7 +90,7 @@ struct Ins {
     std::vector<int> targets;       // JumpTable: the labels its addresses are of
     std::vector<std::uint8_t> places;    // ... and the bytes, when it has some
     SymbolId symbol = 0;            // Call
-    RegSet takes = 0;               // Call, Raw: the registers it is given values in; Return: those the result is in
+    RegSet takes = 0;               // Call, Raw: the registers it is given values in; Return, ReturnPart: those the result is in
     RegSet changes = 0;             // Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
     std::vector<std::uint8_t> bytes;    // Raw
@@ -105,6 +106,7 @@ struct Ins {
     std::vector<Patch> patches;
     int extension = 0;
     bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
+    int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
 };
 
@@ -130,6 +132,8 @@ void each_target(I& i, F&& f) {
 // `even_tables`: its tables of jumps are at addresses in fours. `places`: where each label is.
 // A call that is the last thing done, of a function that takes nothing off the stack, becomes a jump; `taken` says where a call has that number. What the
 // caller of a stub gave is then where the function called looks for it, though the C of the stub does not say so. (Not what Microsoft's compiler makes.)
+// Whether it may raise an exception of the processor, calls aside.
+bool may_fault(const Ins& i);
 void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken);
 
 MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places = nullptr);

@@ -7,7 +7,7 @@ namespace cb::build::codegen32 {
 
 namespace {
 
-bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::JumpTable; }
+bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable; }
 
 Ins make(Mop op, int label) {
     Ins i;
@@ -19,7 +19,7 @@ Ins make(Mop op, int label) {
 bool same(const Ins& x, const Ins& y) {
     return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.symbol == y.symbol && x.takes == y.takes && x.pops == y.pops && x.pushed == y.pushed;
 }
-bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
+bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
 
 // The last instructions of pieces that go on at one label, any two that are the same: Visual C++ compares each with one piece only.
 bool share_any_end(Unit& u) {
@@ -48,6 +48,7 @@ void move_to_jumps(Unit& u) {
         std::vector<int> used(static_cast<std::size_t>(u.labels), 0);
         for (const Ins& i : code)
             each_target(i, [&](int label) { ++used[static_cast<std::size_t>(label)]; });
+        for (const int label : u.ways_in) used[static_cast<std::size_t>(label)] += 2;
         bool moved = false;
         for (std::size_t at = 0; at < code.size() && !moved; ++at) {
             if (code[at].op != Mop::Jump || used[static_cast<std::size_t>(code[at].label)] != 1) continue;

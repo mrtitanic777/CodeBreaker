@@ -303,6 +303,7 @@ private:
                 word(i.pops);
             }
             break;
+        case Mop::ReturnPart: byte(0xC3); break;
         case Mop::MakeFrame: byte(0x55); byte(0x8B); byte(0xEC); break;
         case Mop::DropFrame:
             if (i.size == 1) { byte(0x8B); byte(0xE5); }
@@ -370,7 +371,7 @@ bool reads_first(const Ins& i) {
     default: return false;
     }
 }
-bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return || op == Mop::JumpTable; }
+bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return || op == Mop::ReturnPart || op == Mop::JumpTable; }
 
 Effects effects_of(const Ins& i) {
     Effects e;
@@ -404,7 +405,7 @@ Effects effects_of(const Ins& i) {
             if (i.changes & bit(r)) e.writes.push_back(r);
         e.reads_memory = e.writes_memory = true;
         [[fallthrough]];
-    case Mop::Return:
+    case Mop::Return: case Mop::ReturnPart:
         for (Reg r = EAX; r < kFirstVirtual; ++r)
             if (i.takes & bit(r)) e.reads.push_back(r);
         break;
@@ -424,12 +425,17 @@ Effects effects_of(const Ins& i) {
     return e;
 }
 
+bool may_fault(const Ins& i) {
+    const auto is_somewhere = [](const Operand& o) { return o.is_memory() && (o.base != kNoReg || o.index != kNoReg); };
+    return i.op == Mop::Div || i.op == Mop::Idiv || (i.op != Mop::Lea && (is_somewhere(i.a) || is_somewhere(i.b)));
+}
+
 void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken) {
     for (std::size_t at = 0; at < code.size(); ++at) {
         if (code[at].op != Mop::Call || code[at].*taken != 0) continue;
         std::size_t end = at + 1;
         while (end < code.size() && (code[end].op == Mop::Label || code[end].op == Mop::Nothing)) ++end;
-        if (end == code.size() || code[end].op != Mop::Return || code[end].pops != 0) continue;
+        if (end == code.size() || (code[end].op != Mop::Return && code[end].op != Mop::ReturnPart) || code[end].pops != 0) continue;
         code[at].op = Mop::JumpAway;
         if (end == at + 1) code[end].op = Mop::Nothing;   // (nothing else comes to that return)
     }

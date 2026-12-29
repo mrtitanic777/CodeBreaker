@@ -14,7 +14,7 @@ namespace cb::build::codegen32 {
 namespace {
 
 constexpr std::array<Reg, 7> kOrder{EAX, ECX, EDX, ESI, EDI, EBX, EBP};
-constexpr int kColours = 6;
+constexpr int kColours = 6, kColoursBesideFrame = 5;
 constexpr int kMostRounds = 200;
 constexpr int kOneByOne = 12;       // so many times one value is put in memory and all is tried again; a long function puts more there at once then
 
@@ -139,7 +139,7 @@ private:
             auto best = left.end();
             int most = -1;
             for (auto i = left.begin(); i != left.end(); ++i)
-                if (const int d = degree(*i); d < kColours && d >= most) {
+                if (const int d = degree(*i); d < (u_.keeps_frame ? kColoursBesideFrame : kColours) && d >= most) {
                     most = d;
                     best = i;
                 }
@@ -155,6 +155,7 @@ private:
         for (std::size_t i = taken.size(); i-- > 0;) {
             const Reg r = taken[i];
             RegSet open = static_cast<RegSet>(needs_byte_[r] ? kWithBytes : 0xFF & ~bit(ESP));
+            if (u_.keeps_frame) open &= static_cast<RegSet>(~bit(EBP));
             for (const Reg k : near_[r])
                 if (chosen_[k] != kNoReg) open &= static_cast<RegSet>(~bit(chosen_[k]));
             const auto free = std::ranges::find_if(kOrder, [&](Reg k) { return (open & bit(k)) != 0; });
