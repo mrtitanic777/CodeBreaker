@@ -55,11 +55,11 @@ void code_switch(Target& t, std::string_view letters) {
     }
 }
 
-void optimizing_switch(Target& t, std::string_view letters, bool& says_checks) {
+void optimizing_switch(Target& t, std::string_view letters) {
     if (letters == "1" || letters == "2") {
         t.favours_size = letters == "1";
         t.intrinsics = letters == "2";
-        if (!says_checks) t.checks_stack = false;
+        t.checks_stack = false;
     }
     for (const char c : letters) {
         switch (c) {
@@ -70,7 +70,7 @@ void optimizing_switch(Target& t, std::string_view letters, bool& says_checks) {
         case 'h': t.is_shortest = true; break;
         case 'x':
             t.optimizes = t.intrinsics = true;
-            if (!says_checks) t.checks_stack = false;
+            t.checks_stack = false;
             break;
         default: break;
         }
@@ -81,7 +81,6 @@ void optimizing_switch(Target& t, std::string_view letters, bool& says_checks) {
 
 Target Target::of_switches(std::string_view switches, Machine machine) {
     Target t = machine == Machine::Bits16 ? bits16() : bits32();
-    bool says_checks = false;
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
         if (start == std::string_view::npos) break;
@@ -92,11 +91,8 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         const std::string_view rest = word.substr(2);
         switch (word[1]) {
         case 'A': model_switch(t, rest); break;
-        case 'G':
-            code_switch(t, rest);
-            says_checks = says_checks || rest.find('e') != std::string_view::npos;
-            break;
-        case 'O': optimizing_switch(t, rest, says_checks); break;
+        case 'G': code_switch(t, rest); break;
+        case 'O': optimizing_switch(t, rest); break;
         case 'J': t.char_is_unsigned = true; break;
         case 'Z':
             if (rest == "a") t.extensions = false;

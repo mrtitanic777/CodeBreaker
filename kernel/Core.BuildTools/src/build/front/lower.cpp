@@ -25,9 +25,16 @@ constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;     // (codegen16/machine.hp
 
 // _fastcall of Microsoft C 8: each argument, from the first, takes the first of its registers that is still free, a pointer's being BX before the
 // others. 4 bytes that are no far pointer are in DX:AX. What gets none is on the stack.
-class Fastcall16 {
+class Fastcall {
 public:
+    explicit Fastcall(bool is_16) : is_16_(is_16) {}
+
     std::int8_t take(Type16 type, bool is_pointer) {
+        if (!is_16_) {          // (of 32 bits: the first two that are no records)
+            static constexpr std::int8_t kECX = 1, kEDX = 2;
+            if (type == Type16::Void || taken_ == 2) return -1;
+            return taken_++ == 0 ? kECX : kEDX;
+        }
         static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
         if (size_of(type) == 4) {
             if (type == Type16::Far || used_[kAX] || used_[kDX]) return -1;
@@ -43,6 +50,8 @@ public:
     }
 
 private:
+    bool is_16_;
+    int taken_ = 0;
     std::array<bool, 4> used_{};
 };
 
@@ -186,6 +195,7 @@ private:
         const bool is_scalar = v->type->is_scalar() && l.size <= 4;
         l.is_record = !is_scalar;
         l.type = !is_scalar || l.size > 4 ? Type16::Void : l.size == 1 ? Type16::U8 : l.size == 2 ? Type16::U16 : Type16::Void;
+        if (is_scalar && l.size <= 4 && !target_.is_16()) l.type = type_of(v->type.type);
         if (v->type->is_pointer() && l.size == 4 && target_.is_16()) l.type = Type16::Far;
         f_.locals.push_back(l);
         const int n = static_cast<int>(f_.locals.size()) - 1;
@@ -204,8 +214,8 @@ private:
         case Convention::Pascal: c.first_to_last = c.callee_pops = true; break;
         case Convention::Stdcall: c.callee_pops = true; break;
         case Convention::Fastcall:
-            c.first_to_last = c.callee_pops = c.in_registers = true;
-            if (!target_.is_16()) throw NotTaken("_fastcall of 32 bits");
+            c.callee_pops = c.in_registers = true;
+            c.first_to_last = target_.is_16();
             break;
         case Convention::Thiscall: case Convention::Registers: throw NotTaken("arguments in registers of its own");
         default: break;
@@ -230,21 +240,20 @@ private:
         f_.load_ds = loads_ds;
         f_.floating_stack = loads_ds || target_.stack_is_elsewhere;
         if (loads_ds) f_.data_segment = symbol({Symbol::Kind::DataGroup, nullptr, nullptr, nullptr});
-        if (function_.options.checks_stack) {
-            if (!target_.is_16()) throw NotTaken("a stack check of 32 bits");
+        if (function_.options.checks_stack && target_.is_16()) {        // (of 32 bits: only when the frame is larger than a page)
             f_.check_by_cx = c.in_registers;
             f_.stack_check = routine(c.in_registers ? (target_.far_code() ? "__aFrchkstk" : "__aNrchkstk") : target_.far_code() ? "__aFchkstk" : "__aNchkstk");
         }
         f_.windows_entry = target_.is_16() && far_ && !c.in_registers && target_.windows_entry;
-        f_.processor = target_.is_16() ? std::min(target_.processor, 3) : std::max(target_.processor, 3);
+        f_.processor = target_.is_16() ? std::min(target_.processor, 3) : 4;
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
 
-        Fastcall16 registers;
+        Fastcall registers(target_.is_16());
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
             if (function_.old_style && p->written->kind == TypeKind::Float) throw NotTaken("a floating number");
             const int n = local(p);
-            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = registers.take(type_of(p->type.type), p->type->is_pointer());
+            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
         }
         int at = 0;
         const int unit = target_.int_size();
@@ -288,11 +297,14 @@ private:
             if (n->op == Op::CodeAddress) throw NotTaken("a near function's far address");
             return make(Op::MakeFar, Type16::Far, segment_register(starts_in_frame(n) ? kSS : kDS), cast(n, Type16::U16));
         }
+        if (size_of(type) == 2 && n->op == Op::Cast && n->type == Type16::Far) n = n->a;     // (a number made a far address: its low half)
         // Made wider only to be cut again: what is cut is what was there before.
-        while (n->op == Op::Cast && type != Type16::Far && size_of(type) <= size_of(n->type) && n->type != Type16::Far && n->a->type != Type16::Far && size_of(n->a->type) >= size_of(type)) {
+        while (n->op == Op::Cast && type != Type16::Far && size_of(type) <= size_of(n->type) && n->type != Type16::Far && n->a->type != Type16::Far && size_of(n->a->type) >= size_of(type) && size_of(n->a->type) <= size_of(n->type)) {
             n = n->a;
             if (n->type == type) return n;
         }
+        // Wider in two steps: at once, when the first kept the value and the second does.
+        if (n->op == Op::Cast && size_of(type) == 4 && type != Type16::Far && size_of(n->a->type) < size_of(n->type) && !codegen16::is_signed(n->a->type)) return cast(n->a, type);
         if (n->op == Op::Constant && type != Type16::Far && n->type != Type16::Far) return constant(type, static_cast<std::uint64_t>(static_cast<std::int64_t>(n->value)));
         return make(Op::Cast, type, n);
     }
@@ -343,6 +355,14 @@ private:
     }
     // What a pointer leads to, with the segment it is based on.
     Node* led_to(const Expression* pointer) {
+        return near_if_so(place_led_to(pointer));
+    }
+    // Without the segment that the data segment's register or the frame's leads to anyway.
+    static Node* near_if_so(Node* at) {
+        if (at->op == Op::MakeFar && at->a->op == Op::SegmentRegister && (at->a->value == kDS ? !starts_in_frame(at->b) : at->a->value == kSS && starts_in_frame(at->b))) return at->b;
+        return at;
+    }
+    Node* place_led_to(const Expression* pointer) {
         const Based* const based = target_.is_16() ? based_of(pointer->type.type) : nullptr;
         if (based == nullptr) return value(pointer);
         if (const auto* u = as<UnaryExpression>(pointer); u != nullptr && u->op == UnaryOperator::AddressOf) return address(u->operand);
@@ -383,12 +403,15 @@ private:
                 n->local = local(v);
                 return n;
             }
-            if (v->attributes.is_thread || v->attributes.is_import) throw NotTaken("a variable of its own kind");
+            if (v->attributes.is_thread) throw NotTaken("a variable of its own kind");
+            if (v->attributes.is_import && !v->is_defined) return imported(v);
             const Qualifiers& q = v->type.qualifiers;
             if (target_.is_16() && q.distance == Distance::Huge) throw NotTaken("a huge variable");
             if (q.based != nullptr && q.based->kind != Based::Kind::Segment) throw NotTaken("a based variable");
             const bool in_code = q.based != nullptr && *q.based->segment == "_CODE", in_segment = q.based != nullptr && !in_code && *q.based->segment != "_DATA" && *q.based->segment != "_CONST";
-            const bool is_far = target_.is_16() && (in_segment || q.distance == Distance::Far);
+            // (one of a size nobody gives here may be in a segment of its own, where data is far)
+            const bool may_be_far = target_.far_data() && v->storage == Storage::Extern && !v->is_defined && v->type->kind == TypeKind::Array && !static_cast<const ArrayType*>(v->type.type)->count;
+            const bool is_far = target_.is_16() && (in_segment || q.distance == Distance::Far || (may_be_far && q.based == nullptr));
             Node* const n = f_.make(Op::GlobalAddress, is_far ? Type16::Far : address_word());
             n->symbol = symbol(v);
             return in_code ? make(Op::MakeFar, Type16::Far, segment_register(kCS), n) : n;
@@ -400,14 +423,14 @@ private:
         }
         case ExpressionKind::Unary: {
             const auto* u = static_cast<const UnaryExpression*>(e);
-            if (u->op == UnaryOperator::Dereference) return led_to(u->operand);
+            if (u->op == UnaryOperator::Dereference) return e->type->is_class() ? place_led_to(u->operand) : led_to(u->operand);
             break;
         }
         case ExpressionKind::Member: {
             const auto* m = static_cast<const MemberExpression*>(e);
             const auto* field = as<FieldDeclaration>(m->member);
             if (field == nullptr) break;
-            Node* const at = m->through_pointer ? led_to(m->object) : address(m->object);
+            Node* const at = m->through_pointer ? led_to(m->object) : near_if_so(address(m->object));
             return add_to_address(at, constant(word(), field->offset));
         }
         case ExpressionKind::Cast: {
@@ -419,7 +442,16 @@ private:
         }
         throw NotTaken("a place of another kind");
     }
+    // The address of what another module has: it is found in this module's table.
+    Node* imported(const ValueDeclaration* d) {
+        if (target_.is_16()) throw NotTaken("an imported variable");
+        Node* const n = f_.make(Op::GlobalAddress, address_word());
+        n->symbol = symbol({Symbol::Kind::Import, d, nullptr, nullptr}, d->order);
+        return load(n, address_word(), false);
+    }
     Node* code_address(const FunctionDeclaration* f) {
+        if (f->attributes.is_import && !f->is_defined && !target_.is_16()) return imported(f);
+
         const bool is_far = target_.is_16() && target_.of_code(f->function_type()->distance) == Distance::Far;
         Node* const n = f_.make(Op::CodeAddress, is_far ? Type16::Far : address_word());
         n->symbol = symbol(f);
@@ -520,10 +552,14 @@ private:
             n->is_volatile = is_volatile_place;
             return n;
         }
-        if (old_value || changes(at) || is_volatile_place) throw NotTaken("a change in place");
-        Node* const v = make(binary, wide, cast(load(at, type, false), wide), cast(by, shifts ? address_word() : wide));
-        v->in_place = true;
-        return make(Op::Assign, type, at, cast(v, type));
+        if (old_value) throw NotTaken("a change in place");
+        Node* first = nullptr;
+        if (changes(at)) at = kept_in_variable(at, first);
+        Node* const v = make(binary, wide, cast(load(at, type, is_volatile_place), wide), cast(by, shifts ? address_word() : wide));
+        v->in_place = first == nullptr && !is_volatile_place;
+        Node* const n = make(Op::Assign, type, at, cast(v, type));
+        n->is_volatile = is_volatile_place;
+        return first == nullptr ? n : make(Op::Comma, type, first, n);
     }
 
     Node* value(const Expression* e, bool is_used = true) {
@@ -576,6 +612,11 @@ private:
             return cast(value(c->operand), type_of(to));
         case CastKind::IntegerToPointer:
             if (c->operand->type->kind == TypeKind::Segment && type_of(to) == Type16::Far) return make(Op::MakeFar, Type16::Far, value(c->operand), constant(Type16::U16, 0));
+            if (type_of(to) == Type16::Far) {       // (a number made as wide first)
+                Node* const n = value(c->operand);
+                if (n->op != Op::Constant && size_of(n->type) < 4) return cast(cast(n, codegen16::is_signed(n->type) ? Type16::I32 : Type16::U32), Type16::Far);
+                return cast(n, Type16::Far);
+            }
             return cast(value(c->operand), type_of(to));
         case CastKind::PointerBased:
             if (based_of(to) == nullptr) return cast(led_to(c->operand), type_of(to));
@@ -802,17 +843,18 @@ private:
         n->callee_pops = how.callee_pops;
         if (how.in_registers) {
             if (has_records) throw NotTaken("arguments in registers and a record");
-            Fastcall16 registers;
+            Fastcall registers(target_.is_16());
             for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
         if (called != nullptr) {
-            if (called->attributes.is_import && !target_.is_16()) throw NotTaken("a call of an imported function");
             n->a = code_address(called);
             // (one that is defined further down is not known to be in this segment)
             n->same_segment = is_defined_before(called) && called->segment == function_.segment;
             return n;
         }
         n->a = value(c->function);
+        // (of a far address only the near half is called)
+        if (n->a->op == Op::Cast && size_of(n->a->type) == 2 && n->a->a->op == Op::Load && size_of(n->a->a->type) == 4) n->a = load(n->a->a->a, n->a->type, n->a->a->is_volatile);
         if (n->a->type == Type16::Far && !(n->a->op == Op::Load || (n->a->op == Op::Cast && n->a->a->op == Op::Load && size_of(n->a->a->type) == 4))) n->b = call_place();
         return n;
     }

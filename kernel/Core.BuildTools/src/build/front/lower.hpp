@@ -16,6 +16,7 @@ struct Symbol {
         Text,           // a string
         Routine,        // one of the compiler's library, by its name in the object file
         DataGroup,      // DGROUP
+        Import,         // where the address of a declaration of another module is (__imp__x)
         Segment,        // a segment by its name
     };
     Kind kind = Kind::Declaration;

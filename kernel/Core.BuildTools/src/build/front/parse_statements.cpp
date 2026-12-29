@@ -18,6 +18,15 @@ bool is_register(const std::string& text) {
     return false;
 }
 
+// The labels Microsoft's compiler makes to jump when the test holds, or when it does not.
+int labels_of(const Expression* test, bool when) {
+    if (const auto* u = as<UnaryExpression>(test); u != nullptr && u->op == UnaryOperator::Not) return labels_of(u->operand, !when);
+    const auto* b = as<BinaryExpression>(test);
+    if (b == nullptr || (b->op != BinaryOperator::LogicalAnd && b->op != BinaryOperator::LogicalOr)) return 0;
+    if ((b->op == BinaryOperator::LogicalOr) == when) return labels_of(b->left, when) + labels_of(b->right, when);
+    return 1 + labels_of(b->left, !when) + labels_of(b->right, when);
+}
+
 }  // namespace
 
 void Parser::parse_function_body(FunctionDeclaration* f) {
@@ -85,15 +94,17 @@ Statement* Parser::parse_declaration_statement() {
     return out;
 }
 
-Expression* Parser::parse_test() {
+Expression* Parser::parse_test(bool jumps_when) {
     expect(Mark::LeftParenthesis);
     Expression* const e = whole(expressions_.test(parse_expression()));
     expect(Mark::RightParenthesis);
+    numbered(labels_of(e, jumps_when));
     return e;
 }
 
 Statement* Parser::parse_label_or_case() {
     const Position position = peek().at;
+    const std::uint32_t position_of_case = at_;
     if (at(Word::Case) || at(Word::Default)) {
         auto* c = make<CaseStatement>(position, at(Word::Case) ? StatementKind::Case : StatementKind::Default);
         next();
@@ -103,7 +114,10 @@ Statement* Parser::parse_label_or_case() {
             const std::int64_t value = parse_constant();
             c->value = expressions_.integer(around != nullptr && around->value->type->is_integer() ? around->value->type.type : unit_.types.basic(TypeKind::Int), static_cast<std::uint64_t>(value), position);
         }
+        // (cases that stand together have one label)
+        if (c->kind == StatementKind::Default || around == nullptr || around->cases.empty() || behind_case_ != position_of_case) numbered();
         expect(Mark::Colon);
+        if (c->kind == StatementKind::Case) behind_case_ = at_;
         if (around != nullptr) {
             for (const CaseStatement* other : around->cases) {
                 const auto *a = as<IntegerExpression>(c->value), *b = as<IntegerExpression>(other->value);
@@ -120,6 +134,7 @@ Statement* Parser::parse_label_or_case() {
     if (label == nullptr) {
         label = make<LabelDeclaration>(name.at);
         label->name = name.text;
+        numbered();
     } else if (label->is_defined) {
         unit_.diagnostics.error(name.at, 2045, "'" + *name.text + "' : label redefined");
     }
@@ -149,14 +164,19 @@ Statement* Parser::parse_statement() {
     case Word::If: {
         next();
         auto* s = make<IfStatement>(t.at);
+        numbered();
         s->test = parse_test();
         s->then = parse_statement();
-        if (accept(Word::Else)) s->otherwise = parse_statement();
+        if (accept(Word::Else)) {
+            numbered();
+            s->otherwise = parse_statement();
+        }
         return s;
     }
     case Word::While: {
         next();
         auto* s = make<WhileStatement>(t.at);
+        numbered(3);
         s->test = parse_test();
         s->body = body_of_loop();
         return s;
@@ -164,9 +184,10 @@ Statement* Parser::parse_statement() {
     case Word::Do: {
         next();
         auto* s = make<WhileStatement>(t.at, StatementKind::DoWhile);
+        numbered(3);
         s->body = body_of_loop();
         if (!accept(Word::While)) syntax_error();
-        s->test = parse_test();
+        s->test = parse_test(true);
         accept(Mark::Semicolon);        // (Microsoft C does without)
         return s;
     }
@@ -184,7 +205,11 @@ Statement* Parser::parse_statement() {
                 expect(Mark::Semicolon);
             }
         }
-        if (!at(Mark::Semicolon)) s->test = whole(expressions_.test(parse_expression()));
+        numbered(3);
+        if (!at(Mark::Semicolon)) {
+            s->test = whole(expressions_.test(parse_expression()));
+            numbered(labels_of(s->test, false));
+        }
         expect(Mark::Semicolon);
         if (!at(Mark::RightParenthesis)) s->step = whole(parse_expression());
         expect(Mark::RightParenthesis);
@@ -194,6 +219,7 @@ Statement* Parser::parse_statement() {
     case Word::Switch: {
         next();
         auto* s = make<SwitchStatement>(t.at);
+        numbered(4);
         expect(Mark::LeftParenthesis);
         s->value = whole(expressions_.promoted(parse_expression()));
         expect(Mark::RightParenthesis);
@@ -221,6 +247,7 @@ Statement* Parser::parse_statement() {
             if (label == nullptr) {
                 label = make<LabelDeclaration>(name.at);
                 label->name = name.text;
+                numbered();
             }
             label->is_used = true;
             s->label = label;

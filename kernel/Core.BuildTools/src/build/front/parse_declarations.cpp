@@ -414,7 +414,7 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         p->index = static_cast<int>(out.size());
         p->is_local = true;
         p->is_defined = true;
-        p->order = ++order_;
+        if (name != nullptr) p->order = numbered();
         if (name != nullptr && scope_->find(name) != nullptr) unit_.diagnostics.error(position, 2086, "'" + *name + "' : redefinition");
         scope_->add(p);
         out.push_back(p);
@@ -486,6 +486,7 @@ QualifiedType Parser::parse_record(ClassKey key, Position position, Specifiers& 
         record->key = key;
         record->type = unit_.types.class_type(record);
         scope_->add_tag(record);
+        numbered();
     }
     specifiers.defined = record;
     if (defines) {
@@ -597,6 +598,7 @@ QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
         e->type = unit_.types.enum_type(e);
         e->number = unit_.types.basic(TypeKind::Int);
         scope_->add_tag(e);
+        numbered();
         if (unit_.target.is_cpp()) scope_->add(e);
     }
     specifiers.defined = e;
@@ -608,6 +610,7 @@ QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
         auto* one = make<EnumeratorDeclaration>(t.at);
         one->name = t.text;
         one->of = e;
+        numbered();
         if (accept(Mark::Assign)) value = parse_constant();
         one->value = value++;
         if (scope_->find(t.text) != nullptr) unit_.diagnostics.error(t.at, 2086, "'" + *t.text + "' : redefinition");
@@ -643,6 +646,7 @@ Declaration* Parser::declare(const Specifiers& s, const Declarator& d) {
         auto* t = make<TypedefDeclaration>(d.at);
         t->name = d.name;
         t->type = d.type;
+        numbered();
         // `typedef struct { ... } S;` gives the record that name
         if (s.defined != nullptr && s.defined->name == nullptr && unit_.target.is_cpp()) s.defined->name = d.name;
         scope_->add(t);
@@ -669,7 +673,7 @@ FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declara
         f->type = type;
         f->storage = s.storage;
         f->parameters = d.parameters;
-        f->order = ++order_;
+        f->order = numbered();
         file->add(f);
     } else {
         // What the first declaration said of how it is called need not be said again.
@@ -728,7 +732,8 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     add(v->attributes, d.modifiers.attributes);
     v->is_local = in_function && s.storage != Storage::Extern;
     v->is_defined = defines;
-    v->order = ++order_;
+    // (one that is static in a function has a second name in the object file)
+    v->order = in_function && s.storage == Storage::Static ? numbered(2) + 1 : numbered();
     place_in_segment(v, d.modifiers.segment != nullptr ? d.modifiers.segment : s.modifiers.segment);
     scope_->add(v);
     if (defines && (!in_function || s.storage == Storage::Static)) unit_.defined.push_back(v);
@@ -811,6 +816,8 @@ void Parser::parse_function_definition(const Specifiers& s, Declarator& d) {
     if (placed != placed_.end()) f->segment = placed->segment;
     else if (f->segment == nullptr) f->segment = code_segment_;
     unit_.defined.push_back(f);
+    numbered(had_function_ ? 1 : 2);
+    had_function_ = true;
     parse_function_body(f);
 }
 

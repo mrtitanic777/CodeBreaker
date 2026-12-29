@@ -122,6 +122,12 @@ Expression* Parser::converted(Expression* e, QualifiedType to, Expressions::For 
 }
 Expression* Parser::whole(Expression* e) { return cpp_ != nullptr ? cpp_->full(*this, e) : e; }
 
+int Parser::numbered(int names) {
+    const int first = next_number_;
+    next_number_ += names;
+    return first;
+}
+
 void Parser::parse_unit() {
     while (!peek().is_end()) parse_external_declaration();
     end_of_unit();

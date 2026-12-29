@@ -234,6 +234,7 @@ Expression* Parser::parse_primary() {
             else if (c.is_wide != all.is_wide) unit_.diagnostics.error(part.at, 2308, "concatenating mismatched wide strings");
             all.bytes += c.bytes;
         }
+        if (texts_.insert(all.bytes).second) numbered();
         return expressions_.text(std::move(all.bytes), all.is_wide, t.at);
     }
     case TokenKind::Mark:
@@ -267,7 +268,7 @@ Expression* Parser::parse_primary() {
                 f->type = unit_.types.function(type);
                 f->storage = Storage::Extern;
                 f->is_implicit = true;
-                f->order = ++order_;
+                f->order = numbered();
                 unit_.file_scope->add(f);
                 unit_.diagnostics.warning(t.at, 4013, 3, "'" + *t.text + "' undefined; assuming extern returning int");
                 d = f;

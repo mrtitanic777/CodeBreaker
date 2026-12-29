@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -160,6 +161,7 @@ public:
     Expressions& expressions() { return expressions_; }
     FunctionDeclaration* function() const { return function_; }     // the one whose body is read
     int packing() const { return packing_; }                        // #pragma pack
+    int numbered(int names = 1);                                    // the next number (ValueDeclaration::order), and this many are taken
     template <class T, class... Args>
     T* make(Position position, Args&&... args) {
         T* const made = unit_.arena.make<T>(std::forward<Args>(args)...);
@@ -207,7 +209,7 @@ private:
     Statement* parse_label_or_case();
     Statement* parse_assembly();
     Statement* parse_structured_exception();
-    Expression* parse_test();                           // ( expression )
+    Expression* parse_test(bool jumps_when = false);    // ( expression ); it jumps when it is so, or when not
 
     struct Placed {                                     // #pragma alloc_text
         Name function, segment;
@@ -230,7 +232,11 @@ private:
     int breaks_ = 0;                                    // ... and `break`
     int tries_ = 0;                                     // __leave
     std::unordered_map<Name, LabelDeclaration*> labels_;
-    int order_ = 0;
+    // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
+    int next_number_ = 105;                             // (what cl defines came before)
+    bool had_function_ = false;
+    std::uint32_t behind_case_ = 0;                     // where the reader was behind the last `case x:`
+    std::set<std::string, std::less<>> texts_;          // the ones that have a number
 
     int packing_;
     std::vector<std::pair<Name, int>> packings_;        // #pragma pack(push)
