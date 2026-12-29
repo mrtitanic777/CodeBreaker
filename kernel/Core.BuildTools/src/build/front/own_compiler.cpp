@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -48,6 +50,12 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         std::ifstream file(path, std::ios::binary);
         if (!file) return std::nullopt;
         return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    host.changed = [folder](const std::string& name) -> std::optional<std::time_t> {
+        std::error_code error;
+        const auto when = std::filesystem::last_write_time(folder / name, error);
+        constexpr std::int64_t kTicks = 10'000'000;      // (of a second)
+        return error ? std::nullopt : std::optional(static_cast<std::time_t>(fs::kept_time(when) / kTicks));
     };
     host.write = [folder](const std::string& name, const std::vector<std::uint8_t>& bytes) {
         std::ofstream file(folder / name, std::ios::binary);

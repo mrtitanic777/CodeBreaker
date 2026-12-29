@@ -36,7 +36,10 @@ std::string object_name(const Unit& unit, const ValueDeclaration& d) {
         return s;
     };
     const auto* f = as<FunctionDeclaration>(&d);
-    if (f == nullptr) return "_" + name;
+    if (f == nullptr) {
+        const auto* const v = as<VariableDeclaration>(&d);
+        return v != nullptr && v->is_pascal ? upper() : "_" + name;
+    }
     const FunctionType& type = *f->function_type();
     const auto bytes = [&] {
         std::uint32_t n = 0;

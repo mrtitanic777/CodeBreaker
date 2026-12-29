@@ -32,7 +32,7 @@ private:
     std::vector<std::string> names_;
 };
 
-enum class Severity : std::uint8_t { Note, Warning, Error, Fatal };
+enum class Severity : std::uint8_t { Message, Note, Warning, Error, Fatal };
 
 struct Diagnostic {
     Severity severity = Severity::Error;
@@ -58,6 +58,7 @@ public:
     std::optional<Diagnostic> warning_made(Position at, int number, int level, std::string text) const;
     void add(Diagnostic d);
     void note(Position at, std::string text);
+    void message(std::string text);     // #pragma message: as it is
     [[noreturn]] void fatal(Position at, int number, std::string text);
 
     // /W<level>, /WX and #pragma warning.

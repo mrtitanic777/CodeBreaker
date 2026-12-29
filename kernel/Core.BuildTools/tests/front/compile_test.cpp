@@ -606,6 +606,8 @@ CB_TEST("front_compile.what_asks_for_optimization", [] {
     const auto pools = [](const char* o, Machine m) { return Target::of_switches(o, m).pools_texts; };
     CB_CHECK(pools("/O1", Machine::Bits32) && pools("/O2", Machine::Bits32) && pools("/Gf", Machine::Bits16));
     CB_CHECK(!pools("/Ox", Machine::Bits32) && !pools("/Gy", Machine::Bits32) && !pools("/O2 /Od", Machine::Bits32) && !pools("/NF /O2", Machine::Bits32));
+    const auto joins = [](const char* o) { return Target::of_switches(o, Machine::Bits16).joins_texts; };
+    CB_CHECK(joins("/Gf") && joins("/NF /Ox") && !joins("/Ox"));
     for (const char* o : {"/Gy", "/O1", "/O2", "/Od /O1", "/O2 /Gy /Od", "/NF /Gy"}) CB_CHECK(apart(o));
     for (const char* o : {"/Ox", "/Og", "/Od", "/O1 /Od", "/NF /O1", "/O2 /NF"}) CB_CHECK(!apart(o));
     const auto optimizes = [](const char* o, Machine m) { return Target::of_switches(o, m).optimizes; };

@@ -21,6 +21,22 @@ bool changes_its_place(const Expression* e) {
     const auto* const u = as<UnaryExpression>(e);
     return u != nullptr && (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement);
 }
+// Whether the place it names is a bit field.
+bool ends_in_bit_field(const Expression* e) {
+    for (;;) {
+        if (is_bit_field(e)) return true;
+        if (const auto* const c = as<ConditionalExpression>(e))
+            return ends_in_bit_field(c->then) || ends_in_bit_field(c->otherwise);
+        const auto* const b = as<BinaryExpression>(e);
+        const auto* const c = as<CastExpression>(e);
+        if (b != nullptr && b->op == BinaryOperator::Comma)
+            e = b->right;
+        else if (c != nullptr && c->cast == CastKind::Qualifiers)
+            e = c->operand;
+        else
+            return false;
+    }
+}
 Expression*& changed_by(Expression* e) {
     if (auto* const a = as<AssignExpression>(e)) return a->to;
     return static_cast<UnaryExpression*>(e)->operand;
@@ -82,7 +98,11 @@ Expression* Lowering::place(Expression* e) {
         case CastKind::UserDefined: return place(c->operand);
         case CastKind::LvalueToValue: return place(c->operand);
         default: // (the same place as another type)
-            return c_.at(c_.pointer(c_.address(place(c->operand)), c_.pointer_to(c_.type(c->type))));
+            if (Expression* const it = place(c->operand); is_bit_field(it))
+                return it;
+            else
+                c->operand = it;
+            return c_.at(c_.pointer(c_.address(c->operand), c_.pointer_to(c_.type(c->type))));
         }
     }
     case ExpressionKind::Conditional: {
@@ -98,7 +118,7 @@ Expression* Lowering::place(Expression* e) {
         auto* const b = static_cast<BinaryExpression*>(e);
         if (b->op != BinaryOperator::Comma) break;
         Expression* const first = effect(b->left);
-        return c_.at(c_.comma(first, c_.address(place(b->right))));
+        return c_.behind(first, place(b->right));
     }
     case ExpressionKind::Call: return c_.at(called(static_cast<CallExpression*>(e), nullptr));
     case ExpressionKind::MemberOfPointer: {
@@ -122,8 +142,19 @@ Expression* Lowering::place(Expression* e) {
     if (changes_its_place(e)) {
         Expression*& to = changed_by(e);
         Expression* first = nullptr;
-        const Again where = c_.once(c_.address(place(to)), first);
-        to = c_.at(where());
+        // (of a bit field the object is what has an address)
+        Expression* const it = place(to);
+        FieldDeclaration* const field =
+            is_bit_field(it) ? static_cast<FieldDeclaration*>(static_cast<MemberExpression*>(it)->member) : nullptr;
+        const Again where =
+            c_.once(c_.address(field != nullptr ? static_cast<MemberExpression*>(it)->object : it), first);
+        const Again there = [this, where, field, type = it->type] {
+            if (field == nullptr) return c_.at(where());
+            Expression* const again = c_.member(c_.at(where()), field);
+            again->type = type;
+            return again;
+        };
+        to = there();
         // (`to` is a place of C now)
         if (auto* const a = as<AssignExpression>(e)) {
             a->value = a->type->is_class() || !a->has_operator ? value(a->value) : value(a->value);
@@ -131,7 +162,7 @@ Expression* Lowering::place(Expression* e) {
             a->is_lvalue = false;
         }
         e->is_lvalue = false;
-        return c_.at(c_.comma(c_.comma(first, e), where()));
+        return c_.behind(c_.comma(first, e), there());
     }
     throw std::logic_error("a place of another kind");
 }
@@ -393,6 +424,21 @@ Expression* Lowering::value(Expression* e) {
         case CastKind::LvalueToValue: {
             // (what was just assigned is the value itself)
             if (changes_its_place(c->operand) && !c_.type(c->type)->is_class()) return value(c->operand);
+            // (one of two bit fields, which have no address)
+            if (auto* const choice = as<ConditionalExpression>(c->operand);
+                choice != nullptr && (ends_in_bit_field(choice->then) || ends_in_bit_field(choice->otherwise))) {
+                choice->test = test(choice->test);
+                ++conditional_;
+                for (Expression** const side : {&choice->then, &choice->otherwise}) {
+                    auto* const read = static_cast<CastExpression*>(node_again(unit_.arena, c));
+                    read->operand = *side;
+                    *side = value(read);
+                }
+                --conditional_;
+                choice->type = c_.type(c->type.type);
+                choice->is_lvalue = false;
+                return choice;
+            }
             c->operand = place(c->operand);
             return plain();
         }
@@ -555,8 +601,36 @@ Expression* Lowering::argument(Expression* e) {
     return c_.load(c_.at(c_.comma(made, where())));
 }
 
+// All arguments of a call. When one of them is an object to destroy and another may throw, each is worked out before
+// the call, the last one first, and a flag says of each object whether it is there and not the called function's yet.
+// `last`: what is worked out behind them and may throw as well.
+std::vector<Expression*> Lowering::guarded_arguments(const std::vector<Expression*>& given, Expression* last,
+                                                     Expression*& first) {
+    std::vector<Expression*> out(given.size());
+    Expression* handed_over = nullptr;
+    for (std::size_t i = given.size(); i-- > 0;) {
+        if (!is_object_argument(given[i])) {
+            out[i] = c_.once(argument(given[i]), first)();
+            continue;
+        }
+        unwound(given[i]->type);
+        if (const auto* const call = as<CallExpression>(given[i])) keep_what_makes(*call, true);
+        VariableDeclaration *const v = c_.temporary(given[i]->type.type), *const flag = c_.temporary(c_.word());
+        const Again where = [this, v] { return c_.address(c_.name(v)); };
+        if (full_ != nullptr) full_->before = c_.comma(full_->before, c_.assign(c_.name(flag), c_.number(0)));
+        first = c_.comma(first, put(where, given[i]->type.type, given[i]));
+        first = c_.comma(first, c_.assign(c_.name(flag), c_.number(1)));
+        now_.guards.push_back({flag, destroy(where, given[i]->type.type)});
+        handed_over = c_.comma(handed_over, c_.assign(c_.name(flag), c_.number(0)));
+        out[i] = c_.load(c_.name(v));
+    }
+    first = c_.comma(c_.comma(first, last), handed_over);
+    return out;
+}
+
 Expression* Lowering::called(CallExpression* e, const Again* where) {
     keep_what_makes(*e, false);
+    const bool is_guarded = now_.guards_state && are_arguments_guarded(e->arguments, e->function);
     std::vector<Expression*> arguments;
     Expression *self = nullptr, *first = nullptr, *target = nullptr;
     FunctionDeclaration* f = nullptr;
@@ -569,6 +643,12 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
         Expression* object = m->through_pointer ? value(m->object) : c_.address(place(m->object));
         // The object as the function gets it: a virtual one, as the base whose table it is in.
         const Place at = this_place(*f);
+        // (`p->~C()` ends the whole object, its virtual bases as well; Visual C++ 2.0 forgets them)
+        if (f->special == SpecialMember::Destructor && !e->is_virtual && !m->is_qualified &&
+            !f->of->virtual_bases.empty() && unit_.target.version != 900) {
+            const Again it = c_.once(object, first);
+            return c_.comma(first, destroy(it, f->of->type));
+        }
         if (e->is_virtual) {
             Again it = c_.once(object, first);
             if (at != Place{}) it = c_.once(at_place(it, *f->of, at), first);
@@ -607,7 +687,14 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
         h = header_of(*static_cast<const FunctionType*>(of), nullptr, SpecialMember::None);
         if (target->type->is_function()) target = c_.address(target);
     }
-    for (Expression* const a : e->arguments) arguments.push_back(argument(a));
+    if (is_guarded) { // (the object and the function come last, as with Visual C++)
+        if (self != nullptr) self = c_.once(self, first)();
+        if (target != nullptr) target = c_.once(target, first)();
+        Expression* const last = std::exchange(first, nullptr);
+        arguments = guarded_arguments(e->arguments, last, first);
+    } else {
+        for (Expression* const a : e->arguments) arguments.push_back(argument(a));
+    }
     Expression* hidden = nullptr;
     if (h.hidden) hidden = c_.pointer((*where)(), h.type->result.type);
     arguments = arranged(h, self, hidden, std::move(arguments));

@@ -119,8 +119,10 @@ private:
     bool stores_into(const Node& e, const Node& kept) const {
         const Node* a = e.a;
         while (a->op == Op::Add && a->b->op == Op::Constant) a = a->a;
-        if (is_direct(*a)) return reads(kept, a->local);
-        if (kept.op != Op::Load || a->op == Op::GlobalAddress) return false;
+        if (is_direct(*a)) return reads(kept, a->local) || (kept.op == Op::Load && exposed_[static_cast<std::size_t>(a->local)]);
+        if (kept.op != Op::Load) return false;
+        // (with /Os beside /Oe only a store of what the pointer leads to was seen to be passed over)
+        if (a->op == Op::GlobalAddress && f_.reads_pointers_once && (!f_.favour_size || has(*e.b, kept))) return false;
         if (same_tree(*a, kept)) return false;   // through the pointer itself
         const Node* base = kept.a;
         const auto at = [](const Node* n, const Node*& of) {
@@ -133,6 +135,12 @@ private:
         return !same_tree(*a, *of) || (to < from + 2 && from < to + size_of(e.type));
     }
 
+    static bool has(const Node& e, const Node& part) {
+        if (same_tree(e, part)) return true;
+        for (const Node* k : {e.a, e.b, e.c})
+            if (k && has(*k, part)) return true;
+        return std::ranges::any_of(e.arguments, [&](const Node* k) { return has(*k, part); });
+    }
     static int weight(const Node& e) {
         int n = 1;
         for (const Node* k : {e.a, e.b, e.c})

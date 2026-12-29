@@ -91,11 +91,19 @@ Expression* Lowering::same_member_pointers(BinaryExpression* e) {
     const bool equal = e->op == BinaryOperator::Equal;
     Expression* first = nullptr;
     const std::vector<Again> a = words_of_value(e->left, type, first), b = words_of_value(e->right, type, first);
+    const BinaryOperator joined = equal ? BinaryOperator::LogicalAnd : BinaryOperator::LogicalOr;
+    // Of functions the address says whether they are null; what stands behind a null one says nothing.
+    const bool of_function = is_function_pointer(type) && a.size() > 1;
     Expression* all = nullptr;
-    for (std::size_t i = 0; i < a.size(); ++i) {
+    for (std::size_t i = of_function ? 1 : 0; i < a.size(); ++i) {
         Expression* const one = c_.binary(e->op, a[i](), b[i]());
-        all =
-            all == nullptr ? one : c_.binary(equal ? BinaryOperator::LogicalAnd : BinaryOperator::LogicalOr, all, one);
+        all = all == nullptr ? one : c_.binary(joined, all, one);
+    }
+    if (of_function) {
+        Expression* const nothing = c_.pointer(c_.number(0), a[0]()->type.type);
+        Expression* const is = c_.binary(equal ? BinaryOperator::Equal : BinaryOperator::NotEqual, a[0](), nothing);
+        all = c_.binary(equal ? BinaryOperator::LogicalOr : BinaryOperator::LogicalAnd, is, all);
+        all = c_.binary(joined, c_.binary(e->op, a[0](), b[0]()), all);
     }
     return c_.comma(first, all);
 }

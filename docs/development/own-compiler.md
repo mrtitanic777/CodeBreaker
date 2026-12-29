@@ -51,7 +51,7 @@ codebreaker lib --target i86 shapes.lib +circle +square;
 
 | What | How it works |
 |---|---|
-| Files | `.c` is C, `.cpp`, `.cxx` and `.cc` are C++; `.obj`, `.lib`, `.def` and `.res` go to the linker. `/Tc` and `/Tp` name the language of one file. |
+| Files | `.c` is C, `.cpp`, `.cxx` and `.cc` are C++; `.obj`, `.lib` and `.def` go to the linker, in 32 bits `.res` too. `/Tc` and `/Tp` name the language of one file. |
 | `@FILE` | More arguments, from a file |
 | `INCLUDE`, `LIB` | The folders of headers and libraries. The commands take these variables from where they are started. |
 | `CL`, `LINK` | Switches that stand before the others |
@@ -179,7 +179,7 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 ## Linking
 
-The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both.
+The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/CODEVIEW`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
@@ -203,7 +203,7 @@ A DLL gets an import library as well, which Microsoft's LINK can use. An export 
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. |
+| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. In a 16-bit build our assembler and our resource compiler do the rest, so no other program is started. |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
@@ -213,6 +213,16 @@ With `CB_OWN_FRONT` the build's switches are turned into those of `cl` (`subsyst
 and no request for the C library's floating point. The code is made as short as possible (`/Oh`).
 
 The C of a rebuild is not Microsoft's C: arguments come in registers that a pragma names, and some functions read their caller's frame. WinCompiler takes that too.
+
+**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. With `CB_OWN_FRONT` CodeBreaker makes the other parts itself too, where the usual build starts Open Watcom's programs. Each is also a command:
+
+| Part | Made by | Command |
+|---|---|---|
+| Functions that keep the original's instructions, written in MASM's words | `own_assembler` of `subsystems/Toolchain`, over [x86asm](../design/compiler-tools.md#x86asm-the-assembler) | `codebreaker assemble PIECE.asm --target i86` |
+| Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
+| The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
+
+Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler and resource compiler.
 
 ## How it works
 
@@ -236,7 +246,8 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 **C and its code**
 
-- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, and `strcpy` between a global and a local when the stack is outside the data segment.
+- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, `strcpy` between a global and a local when the stack is outside the data segment, and what `_alloca` gave, which Microsoft's frees at the next call when the function has no variables in its frame.
+- One fault of Microsoft's is kept, for the sake of the same code: with `/Oe` (it is in `/Ox`, `/O1` and `/O2`) `p->q` is not read again after a store to a global, even where that store changes it. Module builds (`/Oh`, `/NF`) and code that Open Watcom's front end reads do read it again.
 - A `float` result is rounded to `float` in 32 bits, also without `/Op`. Visual C++ may keep more digits, so a printed number can differ at its end.
 - With `/O1` a read that nobody uses stays inside `__try`, since it may fault.
 - `/Oh` code is shorter than Microsoft's.
@@ -245,6 +256,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 - Objects made for one expression live as long as the C++ standard says; Visual C++ 2.0 destroys some earlier.
 - Calling a destructor by hand never frees the object.
+- `f(const int)` overrides a virtual `f(int)`, as the C++ standard says: `const` of a parameter itself is not part of the function's type. To Visual C++ 1.52c, 2.0 and 4.0 it is another function.
 - In 16 bits a pointer to a member of 4 bytes or more is returned through a hidden pointer, not in DX:AX. Functions that return one do not work together with 1.52c's.
 
 **Linker**

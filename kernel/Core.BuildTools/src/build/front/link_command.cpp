@@ -422,9 +422,13 @@ private:
     // Where it starts: the library's function for the program's kind, which the program's own function tells.
     std::string entry() {
         std::string own;
+        bool are_all_there = !objects_.empty();
         for (const std::string& o : objects_) {
             const auto bytes = read_(o);
-            if (!bytes) continue;           // (the linker says so)
+            if (!bytes) {           // (the linker says so)
+                are_all_there = false;
+                continue;
+            }
             const std::set<std::string> names = defined_names(*bytes);
             for (const auto& [name, start] : {std::pair{"_WinMain@16", "_WinMainCRTStartup"}, {"_wWinMain@16", "_wWinMainCRTStartup"}, {"_main", "_mainCRTStartup"}, {"_wmain", "_wmainCRTStartup"}})
                 if (own.empty() && names.contains(name)) own = start;
@@ -436,7 +440,9 @@ private:
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
         if (subsystem_ == "native") return "_NtProcessStartup";
-        if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or it is missing, and the linker says so)
+        // (without /SUBSYSTEM an object tells it, no library)
+        if (own.empty() && subsystem_.empty() && are_all_there) error(1561, "entry point must be defined");
+        if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or the linker says that it is missing)
         return with_subsystem(own, own);
     }
     std::string with_subsystem(std::string start, const std::string& own) {

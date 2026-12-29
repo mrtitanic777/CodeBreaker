@@ -286,6 +286,7 @@ struct Initializer {
         std::uint32_t index = 0;            // an array's
         FieldDeclaration* member = nullptr; // or a record's (a union's first)
         Initializer* value = nullptr;
+        std::uint32_t count = 1;            // C++: this many elements from here on, each made by the constructor in `value`
     };
     std::vector<Element> elements;
 };

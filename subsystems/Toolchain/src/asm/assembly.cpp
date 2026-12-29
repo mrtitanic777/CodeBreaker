@@ -12,6 +12,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/ascii.hpp"
+#include "toolchain/asm/own_assembler.hpp"
 
 namespace cb::build::assembly {
 namespace stdfs = std::filesystem;
@@ -151,7 +152,7 @@ namespace {
 
 // What the file of known probes calls one: the mode, the text, and the two byte strings of the candidate.
 std::string probe_key(const Candidate& c, Mode mode) {
-    return std::format("{}|{}|{}|{}", mode == Mode::Flat32 ? "flat32" : "real16", c.text, crypto::to_hex(c.original), crypto::to_hex(c.mask));
+    return std::format("{}|{}|{}|{}", mode == Mode::Flat32 ? "flat32" : mode == Mode::Own16 ? "own16 1" : "real16", c.text, crypto::to_hex(c.original), crypto::to_hex(c.mask));
 }
 
 // The line numbers of the assembler's errors: "file.asm(12): Error! E032 ...".
@@ -170,6 +171,40 @@ std::set<int> error_lines(std::string_view messages) {
         if (const auto n = text::parse_int<int>(messages.substr(i + 1, j - i - 1))) lines.insert(*n);
     }
     return lines;
+}
+
+// What our own assembler makes of each candidate; one that it refuses is not there.
+std::map<Candidate, Bytes> assembled_by_ours(const std::vector<Candidate>& candidates, const std::set<std::string>& labels, const std::set<std::string>& near) {
+    std::map<Candidate, Bytes> out;
+    std::set<Candidate> refused;
+    for (;;) {
+        std::vector<std::string> lines = {"PC segment para public use16 'PCODE'"};
+        for (const std::string& n : labels) lines.push_back(std::format("extrn {}:{}", n, near.contains(n) ? "near" : "byte"));
+        std::map<int, const Candidate*> line_of;
+        for (const Candidate& c : candidates) {
+            if (refused.contains(c)) continue;
+            lines.push_back(c.text);
+            line_of[static_cast<int>(lines.size())] = &c;
+        }
+        lines.push_back("nop");   // (the end of the last one)
+        const Assembled made = assemble_own(text::join(lines, "\n"), "probe.asm");
+        if (made.object) {
+            const std::map<std::uint32_t, Bytes> code = last_segment_data(*made.object);
+            const Bytes none;
+            const Bytes& bytes = code.empty() ? none : code.begin()->second;
+            for (std::size_t i = 0; i + 1 < made.lines.size(); ++i) {
+                const auto at = line_of.find(static_cast<int>(made.lines[i].line));
+                const std::size_t from = made.lines[i].offset, to = made.lines[i + 1].offset;
+                if (at != line_of.end() && from <= to && to <= bytes.size())
+                    out[*at->second] = Bytes(bytes.begin() + static_cast<std::ptrdiff_t>(from), bytes.begin() + static_cast<std::ptrdiff_t>(to));
+            }
+            return out;
+        }
+        const std::size_t before = refused.size();
+        for (const int line : error_lines(made.log))
+            if (const auto at = line_of.find(line); at != line_of.end()) refused.insert(*at->second);
+        if (refused.size() == before) return out;   // (nothing is known good)
+    }
 }
 
 }  // namespace
@@ -196,6 +231,22 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
     std::vector<Candidate> todo;
     for (const Candidate& c : wanted) {
         if (!known.contains(probe_key(c, mode))) todo.push_back(c);
+    }
+    // (which bytes an instruction has outside its patched fields, against the original's)
+    const auto same = [](const Candidate& c, ByteView out) {
+        Bytes outside;
+        for (std::size_t i = 0; i < out.size() && i < c.mask.size(); ++i) {
+            if (c.mask[i] == 0) outside.push_back(out[i]);
+        }
+        return out.size() == c.mask.size() && outside == c.original;
+    };
+    if (mode == Mode::Own16 && !todo.empty()) {
+        const std::map<Candidate, Bytes> made = assembled_by_ours(todo, labels, near);
+        for (const Candidate& c : todo) {
+            const auto at = made.find(c);
+            known[probe_key(c, mode)] = at != made.end() && same(c, at->second);
+        }
+        todo.clear();
     }
     std::set<Candidate> refused;
     const std::string use = mode == Mode::Flat32 ? "use32" : "use16";
@@ -226,11 +277,7 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
                 const Candidate& c = todo[n];
                 const auto at = got.find(static_cast<std::uint32_t>(32 * n));
                 const ByteView out = at == got.end() ? ByteView() : ByteView(at->second);
-                Bytes outside;   // the bytes the instruction has outside its patched fields
-                for (std::size_t i = 0; i < out.size() && i < c.mask.size(); ++i) {
-                    if (c.mask[i] == 0) outside.push_back(out[i]);
-                }
-                known[probe_key(c, mode)] = !refused.contains(c) && out.size() == c.mask.size() && outside == c.original;
+                known[probe_key(c, mode)] = !refused.contains(c) && same(c, out);
             }
             todo.clear();
             break;

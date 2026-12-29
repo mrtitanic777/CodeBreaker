@@ -97,7 +97,8 @@ private:
         for (const Reg r : {x.base, x.index, x.segment})
             if (r != kNoReg && among(e.writes, r)) return false;
         if (!e.writes_memory || ins.op == Mop::Push) return true;
-        return ins.a.is_memory() && apart(ins.a, ins.size, x, 2);
+        constexpr int kMostOfFloat = 10;        // (an instruction of the 8087 does not say how much it stores)
+        return ins.a.is_memory() && apart(ins.a, ins.op == Mop::X87 ? kMostOfFloat : ins.size, x, 2);
     }
 
     // `mov ax,X` for one instruction further on, that can have X itself.

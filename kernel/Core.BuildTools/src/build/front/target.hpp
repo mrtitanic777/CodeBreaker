@@ -45,6 +45,7 @@ struct Target {
     // How the code is made.
     bool optimizes = true;              // false: /Od, or no switch that asks for it
     bool favours_size = false;          // /Os, /O1
+    bool reads_pointers_once = false;   // /Oe, which is in /Ox, /O1 and /O2 (16 bits): a store to something named is not taken to change a pointer in memory, wrong as that is
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
     bool gives_registers = true;        // 32 bits: functions Microsoft's bytes are not known for get registers too; with /NF only with /Oh
     bool in_omf = false;                // /NF, no switch of Microsoft's: 32-bit code in OMF with the segments that has, and _segname, as a module's rebuild needs it
@@ -67,6 +68,7 @@ struct Target {
     bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
+    bool joins_texts = false;           // ... those in one function: with /NF, too
     int inline_level = 0;               // /Ob0 ... /Ob2: 1 puts inline functions in the place of their calls, 2 others that are small too; not with /NF
     bool is_rebuild = false;            // /NF: a module rebuilt, the functions in their order
     bool names_code_segment = false;    // /NT: the code is not in the segment of the library's near routines

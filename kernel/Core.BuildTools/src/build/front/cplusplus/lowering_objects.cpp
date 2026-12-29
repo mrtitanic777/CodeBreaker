@@ -174,11 +174,15 @@ Expression* Lowering::construct(const Again& where, QualifiedType type, Construc
                             is_safe ? destructor_of_whole(*class_of(element)) : nullptr);
     }
     need(f);
+    Expression* first = nullptr;
     std::vector<Expression*> arguments;
-    for (Expression* const a : e->arguments) arguments.push_back(argument(a));
+    if (now_.guards_state && are_arguments_guarded(e->arguments, nullptr))
+        arguments = guarded_arguments(e->arguments, nullptr, first);
+    else
+        for (Expression* const a : e->arguments) arguments.push_back(argument(a));
     const Header h = header_of(f);
     if (h.makes_virtual_bases) arguments.push_back(c_.number(as_base ? 0 : 1));
-    return c_.call(&f, arranged(h, where(), nullptr, std::move(arguments)), h.type->result.type);
+    return c_.comma(first, c_.call(&f, arranged(h, where(), nullptr, std::move(arguments)), h.type->result.type));
 }
 
 // What destroys an object that is no part of another: its virtual bases, too.

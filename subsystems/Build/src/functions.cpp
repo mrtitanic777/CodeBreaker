@@ -25,6 +25,7 @@
 #include "decompile/c_text.hpp"
 #include "decompile/period16.hpp"
 #include "formats/omf.hpp"
+#include "toolchain/asm/own_assembler.hpp"
 
 namespace cb::build::functions {
 
@@ -1217,9 +1218,17 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     // are in the header): without them a helper's call went to 0:0.
     if (!in.interrupts.empty() && tools.interrupt_routines) {
         write_source(outdir / "interrupts.asm", tools.interrupt_routines(in.interrupts));
-        const std::vector<std::string> args = {"-q", "-fo=interrupts.obj", "interrupts.asm"};
-        const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
-        if (r.exit_code == 0) lines.push_back("file interrupts.obj");
+        if (own_front::wanted()) {
+            const assembly::Assembled made = assembly::assemble_own(tools.interrupt_routines(in.interrupts), "interrupts.asm");
+            if (made.object) {
+                fs::write_file(outdir / "interrupts.obj", *made.object);
+                lines.push_back("file interrupts.obj");
+            }
+        } else {
+            const std::vector<std::string> args = {"-q", "-fo=interrupts.obj", "interrupts.asm"};
+            const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
+            if (r.exit_code == 0) lines.push_back("file interrupts.obj");
+        }
     }
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`
     // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)

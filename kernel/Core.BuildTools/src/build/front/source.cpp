@@ -108,6 +108,19 @@ void Source::skip_to_line_end() {
     go((end == std::string::npos ? text_.size() : end) - at_);
 }
 
+void Source::leave_line() {
+    for (;;) {
+        skip_space();
+        const char c = peek();
+        if (c == '\n' || at_ >= text_.size()) return;
+        std::size_t n = 1;
+        if (c == '"' || c == '\'')         // (one that does not end takes the rest of the line, a comment's beginning too)
+            for (; peek(n) != '\n' && at_ + n < text_.size() && peek(n++) != c;)
+                if (peek(n - 1) == '\\' && peek(n) != '\n') ++n;
+        go(n);
+    }
+}
+
 Token Source::made(Token t, std::size_t start) {
     t.text = unit_.arena.name(std::string_view(text_).substr(start, at_ - start));
     if (t.kind != TokenKind::LineEnd) starts_line_ = false;
@@ -152,6 +165,8 @@ void Source::assembly_brace(const Token& t) {
     } else if (assembly_ == Assembly::Block) {
         if (t.is(Mark::LeftBrace)) ++braces_;
         if (t.is(Mark::RightBrace) && --braces_ == 0) assembly_ = Assembly::No;
+    } else if (assembly_ == Assembly::Line && t.is(Mark::RightBrace)) {
+        assembly_ = Assembly::No;           // (`{ __asm nop }`: C goes on behind it)
     }
 }
 
