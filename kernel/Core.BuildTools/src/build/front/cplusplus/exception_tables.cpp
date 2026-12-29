@@ -495,13 +495,31 @@ VariableDeclaration* Lowering::object_locator(const ClassDeclaration& c, const V
                    at_start(hierarchy)});
 }
 
+Lowering::TablePlace Lowering::table_place(Expression* object, const ClassDeclaration& c) {
+    const Type* const number = c_.basic(TypeKind::Long);
+    const std::vector<VirtualTable> tables = virtual_tables(c, unit_.target);
+    const Place at = tables.empty() ? Place{} : of_whole(c, tables[0].offset);
+    if (at == Place{}) return {nullptr, object, c_.number(0, number)};
+    TablePlace made;
+    const Again self = c_.once(object, made.before);
+    Expression* distance = c_.number(at.offset);
+    if (at.in != nullptr) distance = c_.binary(BinaryOperator::Add, virtual_base_distance(self, c, *at.in), distance);
+    Expression* first = nullptr;
+    const Again far = c_.once(c_.choose(self(), distance, c_.number(0), c_.word()), first);
+    made.before = c_.comma(made.before, first);
+    made.pointer = c_.plus(self(), far());
+    made.distance = means_.make().cast_node(CastKind::Integer, number, far());
+    return made;
+}
+
 Expression* Lowering::type_id(TypeIdExpression* e) {
     const Type* const address = c_.pointer_to(c_.basic(TypeKind::Void));
     Expression* found = nullptr;
     const ClassDeclaration* const c = e->expression != nullptr ? class_of(e->expression->type) : nullptr;
-    if (c != nullptr && c->has_virtual_functions && e->expression->is_lvalue)
-        found = library_call("__RTtypeid", {c_.pointer(c_.address(place(e->expression)), address)}, address);
-    else
+    if (c != nullptr && c->has_virtual_functions && e->expression->is_lvalue) {
+        const TablePlace table = table_place(c_.address(place(e->expression)), *c);
+        found = c_.comma(table.before, library_call("__RTtypeid", {c_.pointer(table.pointer, address)}, address));
+    } else
         found = c_.pointer(c_.address(c_.name(type_descriptor(e->expression != nullptr ? e->expression->type : e->of))),
                            address);
     return c_.at(c_.pointer(found, c_.pointer_to(e->type)));
@@ -515,20 +533,19 @@ Expression* Lowering::dynamic_cast_of(CastExpression* e) {
         *class_of(is_reference ? e->operand->type : static_cast<const PointerType*>(e->operand->type.type)->to);
     const QualifiedType to = is_reference ? e->type : static_cast<const PointerType*>(e->type.type)->to;
     const Type* const result = is_reference ? c_.pointer_to(to) : e->type.type;
+    const TablePlace table = table_place(object, from);
     if (to->is_void())
-        return c_.pointer(library_call("__RTCastToVoid", {c_.pointer(object, address)}, address), result);
-    std::int64_t table = 0;
-    if (const std::vector<VirtualTable> tables = virtual_tables(from, unit_.target); !tables.empty())
-        table = tables[0].offset;
+        return c_.comma(
+            table.before,
+            c_.pointer(library_call("__RTCastToVoid", {c_.pointer(table.pointer, address)}, address), result));
     const auto descriptor = [&](QualifiedType t) {
         return c_.pointer(c_.address(c_.name(type_descriptor(t))), address);
     };
-    Expression* const found =
-        library_call("__RTDynamicCast",
-                     {c_.pointer(object, address), c_.number(table, c_.basic(TypeKind::Long)), descriptor(from.type),
-                      descriptor(to.type), c_.number(is_reference ? 1 : 0)},
-                     address);
-    Expression* const made = c_.pointer(found, result);
+    Expression* const found = library_call("__RTDynamicCast",
+                                           {c_.pointer(table.pointer, address), table.distance, descriptor(from.type),
+                                            descriptor(to.type), c_.number(is_reference ? 1 : 0)},
+                                           address);
+    Expression* const made = c_.comma(table.before, c_.pointer(found, result));
     return is_reference ? c_.at(made) : made;
 }
 

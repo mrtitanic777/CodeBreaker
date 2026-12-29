@@ -87,6 +87,8 @@ private:
     Declaration* find_tag_here(Scope* scope, Name name) const; // the same for struct X, whatever else is named X
     Found look_in(const Qualifier& q, Name name) const;
     Qualifier read_qualifier(Parser& p);
+    // The place behind A in A(...), and behind A<int> in A<int>(...), where `c` is that class; else 0.
+    static std::size_t behind_own_name(const Parser& p, std::size_t ahead, const ClassDeclaration* c);
     bool leads_on(const Parser& p, std::size_t ahead) const; // a name with :: behind it, or List<...>::
     QualifiedType type_of(Declaration* d);
     Scope* around(const Parser& p) const;                       // the innermost namespace, or the file

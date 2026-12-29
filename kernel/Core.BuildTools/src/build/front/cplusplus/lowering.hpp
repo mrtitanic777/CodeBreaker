@@ -130,6 +130,14 @@ private:
     VariableDeclaration* type_descriptor(QualifiedType type);
     VariableDeclaration* throw_information(QualifiedType type);
     VariableDeclaration* object_locator(const ClassDeclaration& c, const VirtualTable& table);
+    // Where an object has its first pointer to virtual functions, by which the library finds out what it is; it can lie
+    // in a virtual base.
+    struct TablePlace {
+        Expression* before = nullptr;   // worked out first
+        Expression* pointer = nullptr;  // null when the object's is
+        Expression* distance = nullptr; // from the object
+    };
+    TablePlace table_place(Expression* object, const ClassDeclaration& c);
     Expression* type_id(TypeIdExpression* e);
     Expression* dynamic_cast_of(CastExpression* e);
 

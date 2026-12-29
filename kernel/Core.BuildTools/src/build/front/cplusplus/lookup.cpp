@@ -27,8 +27,15 @@ bool is_type(const Declaration* d) {
                             d->kind == DeclarationKind::Enum);
 }
 
-bool is_class_template(const Declaration* d) {
-    const auto* const t = as<TemplateDeclaration>(d);
+// What a name before a < stands for. (In a class that was made of a template, the template's name is the class: List,
+// and List<T> all the same.)
+TemplateDeclaration* template_named(Declaration* d) {
+    if (auto* const c = as<ClassDeclaration>(d)) return c->made_from;
+    return as<TemplateDeclaration>(d);
+}
+
+bool is_class_template(Declaration* d) {
+    const auto* const t = template_named(d);
     return t != nullptr && t->pattern != nullptr && t->pattern->kind == DeclarationKind::Class;
 }
 
@@ -145,6 +152,22 @@ Cplusplus::Found Cplusplus::look_in(const Qualifier& q, Name name) const {
     return q.scope != nullptr ? find_here(q.scope, name) : Found{};
 }
 
+std::size_t Cplusplus::behind_own_name(const Parser& p, std::size_t ahead, const ClassDeclaration* c) {
+    if (c == nullptr || !p.at_name(ahead) || p.peek(ahead).text != c->name) return 0;
+    std::size_t next = ahead + 1;
+    if (c->made_from != nullptr && p.peek(next).is(Mark::Less)) {
+        int depth = 0;
+        do {
+            const Token& t = p.peek(next++);
+            if (t.is_end() || t.is(Mark::Semicolon) || t.is(Mark::LeftBrace)) return 0;
+            if (t.is(Mark::Less) || t.is(Mark::LeftParenthesis)) ++depth;
+            if (t.is(Mark::Greater) || t.is(Mark::RightParenthesis)) --depth;
+        } while (depth != 0);
+        if (p.peek(next + 1).is(Mark::Star)) return 0; // (a pointer to a function that gives one back)
+    }
+    return p.peek(next).is(Mark::LeftParenthesis) ? next : 0;
+}
+
 bool Cplusplus::leads_on(const Parser& p, std::size_t ahead) const {
     if (!p.at_name(ahead)) return false;
     if (p.peek(ahead + 1).is(Mark::Scope)) return true;
@@ -169,7 +192,7 @@ Cplusplus::Qualifier Cplusplus::read_qualifier(Parser& p) {
     while (leads_on(p, 0)) {
         const Token name = p.take();
         Declaration* d = (q.is_there ? look_in(q, name.text) : look_up(p, name.text)).declaration;
-        if (auto* const t = as<TemplateDeclaration>(d); t != nullptr && p.accept(Mark::Less))
+        if (auto* const t = template_named(d); t != nullptr && p.accept(Mark::Less))
             d = make_class(p, *t, read_template_arguments(p), name.at);
         p.expect(Mark::Scope);
         q.is_there = true;
@@ -228,11 +251,10 @@ QualifiedType Cplusplus::named_type(Parser& p) {
     }
     // (a constructor's name is no type: A::A(int), and A(int) in the class)
     const ClassDeclaration* const c = q.is_there ? q.of : class_read(p);
-    if (c != nullptr && name.text == c->name && p.peek(1).is(Mark::LeftParenthesis) &&
-        (q.is_there || p.function() == nullptr || class_read(p) != nullptr))
+    if (behind_own_name(p, 0, c) != 0 && (q.is_there || p.function() == nullptr || class_read(p) != nullptr))
         return none();
     Declaration* const d = (q.is_there ? look_in(q, name.text) : look_up(p, name.text)).declaration;
-    if (auto* const t = as<TemplateDeclaration>(d); t != nullptr && is_class_template(t) && p.peek(1).is(Mark::Less)) {
+    if (auto* const t = template_named(d); t != nullptr && is_class_template(t) && p.peek(1).is(Mark::Less)) {
         p.take();
         p.take();
         std::vector<TemplateArgument*> arguments = read_template_arguments(p);
@@ -324,8 +346,8 @@ bool Cplusplus::starts_type(const Parser& p, std::size_t ahead) const {
     if (!is_global && !leads_on(p, ahead)) {
         const Name name = p.peek(ahead).text;
         const ClassDeclaration* const c = ahead == 0 ? class_read(p) : nullptr;
-        if (c != nullptr && name == c->name && p.peek(1).is(Mark::LeftParenthesis)) return false;
-        const Declaration* const d = look_up(p, name).declaration;
+        if (behind_own_name(p, 0, c) != 0) return false;
+        Declaration* const d = look_up(p, name).declaration;
         if (is_type(d)) return ahead != 1 || !p.at(Mark::LeftParenthesis) || !makes_object(p, ahead + 1);
         return is_class_template(d) && p.peek(ahead + 1).is(Mark::Less);
     }
@@ -482,8 +504,9 @@ bool Cplusplus::declarator_name(Parser& p, Declarator& d) {
     }
     if (p.at(Mark::Tilde) && c != nullptr) {
         p.take();
-        if (!p.at_name() || p.peek().text != c->name) p.syntax_error();
-        if (p.at_name()) p.take();
+        const std::size_t end = behind_own_name(p, 0, c);
+        if (end == 0) p.syntax_error();
+        for (std::size_t i = 0; i < std::max<std::size_t>(end, p.at_name() ? 1 : 0); ++i) p.take();
         d.special = SpecialMember::Destructor;
         d.name = destructor_name(unit_.arena);
         return true;
@@ -493,8 +516,8 @@ bool Cplusplus::declarator_name(Parser& p, Declarator& d) {
         return true;
     }
     if (!p.at_name()) return is_long;
-    if (c != nullptr && p.peek().text == c->name && p.peek(1).is(Mark::LeftParenthesis)) {
-        p.take();
+    if (const std::size_t end = behind_own_name(p, 0, c); end != 0) {
+        for (std::size_t i = 0; i < end; ++i) p.take();
         d.special = SpecialMember::Constructor;
         d.name = constructor_name(unit_.arena);
         return true;

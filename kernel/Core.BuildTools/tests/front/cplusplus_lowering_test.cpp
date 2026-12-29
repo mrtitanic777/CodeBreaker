@@ -331,3 +331,32 @@ CB_TEST("front_cplusplus.lowering.member_pointer_in_its_class", [] {
         CB_CHECK_EQ(made(r, "?one@@3HA"), "4");
     }
 });
+
+CB_TEST("front_cplusplus.lowering.a_template_in_its_own_class", [] {
+    // Its name with the arguments behind it, for a result, a parameter, a member and another of the same template.
+    const Reading r(
+        "template<class I> struct P { I* p; P<I>* next; P(I* q = 0) : p(q) {} P(const P<I>& o) : p(o.p) {}\n"
+        "  P<I>& operator=(I* q) { p = q; return *this; } P<char>* other; int twice(P<I> o); };\n"
+        "template<class I> int P<I>::twice(P<I> o) { return 2; }\n"
+        "P<int> a, b; void f(int* q) { a = q; a.next = &b; a.twice(b); }\n",
+        target_of(1000), true);
+    CB_CHECK_EQ(Reading("template<class I> struct P { P<I>(int k); P<I>(const P<I>& o) {} ~P<I>(); };\n"
+                        "template<class I> P<I>::P(int k) {} P<char> a(1), b = a;\n")
+                    .said(),
+                "");
+    CB_CHECK_EQ(r.said(), "");
+    CB_CHECK(made(r, "?f@@YAXPAH@Z").find("operator =") != std::string::npos);
+});
+
+CB_TEST("front_cplusplus.lowering.run_time_types_by_a_virtual_base", [] {
+    // The only pointer to a table lies in the virtual base: the library gets that one.
+    const Reading r(
+        "struct A { virtual ~A(); }; struct D : virtual A { int d; }; struct E : D { int e; };\n"
+        "E* down(D* d) { return dynamic_cast<E*>(d); } void* whole(D* d) { return dynamic_cast<void*>(d); }\n"
+        "E* plain(A* a) { return dynamic_cast<E*>(a); }\n",
+        target_of(1000), true);
+    CB_CHECK_EQ(r.said(), "");
+    for (const char* const one : {"?down@@YAPAUE@@PAUD@@@Z", "?whole@@YAPAXPAUD@@@Z"})
+        CB_CHECK(made(r, one).find("(? ") != std::string::npos);
+    CB_CHECK(made(r, "?plain@@YAPAUE@@PAUA@@@Z").find("(? ") == std::string::npos);
+});
