@@ -18,6 +18,7 @@ namespace {
 namespace stdfs = std::filesystem;
 using cb::build::tools::Bits;
 using cb::build::tools::compile_c;
+using cb::build::tools::link_c;
 
 struct Folder {
     explicit Folder(std::string_view name) : path(cb::testing::work_path("front-link-test") / name) {
@@ -149,6 +150,117 @@ CB_TEST("front_link.a_name_defined_twice_is_an_error", [] {
     CB_CHECK(both.find("b.obj : error L2025: _twice : symbol defined more than once\n") != std::string::npos);
 });
 
+// (measured with LINK 2.50: what a section says of reading, writing and running takes the place of its own; CODE and DATA change nothing)
+CB_TEST("front_link.sections_have_the_attributes_they_are_given", [] {
+    const Folder f("sections");
+    f.write("a.c", "#pragma data_seg(\".shared\")\nint counter = 5;\n#pragma data_seg()\nint other = 6;\nint __stdcall start(void *h, int r, void *p) { return counter + other; }\n");
+    const auto kinds = [&](const std::string& definitions, std::vector<std::string> more = {}) {
+        f.write("a.def", "LIBRARY a\n" + definitions);
+        std::vector<std::string> all = {"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"};
+        all.insert(all.end(), more.begin(), more.end());
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        const std::string library = f.read("a.dll");
+        return std::vector<std::uint32_t>{kind_of_section(library, ".text"), kind_of_section(library, ".data"), kind_of_section(library, ".shared")};
+    };
+    CB_CHECK(kinds("CODE EXECUTE\nDATA SHARED\nSECTIONS\n .shared READ WRITE SHARED\n .data READ WRITE\n") == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    CB_CHECK(kinds("SECTIONS .shared SHARED\n") == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    CB_CHECK(kinds("SEGMENTS\n .shared CLASS 'x' READ\n .text READ WRITE EXECUTE\n") == std::vector<std::uint32_t>{0xE0000020, 0xC0000040, 0x40000040});
+    CB_CHECK(kinds("", {"/section:.shared,RWS"}) == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    f.write("b.def", "LIBRARY b\nSECTIONS\n .shared FOO\n");
+    CB_CHECK(f.run({"/LD", "/Zl", "a.c", "b.def", "/link", "/entry:start"}, 2).find("LNK1118: syntax error in \"SECTIONS\" statement") != std::string::npos);
+    CB_CHECK(f.run({"/LD", "/Zl", "a.c", "nix.lib", "/link", "/entry:start"}, 2).find("LINK : error LNK1104: cannot open file \"nix.lib\"") != std::string::npos);
+});
+
+// (measured with LINK 2.50: the numbers go on after the highest one given, in the order of the names; what has a number is asked for by it)
+CB_TEST("front_link.exports_have_the_numbers_of_LINK", [] {
+    const Folder f("exports32");
+    f.write("a.c", "__declspec(dllexport) int zz(void) { return 1; }\nint a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\nint d(void) { return 4; }\nint __stdcall start(void *h, int r, void *p) { return 1; }\n");
+    f.write("a.def", "LIBRARY a\nEXPORTS\n d\n b @1 NONAME\n a @2\n");
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n"));
+    const std::string library = f.read("a.dll");
+    const auto raw = [&](std::uint32_t address) {
+        const std::size_t pe = number(library, 0x3C);
+        for (std::size_t s = pe + 24 + (number(library, pe + 20) & 0xFFFF);; s += 40)
+            if (address >= number(library, s + 12) && address < number(library, s + 12) + number(library, s + 16)) return address - number(library, s + 12) + number(library, s + 20);
+    };
+    const std::size_t table = raw(number(library, number(library, 0x3C) + 24 + 96));
+    CB_CHECK_EQ(number(library, table + 16), 1u);
+    CB_CHECK_EQ(number(library, table + 20), 4u);
+    std::string said;
+    for (std::uint32_t i = 0; i < number(library, table + 24); ++i) {
+        const std::size_t name = raw(number(library, raw(number(library, table + 32)) + 4 * i));
+        said += library.substr(name, library.find('\0', name) - name) + "@" + std::to_string(1 + (number(library, raw(number(library, table + 36)) + 2 * i) & 0xFFFF)) + " ";
+    }
+    CB_CHECK_EQ(said, std::string("a@2 d@3 zz@4 "));
+
+    f.write("u.c", "int a(void); int b(void); int d(void); int start(void) { return a() + b() + d(); }\n");
+    CB_CHECK_EQ(f.run({"/Zl", "/Gy", "u.c", "a.lib", "/link", "/entry:start", "/subsystem:console"}), std::string("u.c\n"));
+    const std::string program = f.read("u.exe");
+    CB_CHECK(program.find(std::string("\1\0\0\x80", 4)) != std::string::npos && program.find(std::string("\2\0\0\x80", 4)) != std::string::npos);
+    CB_CHECK(program.find(std::string("\0d\0", 3)) != std::string::npos);
+
+    // (what only code that was left out asks for is not taken from the DLL)
+    f.write("w.c", "int a(void); int zz(void); int never(void) { return zz(); }\nint start(void) { return a(); }\n");
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console"});
+    CB_CHECK(f.read("w.exe").find("zz") == std::string::npos);
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console", "/opt:noref"});
+    CB_CHECK(f.read("w.exe").find("zz") != std::string::npos);
+});
+
+// (measured with Visual C++ 1.52c)
+CB_TEST("front_link.pascal_variables_have_pascal_names", [] {
+    const Folder f("pascal");
+    f.write("a.c", "extern int _pascal One; int plain; int _cdecl withc; int * _pascal ptr; int (_pascal *fp)(int); int _pascal far Two = 3; int _pascal arr[3];\nint f(void) { return One + plain + withc + *ptr + fp(1) + Two + arr[1]; }\n");
+    const auto has = [&](const std::string& name) { return f.read("a.obj").find(static_cast<char>(name.size()) + name) != std::string::npos; };
+    f.run({"/c", "a.c"}, 0, Bits::Sixteen);
+    for (const char* n : {"ONE", "_plain", "_withc", "PTR", "_fp", "TWO", "ARR", "_f"}) CB_CHECK(has(n));
+    f.run({"/c", "/Gc", "a.c"}, 0, Bits::Sixteen);
+    for (const char* n : {"ONE", "PLAIN", "_withc", "PTR", "FP", "TWO", "ARR", "F"}) CB_CHECK(has(n));
+    f.write("b.c", "extern int _pascal One; extern int One;\n");
+    CB_CHECK(f.run({"/c", "b.c"}, 2, Bits::Sixteen).find("C2373: 'One' : redefinition; different type modifiers") != std::string::npos);
+});
+
+CB_TEST("front_link.an_inline_function_may_be_in_every_object", [] {
+    const Folder f("inline");
+    f.write("a.c", "int _acrtused; _inline int common(int a) { return a + 0x1234; }\nint other(int (*)(int));\nint start(void) { return common(1) + other(common); }\n");
+    f.write("b.c", "_inline int common(int a) { return a + 0x1234; }\nint other(int (*f)(int)) { return f(1) + common(2) + (f == common); }\n");
+    for (const char* how : {"/Od", "/Ox", "/Gy"}) CB_CHECK_EQ(f.run({"/Zl", how, "a.c", "b.c", "/link", "/entry:start", "/subsystem:console"}), std::string("a.c\nb.c\n"));
+    f.write("c.def", "LIBRARY c\nEXETYPE WINDOWS\n");
+    for (const char* how : {"/Od", "/Ox"}) {
+        f.run({"/c", "/Zl", "/Gs", how, "a.c", "b.c"}, 0, Bits::Sixteen);
+        CB_CHECK_EQ(link_c(Bits::Sixteen, {"a+b,c.dll,nul,,c;"}, f.path).out, std::string());
+    }
+});
+
+CB_TEST("front_link.link_is_called_without_cl", [] {
+    const Folder f("line");
+    const auto linked = [&](Bits bits, const std::vector<std::string>& arguments, int expected = 0) {
+        const auto run = link_c(bits, arguments, f.path);
+        CB_CHECK_EQ(run.exit_code, expected);
+        return run.out;
+    };
+    f.write("a.c", "int BAR(void);\nint start(void) { return BAR(); }\n");
+    f.write("b.c", "int BAR(void) { return 2; }\n");
+    f.run({"/c", "/Zl", "a.c", "b.c"});
+    f.write("a.rsp", "a.obj b.obj\r\n/entry:start /subsystem:console\r\n/out:\"c.exe\"\r\n");
+    CB_CHECK_EQ(linked(Bits::ThirtyTwo, {"/nologo", "@a.rsp"}), std::string());
+    CB_CHECK(f.has("c.exe"));
+
+    // (LINK 5.60 takes no notice of case unless it is told to, as cl tells it)
+    f.write("d.c", "int far pascal __export WndProc(int a) { return a; }\nint bar(void);\nint _acrtused;\nint main(void) { return bar(); }\n");
+    f.write("d.def", "LIBRARY d\nEXETYPE WINDOWS\nEXPORTS WndProc @1\n\x1A");
+    f.run({"/c", "/Zl", "/Gs", "d.c", "b.c"}, 0, Bits::Sixteen);
+    CB_CHECK_EQ(linked(Bits::Sixteen, {"/NOLOGO", "d", "+b,p.dll,nul,,d;", "what comes now is not read"}), std::string());
+    CB_CHECK(f.has("p.dll"));
+    const std::string first = f.read("p.dll");
+    f.write("d.rsp", "d+\r\nb /NOE\r\np.dll\r\n\r\n\r\nd.def;\r\nmore\r\n");
+    CB_CHECK_EQ(linked(Bits::Sixteen, {"@d.rsp"}), std::string());
+    CB_CHECK_EQ(f.read("p.dll"), first);
+    const std::string said = linked(Bits::Sixteen, {"/NOI", "d+b,r.dll,,,d;"}, 2);
+    CB_CHECK(said.find("LINK : error L2022: WndProc : export undefined\n") != std::string::npos && said.find(" : error L2029: '_bar' : unresolved external\n") != std::string::npos);
+    CB_CHECK(linked(Bits::Sixteen, {"d+b,s.exe;"}, 2).find("LINK : fatal error L4038: program has no starting address\n") != std::string::npos);
+});
+
 // (the numbers LINK 2.50 of Visual C++ 2.0 writes)
 CB_TEST("front_link.the_versions_in_a_program", [] {
     const Folder f("versions");
@@ -175,7 +287,8 @@ CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
     const Folder f("numbers16");
     f.write("a.c", "#define F(n) int __far __pascal __export n(void) { return 1; }\nF(Zeta) F(Alpha) F(Mid) F(Beta) F(Gamma) F(Aaa) F(Third) F(Other)\n");
     f.write("a.def", "LIBRARY T\nEXETYPE WINDOWS\nCODE MOVEABLE DISCARDABLE\nSEGMENTS\n A_TEXT PRELOAD\n NOSUCH FIXED\nEXPORTS\n THIRD\n OTHER @2\n NN=BETA @9\n");
-    f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def"}, 0, Bits::Sixteen);
+    f.run({"/c", "/Zl", "/GD", "/ALw", "/Gs", "a.c"}, 0, Bits::Sixteen);
+    CB_CHECK_EQ(link_c(Bits::Sixteen, {"/NOI", "a,a.dll,nul,,a;"}, f.path).out, std::string());
     const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
     const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
     const auto names = [&](const std::string& from) {
@@ -197,9 +310,11 @@ CB_TEST("front_link.a_library_of_16_bits", [] {
     const Folder f("library16");
     f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");
     f.write("a.def", "LIBRARY Lib16\nDESCRIPTION 'a test'\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE DISCARDABLE\nDATA PRELOAD MOVEABLE SINGLE\nHEAPSIZE 1024\nIMPORTS\n TICK=KERNEL.13\nEXPORTS\n OTHER @4\n _Third @2 RESIDENTNAME ; a comment\n");
-    // (Microsoft's libraries are not there: that is a warning, and nothing here needs them)
-    const std::string said = f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def", "/link", "/NOSUCH"}, 0, Bits::Sixteen);
-    CB_CHECK(said.starts_with("a.c\nLINK : warning L4017: /NOSUCH : unrecognized option name; option ignored\n"));
+    f.run({"/c", "/Zl", "/GD", "/ALw", "/Gs", "a.c"}, 0, Bits::Sixteen);
+    const std::string said = link_c(Bits::Sixteen, {"/NOI", "/NOSUCH", "a,a.dll,nul,,a;"}, f.path).out;
+    CB_CHECK_EQ(said, std::string("LINK : warning L4017: /NOSUCH : unrecognized option name; option ignored\n"));
+    // (cl gives Microsoft's libraries, which are not there)
+    CB_CHECK(f.run({"/GD", "/ALw", "/Gs", "a.c", "a.def"}, 2, Bits::Sixteen).find("LINK : fatal error L4051: ") != std::string::npos);
     const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
     const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
     CB_CHECK_EQ(ne.substr(0, 2), "NE");

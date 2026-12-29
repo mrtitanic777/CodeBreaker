@@ -24,8 +24,8 @@ bool is_register(const std::string& text) {
 
 // The words of _asm's operands: they are never names of C.
 bool is_operator(const std::string& text) {
-    static constexpr std::array<std::string_view, 24> kOperators{"ptr", "byte", "word", "dword", "fword", "qword", "tbyte", "offset", "seg", "short", "near", "far", "type", "size", "length", "mod", "and", "or", "xor", "not", "shl", "shr",
-                                                                 "cr0", "cr3"};
+    static constexpr std::array<std::string_view, 32> kOperators{"ptr", "byte", "word", "dword", "fword", "qword", "tbyte", "offset", "seg", "short", "near", "far", "type", "size", "length", "mod", "and", "or", "xor", "not", "shl", "shr",
+                                                                 "eq", "ne", "lt", "le", "gt", "ge", "high", "low", "cr0", "cr3"};
     std::string lower = text;
     for (char& c : lower)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');

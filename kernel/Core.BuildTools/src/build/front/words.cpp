@@ -54,13 +54,13 @@ Words::Words(Arena& arena, const Target& target) {
     };
     for (const Spelled& s : kMicrosoft) microsoft(s);
     add({"_Packed", Word::Packed});     // (not Microsoft's: `_Packed struct` is one with /Zp1)
+    if (target.extensions) add({"cdecl", Word::Cdecl});     // (the one of these words that every version knows without an underscore)
     if (target.is_16()) {
         add({"__near32", Word::Near32});
         for (const Spelled& s : kMicrosoft16) microsoft(s);
         if (target.extensions)
             for (const Spelled& s : kMicrosoft16)
                 if (s.word == Word::Near || s.word == Word::Far || s.word == Word::Huge || s.word == Word::Pascal || s.word == Word::Interrupt) add(s);
-        if (target.extensions) add({"cdecl", Word::Cdecl});
     } else {
         for (const Spelled& s : kMicrosoft32) microsoft(s);
         if (target.in_omf) microsoft({"segname", Word::SegmentName});

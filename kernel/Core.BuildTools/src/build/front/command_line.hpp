@@ -43,6 +43,7 @@ struct CommandLine {
         std::uint32_t stack = 0;                // /F
         bool is_library = false;                // /LD
         std::vector<std::string> arguments;     // behind /link
+        bool is_called_itself = false;          // LINK without cl (link_line.hpp): in 16 bits it takes no notice of case unless told to
     };
 
     Target target;                              // (its language is the source's)

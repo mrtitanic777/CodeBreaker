@@ -107,15 +107,20 @@ private:
     bool is_mark(std::string_view mark) const { return peek().kind == Word::Kind::Mark && peek().text == mark; }
 
     // (`or` binds least; `*` most)
+    // The operators of C are there as well, but for `==` and `!=` in 16 bits, and bind as the words do.
     int strength() const {
         const Word& w = peek();
         if (w.kind == Word::Kind::Name && w.declaration == nullptr) {
             if (w.text == "or" || w.text == "xor") return 1;
             if (w.text == "and") return 2;
+            if (w.text == "eq" || w.text == "ne" || w.text == "lt" || w.text == "le" || w.text == "gt" || w.text == "ge") return 3;
             if (w.text == "mod" || w.text == "shl" || w.text == "shr") return 5;
         }
+        if (is_mark("|") || is_mark("^")) return 1;
+        if (is_mark("&")) return 2;
+        if (is_mark("<") || is_mark("<=") || is_mark(">") || is_mark(">=") || (!is_16_ && (is_mark("==") || is_mark("!=")))) return 3;
         if (is_mark("+") || is_mark("-")) return 4;
-        if (is_mark("*") || is_mark("/")) return 5;
+        if (is_mark("*") || is_mark("/") || is_mark("%") || is_mark("<<") || is_mark(">>")) return 5;
         return 0;
     }
     Operand expression(int least) {
@@ -186,19 +191,33 @@ private:
         if (!a.is_known() || !b.is_known()) throw Wrong{2425, "'" + op + "' : non-constant expression"};
         std::int64_t& n = a.number;
         const std::int64_t by = b.number;
-        if ((op == "/" || op == "mod") && by == 0) throw Wrong{2425, "divide by 0"};
+        const auto is = [&](std::string_view word, std::string_view mark) { return op == word || op == mark; };
+        const auto truth = [](bool is_true) { return is_true ? -1 : 0; };
+        if ((op == "/" || is("mod", "%")) && by == 0) throw Wrong{2425, "divide by 0"};
         if (op == "*") n *= by;
         else if (op == "/") n /= by;
-        else if (op == "mod") n %= by;
-        else if (op == "and") n &= by;
-        else if (op == "or") n |= by;
-        else if (op == "xor") n ^= by;
+        else if (is("mod", "%")) n %= by;
+        else if (is("and", "&")) n &= by;
+        else if (is("or", "|")) n |= by;
+        else if (is("xor", "^")) n ^= by;
+        else if (is("eq", "==")) n = truth(n == by);
+        else if (is("ne", "!=")) n = truth(n != by);
+        else if (is("lt", "<")) n = truth(n < by);
+        else if (is("le", "<=")) n = truth(n <= by);
+        else if (is("gt", ">")) n = truth(n > by);
+        else if (is("ge", ">=")) n = truth(n >= by);
         else if (by < 0 || by > 31) n = 0;
-        else if (op == "shl") n = static_cast<std::int64_t>(static_cast<std::uint64_t>(n) << by);
-        else n = static_cast<std::int64_t>(static_cast<std::uint64_t>(n) >> by);
+        else if (is("shl", "<<")) n = static_cast<std::int32_t>(static_cast<std::uint32_t>(n) << by);
+        else n >>= by;
         return a;
     }
 
+    Operand complement() {
+        Operand o = unary();
+        if (!o.is_known()) throw Wrong{2425, "'not' : non-constant expression"};
+        o.number = ~o.number;
+        return o;
+    }
     Operand unary() {
         if (accept("-")) {
             Operand o = unary();
@@ -207,13 +226,18 @@ private:
             return o;
         }
         if (accept("+")) return unary();
+        if (accept("~")) return complement();
         const Word& w = peek();
         if (w.kind != Word::Kind::Name || w.declaration != nullptr) return with_suffixes(primary());
         if (w.text == "not") {
             ++at_;
-            Operand o = expression(2);
-            if (!o.is_known()) throw Wrong{2425, "'not' : non-constant expression"};
-            o.number = ~o.number;
+            return complement();
+        }
+        if (w.text == "high" || w.text == "low") {
+            ++at_;
+            Operand o = unary();
+            if (!o.is_known()) throw Wrong{2425, "'" + w.text + "' : non-constant expression"};
+            o.number = (w.text == "high" ? o.number >> 8 : o.number) & 0xFF;
             return o;
         }
         if (w.text == "offset") {
@@ -544,7 +568,10 @@ private:
                 if (w.text.size() < 2) w.text = "''";
             } else {
                 w.kind = Word::Kind::Mark;
-                w.text = s.substr(i++, 1);
+                const std::string two = s.substr(i, 2);
+                const bool is_one = two == "<<" || two == ">>" || two == "<=" || two == ">=" || two == "==" || two == "!=";
+                w.text = s.substr(i, is_one ? 2 : 1);
+                i += w.text.size();
             }
             out.push_back(std::move(w));
         }

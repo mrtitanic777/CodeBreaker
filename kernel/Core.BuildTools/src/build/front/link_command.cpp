@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <format>
+#include <map>
 #include <optional>
 #include <set>
 #include <system_error>
@@ -60,7 +62,7 @@ public:
         libraries_ = command_.link.libraries;
         resources_ = command_.link.resources;
         is_library_ = command_.link.is_library;
-        if (command_.link.stack != 0) option("stack=" + std::to_string(command_.link.stack));
+        if (command_.link.stack != 0) sizes("stack", "stack", std::to_string(command_.link.stack));
         is_debugged_ = command_.line_numbers;             // (cl hands /DEBUG on with /Zd, /Zi and /Z7)
         for (const std::string& a : command_.link.arguments) argument(a);
         std::set<std::string> seen;
@@ -77,7 +79,7 @@ public:
         std::vector<std::string> d;
         d.push_back("option quiet, caseexact");
         d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
-        d.push_back("option rdata");
+        d.push_back("option rdata, likelink32");
         if (leaves_out_.value_or(!is_debugged_)) d.push_back("option unusedcomdats");
         d.push_back("option onedefinition");
         d.push_back(takes_two_ ? "option redefsok" : "option noredefsok");
@@ -98,14 +100,25 @@ public:
         d.insert(d.end(), more_.begin(), more_.end());
         for (const std::string& o : objects_) d.push_back("file " + in_marks(o));
         for (const std::string& f : folders) d.push_back("libpath " + in_marks(f));
+        for (const std::string& l : libraries_)
+            if (!read_(l) && std::ranges::none_of(folders, [&](const std::string& f) { return read_(f + "/" + l).has_value(); })) error(1104, "cannot open file \"" + l + "\"");
         for (const std::string& l : libraries_) d.push_back("library " + in_marks(l));
         out_.directives = std::move(d);
         return std::move(out_);
     }
 
 private:
-    void error(int number, const std::string& text) { out_.said.push_back("LINK : fatal error LNK" + std::to_string(number) + ": " + text); }
+    void error(int number, const std::string& text) { out_.said.push_back("LINK : error LNK" + std::to_string(number) + ": " + text); }
     void option(const std::string& text) { more_.push_back("option " + text); }
+
+    // reserve[,commit], both in full double words; a heap is a page at least
+    void sizes(const std::string& reserve, const std::string& commit, const std::string& value) {
+        const auto full = [](std::string_view s) { return (number_of(s).value_or(0) + 3) / 4 * 4; };
+        const std::size_t comma = std::min(value.find(','), value.size());
+        const std::uint32_t all = full(std::string_view(value).substr(0, comma));
+        if (all != 0) option(reserve + "=" + std::to_string(commit == "heap" ? std::max(all, 4096u) : all));
+        if (comma < value.size()) more_.push_back("commit " + commit + "=" + std::to_string(full(std::string_view(value).substr(comma + 1))));
+    }
 
     void file(const std::string& name) {
         const std::string e = lower_case(extension(name));
@@ -126,18 +139,13 @@ private:
             return n.value_or(0);
         };
         // reserve[,commit]
-        const auto sizes = [&](const std::string& whole, const std::string& part) {
-            const std::size_t comma = std::min(value.find(','), value.size());
-            option(whole + "=" + std::to_string(number(std::string_view(value).substr(0, comma))));
-            if (comma < value.size()) more_.push_back("commit " + part + "=" + std::to_string(number(std::string_view(value).substr(comma + 1))));
-        };
         if (name == "out") program_ = value;
         else if (name == "dll") is_library_ = true;
         else if (name == "entry") entry_ = value;
         else if (name == "noentry") has_entry_ = false;
         else if (name == "base") base_ = number(value);
-        else if (name == "stack") sizes("stack", "stack");
-        else if (name == "heap") sizes("heapsize", "heap");
+        else if (name == "stack") sizes("stack", "stack", value);
+        else if (name == "heap") sizes("heapsize", "heap", value);
         else if (name == "def") definitions_ = value;
         else if (name == "export") export_of(value);
         else if (name == "implib") out_.import_library = value;
@@ -161,13 +169,29 @@ private:
         }
         else if (name == "fixed") option("norelocs");
         else if (name == "subsystem") subsystem(value);
+        else if (name == "section") {
+            const std::size_t comma = std::min(value.find(','), value.size());
+            section(value.substr(0, comma), comma < value.size() ? value.substr(comma + 1) : "");
+        }
         else if (name == "machine") {
             const std::string m = lower_case(value);
-            if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option '" + a.substr(1) + "'");
+            if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option \"" + a.substr(1) + "\"");
         } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "verbose" && name != "release" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
+    }
+
+    // R, W, E, S; D: thrown away once it was loaded
+    void section(const std::string& name, const std::string& letters, bool is_known = true) {
+        std::uint32_t flags = 0;
+        for (const char c : lower_case(letters)) {
+            const std::uint32_t f = c == 'r' ? 0x40000000u : c == 'w' ? 0x80000000u : c == 'e' ? 0x20000000u : c == 's' ? 0x10000000u : c == 'd' ? 0x02000000u : 0;
+            is_known &= f != 0;
+            flags |= f;
+        }
+        if (name.empty() || !is_known) return error(1118, "syntax error in \"SECTIONS\" statement");
+        more_.push_back(std::format("option sectionflags={}", in_marks(std::format("{}:{:X}", name, flags))));
     }
 
     void subsystem(const std::string& value) {
@@ -202,8 +226,9 @@ private:
             else if (w == "private") is_private = true;
             else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1107, "invalid module-definition statement: '" + words[i] + "'");
         }
-        std::string d = (has_name ? "export " : "anonymousexport ") + in_marks(name) + ordinal;
+        std::string d = "export " + in_marks(name) + ordinal;
         if (!internal.empty()) d += "=" + in_marks(internal);
+        if (!has_name) d += " noname";
         if (is_private) d += " private";
         more_.push_back(d);
         has_exports_ = true;
@@ -231,13 +256,26 @@ private:
                     else option("modname=" + in_marks(extension(w).empty() ? w + (part == "library" ? ".dll" : ".exe") : w));
                 }
             } else if (part == "stacksize" || part == "heapsize") {
-                option((part == "stacksize" ? "stack=" : "heapsize=") + std::to_string(number_of(l[0]).value_or(0)));
+                sizes(part == "stacksize" ? "stack" : "heapsize", part == "stacksize" ? "stack" : "heap", l.size() > 1 ? l[0] + "," + l[1] : l[0]);
             } else if (part == "version") {
                 option("version=" + l[0]);
             } else if (part == "description") {
-                option("description " + in_marks(l[0]));
+                // (LINK puts it among the constants, where nobody reads it)
             } else if (part == "subsystem") {
                 subsystem(l[0]);
+            } else if (part == "sections" || part == "segments") {
+                std::string letters;
+                bool is_known = true;
+                for (std::size_t i = l.size() > 2 && lower_case(l[1]) == "class" ? 3 : 1; i < l.size(); ++i) {
+                    static const std::map<std::string, std::string> kWords = {{"read", "r"}, {"write", "w"}, {"execute", "e"}, {"shared", "s"}, {"discardable", "d"}, {"readonly", "r"}, {"readwrite", "rw"},
+                        {"executeread", "er"}, {"preload", ""}, {"nonshared", ""}, {"nondiscardable", ""}, {"single", ""}};
+                    static const std::set<std::string> kOf16Bits = {"moveable", "movable", "fixed", "loadoncall", "pure", "iopl"};
+                    const std::string w = lower_case(l[i]);
+                    if (const auto known = kWords.find(w); known != kWords.end()) letters += known->second;
+                    else if (kOf16Bits.contains(w)) out_.said.push_back(definitions_ + " : warning LNK4017: " + l[i] + " statement not supported; ignored");
+                    else is_known = false;
+                }
+                section(l[0], letters, is_known);
             } else if (part != "exetype" && part != "code" && part != "data" && part != "protmode") {
                 // (those are of 16 bits: LINK passes them over with a warning)
                 error(1107, "module-definition statement not taken: '" + part + "'");
@@ -449,19 +487,23 @@ SmallObject end_of_lists(const std::string& stem) {
     o.section(".idata$4", Bytes(4), SmallObject::kData | SmallObject::kAlign4);
     return o;
 }
-SmallObject imported(const std::string& symbol, const std::string& external, const std::string& stem) {
+// By its name, or by its number when `external` is empty.
+SmallObject imported(const std::string& symbol, const std::string& external, std::uint32_t number, const std::string& stem) {
     using O = SmallObject;
     O o;
     const int code = o.section(".text", {0xFF, 0x25, 0, 0, 0, 0}, O::kCode | O::kAlign2);
-    const int tie = o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), addresses = o.section(".idata$5", Bytes(4), O::kData | O::kAlign4), lookup = o.section(".idata$4", Bytes(4), O::kData | O::kAlign4);
+    Bytes entry_bytes;
+    put(entry_bytes, external.empty() ? 0x80000000u | number : 0, 4);
+    const int tie = o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), addresses = o.section(".idata$5", entry_bytes, O::kData | O::kAlign4), lookup = o.section(".idata$4", entry_bytes, O::kData | O::kAlign4);
+    o.symbol(symbol, code);
+    const int address = o.symbol("__imp_" + symbol, addresses), entry = o.symbol("__IMPORT_DESCRIPTOR_" + stem, 0);
+    o.relocate(code, 2, address, O::kAddress);
+    o.relocate(tie, 0, entry, O::kWithoutBase);
+    if (external.empty()) return o;
     Bytes hint(2);
     const Bytes text = text_bytes(external);
     hint.insert(hint.end(), text.begin(), text.end());
-    const int name = o.section(".idata$6", hint, O::kData | O::kAlign2);
-    o.symbol(symbol, code);
-    const int address = o.symbol("__imp_" + symbol, addresses), its_name = o.symbol(".idata$6", name, O::kStatic), entry = o.symbol("__IMPORT_DESCRIPTOR_" + stem, 0);
-    o.relocate(code, 2, address, O::kAddress);
-    o.relocate(tie, 0, entry, O::kWithoutBase);
+    const int its_name = o.symbol(".idata$6", o.section(".idata$6", hint, O::kData | O::kAlign2), O::kStatic);
     o.relocate(addresses, 0, its_name, O::kWithoutBase);
     o.relocate(lookup, 0, its_name, O::kWithoutBase);
     return o;
@@ -497,6 +539,7 @@ std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text
         word.clear();
     };
     bool is_comment = false;
+    text = text.substr(0, text.find('\x1A'));       // (the end of a file, as DOS's editors wrote it)
     for (const char c : std::string(text) + "\n") {
         if (c == '\n') {
             end_word();
@@ -544,13 +587,14 @@ std::vector<std::uint8_t> import_library(std::string_view list) {
             parts.emplace_back(line.substr(at + 1, close - at - 1));
             at = line.find('\'', close + 1);
         }
-        if (parts.size() != 3) continue;
+        if (parts.size() != 2 && parts.size() != 3) continue;
         const std::string stem = base_name(parts[1]);
         if (dll.empty()) {
             dll = parts[1];
             members = {descriptor(dll, stem), last_descriptor(), end_of_lists(stem)};
         }
-        members.push_back(imported(parts[0], parts[2], stem));
+        const std::string_view number = line.substr(std::min(line.rfind('.'), line.size() - 1) + 1);
+        members.push_back(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem));
     }
     if (members.empty()) return {};
 
