@@ -137,8 +137,23 @@ void Parser::parse_unit() {
     end_of_unit();
 }
 
+// A static or inline function nobody named is left out. Measured with 1.52c, 2.0 and 4.0: a name in a function that is itself left out counts,
+// and so does its own name in its own body.
+void Parser::leave_out_unused_functions(std::span<ValueDeclaration* const> written) {
+    for (ValueDeclaration* const d : written) {
+        const auto* const f = as<FunctionDeclaration>(d);
+        if (f == nullptr || f->is_used || f->of != nullptr || f->name == nullptr || f->attributes.is_export || (f->storage != Storage::Static && !f->is_inline)) continue;
+        std::erase(unit_.defined, d);
+        const Position at = tokens_.tokens.empty() ? Position{} : tokens_.tokens.back().at;
+        if (f->is_inline) unit_.diagnostics.warning(at, 4514, 4, "'" + *f->name + "' : unreferenced inline function has been removed");
+        else unit_.diagnostics.warning(at, 4505, 4, "'" + *f->name + "' : unreferenced local function has been removed");
+    }
+}
+
 void Parser::end_of_unit() {
+    const std::vector<ValueDeclaration*> written = unit_.defined;
     if (cpp_ != nullptr) cpp_->end_of_unit(*this);
+    leave_out_unused_functions(written);
     for (ValueDeclaration* d : unit_.defined) {
         // `int a[];` that nobody finished has one element
         const auto* a = as<ArrayType>(d->type.type);

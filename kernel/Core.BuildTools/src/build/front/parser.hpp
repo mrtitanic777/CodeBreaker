@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -142,6 +143,7 @@ public:
     // One declarator, declared in the scope: a variable, function or typedef.
     Declaration* declare(const Specifiers& specifiers, const Declarator& declarator);
     FunctionDeclaration* declare_function(const Specifiers& specifiers, const Declarator& declarator);
+    FunctionDeclaration* declare_plain_function(const Specifiers& specifiers, const Declarator& declarator);    // (as C has it)
     void parse_function_body(FunctionDeclaration* function);        // at its {
     Initializer* parse_initializer(QualifiedType& type);            // behind the =; an array without a count gets one
 
@@ -181,6 +183,7 @@ private:
     void parse_call_rules(const Pragma& p);             // #pragma aux
     AssemblyLine line_of_assembly(const std::string& text, Position at);        // ... with its names of C found
     void end_of_unit();
+    void leave_out_unused_functions(std::span<ValueDeclaration* const> written);
     Expression* converted(Expression* e, QualifiedType to, Expressions::For why);       // C++'s own conversions first
     Expression* whole(Expression* e);                   // the end of a full expression
     Expression* tested(Expression* e) ;

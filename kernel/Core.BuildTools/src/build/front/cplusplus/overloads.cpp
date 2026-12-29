@@ -252,7 +252,7 @@ std::vector<Expression*> Semantics::with_defaults(const FunctionDeclaration& f, 
 
 Expression* Semantics::call(FunctionDeclaration* f, Expression* object, std::vector<Expression*> arguments, Position at,
                             bool is_direct) {
-    f->is_used = true;
+    f->is_used |= !make_.only_measures();
     const FunctionType& type = *f->function_type();
     const std::size_t given = arguments.size();
     for (std::size_t i = 0; i < given; ++i) {
@@ -390,7 +390,7 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
         CastExpression* const value = make_.cast_node(CastKind::LvalueToValue, type.type, from);
         return value;
     }
-    f->is_used = true;
+    f->is_used |= !make_.only_measures();
     const std::vector<QualifiedType>& wanted = f->function_type()->parameters;
     const std::size_t given = arguments.size();
     for (std::size_t i = 0; i < given; ++i) {
