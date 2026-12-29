@@ -364,8 +364,9 @@ private:
             s.bytes = std::move(part.bytes);
             s.references = std::move(part.references);
         };
-        put(is_16_ ? "$$SYMBOLS" : ".debug$S", "DEBSYM", made.symbols);
-        put(is_16_ ? "$$TYPES" : ".debug$T", "DEBTYP", made.types);
+        const bool in_omf = is_16_ || unit_.target.in_omf;
+        put(in_omf ? "$$SYMBOLS" : ".debug$S", "DEBSYM", made.symbols);
+        put(in_omf ? "$$TYPES" : ".debug$T", "DEBTYP", made.types);
     }
 
     // What the run-time library reads of a __try: the one around it, its filter, its handler.

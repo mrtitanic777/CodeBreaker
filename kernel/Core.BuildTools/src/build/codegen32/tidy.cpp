@@ -11,7 +11,7 @@ namespace {
 
 constexpr bool has_other_effects(Mop op) {
     switch (op) {
-    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: return true;
+    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: case Mop::Raw: return true;
     default: return false;
     }
 }
@@ -184,7 +184,7 @@ void use_what_is_at_hand(Unit& u) {
         const Effects e = effects_of(i);
         for (const Reg r : e.writes) forget(r);
         if (e.writes_memory) {
-            if (i.op == Mop::Call || i.op == Mop::CallThrough)
+            if (i.op == Mop::Call || i.op == Mop::CallThrough || i.op == Mop::Raw)
                 std::erase_if(held, [&](const Held& h) { return h.memory.symbol != 0 || h.memory.base != kNoReg || h.memory.index != kNoReg || h.memory.local < 0 || !u.slots[static_cast<std::size_t>(h.memory.local)].parameter || u.slots[static_cast<std::size_t>(h.memory.local)].is_array; });
             else if (i.op != Mop::Push) std::erase_if(held, [&](const Held& h) { return may_overlap(u, h.memory, h.size, i.a, i.size); });
         }
@@ -207,6 +207,8 @@ void changes_after_use(Unit& u) {
         const Reg old = copy.a.reg, now = copy.b.reg;
         if ((change.op != Mop::Add && change.op != Mop::Sub) || !change.a.is_register() || change.a.reg != now || !change.b.is_number()) continue;
         if (use.op == Mop::Cmp || use.op == Mop::Label || ends_block(use.op) || effects_of(use).reads_flags) continue;
+        const auto wants_flags = [&](std::size_t at) { return at < u.code.size() && (u.code[at].op == Mop::Adc || u.code[at].op == Mop::Sbb); };
+        if (wants_flags(i + 3) || wants_flags(i + 4)) continue;      // (the carry of a sum of 8 bytes)
         bool has_old = false, has_now = false;
         each_register(use, [&](const Reg& r) {
             has_old = has_old || r == old;

@@ -9,6 +9,7 @@
 #include "build/codegen32/layout.hpp"
 #include "build/codegen32/lower.hpp"
 #include "build/codegen32/schedule.hpp"
+#include "build/codegen32/shorten.hpp"
 #include "build/codegen32/simplify.hpp"
 #include "build/codegen32/switches.hpp"
 #include "build/codegen32/take_turns.hpp"
@@ -35,6 +36,8 @@ Result generate(Function& function, std::string* steps) {
         show("coloured", u);
         fold(u);
         drop_jumps(u);
+        u.shortest = function.shortest;
+        if (u.shortest) test_in_memory(u);
         if (u.favour_size) {
             share_ends(u);
             drop_jumps(u);
@@ -50,7 +53,10 @@ Result generate(Function& function, std::string* steps) {
         schedule(u);
         show("scheduled", u);
         place_operands(u);
-        if (function.shortest) jump_to_last_calls(u.code, &Ins::pops);
+        if (function.shortest) {
+            jump_to_last_calls(u.code, &Ins::pops);
+            say_shorter(u.code);
+        }
         out.code = encode(u.code, u.labels, !u.favour_size);
         out.made = true;
     } catch (const std::exception& e) {

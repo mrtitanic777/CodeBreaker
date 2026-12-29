@@ -544,6 +544,7 @@ private:
         if (function == nullptr) throw NotTaken("a call of another form");
         const auto* r = as<ReferenceExpression>(c->function);
         const Calling how = calling(*function, r != nullptr ? r->declaration->name : nullptr, &c->arguments);
+        if (r != nullptr && r->declaration->name != nullptr && r->declaration->name->find("setjmp") != std::string::npos) f_.returns_twice = true;
         Node* const n = make(Op::Call, type_of(c->type.type));
         if (n->type == WholeType::Record) {
             n->size = bytes_of(c->type);

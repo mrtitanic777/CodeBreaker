@@ -117,7 +117,6 @@ private:
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
         if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
-        if (unit.target.in_omf && command_.symbols) unit.diagnostics.fatal({}, 1001, "/Zi and /Z7 cannot be written with /NF yet");
         ModuleOptions options = command_.module;
         options.source = source.path;
         options.line_numbers = command_.line_numbers;

@@ -784,7 +784,27 @@ private:
         i.condition = c;
     }
     // Goes to `to` when the tree is not 0 (`when`) or is 0.
+    // (x, y) != 0 and a truth made wider, by what decides them: Visual C++ makes 0 or 1 of them first.
+    Node* decided_by(Node* n) {
+        while (n->op == Op::Compare && (n->relation == Relation::Equal || n->relation == Relation::NotEqual) && n->b->op == Op::Constant && n->b->value == 0) {
+            Node* a = n->a;
+            while (a->op == Op::Cast && is_truth(a->a)) a = a->a;
+            if (a->op == Op::Comma) {
+                effect(a->a);
+                a = a->b;
+            } else if (a == n->a) break;
+            Node* now = f_.make(Op::Compare, n->type);
+            now->a = a;
+            now->b = f_.constant(a->type, 0);
+            now->relation = n->relation;
+            n = now;
+            if (is_truth(a)) break;
+        }
+        return n;
+    }
+    static bool is_truth(const Node* n) { return n->op == Op::Not || n->op == Op::Compare || n->op == Op::AndAnd || n->op == Op::OrOr; }
     void branch(Node* n, int to, bool when) {
+        if (f_.shortest) n = decided_by(n);
         if (goes_deeper(n)) return branch(n->a, to, turns(n) ? !when : when);
         switch (n->op) {
         case Op::Constant:

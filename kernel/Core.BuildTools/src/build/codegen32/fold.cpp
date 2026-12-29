@@ -78,7 +78,7 @@ private:
                         if (w == i.b.base || w == i.b.index) return std::nullopt;
                     if (i.b.is_volatile && (between.a.is_volatile || between.b.is_volatile || between.op == Mop::Call || between.op == Mop::CallThrough)) return std::nullopt;
                     if (!f.writes_memory) continue;
-                    if (between.op == Mop::Call || between.op == Mop::CallThrough) {
+                    if (between.op == Mop::Call || between.op == Mop::CallThrough || between.op == Mop::Raw) {
                         if (i.b.local < 0 || i.b.base != kNoReg || i.b.index != kNoReg || u_.slots[static_cast<std::size_t>(i.b.local)].is_array) return std::nullopt;
                     } else if (between.op != Mop::Push && may_overlap(u_, between.a, between.size, i.b, i.size)) return std::nullopt;
                 }
@@ -243,7 +243,7 @@ private:
         for (const Block& b : all) {
             for (std::size_t at = b.begin; at < b.end; ++at) {
                 Ins& i = u_.code[at];
-                if ((i.op == Mop::Add || i.op == Mop::Sub) && i.b.is_number() && !(i.a.is_register() && i.a.reg == ESP)) {
+                if ((i.op == Mop::Add || i.op == Mop::Sub) && i.b.is_number() && !(i.a.is_register() && i.a.reg == ESP) && !carry_wanted(b, at)) {
                     if (i.b.value == 1 || i.b.value == -1) {
                         i.op = (i.op == Mop::Add) == (i.b.value == 1) ? Mop::Inc : Mop::Dec;
                         i.b = {};
@@ -275,6 +275,14 @@ private:
                 }
             }
         }
+    }
+    // (the other half of a sum of 8 bytes: INC leaves the carry as it was)
+    bool carry_wanted(const Block& b, std::size_t at) const {
+        for (std::size_t k = at + 1; k < b.end; ++k) {
+            if (u_.code[k].op == Mop::Adc || u_.code[k].op == Mop::Sbb) return true;
+            if (effects_of(u_.code[k]).writes_flags) return false;
+        }
+        return false;
     }
     bool flags_wanted(const Block& b, std::size_t at) const {
         for (std::size_t k = at + 1; k < b.end; ++k) {
