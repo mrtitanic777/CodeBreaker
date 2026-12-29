@@ -84,10 +84,21 @@ private:
         }
     }
 
+    // A pointer whose base is known when the program runs.
+    static bool is_apart(const Type* type) {
+        const auto* p = as<PointerType>(type);
+        const Based* const based = p != nullptr ? p->to.qualifiers.based : nullptr;
+        return based != nullptr && based->kind != Based::Kind::Segment;
+    }
+
     std::optional<KnownValue> cast(const CastExpression& c) const {
         switch (c.cast) {
         case CastKind::ArrayToPointer: case CastKind::FunctionToPointer: return address(c.operand);
-        case CastKind::LvalueToValue: case CastKind::ToVoid: case CastKind::PointerBased: return std::nullopt;
+        case CastKind::LvalueToValue: case CastKind::ToVoid: return std::nullopt;
+        case CastKind::PointerBased: {      // (what is in a segment with a name is there whatever its pointer is based on; a number has no segment)
+            const auto v = is_apart(c.type.type) || is_apart(c.operand->type.type) ? std::nullopt : value(c.operand);
+            return v && v->is_address() ? v : std::nullopt;
+        }
         default: break;
         }
         auto v = value(c.operand);

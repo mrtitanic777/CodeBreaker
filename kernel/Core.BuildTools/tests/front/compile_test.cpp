@@ -485,3 +485,12 @@ CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
     CB_CHECK(made("w >> 7"));
     for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
 });
+
+CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_first_value", [] {
+    const std::string named = "struct s; extern struct s _based(_segname(\"PARTS\")) x; int *b; ";
+    for (const char* value : {"(void _far *)((char _far *)&x + 58)", "(void _far *)&x", "(void _far *)(char _based(_segname(\"PARTS\")) *)&x"})
+        CB_CHECK_EQ(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code, 0);
+    // (an offset alone has no segment, and what a variable gives is known when the program runs)
+    for (const char* value : {"(void _far *)(char _based(_segname(\"PARTS\")) *)4", "(void _far *)(char _based(b) *)&x"})
+        CB_CHECK(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code != 0);
+});
