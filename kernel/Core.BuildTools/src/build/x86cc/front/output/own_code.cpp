@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -243,12 +244,17 @@ private:
     };
     Convention convention_of( SYM_HANDLE handle )
     {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, handle );
+        if( sym.flags & SYM_INTRINSIC ) {       // (it is called here: what is done in place was, by now; Open Watcom's own way to do that is not wanted)
+            sym.flags &= ~SYM_INTRINSIC;
+            SymReplace( front_, &sym, handle );
+        }
         const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_GROW_STACK | FECALL_X86_TOUCH_STACK | FECALL_X86_PROLOG_HOOKS | FECALL_X86_EPILOG_HOOKS | FECALL_X86_THUNK_PROLOG
           | FECALL_X86_EMIT_FUNCTION_NAME ) ) throw NotTaken( "a convention of its own" );
         if( cclass & ( FECALL_GEN_MAKE_CALL_INLINE | FECALL_GEN_PARMS_BY_ADDRESS | FECALL_GEN_SETJMP_KLUGE ) ) throw NotTaken( "a call made in place" );
-        SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         if( target & FECALL_X86_SPECIAL_RETURN ) {      // (where every function here has its result)
@@ -548,7 +554,7 @@ private:
     }
     static bool changes( const Node* n )
     {
-        if( n->op == Op::Assign || n->op == Op::Update || n->op == Op::Call ) return( true );
+        if( n->op == Op::Assign || n->op == Op::Update || n->op == Op::Call || n->op == Op::Copy ) return( true );
         for( const Node* k : { n->a, n->b, n->c } )
             if( k != nullptr && changes( k ) ) return( true );
         return( false );
@@ -862,7 +868,114 @@ private:
         return( place );
     }
 
-    Node* call( TREEPTR t )
+    // --- the library's functions in place ---
+    struct InPlace
+    {
+        own::Library function;
+        int addresses;          // the first arguments; what follows are words
+        std::size_t arguments;
+        int gives;              // the bytes of its result, or 0: its first argument
+    };
+    // Which function of the library is called, where it may be done in place (OPFLAG_IN_PLACE): not one that is declared in another way than the
+    // library's.
+    std::optional<InPlace> library_function( SYM_HANDLE called, const std::vector<Node*>& arguments, Type result )
+    {
+        using own::Library;
+        static const std::map<std::string_view, InPlace> kFunctions{
+            { "strcpy", { Library::Strcpy, 2, 2, 0 } }, { "strcat", { Library::Strcat, 2, 2, 0 } }, { "strlen", { Library::Strlen, 1, 1, 2 } },
+            { "strcmp", { Library::Strcmp, 2, 2, 2 } }, { "memcpy", { Library::Memcpy, 2, 3, 0 } }, { "memset", { Library::Memset, 1, 3, 0 } },
+            { "memcmp", { Library::Memcmp, 2, 3, 2 } } };
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        if( sym.attribs.stg_class == SC_STATIC ) return( std::nullopt );
+        const TYPEPTR function = function_type( called );
+        if( function == NULL || function->u.fn.parms == NULL || takes_more( function ) ) return( std::nullopt );
+        std::string_view name = SymName( front_, &sym, called );
+        const bool is_far = name.starts_with( "_f" );
+        if( is_far ) name.remove_prefix( 2 );
+        const auto it = kFunctions.find( name );
+        if( it == kFunctions.end() || arguments.size() != it->second.arguments ) return( std::nullopt );
+        const InPlace& f = it->second;
+        for( std::size_t i = 0; i < arguments.size(); ++i ) {
+            const TYPEPTR parm = function->u.fn.parms[i];
+            if( parm == NULL || is_pointer( parm ) != ( static_cast<int>( i ) < f.addresses ) ) return( std::nullopt );
+            const int size = own::size_of( arguments[i]->type );
+            if( is_pointer( parm ) ? size != own::size_of( arguments[0]->type ) || ( is_far && size != 4 ) : size != 2 ) return( std::nullopt );
+        }
+        if( own::size_of( result ) != ( f.gives != 0 ? f.gives : own::size_of( arguments[0]->type ) ) ) return( std::nullopt );
+        return( f );
+    }
+    // A new variable with this value; `first` gets the step that puts it there.
+    Node* kept_in_variable( Node* value, Node*& first )
+    {
+        own::Local l;
+        l.size = own::size_of( value->type );
+        l.type = value->type;
+        f_.locals.push_back( l );
+        const int local = static_cast<int>( f_.locals.size() ) - 1;
+        const auto address = [&] {
+            Node* a = f_.make( Op::LocalAddress, Type::U16 );
+            a->local = local;
+            return( a );
+        };
+        Node* put = make( Op::Assign, value->type, address(), value );
+        first = first == nullptr ? put : make( Op::Comma, put->type, first, put );
+        return( load( address(), value->type, false ) );
+    }
+    // Whether it is the same after memory has been written: made of numbers, addresses and variables.
+    static bool stays_the_same( const Node* n )
+    {
+        if( n->op == Op::Load ) return( n->a->op == Op::LocalAddress && !n->is_volatile );
+        for( const Node* k : { n->a, n->b, n->c } )
+            if( k != nullptr && !stays_the_same( k ) ) return( false );
+        return( n->op != Op::Call );
+    }
+    Node* call_in_place( const InPlace& f, std::vector<Node*> arguments, Type type, bool result_is_used )
+    {
+        using own::Library;
+        Node* first = nullptr;      // what is done before
+        for( std::size_t i = 0; i < arguments.size(); ++i ) {
+            Node*& a = arguments[i];
+            if( changes( a ) || is_volatile( a ) ) {
+                if( a->op == Op::Comma && stays_the_same( a->b ) ) {
+                    first = first == nullptr ? a->a : make( Op::Comma, a->a->type, first, a->a );
+                    a = a->b;
+                } else a = kept_in_variable( a, first );
+            } else if( i == 0 && f.gives == 0 && result_is_used && !stays_the_same( a ) ) a = kept_in_variable( a, first );
+        }
+        const Node* const count = f.arguments == 3 ? arguments[2] : nullptr;
+        const bool copies_number = f.function == Library::Memcpy && count->op == Op::Constant && ( count->value & 0xFFFF ) < 0x8000;
+        Node* n = nullptr;
+        if( copies_number ) {       // (as a record of that size)
+            const int size = count->value;
+            if( size == 2 || size == 4 ) {
+                const Type whole = size == 2 ? Type::U16 : Type::U32;
+                n = make( Op::Assign, whole, arguments[0], load( arguments[1], whole, false ) );
+            } else if( size != 0 ) {
+                n = make( Op::Copy, Type::Void, arguments[0], arguments[1] );
+                n->value = size;
+            }
+        } else {
+            if( f.function == Library::Memset ) arguments[1] = cast( arguments[1], Type::U8 );
+            n = f_.make( Op::Call, f.gives != 0 ? type : Type::Void );
+            n->library = f.function;
+            n->arguments = arguments;
+        }
+        if( n == nullptr ) n = first;
+        else if( first != nullptr ) n = make( Op::Comma, n->type, first, n );
+        if( f.gives != 0 ) return( n );
+        if( n == nullptr ) return( cast( arguments[0], type ) );
+        return( result_is_used ? make( Op::Comma, type, n, cast( arguments[0], type ) ) : n );
+    }
+    static bool is_volatile( const Node* n )
+    {
+        if( n->is_volatile ) return( true );
+        for( const Node* k : { n->a, n->b, n->c } )
+            if( k != nullptr && is_volatile( k ) ) return( true );
+        return( false );
+    }
+
+    Node* call( TREEPTR t, bool result_is_used = true )
     {
         const Type type = type_of( t->op.u2.result_type );
         Node* n = f_.make( Op::Call, type );
@@ -881,6 +994,8 @@ private:
             if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
+        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records )
+            if( const auto in_place = library_function( called, n->arguments, type ) ) return( call_in_place( *in_place, n->arguments, type, result_is_used ) );
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
         SYM_ENTRY callee;
@@ -988,6 +1103,7 @@ private:
         }
         case OPR_FUNCEND: step( own::Step::Kind::Return ); return( true );
         case OPR_STMT: case OPR_FUNCTION: case OPR_TRY: case OPR_EXCEPT: case OPR_FINALLY: case OPR_UNWIND: case OPR_END_FINALLY: throw NotTaken( "a statement of another kind" );
+        case OPR_CALL: value_step( own::Step::Kind::Evaluate, call( t, false ) ); break;
         default: value_step( own::Step::Kind::Evaluate, expr( t ) ); break;
         }
         return( false );

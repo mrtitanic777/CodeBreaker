@@ -28,7 +28,7 @@ bool touches(const Ins& ins, Reg r) {
 
 bool same_ins(const Ins& x, const Ins& y) {
     return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.condition == y.condition && x.symbol == y.symbol && x.far_call == y.far_call &&
-           x.push_cs == y.push_cs && x.pops == y.pops;
+           x.push_cs == y.push_cs && x.pops == y.pops && x.library == y.library && x.crosses == y.crosses;
 }
 
 // --- values at hand ---
@@ -71,6 +71,7 @@ public:
     // One instruction, in its better form; false when it is not needed.
     bool pass(Ins& ins) {
         if (ins.op == Mop::Label) {
+            compared_.reset();   // (not on every way here)
             arrive(ins.label);
             return true;
         }
@@ -343,7 +344,11 @@ private:
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;
         }
-        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs) {   // where it writes is not known
+        if (ins.op == Mop::InPlace && !effects_of(ins).writes_memory) {
+            fresh_registers();
+            return;
+        }
+        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::InPlace) {   // where it writes is not known
             fresh_registers();
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;
@@ -751,9 +756,25 @@ public:
             std::stable_sort(one, end, [](const Ins& a, const Ins& b) { return a.is_given != b.is_given ? b.is_given : a.a.reg > b.a.reg; });
             one = end - 1;
         }
+        if (!body_.load_order.empty()) dearest_first();
     }
 
 private:
+    // In front of the numbers that other variables start with, that of the dearest variable first.
+    void dearest_first() {
+        const auto turn = [&](const Ins& ins) {   // (those the function begins with: the last parameter first)
+            const auto dear = std::ranges::find(body_.load_order, ins.a.reg) - body_.load_order.begin();
+            return body_.at_start & bit(ins.a.reg) ? std::pair(0, -static_cast<std::ptrdiff_t>(ins.b.local)) : std::pair(1, dear);
+        };
+        for (std::size_t i = 1; i < code_.size(); ++i)
+            for (std::size_t at = i; at > 0 && code_[at].at_entry; --at) {
+                const Ins& before = code_[at - 1];
+                const bool passes = (body_.at_start & bit(code_[at].a.reg)) && starts_variable(before) && !touches(before, code_[at].a.reg);
+                if (before.at_entry ? turn(before) <= turn(code_[at]) : !passes) break;
+                std::swap(code_[at - 1], code_[at]);
+            }
+    }
+
     static bool starts_variable(const Ins& ins) {
         if (ins.size != 2 || !ins.a.is_register() || is_segment(ins.a.reg)) return false;
         return ((ins.op == Mop::Xor || ins.op == Mop::Sub) && ins.a == ins.b) || (ins.op == Mop::Mov && !ins.at_entry && (ins.b.is_constant() || ins.b.is_register()));
@@ -1312,7 +1333,8 @@ void place_clears(std::vector<Ins>& code) {
 
 // The order that keeps the processor from waiting for a register memory is reached through: a number is put in another register meanwhile, and AX
 // is made 0 just before that is needed.
-void fill_gaps(std::vector<Ins>& code) {
+void fill_gaps(Body& body) {
+    std::vector<Ins>& code = body.code;
     const auto at = [&](std::size_t n) { return code.begin() + static_cast<std::ptrdiff_t>(n); };
     const auto memory = [](const Ins& ins) -> const Operand* { return ins.a.is_memory() ? &ins.a : ins.b.is_memory() ? &ins.b : nullptr; };
     // (two registers and no number beside them)
@@ -1340,7 +1362,7 @@ void fill_gaps(std::vector<Ins>& code) {
         const auto next = std::find_if(at(i + 3), code.end(), [&](const Ins& ins) { return touches(ins, number.a.reg) || ins.op == Mop::Label; });
         if (next != code.end() && (next->op == Mop::Idiv || next->op == Mop::Div)) continue;
         if (i + 3 < code.size() && code[i + 3].op == Mop::Cwd) {   // (they no longer stand together)
-            if (number.a.reg != AX) continue;
+            if (number.a.reg != AX || Liveness(code, body.labels, kFirstVirtual).after(i + 3, FLAGS)) continue;   // (`cwd` leaves the flags as they are)
             const Operand dx = in(DX);
             code[i + 3] = !is_zero(number) && number.b.value < 0 ? make(Mop::Mov, 2, dx, immediate(-1)) : make(Mop::Xor, 2, dx, dx);
         }
@@ -1701,8 +1723,33 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (aligned) out.push_back(make(Mop::Align));
     }
     code = std::move(out);
+    // (BP is slow to use at once: a number goes into its register meanwhile)
+    if (!body.load_order.empty())
+        for (std::size_t i = 1; i + 2 < code.size() && i < 4; ++i) {
+            const Ins &load = code[i], &number = code[i + 1];
+            const bool is_number = (number.op == Mop::Xor && number.a == number.b) || (number.op == Mop::Mov && number.b.is_constant());
+            if (code[i - 1].op == Mop::Mov && code[i - 1].a == in(BP) && load.at_entry && is_number && number.size == 2 && number.a.is_register() && number.a != load.a) std::swap(code[i], code[i + 1]);
+        }
     place_clears(code);
-    fill_gaps(code);
+    fill_gaps(body);
+}
+
+void count_with_loop(Body& body) {
+    const Liveness live(body.code, body.labels, kFirstVirtual);
+    std::vector<int> before;   // the labels up to here
+    std::vector<Ins> out;
+    out.reserve(body.code.size());
+    for (std::size_t i = 0; i < body.code.size(); ++i) {
+        Ins& ins = body.code[i];
+        if (ins.op == Mop::Label) before.push_back(ins.label);
+        const bool counts = ins.op == Mop::JumpIf && ins.condition == Condition::NotEqual && !out.empty() && out.back().op == Mop::Dec && out.back().size == 2 && out.back().a == in(CX) &&
+                            !live.after(i, FLAGS) &&   // (`loop` leaves the flags as they were)
+                            std::ranges::find(before, ins.label) != before.end();
+        if (counts) out.pop_back();
+        out.push_back(std::move(ins));
+        out.back().counts_down = counts;
+    }
+    body.code = std::move(out);
 }
 
 }  // namespace cb::build::codegen16

@@ -1,0 +1,125 @@
+// Tests of what is done to 16-bit instructions last: a form with other effects is taken only where nothing asks for them.
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "build/codegen16/shorter.hpp"
+#include "build/codegen16/tidy.hpp"
+#include "core/testing.hpp"
+
+namespace cb::build::codegen16 {
+namespace {
+
+constexpr SymbolId kVariable = 7;
+
+Ins ins(Mop op, Operand a = {}, Operand b = {}) {
+    Ins made;
+    made.op = op;
+    made.a = a;
+    made.b = b;
+    return made;
+}
+Ins at(int label) {
+    Ins made = ins(Mop::Label);
+    made.label = label;
+    return made;
+}
+Ins jump_if(Condition condition, int label) {
+    Ins made = ins(Mop::JumpIf);
+    made.condition = condition;
+    made.label = label;
+    return made;
+}
+Ins gives_back(RegSet gives) {
+    Ins made = ins(Mop::Return);
+    made.gives = gives;
+    return made;
+}
+Operand variable() {
+    Operand m;
+    m.kind = Operand::Kind::Memory;
+    m.symbol = kVariable;
+    return m;
+}
+Operand through_bx() {
+    Operand m;
+    m.kind = Operand::Kind::Memory;
+    m.base = BX;
+    return m;
+}
+std::size_t count(const Body& body, Mop op) {
+    std::size_t n = 0;
+    for (const Ins& i : body.code) n += i.op == op ? 1 : 0;
+    return n;
+}
+
+// `loop` leaves the flags as they were: not where something still asks for those of `dec cx`, be it behind a label.
+CB_TEST("codegen16.a_loop_counts_down_with_loop_when_nothing_asks_for_the_flags", [] {
+    const auto counts = [](bool asks) {
+        Body body;
+        body.labels = 3;
+        body.code = {at(0), ins(Mop::Inc, in(DX)), ins(Mop::Dec, in(CX)), jump_if(Condition::NotEqual, 0), at(1)};
+        if (asks) body.code.push_back(jump_if(Condition::Equal, 2));
+        body.code.insert(body.code.end(), {ins(Mop::Mov, in(DX), immediate(9)), at(2), gives_back(bit(DX))});
+        count_with_loop(body);
+        return count(body, Mop::Dec) == 0;
+    };
+    CB_CHECK(counts(false));
+    CB_CHECK(!counts(true));
+});
+
+// `cwd` leaves the flags as they are, and `xor dx,dx`, which stands for it when the number is moved away from it, does not.
+CB_TEST("codegen16.a_number_stays_beside_its_cwd_when_the_flags_are_asked_for", [] {
+    const auto widens = [](bool asks) {
+        Body body;
+        body.labels = 1;
+        body.code = {ins(Mop::Mov, in(BX), variable()), ins(Mop::Cmp, through_bx(), in(CX)), ins(Mop::Mov, in(AX), immediate(5)), ins(Mop::Cwd)};
+        if (asks) body.code.insert(body.code.end(), {jump_if(Condition::Equal, 0), ins(Mop::Mov, in(AX), immediate(6)), at(0)});
+        body.code.push_back(gives_back(bit(AX) | bit(DX)));
+        Function f;
+        finish(body, f, {});
+        return count(body, Mop::Cwd) == 1;
+    };
+    CB_CHECK(!widens(false));
+    CB_CHECK(widens(true));
+});
+
+// What AX was compared with says nothing of it behind a label that is reached in another way too.
+CB_TEST("codegen16.a_comparison_does_not_hold_behind_a_label", [] {
+    Body body;
+    body.labels = 2;
+    body.code = {ins(Mop::Cmp, in(DX), immediate(3)), jump_if(Condition::Equal, 0), ins(Mop::Cmp, in(AX), immediate(5)), at(0), jump_if(Condition::NotEqual, 1),
+                 ins(Mop::Mov, in(AX), immediate(5)), at(1), gives_back(bit(AX))};
+    tidy(body, {}, true, false);
+    CB_CHECK_EQ(count(body, Mop::Mov), 1U);
+});
+
+// A switch's `mov bx,ax` is `xchg ax,bx` only when nothing needs AX behind the jump.
+CB_TEST("codegen16.a_copy_becomes_an_exchange_when_its_source_is_done_with", [] {
+    const auto exchanges = [](RegSet wanted) {
+        Body body;
+        Ins copy = ins(Mop::Mov, in(BX), in(AX));
+        copy.exchanges = true;
+        body.code = {copy, ins(Mop::Mov, in(CX), through_bx()), gives_back(wanted)};
+        body.code.insert(body.code.begin() + 2, ins(Mop::Push, in(CX)));
+        tidy(body, {}, true, false);
+        return count(body, Mop::Xchg) == 1;
+    };
+    CB_CHECK(exchanges(0));
+    CB_CHECK(!exchanges(bit(AX)));
+});
+
+// The 8086 has no push of a number.
+CB_TEST("codegen16.a_number_is_pushed_through_a_register_on_the_8086", [] {
+    const auto pushes_it = [](int processor) {
+        Body body;
+        body.code = {ins(Mop::Mov, in(AX), immediate(5)), ins(Mop::Push, in(AX)), ins(Mop::Call), gives_back(0)};
+        shorten(body, {}, processor);
+        return count(body, Mop::Mov) == 0;
+    };
+    CB_CHECK(!pushes_it(0));
+    CB_CHECK(pushes_it(2));
+});
+
+}  // namespace
+}  // namespace cb::build::codegen16
