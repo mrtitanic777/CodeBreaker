@@ -32,6 +32,8 @@
 
 #include <string.h>
 #include <ctype.h>
+#include <algorithm>
+#include <vector>
 #include <string>
 #include <string_view>
 #include "build/x86link/link/linkstd.h"
@@ -125,7 +127,8 @@ void AddToExportList(Link& link,  entry_export *exp )
     // An object's export (EXPDEF, from __export) of a symbol the directives already export by ordinal is that export, as
     // Microsoft's LINK takes it: Windows 1.01 GDI's SETBITMAPDIMENSION is @163 by the directive and `_SETBITMAPDIMENSION`
     // by its __export, and two entries for one function took ordinals the original leaves empty.
-    if( exp->ordinal == 0 && exp->sym != nullptr && (exp->sym->info & SYM_EXPORTED) && exp->sym->e.export_ != nullptr
+    // (LINK 5.60 gives Windows modules both when the names differ)
+    if( !link.FmtData.u.os2fam.upper_exports && exp->ordinal == 0 && exp->sym != nullptr && (exp->sym->info & SYM_EXPORTED) && exp->sym->e.export_ != nullptr
         && static_cast<entry_export *>( exp->sym->e.export_ )->ordinal != 0 ) {
         FreeAnExport(link,  exp );
         return;
@@ -136,7 +139,7 @@ void AddToExportList(Link& link,  entry_export *exp )
         currlen = strlen( curr->name.u.ptr );
         if( currlen == len && (*CmpNRtn)( curr->name.u.ptr, exp->name.u.ptr, len ) == 0 ) {
             if( link.ObjFileFormat != FILE_FMT_INCREMENTAL ) {
-                if( !IS_SYM_COMDAT( exp->sym ) ) {
+                if( !IS_SYM_COMDAT( exp->sym ) && !link.FmtData.u.os2fam.upper_exports ) {
                     LnkMsg(link,  WRN+LOC+MSG_DUP_EXP_NAME, "s", curr->name.u.ptr );
                 }
                 FreeAnExport(link,  exp );
@@ -167,6 +170,44 @@ void AddToExportList(Link& link,  entry_export *exp )
     DEBUG(( DBG_NEW, "%s", exp->name ));
     exp->next = *place;
     *place = exp;
+    exp->made = 0;
+    for( curr = link.FmtData.u.os2fam.exports; curr != nullptr; curr = curr->next ) {
+        if( curr != exp && curr->made >= exp->made ) {
+            exp->made = curr->made + 1;
+        }
+    }
+}
+
+// CodeBreaker: the place in LINK's table of symbols that a name has: letters without their case, the length before them
+static unsigned PlaceInLink( std::string_view name )
+/**************************************************/
+{
+    const auto at = [&]( std::size_t i ) { return( static_cast<unsigned>( static_cast<unsigned char>( name[i] ) ) | 0x20u ); };
+    const auto turned = []( unsigned v ) { return( (v << 4 | v >> 12) & 0xFFFFu ); };
+    unsigned    place = static_cast<unsigned>( name.size() );
+    std::size_t i = 0;
+
+    for( ; i + 4 <= name.size(); i += 4 )
+        place = turned( place ) ^ (at( i ) | at( i + 1 ) << 8) ^ (at( i + 2 ) | at( i + 3 ) << 8);
+    for( ; i < name.size(); ++i )
+        place = turned( place ) ^ at( i );
+    return( place & 0x3FFFu );
+}
+
+std::vector<entry_export *> ExportsAsLink(Link& link)
+/***************************************************/
+// CodeBreaker: the exports in the order in which Microsoft's LINK numbers and writes them: that of its table, the last made before others of one place
+{
+    std::vector<entry_export *> all;
+
+    for( entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next )
+        all.push_back( exp );
+    std::ranges::sort( all, [](const entry_export *a, const entry_export *b) {
+        const unsigned  of_a = PlaceInLink( a->name.u.ptr );
+        const unsigned  of_b = PlaceInLink( b->name.u.ptr );
+        return( of_a != of_b ? of_a < of_b : a->made > b->made );
+    } );
+    return( all );
 }
 
 // CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8
@@ -277,7 +318,7 @@ void MSExportKeyword(Link& link,  const length_name *expname, const length_name 
     entry_export    *exp;
 
     exp = AllocExport(link,  expname->name, expname->len );
-    exp->iopl_words = flags & EXPDEF_IOPLMASK;
+    exp->iopl_words = link.FmtData.u.os2fam.upper_exports ? 0 : flags & EXPDEF_IOPLMASK;       // (CodeBreaker: LINK writes none for Windows)
     if( flags & EXPDEF_RESIDENT )
         exp->isresident = true;
     if( intname->len != 0 ) {

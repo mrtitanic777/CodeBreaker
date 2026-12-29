@@ -1288,6 +1288,9 @@ void CheckClassOrder(Link& link)
     SortSegments(link);
     if( link.LinkState & LS_SPEC_ORDER_FLAG ) {
        WalkAllSects(link,  bind_link( link, SortClasses ) );
+       if( link.LikeLink && (link.LinkState & LS_DOSSEG_FLAG) ) {     // (CodeBreaker: only segments of a class have been put in order)
+           WalkAllSects(link,  bind_link( link, ReOrderClasses ) );
+       }
     } else if( link.LinkState & LS_DOSSEG_FLAG ) {
        WalkAllSects(link,  bind_link( link, ReOrderClasses ) );
     }

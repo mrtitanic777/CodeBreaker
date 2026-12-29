@@ -425,6 +425,10 @@ void MakeSymAlias(Link& link,  const char *name, size_t namelen, const char *tar
         LnkMsg(link,  WRN+MSG_CIRCULAR_ALIAS_FOUND, "s", buff.c_str() );
         return;                 // <--------- NOTE: premature return!!!!
     }
+    /*
+     * CodeBreaker: LINK asks for the other name only when somebody asks for this one
+     */
+    const bool waits = link.LikeLink && SymOp(link,  ST_FIND | ST_NOALIAS, name, namelen ) == nullptr;
     sym = SymOp(link,  ST_CREATE | ST_NOALIAS, name, namelen );
     if( IS_SYM_ALIAS( sym ) ) {
         LnkMsg(link,  WRN+MSG_MULTIPLE_ALIASES, "S", sym );
@@ -435,6 +439,10 @@ void MakeSymAlias(Link& link,  const char *name, size_t namelen, const char *tar
         return;                 // <--------- NOTE: premature return!!!!
     }
     sym->info |= SYM_FREE_ALIAS;
+    if( waits ) {
+        SetSymAlias(link,  sym, target, targetlen );
+        return;
+    }
     /*
      * need to defined aliased symbol as well, so aliases in .obj files can be
      * hauled in from libraries

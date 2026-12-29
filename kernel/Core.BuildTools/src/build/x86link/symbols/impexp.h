@@ -32,6 +32,8 @@
 #pragma once   /* CodeBreaker: each header once (the directive layer includes them as C++ headers) */
 
 
+#include <vector>
+
 typedef struct entry_export {
     struct entry_export *next;
     name_strtab         name;
@@ -45,6 +47,7 @@ typedef struct entry_export {
     boolbit             isprivate   : 1;
     boolbit             isiopl      : 1;
     boolbit             isnodata    : 1;    /* CodeBreaker: NODATA, the caller's data segment (no shared-data flag) */
+    unsigned            made;               /* CodeBreaker: how many were made before it */
     symbol              *sym;
     char                *impname;
     addr_type           addr;
@@ -54,6 +57,7 @@ extern ordinal_t        FindEntryOrdinal(Link& link,  addr_type, group_entry * )
 extern void             FreeExportList(Link& link);
 extern void             AddToExportList(Link& link,  entry_export * );
 extern void             MatchExports(Link& link);
+extern std::vector<entry_export *> ExportsAsLink(Link& link);
 extern void             MSExportKeyword(Link& link,  const length_name *, const length_name *, unsigned, ordinal_t );
 extern void             MSImportKeyword(Link& link,  symbol *, const length_name *, const length_name *, ordinal_t );
 extern dll_sym_info     *AllocDLLInfo(Link& link);

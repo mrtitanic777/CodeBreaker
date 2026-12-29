@@ -135,8 +135,10 @@ which keeps sections that are only read apart from the data that is written. Wit
 
 **For 16-bit programs with Microsoft's libraries:** relocations in iterated data; in Windows programs an imported function whose object names
 another segment as its frame (LINK leaves the whole address to the loader); `option upperexports` (names that objects export are written in upper
-case, as LINK does it); `option likelink`, for which a library's modules are taken in the library's order, all pieces of a COMMON segment keep
-their data, and a `.com` file has one frame for every offset. The two options are WinCompiler's own `cl` command line's; nothing else gives them.
+case; exports without a number get the lowest free ones in the order of LINK's table of names, which `PlaceInLink` in `symbols/impexp.cpp`
+works out, and the tables of names are in that order too); `option likelink`, for which a library's modules are taken in the library's order, all
+pieces of a COMMON segment keep their data, a `.com` file has one frame for every offset, an alias asks for the other name only when somebody asks
+for the alias, and a Windows module's segments have their true lengths, without the zeros at their end. The two options are WinCompiler's own `cl` command line's; nothing else gives them.
 
 **Proof.** With `CB_WLINK_CAPTURE=<folder>` (`subsystems/Build/src/capture.cpp`) every `wlink` run saves its arguments, scripts, every
 object and library it reads, the environment it reads, and its messages, exit code and output, inputs kept once by content.
