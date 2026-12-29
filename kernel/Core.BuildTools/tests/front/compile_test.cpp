@@ -470,10 +470,10 @@ CB_TEST("front_compile.routines_of_the_library_for_code_in_segments", [] {
     CB_CHECK_EQ(calls({"/NF"}, "#pragma code_seg(\"OTHER\")\n"), "__aNchkstk __aNlmul ");       // (a module rebuilt keeps its code)
 });
 
-// What is changed before a longjmp has to be there after it: both numbers are written to the frame, with /NF as ever.
+// What is changed before a longjmp has to be there after it: both numbers are written to the frame. Rebuilt modules (/NF) say which function it is.
 CB_TEST("front_compile.variables_of_a_function_that_calls_setjmp", [] {
-    const auto writes = [](const std::string& call, const std::string& more) {
-        const std::string text = "extern int at[9]; int _cdecl " + call + "(int *); void fall(void); int f(void) { int kept = 0x1234; if (" + call + "(at) == 0) { kept = 0x2345; fall(); } return kept; }\n";
+    const auto writes = [](const std::string& call, const std::string& more, const std::string& before = "") {
+        const std::string text = before + "extern int at[9]; int _cdecl " + call + "(int *); void fall(void); int f(void) { int kept = 0x1234; if (" + call + "(at) == 0) { kept = 0x2345; fall(); } return kept; }\n";
         std::vector<std::string> arguments{"/c", "/AS", "/Ox", "a.c"};
         if (!more.empty()) arguments.insert(arguments.end() - 1, more);
         const Done d = run(arguments, {{"a.c", text}});
@@ -487,9 +487,11 @@ CB_TEST("front_compile.variables_of_a_function_that_calls_setjmp", [] {
     };
     for (const char* const call : {"setjmp", "_setjmp", "Catch"}) {
         CB_CHECK(writes(call, ""));
-        CB_CHECK(!writes(call, "/NF"));
+        CB_CHECK(writes(call, "/NF"));
     }
-    CB_CHECK(!writes("other", ""));
+    CB_CHECK(!writes("other", "") && !writes("other", "/NF"));
+    CB_CHECK(writes("sub_14_02DA", "/NF", "#pragma returns_twice(sub_14_02DA)\n"));
+    CB_CHECK(!writes("sub_14_02DA", "", "#pragma returns_twice(sub_14_02DA)\n"));     // (no pragma of Microsoft's)
 });
 
 CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
