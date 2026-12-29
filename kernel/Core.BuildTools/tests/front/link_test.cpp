@@ -236,6 +236,22 @@ CB_TEST("front_link.pascal_variables_have_pascal_names", [] {
     CB_CHECK(f.run({"/c", "b.c"}, 2, Bits::Sixteen).find("C2373: 'One' : redefinition; different type modifiers") != std::string::npos);
 });
 
+// (measured with Visual C++ 1.52c: only a name of extern "C" shows it, the others are decorated as without the word)
+CB_TEST("front_link.pascal_variables_in_cplusplus", [] {
+    const Folder f("pascal-cpp");
+    f.write("a.cpp", "int _pascal x = 1; extern \"C\" int _pascal z = 3; extern \"C\" { extern int _pascal w; } struct S { static int _pascal m; }; int _pascal S::m = 3;\nint use() { extern int _pascal loc; return x + z + w + loc + S::m; }\n");
+    const auto has = [&](const std::string& name) { return f.read("a.obj").find(static_cast<char>(name.size()) + name) != std::string::npos; };
+    f.run({"/c", "a.cpp"}, 0, Bits::Sixteen);
+    for (const char* n : {"?x@@3HA", "Z", "W", "?loc@@3HA", "?m@S@@2HA"}) CB_CHECK(has(n));
+    for (const char* text : {"extern int _pascal a; int a;\n", "extern int a; int _pascal a;\n", "extern \"C\" { extern int _pascal a; int a; }\n", "struct S { static int a; }; int _pascal S::a = 1;\n"}) {
+        f.write("b.cpp", text);
+        CB_CHECK(f.run({"/c", "b.cpp"}, 2, Bits::Sixteen).find("C2373: 'a' : redefinition; different type modifiers") != std::string::npos);
+    }
+    f.write("c.cpp", "extern int _pascal a; int a; extern \"C\" int b = 1;\n");
+    f.run({"/c", "/Gc", "c.cpp"}, 0, Bits::Sixteen);
+    CB_CHECK(f.read("c.obj").find("\001B") != std::string::npos);
+});
+
 CB_TEST("front_link.an_inline_function_may_be_in_every_object", [] {
     const Folder f("inline");
     f.write("a.c", "int _acrtused; _inline int common(int a) { return a + 0x1234; }\nint other(int (*)(int));\nint start(void) { return common(1) + other(common); }\n");
@@ -376,6 +392,30 @@ CB_TEST("front_link.a_function_with__alloca_is_not_put_into_its_caller", [] {
 });
 
 // (measured with 1.52c: it makes far what it stands directly before)
+CB_TEST("front_link.a_program_without_a_beginning", [] {
+    const Folder f("no-entry");
+    f.write("a.c", "int k;\n");
+    CB_CHECK_EQ(compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "a.c"}, f.path).exit_code, 0);
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "a.obj"}, f.path);
+    CB_CHECK_EQ(run.out, std::string("LINK : error LNK1561: entry point must be defined\n"));
+    CB_CHECK_EQ(run.exit_code, 94);
+    CB_CHECK(link_c(Bits::ThirtyTwo, {"/nologo", "/subsystem:console", "a.obj"}, f.path).out.find("LNK2001: unresolved external symbol \"_mainCRTStartup\"") != std::string::npos);
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "a.obj"}, f.path).exit_code, 0);
+});
+
+CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
+    const Folder f("not-done-16");
+    f.write("a.c", "int main(void) { return 0; }\n");
+    CB_CHECK_EQ(compile_c(Bits::Sixteen, {"/c", "/nologo", "a.c"}, f.path).exit_code, 0);
+    const auto said = [&](const std::string& options) { return link_c(Bits::Sixteen, {"/NOLOGO", options, "/NOD", "a,a.exe,nul,;"}, f.path).out; };
+    CB_CHECK(said("/EXEPACK").find("LINK : warning: /EXEPACK : not done by this linker: the program is not packed\n") != std::string::npos);
+    CB_CHECK(said("/CO").find("LINK : warning: /CO : not done by this linker: the program has no debug information\n") != std::string::npos);
+    CB_CHECK(said("/BATCH").find("not done") == std::string::npos);
+    CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
+    // (a .res is an object file to it)
+    CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
+});
+
 CB_TEST("front_link._export_is_far_in_16_bits", [] {
     const Folder f("export-16");
     const auto returns_far = [&](const std::string& source) {

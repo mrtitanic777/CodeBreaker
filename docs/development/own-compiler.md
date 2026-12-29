@@ -13,7 +13,7 @@ Two things use it:
 
 It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it only when asked; the usual compiler there is Open Watcom's ([compiler tools](../design/compiler-tools.md)).
 
-**Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) ·
+**Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) ·
 [Module builds](#module-builds) · [How it works](#how-it-works) · [Different on purpose](#different-on-purpose) · [What is missing](#what-is-missing) · [How it is checked](#how-it-is-checked)
 
 ## At a glance
@@ -24,34 +24,89 @@ It is part of the kernel (`Core.dll`) and starts no other program. The module bu
 | Programs | DOS `.exe` and `.com`; Windows 3.1 programs and DLLs | Windows programs and DLLs |
 | Object files | OMF | COFF (OMF with `/NF`) |
 | Processors | 8086 to 80386 (`/G0` to `/G3`) | 80386 and later; the switch does not change the code of C |
-| Same instructions as Microsoft's | 12,185 of 14,753 functions | 604 of 806 functions |
+| Same instructions as Microsoft's | 12,248 of 14,885 functions | 615 of 806 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
+The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 581 of 806.
 
 ## Calling it
 
-There is no `codebreaker` command for it yet. A program calls it through the kernel's C interface, `kernel/Core/include/CbBuild.h`:
-
-- `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is one run of `cl`. The arguments are those of `cl`.
-- Inside the kernel, `compile_c` and `link_c` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`) are `cl` and `link`.
-
-Given these arguments for 32 bits, it makes `hello.exe`:
+Three commands stand for `cl`, `link` and `lib`. They take the arguments of Microsoft's:
 
 ```text
-/O2 /MT hello.c user32.lib /link /subsystem:console
+codebreaker cl /O2 /MT hello.c user32.lib /link /subsystem:console
+codebreaker link /subsystem:console /out:hello.exe hello.obj shapes.lib
+codebreaker lib /out:shapes.lib circle.obj square.obj
 ```
+
+They work for 32 bits. `--target i86`, in front of everything else, chooses 16 bits:
+
+```text
+codebreaker cl --target i86 /AS /Ox hello.c
+codebreaker link --target i86 hello,hello.exe,nul,slibce;
+codebreaker lib --target i86 shapes.lib +circle +square;
+```
+
+`codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
 
 | What | How it works |
 |---|---|
-| Files | `.c` is C, `.cpp`, `.cxx` and `.cc` are C++; `.obj`, `.lib`, `.def` and `.res` go to the linker. `/Tc` and `/Tp` name the language of one file. |
+| Files | `.c` is C, `.cpp`, `.cxx` and `.cc` are C++; `.obj`, `.lib` and `.def` go to the linker, in 32 bits `.res` too. `/Tc` and `/Tp` name the language of one file. |
 | `@FILE` | More arguments, from a file |
-| `INCLUDE`, `LIB` | The folders of headers and libraries. Only the variables given with the call count. |
+| `INCLUDE`, `LIB` | The folders of headers and libraries. The commands take these variables from where they are started. |
 | `CL`, `LINK` | Switches that stand before the others |
 | Without `/c` | The program is linked too. What follows `/link` goes to the linker. |
 | Messages | In `cl`'s form and mostly with its numbers: `a.c(3) : error C2065: 'x' : undeclared identifier` |
-| Exit code | `cl`: 0, or 2 after an error. `link` for 32 bits: LINK's own number for the last error, where it was measured, else 2. `link` for 16 bits: 0 or 2. |
+| Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. |
 
 It reads and writes files on the disk. The linker is the kernel's own, x86link; its messages are given in LINK's words.
+
+A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link` or `lib`. Only the variables given with
+the call count there. Inside the kernel they are `compile_c`, `link_c` and `library_c` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`).
+
+## Building a project
+
+A makefile that names its tools by macros needs only other values for them. You need the headers and libraries of the Visual C++ the project was written for, and an `nmake` (any version; CodeBreaker has none).
+
+1. Open a command line in the project's folder and name the headers and libraries:
+
+   ```text
+   set INCLUDE=C:\msvc20\include
+   set LIB=C:\msvc20\lib
+   ```
+
+2. Run `nmake` with our commands in the place of the tools. The macros on its command line win over those in the makefile:
+
+   ```text
+   nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib"
+   ```
+
+   For a 16-bit project the values are `codebreaker cl --target i86` and so on.
+
+Look into the makefile for the macros' names: those that Visual C++ wrote have `CPP` and `LINK32` with `/nologo` or `cl.exe` in the value, and a rule may call `cl` or `link` without a macro; then change it there.
+Do not give a macro the name `LINK` or `CL` when a variable of that name is set: `nmake` hands its macros on to the variables, and `cl` and `link` read these as switches.
+
+A whole makefile, for 32 bits:
+
+```make
+CC     = codebreaker cl
+LINK32 = codebreaker link
+AR     = codebreaker lib
+CFLAGS = /nologo /W3 /O2
+
+main.exe: main.obj shapes.lib
+    $(LINK32) /nologo /subsystem:console /out:$@ $**
+
+shapes.lib: area.obj edge.obj
+    $(AR) /nologo /out:$@ @<<
+$**
+<<
+
+.c.obj:
+    $(CC) /c $(CFLAGS) $<
+```
+
+An error ends `nmake` as it does with `cl`, by the exit code. Resources need Microsoft's `rc`; the `.res` file it makes goes to `link` in 32 bits.
 
 ## Switches of cl
 
@@ -124,7 +179,7 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 ## Linking
 
-The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both.
+The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/CODEVIEW`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
@@ -136,6 +191,9 @@ The command line of `link` is LINK's: for 32 bits files and options in any order
 
 A DLL gets an import library as well, which Microsoft's LINK can use. An export may be written with the plain name of a function or variable, C or C++. No `.exp` file and no `.pdb` is written.
 
+**Libraries.** `lib` puts object files into a library and takes them out again: in 32 bits `/OUT`, `/LIST`, `/REMOVE`, `/EXTRACT`, and libraries among the files, in 16 bits the commands `+`, `-`, `-+`, `*` and `-*`, `/PAGESIZE` and `/NOIGNORECASE`.
+`/DEF` and `/EXPORT` are refused: `link` makes the library of a DLL. In 16 bits no extended dictionary is written, and the listing leaves out sizes.
+
 **16 bits.** DOS programs of every model, `.com` files (`/TINY`), and Windows 3.1 programs and DLLs with 1.52c's libraries. Options may be shortened, as LINK allows. Overlays are not made.
 
 ## Module builds
@@ -145,7 +203,7 @@ A DLL gets an import library as well, which Microsoft's LINK can use. An export 
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. |
+| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. In a 16-bit build our assembler and our resource compiler do the rest, so no other program is started. |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
@@ -155,6 +213,16 @@ With `CB_OWN_FRONT` the build's switches are turned into those of `cl` (`subsyst
 and no request for the C library's floating point. The code is made as short as possible (`/Oh`).
 
 The C of a rebuild is not Microsoft's C: arguments come in registers that a pragma names, and some functions read their caller's frame. WinCompiler takes that too.
+
+**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. With `CB_OWN_FRONT` CodeBreaker makes the other parts itself too, where the usual build starts Open Watcom's programs. Each is also a command:
+
+| Part | Made by | Command |
+|---|---|---|
+| Functions that keep the original's instructions, written in MASM's words | `own_assembler` of `subsystems/Toolchain`, over [x86asm](../design/compiler-tools.md#x86asm-the-assembler) | `codebreaker assemble PIECE.asm --target i86` |
+| Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
+| The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
+
+Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler and resource compiler.
 
 ## How it works
 
@@ -166,10 +234,10 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 
 | Folder | What it does |
 |---|---|
-| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. |
+| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. `librarian`, `librarian16`, `archive`: LIB. |
 | `front/cplusplus` | What only C++ has. `lookup`, `classes`, `templates`, `overloads`, `conversions`: the language. `class_layout`, `class_members`, `implicit_members`, `member_pointers`: classes. `names`, `linker_names`: decorated names. `lowering*`, `compiler_made`, `exception_tables`: C++ made plain C, so that the generators never see any. |
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
-| `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `shorten`: gives the complete one's code registers. |
+| `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
@@ -178,7 +246,8 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 **C and its code**
 
-- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, and `strcpy` between a global and a local when the stack is outside the data segment.
+- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, `strcpy` between a global and a local when the stack is outside the data segment, and what `_alloca` gave, which Microsoft's frees at the next call when the function has no variables in its frame.
+- One fault of Microsoft's is kept, for the sake of the same code: with `/Oe` (it is in `/Ox`, `/O1` and `/O2`) `p->q` is not read again after a store to a global, even where that store changes it. Module builds (`/Oh`, `/NF`) and code that Open Watcom's front end reads do read it again.
 - A `float` result is rounded to `float` in 32 bits, also without `/Op`. Visual C++ may keep more digits, so a printed number can differ at its end.
 - With `/O1` a read that nobody uses stays inside `__try`, since it may fault.
 - `/Oh` code is shorter than Microsoft's.
@@ -226,6 +295,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - 215 samples that come with Visual C++ 2.0, built and linked: their section tables are the same as LINK's. They were not run. Of 80 samples of 1.52c, 76 programs have the relocations that LINK writes; the other four differ in the number of marks for the coprocessor. (Five DOS programs were only linked: their lengths differ.)
 - MFC 3.0: 145 of 148 sources compile as a static library, and all 111 as a DLL.
 - The headers of 1.52c (153) and 2.0 (294) are read without an error.
+- Two small projects with a library, one for 32 bits and one for DOS, are built by the `nmake` of Visual C++ 2.0 and run.
 
 **What has not been tested**
 

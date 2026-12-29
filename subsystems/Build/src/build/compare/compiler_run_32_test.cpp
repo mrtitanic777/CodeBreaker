@@ -1,8 +1,29 @@
 #include "build/compare/compiler_run_32.hpp"
 
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 
 using namespace cb::build::compare;
+
+namespace {
+
+// Functions f0, f1... of two numbers, each called with twenty pairs: one number for all that each gives, as Visual C++ 2.0's code gives them.
+void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted) {
+    std::string source = functions + "unsigned results[" + std::to_string(wanted.size()) + "];\n"
+                         "static int kA[5] = {(int)0x80000005, -8, 0, 1, 200}, kB[4] = {0x7FFFFFF0, 1, 4, 200};\n"
+                         "void start(void) { int i, j; for (i = 0; i < 5; i++) for (j = 0; j < 4; j++) { int a = kA[i], b = kB[j];\n";
+    for (std::size_t f = 0; f < wanted.size(); ++f) source += "results[" + std::to_string(f) + "] = results[" + std::to_string(f) + "] * 31 + f" + std::to_string(f) + "(a, b);\n";
+    source += "} }\n";
+    for (const bool all_to_one : {false, true})
+        for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
+            const cb::fs::ScopedTempDir folder("run32");
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::Own, folder.path(), {}, all_to_one);
+            CB_CHECK_EQ(made.failed, std::string());
+            CB_CHECK(made.results == wanted);
+        }
+}
+
+}  // namespace
 
 // What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size, for speed and as short as it can be.
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
@@ -238,4 +259,70 @@ CB_TEST("build.compare.compiler_run_32.places_of_the_frame_in_registers", [] {
             CB_CHECK_EQ(said.differs, std::string());
             CB_CHECK_EQ(said.not_judged, std::string());
         }
+});
+
+// One comparison that two jumps look at: it stays when only the first of them could do with the flags of what was worked out before, and is not turned into
+// one of bytes for the first alone.
+CB_TEST("build.compare.compiler_run_32.a_comparison_that_two_jumps_look_at", [] {
+    gives(
+        "static int g; static unsigned char c;\n"
+        "int f0(int a, int b) { int d = a - b; if (d == 0) return 0; if (d < 0) return -1; return 1; }\n"
+        "int f1(int a, int b) { int d = a + b; if (d == 0) return 0; if (d < 0) return -1; return 1; }\n"
+        "int f2(int a, int b) { unsigned d = a & b; if (d == 0) return 0; if ((int)d > 0) return 1; return 2; }\n"
+        "int f3(int a, int b) { a -= b; if (a != 0) goto x; return 9; x: if (a < 0) return 1; if (a > 0) return 2; return 3; }\n"
+        "int f4(int a, int b) { g = b; g += a; if (g == 0) return 1; if (g < 0) return 2; return 3; }\n"
+        "int f5(int a, int b) { int r = 2; a ^= b; if (a == 0) r = 1; else if (a < 0) r = -1; return r; }\n"
+        "int f6(int a, int b) { __int64 d = b; int x; c = (unsigned char)a; x = c; if (x == 5) g = 1; else if (x > 5) g = 2; else g = 3; d += g; return (int)d; }\n"
+        "int f7(int a, int b) { __int64 d = b; int x; c = (unsigned char)a; x = c; if (x != 1) { if (x >= 1) g = 1; else g = 2; } else g = 3; d += g; return (int)d; }\n",
+        {0xB789282U, 0x8D81D842U, 0x9737D7E1U, 0x7982AB90U, 0xC7CDAB41U, 0x7C21C5BEU, 0xBF554D29U, 0x8E628469U});
+});
+
+// What is changed in its place is shifted and divided by the sign of the place, whatever its value is taken as.
+CB_TEST("build.compare.compiler_run_32.the_sign_of_a_place_that_is_changed", [] {
+    gives(
+        "static int g; static unsigned u; static short s; static signed char c; struct r { int a; unsigned u; int f : 5; unsigned h : 7; }; static struct r r;\n"
+        "unsigned f0(int a, int b) { g = a; return g >>= 1; }\n"
+        "int f1(int a, int b) { u = a; return u >>= 1; }\n"
+        "unsigned f2(int a, int b) { g = a; return g /= 2; }\n"
+        "int f3(int a, int b) { u = a; return u /= 2; }\n"
+        "unsigned f4(int a, int b) { g = a; return g %= b; }\n"
+        "int f5(int a, int b) { u = a; return u %= b; }\n"
+        "unsigned f6(int a, int b) { struct r *p = &r; p->a = a; return p->a >>= b & 15; }\n"
+        "int f7(int a, int b) { struct r *p = &r; p->u = a; return p->u /= b; }\n"
+        "int f8(int a, int b) { g = a; return (unsigned)(g >>= b & 7) > 5; }\n"
+        "int f9(int a, int b) { u = a; return (int)(u >>= b & 7) >> 1; }\n"
+        "unsigned f10(int a, int b) { s = (short)a; c = (signed char)a; return (unsigned)(s >>= 3) + (unsigned)(c /= 2); }\n"
+        "unsigned f11(int a, int b) { int x = a; unsigned y; y = x /= b; y += (x >>= 1); return y; }\n"
+        "int f12(int a, int b) { r.f = a; r.h = a; return (r.f >>= 1) * 1000 + (r.h >>= 1); }\n",
+        {0x66068880U, 0x66068880U, 0x308E80C0U, 0x66068880U, 0x1B25BD9AU, 0x4B97E96U, 0x8CDE1B30U, 0x60255AF1U, 0xD65688C0U, 0x3C87CCCCU, 0x5A080E80U, 0xA70E33F1U, 0x32CDFC80U});
+});
+
+// What is behind a comma or made wider and compared with 0 is a condition of its own where the code is as short as it can be: of more than one jump.
+CB_TEST("build.compare.compiler_run_32.conditions_behind_a_comma", [] {
+    gives(
+        "static int g, n; static int h(void) { return n++; }\n"
+        "int f0(int a, int b) { if ((h(), a && b) != 0) g = 1; else g = 2; return g; }\n"
+        "int f1(int a, int b) { if ((h(), a || b) == 0) g = 1; else g = 2; return g; }\n"
+        "int f2(int a, int b) { if ((h(), (h(), a && b)) != 0) g = 1; else g = 2; return g; }\n"
+        "int f3(int a, int b) { return (h(), a && b) != 0 ? 5 : a; }\n"
+        "int f4(int a, int b) { return a && ((h(), b > 3 && a < 9) != 0); }\n"
+        "int f5(int a, int b) { return (h(), a && b) != 0 ? 5 : 9; }\n"
+        "int f6(int a, int b) { if ((unsigned char)(a && b) != 0) g = 1; else g = 2; return g; }\n"
+        "int f7(int a, int b) { return (h(), !a) == 0 ? 7 : b; }\n",
+        {0xBF295180U, 0x340A3280U, 0xBF295180U, 0x48646500U, 0x1874617DU, 0x96AA5F40U, 0xBF295180U, 0x728D0115U});
+});
+
+// 2^31 times something is as much taken away as added; of two arguments in registers the first may need more than the second leaves it.
+CB_TEST("build.compare.compiler_run_32.two_to_the_31_times_and_arguments_in_registers", [] {
+    gives(
+        "static int _fastcall g(int x, int y) { return x * 10 + y; }\n"
+        "unsigned f0(unsigned a, unsigned b) { return a * 0x80000000u - b; }\n"
+        "unsigned f1(unsigned a, unsigned b) { return -(a * 0x80000000u); }\n"
+        "unsigned f2(unsigned a, unsigned b) { return b - a * 0x80000000u; }\n"
+        "unsigned f3(unsigned a, unsigned b) { return 5 - a * 0x80000000u - b; }\n"
+        "unsigned f4(unsigned a, unsigned b) { return (a << 30) * 2 + b * 3 - 1; }\n"
+        "unsigned f5(unsigned a, unsigned b) { return a * 0x80000000u + b * 0x80000000u; }\n"
+        "int f6(int a, int b) { __int64 q = a; q *= 3; return g((int)(q - b), b); }\n"
+        "int f7(int a, int b) { __int64 q = a; q += b; return g((int)(q - a) + (int)(q - b), (int)q); }\n",
+        {0x6DDB7D97U, 0x0U, 0x92248269U, 0x6FF4FBD7U, 0x1C686DFBU, 0x80000000U, 0x1664D74FU, 0x8FEACB03U});
 });

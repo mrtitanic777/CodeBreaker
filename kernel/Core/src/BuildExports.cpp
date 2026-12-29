@@ -176,6 +176,21 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
     return status;
 }
 
+extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
+    const bool isLinker = tool == CB_LINKER_OWN_16 || tool == CB_LINKER_OWN_32;
+    if ((!isLinker && tool != CB_LIBRARIAN_OWN_16 && tool != CB_LIBRARIAN_OWN_32) || !IsRun(run) || run->fileCount != 0 || run->wrote != nullptr) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    const tools::Bits bits = tool == CB_LINKER_OWN_16 || tool == CB_LIBRARIAN_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo;
+    const CbStatus status = RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
+        return isLinker ? tools::link_c(bits, arguments, folder, variables) : tools::library_c(bits, arguments, folder);
+    });
+    if (status == CB_STATUS_UNHANDLED_EXCEPTION && isLinker) {
+        tools::abandon_link();
+    }
+    return status;
+}
+
 extern "C" CbStatus CB_CALL BdAssembleSource(CbToolRun* run, const CbAssembly* assembly) {
     if (!IsRun(run) || !IsAssembly(assembly)) {
         return CB_STATUS_INVALID_PARAMETER;

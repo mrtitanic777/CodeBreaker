@@ -99,7 +99,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators; 16-bit builds also use its own assembler and resource compiler (docs/development/own-compiler.md) |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
@@ -510,6 +510,7 @@ Not CodeBreaker's: it reads them to find things.
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |
 | `LIB` | list | Folders of libraries the Microsoft linker searches (CodeBreaker adds to it for the programs it builds) |
+| `LINK` | text | Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL) |
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |

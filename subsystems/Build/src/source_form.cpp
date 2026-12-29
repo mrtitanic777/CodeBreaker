@@ -59,6 +59,7 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
 // The command line of a tool the build ran (without the program's folder: wmake finds it on PATH).
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
     if (made.tool == "x86asm") return std::format("codebreaker assemble -f obj -o {} {}", object, source);   // (CodeBreaker's own assembler)
+    if (made.tool == "own-asm16") return std::format("codebreaker assemble --target i86 -o {} {}", object, source);
     // (C by CodeBreaker's compiler, x86cc, the one the build compiled with: it has gone on from OpenWatcom's wcc -- a real-mode module's
     // far frames, for one -- so OpenWatcom's own wcc.exe would not make the build's objects)
     std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
@@ -1084,7 +1085,7 @@ SourceForm write(const Input& in) {
     if (in.rc && in.res) {
         const std::string rc = fs::to_text(in.rc->filename()), res = fs::to_text(in.res->filename());
         stdfs::copy_file(*in.rc, form.folder / rc, stdfs::copy_options::overwrite_existing);
-        Rule r{res, {rc}, std::format("wrc -q -r -bt=windows -fo={} {}", res, rc)};
+        Rule r{res, {rc}, in.own_front ? std::format("codebreaker resources --compile {} --out {}", rc, res) : std::format("wrc -q -r -bt=windows -fo={} {}", res, rc)};
         for (const stdfs::path& f : in.resource_files) {
             fs::make_dirs((form.folder / f).parent_path());
             stdfs::copy_file(in.build_folder / f, form.folder / f, stdfs::copy_options::overwrite_existing);
@@ -1138,8 +1139,8 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
     out += "## How it is made\n\n"
            "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`) compiles each C piece with " +
            std::string(in.own_front ? "`codebreaker compile --own-front` (CodeBreaker's own compiler)" : "`wcc`") +
-           ", assembles each assembly piece with `wasm`" + (in.own_front ? " (`longs.asm`, when it is there, with `codebreaker assemble`)" : "") +
-           ", compiles the resources with `wrc` and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
+           ", assembles each assembly piece with " + (in.own_front ? "`codebreaker assemble`" : "`wasm`") + ", compiles the resources with " +
+           (in.own_front ? "`codebreaker resources --compile`" : "`wrc`") + " and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
            "options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";
     out += std::format("## What is C, what is assembly\n\n{} functions: {} rebuilt from C (one file each, `s<segment>/<name>.c`), {} kept "

@@ -164,6 +164,7 @@ Measured on 2026-12-24 with a kind of 5,000 pieces, two runs of each taking turn
 `BdCompileSource` is one compile and `BdLinkProgram` one link: the arguments, the folder and the variables go in; the files are written, and the
 messages and the exit code come back. The code is OpenWatcom's, moved as it was (`kernel/Core.BuildTools`).
 The assembler (`kernel/Core.Assembler`) works in memory: `BdAssembleSource` gets its files from the caller and hands back what it wrote.
+`BdRunOwnTool` is one run of WinCompiler's linker or librarian, with the arguments of Microsoft's ([WinCompiler](../development/own-compiler.md)).
 
 - **Several at once.** Each compile has a state of its own and each link's belongs to its thread, so nothing waits. Before, one lock held all
   compiles and one all links.

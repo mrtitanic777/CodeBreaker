@@ -195,7 +195,9 @@ private:
         std::vector<Range> in_table, beside;
         for (std::size_t i = 0; i < cases.size(); ++i) (stride.fits[i] ? in_table : beside).push_back(cases[i]);
         if (!beside.empty()) {
-            const std::int32_t gone = chain(beside, of_byte, false, stride.offset != 0, stride.offset == 0 && beside.back().high > in_table.back().high);
+            // (the last one is asked for first only when no value of the table is negative: it sends all that is above it away, as numbers without a sign)
+            const bool last_may_lead = stride.offset == 0 && beside.back().high > in_table.back().high && in_table.front().low >= 0;
+            const std::int32_t gone = chain(beside, of_byte, false, stride.offset != 0, last_may_lead);
             for (Range& r : in_table) {
                 r.low -= gone;
                 r.high -= gone;

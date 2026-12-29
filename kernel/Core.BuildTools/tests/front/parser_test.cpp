@@ -55,6 +55,26 @@ std::string in_function(const std::string& text, Target target = Target::bits16(
 
 }  // namespace
 
+CB_TEST("front_parser.where_a_member_is_is_a_constant", [] {
+    const std::string record = "struct S { char a; int b; int c; char d[3]; };\n";
+    CB_CHECK_EQ(type_of(record + "char v[(unsigned)&((struct S *)0)->c];", "v"), "char v[4]");
+    CB_CHECK_EQ(type_of(record + "char v[(unsigned)&((struct S *)0)->c];", "v", Target::bits32()), "char v[8]");
+    CB_CHECK_EQ(type_of(record + "char v[(unsigned)&((struct S _far *)0)->d[1]];", "v"), "char v[7]");
+    CB_CHECK_EQ(type_of(record + "char v[(unsigned)(&((struct S *)0)->b) + 2];", "v"), "char v[4]");
+    CB_CHECK_EQ(Reading(record + "struct S s; char v[(unsigned)&s.b];").said(), "a.c(2) : error C2057: expected constant expression");
+});
+
+CB_TEST("front_parser.what_c_only_warns_of", [] {
+    const std::string f = "int *p; char *q; void *w; int f(void) { return (int)(p - q); }";
+    CB_CHECK_EQ(Reading(f).said(), "a.c(1) : warning C4049: '-' : indirection to different types");
+    CB_CHECK_EQ(Reading(f, Target::bits32()).said(), "a.c(1) : warning C4133: '-' : incompatible types - from 'char *' to 'int *'");
+    CB_CHECK_EQ(Reading("int *p; void *w; int f(void) { return (int)(p - w); }").said(), "");
+    CB_CHECK_EQ(Reading("void g(void); int h(void) { return g(); }").said(), "a.c(1) : warning C4070: return of a 'void' expression");
+    CB_CHECK_EQ(Reading("void k(void) { return 1; }").said(), "a.c(1) : warning C4098: 'k' : 'void' function returning a value");
+    CB_CHECK_EQ(Reading("extern int a[]; int n(void) { return sizeof a; }").said(), "a.c(1) : warning C4034: sizeof returns 0");
+    CB_CHECK_EQ(Reading("char a[2] = \"abc\"; char d[3] = \"abc\";").said(), "a.c(1) : warning C4045: 'abc' : array bounds overflow");
+});
+
 CB_TEST("front_parser.declarators", [] {
     CB_CHECK_EQ(type_of("char _far *p;", "p"), "char _far *p");
     CB_CHECK_EQ(type_of("char _far *p, *q;", "q"), "char *q");

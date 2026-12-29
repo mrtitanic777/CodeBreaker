@@ -38,6 +38,7 @@ struct Lowered {
     codegen16::Function function;
     std::vector<Symbol> symbols;        // symbols[n] is SymbolId n + 1
     std::map<const VariableDeclaration*, int> locals;       // which of the function's locals each is
+    bool joins_texts = false;           // equal texts are one
     std::vector<const Scope*> blocks;   // the names of each of the function's blocks
 
     // The number of one that may be known already. `order`: where it is declared.

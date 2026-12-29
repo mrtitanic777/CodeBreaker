@@ -171,7 +171,8 @@ private:
             const Ins &made = u_.code[at - 1], &jump = u_.code[at + 1];
             if (i.op != Mop::Cmp || !i.b.is_number() || i.b.value != 0 || jump.op != Mop::JumpIf || (jump.condition != Condition::Equal && jump.condition != Condition::NotEqual)) continue;
             const bool tells = made.op == Mop::Add || made.op == Mop::Sub || made.op == Mop::And || made.op == Mop::Or || made.op == Mop::Xor;
-            if (tells && made.a == i.a && made.size == i.size) i = {};
+            // (another jump that looks at this comparison may want more than whether it is 0)
+            if (tells && made.a == i.a && made.size == i.size && !flags_wanted_after(u_.code, at + 1)) i = {};
         }
         std::erase_if(u_.code, [](const Ins& i) { return i.op == Mop::Nothing; });
     }

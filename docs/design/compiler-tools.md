@@ -12,7 +12,7 @@ This page says what each one is, where its source came from, how it is checked, 
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
-| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl` and `link` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
+| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link` and `lib` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The three engines](#the-three-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
@@ -45,6 +45,8 @@ codebreaker nasm <NASM's arguments>
 codebreaker compile SOURCE.c [--target i86|i386]
 codebreaker link <wlink's arguments>
 ```
+
+`codebreaker cl`, `link` and `lib` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
 programs instead.
@@ -83,6 +85,12 @@ choices, multi-pass jump sizing, record order in OMF and COFF objects).
   where `CB_X86ASM_CORPUS` names it; the other 6,236 were deleted by mistake on 2026-12-25.
 - **Instruction cases:** about 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
 - **NASM's own MASM-mode tests:** 85 fixtures and golden bytes in `subsystems/Build/tests/testdata/masm`.
+
+**For 16-bit pieces** (`subsystems/Toolchain/src/asm/own_assembler.cpp`, `codebreaker assemble FILE --target i86`): the module builds write
+their pieces in MASM's words with segments, `assume`, `extrn` and `dup`. It turns those lines into what x86asm reads, asks for the encoding
+that MASM and `wasm` take where two exist, and joins the two halves of a far address into one relocation. All 1,874 pieces of eight Windows
+modules came out with `wasm`'s bytes and relocations. The records of the objects are not always the same: `wasm` also lists outside names
+that nothing uses.
 
 The Python scripts that once made the generated tables cannot run again (their NASM inputs are gone); they are kept at tag v3.0.0
 in `docs/history/x86asm-generators`.
@@ -304,8 +312,8 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 - x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
-- `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
-  and could replace it after proof; not started.
+- `wasm`, OpenWatcom's assembler, is still started by the DOS and VxD builds, and by the Win16 builds unless `CB_OWN_FRONT=1` is set. With it, x86asm
+  assembles the pieces of a Win16 build (`own_assembler`, below); the DOS and VxD builds could follow after the same proof.
 - x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.

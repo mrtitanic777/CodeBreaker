@@ -495,6 +495,7 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             v->name = d.name;
             v->type = d.type;
             v->linkage = Linkage::Cpp;
+            v->is_pascal = p.is_pascal(d);
             v->storage = Storage::Extern;
             v->access = access;
             v->attributes = s.modifiers.attributes;
@@ -732,7 +733,9 @@ VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s,
         none->type = d.type;
         return none;
     }
-    if (p.goes_with(v, d.type, d.name, d.at))
+    if (v->is_pascal != p.is_pascal(d))
+        p.other_modifiers(d.name, d.at);
+    else if (p.goes_with(v, d.type, d.name, d.at))
         v->type = p.expressions().merged(v->type, d.type);
     if (d.type.qualifiers.distance != Distance::Default) v->type.qualifiers.distance = d.type.qualifiers.distance;
     if (s.storage == Storage::Extern && d.of->kind() != ScopeKind::Class) return v;

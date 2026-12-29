@@ -37,6 +37,8 @@ void Diagnostics::warning(Position at, int number, int level, std::string text) 
 
 void Diagnostics::note(Position at, std::string text) { all_.push_back({Severity::Note, 0, 0, at, std::move(text)}); }
 
+void Diagnostics::message(std::string text) { all_.push_back({Severity::Message, 0, 0, {}, std::move(text)}); }
+
 void Diagnostics::fatal(Position at, int number, std::string text) {
     all_.push_back({Severity::Fatal, number, 0, at, std::move(text)});
     ++errors_;
@@ -58,6 +60,7 @@ Diagnostics::Treatment Diagnostics::treatment(int number) const {
 }
 
 std::string Diagnostics::text_of(const Diagnostic& d) const {
+    if (d.severity == Severity::Message) return d.text;
     const char* const word = d.severity == Severity::Note ? "note" : d.severity == Severity::Warning ? "warning" : d.severity == Severity::Error ? "error" : "fatal error";
     std::string out;
     if (d.at.is_known()) out = std::format("{}({}) : ", files_->name(d.at.file), d.at.line);

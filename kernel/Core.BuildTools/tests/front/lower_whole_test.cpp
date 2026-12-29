@@ -47,7 +47,8 @@ Made made_of(const std::string& source, const std::vector<std::string>& switches
         return true;
     };
     host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
-    host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); }};
+    host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); },
+                          [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::is_better_in_loops(f); }};
     std::vector<std::string> arguments = switches;
     arguments.insert(arguments.end(), {"/c", "/Zl", "a.c"});
     made.said = compile(CommandLine::parse(arguments, Machine::Bits32, host.read), host).out;
@@ -144,6 +145,32 @@ CB_TEST("front_lower_whole.a_loop_is_tested_at_its_end", [] {
     }
 });
 
+// Loops that fill or copy are string instructions, as with Visual C++ 2.0. What would come out differently stays a loop.
+CB_TEST("front_lower_whole.filling_and_copying_loops_are_string_instructions", [] {
+    const std::string names = "extern char c[], d[]; extern short s[]; extern int a[], b[], n; extern volatile int v[];\n";
+    const auto is = [&](const std::string& body, const char* how, std::initializer_list<std::uint8_t> bytes) { return made_of(names + body, {how}).holds(bytes); };
+    const auto has_none = [&](const std::string& body, const char* how) { return !is(body, how, {0xF3, 0xA4}) && !is(body, how, {0xF3, 0xA5}) && !is(body, how, {0xF3, 0xAA}) && !is(body, how, {0xF3, 0xAB}); };
+    for (const char* how : {"/O2", "/O1", "/Ox"}) {
+        CB_CHECK(is("void f(void) { int i; for (i = 0; i < 1000; i++) a[i] = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));      // mov ecx,1000; rep stosd
+        CB_CHECK(is("void f(void) { int i; for (i = 999; i >= 0; i--) a[i] = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));
+        CB_CHECK(is("void f(void) { int *p; for (p = a; p < a + 1000; p++) *p = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));
+        CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) a[i] = b[i]; }", how, {0xF3, 0xA5}));
+        CB_CHECK(is("void f(int *p, int k) { while (k > 0) { *p = 7; p = p + 1; k--; } }", how, {0xF3, 0xAB}));
+        CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) a[i + 1] = a[i]; }", how));      // each one is the first one
+        CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) v[i] = 0; }", how));
+        CB_CHECK(has_none("void f(int *p) { int i; for (i = 0; i < n; i++) p[i] = 0; }", how));            // n may be one of them
+        CB_CHECK(has_none("void f(int k) { int i; __try { for (i = 0; i < k; i++) a[i] = 0; } __except (1) { n = i; } }", how));
+        CB_CHECK(has_none("void f(int k) { int i = 0; do a[i++] = 0; while (i < k); }", how));             // once at least
+    }
+    CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) c[i] = 1; }", "/O2", {0xF3, 0xAB, 0x8B, 0xCA, 0x83, 0xE1, 0x03, 0xF3, 0xAA}));
+    CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) s[i] = 1; }", "/O2", {0xD1, 0xE9, 0xF3, 0xAB, 0x13, 0xC9, 0xF3, 0x66, 0xAB}));
+    // by pointers the bytes go one after the other, and only where that is the shortest
+    const std::string by_pointers = "void f(char *p, char *q, int k) { int i; for (i = 0; i < k; i++) p[i] = q[i]; }", downwards = "void f(char *p, char *q, int k) { while (k-- > 0) p[k] = q[k]; }";
+    CB_CHECK(has_none(by_pointers, "/O2") && is(by_pointers, "/O1", {0xF3, 0xA4}));
+    CB_CHECK(has_none(downwards, "/O2") && is(downwards, "/O1", {0xFD, 0xF3, 0xA4, 0xFC}));
+    CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) a[i] = 0; }", "/Od"));
+});
+
 // An address with a product in it goes along with the loop's counter: no product is made in the loop.
 CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     const std::string inner = "extern double a[60][60], b[60][60]; double f(int i, int j) { double t = 0; int k; for (k = 0; k < 60; k++) t += a[i][k] * b[k][j]; return t; }";
@@ -154,6 +181,15 @@ CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     // (a counter that is changed in another way too stays as it is)
     const std::string other = "struct r { double x, y; int k; }; extern struct r t[]; int g(int); void f(int n) { int i; for (i = 0; i < n; i++) { t[i].x += t[i].y * 0.5; i = g(i); } }";
     CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
+});
+
+// Loops of integers too, which the optimizing generator would have multiply each time; where size counts, the shorter code of the two is taken.
+CB_TEST("front_lower_whole.addresses_of_integers_go_along_too", [] {
+    const std::string records = "struct r { int x, y, k; }; extern struct r t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i].x ^ t[i].y; return s; }";
+    const auto steps_by_12 = [](const Made& m) { return m.holds({0x83, 0xC0, 0x0C}) || m.holds({0x83, 0xC1, 0x0C}) || m.holds({0x83, 0xC2, 0x0C}) || m.holds({0x83, 0xC6, 0x0C}); };
+    CB_CHECK(steps_by_12(made_of(records, {"/O2"})));
+    const std::string plain = "extern int t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i]; return s; }";
+    CB_CHECK(made_of(plain, {"/O1"}).code().size() <= 32);
 });
 
 // A double that an innermost loop works on is on the coprocessor's stack there, but with /Op, across a call, and where an exception may want it.

@@ -1,6 +1,7 @@
 // build/resources.hpp -- a module's resources as source: `.rc` text and payload files, compiled back to `.res`.
 //
 //     codebreaker resources <module> [--out DIR]
+//     codebreaker resources --compile SCRIPT.rc [--out FILE.res]
 //
 //     Rebuilt r = rebuild(open_watcom, "comctl32.dll", outdir);   // write, compile, compare; r.res is the .res
 //     r.total, r.identical, r.equivalent, r.different, r.missing
@@ -172,6 +173,10 @@ struct Compiled {
 // file the linker binds every resource with language 0. ToolError when OpenWatcom has no resource compiler.
 Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& rc, Text text,
                     bool microsoft = true);
+
+// The same for a 16-bit module's script by CodeBreaker's own compiler (build/own_resources), written to `res` in Microsoft's layout. compile_rc uses it
+// with CB_OWN_FRONT=1: then no program is started.
+Compiled compile_own(const std::filesystem::path& rc, const std::filesystem::path& res);
 
 // The resources in a compiled `.res` file (Microsoft layout). FormatError for a file the layout does not fit.
 std::vector<fr::Resource> read_res(ByteView file, bool wide);

@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -326,8 +327,12 @@ private:
             Lowered l = lower(unit_, f, may_be_quick);
             const bool has_floats = std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return codegen16::is_float(n.type); });
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
+            const std::string better = "a loop that the other generator does better";
+            const bool may_be_better = is_whole_better(f, l.function);
+            if (may_be_better && !l.function.favour_size) return better;
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
+            if (may_be_better && generators_.whole(lower_whole(unit_, f)->function).code.bytes.size() <= made.code.bytes.size()) return better;
             constexpr std::int32_t kCS = 9;     // (codegen16/machine.hpp)
             needs_its_segment_ = std::ranges::any_of(made.code.fixups, [](const codegen16::Fixup& x) { return x.kind == codegen16::Fixup::Kind::NearCall && x.symbol != codegen16::kThisFunction; }) ||
                           std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return (n.op == codegen16::Op::Call && n.a != nullptr && n.a->type != codegen16::Type::Far) || (n.op == codegen16::Op::SegmentRegister && n.value == kCS); });
@@ -341,6 +346,20 @@ private:
             return {};
         } catch (const NotTaken& e) {
             return e.what();
+        }
+    }
+    bool is_whole_better(const FunctionDeclaration& f, const codegen16::Function& function) {
+        if (!generators_.is_whole_better || is_16_ || debug_ || options_.line_numbers) return false;
+        std::set<int> met;
+        const bool has_loop = std::ranges::any_of(function.body, [&](const codegen16::Step& s) {
+            if (s.kind == codegen16::Step::Kind::Label) met.insert(s.label);
+            return (s.kind == codegen16::Step::Kind::Jump || s.kind == codegen16::Step::Kind::Branch) && met.contains(s.label);
+        });
+        if (!has_loop) return false;
+        try {
+            return generators_.is_whole_better(lower_whole(unit_, f)->function);
+        } catch (const NotTaken&) {
+            return false;
         }
     }
     template <class Where>
@@ -491,7 +510,7 @@ private:
         if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
         scope_tables_.clear();
-        std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
+        std::map<const TextExpression*, Placed> texts;
         std::optional<std::uint32_t> storage;
         for (const codegen16::Fixup& x : code.fixups) {
             Reference r;
@@ -548,8 +567,8 @@ private:
                     break;
                 case Symbol::Kind::Segment: r.section = named_section(*s.name, false); break;
                 case Symbol::Kind::Text: {
-                    auto known = texts.find(s.text->bytes);
-                    if (known == texts.end()) known = texts.emplace(s.text->bytes, text(*s.text)).first;
+                    auto known = texts.find(s.text);
+                    if (known == texts.end()) known = texts.emplace(s.text, text(*s.text)).first;
                     r.section = known->second.section;
                     plus += known->second.offset;
                     break;

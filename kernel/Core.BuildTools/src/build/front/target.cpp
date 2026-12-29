@@ -106,12 +106,14 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, 
         is_for_linker = !t.is_16();
         t.favours_size = letters == "1";
         t.intrinsics = letters == "2";
+        t.reads_pointers_once = t.is_16();
         t.checks_stack = false;
         t.optimizes = true;
         t.inline_level = 1;
     }
     for (const char c : letters) {
         if (c == 'g' && !t.is_16()) t.optimizes = true;
+        if (t.is_16() && (c == 'e' || c == 'x')) t.reads_pointers_once = true;
         if (t.is_16() && !is_forbidden && std::string_view("acegilstwz").find(c) != std::string_view::npos) {
             t.optimizes = true;
             t.inline_level = 1;
@@ -174,6 +176,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         }
     }
     if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
+    t.joins_texts = t.pools_texts || t.is_rebuild;
     t.gives_registers = !t.is_rebuild || (t.is_shortest && t.favours_size);
     t.inline_level = t.is_rebuild ? 0 : inline_level.value_or(t.inline_level);
     return t;

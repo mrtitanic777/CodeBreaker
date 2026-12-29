@@ -257,6 +257,7 @@ struct Function {
     bool quick = false;             // without optimization (quick.hpp)
     bool favour_size = false;
     bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
+    bool reads_pointers_once = false;   // `p->q` is not read again after a store to a global: Microsoft C 8 does so with /Oe, and is wrong where that store changes it
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
     bool originals_differ = false;  // ... and without that, one could have
     bool steps_pointers = true;     // arrays in loops are reached through pointers that move along (step_pointers.hpp) ...

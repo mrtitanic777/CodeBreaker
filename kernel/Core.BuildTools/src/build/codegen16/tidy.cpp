@@ -1681,7 +1681,9 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     constexpr std::size_t kOnlyOne = 100;
     const std::size_t way_out = naked || saves_all ? kOnlyOne : (windows ? 7u : ds_first ? 6u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u) + (finds_sp ? 3u : 0u) + (marked ? 1u : 0u);
     if (!f.favour_size) share_tails(body);
-    clean_stack(code, room != 0 || pushed != 0 || keeps_ds, frame && !kept && (!keeps_ds || ds_first));
+    // (what is popped before `leave` must be where SP is, and `mov sp,bp` would free what _alloca gave)
+    const bool only_mark = room != 0 || pushed != 0 || keeps_ds;
+    clean_stack(code, only_mark, frame && !kept && also_kept.empty() && (!keeps_ds || ds_first) && (only_mark || !f.moves_stack));
     skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);
     share_tails(body);

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -12,6 +14,7 @@
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/librarian.hpp"
 #include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
 #include "core/env.hpp"
@@ -48,6 +51,12 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         if (!file) return std::nullopt;
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
+    host.changed = [folder](const std::string& name) -> std::optional<std::time_t> {
+        std::error_code error;
+        const auto when = std::filesystem::last_write_time(folder / name, error);
+        constexpr std::int64_t kTicks = 10'000'000;      // (of a second)
+        return error ? std::nullopt : std::optional(static_cast<std::time_t>(fs::kept_time(when) / kTicks));
+    };
     host.write = [folder](const std::string& name, const std::vector<std::uint8_t>& bytes) {
         std::ofstream file(folder / name, std::ios::binary);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -77,6 +86,7 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
     };
     host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
+    host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
     return host;
 }
@@ -100,5 +110,7 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
     const front::Host host = host_in(folder, variables);
     return run_of(front::compile(front::parse_link_line(arguments, machine_of(bits), host.read, value_of(variables, "LINK")), host));
 }
+
+Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_librarian(arguments, machine_of(bits), host_in(folder, {}))); }
 
 }  // namespace cb::build::tools
