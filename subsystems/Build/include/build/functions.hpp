@@ -60,8 +60,10 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // decompiler means it (OpenWatcom's own is unsigned, and a byte compared with -1 never matched).
 // With CB_WINCOMPILER=1 WinCompiler's own generator takes the functions (-zmsc: build/codegen16), and long_routines_source's routines are linked in.
 // CB_OWN_FRONT=1 has them compiled by its own front end too (own_front.hpp).
+// CB_WINCOMPILER_OD=1 beside either: without optimization, for a module that was made so.
 const std::vector<std::string>& cflags16();
 bool with_wincompiler();
+bool without_optimization();
 // For the settings a kept verdict depends on: which of our compilers makes the code, and a digest of its sources, " made by ...". Empty without either
 // variable, so that the verdicts on Open Watcom's code stay as they are.
 std::string made_by();

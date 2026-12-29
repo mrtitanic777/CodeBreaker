@@ -108,6 +108,8 @@ every step, because the same bytes on small functions do not prove the others ri
 `CB_OWN_FRONT=1` has the builds of 16-bit and 32-bit modules read the C with WinCompiler's own front end as well (`subsystems/Build/src/own_front.cpp` turns wcc's switches into cl's).
 It is off by default. The check for variables that are never given a value still uses Open Watcom's compiler.
 
+`CB_WINCOMPILER_OD=1` beside either has 16-bit modules compiled without optimization (`codegen16/quick.hpp`), for those that Microsoft's compiler made at /Od, as Windows 95's TWAIN.DLL. There `--check-source` may report another image: `source/` has the SDK's types where the functions of the build have `int`, and without optimization a conversion between the two takes an instruction more, in Microsoft's code as well.
+
 `CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) and 32-bit ones (`--module`) use WinCompiler. It is off by default.
 For 32 bits the code is made for size (`-zmss`), and the routines of Microsoft's C library that it calls are linked in from `subsystems/Build/src/library_routines32.cpp`. `CB_OWN_CODE_WHY=1` names each
 function our generator does not take, and why. It also names each one in whose code a local was read from the frame though nothing had been put there and the C does not do so itself

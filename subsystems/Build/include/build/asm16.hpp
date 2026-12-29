@@ -183,6 +183,9 @@ public:
     // stay where they were -- what points out of the piece (a jump, a place read through CS, a table's entry) is
     // written as the original's bytes, which stay right.
     std::string write(const Good& good, std::optional<std::pair<std::uint32_t, std::uint32_t>> piece = std::nullopt);
+    // One more public symbol, for a place whose bytes the C beside the run reads by a name; and none of that name again.
+    void name_place(std::uint32_t offset, std::string symbol);
+    void unname_place(const std::string& symbol);
 
 private:
     void build(const formats::ne::Module& module, const Request& request, const SymbolFor& symbol_for, platforms::DecoderSet& decoders);

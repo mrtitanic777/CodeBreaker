@@ -216,6 +216,8 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
                                                      const stdfs::path& folder, const Assembler& assembler,
                                                      const PieceAssembler& assemble_piece, const ElsewhereFn& elsewhere, const ReadInPlaceFn& read_in_place) {
     const asm16::Function& f = *piece.f;
+    const std::string data_symbol = std::format("_codebreaker_code_{}", seg);
+    piece.f->unname_place(data_symbol);
     std::map<std::string, std::string> name_of;   // {symbol: name}
     for (const auto& [name, published] : b.publics) name_of[published.symbol] = name;
     const auto name_for = [&](const std::string& symbol) -> std::optional<std::string> {
@@ -267,12 +269,19 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             if (bytes != nullptr && toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != *bytes) in_place.reset();
         }
     }
-    const std::string data_label = std::format("asm/data{:02d}", seg);
+    // (its name is a label of the frame, tried first with the assembly before it. It was a constant added to `$` in an object of its own, which the
+    // assembler gives the value 0 with no more than a warning: SETUPX's sub_6_37DC took its text at 6:0058, not 6:2969, and what else read such data was
+    // refused as different from the original)
     if (in_place) {
-        const Assembler::Result made = assembler.assemble(
-            data_label, std::format("CODE{0} segment byte public 'MCODE'\n        public _codebreaker_code_{0}\n_codebreaker_code_{0} equ $ + 0{1:04X}h\nCODE{0} ends\nend\n", seg,
-                                    in_place->ranges.front().first - f.start()));
-        if (made.code != 0) in_place.reset();
+        const auto& [first, first_end] = in_place->ranges.front();
+        std::uint32_t from = f.start();
+        for (const asm16::Hole& h : f.holes())
+            if (h.end <= first) from = std::max(from, h.end);
+        piece.f->name_place(first, data_symbol);
+        if (!assemble_piece(std::format("asm/data{:02d}", seg), piece, from, first_end).empty()) {
+            piece.f->unname_place(data_symbol);
+            in_place.reset();
+        }
     }
     if (in_place) {
         for (const auto& [name, stem] : readers_in_place)
@@ -423,7 +432,6 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
     }
     out.insert(out.end(), after.begin(), after.end());
     if (in_place) {
-        out.insert(out.begin(), data_label);
         for (const auto& [name, stem] : readers_in_place)
             if (size.contains(name)) stems[name] = stem;
         b.code_data_in_place[seg] = in_place->header;
