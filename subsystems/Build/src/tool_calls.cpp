@@ -29,6 +29,7 @@ const Calls& calls() {
         if (CB_SUCCEEDED(c.query(&info)) && info.isAvailable != 0) {
             c.available = true;
             c.compilers = info.compilers;
+            c.own_compiler = info.ownCompiler;
         }
         return c;
     }();

@@ -109,7 +109,7 @@ private:
         if (is_16_) {
             std::string code = options_.code_segment;
             if (code.empty()) code = unit_.target.far_code() ? module_name(options_.source) + "_TEXT" : "_TEXT";
-            code_ = section(code, "CODE", Section::Kind::Code, 2, false);
+            code_ = section(code, options_.code_class, Section::Kind::Code, 2, false);
             data_ = section("_DATA", "DATA", Section::Kind::Data, 2, true);
             constants_ = section("CONST", "CONST", Section::Kind::Constants, 2, true);
             zero_ = section("_BSS", "BSS", Section::Kind::Zero, 2, true);
@@ -125,7 +125,7 @@ private:
         if (name == "_DATA") return data_;
         if (name == "_CONST" || name == "CONST") return constants_;
         if (is_16_ && name == "XIFU") return section(name, "DATA", Section::Kind::Data, 2, true);      // (the start-up code's table of constructors)
-        if (is_16_) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 2, false);
+        if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 2, false);
         return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
     }
     // The segment of this module's own for far data.
@@ -183,7 +183,8 @@ private:
         };
         const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
         const auto its_section = [&] { return is_common ? common_section(in, at(in).alignment) : in; };
-        std::string why = optimized(f, its_section);
+        std::string why = optimized(f, its_section, true);
+        if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
         if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
@@ -192,12 +193,13 @@ private:
 
     // The function made by one of the generators and put into its section; else why not.
     template <class Where>
-    std::string optimized(const FunctionDeclaration& f, const Where& its_section) {
+    std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
         if (f.frame != nullptr) return "objects to unwind";
         try {
-            Lowered l = lower(unit_, f);
+            Lowered l = lower(unit_, f, may_be_quick);
+            l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
             place(f, its_section(), made.code, l.symbols);
@@ -269,6 +271,7 @@ private:
         code_section_ = in;
         scope_tables_.clear();
         std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
+        std::optional<std::uint32_t> storage;
         for (const codegen16::Fixup& x : code.fixups) {
             Reference r;
             r.at = start + x.at;
@@ -302,9 +305,20 @@ private:
                     r.kind = Reference::Kind::SectionOffset;
                     break;
                 case Symbol::Kind::Number: {
-                    const Placed p = number(s.number, s.is_single);
+                    const Placed p = number(s.number, s.size);
                     r.section = p.section;
                     plus += p.offset;
+                    break;
+                }
+                case Symbol::Kind::Storage: {
+                    if (!storage) {
+                        std::uint32_t& end = at(zero_).zeros;
+                        end = (end + 1) & ~1U;
+                        storage = end;
+                        end += (static_cast<std::uint32_t>(s.size) + 1) & ~1U;
+                    }
+                    r.section = zero_;
+                    plus += *storage;
                     break;
                 }
                 case Symbol::Kind::ScopeTable:      // (it is written when the code is there)
@@ -349,14 +363,19 @@ private:
         return p;
     }
 
-    Placed number(double v, bool is_single) {
-        const std::uint64_t bits = is_single ? std::bit_cast<std::uint32_t>(static_cast<float>(v)) : std::bit_cast<std::uint64_t>(v);
-        const auto [known, is_new] = numbers_.try_emplace({bits, is_single});
+    Placed number(double v, int its_size) {
+        const std::uint64_t bits = its_size == 4 ? std::bit_cast<std::uint32_t>(static_cast<float>(v)) : std::bit_cast<std::uint64_t>(v);
+        const auto [known, is_new] = numbers_.try_emplace({bits, its_size});
         if (is_new) {
             std::vector<std::uint8_t>& bytes = at(constants_).bytes;
-            const std::size_t size = is_single ? 4 : 8;
-            align(bytes, size, 0);
+            const auto size = static_cast<std::size_t>(its_size);
+            align(bytes, is_16_ ? 2 : size, 0);
             known->second = {constants_, static_cast<std::uint32_t>(bytes.size())};
+            if (its_size == 10) {
+                const auto digits = as_ten_bytes(v);
+                bytes.insert(bytes.end(), digits.begin(), digits.end());
+                return known->second;
+            }
             bytes.resize(bytes.size() + size);
             write(bytes, known->second.offset, bits, size);
         }
@@ -525,7 +544,7 @@ private:
     std::map<const ValueDeclaration*, int> symbols_;
     std::vector<std::pair<int, const ValueDeclaration*>> in_order_;     // the same
     std::map<std::string, int> externals_;
-    std::map<std::pair<std::uint64_t, bool>, Placed> numbers_;  // the floating ones among the constants
+    std::map<std::pair<std::uint64_t, int>, Placed> numbers_;  // the floating ones among the constants
     struct Frame {
         std::vector<std::uint32_t> cleanups, handlers;          // in the function's code
         std::map<const VariableDeclaration*, int> places;       // from EBP

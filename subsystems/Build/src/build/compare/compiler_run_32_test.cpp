@@ -94,3 +94,54 @@ CB_TEST("build.compare.compiler_run_32.every_function", [] {
         CB_CHECK_EQ(said.not_judged, std::string());
     }
 });
+
+// Conventions that Microsoft C has not: arguments and results in registers of their own, `#pragma aux`, __watcall, __pascal, __syscall, _Optlink.
+CB_TEST("build.compare.compiler_run_32.conventions_of_their_own", [] {
+    RandomFunctions program;
+    program.source =
+        "#pragma aux ab parm [eax] [ebx] value [ecx] modify [eax ebx ecx];\n"
+        "int ab(int a, int b) { return a * 10 + b; }\n"
+        "#pragma aux loop parm [esi] [edi] value [edi] modify exact [edi];\n"
+        "int loop(int a, int b) { int i, s = 0; for (i = 0; i < (a & 7); i++) s += b ^ i; return s; }\n"
+        "#pragma aux narrow parm [eax] [edx] [ecx] value [ebx];\n"
+        "int narrow(signed char a, unsigned char b, short c) { return a * 10000 + b * 100 + c; }\n"
+        "#pragma aux eight parm [edx eax] [ecx ebx] value [ecx ebx];\n"
+        "__int64 eight(__int64 a, __int64 b) { return (a ^ b) - b; }\n"
+        "#pragma aux backwards parm reverse [eax] value no8087;\n"
+        "float backwards(int a, float b, int c) { return a * 100 + b + c * 10; }\n"
+        "#pragma aux high = 0x88 0xC4 parm [al] value [ah];\n"
+        "extern unsigned char high(unsigned char v);\n"
+        "#pragma aux added = 0x01 0xD8 0x11 0xCA parm [edx eax] [ecx ebx] value [edx eax];\n"
+        "extern __int64 added(__int64 a, __int64 b);\n"
+        "struct s4 { int i; }; struct s8 { int a, b; }; struct s20 { int v[5]; };\n"
+        "int __watcall w6(int a, int b, int c, int d, int e, signed char f) { return a + b * 10 + c * 100 + d * 1000 + e * 10000 + f * 100000; }\n"
+        "double __watcall wd(double a, int b, float c, int d) { return a * b + c * d; }\n"
+        "struct s4 __watcall w4(int a) { struct s4 r; r.i = a + 4; return r; }\n"
+        "struct s8 __watcall w8(int a, int b) { struct s8 r; r.a = a * 2; r.b = b * 3; return r; }\n"
+        "struct s20 __watcall w20(struct s20 r, int b, int c) { r.v[0] += b; r.v[4] -= c; return r; }\n"
+        "int __pascal p3(int a, signed char b, short c) { return a * 10000 + b * 100 + c; }\n"
+        "double __pascal pd(double a, int b, float c) { return a * b - c; }\n"
+        "struct s4 __pascal p4(struct s8 b, int a) { struct s4 r; r.i = b.a * 100 + b.b * 10 + a; return r; }\n"
+        "int __syscall sy(int a, int b) { return a * 3 + b; }\n"
+        "int _Optlink o5(int a, int b, int c, int d, int e) { return a + b * 10 + c * 100 + d * 1000 + e * 10000; }\n"
+        "double _Optlink od(double a, int b, float c, double d, int e, double f) { return a - b + c * 10 - d * 100 + e * 1000 + f * 7; }\n"
+        "int __watcall down(int n) { return n < 2 ? 1 : n * down(n - 1); }\n"
+        "int f0(int *p, int k) { return ab(k, ab(p[0], k)) + loop(p[1], loop(k, p[2])) - narrow(k, p[1], p[2]) + p[3]; }\n"
+        "int f1(int *p, int k) { union { __int64 q; int i[2]; } a, b; a.q = p[0]; b.i[0] = -7; b.i[1] = k; a.q = eight(added(a.q, b.q), added(b.q, p[1])); return a.i[0] ^ a.i[1] ^ high(k); }\n"
+        "int f2(int *p, int k) { float r = backwards(k & 63, 1.5f, k & 15) + backwards(3, (float)(k & 31), 4); return r > 700 ? (r > 5000) + 2 : r == k; }\n"
+        "int f3(int *p, int k) { int (__watcall *w)(int, int, int, int, int, signed char) = w6; return w6(p[0], k, p[1], p[2], 5, k) ^ w(k, 1, 2, 3, p[3], -k) ^ down(k & 7); }\n"
+        "int f4(int *p, int k) { struct s8 a = w8(k, p[0]); struct s20 b, c; b.v[0] = k; b.v[1] = 1; b.v[2] = 2; b.v[3] = 3; b.v[4] = p[1]; c = w20(b, 3, a.a); return a.b + w4(k).i + c.v[0] * c.v[3] + w20(w20(c, 1, 2), 3, 4).v[4]; }\n"
+        "int f5(int *p, int k) { struct s8 a; a.a = k; a.b = p[0]; return p3(k, k + 1, p[1]) + p4(a, p[2]).i + sy(k, p[3]) * o5(k, 1, p[0], 2, p[1]); }\n"
+        "int f6(int *p, int k) { double r = wd(k, p[0] & 15, 2.5f, p[1] & 15) + pd(1.5, k & 255, 0.5f) + od(k, 2, 1.5f, p[2] & 3, k & 7, 0.25); return (r > 0) + 2 * (r > 1000) + 4 * (r < k); }\n";
+    for (int f = 0; f <= 6; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.parameters = 2;
+        for (const std::uint32_t k : {5U, 1234567U, 0xFFFFFF83U}) program.calls.push_back({f, {0x20060, k}});
+    }
+    for (const std::string_view switches : {"/O1", "/O2", "/Od"}) {
+        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        CB_CHECK_EQ(said.differs, std::string());
+        CB_CHECK_EQ(said.not_judged, std::string());
+    }
+});

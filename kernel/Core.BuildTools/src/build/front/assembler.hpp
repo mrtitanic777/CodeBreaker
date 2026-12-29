@@ -1,4 +1,4 @@
-// The instructions of _asm made machine code (32 bits), with the encodings Microsoft's compilers choose.
+// The instructions of _asm made machine code, with the encodings Microsoft's compilers choose.
 #pragma once
 
 #include <cstdint>
@@ -12,17 +12,21 @@ namespace cb::build::front {
 struct AssembledCode {
     struct Patch {
         enum class Kind : std::uint8_t {
-            Address,        // of `declaration`
+            Address,        // of `declaration` (16 bits: in its segment)
+            Segment,        // 16 bits: that segment
+            FarPointer,     // 16 bits: both, 4 bytes
+            Emulator,       // 16 bits: no bytes; an instruction of the 8087 begins here. `plus`: 0; 1 for a wait alone; 8 to 11 for the segment ES to DS
             Import,         // ... of the pointer to it that another module gives
-            Local,          // how far `declaration` is from EBP
-            Relative,       // from behind these 4 bytes to `declaration`
+            Local,          // how far `declaration` is from EBP (BP)
+            Relative,       // from behind these bytes to `declaration`
             Label,          // ... to `label`, which stands elsewhere in the function
         };
-        std::size_t at = 0;             // 4 bytes
+        std::size_t at = 0;             // 4 bytes; with 16 bits 2
         Kind kind = Kind::Address;
         const ValueDeclaration* declaration = nullptr;
         const LabelDeclaration* label = nullptr;
         std::int32_t plus = 0;
+        bool is_short = false;          // Label, 16 bits: one byte
     };
     struct Label {
         std::size_t at = 0;
@@ -31,6 +35,7 @@ struct AssembledCode {
     std::vector<std::uint8_t> bytes;
     std::vector<Patch> patches;
     std::vector<Label> labels;          // in order
+    std::uint8_t writes = 0;            // 16 bits: the general registers that may have changed, a bit for each number (SI is 6, DI is 7)
 };
 
 // `short_jumps`: a jump whose target is near enough takes one byte for it (as with /O; a jump to a label outside these lines never does).

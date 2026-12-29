@@ -2461,6 +2461,12 @@ private:
 
     // A record pushed as an argument, in whole words: one of odd size takes the byte after it along.
     int push_record(const Node& e) {
+        if (e.a->op == Op::Comma) {
+            evaluate(*e.a->a);
+            Node rest = e;
+            rest.a = e.a->b;
+            return push_record(rest);
+        }
         const Node& from = *e.a;
         const int bytes = (e.value + 1) & ~1;
         if (bytes <= 10) {   // a word at a time, the last one first

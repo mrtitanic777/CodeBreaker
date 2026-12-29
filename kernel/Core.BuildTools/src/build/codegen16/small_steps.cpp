@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "build/codegen16/build_tree.hpp"
+#include "build/codegen16/simplify.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -286,13 +287,24 @@ private:
     Node* called(const Node& e) {
         Node* n = copy(e);
         if (e.a && e.a->op != Op::CodeAddress) n->a = operand(*e.a);
-        for (Node*& a : n->arguments) {
+        const auto one = [&](Node*& a) {
             if (a->op == Op::Record) {
                 Node* record = copy(*a);
                 record->a = place(*a->a);
+                if (has_call(*a->a)) {      // (what a function gives in storage of its own is lost with the next call of it)
+                    Node* const mine = TreeBuilder(f_).record_variable(record->value);
+                    Node* const put = make(Op::Copy, Type::Void, mine, record->a);
+                    put->value = record->value;
+                    evaluate(put);
+                    record->a = f_.make(Op::LocalAddress, Type::U16);
+                    record->a->local = mine->local;
+                }
                 a = record;
             } else a = operand(*a);
-        }
+        };
+        // (in the order they are pushed)
+        if (e.pascal) std::ranges::for_each(n->arguments, one);
+        else std::ranges::for_each(n->arguments.rbegin(), n->arguments.rend(), one);
         return n;
     }
 

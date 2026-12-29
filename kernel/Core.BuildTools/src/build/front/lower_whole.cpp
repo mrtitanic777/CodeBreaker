@@ -97,7 +97,7 @@ private:
         for (std::size_t i = 0; i < all.size(); ++i) {
             const Symbol& known = all[i];
             const bool same_text = s.text == known.text || (s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
-            if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.is_single == s.is_single &&
+            if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.size == s.size &&
                 std::bit_cast<std::uint64_t>(known.number) == std::bit_cast<std::uint64_t>(s.number))
                 return static_cast<SymbolId>(i + 1);
         }
@@ -131,6 +131,17 @@ private:
         default: throw NotTaken("a way of calling of its own");
         }
     }
+    Calling calling(const FunctionType& type, Name name) const {
+        Calling c = calling(convention_of(unit_, type, name));
+        const CallRules* const rules = rules_of(unit_, type, name);
+        if (rules == nullptr || !rules->says_how()) return c;
+        const auto plain = as_plain(*rules);
+        // (the generator knows EDX beside ECX only, and gives both to who has them)
+        if (!plain || (rules->arguments && plain->in_registers == 1 && !c.this_in_ecx && type.parameters.size() > 1)) throw NotTaken("#pragma aux with rules of its own");
+        if (rules->arguments) c.fastcall = plain->in_registers != 0;
+        if (plain->callee_pops) c.callee_pops = *plain->callee_pops;
+        return c;
+    }
 
     void about_the_function() {
         const FunctionType& type = *function_.function_type();
@@ -138,7 +149,6 @@ private:
         if (a.is_interrupt || a.saves_registers) throw NotTaken("a function of its own kind");
         f_.result = type_of(type.result.type);
         if (f_.result == WholeType::Record) f_.result_size = bytes_of(type.result);
-        f_.result_by_pointer = target_.is_cpp();
         f_.naked = a.is_naked;
         f_.optimize = function_.options.optimizes;
         f_.framed = function_.options.keeps_frame;
@@ -150,10 +160,10 @@ private:
             Symbol s;
             s.kind = Symbol::Kind::Number;
             s.number = value;
-            s.is_single = is_single;
+            s.size = is_single ? 4 : 8;
             return symbol_in(*kept, s);
         };
-        const Calling how = calling(convention_of(unit_, type, function_.name));
+        const Calling how = calling(type, function_.name);
         int at = 0, in_registers = 0;
         for (const ParameterDeclaration* p : function_.parameters) {
             Local& l = f_.locals[static_cast<std::size_t>(local(p))];
@@ -479,11 +489,10 @@ private:
         const auto* function = as<FunctionType>(of);
         if (function == nullptr) throw NotTaken("a call of another form");
         const auto* r = as<ReferenceExpression>(c->function);
-        const Calling how = calling(convention_of(unit_, *function, r != nullptr ? r->declaration->name : nullptr));
+        const Calling how = calling(*function, r != nullptr ? r->declaration->name : nullptr);
         Node* const n = make(Op::Call, type_of(c->type.type));
         if (n->type == WholeType::Record) {
             n->size = bytes_of(c->type);
-            if (target_.is_cpp()) n->value = 1;        // (whatever its size, to the place it is given)
         }
         for (const Expression* a : c->arguments) {
             Node* const v = value(a);
@@ -661,6 +670,7 @@ private:
             case Kind::Import: x.symbol = symbol({Symbol::Kind::Import, p.declaration, nullptr, nullptr}); break;
             case Kind::Local: x.local = local(static_cast<const VariableDeclaration*>(p.declaration)); break;
             case Kind::Label: x.label = label_of(p.label); break;
+            case Kind::Segment: case Kind::FarPointer: case Kind::Emulator: break;      // (of 16 bits)
             }
             x.relative = p.kind == Kind::Relative || p.kind == Kind::Label;
         }

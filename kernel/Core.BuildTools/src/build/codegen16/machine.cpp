@@ -248,6 +248,7 @@ public:
                 if (distance < -128 || distance > 127) long_[i] = again = true;
             }
         }
+        is_placed_ = true;
         pass();   // (with every label's final place)
         return std::move(out_);
     }
@@ -537,6 +538,13 @@ private:
                     out_.fixups.push_back(f);
                 }
                 out_.bytes.insert(out_.bytes.end(), ins.code->bytes.begin(), ins.code->bytes.end());
+                for (const InlineCode::Place& l : ins.code->labels) at_[static_cast<std::size_t>(l.label)] = static_cast<int>(from + l.at);
+                for (const InlineCode::Place& j : ins.code->jumps) {
+                    const int by = at_[static_cast<std::size_t>(j.label)] + j.plus - static_cast<int>(from + j.at + (j.is_short ? 1 : 2));
+                    if (j.is_short && is_placed_ && (by < -128 || by > 127)) throw std::range_error("a short jump of _asm to a label too far away");
+                    out_.bytes[from + j.at] = static_cast<std::uint8_t>(by);
+                    if (!j.is_short) out_.bytes[from + j.at + 1] = static_cast<std::uint8_t>(by >> 8);
+                }
                 break;
             }
             if (ins.push_cs) byte(0x0E);
@@ -640,6 +648,7 @@ private:
     const std::vector<Ins>& code_;
     std::vector<int> at_, start_;
     std::vector<bool> long_;
+    bool is_placed_ = false;            // every label's place is known
     std::vector<std::pair<std::uint32_t, int>> entries_;   // of the jump tables: where each is, and the label it leads to
     int processor_;
     MachineCode out_;
@@ -670,9 +679,9 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 54> kNames{
+    static constexpr std::array<std::string_view, 56> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
-        "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
+        "shl", "shr", "sar", "rcl", "rcr", "rol", "ror", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
         "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "x87", "lahf", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {

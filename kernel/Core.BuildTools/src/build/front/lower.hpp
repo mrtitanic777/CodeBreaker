@@ -23,18 +23,22 @@ struct Symbol {
         Thread,         // a variable each thread has for itself: where it is among those
         Number,         // a floating number among the constants
         ScopeTable,     // of the function's __try
+        Storage,        // where the function puts the record it gives back
     };
     Kind kind = Kind::Declaration;
     const ValueDeclaration* declaration = nullptr;
     const TextExpression* text = nullptr;
     Name name = nullptr;
     double number = 0;
-    bool is_single = false;     // the number has 4 bytes
+    int size = 8;               // the bytes of the number (4, 8 or 10), or of the storage
 };
 
 struct Lowered {
     codegen16::Function function;
     std::vector<Symbol> symbols;        // symbols[n] is SymbolId n + 1
+
+    // The number of one that may be known already. `order`: where it is declared.
+    codegen16::SymbolId symbol(const Symbol& s, int order = 0);
 };
 
 // Thrown for what the generators are not told of yet.
@@ -45,6 +49,7 @@ public:
 
 std::optional<codegen16::Relation> relation_of(BinaryOperator op);
 
-Lowered lower(Unit& unit, const FunctionDeclaration& function);
+// `may_be_quick`: a function that is not to be optimized is for the generator for those (codegen16/quick.hpp), else it is made as any other.
+Lowered lower(Unit& unit, const FunctionDeclaration& function, bool may_be_quick = true);
 
 }  // namespace cb::build::front

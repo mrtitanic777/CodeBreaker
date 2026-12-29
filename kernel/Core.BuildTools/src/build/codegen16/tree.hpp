@@ -107,9 +107,16 @@ struct InlineCode {
         int local;
         std::int32_t plus;
     };
+    struct Place {          // `label`, one of the function's: it stands at `at`, or the word there is how far it is from behind that word (or byte), and `plus`
+        std::uint32_t at;
+        int label;
+        std::int32_t plus = 0;
+        bool is_short = false;      // it is a byte
+    };
     std::vector<std::uint8_t> bytes;
     std::vector<Fixup> fixups;
     std::vector<InFrame> in_frame;
+    std::vector<Place> labels, jumps;       // (Function::quick only, where nothing is kept in a register from one statement to the next)
 };
 
 struct Node {

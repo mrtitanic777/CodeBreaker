@@ -67,6 +67,8 @@ struct Operand {
     const LabelDeclaration* label = nullptr;
     int segment = -1;
     bool is_short = false;
+    bool is_segment = false;                        // `seg x`
+    Distance distance = Distance::Default;          // `near ptr`, `far ptr`
 
     bool is_register(int of_size = 0) const { return reg.of == RegisterClass::General && (of_size == 0 || reg.size == of_size); }
     bool is_accumulator() const { return is_register() && reg.number == 0; }
@@ -85,7 +87,7 @@ struct Word {
 
 class OperandReader {
 public:
-    OperandReader(const TypeTable& types, const std::vector<Word>& words, std::size_t from) : types_(types), words_(words), at_(from) {}
+    OperandReader(const Unit& unit, const std::vector<Word>& words, std::size_t from) : types_(unit.types), is_16_(unit.target.is_16()), words_(words), at_(from) {}
 
     bool at_end() const { return peek().kind == Word::Kind::End; }
     bool accept(std::string_view mark) {
@@ -123,18 +125,31 @@ private:
         }
         return left;
     }
-    static void as_address(Operand& o) {        // a register within [ ]
+    void as_address(Operand& o) const {        // a register within [ ]
         if (o.reg.of == RegisterClass::None) return;
-        if (!o.is_register(4)) throw Wrong{2404, "illegal register in memory operand"};
-        o.base = o.reg.number;
+        if (is_16_) {
+            const int n = o.reg.number;
+            if (!o.is_register(2) || (n != kBX && n < kBP)) throw Wrong{2403, "register must be base/index"};
+            (n >= kSI ? o.index : o.base) = n;
+        } else {
+            if (!o.is_register(4)) throw Wrong{2404, "illegal register in memory operand"};
+            o.base = o.reg.number;
+        }
         o.reg = {};
     }
-    static Operand sum(Operand a, Operand b) {
+    static constexpr int kBX = 3, kBP = 5, kSI = 6;
+    Operand sum(Operand a, Operand b) {
         as_address(a);
         as_address(b);
         if (a.declaration != nullptr && b.declaration != nullptr) throw Wrong{2408, "illegal type on PTR operator"};
         for (const auto& [reg, scale] : {std::pair{b.base, 1}, std::pair{b.index, b.scale}}) {
             if (reg < 0) continue;
+            if (is_16_) {       // (one of BX and BP, one of SI and DI)
+                int& place = reg >= kSI ? a.index : a.base;
+                if (place >= 0) throw Wrong{2402, "register must be " + std::string(reg >= kSI ? "base" : "index")};
+                place = reg;
+                continue;
+            }
             if (scale == 1 && a.base < 0) a.base = reg;
             else if (a.index < 0) {
                 a.index = reg;
@@ -152,9 +167,9 @@ private:
         }
         return a;
     }
-    static Operand combined(const std::string& op, Operand a, Operand b) {
+    Operand combined(const std::string& op, Operand a, Operand b) {
         if (op == "+") return sum(std::move(a), std::move(b));
-        if (op == "*" && (a.reg.of != RegisterClass::None || b.reg.of != RegisterClass::None)) {
+        if (op == "*" && !is_16_ && (a.reg.of != RegisterClass::None || b.reg.of != RegisterClass::None)) {
             if (b.reg.of != RegisterClass::None) std::swap(a, b);
             if (!a.is_register(4) || !b.is_known() || a.reg.number == 4 || (b.number != 1 && b.number != 2 && b.number != 4 && b.number != 8)) throw Wrong{2404, "illegal register or scale in memory operand"};
             Operand o;
@@ -213,10 +228,27 @@ private:
             o.is_short = true;
             return o;
         }
+        if (w.text == "seg" && is_16_) {
+            ++at_;
+            Operand o = unary();
+            if (o.declaration == nullptr || o.base >= 0 || o.index >= 0 || is_local(o.declaration)) throw Wrong{2415, "improper operand type"};
+            o.is_memory = false;
+            o.size = 0;
+            o.number = 0;
+            o.is_segment = true;
+            return o;
+        }
         if ((w.text == "near" || w.text == "far") && peek(1).text == "ptr") {
-            if (w.text == "far") throw Wrong{2415, "improper operand type"};
+            const bool is_far = w.text == "far";
+            if (is_far && !is_16_) throw Wrong{2415, "improper operand type"};
             at_ += 2;
-            return unary();
+            Operand o = unary();
+            o.distance = is_far ? Distance::Far : Distance::Near;
+            if (is_16_ && o.is_memory && as<FunctionDeclaration>(o.declaration) == nullptr) {
+                o.size = is_far ? 4 : 2;
+                o.size_is_said = true;
+            }
+            return o;
         }
         static constexpr std::array<std::pair<std::string_view, int>, 6> kSizes{{{"byte", 1}, {"word", 2}, {"dword", 4}, {"fword", 6}, {"qword", 8}, {"tbyte", 10}}};
         for (const auto& [name, size] : kSizes)
@@ -284,6 +316,9 @@ private:
         if (w.declaration != nullptr) return of_name(w.declaration, w.text);
         o.reg = register_named(w.text);
         if (o.reg.of == RegisterClass::None) throw Wrong{2400, "inline assembler syntax error; found '" + w.text + "'"};
+        // (those of the 80386 are not known to a compiler for 16 bits)
+        if (is_16_ && (o.is_register(4) || o.reg.of == RegisterClass::Control || o.reg.of == RegisterClass::Debug || (o.reg.of == RegisterClass::Segment && o.reg.number > 3)))
+            throw Wrong{2415, "improper operand type"};
         if (o.is_float() && accept("(")) {
             const Operand n = expression(0);
             if (!n.is_known() || n.number < 0 || n.number > 7 || !accept(")")) throw Wrong{2415, "improper operand type"};
@@ -319,7 +354,7 @@ private:
         } else if (const auto* f = as<FunctionDeclaration>(d)) {
             o.declaration = f;      // (what is read at its address, but for a jump and a call)
             o.is_memory = true;
-            o.size = 4;
+            o.size = is_16_ ? 2 : 4;
         } else {
             throw Wrong{2400, "inline assembler syntax error; found '" + text + "'"};
         }
@@ -373,6 +408,7 @@ private:
     }
 
     const TypeTable& types_;
+    const bool is_16_;
     const std::vector<Word>& words_;
     std::size_t at_;
 };
@@ -383,6 +419,8 @@ struct Plain {
     std::string_view name;
     std::array<std::uint8_t, 3> bytes;
     std::uint8_t count;
+
+    bool begins_with(int b) const { return bytes[0] == b; }
 };
 constexpr Plain plain(std::string_view name, int a, int b = -1, int c = -1) {
     return {name, {static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b < 0 ? 0 : b), static_cast<std::uint8_t>(c < 0 ? 0 : c)}, static_cast<std::uint8_t>(c >= 0 ? 3 : b >= 0 ? 2 : 1)};
@@ -393,7 +431,7 @@ constexpr std::array kPlain{
     plain("pushfd", 0x9C), plain("pushf", 0x66, 0x9C), plain("popfd", 0x9D), plain("popf", 0x66, 0x9D), plain("pushad", 0x60), plain("pusha", 0x66, 0x60), plain("popad", 0x61),
     plain("popa", 0x66, 0x61), plain("leave", 0xC9), plain("sahf", 0x9E), plain("lahf", 0x9F), plain("cmc", 0xF5), plain("clc", 0xF8), plain("stc", 0xF9), plain("cli", 0xFA),
     plain("sti", 0xFB), plain("cld", 0xFC), plain("std", 0xFD), plain("hlt", 0xF4), plain("into", 0xCE), plain("iretd", 0xCF), plain("iret", 0x66, 0xCF), plain("daa", 0x27),
-    plain("das", 0x2F), plain("aaa", 0x37), plain("aas", 0x3F), plain("wait", 0x9B), plain("fwait", 0x9B), plain("cpuid", 0x0F, 0xA2), plain("rdtsc", 0x0F, 0x31),
+    plain("das", 0x2F), plain("aaa", 0x37), plain("aas", 0x3F), plain("aad", 0xD5, 0x0A), plain("aam", 0xD4, 0x0A), plain("wait", 0x9B), plain("fwait", 0x9B), plain("cpuid", 0x0F, 0xA2), plain("rdtsc", 0x0F, 0x31),
     plain("invd", 0x0F, 0x08), plain("wbinvd", 0x0F, 0x09), plain("clts", 0x0F, 0x06), plain("rdmsr", 0x0F, 0x32), plain("wrmsr", 0x0F, 0x30),
     plain("movsb", 0xA4), plain("movsw", 0x66, 0xA5), plain("movsd", 0xA5), plain("cmpsb", 0xA6), plain("cmpsw", 0x66, 0xA7), plain("cmpsd", 0xA7), plain("stosb", 0xAA),
     plain("stosw", 0x66, 0xAB), plain("stosd", 0xAB), plain("lodsb", 0xAC), plain("lodsw", 0x66, 0xAD), plain("lodsd", 0xAD), plain("scasb", 0xAE), plain("scasw", 0x66, 0xAF),
@@ -404,7 +442,10 @@ constexpr std::array kPlain{
     plain("fincstp", 0xD9, 0xF7), plain("fprem", 0xD9, 0xF8), plain("fyl2xp1", 0xD9, 0xF9), plain("fsqrt", 0xD9, 0xFA), plain("fsincos", 0xD9, 0xFB), plain("frndint", 0xD9, 0xFC),
     plain("fscale", 0xD9, 0xFD), plain("fsin", 0xD9, 0xFE), plain("fcos", 0xD9, 0xFF), plain("fnop", 0xD9, 0xD0), plain("fcompp", 0xDE, 0xD9), plain("fucompp", 0xDA, 0xE9),
     plain("finit", 0x9B, 0xDB, 0xE3), plain("fninit", 0xDB, 0xE3), plain("fclex", 0x9B, 0xDB, 0xE2), plain("fnclex", 0xDB, 0xE2),
+    plain("feni", 0x9B, 0xDB, 0xE0), plain("fneni", 0xDB, 0xE0), plain("fdisi", 0x9B, 0xDB, 0xE1), plain("fndisi", 0xDB, 0xE1), plain("fsetpm", 0x9B, 0xDB, 0xE4),
 };
+// Those of the 80186 and later ones.
+constexpr std::array<std::string_view, 8> kOf186{"pusha", "popa", "leave", "insb", "insw", "outsb", "outsw", "fsetpm"};
 
 // The end of jcc and setcc.
 int condition(std::string_view s) {
@@ -416,7 +457,7 @@ int condition(std::string_view s) {
 
 class Assembler {
 public:
-    Assembler(Unit& unit, bool short_jumps) : unit_(unit), short_jumps_(short_jumps) {}
+    Assembler(Unit& unit, bool short_jumps) : unit_(unit), is_16_(unit.target.is_16()), processor_(unit.target.processor), short_jumps_(short_jumps && !is_16_) {}
 
     AssembledCode run(const std::vector<const AssemblyLine*>& lines) {
         for (const AssemblyLine* line : lines) {
@@ -428,6 +469,7 @@ public:
             if (line->text.empty()) continue;
             Piece piece;
             now_ = &piece;
+            has_waited_ = false;
             try {
                 instruction(words_of(*line));
             } catch (const Wrong& w) {
@@ -492,7 +534,7 @@ private:
     void bytes(std::int64_t v, int size) {
         for (int i = 0; i < size; ++i) byte(static_cast<int>(static_cast<std::uint64_t>(v) >> 8 * i & 0xFF));
     }
-    // Four bytes: a number, or an address and a number.
+    // Four bytes, or with 16 bits two: a number, or an address and a number.
     void address(const Operand& o) {
         if (o.declaration != nullptr) {
             Patch p;
@@ -501,16 +543,17 @@ private:
             const auto* v = as<VariableDeclaration>(o.declaration);
             const auto* f = as<FunctionDeclaration>(o.declaration);
             if (v != nullptr && v->is_local && v->storage != Storage::Static) p.kind = Patch::Kind::Local;
-            else if (o.declaration->attributes.is_import && !(f != nullptr ? f->is_defined : v->is_defined)) p.kind = Patch::Kind::Import;
+            else if (o.is_segment) p.kind = Patch::Kind::Segment;
+            else if (o.declaration->attributes.is_import && !is_16_ && !(f != nullptr ? f->is_defined : v->is_defined)) p.kind = Patch::Kind::Import;
             p.plus = static_cast<std::int32_t>(o.number);
             now_->patches.push_back(p);
-            return bytes(0, 4);
+            return bytes(0, word());
         }
-        bytes(o.number, 4);
+        bytes(o.number, word());
     }
     void immediate(const Operand& o, int size) {
         if (!o.is_number()) throw improper();
-        if (size == 4) return address(o);
+        if (size == word()) return address(o);
         if (o.declaration != nullptr) throw improper();
         bytes(o.number, size);
     }
@@ -521,12 +564,15 @@ private:
         const auto* v = as<VariableDeclaration>(o.declaration);
         return v != nullptr && v->is_local && v->storage != Storage::Static;
     }
-    static bool fits_byte(const Operand& o) {
+    int word() const { return is_16_ ? 2 : 4; }
+    bool fits_byte(const Operand& o) const {
         if (!o.is_known()) return false;
-        const auto v = static_cast<std::int32_t>(o.number);     // (0FFFFh is not -1, though both be 16 bits)
+        // (to a compiler for 32 bits 0FFFFh is not -1, though both be 16 bits)
+        const std::int32_t v = is_16_ ? static_cast<std::int16_t>(o.number) : static_cast<std::int32_t>(o.number);
         return v >= -128 && v <= 127;
     }
-    static bool is_direct(const Operand& o) { return o.is_memory && o.base < 0 && o.index < 0 && !is_local(o); }
+    // (Microsoft's for 16 bits has the short form of `mov` for a name only)
+    bool is_direct(const Operand& o) const { return o.is_memory && o.base < 0 && o.index < 0 && !is_local(o) && (!is_16_ || o.declaration != nullptr); }
 
     // The operation's bytes and the operand `rm`, with `field` beside it.
     void encode(std::initializer_list<int> op, int field, const Operand& rm) {
@@ -536,6 +582,7 @@ private:
             if (rm.reg.of == RegisterClass::None) throw improper();
             return modrm(3, rm.reg.number);
         }
+        if (is_16_) return encode_16(field, rm);
         int base = rm.base, index = rm.index, scale = rm.scale;
         if (is_local(rm)) {
             if (base >= 0 && index >= 0) throw Wrong{2405, "more than two registers in a memory operand"};
@@ -560,26 +607,52 @@ private:
         if (mod == 1) byte(static_cast<int>(rm.number & 0xFF));
         else if (mod == 2) address(rm);
     }
+    // What a register or two, a variable of the frame and a number say with 16 bits.
+    void encode_16(int field, const Operand& rm) {
+        int base = rm.base;
+        const bool in_frame = is_local(rm);
+        if (in_frame) {
+            if (base >= 0) throw Wrong{2402, "register must be index"};
+            base = 5;
+        }
+        const auto modrm = [&](int mod, int r) { byte(mod << 6 | field << 3 | r); };
+        if (base < 0 && rm.index < 0) {
+            modrm(0, 6);
+            return address(rm);
+        }
+        const int r = rm.index < 0 ? (base == 3 ? 7 : 6) : base < 0 ? rm.index - 2 : (base == 5 ? 2 : 0) + rm.index - 6;
+        const auto number = static_cast<std::int16_t>(rm.number);
+        if (rm.declaration != nullptr || number < -128 || number > 127) {
+            modrm(2, r);
+            return address(rm);
+        }
+        const bool has_none = number == 0 && r != 6;
+        modrm(has_none ? 0 : 1, r);
+        if (!has_none) byte(number & 0xFF);
+    }
     static int sib(int scale, int index, int base) { return (scale == 8 ? 3 : scale == 4 ? 2 : scale == 2 ? 1 : 0) << 6 | index << 3 | base; }
 
     // What comes before an instruction: the segment that is meant, and that it works on 16 bits.
     void prefixes(int size, const Operand* memory = nullptr) {
         static constexpr std::array<int, 6> kSegments{0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65};
         if (memory != nullptr && memory->is_memory && memory->segment >= 0) byte(kSegments[static_cast<std::size_t>(memory->segment)]);
-        if (size == 2) byte(0x66);
+        if (size == 2 && !is_16_) byte(0x66);
+    }
+    void needs(int processor, std::string_view name) const {
+        if (processor_ < processor) throw Wrong{2416, "'" + std::string(name) + "' : illegal opcode for processor"};
     }
 
     // The size both have.
-    static int size_of_both(const Operand& a, const Operand& b) {
+    int size_of_both(const Operand& a, const Operand& b) const {
         if (a.is_register() && b.is_register() && a.reg.size != b.reg.size) throw conflict();
         const int x = a.is_register() ? a.reg.size : a.size, y = b.is_register() ? b.reg.size : b.is_memory ? b.size : 0;
         if (x != 0 && y != 0 && x != y) throw conflict();
         const int size = x != 0 ? x : y;
         if (size == 0) return 1;        // (nothing says it: Microsoft takes a byte)
-        if (size != 1 && size != 2 && size != 4) throw conflict();
+        if (size != 1 && size != 2 && (size != 4 || is_16_)) throw conflict();
         return size;
     }
-    static int own_size(const Operand& o) { return size_of_both(o, Operand{}); }
+    int own_size(const Operand& o) const { return size_of_both(o, Operand{}); }
 
     // ---- instructions
     void instruction(const std::vector<Word>& words) {
@@ -592,11 +665,16 @@ private:
         }
         if (words[at].kind != Word::Kind::Name) throw Wrong{2400, "inline assembler syntax error in 'opcode'; found '" + words[at].text + "'"};
         const std::string name = lower_case(words[at].text);
-        OperandReader reader(unit_.types, words, at + 1);
+        OperandReader reader(unit_, words, at + 1);
         std::vector<Operand> o;
         if (!reader.at_end())
             do o.push_back(reader.read());
             while (reader.accept(","));
+        for (const Operand& x : o)
+            for (const int r : {x.reg.of == RegisterClass::General && x.reg.size > 1 ? x.reg.number : 0, x.base, x.index})
+                if (r > 0) writes_ |= static_cast<std::uint8_t>(1U << r);
+        if (is_16_ && of_386(name)) throw Wrong{2416, "'" + name + "' : illegal opcode for processor"};
+        if (is_16_ && name.starts_with('f') && name != "fwait" && !name.starts_with("fn")) begin_floating(o);
         if (!general(name, o) && !(name.starts_with('f') && floating(name, o))) {
             if (is_known_name(name)) throw Wrong{2414, "illegal number of operands"};
             throw Wrong{2400, "inline assembler syntax error in 'opcode'; found '" + name + "'"};
@@ -613,6 +691,26 @@ private:
                (name.starts_with("set") && condition(name.substr(3)) >= 0);
     }
 
+    static bool of_386(std::string_view name) {
+        static constexpr std::array<std::string_view, 32> kNames{"cdq", "cwde", "pushfd", "popfd", "pushad", "popad", "iretd", "cpuid", "rdtsc", "invd", "wbinvd", "rdmsr", "wrmsr", "movsd", "cmpsd", "stosd",
+                                                                 "lodsd", "scasd", "insd", "outsd", "movsx", "movzx", "lss", "lfs", "lgs", "bswap", "cmpxchg", "xadd", "shld", "shrd", "bsf", "bsr"};
+        return place_in(kNames, name) >= 0 || place_in(kBits, name) >= 0 || name == "jecxz" || name == "invlpg" || name == "fsin" || name == "fcos" || name == "fsincos" || name == "fprem1" ||
+               name.starts_with("fucom") || (name.starts_with("set") && condition(name.substr(3)) >= 0);
+    }
+    // An emulator may do it: it begins with a wait, and the linker is told.
+    void begin_floating(const std::vector<Operand>& o) {
+        Patch p;
+        p.at = now_->bytes.size();
+        p.kind = Patch::Kind::Emulator;
+        if (!o.empty() && o[0].is_memory && o[0].segment >= 0) p.plus = 8 + o[0].segment;
+        now_->patches.push_back(p);
+        byte(0x9B);
+        has_waited_ = true;
+    }
+    void wait() {
+        if (!std::exchange(has_waited_, false)) byte(0x9B);
+    }
+
     bool general(const std::string& name, const std::vector<Operand>& o) {
         const std::size_t count = o.size();
         if (count == 0) {
@@ -620,7 +718,22 @@ private:
             if (name == "retf") return byte(0xCB), true;
             for (const Plain& p : kPlain)
                 if (p.name == name) {
-                    now_->bytes.insert(now_->bytes.end(), p.bytes.begin(), p.bytes.begin() + p.count);
+                    if (is_16_ && place_in(kOf186, name) >= 0) needs(name == "fsetpm" ? 2 : 1, name);
+                    if (is_16_ && name == "fwait") {
+                        Patch mark;
+                        mark.at = now_->bytes.size();
+                        mark.kind = Patch::Kind::Emulator;
+                        mark.plus = 1;
+                        now_->patches.push_back(mark);
+                        byte(0x90);
+                    }
+                    // (what works on 16 bits has its prefix only among 32; a wait may be there already)
+                    const bool has_first = is_16_ && (p.begins_with(0x66) || (p.count > 1 && p.begins_with(0x9B) && has_waited_));
+                    now_->bytes.insert(now_->bytes.end(), p.bytes.begin() + (has_first ? 1 : 0), p.bytes.begin() + p.count);
+                    if (name.starts_with("movs") || name.starts_with("cmps")) writes_ |= 0xC0;
+                    else if (name.starts_with("stos") || name.starts_with("scas") || name.starts_with("ins")) writes_ |= 0x80;
+                    else if (name.starts_with("lods") || name.starts_with("outs")) writes_ |= 0x40;
+                    else if (name == "popa") writes_ = 0xFF;
                     return true;
                 }
             return false;
@@ -630,6 +743,11 @@ private:
         if (count == 1) return one_operand(name, a);
         const Operand& b = o[1];
         if (count == 3) return three_operands(name, a, b, o[2]);
+        if (name == "esc" && is_16_) {      // (an instruction of the 8087 by its number)
+            if (!a.is_known() || a.number < 0 || a.number > 63 || !b.is_place()) throw improper();
+            prefixes(0, &b);
+            return encode({0xD8 + static_cast<int>(a.number >> 3)}, static_cast<int>(a.number & 7), b), true;
+        }
         return count == 2 && two_operands(name, a, b);
     }
 
@@ -641,10 +759,11 @@ private:
         const Operand& to = o[0];
         Bytes far_form, short_form;
         const bool is_call = name == "call";
+        if (is_16_ && (is_call || name == "jmp") && (to.is_memory || is_function(to)) && jump_16(is_call, to)) return true;
         if (is_call || name == "jmp") {
             if (to.label == nullptr && !is_function(to)) {
                 if (!to.is_place()) throw improper();
-                const int size = has_no_size(to) ? 4 : own_size(to);
+                const int size = has_no_size(to) ? word() : own_size(to);
                 if (size == 1) throw conflict();
                 prefixes(size, &to);
                 encode({0xFF}, is_call ? 2 : 4, to);
@@ -653,14 +772,14 @@ private:
             far_form = {static_cast<std::uint8_t>(is_call ? 0xE8 : 0xE9)};
             if (!is_call) short_form = {0xEB};
         } else if (const int c = name.starts_with('j') ? condition(name.substr(1)) : -1; c >= 0) {
-            far_form = {0x0F, static_cast<std::uint8_t>(0x80 + c)};
+            if (!is_16_) far_form = {0x0F, static_cast<std::uint8_t>(0x80 + c)};
             short_form = {static_cast<std::uint8_t>(0x70 + c)};
         } else {
             static constexpr std::array<std::pair<std::string_view, int>, 6> kNear{{{"loopne", 0xE0}, {"loopnz", 0xE0}, {"loope", 0xE1}, {"loopz", 0xE1}, {"loop", 0xE2}, {"jecxz", 0xE3}}};
             const auto known = std::ranges::find(kNear, name, &std::pair<std::string_view, int>::first);
             if (known == kNear.end() && name != "jcxz") return false;
-            if (name == "jcxz") short_form = {0x67, 0xE3};
-            else short_form = {static_cast<std::uint8_t>(known->second)};
+            if (name == "jcxz" && !is_16_) short_form = {0x67, 0xE3};
+            else short_form = {static_cast<std::uint8_t>(name == "jcxz" ? 0xE3 : known->second)};
         }
         if (to.label != nullptr && !to.is_memory) {
             now_->label = to.label;
@@ -676,6 +795,26 @@ private:
         p.at = now_->bytes.size();
         p.kind = Patch::Kind::Relative;
         p.declaration = to.declaration;
+        p.plus = static_cast<std::int32_t>(to.number);
+        now_->patches.push_back(p);
+        bytes(0, word());
+        return true;
+    }
+    // By a far pointer, or to a far function.
+    bool jump_16(bool is_call, const Operand& to) {
+        if (!is_function(to)) {
+            if (to.size != 4) return false;
+            prefixes(0, &to);
+            encode({0xFF}, is_call ? 3 : 5, to);
+            return true;
+        }
+        const auto* f = static_cast<const FunctionDeclaration*>(to.declaration);
+        if ((to.distance == Distance::Default ? unit_.target.of_code(f->function_type()->distance) : to.distance) != Distance::Far) return false;
+        byte(is_call ? 0x9A : 0xEA);
+        Patch p;
+        p.at = now_->bytes.size();
+        p.kind = Patch::Kind::FarPointer;
+        p.declaration = f;
         p.plus = static_cast<std::int32_t>(to.number);
         now_->patches.push_back(p);
         bytes(0, 4);
@@ -724,6 +863,7 @@ private:
         static constexpr std::array<std::string_view, 8> kSystem{"sgdt", "sidt", "lgdt", "lidt", "smsw", "", "lmsw", "invlpg"}, kTables{"sldt", "str", "lldt", "ltr", "verr", "verw", "", ""};
         for (const bool is_table : {false, true})
             if (const int n = place_in(is_table ? kTables : kSystem, name); n >= 0) {
+                if (is_16_) needs(2, name);
                 prefixes(0, &a);
                 return encode({0x0F, is_table ? 0x00 : 0x01}, n, a), true;
             }
@@ -737,12 +877,12 @@ private:
             return byte((n >= 4 ? 0xA0 + 8 * (n - 4) : 8 * n + 6) + (pushes ? 0 : 1));
         }
         if (a.is_number()) {
-            if (!pushes) throw improper();
+            if (!pushes || (is_16_ && processor_ < 1)) throw improper();
             const bool is_small = fits_byte(a);
             byte(is_small ? 0x6A : 0x68);
-            return immediate(a, is_small ? 1 : 4);
+            return immediate(a, is_small ? 1 : word());
         }
-        const int size = has_no_size(a) ? pushes ? 4 : 2 : own_size(a);
+        const int size = has_no_size(a) ? pushes ? word() : 2 : own_size(a);
         if (size == 1 || !a.is_place()) throw conflict();
         prefixes(size, &a);
         if (a.is_register()) return byte((pushes ? 0x50 : 0x58) + a.reg.number);
@@ -780,6 +920,8 @@ private:
             prefixes(size, &a);
             if (b.is_register(1) && b.reg.number == 1) return encode({0xD2 + wide}, field, a), true;
             if (!b.is_known()) throw improper();
+            if (is_16_ && b.number == 1) return encode({0xD0 + wide}, field, a), true;
+            if (is_16_ && processor_ < 1) throw improper();
             encode({0xC0 + wide}, field, a);
             return byte(static_cast<int>(b.number & 0xFF)), true;
         }
@@ -815,7 +957,10 @@ private:
             return encode({0x0F, (name == "movsx" ? 0xBE : 0xB6) + (from == 2 ? 1 : 0)}, a.reg.number, b), true;
         }
         if (name == "imul") {
-            if (!b.is_number()) return with_register(0xAF, a, b), true;
+            if (!b.is_number()) {
+                if (is_16_) needs(3, name);
+                return with_register(0xAF, a, b), true;
+            }
             return three_operands(name, a, a, b);
         }
         if (name == "bsf" || name == "bsr") return with_register(name == "bsf" ? 0xBC : 0xBD, a, b), true;
@@ -843,12 +988,20 @@ private:
             byte(op);
             return byte(static_cast<int>(port.number & 0xFF)), true;
         }
+        if (name == "arpl") {
+            if (is_16_) needs(2, name);
+            if (!b.is_register(2) || !a.is_place()) throw improper();
+            prefixes(0, &a);
+            return encode({0x63}, b.reg.number, a), true;
+        }
         if (name == "enter") {
+            if (is_16_) needs(1, name);
             byte(0xC8);
             immediate(a, 2);
             return immediate(b, 1), true;
         }
         if (name == "bound") {
+            if (is_16_) needs(1, name);
             if (!a.is_register() || !b.is_memory) throw improper();
             prefixes(a.reg.size, &b);
             return encode({0x62}, a.reg.number, b), true;
@@ -908,7 +1061,7 @@ private:
     bool three_operands(const std::string& name, const Operand& a, const Operand& b, const Operand& c) {
         if (name == "imul") {
             const int size = size_of_both(a, b);
-            if (!a.is_register() || !b.is_place() || size == 1) throw improper();
+            if (!a.is_register() || !b.is_place() || size == 1 || (is_16_ && processor_ < 1)) throw improper();
             const bool is_small = fits_byte(c);
             prefixes(size, &b);
             encode({is_small ? 0x6B : 0x69}, a.reg.number, b);
@@ -983,7 +1136,7 @@ private:
             throw improper();
         }
         if ((name == "fstsw" || name == "fnstsw") && a->is_register(2) && a->reg.number == 0) {
-            if (name == "fstsw") byte(0x9B);
+            if (name == "fstsw") wait();
             return float_registers(0xDF, 0xE0), true;
         }
         struct WithMemory {
@@ -1000,7 +1153,7 @@ private:
             {"fstsw", 0, 0xDD, 7, true}, {"fldenv", 0, 0xD9, 4, false}, {"fnstenv", 0, 0xD9, 6, false}, {"fstenv", 0, 0xD9, 6, true}, {"frstor", 0, 0xDD, 4, false},
         }};
         if (name == "fsave" || name == "fnsave") {
-            if (name == "fsave") byte(0x9B);
+            if (name == "fsave") wait();
             if (!a->is_memory) throw improper();
             prefixes(0, a);
             return encode({0xDD}, 6, *a), true;
@@ -1011,7 +1164,8 @@ private:
             is_known = true;
             if (!a->is_memory) throw improper();
             if (w.size != 0 && a->size != 0 && w.size != a->size) continue;
-            if (w.waits) byte(0x9B);
+            if (is_16_ && a->size == 0 && name == "fst" && w.size != 4) continue;
+            if (w.waits) wait();
             prefixes(0, a);
             return encode({w.op}, w.field, *a), true;
         }
@@ -1023,7 +1177,8 @@ private:
     AssembledCode joined() {
         std::vector<std::size_t> starts(pieces_.size() + 1);
         const auto is_jump = [](const Piece& p) { return !p.is_label && p.label != nullptr; };
-        const auto length = [&](const Piece& p) { return !is_jump(p) ? p.bytes.size() : p.is_short ? p.short_form.size() + 1 : p.far_form.size() + 4; };
+        const auto distance_size = static_cast<std::size_t>(word());
+        const auto length = [&](const Piece& p) { return !is_jump(p) ? p.bytes.size() : p.is_short ? p.short_form.size() + 1 : p.far_form.size() + distance_size; };
         const auto place = [&](const LabelDeclaration* l) -> std::optional<std::size_t> {
             for (std::size_t i = 0; i < pieces_.size(); ++i)
                 if (pieces_[i].is_label && pieces_[i].label == l) return starts[i];
@@ -1066,23 +1221,29 @@ private:
             if (to) {
                 const std::int64_t d = distance(i, *to);
                 if (p.is_short && !fits(d)) unit_.diagnostics.error(p.label->at, 2418, "'" + *p.label->name + "' : too far for a short jump");
-                for (int k = 0; k < (p.is_short ? 1 : 4); ++k) out.bytes.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(d) >> 8 * k));
+                for (int k = 0; k < (p.is_short ? 1 : word()); ++k) out.bytes.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(d) >> 8 * k));
                 continue;
             }
-            if (p.is_short) unit_.diagnostics.error(p.label->at, 1001, "'" + *p.label->name + "' : not compiled: a short jump out of its _asm");
+            if (p.is_short && !is_16_) unit_.diagnostics.error(p.label->at, 1001, "'" + *p.label->name + "' : not compiled: a short jump out of its _asm");
             Patch x;
             x.at = out.bytes.size();
             x.kind = Patch::Kind::Label;
             x.label = p.label;
             x.plus = p.plus;
+            x.is_short = p.is_short;
             out.patches.push_back(x);
-            out.bytes.insert(out.bytes.end(), 4, 0);
+            out.bytes.insert(out.bytes.end(), p.is_short ? 1 : distance_size, 0);
         }
+        out.writes = writes_;
         return out;
     }
 
     Unit& unit_;
+    const bool is_16_;
+    const int processor_;                           // 0: 8086 ... 3: 80386
     const bool short_jumps_;
+    bool has_waited_ = false;                       // this instruction's wait is there
+    std::uint8_t writes_ = 0;
     std::vector<Piece> pieces_;
     Piece* now_ = nullptr;
 };

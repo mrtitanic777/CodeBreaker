@@ -49,7 +49,7 @@ bool Parser::starts_type(std::size_t ahead) const {
     case Word::Const: case Word::Volatile: case Word::Unaligned:
     case Word::Void: case Word::Char: case Word::Short: case Word::Int: case Word::Long: case Word::Float: case Word::Double: case Word::Signed: case Word::Unsigned:
     case Word::Int8: case Word::Int16: case Word::Int32: case Word::Int64: case Word::Bool: case Word::SegmentType:
-    case Word::Struct: case Word::Union: case Word::Class: case Word::Enum: case Word::TypeName:
+    case Word::Struct: case Word::Union: case Word::Class: case Word::Enum: case Word::TypeName: case Word::Packed:
         return true;
     case Word::None: return cpp_ != nullptr ? cpp_->starts_type(*this, ahead) : is_type_name(peek(ahead));
     default: return false;
@@ -64,7 +64,7 @@ Specifiers Parser::parse_specifiers() {
     Qualifiers own;
     int longs = 0, shorts = 0, signs = 0, unsigns = 0;
     TypeKind base = TypeKind::Error;
-    bool has_words = false;
+    bool has_words = false, is_packed = false;
     const auto of_base = [&](TypeKind k) {
         if (base != TypeKind::Error || s.has_type) unit_.diagnostics.error(peek().at, 2628, "illegal combination of types");
         base = k;
@@ -107,12 +107,15 @@ Specifiers Parser::parse_specifiers() {
         case Word::Signed: ++signs; has_words = true; next(); break;
         case Word::Unsigned: ++unsigns; has_words = true; next(); break;
         case Word::Struct: case Word::Union: case Word::Class: {
+            const int around = is_packed ? std::exchange(packing_, 1) : packing_;
             const ClassKey key = at(Word::Struct) ? ClassKey::Struct : at(Word::Union) ? ClassKey::Union : ClassKey::Class;
             next();
             s.type = cpp_ != nullptr ? cpp_->record(*this, key, position, s) : parse_record(key, position, s);
+            if (is_packed) packing_ = around;
             s.has_type = true;
             break;
         }
+        case Word::Packed: is_packed = true; next(); break;
         case Word::Enum:
             next();
             s.type = parse_enum(position, s);
@@ -147,11 +150,12 @@ Specifiers Parser::parse_specifiers() {
     }
     if (has_words) {
         const bool is_unsigned = unsigns != 0;
-        bool wrong = s.has_type || (signs != 0 && is_unsigned) || (longs != 0 && shorts != 0) || longs > 1;
+        bool wrong = s.has_type || (signs != 0 && is_unsigned) || (longs != 0 && shorts != 0) || longs > 2 || (longs == 2 && base != TypeKind::Error && base != TypeKind::Int);
         TypeKind k = base;
         switch (base) {
         case TypeKind::Error: case TypeKind::Int:
-            k = longs != 0 ? (is_unsigned ? TypeKind::UnsignedLong : TypeKind::Long) : shorts != 0 ? (is_unsigned ? TypeKind::UnsignedShort : TypeKind::Short) : is_unsigned ? TypeKind::UnsignedInt : TypeKind::Int;
+            // (`long long` is not Microsoft's: __int64)
+            k = longs == 2 ? (is_unsigned ? TypeKind::UnsignedInt64 : TypeKind::Int64) : longs != 0 ? (is_unsigned ? TypeKind::UnsignedLong : TypeKind::Long) : shorts != 0 ? (is_unsigned ? TypeKind::UnsignedShort : TypeKind::Short) : is_unsigned ? TypeKind::UnsignedInt : TypeKind::Int;
             break;
         case TypeKind::Char:
             k = is_unsigned ? TypeKind::UnsignedChar : signs != 0 ? TypeKind::SignedChar : TypeKind::Char;
@@ -688,6 +692,7 @@ FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declara
         FunctionType changed = *now;
         if (now->convention == Convention::Default) changed.convention = before->convention;
         if (now->distance == Distance::Default) changed.distance = before->distance;
+        if (now->rules == nullptr) changed.rules = before->rules;
         type.type = unit_.types.function(changed);
         if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
         else f->type = type;

@@ -63,6 +63,7 @@
     OWL_RELOC( OWL_RELOC_SECTION_INDEX )    /* index of section within COFF file */ \
     OWL_RELOC( OWL_RELOC_TOC_OFFSET )       /* 16-bit offset within TOC (PPC) */ \
     OWL_RELOC( OWL_RELOC_GLUE )             /* location of NOP for GLUE code */ \
+    OWL_RELOC( OWL_RELOC_SEGMENT )          /* an address's segment, 2 bytes (386) */ \
     OWL_RELOC( OWL_RELOC_FP_OFFSET )        /* cheesy hack for inline assembler */
 
 typedef enum {

@@ -195,11 +195,12 @@ private:
             const std::size_t at = start + p.at;
             if (p.symbol != 0) {
                 const std::int32_t inside = p.label < 0 ? 0 : static_cast<std::int32_t>(places_[static_cast<std::size_t>(p.label)]);
-                out_.fixups.push_back({static_cast<std::uint32_t>(at), p.relative ? Fixup::Kind::NearCall : Fixup::Kind::Offset, p.symbol, p.plus + inside});
+                out_.fixups.push_back({static_cast<std::uint32_t>(at), p.section ? Fixup::Kind::Segment : p.relative ? Fixup::Kind::NearCall : Fixup::Kind::Offset, p.symbol, p.plus + inside});
                 continue;
             }
-            const std::uint32_t v = p.label < 0 ? static_cast<std::uint32_t>(p.plus) : places_[static_cast<std::size_t>(p.label)] - static_cast<std::uint32_t>(at + 4);
-            for (std::size_t k = 0; k < 4; ++k) out_.bytes[at + k] = static_cast<std::uint8_t>(v >> (8 * k));
+            const std::uint32_t v = p.label < 0 ? static_cast<std::uint32_t>(p.plus) : places_[static_cast<std::size_t>(p.label)] - static_cast<std::uint32_t>(at + static_cast<std::size_t>(p.size));
+            if (p.size == 1 && before_ == places_ && !fits_byte(static_cast<std::int32_t>(v))) throw std::logic_error("a short jump that does not reach its label");
+            for (std::size_t k = 0; k < static_cast<std::size_t>(p.size); ++k) out_.bytes[at + k] = static_cast<std::uint8_t>(v >> (8 * k));
         }
         if (i.a.kind != Operand::Kind::None) modrm(i.extension, i.a);
     }

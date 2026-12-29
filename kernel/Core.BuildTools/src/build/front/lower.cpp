@@ -1,19 +1,26 @@
 #include "build/front/lower.hpp"
 
-
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
+#include "build/codegen16/build_tree.hpp"
+#include "build/front/assembler.hpp"
+#include "build/front/call_rules.hpp"
 #include "build/front/placing.hpp"
 
 namespace cb::build::front {
 namespace {
 
+using codegen16::Entry;
 using codegen16::Function;
+using codegen16::InlineCode;
 using codegen16::Library;
 using codegen16::Local;
 using codegen16::Node;
@@ -40,6 +47,7 @@ public:
             return taken_++ == 0 ? kECX : kEDX;
         }
         static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
+        if (codegen16::is_float(type)) return -1;
         if (size_of(type) == 4) {
             if (type == Type16::Far || used_[kAX] || used_[kDX]) return -1;
             used_[kAX] = used_[kDX] = true;
@@ -60,6 +68,43 @@ private:
     std::array<bool, 4> used_{};
 };
 
+// The registers #pragma aux names, given out to the arguments from the first on.
+class NamedRegisters {
+public:
+    explicit NamedRegisters(const std::vector<RegisterSet>& sets) : sets_(sets) {}
+
+    std::optional<RegisterPlaces> take(int size) {
+        if (has_half_left_ && size == 1) throw NotTaken("two arguments in one register");
+        while (next_ < sets_.size()) {
+            const RegisterSet set = sets_[next_++];
+            auto places = placed(set, size);
+            if (!places) continue;
+            has_half_left_ = size == 1 && set.has(RegisterSet::whole(places->words[0]));
+            return places;
+        }
+        return std::nullopt;
+    }
+    static std::optional<RegisterPlaces> placed(RegisterSet set, int size) {
+        try {
+            return place_in_registers(set, size);
+        } catch (const std::invalid_argument& e) {
+            throw NotTaken(e.what());
+        }
+    }
+    // Whether the generator passes a value there itself: in one of AX, CX, DX and BX, or in DX:AX.
+    static bool is_simple(const RegisterPlaces& p) { return !p.upper_half && (p.words.size() == 1 ? p.words[0] <= RegisterSet::kBX : p.words == std::vector{RegisterSet::kAX, RegisterSet::kDX}); }
+    // ... or gives one back there, as every function does.
+    static bool is_usual_result(const RegisterPlaces& p) { return is_simple(p) && p.words[0] == RegisterSet::kAX; }
+
+private:
+    const std::vector<RegisterSet>& sets_;
+    std::size_t next_ = 0;
+    bool has_half_left_ = false;
+};
+
+// Thrown when a function turns out to have jumps between C and _asm: it is lowered once more, for the quick generator.
+struct JumpsByAssembly {};
+
 // How a function is called.
 struct Calling {
     bool is_far = false;
@@ -67,7 +112,25 @@ struct Calling {
     bool callee_pops = false;
     bool in_registers = false;
     int most_in_registers = 2;      // (of 32 bits)
+    const CallRules* rules = nullptr;       // 16 bits: #pragma aux says more
+    bool has_named_registers() const { return rules != nullptr && rules->arguments; }
+    bool has_registers() const { return in_registers || (has_named_registers() && !rules->arguments->empty()); }
 };
+
+// How a function gives back a record or a floating value. In registers (the 8087's own), in storage of the function's or the library's, whose
+// address it gives, or in a place of the caller's, whose near address in the stack's segment is pushed last.
+enum class Given : std::uint8_t { Plainly, InRegisters, InStorage, InPlace };
+
+Given record_given(int size, const Calling& c) {
+    if (c.callee_pops && !c.has_registers()) return Given::InPlace;
+    if (size == 1 || size == 2 || size == 4) return Given::InRegisters;
+    return c.callee_pops ? Given::InPlace : Given::InStorage;
+}
+Given float_given(Type16 type, const Calling& c) {
+    if (c.callee_pops && !c.has_registers()) return Given::InPlace;
+    return c.has_registers() || type == Type16::F80 ? Given::InRegisters : Given::InStorage;
+}
+Type16 type_of_size(int bytes) { return bytes >= 4 ? Type16::I32 : bytes >= 2 ? Type16::U16 : Type16::U8; }
 
 bool changes(const Node* n) {
     if (n->op == Op::Assign || n->op == Op::Update || n->op == Op::Call || n->op == Op::Copy) return true;
@@ -109,11 +172,16 @@ Op binary_of(BinaryOperator op) {
 
 class Lowering {
 public:
-    Lowering(Unit& unit, const FunctionDeclaration& function) : unit_(unit), types_(unit.types), target_(unit.target), function_(function), f_(out_.function) {}
+    Lowering(Unit& unit, const FunctionDeclaration& function, bool may_be_quick, bool jumps_by_assembly)
+        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), may_be_quick_(may_be_quick), jumps_by_assembly_(jumps_by_assembly), f_(out_.function) {}
 
     Lowered run() {
         about_the_function();
         body();
+        for (const auto& [label, number] : named_labels_)
+            if (labels_of_assembly_.contains(label)) is_with_assembly();
+        if (jumps_by_assembly_)                 // (no register is put away and taken back around an _asm)
+            for (Local& l : f_.locals) l.wants_register = false;
         f_.labels = labels_ + 1;
         return std::move(out_);
     }
@@ -142,8 +210,23 @@ private:
         if (!target_.is_16()) return Type16::U32;
         if (to.qualifiers.based != nullptr) return Type16::U16;
         const Distance d = distance_of(to);
-        if (d == Distance::Huge) throw NotTaken("a huge pointer");
-        return d == Distance::Far ? Type16::Far : Type16::U16;
+        return d == Distance::Far || d == Distance::Huge ? Type16::Far : Type16::U16;
+    }
+    // A pointer whose segment moves on when its offset runs over.
+    bool is_huge(const Type* t) const {
+        const auto* p = as<PointerType>(t);
+        return p != nullptr && target_.is_16() && p->to.qualifiers.based == nullptr && !p->to->is_function() && distance_of(p->to) == Distance::Huge;
+    }
+    // Whether it is the address of a variable that is in one segment as a whole: numbers are added to its offset alone.
+    bool is_in_one_segment(const Expression* e) const {
+        if (const auto* c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::ArrayToPointer) e = c->operand;
+        else if (const auto* u = as<UnaryExpression>(e); u != nullptr && u->op == UnaryOperator::AddressOf) e = u->operand;
+        else return false;
+        if (e->kind == ExpressionKind::Text) return true;
+        const auto* r = as<ReferenceExpression>(e);
+        if (r == nullptr) return false;
+        const auto* a = as<ArrayType>(e->type.type);
+        return (a == nullptr || a->count) && types_.size_of(e->type) <= 0x10000;
     }
     Type16 type_of(const Type* t) const {
         if (t->is_void()) return Type16::Void;
@@ -158,24 +241,18 @@ private:
             default: throw NotTaken("a number of 8 bytes");
             }
         }
-        if (t->is_floating()) throw NotTaken("a floating number");
+        if (t->is_floating()) {
+            if (!target_.is_16()) throw NotTaken("a floating number");
+            const auto size = types_.size_of(t);
+            return size == 4 ? Type16::F32 : size == 8 ? Type16::F64 : Type16::F80;
+        }
         if (t->is_class()) throw NotTaken("a record as a value");
         throw NotTaken("a type of its own");
     }
     int bytes_of(QualifiedType t) const { return static_cast<int>(types_.size_of(t)); }
 
     // ---- names
-    SymbolId symbol(const Symbol& s, int order = 0) {
-        for (std::size_t i = 0; i < out_.symbols.size(); ++i) {
-            const Symbol& known = out_.symbols[i];
-            const bool same_text = s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes;
-            if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && (known.text == s.text || same_text)) return static_cast<SymbolId>(i + 1);
-        }
-        out_.symbols.push_back(s);
-        f_.declared.resize(out_.symbols.size());
-        f_.declared.back() = order;
-        return static_cast<SymbolId>(out_.symbols.size());
-    }
+    SymbolId symbol(const Symbol& s, int order = 0) { return out_.symbol(s, order); }
     SymbolId symbol(const ValueDeclaration* d) { return symbol({Symbol::Kind::Declaration, d, nullptr, nullptr}, d->order); }
     SymbolId routine(std::string_view name) { return symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name(name)}); }
 
@@ -183,10 +260,12 @@ private:
         const auto known = locals_.find(v);
         if (known != locals_.end()) return known->second;
         Local l;
+        l.block = block_;
         l.declared = v->order;
         l.size = bytes_of(v->type);
         l.is_volatile = v->type.qualifiers.is_volatile;
-        const bool is_scalar = v->type->is_scalar() && l.size <= 4;
+        l.wants_register = v->storage == Storage::Register;
+        const bool is_scalar = v->type->is_scalar() && l.size <= 4 && !v->type->is_floating();
         l.is_record = !is_scalar;
         l.type = !is_scalar || l.size > 4 ? Type16::Void : l.size == 1 ? Type16::U8 : l.size == 2 ? Type16::U16 : Type16::Void;
         if (is_scalar && l.size <= 4 && !target_.is_16()) l.type = type_of(v->type.type);
@@ -213,45 +292,124 @@ private:
             c.callee_pops = c.in_registers = true;
             c.most_in_registers = 1;
             break;
-        case Convention::Registers: throw NotTaken("arguments in registers of its own");
         default: break;
         }
+        const CallRules* const rules = rules_of(unit_, type, name);
+        if (rules == nullptr || !rules->says_how()) return c;
+        if (rules->callee_pops) c.callee_pops = *rules->callee_pops;
+        if (!target_.is_16()) {
+            const auto plain = as_plain(*rules);
+            if (!plain) throw NotTaken("#pragma aux with rules of its own");
+            if (rules->arguments) {
+                c.in_registers = plain->in_registers != 0;
+                c.most_in_registers = plain->in_registers;
+            }
+            return c;
+        }
+        c.rules = rules;
+        if (rules->arguments) c.in_registers = false;
         return c;
     }
 
     void about_the_function() {
         const FunctionType& type = *function_.function_type();
         const Attributes& a = function_.attributes;
-        if (a.is_naked || a.is_interrupt || a.saves_registers) throw NotTaken("a function of its own kind");
-        if (!function_.options.optimizes) throw NotTaken("code that is not optimized");
+        if (!target_.is_16() && (a.is_naked || a.is_interrupt || a.saves_registers)) throw NotTaken("a function of its own kind");
+        f_.quick = jumps_by_assembly_ || (may_be_quick_ && !function_.options.optimizes);
+        if (f_.quick && !target_.is_16()) throw NotTaken("code that is not optimized");
         const Calling c = calling(type, function_.name);
         far_ = c.is_far;
-        const bool loads_ds = a.loads_ds || target_.loads_ds;
-        if (c.in_registers && (loads_ds || a.is_export)) throw NotTaken("_fastcall of another kind");
-        result_ = type_of(type.result.type);
+        if (c.rules != nullptr && c.rules->has_code) throw NotTaken("a function that #pragma aux has code for");
+        const bool in_registers = c.has_registers();
+        // (AX holds an argument, so an exported one with registers does not get its DS from there)
+        bool loads_ds = a.loads_ds || target_.loads_ds || a.is_interrupt || (in_registers && a.is_export && target_.is_16());
+        if (loads_ds && !target_.is_16()) throw NotTaken("_loadds");
+        f_.entry = a.is_naked ? Entry::Naked : a.is_interrupt ? Entry::Interrupt : a.saves_registers ? Entry::SavesRegisters : Entry::Usual;
+        bool is_windows = target_.windows_entry;
+        if (target_.is_16() && far_ && !in_registers && f_.entry == Entry::Usual) {
+            using From = Function::DsFrom;
+            using Exports = Target::ExportsDs;
+            f_.marked = target_.marks_frames;
+            if (target_.reduced_entry) {
+                is_windows = true;
+                f_.takes_ds = a.is_export;
+            } else if (a.is_export || target_.all_exported) {
+                switch (target_.exports_ds) {
+                case Exports::Nothing: break;
+                case Exports::Ax: f_.ds_from = From::Ds; break;
+                case Exports::DataGroup: f_.ds_from = From::DataGroup; break;
+                case Exports::Stack: f_.ds_from = From::Stack; break;
+                case Exports::Application: f_.ds_from = loads_ds ? From::Ds : From::Stack; break;
+                }
+                if (f_.ds_from != From::Nothing) loads_ds = false;
+            }
+        }
+        const bool own_segment = f_.ds_from == Function::DsFrom::Ds || f_.ds_from == Function::DsFrom::DataGroup;
+        if (type.result->is_class() && target_.is_16()) {
+            result_size_ = bytes_of(type.result);
+            given_ = record_given(result_size_, c);
+            result_ = given_ == Given::InRegisters ? type_of_size(result_size_) : address_given(given_);
+        } else {
+            result_ = type_of(type.result.type);
+            if (codegen16::is_float(result_)) {
+                float_result_ = result_;
+                given_ = float_given(result_, c);
+                if (given_ != Given::InRegisters) result_ = address_given(given_);
+            }
+        }
         f_.result = result_;
+        f_.floats = target_.floats == Target::Floats::Emulated ? codegen16::FloatCode::Emulated : target_.floats == Target::Floats::Inline ? codegen16::FloatCode::Inline : codegen16::FloatCode::Calls;
         f_.keeps_frame = target_.windows_entry || function_.options.keeps_frame;
         f_.far_code = far_;
         f_.far_routines = target_.is_16() && target_.far_code();
         f_.load_ds = loads_ds;
-        f_.floating_stack = loads_ds || target_.stack_is_elsewhere;
-        if (loads_ds) f_.data_segment = symbol({Symbol::Kind::DataGroup, nullptr, nullptr, nullptr});
+        f_.floating_stack = loads_ds || own_segment || target_.stack_is_elsewhere;
+        if (loads_ds || own_segment) f_.data_segment = symbol({Symbol::Kind::DataGroup, nullptr, nullptr, nullptr});
         if (function_.options.checks_stack && target_.is_16()) {        // (of 32 bits: only when the frame is larger than a page)
-            f_.check_by_cx = c.in_registers;
-            f_.stack_check = routine(c.in_registers ? (target_.far_code() ? "__aFrchkstk" : "__aNrchkstk") : target_.far_code() ? "__aFchkstk" : "__aNchkstk");
+            f_.check_by_cx = in_registers;
+            f_.stack_check = routine(in_registers ? (target_.far_code() ? "__aFrchkstk" : "__aNrchkstk") : target_.far_code() ? "__aFchkstk" : "__aNchkstk");
         }
-        f_.windows_entry = target_.is_16() && far_ && !c.in_registers && target_.windows_entry;
-        f_.processor = target_.is_16() ? std::min(target_.processor, 3) : 4;
+        f_.windows_entry = target_.is_16() && far_ && !in_registers && is_windows;
+        f_.processor = target_.is_16() ? std::min(target_.processor, jumps_by_assembly_ ? 2 : 3) : 4;     // (3: labels nobody but an _asm jumps to are left out)
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
 
         Fastcall registers(target_.is_16(), c.most_in_registers);
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
-            if (function_.old_style && p->written->kind == TypeKind::Float) throw NotTaken("a floating number");
+            if (function_.old_style && p->written->kind == TypeKind::Float && !target_.is_16()) throw NotTaken("a floating number");
             const int n = local(p);
-            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
+            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = p->type->is_class() && target_.is_16() ? -1 : registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
         }
+        std::vector<const ParameterDeclaration*> on_stack(function_.parameters.begin(), function_.parameters.end());
+        bool arrives_anywhere = false;
+        if (c.rules != nullptr) {
+            const RegisterSet changes = c.rules->all_changes();
+            RegisterSet result;
+            if (c.rules->result && result_ != Type16::Void) {
+                const auto places = NamedRegisters::placed(*c.rules->result, size_of(result_));
+                if (!places || places->upper_half) throw NotTaken("a result in no register for it");
+                if (!NamedRegisters::is_usual_result(*places)) gives_in(f_, *places);
+                for (const int r : places->words) result.add(RegisterSet::whole(r));
+            }
+            for (const int r : {RegisterSet::kAX, RegisterSet::kCX, RegisterSet::kDX, RegisterSet::kBX, RegisterSet::kES})
+                if (!changes.touches(r) && !result.touches(r)) f_.keeps |= static_cast<std::uint16_t>(1U << r);
+            if (c.rules->arguments) arrives_anywhere = arrive(*c.rules->arguments, on_stack);
+        }
+        // (they are put away before anything else is done: DS is loaded through AX, and the stack is checked by way of a register)
+        if (arrives_anywhere || (in_registers && loads_ds) || f_.keeps != 0) f_.stack_check = 0;
+        // (what an interrupt function writes in its parameters is what the registers have after it)
+        for (Local& l : f_.locals)
+            if ((in_registers && loads_ds && l.passed >= 0) || a.is_interrupt) l.is_volatile = true;
         int at = 0;
+        if (given_ == Given::InPlace) {
+            Local l;
+            l.size = 2;
+            l.type = Type16::U16;
+            l.parameter = true;
+            f_.locals.push_back(l);
+            result_place_ = static_cast<int>(f_.locals.size()) - 1;
+            at = 2;
+        }
         const int unit = target_.int_size();
         const auto place = [&](const ParameterDeclaration* p) {
             Local& l = f_.locals[static_cast<std::size_t>(local(p))];
@@ -260,9 +418,66 @@ private:
             l.offset = at;
             at += (l.size + unit - 1) / unit * unit;
         };
-        if (c.first_to_last) std::ranges::for_each(function_.parameters.rbegin(), function_.parameters.rend(), place);
-        else std::ranges::for_each(function_.parameters, place);
+        if (c.first_to_last) std::ranges::for_each(on_stack.rbegin(), on_stack.rend(), place);
+        else std::ranges::for_each(on_stack, place);
         if (c.callee_pops) f_.pops = at;
+    }
+    Type16 address_given(Given how) const { return how == Given::InPlace || target_.far_data() ? Type16::Far : Type16::U16; }
+    template <class T>
+    static void gives_in(T& to, const RegisterPlaces& places) {
+        to.gives_low = static_cast<std::int8_t>(places.words[0]);
+        if (places.words.size() > 1) to.gives_high = static_cast<std::int8_t>(places.words[1]);
+    }
+    static int size_in_registers(const Type* t, int bytes) {
+        if (t->is_floating()) throw NotTaken("a floating number in registers");
+        return t->is_class() ? 0 : bytes;
+    }
+    // The parameters #pragma aux puts into registers; `on_stack` keeps the others. True: the registers are not those the generator has its
+    // parameters in, so that their words are put away first, and the parameters are made of them.
+    bool arrive(const std::vector<RegisterSet>& sets, std::vector<const ParameterDeclaration*>& on_stack) {
+        NamedRegisters registers(sets);
+        std::vector<std::optional<RegisterPlaces>> places;
+        for (const ParameterDeclaration* p : on_stack) {
+            const int size = size_in_registers(p->type.type, bytes_of(p->type));
+            places.push_back(size == 0 ? std::nullopt : registers.take(size));
+        }
+        const bool all_simple = std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); });
+        std::vector<const ParameterDeclaration*> others;
+        std::map<int, int> words;       // the local each register is put away in
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            const ParameterDeclaration* const p = on_stack[i];
+            const int to = local(p);
+            if (!places[i] || all_simple) {
+                others.push_back(p);
+                if (places[i]) f_.locals[static_cast<std::size_t>(to)].passed = places[i]->words[0];
+                continue;
+            }
+            const bool is_byte = bytes_of(p->type) == 1;
+            for (std::size_t k = 0; k < places[i]->words.size(); ++k) {
+                const int r = places[i]->words[k];
+                const auto [known, is_new] = words.emplace(r, static_cast<int>(f_.locals.size()));
+                if (is_new) {
+                    Local l;
+                    l.type = Type16::U16;
+                    l.parameter = true;
+                    l.is_volatile = true;
+                    l.passed = r;
+                    f_.locals.push_back(l);
+                }
+                Node* v = load(place_of(known->second, 0), Type16::U16, true);
+                if (places[i]->upper_half) v = make(Op::Shr, Type16::U16, v, constant(Type16::U16, 8));
+                const Type16 type = is_byte ? Type16::U8 : Type16::U16;
+                evaluate(make(Op::Assign, type, place_of(to, static_cast<int>(k) * 2), cast(v, type)));
+            }
+        }
+        on_stack = std::move(others);
+        return !all_simple;
+    }
+    Node* place_of(int number, int by) {
+        Node* const n = f_.make(Op::LocalAddress, address_word());
+        n->local = number;
+        n->value = by;
+        return n;
     }
 
     // ---- nodes
@@ -288,10 +503,11 @@ private:
     Node* cast(Node* n, Type16 type) {
         if (type == Type16::Void || n->type == type) return n;
         if (n->type == Type16::Void) throw NotTaken("the value of nothing");
+        if (codegen16::is_float(type) || codegen16::is_float(n->type)) return make(Op::Cast, type, n);
+        if (n->op == Op::Comma && type == Type16::Far) return trees_.after(n->a, cast(n->b, type));
         if (type == Type16::Far && size_of(n->type) < 4) {
             if (n->op == Op::Constant) return f_.constant(Type16::Far, n->type == Type16::U16 ? n->value & 0xFFFF : n->value);
-            if (n->op == Op::CodeAddress) throw NotTaken("a near function's far address");
-            return make(Op::MakeFar, Type16::Far, segment_register(starts_in_frame(n) ? kSS : kDS), cast(n, Type16::U16));
+            return make(Op::MakeFar, Type16::Far, segment_register(n->op == Op::CodeAddress ? kCS : starts_in_frame(n) ? kSS : kDS), cast(n, Type16::U16));
         }
         if (size_of(type) == 2 && n->op == Op::Cast && n->type == Type16::Far) n = n->a;     // (a number made a far address: its low half)
         // Made wider only to be cut again: what is cut is what was there before.
@@ -306,11 +522,12 @@ private:
     }
     Node* load(Node* address, Type16 type, bool is_volatile) {
         if (type == Type16::Void) throw NotTaken("the value of nothing");
-        Node* const n = make(Op::Load, type, address);
-        n->is_volatile = is_volatile;
-        return n;
+        Node* first = nullptr;
+        address = trees_.without_comma(address, first);
+        return trees_.after(first, trees_.load(address, type, is_volatile));
     }
     Node* add_to_address(Node* address, Node* by) {
+        if (address->op == Op::Comma) return trees_.after(address->a, add_to_address(address->b, by));
         if (by->op == Op::Constant && by->value == 0) return address;
         // A near address made far: the number belongs to the near one.
         if (address->op == Op::MakeFar && address->a->op == Op::SegmentRegister) {
@@ -331,6 +548,34 @@ private:
         const int size = bytes_of(of);
         if (n->op == Op::Constant) return constant(word(), static_cast<std::uint64_t>(static_cast<std::int64_t>(n->value) * size));
         return size == 1 ? n : make(Op::Mul, word(), n, constant(word(), static_cast<std::uint64_t>(size)));
+    }
+
+    // A huge pointer moved by a number of elements.
+    Node* huge_elements(const Expression* count, QualifiedType of) {
+        Node* const n = cast(value(count), Type16::I32);
+        const int size = bytes_of(of);
+        if (n->op == Op::Constant) return f_.constant(Type16::I32, n->value * size);
+        return size == 1 ? n : make(Op::Mul, Type16::I32, n, f_.constant(Type16::I32, size));
+    }
+    // (64 KB further on, the segment is one more shifted left by a number the library's name has for its address)
+    Node* moved_huge(Node* pointer, Node* by) { return trees_.moved_huge(cast(pointer, Type16::Far), cast(by, Type16::I32), routine("__AHSHIFT")); }
+    // A floating number: 0 and 1 the 8087 has itself, any other is among the constants.
+    Node* float_number(Type16 type, double v) {
+        if (f_.floats != codegen16::FloatCode::Calls && (v == 1.0 || (v == 0.0 && !std::signbit(v)))) return f_.constant(type, static_cast<std::int32_t>(v));
+        Symbol s;
+        s.kind = Symbol::Kind::Number;
+        s.number = v;
+        s.size = size_of(type);
+        Node* const n = f_.make(Op::GlobalAddress, Type16::U16);
+        n->symbol = symbol(s);
+        return trees_.load(n, type);
+    }
+    // Whether it is not 0: a floating value has no operator for that.
+    Node* test(Node* v) {
+        if (!codegen16::is_float(v->type)) return v;
+        Node* const n = make(Op::Compare, word(), v, float_number(v->type, 0));
+        n->relation = Relation::NotEqual;
+        return n;
     }
 
     // ---- where something is
@@ -354,7 +599,9 @@ private:
         return near_if_so(place_led_to(pointer));
     }
     // Without the segment that the data segment's register or the frame's leads to anyway.
-    static Node* near_if_so(Node* at) {
+    Node* near_if_so(Node* at) {
+        if (entry_stack_ >= 0 && at->op == Op::MakeFar && at->a->op == Op::SegmentRegister && at->a->value == kSS)
+            if (Node* const n = at_entry(at->b)) return n;
         if (at->op == Op::MakeFar && at->a->op == Op::SegmentRegister && (at->a->value == kDS ? !starts_in_frame(at->b) : at->a->value == kSS && starts_in_frame(at->b))) return at->b;
         return at;
     }
@@ -374,6 +621,7 @@ private:
         }
         if (const auto* b = as<BinaryExpression>(pointer); b != nullptr && (b->op == BinaryOperator::Add || b->op == BinaryOperator::Subtract)) {
             Node* by = elements(b->right, static_cast<const PointerType*>(pointer->type.type)->to);
+            if (is_huge(pointer->type.type)) throw NotTaken("a huge pointer that is based");
             if (b->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? constant(word(), static_cast<std::uint64_t>(-static_cast<std::int64_t>(by->value))) : make(Op::Negate, word(), by);
             return add_to_address(led_to(b->left), by);
         }
@@ -382,6 +630,36 @@ private:
             return add_to_address(base, value(pointer));
         }
         return make(Op::MakeFar, Type16::Far, segment_of(*based), value(pointer));
+    }
+    // Where the return address is, as an address in the stack's segment: a parameter of no name whose place that is.
+    Node* entry_stack() {
+        if (entry_stack_ < 0) {
+            Local l;
+            l.type = Type16::Void;
+            l.is_record = true;
+            l.is_volatile = true;
+            l.has_address = true;
+            l.parameter = true;
+            l.offset = far_ ? -4 : -2;
+            f_.locals.push_back(l);
+            entry_stack_ = static_cast<int>(f_.locals.size()) - 1;
+        }
+        return place_of(entry_stack_, 0);
+    }
+    // That address with numbers added to it, as one place in the frame; a null pointer: `n` is something else.
+    Node* at_entry(const Node* n) {
+        if (size_of(n->type) != 2) return nullptr;
+        if (n->op == Op::LocalAddress) return n->local == entry_stack_ ? further(n, 0) : nullptr;
+        if (n->op == Op::Cast) return at_entry(n->a->op == Op::MakeFar ? n->a->b : n->a);
+        if (n->op != Op::Add && n->op != Op::Sub) return nullptr;
+        const auto moved = [&](const Node* from, const Node* number) -> Node* {
+            while (number->op == Op::Cast && size_of(number->type) == 2) number = number->a;
+            Node* const at = number->op == Op::Constant ? at_entry(from) : nullptr;
+            if (at != nullptr) at->value = static_cast<std::int16_t>(n->op == Op::Add ? at->value + number->value : at->value - number->value);
+            return at;
+        };
+        if (Node* const at = moved(n->a, n->b)) return at;
+        return n->op == Op::Add ? moved(n->b, n->a) : nullptr;
     }
     // 32 bits: a pointer that is based is a distance from another.
     Node* base_of(const Based& b) {
@@ -437,7 +715,7 @@ private:
             const auto* m = static_cast<const MemberExpression*>(e);
             const auto* field = as<FieldDeclaration>(m->member);
             if (field == nullptr) break;
-            Node* const at = m->through_pointer ? led_to(m->object) : near_if_so(address(m->object));
+            Node* const at = m->through_pointer ? led_to(m->object) : near_if_so(record_address(m->object));
             return add_to_address(at, constant(word(), field->offset));
         }
         case ExpressionKind::Cast: {
@@ -471,8 +749,17 @@ private:
         const auto* f = m != nullptr ? as<FieldDeclaration>(m->member) : nullptr;
         return f != nullptr && f->is_bit_field ? f : nullptr;
     }
+    codegen16::BitField place_of_bits(const FieldDeclaration& f) const {
+        const Type16 unit = type_of(f.type.type);
+        return {unit, static_cast<int>(f.bit_offset), static_cast<int>(f.bit_width), codegen16::is_signed(unit)};
+    }
     Node* bits_read(const FieldDeclaration& f, const Expression* e) {
         const Type16 type = type_of(f.type.type);
+        if (target_.is_16()) {
+            Node* first = nullptr;
+            Node* const at = trees_.without_comma(address(e), first);
+            return trees_.after(first, trees_.field(at, place_of_bits(f), e->type.qualifiers.is_volatile));
+        }
         const Type16 whole = codegen16::is_signed(type) ? (size_of(type) == 1 ? Type16::U8 : size_of(type) == 2 ? Type16::U16 : Type16::U32) : type;
         Node* const n = load(address(e), whole, e->type.qualifiers.is_volatile);
         const int bits = size_of(type) * 8;
@@ -502,7 +789,107 @@ private:
         return n;
     }
 
+    // 16 bits: a bit field worked on; its value is the old or the new one.
+    template <class Work>
+    Node* bits_changed(const FieldDeclaration& f, const Expression* e, bool old_value, const Work& work) {
+        const bool is_volatile_field = e->type.qualifiers.is_volatile;
+        Node* first = nullptr;
+        Node* const at = trees_.steady(trees_.without_comma(address(e), first), first);
+        Node* now = trees_.field(trees_.clone(at), place_of_bits(f), is_volatile_field);
+        if (old_value) now = trees_.kept(now, first);
+        Node* const put = trees_.put_field(at, place_of_bits(f), work(now), is_volatile_field);
+        if (!old_value) return trees_.after(first, put);
+        return trees_.after(trees_.after(first, put), trees_.clone(now));
+    }
+
     // ---- records
+    static const Expression* without_value(const Expression* e) {
+        for (;;) {
+            const auto* c = as<CastExpression>(e);
+            if (c == nullptr || (c->cast != CastKind::LvalueToValue && c->cast != CastKind::Qualifiers)) return e;
+            e = c->operand;
+        }
+    }
+    // Where a record that is used as a value is: one that is no place of its own too.
+    Node* record_address(const Expression* e) {
+        const Expression* const of = without_value(e);
+        if (!target_.is_16() || !of->type->is_class()) return address(e);
+        switch (of->kind) {
+        case ExpressionKind::Call: return record_of_call(static_cast<const CallExpression*>(of));
+        case ExpressionKind::Binary: {
+            const auto* b = static_cast<const BinaryExpression*>(of);
+            Node* const first = value(b->left, false);
+            Node* const second = record_address(b->right);
+            return make(Op::Comma, second->type, first, second);
+        }
+        case ExpressionKind::Assign: {      // (what it was given, where it is now)
+            const auto* a = static_cast<const AssignExpression*>(of);
+            Node* first = nullptr;
+            Node* const to = trees_.steady(trees_.without_comma(record_address(a->to), first), first);
+            first = trees_.after(first, record_put(trees_.clone(to), is_whole_variable(a->to), a->value, a->to->type.qualifiers.is_volatile));
+            return make(Op::Comma, to->type, first, to);
+        }
+        case ExpressionKind::Conditional: {
+            const auto* c = static_cast<const ConditionalExpression*>(of);
+            Node* const which = test(value(c->test));
+            Node* b = record_address(c->then);
+            Node* o = record_address(c->otherwise);
+            // (one of the two may be in the stack's segment, or both somewhere else)
+            if (b->type == Type16::Far || o->type == Type16::Far || (f_.floating_stack && (starts_in_frame(b) || starts_in_frame(o)))) {
+                b = cast(b, Type16::Far);
+                o = cast(o, Type16::Far);
+            }
+            Node* const n = make(Op::Choose, b->type, which, b);
+            n->c = o;
+            return n;
+        }
+        default: return address(of);
+        }
+    }
+    // An address that nothing has to be called for, or chosen.
+    Node* record_place(Node* at, Node*& first) {
+        if (!target_.is_16()) return at;
+        at = trees_.without_comma(at, first);
+        return changes(at) || at->op == Op::Choose ? trees_.kept(at, first) : at;
+    }
+    Node* record_of_call(const CallExpression* c) {
+        Answer answer;
+        Node* n = call_made(c, true, &answer);
+        if (answer.how == Given::InStorage) return n;
+        if (answer.how == Given::InRegisters) {
+            answer.place = trees_.record_variable(bytes_of(c->type));
+            n = make(Op::Assign, n->type, answer.place, n);
+        }
+        return make(Op::Comma, Type16::U16, n, place_of(answer.place->local, 0));
+    }
+    // The record that is `from` put at `to`.
+    Node* record_put(Node* to, bool to_whole, const Expression* from, bool is_volatile_place) {
+        const int size = bytes_of(from->type);
+        const Expression* const of = without_value(from);
+        const bool is_volatile_record = is_volatile_place || of->type.qualifiers.is_volatile;
+        Node* before = nullptr;
+        Node* source = nullptr;
+        if (const auto* c = as<CallExpression>(of); c != nullptr && to->op != Op::Comma && target_.is_16()) {
+            Answer answer;
+            Node* const n = call_made(c, true, &answer);
+            if (answer.how == Given::InRegisters) return make(Op::Assign, n->type, to, n);
+            source = n;
+            if (answer.how == Given::InPlace) {
+                before = n;
+                source = place_of(answer.place->local, 0);
+            }
+        } else {
+            source = record_address(from);
+        }
+        Node* first = nullptr;
+        // (what is moved as a number needs each address once)
+        const auto is_simple = [](const Node* n) { return n->op != Op::Comma && n->op != Op::Choose; };
+        if (target_.is_16() && ((size != 1 && size != 2 && size != 4) || !is_simple(to) || !is_simple(source))) {
+            to = record_place(to, first);
+            source = record_place(source, first);
+        }
+        return trees_.after(before, trees_.after(first, record_moved(to, source, size, to_whole && is_whole_variable(from), is_volatile_record)));
+    }
     static bool is_whole_variable(const Expression* e) {
         while (e->kind == ExpressionKind::Cast && static_cast<const CastExpression*>(e)->cast == CastKind::LvalueToValue) e = static_cast<const CastExpression*>(e)->operand;
         return e->kind == ExpressionKind::Reference;
@@ -519,12 +906,11 @@ private:
             n->is_volatile = is_volatile_record;
             return n;
         };
-        const auto type_of_size = [](int bytes) { return bytes >= 4 ? Type16::I32 : bytes >= 2 ? Type16::U16 : Type16::U8; };
         // One that is as wide as a number is moved as one.
         if (size == 1 || size == 2 || size == 4) return assigned(type_of_size(size), to, from);
         // Two near variables of 8 bytes and less are moved a piece at a time, when speed is wanted.
         const auto in_data = [&](const Node* n) { return n->type != Type16::Far && (n->op == Op::GlobalAddress || (n->op == Op::LocalAddress && !f_.floating_stack)); };
-        if (!f_.favour_size && size <= 8 && both_whole && in_data(to) && in_data(from)) {
+        if (!f_.quick && !f_.favour_size && size <= 8 && both_whole && in_data(to) && in_data(from)) {
             Node* all = nullptr;
             for (int at = 0; at < size;) {
                 const int piece = size - at >= 4 ? 4 : size - at >= 2 ? 2 : 1;
@@ -540,11 +926,13 @@ private:
     }
     Node* record_argument(const Expression* e) {
         const int size = bytes_of(e->type);
-        Node* const from = address(e);
+        Node* first = nullptr;
+        Node* const from = record_place(record_address(e), first);
         const auto* c = as<CastExpression>(e);
         const bool is_volatile_record = c != nullptr && c->operand->type.qualifiers.is_volatile;
-        if (size <= 2) return load(from, size == 1 ? Type16::U8 : Type16::U16, is_volatile_record);
-        Node* const n = make(Op::Record, Type16::Void, from);
+        if (size <= 2) return trees_.after(first, load(from, size == 1 ? Type16::U8 : Type16::U16, is_volatile_record));
+        // (what is to be done for it is done where it stands among the arguments: Microsoft C 8 works them out in the order it pushes them)
+        Node* const n = make(Op::Record, Type16::Void, trees_.after(first, from));
         n->value = size;
         n->is_volatile = is_volatile_record;
         return n;
@@ -553,9 +941,23 @@ private:
     // ---- expressions
     static bool works_on_low_bits(Op op) { return op == Op::Add || op == Op::Sub || op == Op::And || op == Op::Or || op == Op::Xor || op == Op::Shl; }
 
+    // What is at the address read, worked on and put back; its value is the old or the new one.
+    template <class Work>
+    Node* changed(Type16 type, bool is_volatile_place, Node* at, bool old_value, const Work& work) {
+        Node* first = nullptr;
+        at = trees_.steady(trees_.without_comma(at, first), first);
+        Node* now = trees_.load(trees_.clone(at), type, is_volatile_place);
+        if (old_value) now = trees_.kept(now, first);
+        Node* const put = trees_.store(at, type, work(now), is_volatile_place);
+        if (!old_value) return trees_.after(first, put);
+        return trees_.after(trees_.after(first, put), trees_.clone(now));
+    }
     // At the address: itself `binary` by, worked out as `wide`.
     Node* update(Type16 type, Type16 wide, bool is_volatile_place, Op binary, Node* at, Node* by, bool old_value) {
         const bool shifts = binary == Op::Shl || binary == Op::Shr;
+        if (at->op == Op::Comma) return trees_.after(at->a, update(type, wide, is_volatile_place, binary, at->b, by, old_value));
+        if (codegen16::is_float(type) || codegen16::is_float(wide))
+            return changed(type, is_volatile_place, at, old_value, [&](Node* now) { return cast(make(binary, wide, cast(now, wide), cast(by, wide)), type); });
         if (works_on_low_bits(binary) || (binary == Op::Shr && size_of(type) >= size_of(wide)) || binary == Op::Shr || (size_of(type) == 4 && type == wide)) {
             if (type == Type16::Far && binary != Op::Add && binary != Op::Sub) throw NotTaken("a change of a far pointer");
             Node* const n = make(Op::Update, type, at, cast(by, shifts || type == Type16::Far ? address_word() : type));
@@ -564,7 +966,16 @@ private:
             n->is_volatile = is_volatile_place;
             return n;
         }
-        if (old_value) throw NotTaken("a change in place");
+        if (f_.quick) {
+            Node* const n = make(Op::Update, type, at, cast(by, wide));
+            n->binary = binary;
+            n->old_value = old_value;
+            return n;
+        }
+        if (old_value) {
+            if (!target_.is_16()) throw NotTaken("a change in place");
+            return changed(type, is_volatile_place, at, true, [&](Node* now) { return cast(make(binary, wide, cast(now, wide), cast(by, wide)), type); });
+        }
         Node* first = nullptr;
         if (changes(at)) at = kept_in_variable(at, first);
         Node* const v = make(binary, wide, cast(load(at, type, is_volatile_place), wide), cast(by, shifts ? address_word() : wide));
@@ -575,9 +986,13 @@ private:
     }
 
     Node* value(const Expression* e, bool is_used = true) {
+        if (target_.is_16() && e->type->is_class()) {
+            const auto* a = as<AssignExpression>(e);
+            return a != nullptr && !is_used ? assign_value(a, false) : record_address(e);
+        }
         switch (e->kind) {
         case ExpressionKind::Integer: return constant(type_of(e->type.type), static_cast<const IntegerExpression*>(e)->value);
-        case ExpressionKind::Floating: throw NotTaken("a floating number");
+        case ExpressionKind::Floating: return float_number(type_of(e->type.type), static_cast<const FloatingExpression*>(e)->value);
         case ExpressionKind::Cast: return cast_value(static_cast<const CastExpression*>(e), is_used);
         case ExpressionKind::Unary: return unary_value(static_cast<const UnaryExpression*>(e), is_used);
         case ExpressionKind::Binary: return binary_value(static_cast<const BinaryExpression*>(e), is_used);
@@ -585,12 +1000,15 @@ private:
         case ExpressionKind::Conditional: {
             const auto* c = static_cast<const ConditionalExpression*>(e);
             const Type16 type = type_of(e->type.type);
-            Node* const n = make(Op::Choose, type, value(c->test), nullptr);
+            Node* const n = make(Op::Choose, type, test(value(c->test)), nullptr);
             n->b = cast(value(c->then, is_used), type);
             n->c = cast(value(c->otherwise, is_used), type);
             return n;
         }
         case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e), is_used);
+        case ExpressionKind::Member:        // (of a record that is no place: `f().a`)
+            if (const FieldDeclaration* f = bit_field(e)) return bits_read(*f, e);
+            return load(address(e), type_of(e->type.type), false);
         case ExpressionKind::SegmentOffset: {
             const auto* s = static_cast<const SegmentOffsetExpression*>(e);
             Node* const segment = cast(value(s->segment), Type16::U16);
@@ -617,7 +1035,7 @@ private:
         case CastKind::ArrayToPointer: return cast(address(c->operand), type_of(to));
         case CastKind::FunctionToPointer: return cast(address(c->operand), type_of(to));
         case CastKind::ToVoid:
-            if (c->operand->type->is_class()) throw NotTaken("a record as a value");
+            if (c->operand->type->is_class() && !target_.is_16()) throw NotTaken("a record as a value");
             return value(c->operand, false);
         case CastKind::PointerToInteger:
             if (to->kind == TypeKind::Segment) return segment_part(cast(led_to(c->operand), Type16::Far));
@@ -635,7 +1053,8 @@ private:
             if (based_of(to) == nullptr) return cast(led_to(c->operand), type_of(to));
             return cast(value(c->operand), Type16::U16);
         case CastKind::Integer: case CastKind::Pointer: case CastKind::PointerDistance: case CastKind::NullPointer: case CastKind::Qualifiers: return cast(value(c->operand, is_used), type_of(to));
-        case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating: throw NotTaken("a floating number");
+        case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating:
+            return cast(value(c->operand), type_of(to));
         default: throw NotTaken("a conversion of another kind");
         }
     }
@@ -646,7 +1065,7 @@ private:
         case UnaryOperator::Plus: return value(u->operand);
         case UnaryOperator::Minus: return make(Op::Negate, type, cast(value(u->operand), type));
         case UnaryOperator::Complement: return make(Op::Complement, type, cast(value(u->operand), type));
-        case UnaryOperator::Not: return make(Op::Not, word(), value(u->operand));
+        case UnaryOperator::Not: return make(Op::Not, word(), test(value(u->operand)));
         case UnaryOperator::AddressOf: return cast(address(u->operand), type);
         case UnaryOperator::Dereference: throw NotTaken("a place without its value");
         default: break;
@@ -656,11 +1075,22 @@ private:
         const bool is_after = u->op == UnaryOperator::PostIncrement || u->op == UnaryOperator::PostDecrement;
         const auto* pointer = as<PointerType>(u->type.type);
         const int by = pointer != nullptr ? bytes_of(pointer->to) : 1;
+        if (const FieldDeclaration* f = bit_field(u->operand); f != nullptr && target_.is_16())
+            return bits_changed(*f, u->operand, is_after && is_used, [&](Node* now) {
+                const Type16 wide = size_of(now->type) == 2 && f->bit_width < 16 ? Type16::I16 : now->type;
+                return make(adds ? Op::Add : Op::Sub, wide, cast(now, wide), constant(wide, 1));
+            });
         if (const FieldDeclaration* f = bit_field(u->operand)) {
             if (is_used) throw NotTaken("the value of a bit field that is given one");
             return bits_written(*f, u->operand, make(adds ? Op::Add : Op::Sub, type, bits_read(*f, u->operand), constant(type, 1)), false);
         }
-        return update(type, type, u->operand->type.qualifiers.is_volatile, adds ? Op::Add : Op::Sub, address(u->operand), constant(word(), static_cast<std::uint64_t>(by)), is_after);
+        const bool is_volatile_place = u->operand->type.qualifiers.is_volatile;
+        if (is_huge(u->type.type)) {
+            Node* const at = address(u->operand);
+            return changed(type, is_volatile_place, at, is_after && is_used, [&](Node* now) { return moved_huge(now, f_.constant(Type16::I32, adds ? by : -by)); });
+        }
+        if (codegen16::is_float(type)) return update(type, type, is_volatile_place, adds ? Op::Add : Op::Sub, address(u->operand), float_number(type, 1), is_after && is_used);
+        return update(type, type, is_volatile_place, adds ? Op::Add : Op::Sub, address(u->operand), constant(word(), static_cast<std::uint64_t>(by)), is_after);
     }
 
     Node* binary_value(const BinaryExpression* b, bool is_used) {
@@ -671,8 +1101,8 @@ private:
             return make(Op::Comma, second->type, first, second);
         }
         if (b->op == BinaryOperator::LogicalAnd || b->op == BinaryOperator::LogicalOr) {
-            Node* const left = value(b->left);
-            return make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, word(), left, value(b->right));
+            Node* const left = test(value(b->left));
+            return make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, word(), left, test(value(b->right)));
         }
         if (const auto relation = relation_of(b->op)) {
             Type16 type = type_of(b->left->type.type);
@@ -686,7 +1116,10 @@ private:
             }
             Node* const n = make(Op::Compare, word(), left, right);
             n->relation = *relation;
-            if (type == Type16::Far && *relation != Relation::Equal && *relation != Relation::NotEqual) {     // (their offsets' order)
+            if (type == Type16::Far && (is_huge(b->left->type.type) || is_huge(b->right->type.type))) {     // (the segments' order, then the offsets')
+                n->a = cast(n->a, Type16::U32);
+                n->b = cast(n->b, Type16::U32);
+            } else if (type == Type16::Far && *relation != Relation::Equal && *relation != Relation::NotEqual) {     // (their offsets' order)
                 const auto offset = [&](Node* p) { return p->op == Op::Load ? load(p->a, Type16::U16, p->is_volatile) : cast(p, Type16::U16); };
                 n->a = offset(n->a);
                 n->b = offset(n->b);
@@ -697,6 +1130,10 @@ private:
         const Type16 type = type_of(b->type.type);
         if (const auto* p = as<PointerType>(b->type.type)) {                    // a pointer and a number of elements
             Node* const left = value(b->left);
+            if (is_huge(p) && !is_in_one_segment(b->left)) {
+                Node* const far = huge_elements(b->right, p->to);
+                return moved_huge(left, op == Op::Add ? far : far->op == Op::Constant ? f_.constant(Type16::I32, -far->value) : make(Op::Negate, Type16::I32, far));
+            }
             Node* const by = elements(b->right, p->to);
             if (left->op == Op::MakeFar || left->op == Op::GlobalAddress || left->op == Op::LocalAddress) {
                 if (op == Op::Add) return cast(add_to_address(left, by), type);
@@ -707,6 +1144,16 @@ private:
             return n;
         }
         if (const auto* p = as<PointerType>(b->left->type.type)) {              // how far two are apart
+            if (is_huge(b->left->type.type) || is_huge(b->right->type.type)) {     // (a routine of the library tells)
+                Node* const n = f_.make(Op::Call, Type16::I32);
+                n->a = f_.make(Op::CodeAddress, target_.far_code() ? Type16::Far : Type16::U16);
+                n->a->symbol = routine(target_.far_code() ? "__aFahdiff" : "__aNahdiff");
+                n->callee_pops = true;
+                Node* const left = cast(value(b->left), Type16::Far);
+                n->arguments = {left, cast(value(b->right), Type16::Far)};
+                const int size = bytes_of(p->to);
+                return cast(size == 1 ? n : make(Op::Div, Type16::I32, n, f_.constant(Type16::I32, size)), type);
+            }
             const auto offset = [&](const Expression* e) { return cast(value(e), word()); };
             Node* const left = offset(b->left);
             Node* const bytes = make(Op::Sub, word(), left, offset(b->right));
@@ -722,11 +1169,20 @@ private:
         const bool is_volatile_place = a->to->type.qualifiers.is_volatile;
         if (a->type->is_class()) {
             if (is_used) throw NotTaken("a record as a value");
-            Node* const to = address(a->to);
-            const auto* c = as<CastExpression>(a->value);
-            return record_moved(to, address(a->value), bytes_of(a->type), is_whole_variable(a->to) && is_whole_variable(a->value), is_volatile_place || (c != nullptr && c->operand->type.qualifiers.is_volatile));
+            return record_put(record_address(a->to), is_whole_variable(a->to), a->value, is_volatile_place);
         }
         const Type16 type = type_of(a->type.type);
+        if (const FieldDeclaration* f = bit_field(a->to); f != nullptr && target_.is_16()) {
+            if (!a->has_operator) {
+                Node* first = nullptr;
+                Node* const at = trees_.without_comma(address(a->to), first);
+                return trees_.after(first, trees_.put_field(at, place_of_bits(*f), value(a->value), is_volatile_place));
+            }
+            Node* const by = value(a->value);
+            const Type16 wide = type_of(a->worked_out_as);
+            const Op op = binary_of(a->op);
+            return bits_changed(*f, a->to, false, [&](Node* now) { return make(op, wide, cast(now, wide), cast(by, op == Op::Shl || op == Op::Shr ? Type16::U16 : wide)); });
+        }
         if (const FieldDeclaration* f = bit_field(a->to)) {
             Node* v = value(a->value);
             if (a->has_operator) {
@@ -739,12 +1195,19 @@ private:
         Node* const at = address(a->to);
         if (a->has_operator) {
             const auto* p = as<PointerType>(a->type.type);
+            if (is_huge(p)) {
+                Node* by = huge_elements(a->value, p->to);
+                if (a->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? f_.constant(Type16::I32, -by->value) : make(Op::Negate, Type16::I32, by);
+                return changed(type, is_volatile_place, at, false, [&](Node* now) { return moved_huge(now, by); });
+            }
             Node* const by = p != nullptr ? elements(a->value, p->to) : value(a->value);
             return update(type, type_of(a->worked_out_as), is_volatile_place, binary_of(a->op), at, by, false);
         }
-        Node* const n = make(Op::Assign, type, at, cast(value(a->value), type));
+        Node* first = nullptr;
+        Node* const to = trees_.without_comma(at, first);
+        Node* const n = make(Op::Assign, type, to, cast(value(a->value), type));
         n->is_volatile = is_volatile_place;
-        return n;
+        return trees_.after(first, n);
     }
 
     // ---- the library's functions in place
@@ -755,6 +1218,35 @@ private:
         std::size_t arguments;
         int gives;                  // the bytes of its result, or 0: its first argument
     };
+    // Whether what is called can be the library's function, by the way it is declared.
+    bool may_be_library(const FunctionDeclaration& called) const {
+        const FunctionType& type = *called.function_type();
+        return target_.is_16() && called.storage != Storage::Static && type.has_prototype && !type.variadic;
+    }
+    // abs, labs and the rotations are operators where they are done in place; null is a call.
+    Node* operator_in_place(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) {
+        struct Operator {
+            std::string_view name;
+            Op op;
+            Type16 type;
+            bool has_count;
+            const char* near_routine;       // (what rotates 4 bytes)
+            const char* far_routine;
+        };
+        static constexpr std::array kOperators{
+            Operator{"abs", Op::Absolute, Type16::I16, false, nullptr, nullptr},   Operator{"labs", Op::Absolute, Type16::I32, false, nullptr, nullptr},
+            Operator{"_rotl", Op::RotateLeft, Type16::U16, true, nullptr, nullptr}, Operator{"_rotr", Op::RotateRight, Type16::U16, true, nullptr, nullptr},
+            Operator{"_lrotl", Op::RotateLeft, Type16::U32, true, "__aNllrot", "__aFllrot"}, Operator{"_lrotr", Op::RotateRight, Type16::U32, true, "__aNlrrot", "__aFlrrot"},
+        };
+        if (!may_be_library(called)) return nullptr;
+        const auto o = std::ranges::find(kOperators, std::string_view(*called.name), &Operator::name);
+        const auto fits = [](Type16 a, Type16 b) { return codegen16::size_of(a) == codegen16::size_of(b) && !codegen16::is_float(a) && a != Type16::Far; };
+        if (o == kOperators.end() || arguments.size() != (o->has_count ? 2U : 1U) || !fits(result, o->type) || !fits(arguments[0]->type, o->type)) return nullptr;
+        if (o->has_count && !fits(arguments[1]->type, Type16::I16)) return nullptr;
+        Node* const n = make(o->op, o->type, cast(arguments[0], o->type), o->has_count ? cast(arguments[1], Type16::U16) : nullptr);
+        if (o->near_routine != nullptr) n->symbol = routine(target_.far_code() ? o->far_routine : o->near_routine);
+        return cast(n, result);
+    }
     const InPlace* library_function(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) const {
         static constexpr std::array kFunctions{
             InPlace{"strcpy", Library::Strcpy, 2, 2, 0}, InPlace{"strcat", Library::Strcat, 2, 2, 0}, InPlace{"strlen", Library::Strlen, 1, 1, 2}, InPlace{"strcmp", Library::Strcmp, 2, 2, 2},
@@ -762,7 +1254,7 @@ private:
         };
         // (not one that is declared in another way than the library's)
         const FunctionType& type = *called.function_type();
-        if (!target_.is_16() || called.storage == Storage::Static || !type.has_prototype || type.variadic) return nullptr;
+        if (!may_be_library(called)) return nullptr;
         std::string_view name = *called.name;
         const bool is_far = name.starts_with("_f");
         if (is_far) name.remove_prefix(2);
@@ -832,10 +1324,16 @@ private:
     }
 
     // ---- calls
-    Node* call(const CallExpression* c, bool is_used) {
+    struct Answer {
+        Given how = Given::Plainly;
+        Node* place = nullptr;      // InPlace
+    };
+    Node* call(const CallExpression* c, bool is_used) { return call_made(c, is_used, nullptr); }
+    // `record`: how it gives the record that is its result.
+    Node* call_made(const CallExpression* c, bool is_used, Answer* record) {
         if (c->is_virtual) throw NotTaken("a virtual call");
-        if (c->type->is_class()) throw NotTaken("a record as a result");
-        const Type16 type = type_of(c->type.type);
+        if (record == nullptr && c->type->is_class()) throw NotTaken("a record as a result");
+        const Type16 type = record != nullptr ? Type16::U16 : type_of(c->type.type);
         Node* const n = f_.make(Op::Call, type);
         bool has_records = false;
         for (const Expression* a : c->arguments) {
@@ -845,8 +1343,16 @@ private:
         }
         const auto* reference = as<ReferenceExpression>(c->function);
         const auto* called = reference != nullptr ? as<FunctionDeclaration>(reference->declaration) : nullptr;
-        if (called != nullptr && reference->in_place && !has_records)
-            if (const InPlace* f = library_function(*called, n->arguments, type)) return call_in_place(*f, n->arguments, type, is_used);
+        // (without optimization only /Oi asks for them)
+        if (called != nullptr && reference->in_place && !has_records && record == nullptr && (!f_.quick || target_.intrinsics)) {
+            if (codegen16::is_float(type))
+                if (Node* const m = mathematics(*called, n->arguments)) return m;
+            Node* made = operator_in_place(*called, n->arguments, type);
+            if (made == nullptr)
+                if (const InPlace* f = library_function(*called, n->arguments, type)) made = call_in_place(*f, n->arguments, type, is_used);
+            if (made != nullptr && f_.quick) throw NotTaken("a function of the library in place without optimization");
+            if (made != nullptr) return made;
+        }
         const Type* of = c->function->type.type;
         if (const auto* p = as<PointerType>(of)) of = p->to.type;
         const auto* function = as<FunctionType>(of);
@@ -855,21 +1361,230 @@ private:
         n->pascal = how.first_to_last;
         n->callee_pops = how.callee_pops;
         if (how.in_registers) {
-            if (has_records) throw NotTaken("arguments in registers and a record");
+            if (has_records && !target_.is_16()) throw NotTaken("arguments in registers and a record");
             Fastcall registers(target_.is_16(), how.most_in_registers);
-            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
+            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
-        if (called != nullptr) {
-            n->a = code_address(called);
-            // (one that is defined further down is not known to be in this segment)
-            n->same_segment = is_defined_before(called) && called->segment == function_.segment;
-            return n;
+        if (called != nullptr) n->pushes_flags = called->attributes.is_interrupt;
+        const bool is_float_result = codegen16::is_float(type);
+        if (how.rules != nullptr) {
+            if (record != nullptr || is_float_result) throw NotTaken("such a result of a function with #pragma aux");
+            return call_by_rules(n, *how.rules, c, called);
         }
+        Answer answer;
+        if (record != nullptr || is_float_result) {
+            const int size = bytes_of(c->type);
+            answer.how = record != nullptr ? record_given(size, how) : float_given(type, how);
+            n->type = answer.how != Given::InRegisters ? address_given(answer.how) : record != nullptr ? type_of_size(size) : type;
+            if (answer.how == Given::InPlace) {     // (pushed last)
+                answer.place = trees_.record_variable(size);
+                if (how.in_registers) n->registers.insert(how.first_to_last ? n->registers.end() : n->registers.begin(), -1);
+                n->arguments.insert(how.first_to_last ? n->arguments.end() : n->arguments.begin(), answer.place);
+            }
+            if (record != nullptr) *record = answer;
+        }
+        if (called != nullptr) to_function(n, called);
+        else to_address(n, c);
+        if (!is_float_result || !is_used || n->type == type) return n;
+        return answer.how == Given::InPlace ? trees_.after(n, trees_.load(place_of(answer.place->local, 0), type)) : trees_.load(n, type);
+    }
+    // A function of the mathematics that takes and gives its values on the 8087's stack; a null pointer: it is none.
+    Node* mathematics(const FunctionDeclaration& called, const std::vector<Node*>& arguments) {
+        static constexpr std::array<std::string_view, 17> kNames{"fabs", "log", "cos", "sin", "tan", "sqrt", "acos", "asin", "atan", "cosh", "exp", "log10", "sinh", "tanh", "pow", "atan2", "fmod"};
+        constexpr std::ptrdiff_t kFirstOfTwo = 14;
+        const auto known = std::ranges::find(kNames, *called.name);
+        if (known == kNames.end() || called.storage == Storage::Static || !target_.is_16()) return nullptr;
+        if (arguments.size() != (known - kNames.begin() < kFirstOfTwo ? 1U : 2U) || std::ranges::any_of(arguments, [](const Node* a) { return a->type != Type16::F64; })) return nullptr;
+        if (type_of(called.function_type()->result.type) != Type16::F64) return nullptr;
+        if (*known == "fabs") return make(Op::Absolute, Type16::F64, arguments[0]);
+        Node* const n = f_.make(Op::Call, Type16::F64);
+        n->on_float_stack = true;
+        n->a = f_.make(Op::CodeAddress, target_.far_code() ? Type16::Far : Type16::U16);
+        n->a->symbol = routine(std::string(target_.far_code() ? "__aFCI" : "__aNCI") + std::string(*known));
+        n->arguments = arguments;
+        return n;
+    }
+    void to_function(Node* n, const FunctionDeclaration* called) {
+        n->a = code_address(called);
+        // (one that is defined further down is not known to be in this segment)
+        n->same_segment = is_defined_before(called) && called->segment == function_.segment;
+    }
+    void to_address(Node* n, const CallExpression* c) {
         n->a = value(c->function);
         // (of a far address only the near half is called)
         if (n->a->op == Op::Cast && size_of(n->a->type) == 2 && n->a->a->op == Op::Load && size_of(n->a->a->type) == 4) n->a = load(n->a->a->a, n->a->type, n->a->a->is_volatile);
         if (n->a->type == Type16::Far && !(n->a->op == Op::Load || (n->a->op == Op::Cast && n->a->a->op == Op::Load && size_of(n->a->a->type) == 4))) n->b = call_place();
-        return n;
+    }
+
+    // ---- #pragma aux and _asm
+    Node* call_by_rules(Node* n, const CallRules& rules, const CallExpression* c, const FunctionDeclaration* called) {
+        const Type16 type = n->type;
+        if (rules.has_code && n->arguments.empty())
+            if (Node* const known = known_code(rules)) return cast(known, type);
+        Node* first = nullptr;
+        if (rules.arguments) put_in_registers(*n, *rules.arguments, rules.has_code, first);
+        else if (rules.has_code && !n->arguments.empty()) throw NotTaken("arguments of code in place on the stack");
+        const RegisterSet changes = rules.all_changes();
+        for (const int r : {RegisterSet::kBP, RegisterSet::kSI, RegisterSet::kDI, RegisterSet::kDS})
+            if (changes.touches(r)) n->loses |= static_cast<std::uint16_t>(1U << r);
+        if (changes.touches(RegisterSet::kSP) && !rules.has_code) f_.loses_sp = true;
+        bool in_upper_half = false;
+        if (rules.result && type != Type16::Void) {
+            size_in_registers(c->type.type, 0);
+            const auto places = NamedRegisters::placed(*rules.result, size_of(type));
+            if (!places) throw NotTaken("a result in no register for it");
+            in_upper_half = places->upper_half;
+            if (!NamedRegisters::is_usual_result(*places)) gives_in(*n, *places);
+            for (const int r : places->words)
+                if (r == RegisterSet::kSI || r == RegisterSet::kDI || r == RegisterSet::kDS) n->loses |= static_cast<std::uint16_t>(1U << r);
+        }
+        if (in_upper_half) n->type = Type16::U16;
+        if (rules.has_code) {
+            n->a = f_.make(Op::CodeAddress, Type16::U16);
+            n->code = in_place(code_of(rules));
+        } else if (called != nullptr) {
+            to_function(n, called);
+        } else {
+            to_address(n, c);
+        }
+        Node* const made = in_upper_half ? cast(make(Op::Shr, Type16::U16, n, constant(Type16::U16, 8)), type) : n;
+        return first == nullptr ? made : make(Op::Comma, made->type, first, made);
+    }
+    void put_in_registers(Node& call, const std::vector<RegisterSet>& sets, bool by_stack, Node*& first) {
+        NamedRegisters registers(sets);
+        std::vector<std::optional<RegisterPlaces>> places;
+        for (const Node* a : call.arguments) {
+            if (codegen16::is_float(a->type)) throw NotTaken("a floating number in registers");
+            places.push_back(a->op == Op::Record ? std::nullopt : registers.take(size_of(a->type)));
+        }
+        if (!by_stack && std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); })) {
+            for (const auto& p : places) call.registers.push_back(p ? static_cast<std::int8_t>(p->words[0]) : std::int8_t{-1});
+            return;
+        }
+        std::vector<Node*> on_stack;
+        std::map<int, Node*> words;
+        const auto put = [&](int r, Node* v) {
+            Node*& w = words[r];
+            w = w == nullptr ? v : make(Op::Or, Type16::U16, w, v);
+        };
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            Node* const a = call.arguments[i];
+            if (!places[i]) {
+                on_stack.push_back(a);
+            } else if (size_of(a->type) == 1) {
+                Node* const v = cast(cast(a, Type16::U8), Type16::U16);
+                put(places[i]->words[0], places[i]->upper_half ? make(Op::Shl, Type16::U16, v, constant(Type16::U16, 8)) : v);
+            } else if (places[i]->words.size() == 1) {
+                put(places[i]->words[0], cast(a, Type16::U16));
+            } else {        // (its words are read from a variable)
+                const Node* const kept = kept_in_variable(a, first);
+                for (std::size_t k = 0; k < places[i]->words.size(); ++k) put(places[i]->words[k], load(place_of(kept->a->local, static_cast<int>(k) * 2), Type16::U16, false));
+            }
+        }
+        call.registers.assign(on_stack.size(), -1);
+        call.arguments = std::move(on_stack);
+        for (const auto& [r, v] : words) {
+            call.arguments.push_back(v);
+            call.registers.push_back(static_cast<std::int8_t>(r));
+        }
+        call.by_stack = true;
+    }
+
+    AssembledCode code_of(const CallRules& rules) {
+        if (rules.lines.empty()) {
+            AssembledCode out;
+            out.bytes = rules.bytes;
+            return out;
+        }
+        std::vector<const AssemblyLine*> lines;
+        for (const AssemblyLine& l : rules.lines) lines.push_back(&l);
+        return assemble(unit_, lines, true);
+    }
+    // What the generator has a word of its own for: a selector, or where the stack was when the function began (`lea ax,[bp+2]`).
+    Node* known_code(const CallRules& rules) {
+        const AssembledCode made = code_of(rules);
+        const std::vector<std::uint8_t>& b = made.bytes;
+        if (made.patches.size() == 1 && made.patches[0].kind == AssembledCode::Patch::Kind::Segment && b.size() == 3 && b[0] == 0xB8) {
+            Node* const n = f_.make(Op::SegmentOf, Type16::U16);
+            n->symbol = symbol(made.patches[0].declaration);
+            return n;
+        }
+        if (!made.patches.empty()) return nullptr;
+        if (b.size() == 3 && b[0] == 0x8D && b[1] == 0x46 && b[2] == 2) return entry_stack();
+        if (b.size() != 2 || b[0] != 0x8C) return nullptr;
+        return b[1] == 0xC8 ? segment_register(kCS) : b[1] == 0xD0 ? segment_register(kSS) : b[1] == 0xD8 ? segment_register(kDS) : nullptr;
+    }
+    std::shared_ptr<const InlineCode> in_place(const AssembledCode& made) {
+        InlineCode out;
+        out.bytes = made.bytes;
+        for (const AssembledCode::Patch& p : made.patches) {
+            using Kind = AssembledCode::Patch::Kind;
+            const auto at = static_cast<std::uint32_t>(p.at);
+            codegen16::Fixup f;
+            f.at = at;
+            f.plus = p.plus;
+            switch (p.kind) {
+            case Kind::Address: f.kind = codegen16::Fixup::Kind::Offset; break;
+            case Kind::Segment: f.kind = codegen16::Fixup::Kind::Segment; break;
+            case Kind::FarPointer: f.kind = codegen16::Fixup::Kind::FarPointer; break;
+            case Kind::Relative: f.kind = codegen16::Fixup::Kind::NearCall; break;
+            case Kind::Emulator:
+                f.kind = codegen16::Fixup::Kind::Emulator;
+                if (f_.floats == codegen16::FloatCode::Emulated) out.fixups.push_back(f);
+                continue;
+            case Kind::Local: {
+                const int number = local(static_cast<const VariableDeclaration*>(p.declaration));
+                f_.locals[static_cast<std::size_t>(number)].is_volatile = true;
+                f_.keeps_frame = true;
+                out.in_frame.push_back({at, number, p.plus});
+                continue;
+            }
+            case Kind::Label:
+                is_with_assembly();
+                out.jumps.push_back({at, label_of(p.label), p.plus, p.is_short});
+                continue;
+            case Kind::Import: throw NotTaken("an imported name in _asm");
+            }
+            f.symbol = symbol(p.declaration);
+            out.fixups.push_back(f);
+        }
+        for (const AssembledCode::Label& l : made.labels) {
+            if (jumps_by_assembly_) out.labels.push_back({static_cast<std::uint32_t>(l.at), label_of(l.label)});
+            else labels_of_assembly_.insert(l.label);
+        }
+        return std::make_shared<const InlineCode>(std::move(out));
+    }
+    // There are jumps between C and _asm. That is for the generator that makes one statement after the other.
+    void is_with_assembly() const {
+        if (!jumps_by_assembly_) throw JumpsByAssembly();
+    }
+    void assembly(const std::vector<const AssemblyStatement*>& statements) {
+        if (!target_.is_16()) throw NotTaken("_asm");
+        std::vector<const AssemblyLine*> lines;
+        for (const AssemblyStatement* s : statements)
+            for (const AssemblyLine& l : s->lines) lines.push_back(&l);
+        const AssembledCode made = assemble(unit_, lines, false);
+        f_.keeps_frame = true;
+        if (jumps_by_assembly_ && !made.labels.empty()) is_dead_ = false;
+        if (made.bytes.empty() && made.labels.empty()) return;
+        Node* const n = f_.make(Op::Call, Type16::Void);
+        n->a = f_.make(Op::CodeAddress, Type16::U16);
+        n->code = in_place(made);
+        n->loses = static_cast<std::uint16_t>(made.writes & (1U << RegisterSet::kSI | 1U << RegisterSet::kDI));
+        evaluate(n);
+    }
+    void compound(const std::vector<Statement*>& all, bool ends) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (all[i]->kind == StatementKind::Assembly) {      // (_asm after _asm is one)
+                std::vector<const AssemblyStatement*> together;
+                for (; i < all.size() && all[i]->kind == StatementKind::Assembly; ++i) together.push_back(static_cast<const AssemblyStatement*>(all[i]));
+                --i;
+                assembly(together);
+                continue;
+            }
+            is_last_ = ends && i + 1 == all.size();
+            statement(all[i]);
+        }
     }
     bool is_defined_before(const FunctionDeclaration* called) const {
         for (const ValueDeclaration* d : unit_.defined) {
@@ -919,7 +1634,7 @@ private:
             test = u->operand;
             when = !when;
         }
-        Node* const v = value(test);
+        Node* const v = this->test(value(test));
         Step& s = step(Step::Kind::Branch);
         s.value = v;
         s.label = label;
@@ -927,12 +1642,20 @@ private:
         return true;
     }
 
+    static const VariableDeclaration* in_frame(const Declaration* d) {
+        const auto* v = as<VariableDeclaration>(d);
+        return v != nullptr && v->is_local && v->storage != Storage::Static && v->storage != Storage::Extern ? v : nullptr;
+    }
+    static bool has_variables(const Scope& scope) { return std::ranges::any_of(scope.all(), [](const Declaration* d) { return in_frame(d) != nullptr; }); }
+    // Without optimization every variable has its place, whether it is used or not.
+    void declare(const Scope& scope) {
+        for (const Declaration* d : scope.all())
+            if (const VariableDeclaration* v = in_frame(d)) local(v);
+    }
+
     void body() {
-        const CompoundStatement& all = *function_.body;
-        for (const Statement* s : all.statements) {
-            is_last_ = s == all.statements.back();
-            statement(s);
-        }
+        if (f_.quick && function_.body->scope != nullptr) declare(*function_.body->scope);
+        compound(function_.body->statements, true);
         drop(end_label_);
         step(Step::Kind::Return);
     }
@@ -957,15 +1680,25 @@ private:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
                 if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) initialize(v);
             break;
-        case StatementKind::Compound:
-            for (const Statement* one : static_cast<const CompoundStatement*>(s)->statements) inner(one);
+        case StatementKind::Compound: {
+            const auto* c = static_cast<const CompoundStatement*>(s);
+            const int around = block_;
+            if (f_.quick && c->scope != nullptr && has_variables(*c->scope)) {
+                f_.blocks.push_back(block_);
+                block_ = static_cast<int>(f_.blocks.size()) - 1;
+                declare(*c->scope);
+            }
+            compound(c->statements, false);
+            block_ = around;
             break;
+        }
         case StatementKind::If: {
             const auto* i = static_cast<const IfStatement*>(s);
             const int otherwise = new_label();
             branch(i->test, otherwise, false);
             inner(i->then);
             int end = 0;
+            if (f_.quick) is_dead_ = false;     // (the jump over the other part is there after a return too)
             if (i->otherwise != nullptr && !is_dead_) jump(end = new_label());
             drop(otherwise);
             if (i->otherwise != nullptr) inner(i->otherwise);
@@ -1029,18 +1762,53 @@ private:
             break;
         case StatementKind::Return: {
             const auto* r = static_cast<const ReturnStatement*>(s);
-            if (r->value != nullptr) {
-                Node* const v = cast(value(r->value), result_);
-                step(Step::Kind::Return).value = v;
-            }
+            if (r->value != nullptr) give_back(r->value);
             if (is_last) break;
             if (end_label_ == 0) end_label_ = new_label();
             jump(end_label_);
             break;
         }
-        case StatementKind::Assembly: throw NotTaken("_asm");
+        case StatementKind::Assembly: assembly({static_cast<const AssemblyStatement*>(s)}); break;
         default: throw NotTaken("a statement of another kind");
         }
+    }
+
+    void give_back(const Expression* e) {
+        const auto returned = [&](Node* v) { step(Step::Kind::Return).value = v; };
+        if (given_ == Given::Plainly) return returned(cast(value(e), result_));
+        // Where a record or a floating value goes that is not given back in registers.
+        const auto to = [&]() -> Node* {
+            if (given_ == Given::InPlace) return make(Op::MakeFar, Type16::Far, segment_register(kSS), load(place_of(result_place_, 0), Type16::U16, false));
+            Node* const n = f_.make(Op::GlobalAddress, Type16::U16);
+            if (float_result_ != Type16::Void) {
+                n->symbol = routine("__fac");
+            } else {
+                Symbol s;
+                s.kind = Symbol::Kind::Storage;
+                s.size = result_size_;
+                n->symbol = symbol(s);
+            }
+            return n;
+        };
+        if (float_result_ != Type16::Void) {
+            Node* const v = cast(value(e), float_result_);
+            if (given_ == Given::InRegisters) return returned(v);
+            evaluate(trees_.store(cast(to(), result_), float_result_, v));
+            return returned(cast(to(), result_));
+        }
+        Node* first = nullptr;
+        Node* const from = record_place(record_address(e), first);
+        if (given_ == Given::InRegisters) return returned(trees_.after(first, load(from, result_, false)));
+        Node* copy = nullptr;
+        if (result_size_ == 1 || result_size_ == 2 || result_size_ == 4) {
+            const Type16 type = type_of_size(result_size_);
+            copy = make(Op::Assign, type, cast(to(), result_), load(from, type, false));
+        } else {
+            copy = make(Op::Copy, Type16::Void, record_place(to(), first), from);
+            copy->value = result_size_;
+        }
+        evaluate(trees_.after(first, copy));
+        returned(cast(to(), result_));
     }
 
     int label_of(const LabelDeclaration* l) {
@@ -1053,8 +1821,9 @@ private:
         Node* v = value(s->value);
         if (size_of(v->type) < target_.int_size()) v = cast(v, word());
         const bool is_unsigned = types_.is_unsigned(s->value->type.type);
+        const bool is_long = target_.is_16() && size_of(v->type) == 4 && !f_.quick;
         const std::size_t at = f_.body.size();
-        step(Step::Kind::Switch).value = v;
+        if (!is_long) step(Step::Kind::Switch).value = v;
         Loop loop;
         loop.is_switch = true;
         std::vector<codegen16::Case> cases;
@@ -1068,16 +1837,53 @@ private:
             before = c;
         }
         std::ranges::sort(cases, [&](const codegen16::Case& a, const codegen16::Case& b) { return is_unsigned ? a.value < b.value : static_cast<std::int32_t>(a.value) < static_cast<std::int32_t>(b.value); });
+        if (is_long) {
+            if (otherwise == 0) otherwise = loop.break_label = new_label();
+            long_switch(v, cases, is_unsigned, otherwise);
+        }
         loop.outer = std::exchange(loops_, &loop);
         inner(s->body);
         loops_ = loop.outer;
+        if (is_long) return drop(loop.break_label);
+        if (f_.quick && loop.break_label == 0) loop.break_label = new_label();
         if (otherwise == 0) {
             if (loop.break_label == 0) loop.break_label = new_label();
             otherwise = loop.break_label;
         }
         f_.body[at].label = otherwise;
         f_.body[at].cases = std::move(cases);
+        if (f_.quick) f_.body[at].end = loop.break_label;
         drop(loop.break_label);
+    }
+    // A switch on 4 bytes: a comparison for each case, in halves while there are many.
+    void long_switch(Node* v, const std::vector<codegen16::Case>& cases, bool is_unsigned, int otherwise) {
+        Node* first = nullptr;
+        v = trees_.steady(v, first);
+        if (first != nullptr) evaluate(first);
+        const Type16 type = is_unsigned ? Type16::U32 : Type16::I32;
+        const auto ask = [&](Relation relation, const codegen16::Case& c, int label) {
+            Node* const n = make(Op::Compare, Type16::I16, cast(trees_.clone(v), type), f_.constant(type, static_cast<std::int32_t>(c.value)));
+            n->relation = relation;
+            Step& s = step(Step::Kind::Branch);
+            s.value = n;
+            s.label = label;
+        };
+        constexpr std::size_t kInARow = 4;
+        const auto search = [&](const auto& self, std::size_t from, std::size_t to) -> void {
+            if (to - from <= kInARow) {
+                for (; from < to; ++from) ask(Relation::Equal, cases[from], cases[from].label);
+                step(Step::Kind::Jump).label = otherwise;
+                return;
+            }
+            const std::size_t half = from + (to - from) / 2;
+            const int upper = new_label();
+            ask(Relation::GreaterEqual, cases[half], upper);
+            self(self, from, half);
+            step(Step::Kind::Label).label = upper;
+            self(self, half, to);
+        };
+        search(search, 0, cases.size());
+        is_dead_ = true;
     }
 
     // ---- the first value of a variable in the frame
@@ -1091,12 +1897,13 @@ private:
         const Initializer& i = *v->initializer;
         if (v->type->is_scalar()) {
             const Type16 type = type_of(v->type.type);
+            local(v);
             Node* const to = at(0);
             Node* const n = make(Op::Assign, type, to, cast(value(i.value), type));
             n->is_volatile = v->type.qualifiers.is_volatile;
             return evaluate(n);
         }
-        if (v->type->is_class() && i.kind == Initializer::Kind::Value) return evaluate(record_moved(at(0), address(i.value), bytes_of(v->type), is_whole_variable(i.value), false));
+        if (v->type->is_class() && i.kind == Initializer::Kind::Value) return evaluate(record_put(at(0), true, i.value, false));
         int done = 0;
         put(v->type, i, 0, done, at);
         zeroes(done, bytes_of(v->type), at);
@@ -1117,7 +1924,14 @@ private:
         done = std::max(done, offset);
         if (i.kind == Initializer::Kind::List) {
             for (const Initializer::Element& e : i.elements) {
-                if (e.member != nullptr && e.member->is_bit_field) throw NotTaken("the first value of a bit field");
+                if (e.member != nullptr && e.member->is_bit_field) {
+                    if (!target_.is_16()) throw NotTaken("the first value of a bit field");
+                    const int where = offset + static_cast<int>(e.member->offset), size = bytes_of(e.member->type);
+                    zeroes(done, where + size, at);
+                    done = std::max(done, where + size);
+                    evaluate(trees_.put_field(at(where), place_of_bits(*e.member), value(e.value->value), false));
+                    continue;
+                }
                 const QualifiedType element = e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
                 put(element, *e.value, offset + (e.member != nullptr ? static_cast<int>(e.member->offset) : static_cast<int>(e.index) * bytes_of(element)), done, at);
             }
@@ -1137,6 +1951,11 @@ private:
             done = offset + size;
             return;
         }
+        if (type->is_class()) {
+            evaluate(record_put(at(offset), false, i.value, false));
+            done = offset + bytes_of(type);
+            return;
+        }
         const Type16 as_type = type_of(type.type);
         evaluate(make(Op::Assign, as_type, at(offset), cast(value(i.value), as_type)));
         done = offset + size_of(as_type);
@@ -1146,9 +1965,18 @@ private:
     const TypeTable& types_;
     const Target& target_;
     const FunctionDeclaration& function_;
+    const bool may_be_quick_;
+    const bool jumps_by_assembly_;
+    std::set<const LabelDeclaration*> labels_of_assembly_;
     Lowered out_;
     Function& f_;
+    codegen16::TreeBuilder trees_{f_};
     Type16 result_ = Type16::Void;
+    Given given_ = Given::Plainly;                  // how a record or a floating value is given back ...
+    int result_size_ = 0;                           // ... a record's size
+    Type16 float_result_ = Type16::Void;            // ... or the floating value's type
+    int result_place_ = -1;                         // the parameter that says where to
+    int block_ = 0;
     bool far_ = false;
     std::map<const VariableDeclaration*, int> locals_;
     std::map<const LabelDeclaration*, int> named_labels_;
@@ -1156,6 +1984,7 @@ private:
     Loop* loops_ = nullptr;
     int labels_ = 0;
     int end_label_ = 0;
+    int entry_stack_ = -1;      // the local of entry_stack()
     bool is_dead_ = false;
     bool is_last_ = false;
 };
@@ -1174,6 +2003,26 @@ std::optional<Relation> relation_of(BinaryOperator op) {
     }
 }
 
-Lowered lower(Unit& unit, const FunctionDeclaration& function) { return Lowering(unit, function).run(); }
+SymbolId Lowered::symbol(const Symbol& s, int order) {
+    for (std::size_t i = 0; i < symbols.size(); ++i) {
+        const Symbol& known = symbols[i];
+        const bool same_text = s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes;
+        if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && (known.text == s.text || same_text) && known.size == s.size &&
+            known.number == s.number && std::signbit(known.number) == std::signbit(s.number))
+            return static_cast<SymbolId>(i + 1);
+    }
+    symbols.push_back(s);
+    function.declared.resize(symbols.size());
+    function.declared.back() = order;
+    return static_cast<SymbolId>(symbols.size());
+}
+
+Lowered lower(Unit& unit, const FunctionDeclaration& function, bool may_be_quick) {
+    try {
+        return Lowering(unit, function, may_be_quick, false).run();
+    } catch (const JumpsByAssembly&) {
+        return Lowering(unit, function, true, true).run();
+    }
+}
 
 }  // namespace cb::build::front

@@ -136,6 +136,64 @@ CB_TEST("compiler_run.code_without_optimization_gives_the_same_results", [] {
     CB_CHECK(wrong.empty());
 });
 
+// ... with calls that change SI, DI, DS and BP beside variables that are there, arguments in any registers, and results in others.
+CB_TEST("compiler_run.calls_with_rules_of_their_own_are_right_without_optimization", [] {
+    run::RandomProgram program;
+    program.source =
+        "unsigned results[32];\n"
+        "int n;\n"
+        "void put(unsigned v) { results[n++] = v; }\n"
+        "int take(int a, int b);\n"
+        "#pragma aux take = \"add si,di\" \"mov di,0FFFFh\" \"push ds\" \"mov ax,0\" \"mov ds,ax\" \"pop ds\" parm [si] [di] value [si] modify exact [ax si di];\n"
+        "long far wide(long v, int by);\n"
+        "#pragma aux wide parm [di si] [bx] value [cx dx] modify [ax bx si di];\n"
+        "long far wide(long v, int by) { return v * by; }\n"
+        "int bytes(char a, char b);\n"
+        "#pragma aux bytes parm [ah] [cl] value [bx] modify [ax cx];\n"
+        "int bytes(char a, char b) { return a * 256 + b; }\n"
+        "int kept(int a);\n"
+        "#pragma aux kept parm [dx] value [ax] modify exact [ax];\n"
+        "int kept(int a) { int i, s = 0; for (i = 0; i < a; i++) s += i * a; return s; }\n"
+        "int with_registers(register int a, register int b)\n"
+        "{\n"
+        "    int c = take(a, b);\n"
+        "    put(c); put(a); put(b);\n"
+        "    { long w = wide(100000L, a); put((unsigned)w); put((unsigned)(w >> 16)); }\n"
+        "    put(a); put(b);\n"
+        "    put(bytes((char)a, (char)b));\n"
+        "    put(kept(a) + kept(b));\n"
+        "    return a - b + take(b, take(a, 1));\n"
+        "}\n"
+        "int in_assembly(int a, register int b)\n"
+        "{\n"
+        "    register int s = 5;\n"
+        "    int r;\n"
+        "    _asm {\n"
+        "        push si\n"
+        "        mov ax, a\n"
+        "        mov si, b\n"
+        "        lea di, [si + 7]\n"
+        "        add ax, di\n"
+        "        pop si\n"
+        "        mov r, ax\n"
+        "    }\n"
+        "    return r + s * 100 + b;\n"
+        "}\n"
+        "void _far start(void)\n"
+        "{\n"
+        "    put(with_registers(3, 5));\n"
+        "    put(in_assembly(1000, 20));\n"
+        "    put(kept(7));\n"
+        "}\n";
+    program.ours_alone = true;
+    for (int i = 0; i < 12; ++i) program.calls.push_back("results[" + std::to_string(i) + "]");
+    for (const char* switches : {"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"}) {
+        const run::Verdict v = run::difference(program, switches);
+        CB_CHECK_EQ(v.not_judged, "");
+        CB_CHECK_EQ(v.differs, "");
+    }
+});
+
 // Chains of tests become switches with /Oxsh where that is shorter.
 CB_TEST("compiler_run.chains_of_tests_give_the_same_results", [] {
     constexpr std::uint32_t kPrograms = 40;

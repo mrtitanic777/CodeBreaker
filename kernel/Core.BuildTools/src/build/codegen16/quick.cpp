@@ -270,6 +270,7 @@ private:
     // --- places ---
     static bool starts_in_frame(const Node& e) {
         const Node& n = without_casts(e);
+        if (n.op == Op::Comma) return starts_in_frame(*n.b);
         return n.op == Op::LocalAddress || ((n.op == Op::Add || n.op == Op::Sub) && (starts_in_frame(*n.a) || starts_in_frame(*n.b)));
     }
     // An address without the numbers added to it, which go into `plus`.
@@ -573,6 +574,7 @@ private:
             emit(Mop::Mov, size, byte_or_word(held(id).reg, size), at);
             return id;
         }
+        case Op::FloatStatus: return float_status(e);
         case Op::Assign: return assign(e, true).low;
         case Op::Update: return update(e, true, wanted).low;
         case Op::Call: return call(e, true).low;
@@ -1469,7 +1471,63 @@ private:
         return size;
     }
 
+    // --- floating point ---
+    void float_routine(SymbolId symbol) {
+        Ins& ins = emit(Mop::Call);
+        ins.symbol = symbol;
+        ins.far_call = f_.far_routines;
+    }
+    void float_step(const Node& e) {
+        if (e.symbol == 0) {
+            const Place p = e.a ? place(*e.a) : Place{};
+            const Operand at = e.a ? ready(p) : Operand{};
+            Ins& ins = emit(Mop::X87, 2, at);
+            ins.x87 = e.value;
+            ins.emulated = f_.floats == FloatCode::Emulated;
+            drop(p);
+            return;
+        }
+        if (!e.a) {
+            put_away_all(kLostInCall);
+            float_routine(e.symbol);
+            return;
+        }
+        // (its address in BX, or in ES:BX)
+        const bool is_far = size_of(e.a->type) == 4, in_stack = !is_far && f_.floating_stack && starts_in_frame(*e.a);
+        const Value at = is_far ? far_address(*e.a, bit(BX)) : Value{address_in(*e.a, bit(BX)), kNone};
+        get(at.low, bit(BX));
+        if (is_far) get(at.high, bit(ES));
+        else if (in_stack) load_es(SS);
+        release(at);
+        put_away_all(kLostInCall);
+        done();
+        float_routine(is_far || in_stack ? e.far_symbol : e.symbol);
+    }
+    int float_status(const Node& e) {
+        if (e.symbol != 0) {
+            put_away_all(kLostInCall);
+            float_routine(e.symbol);
+            emit(Mop::Lahf);
+        } else {
+            take(bit(AX));
+            Ins& ins = emit(Mop::X87);
+            ins.x87 = e.value;
+            ins.emulated = f_.floats == FloatCode::Emulated;
+        }
+        return bind(AX);
+    }
+
     // --- calls ---
+    // Variables in SI and DI that a call takes for its own.
+    std::vector<std::pair<Reg, int>> keep_variables(RegSet lost) {
+        std::vector<std::pair<Reg, int>> kept;
+        for (const Reg r : {SI, DI})
+            if ((lost & fixed_ & bit(r)) != 0) {
+                kept.emplace_back(r, new_place(2));
+                emit(Mop::Mov, 2, frame(kept.back().second), in(r));
+            }
+        return kept;
+    }
     void push_number(const Operand& number) {
         if (f_.processor >= 1) {
             emit(Mop::Push, 2, number);
@@ -1522,7 +1580,16 @@ private:
     }
     Value call(const Node& e, bool is_used) {
         if (e.library != Library::None) throw std::logic_error("no function in place");
-        put_away_all(kLostInCall);
+        // (it may have registers of its own for its arguments, and change others than most do)
+        RegSet lost = e.loses;
+        for (const int r : e.registers)
+            if (r >= 0) lost |= bit(static_cast<Reg>(r));
+        const auto also_lost = static_cast<RegSet>(kLostInCall | (lost & kIndexes));
+        put_away_all(also_lost);
+        const auto variables = keep_variables(lost);
+        const std::array around{BP, DS};
+        for (const Reg r : around)
+            if ((lost & bit(r)) != 0) emit(Mop::Push, 2, in(r));
         const Node& target = without_casts(*e.a);
         const bool direct = target.op == Op::CodeAddress, is_far = size_of(e.a->type) == 4;
         const bool by_registers = !e.registers.empty();
@@ -1535,15 +1602,22 @@ private:
             const std::size_t i = e.pascal ? k : n - 1 - k;
             if (is_pushed(i)) bytes += push(*e.arguments[i]);
         }
+        if (e.by_stack) {
+            for (std::size_t i = 0; i < n; ++i)
+                if (!is_pushed(i)) push(*e.arguments[i]);
+            put_away_all(also_lost);
+            for (std::size_t i = n; i-- > 0;)
+                if (!is_pushed(i)) emit(Mop::Pop, 2, in(static_cast<Reg>(e.registers[i])));
+        }
         std::vector<Value> given(n);
         for (std::size_t i = 0; i < n; ++i) {
-            if (is_pushed(i)) continue;
+            if (is_pushed(i) || e.by_stack) continue;
             const Node& a = *e.arguments[i];
             const RegSet where = bit(static_cast<Reg>(e.registers[i]));
             given[i] = size_of(a.type) == 4 ? pair(a) : Value{word(a, where), kNone};
         }
         for (std::size_t i = 0; i < n; ++i) {
-            if (is_pushed(i)) continue;
+            if (is_pushed(i) || e.by_stack) continue;
             get(given[i].low, bit(static_cast<Reg>(e.registers[i])));
             if (given[i].high != kNone) get(given[i].high, bit(DX));
         }
@@ -1563,13 +1637,22 @@ private:
                 release(id);
             }
         }
-        put_away_all(kLostInCall);
+        put_away_all(also_lost);
+        if (e.pushes_flags) emit(Mop::Push, 2, in(FLAGS));
         Ins& ins = emit(direct ? Mop::Call : Mop::CallThrough);
         if (direct) ins.symbol = target.symbol;
         else ins.a = *through;
+        ins.code = e.code;
         ins.far_call = is_far;
-        ins.pops = e.callee_pops ? bytes : 0;
+        ins.pops = (e.callee_pops ? bytes : 0) + (e.pushes_flags ? 2 : 0);
         if (!e.callee_pops && bytes != 0) emit(Mop::Add, 2, in(SP), immediate(bytes));
+        for (auto r = around.rbegin(); r != around.rend(); ++r)
+            if ((lost & bit(*r)) != 0) emit(Mop::Pop, 2, in(*r));
+        if (e.gives_high >= 0) {
+            for (const int r : {e.gives_high, e.gives_low}) emit(Mop::Push, 2, in(static_cast<Reg>(r)));
+            for (const Reg r : {AX, DX}) emit(Mop::Pop, 2, in(r));
+        } else if (e.gives_low >= 0 && static_cast<Reg>(e.gives_low) != AX) emit(Mop::Mov, 2, in(AX), in(static_cast<Reg>(e.gives_low)));
+        for (const auto& [r, local] : variables) emit(Mop::Mov, 2, in(r), frame(local));
         if (!is_used || e.type == Type::Void) return {};
         const int low = bind(AX);
         return {low, size_of(e.type) == 4 ? bind(DX) : kNone};
@@ -1583,6 +1666,7 @@ private:
         case Op::Update: release(update(e, false)); return;
         case Op::Call: call(e, false); return;
         case Op::Copy: copy(e); return;
+        case Op::FloatStep: float_step(e); return;
         case Op::Comma:
             discard(*e.a);
             discard(*e.b);
@@ -1730,18 +1814,16 @@ namespace {
 
 // What is not known here yet. It would be made wrongly, so nothing of the function is made.
 void refuse(const Node& e) {
-    if (e.op == Op::FloatStep || e.op == Op::FloatStatus || is_float(e.type)) throw NotYet("floating point without optimization");
+    if (is_float(e.type)) throw NotYet("a floating value without optimization");
     if (e.op == Op::Absolute || e.op == Op::RotateLeft || e.op == Op::RotateRight) throw NotYet("a function of the library in place without optimization");
-    if (e.op == Op::Call && (e.code || e.by_stack || e.pushes_flags || e.loses != 0 || e.gives_low >= 0 || e.gives_high >= 0 || e.on_float_stack)) throw NotYet("a call with rules of its own without optimization");
     for (const Node* k : {e.a, e.b, e.c})
         if (k) refuse(*k);
     for (const Node* k : e.arguments) refuse(*k);
 }
 void refuse_what_is_new(const Function& f) {
-    if (f.entry != Entry::Usual || f.keeps != 0 || f.gives_low >= 0 || f.gives_high >= 0 || f.ds_from != Function::DsFrom::Nothing || f.marked || !f.takes_ds)
-        throw NotYet("an entry of its own without optimization");
-    for (const Local& l : f.locals)
-        if (l.passed >= 0 && (f.load_ds || (l.passed != AX && l.passed != DX && l.passed != BX))) throw NotYet("a parameter in another register without optimization");
+    // (AX gets the selector for DS before anything can be put away)
+    if (f.ds_from != Function::DsFrom::Nothing && ((f.keeps & bit(AX)) != 0 || std::ranges::any_of(f.locals, [](const Local& l) { return l.passed >= 0; })))
+        throw NotYet("an exported function that is given a value in AX, without optimization");
     for (const Step& s : f.body)
         if (s.value) refuse(*s.value);
 }

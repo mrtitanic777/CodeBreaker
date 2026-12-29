@@ -952,10 +952,10 @@ private:
         const bool is_volatile = ( parm->right->op.flags & OPFLAG_VOLATILE ) != 0;
         // one of a byte or a word is that number
         if( size <= 2 ) return( trees_.after( first, load( from, size == 1 ? Type::U8 : Type::U16, is_volatile ) ) );
-        Node* n = make( Op::Record, Type::Void, from );
+        // (what is to be done for it is done where it stands among the arguments: Microsoft C 8 works them out in the order it pushes them)
+        Node* n = make( Op::Record, Type::Void, trees_.after( first, from ) );
         n->value = size;
         n->is_volatile = is_volatile;
-        before_call_ = trees_.after( before_call_, first );
         return( n );
     }
     // The address of an element of an array.
@@ -1764,9 +1764,13 @@ private:
             if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && !f_.quick ) {
-            if( Node* const made = operator_in_place( called, n->arguments, type ) ) return( made );
-            if( const auto in_place = library_function( called, n->arguments, type ) ) return( call_in_place( *in_place, n->arguments, type, result_is_used ) );
+        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && ( !f_.quick || front_.cvars.CompFlags.inline_functions ) ) {
+            // (without optimization only /Oi asks for them)
+            Node* made = operator_in_place( called, n->arguments, type );
+            if( made == nullptr )
+                if( const auto in_place = library_function( called, n->arguments, type ) ) made = call_in_place( *in_place, n->arguments, type, result_is_used );
+            if( made != nullptr && f_.quick ) throw NotTaken( "a function of the library in place without optimization" );
+            if( made != nullptr ) return( made );
         }
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
@@ -1989,7 +1993,7 @@ private:
     int result_size_ = 0;
     int result_place_ = -1;                     // ... the parameter that says where to
     BACK_HANDLE storage_ = NULL;                // (storage)
-    Node* before_call_ = nullptr;               // what the records among a call's arguments need done before it
+    Node* before_call_ = nullptr;               // what a call's arguments in registers of their own need done before it
     std::map<SYM_HANDLE, int> locals_;
     int block_ = 0;
     int entry_stack_ = -1;      // (entry_stack)

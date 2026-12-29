@@ -1200,6 +1200,22 @@ std::optional<std::vector<std::uint16_t>> results_in(std::string_view record, st
 
 }  // namespace
 
+namespace {
+
+// The same switches with /Od in the place of /Ox and the like. (/Oi: the functions of the mathematics are the 8087's instructions there too)
+std::string not_optimized(const std::string& switches) {
+    std::string out;
+    for (std::size_t at = 0; at < switches.size();) {
+        const std::size_t end = std::min(switches.find(' ', at), switches.size());
+        const std::string word = switches.substr(at, end - at);
+        if (!word.empty()) out += (out.empty() ? "" : " ") + (word.starts_with("/O") ? std::string("/Od /Oi") : word);
+        at = end + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
 ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs, MadeBy maker) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder))
@@ -1237,12 +1253,13 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
             fs::write_text(record, results_text(made));
         }
         const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
+        enum class Way { Usual, InSmallSteps, NotOptimized };
         for (const std::string& switches : all)
-            for (const bool in_small_steps : {false, true}) {
-                if (in_small_steps && maker == MadeBy::OwnFront) continue;
+            for (const Way way : {Way::Usual, Way::InSmallSteps, Way::NotOptimized}) {
+                if (way == Way::InSmallSteps && maker == MadeBy::OwnFront) continue;
                 ++programs[n];
-                const std::string which = name + " " + switches + (in_small_steps ? " in small steps: " : ": ");
-                const RunResult ours = run(switches, maker, in_small_steps);
+                const std::string which = name + " " + switches + (way == Way::InSmallSteps ? " in small steps: " : way == Way::NotOptimized ? " without optimization: " : ": ");
+                const RunResult ours = run(way == Way::NotOptimized ? not_optimized(switches) : switches, maker, way == Way::InSmallSteps);
                 if (!ours.failed.empty()) {
                     said[n].push_back(which + ours.failed);
                     continue;
