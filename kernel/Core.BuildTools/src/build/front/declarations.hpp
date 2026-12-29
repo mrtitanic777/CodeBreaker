@@ -197,6 +197,12 @@ enum class ClassKey : std::uint8_t { Struct, Union, Class };
 // __single_inheritance and so on, or #pragma pointers_to_members: how a pointer to a member is made.
 enum class Inheritance : std::uint8_t { Unspecified, Single, Multiple, Virtual };
 
+struct VirtualBasePlace {
+    const ClassDeclaration* type = nullptr;
+    std::uint32_t offset = 0;               // in an object that is of this very class
+    bool has_displacement = false;          // the word before it says how far it is from there while constructors and destructors run
+};
+
 struct ClassDeclaration : Declaration {
     ClassKey key = ClassKey::Struct;
     const ClassType* type = nullptr;
@@ -213,6 +219,7 @@ struct ClassDeclaration : Declaration {
     Layout without_virtual_bases;           // as a base class
     int vtable_pointer = -1;                // the offset of its own pointer to its virtual functions; -1: none, or a base's is used
     int vbase_pointer = -1;                 // the offset of its own pointer to where its virtual bases are
+    std::vector<VirtualBasePlace> virtual_bases;    // all of them, in the order of the table at vbase_pointer (from its second entry on)
     std::vector<FunctionDeclaration*> vtable;   // of its first base's and its own virtual functions
     Inheritance inheritance = Inheritance::Unspecified;
 
