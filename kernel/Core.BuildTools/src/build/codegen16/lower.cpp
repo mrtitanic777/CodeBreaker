@@ -1546,7 +1546,9 @@ private:
             put_label(done);
             return p;
         }
-        case Op::RotateLeft: case Op::RotateRight: {     // (a routine of the library: the value in DX:AX, the places in CL)
+        case Op::RotateLeft: case Op::RotateRight: {     // (the value in DX:AX, the places in CL: a loop, or a routine of the library)
+            const bool always = e.b->op == Op::Constant;
+            if (always && (e.b->value & 31) == 0) return fresh_pair(*e.a);
             const bool ready = work(*e.b) != Work::None;
             Operand count;
             if (ready) count = in_a_register(*e.b);
@@ -1555,6 +1557,11 @@ private:
             emit(Mop::Mov, 2, in(DX), p.high);
             if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
             else count_in_cl(*e.b);
+            if (!f_.favour_size) {
+                const int again = new_label(), next = new_label(), end = always ? -1 : new_label();
+                write(rotated_by_cl(e.op == Op::RotateLeft, again, next, end));
+                return copy({in(AX), in(DX)});
+            }
             Ins& ins = emit(Mop::Call, 0);
             ins.symbol = e.symbol;
             ins.far_call = f_.far_routines;
