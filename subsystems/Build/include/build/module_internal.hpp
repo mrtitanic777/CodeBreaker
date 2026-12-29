@@ -48,6 +48,9 @@ std::string quote_symbol(std::string_view symbol);
 std::string read_text_lossy(const stdfs::path& file);
 // Whether `text` has `word` as a whole identifier (not part of a longer one).
 bool has_identifier(std::string_view text, std::string_view word);
+// The names that the linker's map has in no segment (0000:...): those of `symbols` and the build's own. A constant has no segment either, and is not told.
+std::vector<std::string> names_without_place(std::string_view map_text, const std::set<std::string>& symbols);
+
 // `codebreaker_code_<segment>` as a whole identifier in `text`: the C reads its segment's own bytes through CS.
 bool reads_code_data(std::string_view text, std::int64_t segment);
 

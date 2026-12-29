@@ -62,6 +62,18 @@ bool has_identifier(std::string_view text, std::string_view word) {
     return false;
 }
 
+std::vector<std::string> names_without_place(std::string_view map_text, const std::set<std::string>& symbols) {
+    static const Regex line_re(R"(^0000:[0-9a-fA-F]{4,8}[+*]?\s+(\S+)$)");
+    std::vector<std::string> out;
+    for (const std::string_view raw : text::lines(map_text)) {
+        const auto m = line_re.match(text::trim(raw));
+        if (!m) continue;
+        const std::string name(m->group(1));
+        if (symbols.contains(name) || name.starts_with("_codebreaker_")) out.push_back(name);
+    }
+    return out;
+}
+
 bool reads_code_data(std::string_view text, std::int64_t segment) { return has_identifier(text, "codebreaker_code_" + std::to_string(segment)); }
 
 std::optional<CodeDataInPlace> code_data_in_place(std::string_view header, std::uint32_t segment) {
@@ -281,6 +293,8 @@ Assembler::Result Assembler::assemble(const std::string& stem, std::string_view 
     const ToolRun r = run_tool(exe_, std::move(args), folder_, env_);
     const std::string message = r.said();
     std::error_code ec;
+    // (W275: a public that is no number and no label is written as 0 -- an object with a wrong address in it, not one to link)
+    if (r.code == 0 && message.find("W275") != std::string::npos) return {1, message};
     if (r.code == 0 && stdfs::is_regular_file(obj, ec)) {
         note(stem, text, flags);
         if (services_.cache != nullptr) {

@@ -550,6 +550,9 @@ CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {
     const std::string text = f.write(std::nullopt);
     CB_CHECK(has(text, "near ptr _made_from_c"));
     CB_CHECK(!has(text, "short L_0004"));
+    // a symbol inside the call has its label there: the assembler gives a public without one the value 0, with no word of it
+    f.name_place(4, "_inside");
+    CB_CHECK(has(f.write(std::nullopt), "near ptr _made_from_c\n        org  $-1\n_inside:\n        org  $+1\n"));
     CB_CHECK(has(text, "db   074h, 002h") || has(text, "db   74h, 02h") || has(text, "db   074h,002h"));
 });
 
