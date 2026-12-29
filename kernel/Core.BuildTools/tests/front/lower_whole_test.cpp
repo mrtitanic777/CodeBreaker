@@ -138,6 +138,20 @@ CB_TEST("front_lower_whole.a_frame_of_cpp_and_its_table", [] {
     CB_CHECK_EQ(section(".data").references.size(), 2U);
 });
 
+// (the bytes are Visual C++ 4.0's)
+CB_TEST("front_lower_whole.assembly_has_its_short_forms", [] {
+    const auto bytes = [](std::initializer_list<int> all) {
+        std::string b;
+        for (const int v : all) b += static_cast<char>(v);
+        return b;
+    };
+    const auto with = [](const std::string& lines) { return made_of("int f(int x) { __asm {\n" + lines + "\n} x++; out: return x; }", {"/O2"}); };
+    CB_CHECK(with("cmp x, 3\njmp short out").has(bytes({0x83, 0x7D, 0x08, 0x03, 0xEB})));
+    CB_CHECK(with("mov ecx, x\njecxz out\ndec ecx\nloop out").has(bytes({0x8B, 0x4D, 0x08, 0xE3, 0x06, 0x49, 0xE2, 0x03})));
+    // a place that takes one byte lies between a jump and its label
+    CB_CHECK(with("again: dec x\njnz again").has(bytes({0xFF, 0x4D, 0x08, 0x75, 0xFB})));
+});
+
 // Plain classes of 1, 2, 4 and 8 bytes come back in registers in C++ too: the same source gives the same object file as in C.
 CB_TEST("front_lower_whole.plain_classes_come_back_as_in_c", [] {
     const std::string source = "#ifdef __cplusplus\nextern \"C\" {\n#endif\ntypedef struct { char a; } A; typedef struct { short a; } B; typedef struct { int a; } C; typedef struct { int a, b; } D; typedef struct { int a, b, c; } E;\n"

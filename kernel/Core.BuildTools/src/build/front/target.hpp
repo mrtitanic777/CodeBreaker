@@ -42,7 +42,7 @@ struct Target {
     Convention convention = Convention::Cdecl;
 
     // How the code is made.
-    bool optimizes = true;              // false: /Od
+    bool optimizes = true;              // false: /Od, or no switch that asks for it
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
     bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type

@@ -590,7 +590,10 @@ private:
             if (index == 4) throw improper();
             modrm(2, index < 0 ? 5 : 4);
             if (index >= 0) byte(sib(scale, index, 5));
-            return address(rm);
+            const std::size_t behind = index < 0 ? 1 : 2;
+            address(rm);
+            now_->patches.back().modrm = static_cast<int>(behind);
+            return;
         }
         if (index == 4 && scale == 1) std::swap(base, index);
         if (index == 4) throw improper();
@@ -673,6 +676,10 @@ private:
         for (const Operand& x : o)
             for (const int r : {x.reg.of == RegisterClass::General && x.reg.size > 1 ? x.reg.number : 0, x.base, x.index})
                 if (r > 0) writes_ |= static_cast<std::uint8_t>(1U << r);
+        for (const Operand& x : o)
+            if (x.reg.of == RegisterClass::General && x.reg.size == 1) writes_ |= static_cast<std::uint8_t>(1U << (x.reg.number & 3));
+        if (name == "_emit" || name == "__emit" || name == "popad") writes_ = 0xFF;     // (anything)
+        if (name == "cpuid") writes_ |= 0x0F;
         if (is_16_ && of_386(name)) throw Wrong{2416, "'" + name + "' : illegal opcode for processor"};
         if (is_16_ && name.starts_with('f') && name != "fwait" && !name.starts_with("fn")) begin_floating(o);
         if (!general(name, o) && !(name.starts_with('f') && floating(name, o))) {
@@ -1202,6 +1209,10 @@ private:
                 lay();
             }
         }
+        // (what the generator may make shorter moves what is behind it: then it works the distances out)
+        const bool moves = !is_16_ && std::ranges::any_of(pieces_, [&](const Piece& p) {
+            return std::ranges::any_of(p.patches, [](const Patch& x) { return x.modrm != 0; }) || (is_jump(p) && p.is_short && !p.far_form.empty() && !place(p.label));
+        });
         AssembledCode out;
         for (std::size_t i = 0; i < pieces_.size(); ++i) {
             Piece& p = pieces_[i];
@@ -1215,8 +1226,9 @@ private:
             }
             out.bytes.insert(out.bytes.end(), p.bytes.begin(), p.bytes.end());
             if (!is_jump(p)) continue;
-            const auto to = place(p.label);
-            const Bytes& form = p.is_short ? p.short_form : p.far_form;
+            const auto to = moves ? std::nullopt : place(p.label);
+            const bool has_one_byte = p.is_short && (is_16_ || to || p.far_form.empty());
+            const Bytes& form = has_one_byte ? p.short_form : p.far_form;
             out.bytes.insert(out.bytes.end(), form.begin(), form.end());
             if (to) {
                 const std::int64_t d = distance(i, *to);
@@ -1224,14 +1236,16 @@ private:
                 for (int k = 0; k < (p.is_short ? 1 : word()); ++k) out.bytes.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(d) >> 8 * k));
                 continue;
             }
-            if (p.is_short) unit_.diagnostics.error(p.label->at, 1001, "'" + *p.label->name + "' : not compiled: a short jump out of its _asm");
+            if (p.is_short && is_16_) unit_.diagnostics.error(p.label->at, 1001, "'" + *p.label->name + "' : not compiled: a short jump out of its _asm");
             Patch x;
             x.at = out.bytes.size();
             x.kind = Patch::Kind::Label;
             x.label = p.label;
             x.plus = p.plus;
+            if (has_one_byte) x.size = 1;
+            x.shortens = !has_one_byte && !p.short_form.empty() && (p.is_short || (short_jumps_ && place(p.label)));
             out.patches.push_back(x);
-            out.bytes.insert(out.bytes.end(), distance_size, 0);
+            out.bytes.insert(out.bytes.end(), has_one_byte ? 1 : distance_size, 0);
         }
         out.writes = writes_;
         return out;
