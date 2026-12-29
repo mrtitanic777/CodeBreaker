@@ -251,6 +251,10 @@ void Preprocessor::define(std::string_view definition) {
     for (Token t = source.next(); t.kind != TokenKind::LineEnd && !t.is_end(); t = source.next()) m->body.push_back(t);
     macros_[unit_.arena.name(name)] = std::move(m);
 }
+void Preprocessor::undefine_predefined() {
+    std::erase_if(macros_, [](const auto& m) { return m.second->kind == Macro::Kind::Written && *m.first != "__cplusplus"; });
+}
+
 void Preprocessor::undefine(std::string_view name) { macros_.erase(unit_.arena.name(name)); }
 
 void Preprocessor::open(std::string text, const std::string& path) {

@@ -169,6 +169,43 @@ void AddToExportList(Link& link,  entry_export *exp )
     *place = exp;
 }
 
+// CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8
+static bool IsDecorated( std::string_view full, std::string_view name )
+/*********************************************************************/
+{
+    if( full.size() <= name.size() || full[0] != '_' || full.substr( 1, name.size() ) != name )
+        return( false );
+    const std::string_view rest = full.substr( 1 + name.size() );
+    return( rest.empty() || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of( "0123456789", 1 ) == std::string_view::npos) );
+}
+
+void MatchExports(Link& link)
+/***************************/
+// CodeBreaker: a definition file names a function as the source does, `plain`; the objects have it as `_plain` or `_plain@4`. As
+// Microsoft's LINK does, an export that nobody defines is the one symbol that is its decorated name.
+{
+    if( (link.FmtData.type & MK_PE) == 0 )
+        return;
+    for( entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        if( exp->sym == nullptr || (exp->sym->info & SYM_DEFINED) )
+            continue;
+        symbol *found = nullptr;
+        bool   is_one = true;
+        for( symbol *sym = link.HeadSym; sym != nullptr; sym = sym->next ) {
+            if( (sym->info & SYM_DEFINED) && (sym->info & SYM_STATIC) == 0 && IsDecorated( sym->name.u.ptr, exp->sym->name.u.ptr ) ) {
+                is_one = ( found == nullptr );
+                found = sym;
+            }
+        }
+        if( found == nullptr || !is_one )
+            continue;
+        WeldSyms(link,  exp->sym, found );
+        exp->sym = found;
+        found->e.export_ = exp;
+        found->info |= SYM_EXPORTED | SYM_1_DCE_REF;
+    }
+}
+
 static size_t CheckStdCall( const char *name, size_t len )
 /********************************************************/
 // check to see if a name is in the stdcall _name@xx format

@@ -26,6 +26,7 @@ public:
     // /D: `NAME`, `NAME=text`; /U.
     void define(std::string_view definition);
     void undefine(std::string_view name);
+    void undefine_predefined();     // /u: all but __LINE__, __FILE__, __DATE__, __TIME__ and __cplusplus
 
     TokenList run(std::string_view text, const std::string& path);
 
