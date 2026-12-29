@@ -171,6 +171,9 @@ private:
         if( !HW_CSubset( inf->save, HW_EBX ) || !HW_CSubset( inf->save, HW_ESI ) || !HW_CSubset( inf->save, HW_EDI ) || !HW_CSubset( inf->save, HW_EBP ) )
             throw NotTaken( "a function that keeps fewer registers" );
         if( !HW_CSubset( inf->save, HW_ESP ) ) throw NotTaken( "a function that leaves ESP elsewhere" );
+        if( handle == function_ && ( HW_COvlap( inf->save, HW_EAX ) || HW_COvlap( inf->save, HW_ECX ) || HW_COvlap( inf->save, HW_EDX ) ) ) throw NotTaken( "a function that keeps more registers" );
+        if( HW_CSubset( inf->save, HW_SS ) && ( !HW_CSubset( inf->save, HW_DS ) || !HW_CSubset( inf->save, HW_ES ) ) ) throw NotTaken( "a function that leaves another segment" );
+        if( target & ( FECALL_X86_NO_8087_RETURNS | FECALL_X86_NO_FLOAT_REG_RETURNS ) ) throw NotTaken( "a float in registers of its own" );
         return( Convention{ !caller_pops, fastcall } );
     }
 
