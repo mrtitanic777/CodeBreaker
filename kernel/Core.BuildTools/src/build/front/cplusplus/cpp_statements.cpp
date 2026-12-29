@@ -81,6 +81,8 @@ void Cplusplus::set_first_value(Parser& p, VariableDeclaration* v, Expression* e
 // (names in the first value of A::x are A's, and it may use what A may)
 bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
     in_first_value_.reset();
+    in_static_list_ =
+        p.at(Mark::Assign) && p.peek(1).is(Mark::LeftBrace) && (!v->is_local || v->storage == Storage::Static);
     if (v->scope != nullptr && v->scope->kind() == ScopeKind::Class) in_first_value_.emplace(p, v->scope);
     const bool is_read = read_first_value(p, v);
     if (is_read) in_first_value_.reset();
@@ -287,7 +289,7 @@ void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
             if (field == nullptr) continue;
             if (field->is_unnamed_record) { // (of a union's members only what is given)
                 for (const Given& g : given)
-                    if (g.field != nullptr && g.field->of == class_of(field->type))
+                    if (g.field != nullptr && way_to_field(c, *g.field).front() == field)
                         add(nullptr, g.field, g.field->type);
                 continue;
             }
@@ -386,10 +388,19 @@ void Cplusplus::check_handlers(const TryCatchStatement& s, const Semantics& mean
 
 Statement* Cplusplus::statement(Parser& p) {
     if (!p.at(Word::TryCpp)) return nullptr;
+    const auto reserved = [&](const char* word) {
+        if (unit_.target.version < 900)
+            unit_.diagnostics.error(p.peek().at, 2290, std::format("C++ '{}' syntax is reserved for future use", word));
+    };
+    reserved("try");
     auto* const s = p.make<TryCatchStatement>(p.take().at);
+    if (!unit_.target.exceptions && unit_.target.version >= 900)
+        unit_.diagnostics.warning(p.peek().at, 4530, 1,
+                                  "C++ exception handler used, but unwind semantics are not enabled. Specify -GX");
     s->body = p.parse_compound();
     while (p.at(Word::CatchCpp)) {
         CatchClause clause;
+        reserved("catch");
         clause.at = p.take().at;
         if (!s->clauses.empty() && s->clauses.back().catches_all)
             unit_.diagnostics.error(clause.at, 2311, "catch (...) must be the last handler of its try");

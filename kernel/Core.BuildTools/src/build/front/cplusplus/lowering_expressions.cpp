@@ -654,8 +654,9 @@ Expression* Lowering::made_new(NewExpression* e) {
             Expression* n = c_.pointer(count(), c_.word());
             if (inside != 1) n = c_.binary(BinaryOperator::Multiply, n, c_.number(inside));
             const bool is_safe = unit_.target.exceptions && has_destructor(element);
-            made = c_.comma(made, all_elements(is_safe ? Iterator::SafeConstruct : Iterator::Construct, where(),
-                                               element, n, one, is_safe ? destructor_of(*class_of(element)) : nullptr));
+            made =
+                c_.comma(made, all_elements(is_safe ? Iterator::SafeConstruct : Iterator::Construct, where(), element,
+                                            n, one, is_safe ? destructor_of_whole(*class_of(element)) : nullptr));
         }
     } else if (e->value != nullptr) {
         Expression* const one = put(where, e->made.type, e->value);

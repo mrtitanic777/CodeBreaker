@@ -201,6 +201,7 @@ private:
                              FunctionDeclaration* f, FunctionDeclaration* destructor);
     FunctionDeclaration* deleting_destructor(const ClassDeclaration& c, bool of_vectors);
     FunctionDeclaration* whole_destructor(const ClassDeclaration& c); // the virtual bases as well
+    FunctionDeclaration* destructor_of_whole(const ClassDeclaration& c);
     FunctionDeclaration* closure(FunctionDeclaration& constructor, bool of_copies);
     FunctionDeclaration* thunk(const VirtualEntry& entry, FunctionDeclaration& to);
     CompoundStatement* jump_with_arguments(const VirtualEntry& entry, FunctionDeclaration& to,
@@ -209,6 +210,7 @@ private:
     FunctionDeclaration* library_function(const char* name, const Type* result, std::vector<QualifiedType> parameters,
                                           Convention convention, Distance distance = Distance::Default);
     FunctionDeclaration* own_function(const std::string& name, const FunctionType& type, bool is_common);
+    FunctionDeclaration* outside_function(const std::string& name, const FunctionType& type); // one another object has
     VariableDeclaration* virtual_table(const ClassDeclaration& c, const VirtualTable& t);
     VariableDeclaration* virtual_base_table(const ClassDeclaration& c, const VirtualBaseTable& t);
     VariableDeclaration* table(const std::string& name, const Type* element, const std::vector<Expression*>& values);

@@ -412,7 +412,7 @@ Expression* Semantics::made_through(Expression* e, QualifiedType to, const Way& 
     return is_error(made) ? made : converted(made, to, way(made, to, false));
 }
 
-Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w) {
+Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, bool checks_access) {
     if (is_error(e)) return e;
     if (const auto* const r = as<ReferenceType>(to.type)) {
         if (w.fit == Fit::User && !w.as_temporary && w.through->special != SpecialMember::Constructor)
@@ -430,7 +430,7 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w) 
             e = as_object(e);
         }
         const ClassDeclaration* const base = class_of(r->to);
-        if (base != nullptr && class_of(e->type) != base) e = to_base(e, *base);
+        if (base != nullptr && class_of(e->type) != base) e = to_base(e, *base, checks_access);
         if (is_error(e) || e->type->is_function()) return e;
         if (e->type.qualifiers == r->to.qualifiers) return e;
         QualifiedType as_type = e->type;
@@ -475,7 +475,7 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w) 
     if (type->is_pointer() && e->type->is_pointer()) {
         const ClassDeclaration* const base = class_of(static_cast<const PointerType*>(type)->to);
         const ClassDeclaration* const from = class_of(static_cast<const PointerType*>(e->type.type)->to);
-        if (base != nullptr && from != nullptr && base != from) e = to_base(e, *base);
+        if (base != nullptr && from != nullptr && base != from) e = to_base(e, *base, checks_access);
         if (is_error(e)) return e;
     }
     return make_.cast(type, e, e->at);
@@ -518,13 +518,13 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
         e = as_object(e);
         const auto* const pointer = unit_.types.pointer_to(r->to);
         if (how == CastWord::Written || how == CastWord::Static)
-            if (const Way w = way(e, to, false); w.is_possible() && !w.as_temporary) return converted(e, to, w);
+            if (const Way w = way(e, to, false); w.is_possible() && !w.as_temporary) return converted(e, to, w, false);
         Expression* const address = make_.unary(UnaryOperator::AddressOf, e, at);
         Expression* const changed = is_error(address) ? address : cast(pointer, address, at, how);
         return is_error(changed) ? changed : make_.unary(UnaryOperator::Dereference, changed, at);
     }
     if (how != CastWord::Reinterpret && how != CastWord::Const) {
-        if (const Way w = way(e, to); w.is_possible() && !w.is_ambiguous) return written(converted(e, to, w));
+        if (const Way w = way(e, to); w.is_possible() && !w.is_ambiguous) return written(converted(e, to, w, false));
         if (ClassDeclaration* const c = class_of(to)) return construct({c->type, {}}, {e}, at);
     }
     // What a pointer to a member is made into may have another class or another type of member, not both.
@@ -550,6 +550,7 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
         const ClassDeclaration *const a = class_of(from->to), *const b = class_of(wanted->to);
         if (a != nullptr && b != nullptr && a != b) {
             QualifiedType pointee{b->type, wanted->to.qualifiers};
+            // (Visual C++ never asks here whether the base may be reached)
             if (is_base(*b, *a)) return written(make_.cast(to, to_base(e, *b, false), at));
             if (is_base(*a, *b)) {
                 const WayToBase path = way_to_base(*b, *a);

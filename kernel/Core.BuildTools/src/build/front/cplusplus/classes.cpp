@@ -316,16 +316,18 @@ void Cplusplus::add_field(Parser&, ClassDeclaration& c, FieldDeclaration* f, con
     c.in_order.push_back(f);
     // The members of a union without a name are this class's.
     if (!f->is_unnamed_record) return;
-    for (Declaration* d : class_of(f->type)->members->all())
-        if (d->name != nullptr && !d->is_implicit && d->kind == DeclarationKind::Field &&
+    for (Declaration* d : class_of(f->type)->members->all()) {
+        if (auto* const inner = as<UsingDeclaration>(d)) d = inner->target; // (of one inside it)
+        if (d != nullptr && d->name != nullptr && !d->is_implicit && d->kind == DeclarationKind::Field &&
             c.members->find(d->name) == nullptr) {
             auto* const u = unit_.arena.make<UsingDeclaration>();
             u->name = d->name;
             u->at = d->at;
-            u->access = access;
+            u->access = d->access = access;
             u->target = d;
             c.members->add(u);
         }
+    }
 }
 
 void Cplusplus::read_friend(Parser& p, ClassDeclaration& c) {

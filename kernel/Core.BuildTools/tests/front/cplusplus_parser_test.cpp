@@ -12,13 +12,16 @@ using namespace cb::build::front::cplusplus;
 namespace {
 
 std::string body(const std::string& source, const char* name, Target target = target_of(1000)) {
+    target.exceptions = true;
     Reading r(source, target);
     if (!r.said().empty()) return "? " + r.said();
     const auto* const f = as<FunctionDeclaration>(r.find(name));
     return f != nullptr && f->body != nullptr ? text_of(f->body) : "?";
 }
 std::string numbers(const std::string& source, int version = 1000) {
-    return Reading(source, target_of(version)).numbers();
+    Target target = target_of(version);
+    target.exceptions = true;
+    return Reading(source, target).numbers();
 }
 
 const std::string kPoint =

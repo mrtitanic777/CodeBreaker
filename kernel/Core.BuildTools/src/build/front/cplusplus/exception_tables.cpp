@@ -73,7 +73,7 @@ int Lowering::new_state(int to, Statement* action) {
 
 void Lowering::enter(int state, Statements& out) {
     const int before = std::exchange(now_.state, state);
-    if (!unit_.target.exceptions || before == state) return;
+    if (before == state) return;
     auto* const e = unit_.arena.make<StateExpression>();
     e->type = c_.basic(TypeKind::Void);
     e->at = c_.at_;
@@ -85,10 +85,7 @@ void Lowering::enter(int state, Statements& out) {
 }
 
 void Lowering::try_statement(TryCatchStatement* s, Statements& out) {
-    if (!unit_.target.exceptions) { // (/GX was not given: nothing is ever caught here)
-        compound(s->body, out);
-        return;
-    }
+    // (without /GX it is caught, too: only the objects on the way are not destroyed)
     if (now_.has_structured) {
         now_.is_mixed = true;
         unit_.diagnostics.error(s->at, 2713, "Only one form of exception handling permitted per function");
@@ -152,7 +149,7 @@ void Lowering::structured_try(Position at) {
 }
 
 void Lowering::finish_frame(FunctionDeclaration& f) {
-    if (now_.has_frame && now_.has_structured && !now_.is_mixed)
+    if (now_.has_frame && now_.has_structured && !now_.is_mixed && unit_.target.exceptions)
         unit_.diagnostics.error(f.body != nullptr ? f.body->end : f.at, 2712,
                                 "Cannot use __try in functions that require object unwinding");
     if (!now_.has_frame) {
@@ -195,6 +192,7 @@ void Lowering::finish_frame(FunctionDeclaration& f) {
         known_.insert(v);
         done_.insert(v);
         made_.push_back(v);
+        frame.parts.push_back(v);
         return v;
     };
     const auto at_start = [&](VariableDeclaration* v) { return c_.pointer(c_.address(c_.name(v)), address); };

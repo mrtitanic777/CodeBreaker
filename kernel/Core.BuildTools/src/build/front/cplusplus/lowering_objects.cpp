@@ -170,7 +170,7 @@ Expression* Lowering::construct(const Again& where, QualifiedType type, Construc
         if (!is_simple_one) one = closure(f, false);
         return all_elements(is_safe ? Iterator::SafeConstruct : Iterator::Construct, where(), element,
                             c_.number(count, unit_.types.basic(TypeKind::Int)), one,
-                            is_safe ? destructor_of(*class_of(element)) : nullptr);
+                            is_safe ? destructor_of_whole(*class_of(element)) : nullptr);
     }
     need(f);
     std::vector<Expression*> arguments;
@@ -178,6 +178,12 @@ Expression* Lowering::construct(const Again& where, QualifiedType type, Construc
     const Header h = header_of(f);
     if (h.makes_virtual_bases) arguments.push_back(c_.number(as_base ? 0 : 1));
     return c_.call(&f, arranged(h, where(), nullptr, std::move(arguments)), h.type->result.type);
+}
+
+// What destroys an object that is no part of another: its virtual bases, too.
+FunctionDeclaration* Lowering::destructor_of_whole(const ClassDeclaration& c) {
+    FunctionDeclaration* const f = destructor_of(c);
+    return f != nullptr && !c.virtual_bases.empty() ? whole_destructor(c) : f;
 }
 
 Expression* Lowering::destroy(const Again& where, QualifiedType type, bool as_base) {

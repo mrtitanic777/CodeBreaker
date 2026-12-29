@@ -79,7 +79,7 @@ void code_switch(Target& t, std::string_view letters) {
         if (c >= '0' && c <= '6') t.processor = c - '0';
         switch (c) {
         case 's': t.checks_stack = false; break;
-        case 'y': t.functions_apart = t.is_16(); break;
+        case 'y': t.functions_apart = true; break;
         case 'f': t.pools_texts = true; break;
         case 'e': t.checks_stack = true; break;
         case 'w': t.windows_entry = t.is_for_windows = t.is_16(); break;
@@ -96,8 +96,10 @@ void code_switch(Target& t, std::string_view letters) {
 
 // Nothing is optimized until a switch asks for it. For 16 bits that is any that names a way to optimize, but not beside /Od; for 32 bits /Og.
 // /Ox, /O1 and /O2 ask for it everywhere.
-void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden) {
+// For 32 bits /O1 and /O2 are /Gy and /Gf as well, unless /Od comes behind them.
+void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, bool& is_for_linker) {
     if (letters == "1" || letters == "2") {
+        is_for_linker = !t.is_16();
         t.favours_size = letters == "1";
         t.intrinsics = letters == "2";
         t.checks_stack = false;
@@ -108,7 +110,7 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden) 
         if (t.is_16() && !is_forbidden && std::string_view("acegilstwz").find(c) != std::string_view::npos) t.optimizes = true;
         switch (c) {
         case 'd':
-            t.optimizes = false;
+            t.optimizes = is_for_linker = false;
             is_forbidden = true;
             break;
         case 'i': t.intrinsics = true; break;
@@ -132,6 +134,8 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
     Target t = machine == Machine::Bits16 ? bits16() : bits32();
     t.optimizes = false;
     bool is_forbidden = false;      // /Od was there
+    bool is_for_linker = false;        // /O1 or /O2 was
+    bool is_rebuild = false;        // /NF was: the functions of a module keep their order
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
         if (start == std::string_view::npos) break;
@@ -143,7 +147,8 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         switch (word[1]) {
         case 'A': model_switch(t, rest); break;
         case 'G': code_switch(t, rest); break;
-        case 'O': optimizing_switch(t, rest, is_forbidden); break;
+        case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker); break;
+        case 'N': is_rebuild |= rest == "F"; break;
         case 'F':
             if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
             else if (rest == "Pi") t.floats = Floats::Emulated;
@@ -158,6 +163,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         default: break;
         }
     }
+    if (is_for_linker && !is_rebuild) t.functions_apart = t.pools_texts = true;
     return t;
 }
 

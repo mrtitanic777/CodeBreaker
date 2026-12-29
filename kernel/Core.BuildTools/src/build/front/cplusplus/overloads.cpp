@@ -550,24 +550,8 @@ Expression* Semantics::this_object(Position at) {
 }
 
 Expression* Semantics::field(Expression* object, FieldDeclaration* f, const ClassDeclaration* found_in, Position at) {
-    // The way through unions and structs without a name.
-    std::vector<FieldDeclaration*> way;
-    const std::function<bool(const ClassDeclaration&)> look = [&](const ClassDeclaration& c) {
-        if (f->of == &c) {
-            way.push_back(f);
-            return true;
-        }
-        for (Declaration* d : c.in_order) {
-            auto* const inner = as<FieldDeclaration>(d);
-            if (inner == nullptr || !inner->is_unnamed_record) continue;
-            way.push_back(inner);
-            if (look(*class_of(inner->type))) return true;
-            way.pop_back();
-        }
-        return false;
-    };
-    if (found_in != nullptr) look(*found_in);
-    if (way.empty()) way.push_back(f);
+    const std::vector<FieldDeclaration*> way =
+        found_in != nullptr ? way_to_field(*found_in, *f) : std::vector<FieldDeclaration*>{f};
     for (FieldDeclaration* one : way) {
         auto* const m = unit_.arena.make<MemberExpression>();
         m->object = object;

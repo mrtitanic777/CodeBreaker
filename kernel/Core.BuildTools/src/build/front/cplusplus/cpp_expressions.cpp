@@ -217,6 +217,8 @@ Expression* Cplusplus::primary(Parser& p) {
     case Word::Delete: return read_delete(p, false);
     case Word::Throw: {
         p.take();
+        if (unit_.target.version < 900)
+            unit_.diagnostics.error(t.at, 2290, "C++ 'throw' syntax is reserved for future use");
         auto* const e = p.make<ThrowExpression>(t.at);
         e->type = unit_.types.basic(TypeKind::Void);
         if (p.at(Mark::Semicolon) || p.at(Mark::RightParenthesis) || p.at(Mark::Colon) || p.at(Mark::Comma)) return e;
@@ -925,6 +927,22 @@ Expression* Cplusplus::cast(Parser& p, QualifiedType to, Expression* e, Position
     return means(p).cast(to, e, at);
 }
 Expression* Cplusplus::convert(Parser& p, Expression* e, QualifiedType to, Expressions::For why) {
+    // In the list of a static variable an address stands for a number of the type it leads to, and the other way round.
+    if (why == Expressions::For::Initializer && in_static_list_ && !is_error(e) && !e->type->is_class()) {
+        Expression* const value = p.expressions().value(e);
+        const auto *const from = as<PointerType>(value->type.type), *const wanted = as<PointerType>(to.type);
+        const auto one = [&](const PointerType& pointer, const Type* number) {
+            const Type* to_what = pointer.to.type;
+            while (const auto* const a = as<ArrayType>(to_what)) to_what = a->element.type;
+            return to_what == number && number->is_integer() && number->kind != TypeKind::Enum;
+        };
+        if ((from != nullptr) != (wanted != nullptr) && value->type->is_scalar() && to->is_scalar() &&
+            !means(p).is_null(value)) {
+            if (from != nullptr ? one(*from, to.type) : one(*wanted, value->type.type))
+                return p.expressions().cast(to, value, e->at);
+            return wrong(p, e->at, 2230, "'initializing' : indirection to different types");
+        }
+    }
     return means(p).convert(e, to, why);
 }
 Expression* Cplusplus::test(Parser& p, Expression* e) {

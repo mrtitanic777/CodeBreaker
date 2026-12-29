@@ -181,9 +181,10 @@ private:
     std::unordered_map<const ClassDeclaration*, bool> made_; // of a template, by its tokens
     std::unordered_map<const TemplateDeclaration*, std::vector<Outside>> outside_;
     std::unordered_map<const TemplateDeclaration*, TokenRange> declared_only_; // functions without a body yet
-    std::unordered_set<const Declaration*> seen_;                              // variables whose linkage is settled
-    std::unordered_set<const Expression*> by_this_;                            // members of *this that say no object
-    std::unordered_set<const Expression*> qualified_;                          // ... and name their class: A::m
+    bool in_static_list_ = false;                     // what is read are the first values in { } of a static variable
+    std::unordered_set<const Declaration*> seen_;     // variables whose linkage is settled
+    std::unordered_set<const Expression*> by_this_;   // members of *this that say no object
+    std::unordered_set<const Expression*> qualified_; // ... and name their class: A::m
     TemplateDeclaration* reading_template_ = nullptr;
 };
 

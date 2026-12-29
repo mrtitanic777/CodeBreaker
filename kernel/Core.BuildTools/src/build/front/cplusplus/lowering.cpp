@@ -199,8 +199,13 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
     const auto base_place = [this, self, &c](const ClassDeclaration& base, const Place& at) -> Again {
         return [this, self, &c, &base, at] { return c_.pointer(at_place(self, c, at), c_.pointer_to(base.type)); };
     };
-    const auto field_place = [this, self](FieldDeclaration* m) -> Again {
-        return [this, self, m] { return c_.address(c_.member(c_.at(self()), m)); };
+    const auto field_in = [this, self, &c](FieldDeclaration* m) {
+        Expression* place = c_.at(self());
+        for (FieldDeclaration* const one : way_to_field(c, *m)) place = c_.member(place, one);
+        return place;
+    };
+    const auto field_place = [this, field_in](FieldDeclaration* m) -> Again {
+        return [this, field_in, m] { return c_.address(field_in(m)); };
     };
     const bool constructs = f.special == SpecialMember::Constructor;
     if (!constructs) {
@@ -267,7 +272,7 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
         c_.at_ = i.at;
         if (i.member->is_bit_field) {
             Expression* const v = whole(i.value->value, As::Value);
-            out.push_back(c_.statement(c_.assign(c_.member(c_.at(self()), i.member), v)));
+            out.push_back(c_.statement(c_.assign(field_in(i.member), v)));
             continue;
         }
         const Again where = field_place(i.member);
