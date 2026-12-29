@@ -718,6 +718,13 @@ void ResolveUndefined(Link& link)
         }
         keepgoing = ResolveVFExtdefs(link);
     } while( keepgoing || (link.LinkState & LS_LIBRARIES_ADDED) );
+    if( link.LikeLink32 ) {     /* CodeBreaker: Microsoft's linker misses a library that is not there though nothing is looked for in it */
+        for( file = link.ObjLibFiles; file != nullptr; file = file->next ) {
+            if( (file->flags_file & STAT_LIB_USED) == 0 && CacheOpen(link,  file ) ) {
+                CacheClose(link,  file, 1 );
+            }
+        }
+    }
 
     BurnLibs(link);
     PrintBadTraces(link);

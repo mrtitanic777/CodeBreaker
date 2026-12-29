@@ -3,6 +3,7 @@
 // part of an object. The objects are written here, record by record.
 #include "build/x86link/x86link.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -36,6 +37,7 @@ struct Comdat {
     std::uint8_t place = far_code;
     std::vector<std::size_t> pieces; // the bytes in the first record and in those that go on with it
     std::uint8_t fill = 0;
+    bool is_static = false;
 };
 
 void append_word(Bytes& to, std::size_t value) {
@@ -64,8 +66,12 @@ Bytes object_of(std::string_view segment, const std::vector<std::string_view>& w
     append_record(object, 0x80, header);
     for (const std::string_view name : {std::string_view(), segment, std::string_view("CODE")})
         append_name(names, name);
-    for (const Comdat& c : comdats) append_name(names, c.name);
     append_record(object, 0x96, names);
+    for (const Comdat& c : comdats) {
+        Bytes name;
+        append_name(name, c.name);
+        append_record(object, c.is_static ? 0xCA : 0x96, name);
+    }
 
     const std::size_t pointers = 4 * wanted.size();
     Bytes definition = {0x68}; // on a paragraph, public
@@ -79,22 +85,25 @@ Bytes object_of(std::string_view segment, const std::vector<std::string_view>& w
         start.push_back(0);
         append_record(object, 0x90, start);
     }
-    Bytes externals, data = {1, 0, 0}, fixups;
+    Bytes data = {1, 0, 0}, fixups;
     for (std::size_t i = 0; i < wanted.size(); ++i) {
-        append_name(externals, wanted[i]);
-        externals.push_back(0);
+        Bytes external;
+        const auto own = std::ranges::find_if(comdats, [&](const Comdat& c) { return c.is_static && c.name == wanted[i]; });
+        if (own != comdats.end()) external.push_back(static_cast<std::uint8_t>(own - comdats.begin() + 4)); // (by the number of its name)
+        else append_name(external, wanted[i]);
+        external.push_back(0);
+        append_record(object, own != comdats.end() ? 0xBC : 0x8C, external);
         data.insert(data.end(), 4, std::uint8_t{0});
         fixups.insert(fixups.end(), {0xCC, static_cast<std::uint8_t>(4 * i), 0x56,
                                      static_cast<std::uint8_t>(i + 1)}); // the far address of the external
     }
     data.push_back(0xC3);
-    if (!wanted.empty()) append_record(object, 0x8C, externals);
     append_record(object, 0xA0, data);
     if (!wanted.empty()) append_record(object, 0x9C, fixups);
     for (std::size_t i = 0; i < comdats.size(); ++i) {
         std::size_t offset = 0;
         for (const std::size_t size : comdats[i].pieces) {
-            Bytes comdat = {static_cast<std::uint8_t>(offset == 0 ? 0 : 1), comdats[i].place, 0};
+            Bytes comdat = {static_cast<std::uint8_t>((offset == 0 ? 0 : 1) | (comdats[i].is_static ? 4 : 0)), comdats[i].place, 0};
             append_word(comdat, offset);
             comdat.insert(comdat.end(), {0, static_cast<std::uint8_t>(i + 4)});
             comdat.insert(comdat.end(), size, comdats[i].fill);
@@ -212,6 +221,21 @@ CB_TEST("build.x86link.data_without_a_segment_is_far_data", [] {
     CB_CHECK(holds(made.image, data, 6, 0x22));
     CB_CHECK(code.first != data.first);
     CB_CHECK(made.map.find("FAR_DATA") != std::string::npos);
+});
+
+// (as Microsoft C writes `static` functions with /Gy)
+CB_TEST("build.x86link.a_static_function_of_its_own_is_the_objects", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("static");
+    const Linked made = link_dos(
+        folder, {object_of("ONE_TEXT", {"own"}, true, {{"own", far_code, {4}, 0x11, true}}),
+                 object_of("TWO_TEXT", {"own", "own"}, false, {{"own", far_code, {6, 2}, 0x22, true}}),
+                 object_of("SIX_TEXT", {"own"}, false, {{"own", far_code, {10}, 0x33}})});
+    CB_CHECK_EQ(made.exit_code, 0);
+    CB_CHECK(holds(made.image, pointer(made.image, 0), 4, 0x11));
+    CB_CHECK(holds(made.image, pointer(made.image, 16), 8, 0x22));
+    CB_CHECK(pointer(made.image, 20) == pointer(made.image, 16));
+    CB_CHECK(holds(made.image, pointer(made.image, 32), 10, 0x33));
 });
 
 // Microsoft's compiler writes the two halves of a far address with a fixup each, both with the displacement of what is

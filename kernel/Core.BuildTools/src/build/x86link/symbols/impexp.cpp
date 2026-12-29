@@ -210,10 +210,12 @@ std::vector<entry_export *> ExportsAsLink(Link& link)
     return( all );
 }
 
-// CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8
-static bool IsDecorated( std::string_view full, std::string_view name )
-/*********************************************************************/
+// CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8; with `is_cpp` also as C++ does: ?name@...
+static bool IsDecorated( std::string_view full, std::string_view name, bool is_cpp )
+/*********************************************************************************/
 {
+    if( is_cpp && full.size() > name.size() + 1 && full[0] == '?' && full.substr( 1, name.size() ) == name && full[name.size() + 1] == '@' )
+        return( true );
     if( full.size() <= name.size() || full[0] != '_' || full.substr( 1, name.size() ) != name )
         return( false );
     const std::string_view rest = full.substr( 1 + name.size() );
@@ -233,7 +235,7 @@ void MatchExports(Link& link)
         symbol *found = nullptr;
         bool   is_one = true;
         for( symbol *sym = link.HeadSym; sym != nullptr; sym = sym->next ) {
-            if( (sym->info & SYM_DEFINED) && (sym->info & SYM_STATIC) == 0 && IsDecorated( sym->name.u.ptr, exp->sym->name.u.ptr ) ) {
+            if( (sym->info & SYM_DEFINED) && (sym->info & SYM_STATIC) == 0 && IsDecorated( sym->name.u.ptr, exp->sym->name.u.ptr, link.LikeLink32 ) ) {
                 is_one = ( found == nullptr );
                 found = sym;
             }
@@ -368,34 +370,55 @@ static symbol *GetIATSym(Link& link,  symbol *sym )
     return( SymOp(link,  ST_CREATE, iatname.c_str(), iatname.size() ) );
 }
 
+static void ImportAs(Link& link,  symbol *sym, symbol *iatsym, const length_name *modname, const length_name *extname, ordinal_t ordinal );
+
 void MSImportKeyword(Link& link,  symbol *sym, const length_name *modname, const length_name *extname, ordinal_t ordinal )
 /************************************************************************************************************/
 /* process the MS import keyword definition */
 {
+    if( (sym->info & SYM_DEFINED) == 0 ) {
+        ImportAs(link,  sym, nullptr, modname, extname, ordinal );
+    }
+}
+
+void MSImportAddress(Link& link,  symbol *sym, const length_name *modname, const length_name *extname, ordinal_t ordinal )
+/************************************************************************************************************/
+/* CodeBreaker: the program defines a function of the DLL itself; what asks for __imp_NAME wants the DLL's all the same */
+{
+    symbol          *iatsym;
+
+    iatsym = GetIATSym(link,  sym );
+    if( (iatsym->info & SYM_DEFINED) == 0 ) {
+        const std::string name = std::string( "\x7Fimport of " ) + sym->name.u.ptr;    /* (nobody asks for this one) */
+        ImportAs(link,  SymOp(link,  ST_CREATE, name.c_str(), name.size() ), iatsym, modname, extname, ordinal );
+    }
+}
+
+/* `iatsym`: the symbol of its address, nullptr: the one that belongs to the name */
+static void ImportAs(Link& link,  symbol *sym, symbol *iatsym, const length_name *modname, const length_name *extname, ordinal_t ordinal )
+{
     dll_sym_info    *dll;
 
-    if( (sym->info & SYM_DEFINED) == 0 ) {
-        sym->info |= SYM_DEFINED | SYM_1_DCE_REF;
-        if( link.LinkFlags & LF_STRIP_CODE ) {
-            DefStripImpSym( sym );
-        }
-        SET_SYM_TYPE( sym, SYM_IMPORTED );
-        dll = AllocDLLInfo(link);
-        sym->p.import_dll = dll;
-        if( link.FmtData.type & MK_PE ) {
-            dll->iatsym = GetIATSym(link,  sym );
-            dll->iatsym->info |= SYM_DEFINED | SYM_1_DCE_REF;
-            SET_SYM_TYPE( dll->iatsym, SYM_IMPORTED );
-            dll->iatsym->p.import_dll = nullptr;
-        }
-        dll->m.modnum = AddNameTable(link,  modname->name, modname->len, true, &link.FmtData.u.os2fam.mod_ref_list );
-        if( ordinal == IMP_BY_NAME ) {
-            dll->isordinal = false;
-            dll->u.entry = AddNameTable(link,  extname->name, extname->len, false, &link.FmtData.u.os2fam.imp_tab_list );
-        } else {
-            dll->isordinal = true;
-            dll->u.ordinal = ordinal;
-        }
+    sym->info |= SYM_DEFINED | SYM_1_DCE_REF;
+    if( link.LinkFlags & LF_STRIP_CODE ) {
+        DefStripImpSym( sym );
+    }
+    SET_SYM_TYPE( sym, SYM_IMPORTED );
+    dll = AllocDLLInfo(link);
+    sym->p.import_dll = dll;
+    if( link.FmtData.type & MK_PE ) {
+        dll->iatsym = ( iatsym != nullptr ) ? iatsym : GetIATSym(link,  sym );
+        dll->iatsym->info |= SYM_DEFINED | SYM_1_DCE_REF;
+        SET_SYM_TYPE( dll->iatsym, SYM_IMPORTED );
+        dll->iatsym->p.import_dll = nullptr;
+    }
+    dll->m.modnum = AddNameTable(link,  modname->name, modname->len, true, &link.FmtData.u.os2fam.mod_ref_list );
+    if( ordinal == IMP_BY_NAME ) {
+        dll->isordinal = false;
+        dll->u.entry = AddNameTable(link,  extname->name, extname->len, false, &link.FmtData.u.os2fam.imp_tab_list );
+    } else {
+        dll->isordinal = true;
+        dll->u.ordinal = ordinal;
     }
 }
 

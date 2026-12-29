@@ -373,7 +373,7 @@ static void ProcModuleEnd(Link& link)
     }
 }
 
-static void AddNames(Link& link)
+static void AddNames(Link& link, bool are_local)
 /***************************
  * Process NAMES record
  */
@@ -386,6 +386,9 @@ static void AddNames(Link& link)
         name_len = *link.ObjBuff++;
         entry = static_cast<list_of_names **>( AllocNode(link,  link.NameNodes ) );
         *entry = MakeListName(link,  reinterpret_cast<char *>( link.ObjBuff ), name_len );
+        if( are_local ) {
+            link.LocalNames.insert( GetNumNodes( link.NameNodes ) );
+        }
     }
 }
 
@@ -692,8 +695,14 @@ static void UseSymbols(Link& link,  bool static_sym, bool iscextdef )
     }
     while( link.ObjBuff < link.EOObjRec ) {
         if( iscextdef ) {
-            lnptr = FindName(link,  GetIdx(link) );
-            sym = RefISymbol(link,  lnptr->name );
+            /* CodeBreaker: a static function that Microsoft C put into a COMDAT is reached by a name of the object itself */
+            const unsigned index = GetIdx(link);
+            lnptr = FindName(link,  index );
+            if( link.LocalNames.contains( index ) ) {
+                sym = SymOp(link,  ST_CREATE_REFERENCE | ST_STATIC, lnptr->name, std::strlen( lnptr->name ) );
+            } else {
+                sym = RefISymbol(link,  lnptr->name );
+            }
         } else {
             sym_len = *link.ObjBuff++;
             if( sym_len == 0 ) {
@@ -1129,8 +1138,10 @@ static void Pass1Cmd(Link& link,  byte cmd )
         Comment(link);
         break;
     case CMD_LLNAMES:
+        AddNames(link, true );
+        break;
     case CMD_LNAMES:
-        AddNames(link);
+        AddNames(link, false );
         break;
     case CMD_SEGD32:
         link.ObjFormat |= OBJ_FMT_MS_386;
