@@ -49,7 +49,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 
 // The functions of the module, as offsets in its code section.
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
-                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0;
+                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -80,6 +80,11 @@ Bytes emu_main_text() {
     // writes `mov al,7 ; ret` 52 bytes into the page at 0 and a `jmp` there at its start, past the zeros a block of them would end in
     emu_place(t, kLate, {0x55, 0x8B, 0xEC, 0xC7, 0x05, 0x34, 0x00, 0x00, 0x00, 0xB0, 0x07, 0xC3, 0x00, 0xC7, 0x05, 0x00, 0x00, 0x00, 0x00, 0xEB, 0x32, 0x00, 0x00,
                          0x31, 0xC0, 0xFF, 0xD0, 0x5D, 0xC3});
+    // three calls of an import that is said to remove nothing: push 1 / call / ret        push 2 / push 1 / call / lea eax,[esp+8] / add esp,8 / ret
+    // push 1 / call / pop ecx / ret
+    emu_place(t, kLeft, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0xC3});
+    emu_place(t, kRemovedLater, {0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0xC3});
+    emu_place(t, kPopped, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0xC3});
     return t;
 }
 
@@ -381,6 +386,20 @@ CB_TEST("emulate.emulator.a_run_that_does_not_end_is_truncated_at_the_cap", [] {
     CB_CHECK(g.record.governed);
     CB_CHECK(g.record.insn_count < 100);
     CB_CHECK(governed.governor().n >= 20);   // what the run took is counted against the function
+});
+
+// wsprintfA removes nothing: its caller does, at once or a little later. Only a caller that never does has the stand-in do it.
+CB_TEST("emulate.emulator.what_a_caller_takes_off_later_is_not_taken_off_twice", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    for (const std::uint32_t function : {kLeft, kRemovedLater, kPopped}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+    }
 });
 
 CB_TEST("emulate.emulator.a_fault_is_the_traces_exit_not_an_exception", [] {

@@ -4,6 +4,7 @@
 #include "core/text.hpp"
 
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -94,7 +95,33 @@ static bool entered(const Run *r, uint64_t entry, int64_t pushed) {
     return ucl().mem_read(r->uc, back - 5, &call, 1) == UC_ERR_OK && call == 0xE8 && read32(r->uc, back - 4, distance) && uint32_t(back + distance) == uint32_t(entry);
 }
 
-int64_t callee_pops(const Run *r, uint64_t ret) {
+// Whether what follows a call takes `given` bytes off the stack before anything else is done with it: pop ecx for four each, or add esp behind a few
+// instructions that a compiler put between (lea eax,[esp+0Ch] / add esp,0Ch).
+static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
+    uint8_t after[32];
+    if (given == 0 || ucl().mem_read(r->uc, ret, after, sizeof after) != UC_ERR_OK)
+        return false;
+    cs_insn *insn = nullptr;
+    const size_t got = csl().disasm(decoder(), after, sizeof after, ret, 6, &insn);
+    int64_t popped = 0;
+    bool removes = false;
+    for (size_t k = 0; k < got && !removes; k++) {
+        const char *mn = insn[k].mnemonic, *what = insn[k].op_str;
+        if (!strcmp(mn, "pop") && !strcmp(what, "ecx")) {
+            popped += 4;
+            removes = popped == given;
+        } else if (!strcmp(mn, "add") && starts(what, "esp, ")) {
+            removes = strtoll(what + 5, nullptr, 0) == given - popped;
+            break;
+        } else if (!strcmp(mn, "push") || !strcmp(mn, "pop") || !strcmp(mn, "call") || !strcmp(mn, "leave") || starts(mn, "ret") || mn[0] == 'j' || starts(what, "esp"))
+            break;
+    }
+    if (got)
+        csl().free(insn, got);
+    return removes;
+}
+
+int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     uc_engine *uc = r->uc;
     uint8_t after[3], before[64];
     if (ucl().mem_read(uc, ret, after, 3) != UC_ERR_OK)
@@ -112,7 +139,9 @@ int64_t callee_pops(const Run *r, uint64_t ret) {
     if (known.size() > 20000)
         known.clear();
     const int64_t given = p.saved && entered(r, ret - p.entry, p.all) ? p.all - p.saved : p.all;
-    return given <= 64 ? given : 0;
+    if (given > 64 || (removes_none && caller_removes(r, ret, given)))
+        return 0;
+    return given;
 }
 
 // What a call that ends at `ret` was given on the stack, by the 64 bytes before that.

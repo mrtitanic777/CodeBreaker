@@ -51,7 +51,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
             const int64_t told = by_call && r->pad_count ? r->pad_count(ret, callback ? -hit - 1 : -1) : -1;
-            int64_t pops = told >= 0 ? 4 * told : callee_pops(r, ret);
+            int64_t pops = told >= 0 ? 4 * told : callee_pops(r, ret, argc_known && !by_call);
             if (pops || told >= 0)
                 cleanup = pops;
         }

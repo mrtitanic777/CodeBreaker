@@ -51,6 +51,7 @@ enum class Mop : std::uint8_t {
     CallLabel,        // of the function's own code at `label`
     Raw,              // `bytes`, then the operand a with `extension` in the place of its register
     JumpAway,         // to the function `symbol`, which returns for this one
+    Float,            // of the coprocessor, as Raw: a, when there is one, has `size` bytes and is only read, or only written. They stay in their order.
 };
 
 enum class Condition : std::uint8_t {
@@ -91,9 +92,9 @@ struct Ins {
     std::vector<std::uint8_t> places;    // ... and the bytes, when it has some
     SymbolId symbol = 0;            // Call
     RegSet takes = 0;               // Call, Raw: the registers it is given values in; Return, ReturnPart: those the result is in
-    RegSet changes = 0;             // Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
+    RegSet changes = 0;             // Float: EAX, when it leaves a comparison in the flags by way of it. Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
-    std::vector<std::uint8_t> bytes;    // Raw
+    std::vector<std::uint8_t> bytes;    // Raw, Float
     struct Patch {                  // ... `size` of them: a number, or an address of `symbol`, `relative` to the byte behind it
         std::size_t at = 0;
         bool relative = false;

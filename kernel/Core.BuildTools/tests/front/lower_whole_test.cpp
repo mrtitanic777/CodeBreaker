@@ -115,6 +115,21 @@ CB_TEST("front_lower_whole.ends_that_differ_in_their_bytes_are_not_joined", [] {
     CB_CHECK_EQ(calls, 2);
 });
 
+// What is no float has registers beside those that are; what the coprocessor reads or writes is in memory.
+CB_TEST("front_lower_whole.a_function_with_floats_has_variables_in_registers", [] {
+    const std::string sum = "double f(double *p, int n) { double s = 0; int i; for (i = 0; i < n; i++) s += p[i]; return s; }";
+    const std::string count = "int f(float *p, int n, float limit) { int i, c = 0; for (i = 0; i < n; i++) if (p[i] > limit) c++; else if (p[i] == limit) c += 100; return c; }";
+    for (const std::string& source : {sum, count})
+        for (const char* how : {"/O2", "/O1", "/Ox"}) {
+            const Made m = made_of(source, {how});
+            CB_CHECK(!m.code().empty());
+            CB_CHECK(m.code().size() + 10 < made_of(source, {"/Od"}).code().size());
+            CB_CHECK(m.holds({0xF6, 0xC4}) == (source == count));      // test ah,...: right behind fnstsw ax
+        }
+    // the number is in memory before it is loaded
+    CB_CHECK(made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x44, 0x24}) || made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x45}));
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));

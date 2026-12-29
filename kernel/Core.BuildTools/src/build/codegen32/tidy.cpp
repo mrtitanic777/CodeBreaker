@@ -11,7 +11,7 @@ namespace {
 
 constexpr bool has_other_effects(Mop op) {
     switch (op) {
-    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::ReturnPart: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: case Mop::Raw: return true;
+    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::ReturnPart: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: case Mop::Raw: case Mop::Float: return true;
     default: return false;
     }
 }

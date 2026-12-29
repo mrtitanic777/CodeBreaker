@@ -236,6 +236,18 @@ private:
         i.bytes = std::move(bytes);
         i.extension = extension;
     }
+    // The same of the coprocessor.
+    void floating(std::vector<std::uint8_t> bytes, Operand a = {}, int extension = 0) {
+        const bool four = bytes[0] == 0xD8 || bytes[0] == 0xD9 || bytes[0] == 0xDB;
+        Ins& i = emit(Mop::Float, a, {}, four ? 4 : 8);
+        i.bytes = std::move(bytes);
+        i.extension = extension;
+    }
+    // Its last comparison: the flags are of `mask` and what it said. EAX is lost.
+    void flags_of_float(int mask) {
+        floating({0xDF, 0xE0, 0xF6, 0xC4, static_cast<std::uint8_t>(mask)});      // fnstsw ax; test ah,mask
+        code_.back().changes = bit(EAX);
+    }
     void label(int n) { emit(Mop::Label).label = n; }
     void jump(int n) { emit(Mop::Jump).label = n; }
     void jump_if(Condition c, int n) {
@@ -339,14 +351,15 @@ private:
         return -size_;
     }
     // A place for a value that waits; they are free again at the end of the statement.
-    int temporary(int size) {
+    // `of_float`: the coprocessor reads or writes it, so that it can be in no register.
+    int temporary(int size, bool of_float = false) {
         size = (size + 3) & ~3;
         for (Waiting& w : waiting_)
-            if (!w.taken && w.size == size && !is_shortened_) {      // (else each gets a register for itself)
+            if (!w.taken && w.size == size && (!is_shortened_ || (of_float && w.of_float))) {      // (else each gets a register for itself)
                 w.taken = true;
                 return w.offset;
             }
-        waiting_.push_back({size, room(size), true});
+        waiting_.push_back({size, room(size), true, of_float});
         return waiting_.back().offset;
     }
     Node* address_kept_at(int offset) {
@@ -424,7 +437,7 @@ private:
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
             if (l.parts.empty()) continue;
-            if (l.parts[0].reg == kNoReg) raw({static_cast<std::uint8_t>(l.size == 4 ? 0xD9 : 0xDD)}, frame(offsets_[i]), 3);
+            if (l.parts[0].reg == kNoReg) floating({static_cast<std::uint8_t>(l.size == 4 ? 0xD9 : 0xDD)}, frame(offsets_[i]), 3);
             else if (l.parts[0].reg == EBP) {      // (what MakeFrame pushed)
                 emit(Mop::Push, frame(0));
                 raw({0x8F}, frame(offsets_[i]));
@@ -512,7 +525,7 @@ private:
         if (f_.passing != nullptr && !in_usual_place(f_.passing->result, f_.result, result_bytes(f_.result, f_.result_size))) {
             const Parts& to = f_.passing->result;
             if (is_float(f_.result)) {
-                raw({static_cast<std::uint8_t>(f_.result == Type::F32 ? 0xD9 : 0xDD)}, frame(result_waits_), 3);
+                floating({static_cast<std::uint8_t>(f_.result == Type::F32 ? 0xD9 : 0xDD)}, frame(result_waits_), 3);
                 load_parts(to, result_waits_);
             } else if (to.size() == 1 && !to[0].high) emit(Mop::Mov, in(to[0].reg), in(EAX));
             else {
@@ -1108,11 +1121,10 @@ private:
         if (n->type == Type::U64) {      // (from 2^63 on: less it, and then its bit)
             const int small = labels_++, end = labels_++;
             const Operand limit = memory(kNoReg, 0, f_.number(9223372036854775808.0, false));
-            raw({0xDC}, limit, 2);       // fcom
-            raw({0xDF, 0xE0});           // fnstsw ax
-            raw({0xF6, 0xC4, 0x01});     // test ah,1
+            floating({0xDC}, limit, 2);       // fcom
+            flags_of_float(1);
             jump_if(Condition::NotEqual, small);
-            raw({0xDC}, limit, 4);       // fsub
+            floating({0xDC}, limit, 4);       // fsub
             call("_ftol");
             emit(Mop::Xor, in(EDX), codegen32::number(std::numeric_limits<std::int32_t>::min()));
             jump(end);
@@ -1127,19 +1139,19 @@ private:
     // --- floats: the value on the processor's stack ---
     Operand float_leaf(const Node* n) const { return n->op == Op::Number ? memory(kNoReg, 0, f_.number(n->number, n->type == Type::F32)) : direct(n->a); }
     void load_float(const Operand& o, Type t) {
-        raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, 0);
+        floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, 0);
         ++depth_;
     }
     void store_float(const Operand& o, Type t, bool pops) {
-        raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, pops ? 3 : 2);
+        floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, pops ? 3 : 2);
         if (pops) --depth_;
     }
     void load_whole(const Operand& o, bool eight) {
-        raw({static_cast<std::uint8_t>(eight ? 0xDF : 0xDB)}, o, eight ? 5 : 0);
+        floating({static_cast<std::uint8_t>(eight ? 0xDF : 0xDB)}, o, eight ? 5 : 0);
         ++depth_;
     }
     int float_aside() {
-        const int t = temporary(8);
+        const int t = temporary(8, true);
         store_float(frame(t), Type::F64, true);
         return t;
     }
@@ -1154,7 +1166,7 @@ private:
         }
         case Op::Assign: assign(n, true); return;
         case Op::Update: update(n, true); return;
-        case Op::Negate: floats(n->a); return raw({0xD9, 0xE0});
+        case Op::Negate: floats(n->a); return floating({0xD9, 0xE0});
         case Op::Add: case Op::Sub: case Op::Mul: case Op::Div: return arithmetic_of_floats(n);
         case Op::Choose: {
             const int other = labels_++, end = labels_++;
@@ -1177,7 +1189,7 @@ private:
         const Node *a = n->a, *b = n->b;
         if (commutes(n->op) && is_float_leaf(a) && !is_float_leaf(b)) std::swap(a, b);
         const int code = n->op == Op::Add ? 0 : n->op == Op::Mul ? 1 : n->op == Op::Sub ? 4 : 6;      // (one more: the other way round)
-        const auto with = [&](const Operand& o, Type t, int c) { raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, c); };
+        const auto with = [&](const Operand& o, Type t, int c) { floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, c); };
         if (is_float_leaf(b)) {
             floats(a);
             return with(float_leaf(b), b->type, code);
@@ -1193,7 +1205,7 @@ private:
             return with(frame(t), Type::F64, commutes(n->op) ? code : code + 1);
         }
         floats(b);
-        raw({0xDE, static_cast<std::uint8_t>(n->op == Op::Add ? 0xC1 : n->op == Op::Mul ? 0xC9 : n->op == Op::Sub ? 0xE9 : 0xF9)});
+        floating({0xDE, static_cast<std::uint8_t>(n->op == Op::Add ? 0xC1 : n->op == Op::Mul ? 0xC9 : n->op == Op::Sub ? 0xE9 : 0xF9)});
         --depth_;
     }
     void float_of(const Node* n) {
@@ -1201,7 +1213,7 @@ private:
         if (is_float(a->type)) {
             floats(a);
             if (n->type == Type::F32 && a->type == Type::F64 && f_.exact_floats) {      // (Microsoft's compiler does so with /Op only)
-                const int t = temporary(4);
+                const int t = temporary(4, true);
                 store_float(frame(t), Type::F32, true);
                 load_float(frame(t), Type::F32);
             }
@@ -1214,14 +1226,14 @@ private:
                 const int end = labels_++;
                 emit(Mop::Cmp, frame(t + 4), codegen32::number(0));
                 jump_if(Condition::GreaterEqual, end);
-                raw({0xDC}, memory(kNoReg, 0, f_.number(18446744073709551616.0, false)), 0);
+                floating({0xDC}, memory(kNoReg, 0, f_.number(18446744073709551616.0, false)), 0);
                 label(end);
             }
             return;
         }
         const Reg r = size_of(a->type) == 4 ? ints(a) : converted(f_.make(Op::Cast, Type::I32, const_cast<Node*>(a)));
         const bool wide = a->type == Type::U32;
-        const int t = temporary(wide ? 8 : 4);
+        const int t = temporary(wide ? 8 : 4, true);
         emit(Mop::Mov, frame(t), in(r));
         release(r);
         if (wide) emit(Mop::Mov, frame(t + 4), codegen32::number(0));
@@ -1230,7 +1242,7 @@ private:
     void mathematics(const Node* n) {
         const auto one = [&](std::initializer_list<std::uint8_t> after) {
             floats(n->a);
-            raw(after);
+            floating(after);
         };
         switch (n->math) {
         case Math::Fabs: return one({0xD9, 0xE1});
@@ -1249,10 +1261,10 @@ private:
             const int t = float_aside();
             floats(n->b);
             load_float(frame(t), Type::F64);
-            raw({0xD9, 0xC9});       // fxch: the first below the second
+            floating({0xD9, 0xC9});       // fxch: the first below the second
             --depth_;
         }
-        if (n->math == Math::Atan2) return raw({0xD9, 0xF3});
+        if (n->math == Math::Atan2) return floating({0xD9, 0xF3});
         nothing_is_live();
         call(kNames[static_cast<std::size_t>(n->math)]);
     }
@@ -1350,7 +1362,7 @@ private:
             release(o);
             const bool again = wanted && n->type == Type::F32 && f_.exact_floats;
             if (again) {
-                const int t = temporary(4);
+                const int t = temporary(4, true);
                 store_float(o, n->type, false);
                 store_float(frame(t), Type::F32, true);
                 load_float(frame(t), Type::F32);
@@ -1539,8 +1551,8 @@ private:
         const Condition c = when ? Condition::NotEqual : Condition::Equal;
         if (is_float(n->type)) {
             floats(n);
-            raw({0xD9, 0xE4});             // ftst
-            raw({0xDD, 0xD8});             // fstp st(0)
+            floating({0xD9, 0xE4});             // ftst
+            floating({0xDD, 0xD8});             // fstp st(0)
             --depth_;
             return on_flags(0x40, when ? Condition::Equal : Condition::NotEqual, to);
         }
@@ -1563,15 +1575,14 @@ private:
     // The flags of the last comparison of floats: jumps when those of `mask` are as `c` says.
     void on_flags(int mask_of, Condition c, int to) {
         if (live_ & bit(EAX)) throw std::logic_error("EAX is not free for the flags");
-        raw({0xDF, 0xE0});                 // fnstsw ax
-        raw({0xF6, 0xC4, static_cast<std::uint8_t>(mask_of)});      // test ah,...
+        flags_of_float(mask_of);
         jump_if(c, to);
     }
     void compare_floats(const Node* n, int to, bool when) {
         const Node *a = n->a, *b = n->b;
         Relation r = n->relation;
         const auto with = [&](const Operand& o, Type t) {
-            raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, 3);
+            floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, 3);
             --depth_;
         };
         if (is_float_leaf(b)) {
@@ -1585,7 +1596,7 @@ private:
             floats(a);
             if (can_wait_on_stack(b)) {
                 floats(b);
-                raw({0xDE, 0xD9});         // fcompp: the second with the first
+                floating({0xDE, 0xD9});         // fcompp: the second with the first
                 depth_ -= 2;
             } else {
                 const int t = float_aside();
@@ -1757,7 +1768,7 @@ private:
     }
     // The value of an argument kept in the frame, as a node that loads it.
     Node* kept(const Node* n) {
-        const int t = temporary(std::max(size_of(n->type), 4));
+        const int t = temporary(std::max(size_of(n->type), 4), is_float(n->type));
         Node* at = f_.make(Op::LocalAddress, Type::U32);
         at->value = t;
         assign(f_.make(Op::Assign, n->type, at, const_cast<Node*>(n)), false);
@@ -1880,7 +1891,7 @@ private:
     void load_arguments(const Passing& p, const std::vector<Node*>& arguments, int place) {
         const std::size_t count = std::min(arguments.size(), p.arguments.size());
         for (std::size_t i = count; i-- > 0;)      // (the first is on top)
-            if (!p.arguments[i].empty() && p.arguments[i][0].reg == kNoReg) raw({static_cast<std::uint8_t>(arguments[i]->type == Type::F32 ? 0xD9 : 0xDD)}, float_leaf(arguments[i]), 0);
+            if (!p.arguments[i].empty() && p.arguments[i][0].reg == kNoReg) floating({static_cast<std::uint8_t>(arguments[i]->type == Type::F32 ? 0xD9 : 0xDD)}, float_leaf(arguments[i]), 0);
         if (place != 0 && p.record != kNoReg) emit(Mop::Lea, in(p.record), frame(place));
         for (const int turn : {0, 1, 2})      // (AH after AL, which is loaded with its whole register; EBP last)
             for (std::size_t i = 0; i < count; ++i) {
@@ -1922,7 +1933,7 @@ private:
         if (p.result.size() == 1 && !p.result[0].high && !is_float(type)) return static_cast<void>(emit(Mop::Mov, in(EAX), in(p.result[0].reg)));
         const int t = temporary(8);
         store_parts(p.result, t);
-        if (is_float(type)) return raw({static_cast<std::uint8_t>(type == Type::F32 ? 0xD9 : 0xDD)}, frame(t), 0);
+        if (is_float(type)) return floating({static_cast<std::uint8_t>(type == Type::F32 ? 0xD9 : 0xDD)}, frame(t), 0);
         emit(Mop::Mov, in(EAX), frame(t));
         if (is_long(type)) emit(Mop::Mov, in(EDX), frame(t + 4));
     }
@@ -2070,14 +2081,14 @@ private:
         }
         case Op::Call: case Op::InPlace:
             calls(n);
-            if (is_float(n->type)) raw({0xDD, 0xD8});
+            if (is_float(n->type)) floating({0xDD, 0xD8});
             return;
         default: break;
         }
         if (n->type == Type::Record) release(record(n));
         else if (is_float(n->type)) {
             floats(n);
-            raw({0xDD, 0xD8});
+            floating({0xDD, 0xD8});
             --depth_;
         } else if (is_long(n->type)) release(pairs(n));
         else release(ints(n));
@@ -2110,13 +2121,13 @@ private:
             const bool there = s.value != nullptr && f_.result != Type::Void && !(f_.result == Type::Record && by_pointer());
             const bool eight = is_long(f_.result) || (f_.result == Type::Record && f_.result_size == 8);
             const int t = there || s.value != nullptr ? temporary(8) : 0;
-            if (there && is_float(f_.result)) raw({0xDD}, frame(t), 3);
+            if (there && is_float(f_.result)) floating({0xDD}, frame(t), 3);
             else if (t != 0) {
                 emit(Mop::Mov, frame(t), in(EAX));
                 if (eight) emit(Mop::Mov, frame(t + 4), in(EDX));
             }
             unwind(-1);
-            if (there && is_float(f_.result)) raw({0xDD}, frame(t), 0);
+            if (there && is_float(f_.result)) floating({0xDD}, frame(t), 0);
             else if (t != 0) {
                 emit(Mop::Mov, in(EAX), frame(t));
                 if (eight) emit(Mop::Mov, in(EDX), frame(t + 4));
@@ -2278,7 +2289,7 @@ private:
 
     struct Waiting {
         int size, offset;
-        bool taken;
+        bool taken, of_float;
     };
 
     Function& f_;

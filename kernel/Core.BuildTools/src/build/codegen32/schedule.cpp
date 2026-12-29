@@ -67,7 +67,7 @@ Reg index_of(const Operand& o) { return o.local >= 0 && o.base != kNoReg && o.sc
 const Operand* address_in(const Ins& i) { return i.a.is_memory() ? &i.a : i.b.is_memory() ? &i.b : nullptr; }
 bool moves_stack(const Ins& i) { return i.op == Mop::Push || i.op == Mop::Pop; }
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
-bool ends_region(const Ins& i) { return i.op == Mop::Label || i.op == Mop::Raw || ends_block(i.op); }      // (what bytes do is not told in full)
+bool ends_region(const Ins& i) { return i.op == Mop::Label || i.op == Mop::Raw || i.op == Mop::Float || ends_block(i.op); }      // (what bytes do is not told in full)
 
 Footprint footprint_of(const Ins& i, const Unit& u) {
     Footprint f;
