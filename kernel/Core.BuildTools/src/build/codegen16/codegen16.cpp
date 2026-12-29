@@ -13,6 +13,7 @@
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/originals.hpp"
 #include "build/codegen16/repeated.hpp"
+#include "build/codegen16/shared_numbers.hpp"
 #include "build/codegen16/shorter.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/spill.hpp"
@@ -274,7 +275,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
     tidy(body, facts, f.favour_size, f.processor >= 3);
-    for (int round = 0; f.shortest && round < 4 && shorten(body, facts); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
+    for (int round = 0; f.shortest && round < 4 && shorten(body, facts, f.processor); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
+    if (f.shortest) share_numbers(body, f.processor);
     return {std::move(body), std::move(locals)};
 }
 
@@ -490,19 +492,19 @@ MachineCode make_code(Function& f) {
 // The shortest code for a function whose C is not the original's own (Function::shortest).
 Result shortest(const Function& function) {
     Result best;
-    const auto attempt_with = [&](bool further, bool originals, bool every_local) {
-        Function f = copy_of(function);
     std::uint32_t chains = 0;
     int chains_found = 0;
+    const auto attempt_with = [&](bool further, bool originals, bool every_local) {
+        Function f = copy_of(function);
+        f.chains = chains;
         f.shortest = further;
         f.uses_originals = originals;
-        f.chains = chains;
         f.tries_every_local = every_local;
         try {
             MachineCode made = make_code(f);
+            chains_found = f.chains_found;
             if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;
             best = {true, std::move(made), {}};
-            chains_found = f.chains_found;
             return true;
         } catch (const std::exception& e) {
             if (!best.made) best.why = e.what();
@@ -510,8 +512,6 @@ Result shortest(const Function& function) {
         }
     };
     attempt_with(true, false, false);
-    const bool originals = attempt_with(true, true, false);
-    if (best.made) attempt_with(true, originals, true);
     // all chains of tests as switches or none, then each the other way
     chains = ~0U;
     if (!attempt_with(true, false, false)) chains = 0;
@@ -521,6 +521,8 @@ Result shortest(const Function& function) {
         chains ^= 1U << n;
         if (!attempt_with(true, false, false)) chains ^= 1U << n;
     }
+    const bool originals = attempt_with(true, true, false);
+    if (best.made) attempt_with(true, originals, true);
     else attempt_with(false, false, false);
     return best;
 }

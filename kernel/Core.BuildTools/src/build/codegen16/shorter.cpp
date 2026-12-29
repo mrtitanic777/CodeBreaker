@@ -20,7 +20,7 @@ bool ends_block(const Ins& ins) {
 
 class Shortener {
 public:
-    Shortener(Body& body, const LocalFacts& locals) : code_(body.code), labels_(body.labels), locals_(locals) {}
+    Shortener(Body& body, const LocalFacts& locals, int processor) : code_(body.code), labels_(body.labels), processor_(processor), locals_(locals) {}
 
     bool run() {
         bool changed = false;
@@ -30,7 +30,7 @@ public:
             removed_ = 0;
             for (std::size_t i = 0; i < code_.size();) {
                 next_ = i + 1;
-                again = use_directly(i) || test_halves(i) || into_address(i) || tested_already(i) || load_together(i) || again;
+                again = use_directly(i) || test_halves(i) || into_address(i) || straight_to(i) || address_itself(i) || tested_already(i) || taken_twice(i) || made_to_be_tested(i) || test_together(i) || load_together(i) || again;
                 i = next_;
             }
             changed = changed || again;
@@ -154,14 +154,125 @@ private:
     }
     bool wanted_after(std::size_t at, Reg r, const Effects& e) const { return wanted(at, r) && !among(e.writes, r); }
 
+    // `lea ax,[si+2]; mov bx,ax`: the address goes to BX at once.
+    bool straight_to(std::size_t i) {
+        if (i + 1 >= code_.size() || code_[i].op != Mop::Lea || code_[i].size != 2 || !is_word_register(code_[i].a)) return false;
+        const Ins& copy = code_[i + 1];
+        if (copy.op != Mop::Mov || copy.size != 2 || !is_word_register(copy.a) || !(copy.b == code_[i].a) || wanted(i + 1, copy.b.reg)) return false;
+        code_[i].a = copy.a;
+        drop(i + 1, i);
+        return true;
+    }
+
+    // `lea bx,[si+2]; mov ax,[es:bx]`: what is read through BX is read through SI, when that is shorter.
+    bool address_itself(std::size_t i) {
+        const Ins& load = code_[i];
+        const Operand& x = load.b;
+        if (load.op != Mop::Lea || load.size != 2 || !is_word_register(load.a) || !x.is_memory() || x.local >= 0 || x.symbol != 0 || x.index != kNoReg) return false;
+        const Reg r = load.a.reg, from = x.base;
+        if (from == r || (from != SI && from != DI && from != BX)) return false;
+        const std::int32_t by = x.value;
+        const auto room = [](std::int32_t v) { return v == 0 ? 0 : v >= -128 && v < 128 ? 1 : 2; };
+        const auto stepped = [&](const Operand& m) { return static_cast<std::int16_t>(m.value + by); };
+        int longer = 0;
+        std::vector<Operand*> uses;
+        for (std::size_t k = i + 1; k < code_.size(); ++k) {
+            Ins& use = code_[k];
+            if (ends_block(use)) return false;
+            const Effects e = effects_of(use);
+            if (among(e.reads, r)) {
+                Operand* m = nullptr;
+                for (Operand* o : {&use.a, &use.b}) {
+                    if (o->is_memory() && o->base == r && o->index == kNoReg && o->local < 0 && o->symbol == 0) m = o;
+                    else if (o->is_register() && o->reg == r && !(o == &use.a && (use.op == Mop::Mov || use.op == Mop::Les) && o->part == Operand::Part::Word)) return false;
+                }
+                if (!m || use.c.kind != Operand::Kind::None || use.op == Mop::Lea) return false;
+                longer += room(stepped(*m)) - room(static_cast<std::int16_t>(m->value));
+                uses.push_back(m);
+            }
+            if (among(e.writes, r) || !wanted(k, r)) {
+                if (uses.empty() || longer >= 2 + room(by)) return false;
+                for (Operand* m : uses) {
+                    m->value = stepped(*m);
+                    m->base = from;
+                }
+                drop(i, k);
+                return true;
+            }
+            if (among(e.writes, from)) return false;
+        }
+        return false;
+    }
+
+    // It jumps when a value is 0, or when it is not, and nothing else asks for the flags.
+    bool asks_for_zero(std::size_t i) const {
+        return i < code_.size() && code_[i].op == Mop::JumpIf && (code_[i].condition == Condition::Equal || code_[i].condition == Condition::NotEqual) && !wanted(i, FLAGS);
+    }
+    static bool tests(const Ins& ins, const Operand& r, int size) { return (ins.op == Mop::Or || ins.op == Mop::Test) && ins.size == size && ins.a == r && ins.b == r; }
+
     // `or ax,dx; or ax,ax`: the first gives the flags of the second.
     bool tested_already(std::size_t i) {
         if (i + 1 >= code_.size()) return false;
-        const Ins &work = code_[i], &test = code_[i + 1];
-        // (two registers only: `and` and `xor` with a number may still get another form, whose flags are others)
-        if (work.op != Mop::Or || work.size != 2 || !is_word_register(work.a) || !is_word_register(work.b) || work.a == work.b) return false;
-        if ((test.op != Mop::Or && test.op != Mop::Test) || test.size != work.size || !(test.a == work.a) || !(test.b == work.a)) return false;
+        const Ins& work = code_[i];
+        if (!work.a.is_register() || is_segment(work.a.reg) || work.size > 2 || !tests(code_[i + 1], work.a, work.size)) return false;
+        const bool same_flags = (work.op == Mop::Or || work.op == Mop::And || work.op == Mop::Xor) && !work.b.is_immediate() && !(work.a == work.b);   // (with a number it may still get another form)
+        const bool same_zero = same_flags || work.op == Mop::Neg || work.op == Mop::Add || work.op == Mop::Sub;
+        if (!same_flags && !(same_zero && asks_for_zero(i + 2))) return false;
         drop(i + 1, i);
+        return true;
+    }
+
+    // `sbb ax,ax; neg ax; jz`: the value is the carry, for which it is asked itself.
+    bool made_to_be_tested(std::size_t i) {
+        if (i + 2 >= code_.size() || code_[i].op != Mop::Sbb || !is_word_register(code_[i].a) || !(code_[i].a == code_[i].b)) return false;
+        const Operand r = code_[i].a;
+        std::size_t last = i + 1;
+        if (code_[last].op == Mop::Neg && code_[last].size == 2 && code_[last].a == r) ++last;
+        if (last < code_.size() && tests(code_[last], r, 2)) ++last;
+        if (last == i + 1 || !asks_for_zero(last) || wanted(last, r.reg)) return false;
+        code_[last].condition = code_[last].condition == Condition::Equal ? Condition::AboveEqual : Condition::Below;
+        for (std::size_t n = last - i; n > 1; --n) {
+            code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+            ++removed_;
+        }
+        drop(i, i);
+        return true;
+    }
+
+    // `cmp word [m+2],0; jnz a; cmp word [m],0; jnz a`, either half first: one comparison of 4 bytes.
+    bool test_together(std::size_t i) {
+        if (processor_ < 3 || i + 3 >= code_.size()) return false;
+        const auto is_test = [](const Ins& ins) { return ins.op == Mop::Cmp && ins.size == 2 && ins.a.is_memory() && !ins.a.is_volatile && ins.b.is_constant() && ins.b.value == 0; };
+        const Ins &one = code_[i], &away = code_[i + 1], &other = code_[i + 2], &last = code_[i + 3];
+        if (!is_test(one) || !is_test(other) || away.op != Mop::JumpIf || away.condition != Condition::NotEqual || !asks_for_zero(i + 3)) return false;
+        const bool same_way = last.condition == Condition::NotEqual ? last.label == away.label : leads_to(i + 4, away.label);
+        if (!same_way || wanted(i + 1, FLAGS)) return false;
+        Operand low = one.a, high = other.a;
+        if (low.value > high.value) std::swap(low, high);
+        low.value += 2;
+        if (!(low == high)) return false;
+        low.value -= 2;
+        code_[i + 2].a = low;
+        code_[i + 2].size = 4;
+        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+        ++removed_;
+        drop(i, i);
+        return true;
+    }
+    bool leads_to(std::size_t at, int label) const {
+        for (; at < code_.size() && code_[at].op == Mop::Label; ++at)
+            if (code_[at].label == label) return true;
+        return false;
+    }
+
+    // `neg ax; neg ax`: nothing.
+    bool taken_twice(std::size_t i) {
+        if (i + 1 >= code_.size() || (code_[i].op != Mop::Neg && code_[i].op != Mop::Not) || !code_[i].a.is_register()) return false;
+        const Ins &one = code_[i], &two = code_[i + 1];
+        if (two.op != one.op || two.size != one.size || !(two.a == one.a) || wanted(i + 1, FLAGS)) return false;
+        code_.erase(code_.begin() + static_cast<std::ptrdiff_t>(i));
+        ++removed_;
+        drop(i, i);
         return true;
     }
 
@@ -194,7 +305,7 @@ private:
     }
 
     std::vector<Ins>& code_;
-    int labels_;
+    int labels_, processor_;
     const LocalFacts& locals_;
     std::unique_ptr<Liveness> live_;
     std::size_t removed_ = 0, next_ = 0;
@@ -202,6 +313,6 @@ private:
 
 }  // namespace
 
-bool shorten(Body& body, const LocalFacts& locals) { return Shortener(body, locals).run(); }
+bool shorten(Body& body, const LocalFacts& locals, int processor) { return Shortener(body, locals, processor).run(); }
 
 }  // namespace cb::build::codegen16

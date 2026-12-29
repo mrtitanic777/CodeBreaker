@@ -6,6 +6,6 @@
 namespace cb::build::codegen16 {
 
 // The code has its registers, and `tidy` is through with it. True when something changed: `tidy` may find more to do then.
-bool shorten(Body& body, const LocalFacts& locals);
+bool shorten(Body& body, const LocalFacts& locals, int processor);
 
 }  // namespace cb::build::codegen16
