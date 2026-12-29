@@ -77,7 +77,8 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - A function our generator does not take yet goes to Open Watcom's. With `_fastcall` that is an error: Open Watcom's passes the arguments in other
   registers, and a caller made by another compiler would not agree with it.
   From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
-  of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
+  of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does. From 5,000,000 on a third of the
+  statements are loops over arrays.
   With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
   in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
@@ -267,10 +268,33 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - A long in memory that is multiplied, divided or shifted in place is changed by the routine that takes its address, also when its new value is used, when it
   is written `g = g * a`, and when it is an element of an array in the frame (`longs_changed*.c`). `x % -3` is done as `x % 3`.
 - `-x > 15` is asked as `x < -15`, with the comparison's own sign (`negated_comparisons.c`). For an unsigned `-u > 15` Microsoft C 8 does the same, which is
-  wrong for 0; ours works the value out.
+  wrong for 0 (`n >= -v` with n = 303 and v = 0 is false for it); ours works the value out.
 - Not done yet: the load for one of three places, where an `if` with an `else` follows, stands behind the function's end.
 
 Not explained yet: 11 of the 163 cases with `if` and `else` and 2 of the 163 with a loop, where the other variable is in SI.
+
+## Loops
+
+In a function that calls nothing the registers of a loop's variables are chosen another way (`ranges.cpp`; `registers_in_loops.c`, `registers_in_order.c`). A
+variable is several candidates: each is a run of neighbouring blocks that want it, and a loop begins and ends one. Each has a price, its uses times 4 for
+every loop around it, shared by those beside it. The dearest gets a register first, and one that costs more in loads and stores than it saves goes back to
+memory. Where a variable would have two registers, or one for a part of its life, the older choice is used.
+
+Arrays in loops (`step_pointers.cpp`; `arrays_*.c`):
+
+- `p[i]` with elements of two bytes and more is reached through a pointer that moves along; with bytes only for speed or where the loop
+  just fills or copies. The pointer is set after the test in front of the loop. A counter that nothing else asks for then counts down to 0, by `loop` when it is in CX and the code is to be small.
+- One array of the module and a known number of times: the pointer is compared with the array's end. Several: one index for all of them.
+- The step after a statement that reads the pointer once goes into it: `mov ax,[bx]; inc bx; inc bx`. So does the counter's in `p[i] = i`.
+- An array filled with a value that stays, or copied from one name to another, is `rep stosw` or `rep movsw` (`string_loops.cpp`; `arrays_filled.c`), with one
+  byte more for an odd count. A copy through pointers stays a loop: the two may overlap.
+
+Where ours keeps the index though Microsoft C 8 does not, because its way can go wrong: a pointer compared with the end when the array is not reached each time
+round or the loop can be left early (it could go round the segment's end), the same downwards, and an array in the frame where SS is not DS.
+
+Not followed yet: a sum that has its first value from before the loop often stays in the frame when the number of times is not known. Why was looked for and not
+found: no set of live variables that was tried explains it. Also open: loops that step through far pointers, `lodsb`, fills downwards (`std`), `rep movsw` for longs
+that are not 0, two loops filled as one, and with `/AL` the shorter way to an array's address (`mov di,offset t`).
 
 ## 32-bit code
 
