@@ -68,6 +68,7 @@ struct Link {
     bool LikeLink32 = false; /* CodeBreaker: see OPTION LIKELINK32 */
     std::vector<std::pair<segdata *, symbol *>> NamesWanted; /* CodeBreaker: with OPTION UNUSEDCOMDATS, which segment refers to which name */
     std::optional<std::set<const symbol *>> NamesUsed; /* CodeBreaker: ... those of them that a segment of the program refers to */
+    std::optional<std::set<const symbol *>> StubsUsed; /* CodeBreaker, OPTION LIKELINK32: the functions of DLLs that are called by their own name and need a jump */
     std::map<std::string, unsigned_32> SectionFlags; /* CodeBreaker: see OPTION SECTIONFLAGS */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */

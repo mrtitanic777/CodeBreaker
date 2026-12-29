@@ -455,9 +455,26 @@ void AllocSeg(Link& link,  void *_snode, void * )
     if( is_apart ) {
         clname = apart->first.c_str();
     }
+    /* CodeBreaker, OPTION LIKELINK32: what holds nothing yet is a section of its own, and so is each section with a name of its own */
+    std::string its_section;
+    if( link.LikeLink32 && !isdbi && !is_apart ) {
+        const std::string_view base = std::string_view( sname ).substr( 0, std::string_view( sname ).find( '$' ) );
+        if( base.empty() || base[0] != '.' ) {
+            its_section = base;
+        } else if( sdata->iscode ) {
+            its_section = ".text";
+        } else if( clname == BSSClassName ) {
+            its_section = ".bss";
+        }
+        if( !its_section.empty() && !sdata->iscode && clname != BSSClassName ) {
+            clname = AddBufferStringTable( link, &link.PermStrings, its_section.c_str(), its_section.size() + 1 );
+        }
+    }
     AllocateSegment(link,  snode, clname );
     if( is_apart ) {
         AddToGroup(link,  GetGroup(link,  apart->first.c_str() ), snode->entry->u.leader );
+    } else if( !its_section.empty() ) {
+        AddToGroup(link,  GetGroup(link,  its_section.c_str() ), snode->entry->u.leader );
     } else if( clname == CoffRdataSegName ) {
         snode->entry->u.leader->class_->flags |= CLASS_READ_ONLY;
         group = GetGroup(link,  CoffRdataSegName );

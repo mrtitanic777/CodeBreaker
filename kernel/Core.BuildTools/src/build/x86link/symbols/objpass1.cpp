@@ -912,7 +912,7 @@ static segdata *GetSegment(Link& link,  const char *seg_name, const char *class_
 static void NearAllocCommunal(Link& link,  symbol *sym, unsigned size )
 /*********************************************************/
 {
-    sym->p.seg = GetSegment(link,  CommunalSegName, BSSClassName, DataGrpName,
+    sym->p.seg = GetSegment(link,  CommunalSegName, BSSClassName, link.LikeLink32 ? ".bss" : DataGrpName,
                                      2, COMBINE_ADD, sym );
     sym->p.seg->length = size;
 }

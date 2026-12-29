@@ -144,6 +144,11 @@ PEState &state()
         if( IS_SYM_IMPORTED(sym) && (sym)->p.import_dll != nullptr \
             && ( !link.NamesUsed || link.NamesUsed->contains( sym ) ) )
 
+/* CodeBreaker, OPTION LIKELINK32: who only takes the address out of the table needs no jump to the function */
+#define WALK_STUB_SYMBOLS(sym) \
+    WALK_IMPORT_SYMBOLS( sym ) \
+        if( !link.StubsUsed || link.StubsUsed->contains( sym ) )
+
 /* CodeBreaker: a function of a DLL that only code that was left out calls is not taken from it */
 static void FindNamesUsed(Link& link)
 {
@@ -166,6 +171,9 @@ static void FindNamesUsed(Link& link)
     }
     if( link.StartInfo.type == START_IS_SYM ) {
         use( link.StartInfo.targ.sym );
+    }
+    if( link.LikeLink32 ) {
+        link.StubsUsed = used;
     }
     for( symbol *sym = link.HeadSym; sym != nullptr; sym = sym->next ) {
         /* (its address in the table is a name of its own) */
@@ -315,7 +323,7 @@ static void GenPETransferTable(Link& link)
     if( link.IDataGroup != nullptr ) {
         datalen = GetTransferGlueSize(link);
         data = GetTransferGlueCode(link);
-        WALK_IMPORT_SYMBOLS( sym ) {
+        WALK_STUB_SYMBOLS( sym ) {
             switch( link.LinkState & LS_HAVE_MACHTYPE_MASK ) {
             case LS_HAVE_ALPHA_CODE:
               {
@@ -439,6 +447,9 @@ static unsigned WriteDataPages(Link& link,  pe_exe_header *pehdr, pe_object *obj
         if( link.LikeLink32 && ( group == link.DataGroup || strcmp( name, AutoGrpName ) == 0 ) ) {
             name = const_cast<char *>( group == link.DataGroup ? ".data" : ".text" );
         }
+        if( link.LikeLink32 && strcmp( name, TLSGrpName ) == 0 ) {
+            name = const_cast<char *>( ".tls" );
+        }
         strncpy( object->name, name, PE_OBJ_NAME_LEN );
         size_ph = CalcGroupSize(link,  group );
         if( group == link.DataGroup
@@ -486,6 +497,13 @@ static unsigned WriteDataPages(Link& link,  pe_exe_header *pehdr, pe_object *obj
             if( object->rva < code_base ) {
                 code_base = object->rva;
             }
+        }
+        if( link.LikeLink32 && group->size == 0 ) {     /* (CodeBreaker: nothing of it is in the file) */
+            object->flags = ( object->flags & ~PE_OBJ_INIT_DATA ) | PE_OBJ_UNINIT_DATA;
+            init_data_size -= object->physical_size;
+            object->physical_size = 0;
+            size_ph = 0;
+            PE32( *pehdr ).uninit_data_size += __ROUND_UP_SIZE( size_v, file_align );
         }
         if( group->segflags & SEG_PURE ) {
             object->flags |= PE_OBJ_SHARED;
@@ -804,6 +822,11 @@ static unsigned WriteFixupInfo(Link& link,  pe_object *object, unsigned file_ali
             }
         }
     }
+    if( link.LikeLink32 && size == 0 ) {
+        const pe_fixup_header none = { 0, sizeof( pe_fixup_header ) };
+        WriteLoad(link,  &none, sizeof( none ) );
+        size += sizeof( none );
+    }
     PadLoad(link,  sizeof( pe_fixup_header ) );
     size += sizeof( pe_fixup_header );
     object->physical_size = __ROUND_UP_SIZE( size, file_align );
@@ -958,7 +981,8 @@ static void CheckNumRelocs(Link& link)
     group_entry     *group;
     symbol          *sym;
 
-    if( (link.LinkState & LS_MAKE_RELOCS) == 0 )
+    if( (link.LinkState & LS_MAKE_RELOCS) == 0
+      || link.LikeLink32 )      /* (LINK keeps an empty one: the program may be moved) */
         return;
     for( group = link.Groups; group != nullptr; group = group->next ) {
         if( group->g.reloclist_array != nullptr ) {
@@ -1052,6 +1076,36 @@ static void SetMiscTableEntries(Link& link,  pe_exe_header *pehdr )
         RingLookup( leader->pieces, SetPDataArray, &temp );
         VMemQSort( reinterpret_cast<virt_mem>( sortarray.data() ), numpdatas, sizeof( virt_mem * ), SwapDesc, CmpDesc );
     }
+}
+
+static void CountTableObject(Link& link, pe_exe_header *pehdr, pe_object *object, unsigned size )
+/************************************************************************************************
+ * CodeBreaker, OPTION LIKELINK32: a section that the linker makes has its size in the header, too, and counts as data
+ */
+{
+    if( link.LikeLink32 ) {
+        object->virtual_size = size;
+        PE32( *pehdr ).init_data_size += object->physical_size;
+        if( PE32( *pehdr ).data_base == 0 ) {
+            PE32( *pehdr ).data_base = object->rva;
+        }
+    }
+}
+
+static unsigned NumGroupsWritten(Link& link)
+/******************************************
+ * CodeBreaker, OPTION LIKELINK32: a section with nothing in it is none
+ */
+{
+    unsigned        num = 0;
+
+    if( !link.LikeLink32 ) {
+        return( link.NumGroups );
+    }
+    for( const group_entry *group = link.Groups; group != nullptr; group = group->next ) {
+        num += group->totalsize != 0;
+    }
+    return( num );
 }
 
 static unsigned FindNumObjects(Link& link)
@@ -1153,7 +1207,7 @@ void FiniPELoadFile(Link& link)
 
     file_align = 1UL << link.FmtData.u.os2fam.segment_shift;
     CheckNumRelocs(link);
-    num_objects = FindNumObjects(link);
+    num_objects = FindNumObjects(link) - link.NumGroups + NumGroupsWritten(link);
     memset( &pehdr, 0, sizeof( pehdr ) ); /* zero all header fields */
     if( link.LinkState & LS_HAVE_X64_CODE ) {
         pehdr.signature = EXESIGN_PE;
@@ -1270,7 +1324,7 @@ void FiniPELoadFile(Link& link)
         WriteImportInfo(link);
         SetMiscTableEntries(link,  &pehdr );
         image_size = WriteDataPages(link,  &pehdr, objects.data(), file_align );
-        tbl_obj = &objects[link.NumGroups];
+        tbl_obj = &objects[NumGroupsWritten(link)];
         if( link.FmtData.u.os2fam.exports != nullptr ) {
             tbl_obj->rva = image_size;
             size = WriteExportInfo(link,  tbl_obj, file_align, &PE_DIRECTORY( pehdr, PE_TBL_EXPORT ) );
@@ -1451,17 +1505,19 @@ void FiniPELoadFile(Link& link)
         WriteImportInfo(link);
         SetMiscTableEntries(link,  &pehdr );
         image_size = WriteDataPages(link,  &pehdr, objects.data(), file_align );
-        tbl_obj = &objects[link.NumGroups];
+        tbl_obj = &objects[NumGroupsWritten(link)];
         if( link.FmtData.u.os2fam.exports != nullptr ) {
             tbl_obj->rva = image_size;
             size = WriteExportInfo(link,  tbl_obj, file_align, &PE_DIRECTORY( pehdr, PE_TBL_EXPORT ) );
             image_size += __ROUND_UP_SIZE( size, link.FmtData.objalign );
+            CountTableObject(link,  &pehdr, tbl_obj, size );
             ++tbl_obj;
         }
         if( link.LinkState & LS_MAKE_RELOCS ) {
             tbl_obj->rva = image_size;
             size = WriteFixupInfo(link,  tbl_obj, file_align, &PE_DIRECTORY( pehdr, PE_TBL_FIXUP ) );
             image_size += __ROUND_UP_SIZE( size, link.FmtData.objalign );
+            CountTableObject(link,  &pehdr, tbl_obj, size );
             ++tbl_obj;
         }
         if( link.FmtData.description != nullptr ) {
@@ -1774,13 +1830,16 @@ static void CreateTransferSegment(Link& link,  class_entry *class_ )
     FindNamesUsed(link);
     size = 0;
     glue_size = GetTransferGlueSize(link);
-    WALK_IMPORT_SYMBOLS( sym ) {
+    WALK_STUB_SYMBOLS( sym ) {
         size += glue_size;
+    }
+    WALK_IMPORT_SYMBOLS( sym ) {
         RegisterImport(link,  sym->p.import_dll );
         DBIAddGlobal(link,  sym );
     }
     size += st.NumLocalImports * sizeof( pe_va );
-    if( size != 0 ) {
+    if( size != 0
+      || ( link.LikeLink32 && link.NumImports != 0 ) ) {     /* (the table of addresses gets its place with it) */
         class_->flags |= CLASS_TRANSFER;
         sdata = AllocSegData(link);
         sdata->align = ( link.LinkState & LS_HAVE_X64_CODE ) ? 4 : 2;
@@ -1792,6 +1851,9 @@ static void CreateTransferSegment(Link& link,  class_entry *class_ )
         AddSegment(link,  sdata, class_ );
         sdata->u1.vm_ptr = AllocStg(link,  sdata->length );
         st.XFerSegData = sdata;
+        if( link.LikeLink32 ) {
+            AddToGroup(link,  GetGroup(link,  ".text" ), sdata->u.leader );
+        }
     }
 }
 
@@ -1857,7 +1919,7 @@ void AllocPETransferTable(Link& link)
     }
     if( link.IDataGroup != nullptr ) {
         glue_size = GetTransferGlueSize(link);
-        WALK_IMPORT_SYMBOLS( sym ) {
+        WALK_STUB_SYMBOLS( sym ) {
             off -= glue_size;
             SET_SYM_ADDR( sym, off, seg );
             save = sym->p.seg;
