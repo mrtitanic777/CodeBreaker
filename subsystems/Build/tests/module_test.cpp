@@ -285,6 +285,28 @@ CB_TEST("build.module.a_name_without_a_place_is_told", [] {
     CB_CHECK(names == expected);
 });
 
+CB_TEST("build.module.the_data_segments_are_loaded_as_the_originals", [] {
+    internal::Segments segs;
+    segs[1].flags = 0x1C50;   // code: not told here
+    segs[2].flags = 0x0C71;
+    segs[3].flags = 0x0D01;
+    formats::ne::Header header;
+    header.autodata_segment = 3;
+    header.flags = 0x0301;
+    const std::vector<std::string> expected{"option oneautodata",
+                                            "segment 'CODEBREAKER_SEGMENT_2' preload moveable shared",
+                                            "segment class 'BEGDATA' loadoncall fixed nonshared",
+                                            "segment class 'DATA' loadoncall fixed nonshared",
+                                            "segment class 'BSS' loadoncall fixed nonshared",
+                                            "segment class 'CONST' loadoncall fixed nonshared",
+                                            "segment class 'STACK' loadoncall fixed nonshared"};
+    CB_CHECK(internal::data_segment_lines(segs, header) == expected);
+    header.flags = 0x0302;
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+    header.flags = 0x8301;   // a library's is single without a word
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+});
+
 CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
     using namespace internal;
     const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"
