@@ -304,6 +304,79 @@ CB_TEST("verify.guided.patience_goes_step_by_step", [] {
     CB_CHECK(opened);
 });
 
+// `sub ax, 2BFh / jz / dec ax / jz / sub ax, 5D9h / jz`: each asks about the number the chain began with.
+CB_TEST("verify.guided.a_chain_of_subtractions_asks_about_the_number_it_began_with", [] {
+    const auto chain = [](std::uint64_t value) {
+        std::vector<Branch> out;
+        out.push_back({0x10, value == 0x2BF, cmp(CompareOp::Other, 2, value, 0x2BF)});
+        value = (value - 0x2BF) & 0xFFFF;
+        out.push_back({0x20, value == 1, cmp(CompareOp::Dec, 2, value, 1)});
+        value = (value - 1) & 0xFFFF;
+        out.push_back({0x30, value == 0x5D9, cmp(CompareOp::Other, 2, value, 0x5D9)});
+        return out;
+    };
+    const std::vector<Branch> seen = chain(0x7E57);
+    CB_CHECK(first_compared(seen, 0)->b == 0x2BF);
+    CB_CHECK(first_compared(seen, 1)->a == 0x7E57 && first_compared(seen, 1)->b == 0x2C0);
+    CB_CHECK(first_compared(seen, 2)->a == 0x7E57 && first_compared(seen, 2)->b == 0x899);
+    // (two compares of one value take nothing off, and one of another value begins anew)
+    const std::vector<Branch> apart{{0x10, false, cmp(CompareOp::Other, 2, 9, 3)}, {0x20, false, cmp(CompareOp::Other, 2, 9, 4)}, {0x30, false, cmp(CompareOp::Other, 2, 77, 5)}};
+    CB_CHECK(first_compared(apart, 1)->b == 4 && first_compared(apart, 2)->b == 5);
+    std::set<std::uint64_t> taken;
+    Options options;
+    options.budget = 200;
+    options.machine = {ByteOrder::Little, 2};
+    options.patience = 4;
+    guided_inputs([&](const Input& in) -> std::optional<Observation> {
+        Observation o = base_observation();
+        const auto told = in.answers.find("=AX");
+        const std::uint64_t ax = told == in.answers.end() ? 0x7E57 : told->second & 0xFFFF;
+        o.answered.emplace_back("=AX", ax);
+        for (const Branch& b : chain(ax)) {
+            o.branches.push_back(b);
+            if (b.taken) {
+                taken.insert(b.address);
+                break;
+            }
+        }
+        return o;
+    }, std::vector<Input>{args({1})}, options);
+    CB_CHECK_EQ(taken.size(), std::size_t{3});
+});
+
+// Inputs given to be run first are kept where they go somewhere new, and gone on from where they do not. A number two answers make is made of both.
+CB_TEST("verify.guided.inputs_run_first_are_kept_and_two_answers_make_one_number", [] {
+    const Run run = [&](const Input& in) -> std::optional<Observation> {
+        Observation o = base_observation();
+        const bool filled = in.extra.contains("filled");
+        o.branches.push_back({0x10, filled, std::nullopt});
+        if (!filled)
+            return o;
+        const auto answer = [&](const char* name, std::uint64_t made) {
+            const auto told = in.answers.find(name);
+            o.answered.emplace_back(name, told == in.answers.end() ? made : told->second);
+            return o.answered.back().second;
+        };
+        const std::uint64_t low = answer("f#0>1+0", 0x640), high = answer("f#0>1+1", 0x3018);
+        o.branches.push_back({0x20, (high << 16 | low) == 0, cmp(CompareOp::Other, 4, high << 16 | low, 0)});
+        return o;
+    };
+    Input filled = args({1});
+    filled.extra["filled"] = std::int64_t{1};
+    Input again = args({2});
+    again.extra["filled"] = std::int64_t{1};
+    const std::vector<Input> seeds{args({1})}, first{filled, again};
+    Options options;
+    options.budget = 200;
+    options.machine = {ByteOrder::Little, 2};
+    options.patience = 4;
+    options.first = first;
+    const std::vector<Input> got = guided_inputs(run, seeds, options);
+    CB_CHECK_EQ(got.size(), std::size_t{2});
+    CB_CHECK(got.at(0) == filled);
+    CB_CHECK(got.at(1).answers.at("f#0>1+0") == 0 && got.at(1).answers.at("f#0>1+1") == 0);
+});
+
 CB_TEST("verify.guided.limits", [] {
     std::vector<Input> seeds = {args({0, 0})};
     Run run = program;
