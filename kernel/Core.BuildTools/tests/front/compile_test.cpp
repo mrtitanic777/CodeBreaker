@@ -146,6 +146,15 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);
 });
 
+// (measured with Visual C++ 1.52c, 2.0 and 4.0)
+CB_TEST("front_compile.what_asks_for_optimization", [] {
+    const auto optimizes = [](const char* o, Machine m) { return Target::of_switches(o, m).optimizes; };
+    for (const char* o : {"", "/G2", "/Op", "/Od /Os", "/Os /Od", "/Ox /Od", "/Od /Oe"}) CB_CHECK(!optimizes(o, Machine::Bits16));
+    for (const char* o : {"/Os", "/Ot", "/Oi", "/Oe", "/Ox", "/Oxs", "/Od /Ox"}) CB_CHECK(optimizes(o, Machine::Bits16));
+    for (const char* o : {"", "/Os", "/Ot", "/Oi", "/Oy", "/Ob1", "/Od", "/Od /Ot"}) CB_CHECK(!optimizes(o, Machine::Bits32));
+    for (const char* o : {"/Og", "/O1", "/O2", "/Ox", "/Od /O2", "/Od /Og"}) CB_CHECK(optimizes(o, Machine::Bits32));
+});
+
 CB_TEST("front_compile.memory_models_by_their_letters", [] {
     const auto model = [](const char* o) { return Target::of_switches(o, Machine::Bits16); };
     CB_CHECK(model("/Asnd").model == Model::Small && model("/Alnd").model == Model::Medium && model("/Asfd").model == Model::Compact && model("/Alhd").model == Model::Huge);
