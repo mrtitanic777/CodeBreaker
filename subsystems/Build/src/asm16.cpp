@@ -40,6 +40,9 @@ struct Operand {
 };
 
 // What this module reads of Capstone's record.
+// `mov word [bx], n` and `mov word es:[bp+d16], n`: the shortest and the longest store of a number in 16-bit code.
+constexpr std::uint32_t kShortestWordStore = 4, kLongestWordStore = 7;
+
 struct Decoded {
     std::uint32_t size = 0;
     std::array<std::uint8_t, kLongestInsn> bytes{};
@@ -827,27 +830,22 @@ std::optional<std::uint16_t> Function::pointer_selector(const platforms::Decoder
         }
     }
     if (!m) return std::nullopt;
-    std::map<std::uint32_t, std::uint32_t> sizes;
-    for (const auto& [a, i] : ins_) sizes[a] = static_cast<std::uint32_t>(i.bytes.size());
-    for (const auto& [a, d] : symbolic_) sizes[a] = d.size;   // (the selector's own: a fix-up)
+    // (the store right after it, and each that may end where it begins: read here, since one with a fix-up in it may be kept as its bytes)
     std::vector<std::uint32_t> others{at + static_cast<std::uint32_t>(data.bytes.size())};
-    for (const auto& [a, n] : sizes) {
-        if (a + n == at) others.push_back(a);
+    if (selectors.contains(at - 2)) {
+        for (std::uint32_t size = kShortestWordStore; size <= kLongestWordStore && size <= at; ++size) others.push_back(at - size);
     }
     for (const std::uint32_t other : others) {
-        const auto sz = sizes.find(other);
-        if (sz == sizes.end()) continue;
-        const std::uint32_t site = other + sz->second - 2;
-        const auto sel = selectors.find(site);
-        if (sel == selectors.end()) continue;
+        if (other >= blob_.size()) continue;
         const std::optional<Decoded> ins = decode_at(other);
+        if (!ins || ins->size < kShortestWordStore || (other < at && other + ins->size != at)) continue;
+        const auto sel = selectors.find(other + ins->size - 2);
+        if (sel == selectors.end()) continue;
         const Operand* om = nullptr;
-        if (ins) {
-            for (const Operand& o : ins->operands) {
-                if (o.type == X86_OP_MEM) {
-                    om = &o;
-                    break;
-                }
+        for (const Operand& o : ins->operands) {
+            if (o.type == X86_OP_MEM) {
+                om = &o;
+                break;
             }
         }
         if (om && om->base == m->base && om->index == m->index && om->segment == m->segment && om->disp == m->disp + 2) return sel->second;
