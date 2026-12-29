@@ -1333,6 +1333,10 @@ void HandleImport(Link& link,  const length_name *intname, const length_name *mo
 #endif
 
     sym = SymOp(link,  ST_CREATE, intname->name, intname->len );
+    if( link.LikeLink32 && (sym->info & SYM_DEFINED) && !IS_SYM_IMPORTED( sym ) ) {
+        MSImportAddress(link,  sym, modname, extname, ordinal );
+        return;
+    }
     if( (sym->info & SYM_DEFINED) == 0 ) {
         if( link.CurrMod != nullptr ) {
             Ring2Append( &link.CurrMod->publist, sym );

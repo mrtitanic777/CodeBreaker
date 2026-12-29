@@ -209,11 +209,20 @@ static void SortARDict(Link& link,  ar_dict_entry *ar_dict )
     MemFree( index_tab );
 }
 
+static void BadArchive(Link& link,  const file_list *file )
+/********************************************************
+ * CodeBreaker: the archive says of itself what cannot be; this ends the link
+ */
+{
+    LnkMsg(link,  FTL+MSG_BAD_OBJECT, "s", file->infile->name.u.ptr );
+}
+
 static void ReadARDictData(Link& link,  file_list *file, unsigned long *loc, unsigned size, int numdicts )
 /********************************************************************************************/
 {
     ar_dict_entry   *dict;
     char            *data;
+    const char      *end;
     unsigned        num;
     unsigned        index;
     /*
@@ -245,9 +254,23 @@ static void ReadARDictData(Link& link,  file_list *file, unsigned long *loc, uns
      */
     dict = &file->u.dict->a;
     data = static_cast<char *>( CachePermRead(link,  file, *loc, size ) );
-    if( numdicts == 1 ) {
-        num = MGET_BE_U32_UN( data ); /* number of symbols */
+    if( data == nullptr )
+        BadArchive(link,  file );
+    end = data + size;
+    const auto count = [&]( bool is_big ) {     /* how many come now */
+        if( static_cast<size_t>( end - data ) < sizeof( unsigned_32 ) )
+            BadArchive(link,  file );
+        const unsigned n = is_big ? MGET_BE_U32_UN( data ) : MGET_LE_U32_UN( data );
         data += sizeof( unsigned_32 );
+        return( n );
+    };
+    const auto check_room = [&]( unsigned n, size_t each ) {
+        if( static_cast<size_t>( end - data ) / each < n )
+            BadArchive(link,  file );
+    };
+    if( numdicts == 1 ) {
+        num = count( true );    /* number of symbols */
+        check_room( num, sizeof( unsigned_32 ) + 1 );
         dict->filepostab = reinterpret_cast<unsigned_32 *>( data );
         for( index = 0; index < num; index++ ) {
             dict->filepostab[index] = MGET_BE_U32_UN( data );
@@ -260,19 +283,26 @@ static void ReadARDictData(Link& link,  file_list *file, unsigned long *loc, uns
             dict->symbtab = static_cast<char **>( MemAllocSafe(link,  sizeof( char * ) * num ) );
         }
     } else /* if( numdicts == 2 ) */ {
-        num = MGET_LE_U32_UN( data );    /* number of files */
-        data += sizeof( unsigned_32 );
+        num = count( false );    /* number of files */
+        check_room( num, sizeof( unsigned_32 ) );
+        const unsigned num_files = num;
         dict->filepostab = reinterpret_cast<unsigned_32 *>( data ); /* first file off */
         for( index = 0; index < num; index++ ) {
             dict->filepostab[index] = MGET_LE_U32_UN( data );
             data += sizeof( unsigned_32 );
         }
-        num = MGET_LE_U32_UN( data );    /* number of symbols */
-        data += sizeof( unsigned_32 );
+        num = count( false );    /* number of symbols */
+        check_room( num, sizeof( unsigned_16 ) + 1 );
         dict->offsettab = reinterpret_cast<unsigned_16 *>( data );  /* first offset */
         for( index = 0; index < num; index++ ) {
             dict->offsettab[index] = MGET_LE_U16_UN( data );
+            if( dict->offsettab[index] == 0 || dict->offsettab[index] > num_files )
+                BadArchive(link,  file );
             data += sizeof( unsigned_16 );
+        }
+        if( num > dict->num_entries ) {     /* (more than the first one said) */
+            MemFree( dict->symbtab );
+            dict->symbtab = nullptr;
         }
         dict->num_entries = num;
         if( num > 0
@@ -282,7 +312,10 @@ static void ReadARDictData(Link& link,  file_list *file, unsigned long *loc, uns
     }
     for( index = 0; index < num; index++ ) {
         dict->symbtab[index] = data;
-        data += strlen( data ) + 1;
+        data = static_cast<char *>( memchr( data, '\0', end - data ) );
+        if( data == nullptr )
+            BadArchive(link,  file );
+        ++data;
     }
 }
 
@@ -295,10 +328,14 @@ static void ReadARStringTable(Link& link,  file_list *file, unsigned long *loc, 
     if( file->strtab == nullptr
       && size > 0 ) {
         file->strtab = static_cast<char *>( CachePermRead(link,  file, *loc, size ) );
+        if( file->strtab == nullptr )
+            BadArchive(link,  file );
+        file->strtab_size = size;
         data = file->strtab;
         for( i = 0; i < size; ++i ) {
             if( *data == '\n'
               || *data == '/'
+              && i + 1 < size
               && *(data + 1) == '\n' )
                 *data = '\0';
             ++data;
@@ -317,10 +354,11 @@ static bool ReadARDict(Link& link,  file_list *file, unsigned long *loc, bool ma
     if( makedict ) {
         if( file->u.dict == nullptr ) {
             file->u.dict = static_cast<dict_entry *>( MemAllocSafe(link,  sizeof( dict_entry ) ) );
+            file->u.dict->a = ar_dict_entry();      /* (a link that ends in between frees what is there) */
         }
     }
     for( ;; ) {
-        ar_hdr = static_cast<const ar_header *>( CacheRead(link,  file, *loc, sizeof( ar_header ) ) );
+        ar_hdr = static_cast<const ar_header *>( CacheReadAll(link,  file, *loc, sizeof( ar_header ) ) );
         size = GetARValue( ar_hdr->size, AR_SIZE_LEN );
         if( ar_hdr->name[0] == '/'
           && ar_hdr->name[1] == ' ' ) {
@@ -362,6 +400,9 @@ int CheckLibraryType(Link& link,  file_list *file, unsigned long *loc, bool make
 
     reclength = 0;
     header = static_cast<unsigned_8 *>( CacheRead(link,  file, *loc, sizeof( omf_lib_header ) ) );
+    if( header == nullptr ) {        /* (too short for a library) */
+        return( 0 );
+    }
     if( header[0] == 0xf0
       && header[1] == 0x01 ) {
         /*
@@ -574,7 +615,8 @@ void BurnLibs(Link& link)
         if( dict == nullptr )
             continue;
         if( file->flags_file & STAT_AR_LIB ) {
-            CacheFree( file, dict->a.filepostab - 1 );
+            if( dict->a.filepostab != nullptr )
+                CacheFree( file, dict->a.filepostab - 1 );
             MemFree( dict->a.symbtab );
         } else {
             if( dict->o.cache != nullptr ) {
@@ -685,13 +727,15 @@ char *GetARName(Link& link,  const ar_header *header, const file_list *file, uns
     name = nullptr;
     if( header->name[0] == '/' ) {
         val = GetARValue( &header->name[1], AR_NAME_LEN - 1 );
+        if( file->strtab == nullptr || val >= file->strtab_size )
+            BadArchive(link,  file );
         buf = file->strtab + val;
-        len = strlen( buf );
+        len = strnlen( buf, file->strtab_size - val );
     } else if( header->name[0] == '#'
       && header->name[1] == '1'
       && header->name[2] == '/') {
         len = GetARValue( &header->name[3], AR_NAME_LEN - 3 );
-        buf = static_cast<const char *>( CacheRead(link,  file, *loc, len ) );
+        buf = static_cast<const char *>( CacheReadAll(link,  file, *loc, len ) );
         *loc += len;
     } else {
         len = AR_NAME_LEN;

@@ -330,7 +330,8 @@ private:
         std::string ordinal, rest;
         for (std::size_t i = 1; i < words.size(); ++i) {
             const std::string w = upper_case(words[i]);
-            if (w.starts_with('@')) ordinal = "." + std::to_string(number_of(std::string_view(w).substr(1)).value_or(0));
+            if (w == "@" && i + 1 < words.size()) ordinal = "." + std::to_string(number_of(words[++i]).value_or(0));
+            else if (w.starts_with('@')) ordinal = "." + std::to_string(number_of(std::string_view(w).substr(1)).value_or(0));
             else if (w == "RESIDENTNAME") rest += " resident";
             else if (w == "NODATA") rest += " nodata";
             else if (w == "PRIVATE") rest += " private";

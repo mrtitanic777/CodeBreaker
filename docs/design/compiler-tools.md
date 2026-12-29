@@ -2,9 +2,8 @@
 
 # Compiler tools
 
-CodeBreaker assembles, compiles and links x86 programs with engines inside the kernel, `Core.dll`: x86asm, x86cc and x86link. This page
-says what each is, where its source came from, how it is proved, its rules and limits, and how a function held as
-[L2](l2.md) is compiled through x86cc.
+CodeBreaker makes programs without any other compiler installed: an assembler, two C compilers and a linker are inside its kernel, `Core.dll`.
+This page says what each one is, where its source came from, how it is checked, and what it cannot do.
 
 ## At a glance
 
@@ -13,14 +12,15 @@ says what each is, where its source came from, how it is proved, its rules and l
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
+| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl` and `link` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The three engines](#the-three-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
-[x86cc](#x86cc-the-c-compilers) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
+[x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
 
 ## The three engines
 
-Each copies a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
+x86asm, x86link and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
 programs they rebuild, so "a valid program" is not enough: the engine has to make every choice the old tool made.
 
 | Engine | Where its source came from | Licence of that source |
@@ -101,12 +101,7 @@ the lane kit, the VxD and DOS writers).
 
 It also covers the other `system` blocks of `wlink.lnk` (26 formats in all).
 
-**Route.** OpenWatcom's source was compiled in and called through the entry point OpenWatcom has for its IDE DLL, which made it
-identical to `wlink` by construction (phases 1 to 3: capture and replay harness, library, every caller in-process). It was then
-refactored module by module, each step proved identical on the corpus: phase 4a compiled every file as C++20; phase 4b made it typed
-C++ in seven waves (the directive language first, wave 7 moving the 82 globals of a link into one `Link`); phase 5 moved the modules
-into their folders, passed `Link&` to every function using it and removed the last global (5d). Nothing was rewritten from scratch.
-x86cc took the same first step.
+Its source is OpenWatcom's, made typed C++ step by step, each step checked to link the same files as before.
 
 | Module | Job |
 |---|---|
@@ -129,23 +124,29 @@ x86cc took the same first step.
 `longjmp`); each module has tests in area `x86link`. The entry is `x86link::link(args, folder, environment)`, returning the exit code
 and `wlink`'s output. Linking from memory (inputs through a callback) and a typed error were designed and not built.
 
-**More than `wlink`, for objects of Microsoft's 32-bit compilers:** `-export:` directives with all they say (`name=internal,@ordinal,DATA`),
-`-include:`, objects for any processor (OLDNAMES.LIB), exports of a definition file that name a function as the source does, and `option rdata`,
-which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes. These are given by
-WinCompiler's own `cl` and `link` only: `option unusedcomdats` leaves out functions and data in COMDATs that nothing refers to (LINK's /OPT:REF; everything
-outside a COMDAT stays and counts as a reference), and `option onedefinition` says a name defined twice with the module that had it first, also for
-COMDATs that may be there only once; `option likelink32` names the sections and fills the header as LINK 2.50 does, puts data without a value into a section `.bss`
-and sections with names of their own apart, orders them as LINK does (code as it is met, `.bss`, `.rdata`, `.data`, `.idata`, the others as they are met, `.edata`, `.reloc`), makes
-a jump only for imported functions that are called by their own name, and numbers exports without a number after the highest one given, in the order of their names; `option sectionflags='NAME:FLAGS'` (SECTIONS of a definition file, /SECTION) keeps a section of the
-objects apart and gives it those flags. `build/front/link_words.cpp` turns the linker's messages into LINK's (LNK2005, LNK1169, LNK2001, LNK1120)
-and knows what LINK ends with after each error; options of LINK that are not done (/MERGE, /ORDER, /STUB ...) are errors.
+**More than `wlink`.** These work in every link, and change nothing for objects of Open Watcom's compilers:
 
-**For 16-bit programs with Microsoft's libraries:** relocations in iterated data; in Windows programs an imported function whose object names
-another segment as its frame (LINK leaves the whole address to the loader); `option upperexports` (names that objects export are written in upper
-case; exports without a number get the lowest free ones in the order of LINK's table of names, which `PlaceInLink` in `symbols/impexp.cpp`
-works out, and the tables of names are in that order too); `option likelink`, for which a library's modules are taken in the library's order, all
-pieces of a COMMON segment keep their data, a `.com` file has one frame for every offset, offsets within the module are written in and only selectors left to the loader, an alias asks for the other name only when somebody asks
-for the alias, and a Windows module's segments have their true lengths, without the zeros at their end. The two options are WinCompiler's own `cl` command line's; nothing else gives them.
+- What Microsoft's 32-bit compilers write into their objects: `-export:` with all it can say (`name=internal,@ordinal,DATA`), `-include:`, and objects for any processor.
+- An export of a definition file may name a function as the source does; the linker finds the decorated name.
+- Relocations in repeated data of 16-bit objects, and imported functions whose object names another segment as their frame.
+- Static functions of 16-bit objects that stand in a record of their own (`/Gy`).
+- A file that ends too early, or an archive whose index is wrong, is refused with a message (E3146).
+
+The following options make a link look like Microsoft's LINK had made it. WinCompiler's `cl` and `link` give them, and nothing else does, so other links stay byte for byte what `wlink` makes.
+
+| Option | Bits | What it does |
+|---|---|---|
+| `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error |
+| `unusedcomdats` | 32 | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`) |
+| `onedefinition` | 32 | Says which module had a name first when it is defined twice |
+| `leaveoutlib='NAME'` | 32 | Does not take this library though an object asks for it |
+| `sectionflags='NAME:HEX'` | 32 | Keeps a section of the objects apart and gives it these flags |
+| `rdata` | 32 | Data that is only read gets a section of its own |
+| `likelink` | 16 | Libraries' modules in the library's order, COMMON segments whole, true lengths of segments, offsets within the module written in |
+| `upperexports` | 16 | Exported names in upper case, numbered as LINK numbers them |
+| `selectorfixups`, `nofarcalls`, `nocaseexact` | 16 | Only selectors are left to the loader; far calls stay far; upper and lower case are the same |
+
+WinCompiler gives the linker's messages in LINK's words (`build/front/link_words.cpp`).
 
 **Proof.** With `CB_WLINK_CAPTURE=<folder>` (`subsystems/Build/src/capture.cpp`) every `wlink` run saves its arguments, scripts, every
 object and library it reads, the environment it reads, and its messages, exit code and output, inputs kept once by content.
@@ -198,6 +199,20 @@ compiled with such pointers (its window structures sit past 64 KB of its data se
 - Indexes and differences are 32-bit. Converting to another pointer kind gives the offset's low half (in DS), from one its offset.
 - A structure, bit field, floating number or 8-byte value through one is error E1081: no burst carries it.
 - Tests: `build.near32`. Code without the keyword compiles as before.
+
+## WinCompiler
+
+CodeBreaker's own compiler for C and C++. It takes the switches of Microsoft's `cl` and `link`, reads the source with a front end of its own, makes
+16-bit code as Visual C++ 1.52c does and 32-bit code as Visual C++ 2.0 does, and links with x86link. Its source is new; nothing in it comes from OpenWatcom's compiler or
+Microsoft's. [Its page](../development/own-compiler.md) lists the switches and what is missing.
+
+| Part | Where (`kernel/Core.BuildTools/src/build`) |
+|---|---|
+| Command lines, C and C++, object files | `front`, `front/cplusplus` |
+| 16-bit code | `codegen16` |
+| 32-bit code | `codegen32` |
+
+Its generators can also stand behind x86cc's front end: `CB_WINCOMPILER=1` does that in module builds, `CB_OWN_FRONT=1` uses all of WinCompiler.
 
 ## Compiling from L2
 
@@ -291,8 +306,7 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
 - `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
   and could replace it after proof; not started.
-- x86cc is still OpenWatcom's code. A C compiler of CodeBreaker's own over L2 was considered and not taken: it would change every
-  build's bytes, and the proof would become "behaves the same" instead of "same bytes".
+- x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.
 - Open in the L2 compile: `sub_7_01E0` and `sub_11_00D8` of lzexpand (the module's passes), the build's own text passes on the tree
