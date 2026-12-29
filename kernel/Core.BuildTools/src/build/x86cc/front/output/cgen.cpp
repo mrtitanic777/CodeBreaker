@@ -1102,6 +1102,39 @@ static void EmitSym( FrontRun& front, SYMPTR sym, SYM_HANDLE sym_handle )
     }
 }
 
+/*
+ * CodeBreaker: the static variables of a function that its own generator took. Those with a value are in the data already; the others get their place
+ * here, as CDoAutoDecl does it for Open Watcom's generator
+ */
+static void EmitStatics( FrontRun& front, SYM_HANDLE sym_handle )
+{
+    SYM_ENTRY           sym;
+
+    for( ; sym_handle != SYM_NULL; sym_handle = sym.handle ) {
+        SymGet( front, &sym, sym_handle );
+        if( sym.attribs.stg_class == SC_STATIC && (sym.flags & SYM_EMITTED) == 0 && sym.sym_type->decl_type != TYP_VOID ) {
+            EmitSym( front, &sym, sym_handle );
+            SymGet( front, &sym, sym_handle );
+            sym.flags |= SYM_EMITTED;
+            SymReplace( front, &sym, sym_handle );
+        }
+    }
+}
+
+static void EmitStaticsOfFunction( FrontRun& front, TREEPTR tree, TREEPTR last )
+{
+    SYM_ENTRY           sym;
+
+    SymGet( front, &sym, tree->right->op.u2.func.sym_handle );
+    EmitStatics( front, sym.u.func.locals );
+    for( ; tree != NULL; tree = tree->left ) {
+        if( tree->right->op.opr == OPR_NEWBLOCK )
+            EmitStatics( front, tree->right->op.u2.sym_handle );
+        if( tree == last )
+            break;
+    }
+}
+
 static void CDoAutoDecl( FrontRun& front, SYM_HANDLE sym_handle )
 {
     TYPEPTR             typ;
@@ -1679,6 +1712,7 @@ static TREEPTR GenOptimizedCode( FrontRun& front, TREEPTR tree )
             if( front.cgen.InLineDepth == 0 ) {
                 TREEPTR last = generate_own_code( front, tree );
                 if( last != NULL ) {
+                    EmitStaticsOfFunction( front, tree, last );
                     tree = last;
                     break;
                 }

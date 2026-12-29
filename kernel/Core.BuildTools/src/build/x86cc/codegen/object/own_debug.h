@@ -24,3 +24,5 @@ struct own_debug {
     std::vector<place> places;                                    // in the symbols, in order
 };
 void write_own_debug( BackRun& back, const own_debug& debug );
+// What a place's symbol is, for one of the front end's; asked while that one is there.
+void* own_debug_symbol( BackRun& back, void* symbol );
