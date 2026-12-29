@@ -570,6 +570,13 @@ namespace {
 std::string by_another(std::string_view mnemonic, const std::vector<std::string_view>& o) {
     if ((mnemonic == "aam" || mnemonic == "aad") && o.size() == 1) return std::format("    db {}, {}", mnemonic == "aam" ? "0D4h" : "0D5h", expression(o[0]));   // (a base other than ten)
     if (o.size() != 2) return {};
+    // A segment register to or from memory: MASM puts the prefix 66h in front of the word's, which changes nothing but the length; the double word's has none.
+    constexpr std::array<std::string_view, 6> kSegments = {"es", "cs", "ss", "ds", "fs", "gs"};
+    for (const std::size_t n : {0, 1})
+        if (mnemonic == "mov" && std::ranges::find(kSegments, o[1 - n]) != kSegments.end() && o[n].starts_with("word ")) {
+            const std::string memory = operand(mnemonic, "d" + std::string(o[n]));
+            return n == 0 ? std::format("    mov {}, {}", memory, o[1]) : std::format("    mov {}, {}", o[0], memory);
+        }
     // A word from a word: the longer register's instruction, which has the same bytes, behind the prefix 66h.
     if ((mnemonic == "movzx" || mnemonic == "movsx") && o[0].size() == 2 && o[0][1] != 'l' && o[0][1] != 'h' && (o[1].starts_with("word ") || (o[1].size() == 2 && o[1][1] != 'l' && o[1][1] != 'h')))
         return std::format("    db 66h\r\n    {} e{}, {}", mnemonic, o[0], operand(mnemonic, o[1]));
@@ -1242,7 +1249,13 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         std::vector<std::string> args = {"-nologo", "-c"};
         args.insert(args.end(), tools.flags.begin(), tools.flags.end());
         args.push_back(items[n].stem + ".c");
-        take(items[n], run(tools.compiler / "CL.EXE", std::move(args), folder, tools));
+        take(items[n], run(tools.compiler / "CL.EXE", args, folder, tools));
+        // (Visual C++ 4.0 divides by its library's __adj_fdiv for the first Pentiums, which brings all of the library in: SSFLWBOX.SCR was built without)
+        constexpr std::string_view kDivides = "__adj_f";
+        if (const Bytes& made_of = items[n].object; items[n].ok && !items[n].same && !std::ranges::search(made_of, kDivides, {}, {}, [](char c) { return static_cast<std::uint8_t>(c); }).empty()) {
+            args.insert(args.end() - 1, "-QIfdiv-");
+            take(items[n], run(tools.compiler / "CL.EXE", std::move(args), folder, tools));
+        }
     });
     std::set<std::string> defined, wanted;
     const auto note_symbols = [&](const Bytes& object) {

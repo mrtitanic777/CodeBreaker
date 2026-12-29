@@ -1190,7 +1190,7 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 34078,
+      "lines": 34094,
       "publicHeaderLines": 2700,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1880,8 +1880,8 @@
       "exports": [],
       "linked": true,
       "files": 276,
-      "lines": 58668,
-      "publicHeaderLines": 8142,
+      "lines": 58708,
+      "publicHeaderLines": 8143,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1653829,
+    "lines": 1653885,
     "exports": 114
   }
 }

@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 32-bit driver's calls of other drivers are written as they are** (2026-12-28): the numbers behind such a call (`int 20h`) were read as instructions, and what
+  came after them went wrong. `IRDALAN.SYS` of Windows 95 had six functions that could not be rebuilt for it, and has one. `build --microsoft` links `IRDALAN.SYS`,
+  `SSFLWBOX.SCR` and `ICCVID.DLL` too.
 - **A value read before a call keeps that value in the C** (2026-12-28): a field of a structure that a later call fills again, such as a window's size asked for
   twice, was read after the call where the program had read it before. Two lines of the window of Windows 95's `MPLAYER.EXE` were missing for it. The check of 32-bit
   programs now fills such structures with other values at each call, so C with that fault is not taken. `build --microsoft` links programs of many functions,
