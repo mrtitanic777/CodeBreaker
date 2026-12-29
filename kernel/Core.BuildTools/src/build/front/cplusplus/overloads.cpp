@@ -401,6 +401,60 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
     return made;
 }
 
+// The operators C has itself take part when a class makes itself a number or a pointer. An operand that is one
+// already fits them just as it is: `object + 'c'` with an operator +(int) and an operator long can be both.
+int Semantics::compare_with_built_in(const Candidate& chosen, Operator op, std::span<Expression* const> operands) {
+    using enum Operator;
+    struct Operand {
+        FunctionDeclaration* through = nullptr;
+        QualifiedType type;
+    };
+    const auto forms = [&](Expression* e) {
+        std::vector<Operand> all;
+        const auto add = [&](FunctionDeclaration* through, QualifiedType type) {
+            if (const auto* const r = as<ReferenceType>(type.type)) type = r->to;
+            if (const auto* const a = as<ArrayType>(type.type)) type = unit_.types.pointer_to(a->element);
+            all.push_back({through, type});
+        };
+        if (class_of(e->type) == nullptr)
+            add(nullptr, e->type);
+        else
+            for (FunctionDeclaration* const f : functions_to_scalars(e)) add(f, f->function_type()->result);
+        return all;
+    };
+    const bool compares =
+        op == Equal || op == NotEqual || op == Less || op == Greater || op == LessEqual || op == GreaterEqual;
+    const bool takes_whole =
+        op == Percent || op == Ampersand || op == Pipe || op == Caret || op == ShiftLeft || op == ShiftRight;
+    const bool takes_numbers = compares || op == Plus || op == Minus || op == Star || op == Slash;
+    const auto is_there = [&](const Type* a, const Type* b) {
+        if (op == AndAnd || op == OrOr) return a->is_scalar() && b->is_scalar();
+        if (takes_whole) return a->is_integer() && b->is_integer();
+        if (takes_numbers && a->is_arithmetic() && b->is_arithmetic()) return true;
+        const bool two = a->is_pointer() && b->is_pointer();
+        if (op == Plus || op == Index)
+            return (a->is_pointer() && b->is_integer()) || (a->is_integer() && b->is_pointer());
+        if (op == Minus) return two || (a->is_pointer() && b->is_integer());
+        return compares &&
+               (two || (a->is_pointer() && is_null(operands[1])) || (b->is_pointer() && is_null(operands[0])));
+    };
+    const auto way_of = [](const Operand& one, const Operand& other) {
+        if (one.through != nullptr) return Way{.fit = Fit::User, .through = one.through};
+        const auto *const own = as<PointerType>(one.type.type), *const to = as<PointerType>(other.type.type);
+        if (own == nullptr || to == nullptr) return Way{.fit = Fit::Exact};
+        const Qualifiers &before = own->to.qualifiers, &after = to->to.qualifiers;
+        return Way{.fit = Fit::Exact,
+                   .adds_qualifiers =
+                       (after.is_const && !before.is_const) || (after.is_volatile && !before.is_volatile)};
+    };
+    int worst = -1;
+    for (const Operand& a : forms(operands[0]))
+        for (const Operand& b : forms(operands[1]))
+            if (is_there(a.type.type, b.type.type))
+                worst = std::max(worst, compare(chosen, Candidate{.ways = {way_of(a, b), way_of(b, a)}}));
+    return worst;
+}
+
 Expression* Semantics::operation(Operator op, std::vector<Expression*> operands, Position at) {
     if (std::ranges::any_of(operands, is_error)) return make_.error(at);
     const auto may_have = [&](const Expression* e) {
@@ -440,29 +494,39 @@ Expression* Semantics::operation(Operator op, std::vector<Expression*> operands,
     FunctionDeclaration* const outer =
         outside.empty() ? nullptr : choose(outside, nullptr, operands, at, nullptr, false);
     if (inner == nullptr && outer == nullptr) return only_members && c != nullptr ? make_.error(at) : nullptr;
-    bool takes_inner = outer == nullptr;
-    if (inner != nullptr && outer != nullptr) {
-        Candidate a{inner, {way_of_object(object, *inner)}, false}, b{outer, {}, outer->made_from != nullptr};
-        for (std::size_t i = 0; i < rest.size(); ++i)
+    Candidate a{.function = inner}, b{.function = outer};
+    if (inner != nullptr) {
+        a.ways.push_back(way_of_object(object, *inner));
+        for (std::size_t i = 0; i < std::min(rest.size(), inner->function_type()->parameters.size()); ++i)
             a.ways.push_back(way(rest[i], inner->function_type()->parameters[i]));
-        for (std::size_t i = 0; i < operands.size(); ++i)
+    }
+    if (outer != nullptr) {
+        b.from_template = outer->made_from != nullptr;
+        for (std::size_t i = 0; i < std::min(operands.size(), outer->function_type()->parameters.size()); ++i)
             b.ways.push_back(way(operands[i], outer->function_type()->parameters[i]));
-        const int order = compare(a, b);
-        if (order == 0)
-            return wrong(at, 2666, std::format("'{}' : 2 overloads have similar conversions", name_of(*inner)));
-        takes_inner = order < 0;
+    }
+    const auto similar = [&](const FunctionDeclaration& f) {
+        return wrong(at, 2666, std::format("'{}' : 2 overloads have similar conversions", name_of(f)));
+    };
+    const int order = inner == nullptr ? 1 : outer == nullptr ? -1 : compare(a, b);
+    if (order == 0) return similar(*inner);
+    const bool takes_inner = order < 0;
+    if (operands.size() == 2) {
+        const int with_built_in = compare_with_built_in(takes_inner ? a : b, op, operands);
+        if (with_built_in == 0) return similar(takes_inner ? *inner : *outer);
+        if (with_built_in > 0) return nullptr;
     }
     if (!takes_inner) return call(outer, nullptr, operands, at);
     check_access(*inner, found.in, c, at);
     if (op == Operator::Assign && is_trivial(*inner)) {
         Expression* const from = convert(rest[0], inner->function_type()->parameters[0], For::Assignment);
         if (is_error(from)) return from;
-        auto* const a = unit_.arena.make<AssignExpression>();
-        a->to = object;
-        a->value = make_.cast_node(CastKind::LvalueToValue, object->type.type, from);
-        a->type = object->type.type;
-        a->at = at;
-        return a;
+        auto* const made = unit_.arena.make<AssignExpression>();
+        made->to = object;
+        made->value = make_.cast_node(CastKind::LvalueToValue, object->type.type, from);
+        made->type = object->type.type;
+        made->at = at;
+        return made;
     }
     return call(inner, object, std::move(rest), at);
 }

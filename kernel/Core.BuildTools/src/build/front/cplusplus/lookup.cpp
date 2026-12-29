@@ -238,10 +238,39 @@ QualifiedType Cplusplus::named_type(Parser& p) {
 }
 
 // (T(5) + 1) is no cast, and T x(T(5)); declares no function: what is behind T( cannot stand in a type.
+namespace {
+
+// A word that stands in a declarator and begins no expression: void (_cdecl *)(int)
+bool is_modifier(Word w) {
+    switch (w) {
+    case Word::Near:
+    case Word::Far:
+    case Word::Huge:
+    case Word::Const:
+    case Word::Volatile:
+    case Word::Unaligned:
+    case Word::Based:
+    case Word::Cdecl:
+    case Word::Pascal:
+    case Word::Fastcall:
+    case Word::Stdcall:
+    case Word::Interrupt:
+    case Word::Export:
+    case Word::LoadDs:
+    case Word::SaveRegs:
+    case Word::Declspec: return true;
+    default: return false;
+    }
+}
+
+} // namespace
+
 bool Cplusplus::makes_object(const Parser& p, std::size_t ahead) const {
     if (!p.peek(ahead).is(Mark::LeftParenthesis)) return false;
     const Token& next = p.peek(ahead + 1);
-    if (next.is(Mark::RightParenthesis) || next.is(Mark::Ellipsis) || p.starts_type(ahead + 1)) return false;
+    if (next.is(Mark::RightParenthesis) || next.is(Mark::Ellipsis) || p.starts_type(ahead + 1) ||
+        is_modifier(p.word(ahead + 1)))
+        return false;
     if (next.is(Mark::Star) || next.is(Mark::Ampersand) || next.is(Mark::LeftParenthesis) ||
         (next.kind == TokenKind::Name && leads_on(p, ahead + 1))) { // T (*)(int), T (A::*)(int), but T(*p) + 1
         int depth = 0;

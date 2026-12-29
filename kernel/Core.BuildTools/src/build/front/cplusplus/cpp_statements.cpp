@@ -311,6 +311,59 @@ bool Cplusplus::is_declaration(Parser& p) {
     return is_one;
 }
 
+// A handler that never gets anything, because one before it takes it. (A pointer that is caught by reference is
+// not looked at for bases, as in Visual C++; private and ambiguous bases count.)
+void Cplusplus::check_handlers(const TryCatchStatement& s, const Semantics& means) {
+    struct Caught {
+        QualifiedType written, type; // the second without the reference
+        bool by_reference = false;
+    };
+    const auto caught = [](const CatchClause& clause) {
+        const QualifiedType t = clause.variable->type;
+        const auto* const r = as<ReferenceType>(t.type);
+        return Caught{t, r != nullptr ? r->to : t, r != nullptr};
+    };
+    for (std::size_t i = 1; i < s.clauses.size(); ++i) {
+        if (s.clauses[i].catches_all || s.clauses[i].variable->type->is_error()) continue;
+        const Position at = s.clauses[i].at;
+        const Caught later = caught(s.clauses[i]);
+        for (std::size_t k = 0; k < i; ++k) {
+            if (s.clauses[k].catches_all) continue;
+            const Caught earlier = caught(s.clauses[k]);
+            const auto* const from = as<PointerType>(later.type.type);
+            const auto* const to = as<PointerType>(earlier.type.type);
+            const bool both_point = from != nullptr && to != nullptr;
+            const bool keeps_qualifiers =
+                !both_point || ((to->to.qualifiers.is_const || !from->to.qualifiers.is_const) &&
+                                (to->to.qualifiers.is_volatile || !from->to.qualifiers.is_volatile));
+            const std::string now = text_of(later.written), before = text_of(earlier.written);
+            if (keeps_qualifiers &&
+                (both_point ? means.same(from->to, to->to) : means.same(later.type, earlier.type))) {
+                if (later.by_reference == earlier.by_reference)
+                    unit_.diagnostics.error(
+                        at, 2312,
+                        std::format("'{}' : is caught by '{}' on line {}", now, before, s.clauses[k].at.line));
+                else if (earlier.by_reference)
+                    unit_.diagnostics.error(at, 2313,
+                                            std::format("'{}' : is caught by reference ('{}') on line {}", now, before,
+                                                        s.clauses[k].at.line));
+                else
+                    unit_.diagnostics.error(at, 2315,
+                                            std::format("'{}' : reference is caught by '{}' on line {}", now, before,
+                                                        s.clauses[k].at.line));
+                break;
+            }
+            if (both_point && (later.by_reference || earlier.by_reference)) continue;
+            const ClassDeclaration* const derived = class_of(both_point ? from->to : later.type);
+            const ClassDeclaration* const base = class_of(both_point ? to->to : earlier.type);
+            if (derived != nullptr && base != nullptr && is_base(*base, *derived))
+                unit_.diagnostics.error(
+                    at, 2314,
+                    std::format("'{}' : is caught by base class ('{}') on line {}", now, before, s.clauses[k].at.line));
+        }
+    }
+}
+
 Statement* Cplusplus::statement(Parser& p) {
     if (!p.at(Word::TryCpp)) return nullptr;
     auto* const s = p.make<TryCatchStatement>(p.take().at);
@@ -351,6 +404,7 @@ Statement* Cplusplus::statement(Parser& p) {
         s->clauses.push_back(clause);
     }
     if (s->clauses.empty()) unit_.diagnostics.error(s->at, 2317, "'try' block starting here has no catch handlers");
+    check_handlers(*s, means(p));
     return s;
 }
 

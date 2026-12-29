@@ -141,6 +141,9 @@ private:
     };
     // Negative: a is better, positive: b is; 0: neither.
     static int compare(const Candidate& a, const Candidate& b);
+    int compare_with_built_in(const Candidate& chosen, Operator op, std::span<Expression* const> operands);
+    // What a class makes itself with a function of its own, or of its bases.
+    std::vector<FunctionDeclaration*> functions_to_scalars(const Expression* e) const;
     Expression* field(Expression* object, FieldDeclaration* field, const ClassDeclaration* found_in, Position at);
     Expression* imagined(QualifiedType type, Position at); // something of a type, for `way` only
     Expression* converted(Expression* e, QualifiedType to, const Way& way);

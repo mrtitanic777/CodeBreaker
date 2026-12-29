@@ -237,3 +237,22 @@ CB_TEST("front_cplusplus_lowering.the_locator_stands_before_the_table", [] {
     t.type_information = true;
     CB_CHECK_EQ(word(t), "(& ??_R4A@@6B@)");
 });
+
+CB_TEST("front_cplusplus_lowering.a_return_out_of_two_handlers_gives_its_value_once", [] {
+    CB_CHECK_EQ(through_the_generators("int f(int a) { try { throw a; } catch (int&) { try { throw; } catch (int g) { "
+                                       "return g; } } return 0; }",
+                                       1000),
+                "a.cpp\n");
+});
+
+CB_TEST("front_cplusplus_lowering.the_new_nobody_declared_is_always_cdecl", [] {
+    Target t = target_of(1000);
+    t.convention = Convention::Stdcall;
+    const Reading r("int* f() { return new int; } void g(int* p) { delete p; }", t, true);
+    std::string names;
+    for (const char* const name : {"operator new", "operator delete"})
+        for (const Declaration* const d : r.unit.file_scope->all())
+            if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && *f->name == name)
+                names += *f->link_name + " ";
+    CB_CHECK_EQ(names, "??2@YAPAXI@Z ??3@YAXPAX@Z ");
+});

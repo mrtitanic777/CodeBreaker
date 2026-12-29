@@ -354,7 +354,7 @@ void Lowering::leave_for(LabelDeclaration* target, std::size_t depth, int region
     now_.state = -2; // (not known)
     enter(left.state, behind);
     leave_for(target, depth, region, behind);
-    if (target == nullptr) return_result(behind);
+    if (target == nullptr && left.outer == region) return_result(behind); // (the last way out does it)
     now_.objects = std::move(objects);
     now_.region = here;
     now_.state = state;

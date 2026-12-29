@@ -546,12 +546,9 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
     return written(make_.cast(to, e, at));
 }
 
-Expression* Semantics::built_in_operand(Expression* e, bool wants_integer) {
-    const ClassDeclaration* const c = class_of(e->type);
-    if (is_error(e) || c == nullptr) return e;
-    FunctionDeclaration* found = nullptr;
-    bool several = false;
-    std::vector<const ClassDeclaration*> classes{c};
+std::vector<FunctionDeclaration*> Semantics::functions_to_scalars(const Expression* e) const {
+    std::vector<FunctionDeclaration*> all;
+    std::vector<const ClassDeclaration*> classes{class_of(e->type)};
     for (std::size_t i = 0; i < classes.size(); ++i) {
         for (const BaseClass& b : classes[i]->bases)
             if (const ClassDeclaration* const base = class_of(b.type)) classes.push_back(base);
@@ -559,24 +556,33 @@ Expression* Semantics::built_in_operand(Expression* e, bool wants_integer) {
         for (FunctionDeclaration* f : functions_of(classes[i]->members->find(conversion_name(unit_.arena)))) {
             const Type* result = f->function_type()->result.type;
             if (const auto* const r = as<ReferenceType>(result)) result = r->to.type;
-            if (!(wants_integer ? result->is_integer() : result->is_scalar())) continue;
-            if (!keeps(e->type.qualifiers, f->function_type()->of_this)) continue;
-            if (found != nullptr && found != f) {
-                // (of two that differ in const the one for this object; one a derived class writes again)
-                const bool same_result = same(found->function_type()->result, f->function_type()->result);
-                if (same_result) {
-                    if (found->of == f->of && adds(e->type.qualifiers, found->function_type()->of_this)) found = f;
-                    continue;
-                }
-                several = true;
-            }
-            if (found == nullptr) found = f;
+            if (!result->is_scalar() || !keeps(e->type.qualifiers, f->function_type()->of_this)) continue;
+            // (of two that differ in const the one for this object; one a derived class writes again)
+            const auto known = std::ranges::find_if(all, [&](const FunctionDeclaration* one) {
+                return same(one->function_type()->result, f->function_type()->result);
+            });
+            if (known == all.end())
+                all.push_back(f);
+            else if ((*known)->of == f->of && adds(e->type.qualifiers, (*known)->function_type()->of_this))
+                *known = f;
         }
     }
-    if (found == nullptr) return e;
-    if (several)
+    return all;
+}
+
+Expression* Semantics::built_in_operand(Expression* e, bool wants_integer) {
+    if (is_error(e) || class_of(e->type) == nullptr) return e;
+    std::vector<FunctionDeclaration*> all = functions_to_scalars(e);
+    if (wants_integer)
+        std::erase_if(all, [](const FunctionDeclaration* f) {
+            const QualifiedType result = f->function_type()->result;
+            const auto* const r = as<ReferenceType>(result.type);
+            return !(r != nullptr ? r->to.type : result.type)->is_integer();
+        });
+    if (all.empty()) return e;
+    if (all.size() > 1)
         return wrong(e->at, 2593, std::format("'{}' : ambiguous conversion to a built-in type", text_of(e->type)));
-    return call(found, as_object(e), {}, e->at);
+    return call(all.front(), as_object(e), {}, e->at);
 }
 
 Expression* Semantics::test(Expression* e) {

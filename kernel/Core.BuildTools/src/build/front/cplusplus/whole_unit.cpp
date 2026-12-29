@@ -20,6 +20,7 @@ void Cplusplus::declare_new_and_delete(Parser& p) {
         FunctionType type;
         type.result = result;
         type.parameters = {taken};
+        type.convention = Convention::Cdecl; // (whatever /Gd, /Gr or /Gz says)
         f->type = unit_.types.function(type);
         auto* const parameter = p.make<ParameterDeclaration>(Position{});
         parameter->type = parameter->written = taken;
