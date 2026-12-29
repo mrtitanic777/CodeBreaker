@@ -201,10 +201,12 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
 });
 
 CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
+    using namespace internal;
     const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"
                                "  void __far *at_2252[1];\n};\nextern _Packed struct codebreaker_code_4 x;\n_Packed struct codebreaker_code_5 {\n  BYTE at_0010[4];\n};\n";
     const auto layout = code_data_in_place(header, 4);
-    CB_REQUIRE(layout.has_value());
+    CB_CHECK(layout.has_value());
+    if (!layout) return;
     const std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges{{0x10a, 0x112}, {0x2250, 0x2256}};
     CB_CHECK(layout->ranges == ranges);
     const std::size_t at = header.find("  BYTE at_2250");
