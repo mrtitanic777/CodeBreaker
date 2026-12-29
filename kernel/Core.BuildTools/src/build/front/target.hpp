@@ -45,6 +45,7 @@ struct Target {
     // How the code is made.
     bool optimizes = true;              // false: /Od, or no switch that asks for it
     bool favours_size = false;          // /Os, /O1
+    bool reads_pointers_once = false;   // /Oe, which is in /Ox, /O1 and /O2 (16 bits): a store to something named is not taken to change a pointer in memory, wrong as that is
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
     bool gives_registers = true;        // 32 bits: functions Microsoft's bytes are not known for get registers too; with /NF only with /Oh
     bool in_omf = false;                // /NF, no switch of Microsoft's: 32-bit code in OMF with the segments that has, and _segname, as a module's rebuild needs it

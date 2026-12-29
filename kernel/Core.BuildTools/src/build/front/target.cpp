@@ -106,12 +106,14 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, 
         is_for_linker = !t.is_16();
         t.favours_size = letters == "1";
         t.intrinsics = letters == "2";
+        t.reads_pointers_once = t.is_16();
         t.checks_stack = false;
         t.optimizes = true;
         t.inline_level = 1;
     }
     for (const char c : letters) {
         if (c == 'g' && !t.is_16()) t.optimizes = true;
+        if (t.is_16() && (c == 'e' || c == 'x')) t.reads_pointers_once = true;
         if (t.is_16() && !is_forbidden && std::string_view("acegilstwz").find(c) != std::string_view::npos) {
             t.optimizes = true;
             t.inline_level = 1;

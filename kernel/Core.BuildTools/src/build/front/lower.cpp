@@ -374,6 +374,7 @@ private:
         f_.processor = target_.is_16() ? std::min(target_.processor, jumps_by_assembly_ ? 2 : 3) : 4;     // (3: labels nobody but an _asm jumps to are left out)
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
+        f_.reads_pointers_once = target_.reads_pointers_once && !target_.is_shortest && !target_.is_rebuild;
 
         Fastcall registers(target_.is_16(), c.most_in_registers);
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
