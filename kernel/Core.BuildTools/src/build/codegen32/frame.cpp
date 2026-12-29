@@ -127,6 +127,10 @@ void place_operands(Unit& u) {
         case Mop::Sub: if (i.a.is_register() && i.a.reg == ESP) depth += i.b.value; break;
         case Mop::Jump: reach(i.label); known = false; break;
         case Mop::JumpIf: reach(i.label); break;
+        case Mop::JumpTable:
+            for (const int t : i.targets) reach(t);
+            known = false;
+            break;
         case Mop::Return: known = false; break;
         default: break;
         }

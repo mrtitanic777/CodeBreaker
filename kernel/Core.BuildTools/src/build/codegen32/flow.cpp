@@ -1,5 +1,7 @@
 #include "build/codegen32/flow.hpp"
 
+#include <algorithm>
+
 namespace cb::build::codegen32 {
 
 bool RegisterSet::add_all(const RegisterSet& other) {
@@ -38,8 +40,12 @@ std::vector<Block> blocks_of(const std::vector<Ins>& code, std::size_t registers
             blocks[b].after.push_back(to);
             blocks[static_cast<std::size_t>(to)].before.push_back(static_cast<int>(b));
         };
-        if (last.op == Mop::Jump || last.op == Mop::JumpIf) leads(at_label[static_cast<std::size_t>(last.label)]);
-        if (last.op != Mop::Jump && last.op != Mop::Return && b + 1 < blocks.size()) leads(static_cast<int>(b) + 1);
+        std::vector<int> to;
+        each_target(last, [&](int label) { to.push_back(at_label[static_cast<std::size_t>(label)]); });
+        std::ranges::sort(to);
+        to.erase(std::ranges::unique(to).begin(), to.end());
+        for (const int t : to) leads(t);
+        if (last.op != Mop::Jump && last.op != Mop::Return && last.op != Mop::JumpTable && b + 1 < blocks.size()) leads(static_cast<int>(b) + 1);
     }
     for (bool again = true; again;) {
         again = false;

@@ -9,6 +9,7 @@
 #include "build/codegen32/lower.hpp"
 #include "build/codegen32/schedule.hpp"
 #include "build/codegen32/simplify.hpp"
+#include "build/codegen32/switches.hpp"
 #include "build/codegen32/take_turns.hpp"
 #include "build/codegen32/tidy.hpp"
 
@@ -21,6 +22,7 @@ Result generate(Function& function, std::string* steps) {
     Result out;
     try {
         simplify(function);
+        settle_switches(function);
         Unit u = lower(function);
         show("lowered", u);
         drop_jumps(u);
@@ -41,7 +43,7 @@ Result generate(Function& function, std::string* steps) {
         schedule(u);
         show("scheduled", u);
         place_operands(u);
-        out.code = encode(u.code, u.labels);
+        out.code = encode(u.code, u.labels, !u.favour_size);
         out.made = true;
     } catch (const std::exception& e) {
         out.why = e.what();

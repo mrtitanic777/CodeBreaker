@@ -11,7 +11,7 @@ namespace {
 
 constexpr bool has_other_effects(Mop op) {
     switch (op) {
-    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::MakeFrame: case Mop::DropFrame: return true;
+    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: return true;
     default: return false;
     }
 }
@@ -175,7 +175,7 @@ void use_what_is_at_hand(Unit& u) {
         if (!(writes_first(i) && i.a.is_register())) replace(i.a);
         const bool same = i.a.is_register() && i.b == i.a;
         if (!same) replace(i.b);
-        if (i.op == Mop::Mov && i.a.is_register() && i.b.is_memory())
+        if (i.op == Mop::Mov && i.a.is_register() && i.b.is_memory() && !i.b.is_volatile)
             for (const Held& h : held)
                 if (h.size == i.size && h.memory == i.b) {
                     i.b = in(h.reg);
@@ -191,8 +191,8 @@ void use_what_is_at_hand(Unit& u) {
         if (i.op == Mop::Mov) {
             if (i.a.is_register() && is_virtual(i.a.reg)) {
                 if ((i.b.is_register() && is_virtual(i.b.reg) && i.b.reg != i.a.reg) || i.b.is_immediate()) copies[i.a.reg] = {i.b, i.size};
-                else if (i.b.is_memory() && !uses_register(i.b, i.a.reg)) held.push_back({i.b, i.size, i.a.reg});
-            } else if (i.a.is_memory() && i.b.is_register() && is_virtual(i.b.reg)) held.push_back({i.a, i.size, i.b.reg});
+                else if (i.b.is_memory() && !i.b.is_volatile && !uses_register(i.b, i.a.reg)) held.push_back({i.b, i.size, i.a.reg});
+            } else if (i.a.is_memory() && !i.a.is_volatile && i.b.is_register() && is_virtual(i.b.reg)) held.push_back({i.a, i.size, i.b.reg});
         }
     }
 }
@@ -348,7 +348,7 @@ private:
         for (std::size_t i = b.begin; i < b.end; ++i)
             if (reads(code[i], v)) return i;
         std::size_t at = b.end;
-        while (at > b.begin && (code[at - 1].op == Mop::JumpIf || code[at - 1].op == Mop::Jump || code[at - 1].op == Mop::Return)) --at;
+        while (at > b.begin && (code[at - 1].op == Mop::JumpIf || ends_block(code[at - 1].op))) --at;
         return at;
     }
 
@@ -386,7 +386,7 @@ void drop_unread(Unit& u) {
                 Ins& ins = u.code[i];
                 if (ins.op == Mop::Nothing) continue;
                 const Effects e = effects_of(ins);
-                bool wanted = has_other_effects(ins.op) || e.writes_memory || e.writes.empty();
+                bool wanted = has_other_effects(ins.op) || e.writes_memory || e.writes.empty() || ins.b.is_volatile;
                 for (const Reg r : e.writes) wanted = wanted || live.has(r) || r == ESP || r == EBP;
                 if (ins.op == Mop::Cmp || ins.op == Mop::Test) wanted = true;
                 if (!wanted && e.writes_flags)      // a jump may still look at them
@@ -414,7 +414,7 @@ void drop_jumps(Unit& u) {
         bool reached = true;
         std::vector<bool> used(static_cast<std::size_t>(u.labels), false);
         for (const Ins& i : u.code)
-            if (i.op == Mop::Jump || i.op == Mop::JumpIf) used[static_cast<std::size_t>(i.label)] = true;
+            each_target(i, [&](int label) { used[static_cast<std::size_t>(label)] = true; });
         for (const Ins& i : u.code) {
             if (i.op == Mop::Label) {
                 if (!used[static_cast<std::size_t>(i.label)]) {
@@ -428,7 +428,7 @@ void drop_jumps(Unit& u) {
                 continue;
             }
             code.push_back(i);
-            if (i.op == Mop::Jump || i.op == Mop::Return) reached = false;
+            if (i.op == Mop::Jump || i.op == Mop::Return || i.op == Mop::JumpTable) reached = false;
         }
         // jumps to what comes next, and to other jumps
         std::map<int, int> leads;
@@ -438,7 +438,12 @@ void drop_jumps(Unit& u) {
             while (k < code.size() && code[k].op == Mop::Label) ++k;
             if (k < code.size() && code[k].op == Mop::Jump && code[k].label != code[i].label) leads[code[i].label] = code[k].label;
         }
+        const auto follow = [&](int& label) {
+            int hops = 0;
+            for (auto to = leads.find(label); to != leads.end() && hops < 8; to = leads.find(label), ++hops) label = to->second;
+        };
         for (std::size_t i = 0; i < code.size(); ++i) {
+            if (code[i].op == Mop::JumpTable) each_target(code[i], follow);
             if (code[i].op != Mop::Jump && code[i].op != Mop::JumpIf) continue;
             // a jump over a jump
             if (code[i].op == Mop::JumpIf && i + 2 < code.size() && code[i + 1].op == Mop::Jump) {
@@ -451,8 +456,7 @@ void drop_jumps(Unit& u) {
                     again = true;
                 }
             }
-            int hops = 0;
-            for (auto to = leads.find(code[i].label); to != leads.end() && hops < 8; to = leads.find(code[i].label), ++hops) code[i].label = to->second;
+            each_target(code[i], follow);
             std::size_t k = i + 1;
             while (k < code.size() && code[k].op == Mop::Label && code[k].label != code[i].label) ++k;
             if (k < code.size() && code[k].op == Mop::Label) {

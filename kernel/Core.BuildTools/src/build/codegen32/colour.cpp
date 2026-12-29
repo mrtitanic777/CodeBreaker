@@ -182,7 +182,7 @@ private:
         for (const Ins& i : u_.code)
             if (i.a.is_register() && i.a.reg == v && writes_first(i)) {
                 ++writes;
-                if (i.op == Mop::Mov && (i.b.is_immediate() || (i.b.is_memory() && i.b.local >= 0 && u_.slots[static_cast<std::size_t>(i.b.local)].parameter && !u_.slots[static_cast<std::size_t>(i.b.local)].is_array))) again = i;
+                if (i.op == Mop::Mov && (i.b.is_immediate() || (i.b.is_memory() && i.b.local >= 0 && u_.slots[static_cast<std::size_t>(i.b.local)].parameter && u_.value(v).local == i.b.local))) again = i;
             }
         if (writes != 1) again.reset();
         Operand home;

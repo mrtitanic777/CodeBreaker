@@ -75,6 +75,7 @@ private:
                     const Effects f = effects_of(between);
                     for (const Reg w : f.writes)
                         if (w == i.b.base || w == i.b.index) return std::nullopt;
+                    if (i.b.is_volatile && (between.a.is_volatile || between.b.is_volatile || between.op == Mop::Call || between.op == Mop::CallThrough)) return std::nullopt;
                     if (!f.writes_memory) continue;
                     if (between.op == Mop::Call || between.op == Mop::CallThrough) {
                         if (i.b.local < 0 || i.b.base != kNoReg || i.b.index != kNoReg || u_.slots[static_cast<std::size_t>(i.b.local)].is_array) return std::nullopt;
@@ -166,7 +167,7 @@ private:
         for (std::size_t at = 1; at + 1 < u_.code.size(); ++at) {
             Ins& i = u_.code[at];
             const Ins &made = u_.code[at - 1], &jump = u_.code[at + 1];
-            if (i.op != Mop::Cmp || !i.a.is_register() || !i.b.is_number() || i.b.value != 0 || jump.op != Mop::JumpIf || (jump.condition != Condition::Equal && jump.condition != Condition::NotEqual)) continue;
+            if (i.op != Mop::Cmp || !i.b.is_number() || i.b.value != 0 || jump.op != Mop::JumpIf || (jump.condition != Condition::Equal && jump.condition != Condition::NotEqual)) continue;
             const bool tells = made.op == Mop::Add || made.op == Mop::Sub || made.op == Mop::And || made.op == Mop::Or || made.op == Mop::Xor;
             if (tells && made.a == i.a && made.size == i.size) i = {};
         }
@@ -204,7 +205,7 @@ private:
             for (std::size_t at = b.begin; at < b.end; ++at) {
                 Ins& i = u_.code[at];
                 if (i.op == Mop::Label) continue;
-                if (i.op == Mop::Cmp && i.a == first.a && i.b == first.b && i.size == first.size) i = {};
+                if (i.op == Mop::Cmp && i.a == first.a && i.b == first.b && i.size == first.size && !i.a.is_volatile && !i.b.is_volatile) i = {};
                 break;
             }
         }

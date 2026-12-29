@@ -319,7 +319,7 @@ private:
                     a->a = conversion(cast(a->a, n->type));
                     return a;
                 }
-                if (a->op == Op::Load && !a->is_volatile && variable(a) < 0) {
+                if (a->op == Op::Load && variable(a) < 0) {
                     a->type = n->type;
                     return a;
                 }

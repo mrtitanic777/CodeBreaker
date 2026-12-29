@@ -18,6 +18,10 @@ using Reg = std::uint32_t;
 inline constexpr Reg EAX = 0, ECX = 1, EDX = 2, EBX = 3, ESP = 4, EBP = 5, ESI = 6, EDI = 7;
 inline constexpr Reg kFirstVirtual = 8;
 inline constexpr Reg kNoReg = 0xFFFFFFFF;
+// The symbols of a table of jumps, `n` its number: its addresses, and the bytes that say which of them.
+constexpr SymbolId addresses_of_table(int n) { return 0xFFFE0000 + 2 * static_cast<SymbolId>(n); }
+constexpr SymbolId bytes_of_table(int n) { return addresses_of_table(n) + 1; }
+constexpr bool is_table(SymbolId s) { return s >= 0xFFFE0000 && s < 0xFFFF0000; }
 constexpr bool is_virtual(Reg r) { return r >= kFirstVirtual && r != kNoReg; }
 
 // A set of the processor's registers, a bit for each.
@@ -39,6 +43,7 @@ enum class Mop : std::uint8_t {
     Call,             // of `symbol`
     CallThrough,      // of the address a
     Jump, JumpIf, Label, Return,
+    JumpTable,        // to the address at a, one of `targets`
     MakeFrame, DropFrame,    // push ebp; mov ebp,esp / mov esp,ebp (with `size` 1), pop ebp
     Pop,
     Nothing,
@@ -77,7 +82,9 @@ struct Ins {
     int size = 4;                   // the operands' bytes
     Operand a, b, c;
     Condition condition = Condition::Equal;
-    int label = -1;
+    int label = -1;                 // Jump, JumpIf, Label; JumpTable: the table's number
+    std::vector<int> targets;       // JumpTable: the labels its addresses are of
+    std::vector<std::uint8_t> places;    // ... and the bytes, when it has some
     SymbolId symbol = 0;            // Call
     RegSet takes = 0;               // Call: the registers it is given values in; Return: those the result is in
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
@@ -94,9 +101,17 @@ Effects effects_of(const Ins& ins);
 bool writes_first(const Ins& ins);
 bool reads_first(const Ins& ins);
 bool ends_block(Mop op);
+// The labels an instruction leads to.
+template <class I, class F>
+void each_target(I& i, F&& f) {
+    if (i.op == Mop::Jump || i.op == Mop::JumpIf) f(i.label);
+    if (i.op == Mop::JumpTable)
+        for (auto& t : i.targets) f(t);
+}
 
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
-MachineCode encode(const std::vector<Ins>& code, int labels);
+// `even_tables`: its tables of jumps are at addresses in fours.
+MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables);
 
 // The code as text, a line for each instruction: for finding faults.
 std::string text_of(const std::vector<Ins>& code);

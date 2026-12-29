@@ -537,7 +537,8 @@ private:
             break;
         }
         case OPR_SWITCH: {
-            Node* value = cast( expr( only( t ) ), Type::I32 );
+            Node* value = expr( only( t ) );
+            if( value->type != Type::U32 ) value = cast( value, Type::I32 );
             value_step( own::Step::Kind::Switch, value );
             const SWITCHPTR info = op.u2.switch_info;
             f_.body.back().label = info->default_label;

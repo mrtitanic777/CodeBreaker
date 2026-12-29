@@ -7,7 +7,7 @@ namespace cb::build::codegen32 {
 
 namespace {
 
-bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return; }
+bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::JumpTable; }
 
 Ins make(Mop op, int label) {
     Ins i;
@@ -19,7 +19,7 @@ Ins make(Mop op, int label) {
 bool same(const Ins& x, const Ins& y) {
     return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.symbol == y.symbol && x.takes == y.takes && x.pops == y.pops && x.pushed == y.pushed;
 }
-bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::Nothing; }
+bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
 
 }  // namespace
 
@@ -28,7 +28,7 @@ void move_to_jumps(Unit& u) {
     for (std::size_t moves = 0; moves < code.size(); ++moves) {
         std::vector<int> used(static_cast<std::size_t>(u.labels), 0);
         for (const Ins& i : code)
-            if (i.op == Mop::Jump || i.op == Mop::JumpIf) ++used[static_cast<std::size_t>(i.label)];
+            each_target(i, [&](int label) { ++used[static_cast<std::size_t>(label)]; });
         bool moved = false;
         for (std::size_t at = 0; at < code.size() && !moved; ++at) {
             if (code[at].op != Mop::Jump || used[static_cast<std::size_t>(code[at].label)] != 1) continue;

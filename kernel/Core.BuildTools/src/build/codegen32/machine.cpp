@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
 #include <stdexcept>
 
 namespace cb::build::codegen32 {
@@ -16,7 +17,7 @@ constexpr bool fits_byte(std::int32_t v) { return v >= -128 && v <= 127; }
 
 class Encoder {
 public:
-    explicit Encoder(int labels) : places_(static_cast<std::size_t>(labels), 0) {}
+    Encoder(int labels, bool even_tables) : places_(static_cast<std::size_t>(labels), 0), even_tables_(even_tables) {}
 
     // Jumps are short where they reach: the code is made again until no jump has to grow.
     MachineCode run(const std::vector<Ins>& code) {
@@ -28,12 +29,38 @@ public:
                 at_ = i;
                 one(code[i]);
             }
+            tables(code);
             if (!grew_ && places_ == before_) return std::move(out_);
             before_ = places_;
         }
     }
 
 private:
+    void tables(const std::vector<Ins>& code) {
+        const auto here = [&] { return static_cast<std::int32_t>(out_.bytes.size()); };
+        std::map<SymbolId, std::int32_t> at;
+        for (const Ins& i : code) {
+            if (i.op != Mop::JumpTable) continue;
+            if (even_tables_) fill_to_four();
+            at[addresses_of_table(i.label)] = here();
+            for (const int t : i.targets) place(codegen16::kThisFunction, static_cast<std::int32_t>(places_[static_cast<std::size_t>(t)]));
+            at[bytes_of_table(i.label)] = here();
+            for (const std::uint8_t b : i.places) byte(b);
+        }
+        for (Fixup& f : out_.fixups)
+            if (is_table(f.symbol)) {
+                f.plus += at.at(f.symbol);
+                f.symbol = codegen16::kThisFunction;
+            }
+    }
+    void fill_to_four() {
+        switch (out_.bytes.size() % 4) {
+        case 1: byte(0x8D); byte(0x49); byte(0x00); break;     // lea ecx,[ecx+0]
+        case 2: byte(0x8B); byte(0xFF); break;                 // mov edi,edi
+        case 3: byte(0x90); break;
+        default: break;
+        }
+    }
     void byte(int v) { out_.bytes.push_back(static_cast<std::uint8_t>(v)); }
     void word(std::int32_t v) { byte(v); byte(v >> 8); }
     void dword(std::int32_t v) { word(v); word(v >> 16); }
@@ -243,6 +270,7 @@ private:
             break;
         case Mop::CallThrough: byte(0xFF); modrm(2, i.a); break;
         case Mop::Jump: case Mop::JumpIf: jump(i); break;
+        case Mop::JumpTable: byte(0xFF); modrm(4, i.a); break;
         case Mop::Label: places_[static_cast<std::size_t>(i.label)] = static_cast<std::uint32_t>(out_.bytes.size()); break;
         case Mop::Return:
             if (i.pops == 0) byte(0xC3);
@@ -266,6 +294,7 @@ private:
     std::vector<bool> long_;
     std::size_t at_ = 0;
     bool grew_ = false;
+    const bool even_tables_;
 };
 
 }  // namespace
@@ -307,12 +336,12 @@ bool reads_first(const Ins& i) {
     if (is_arithmetic(i.op)) return !((i.op == Mop::Xor || i.op == Mop::Sbb) && i.a.is_register() && i.a == i.b);     // (0, or the carry spread)
     switch (i.op) {
     case Mop::Test: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Div: case Mop::Idiv: case Mop::Shl: case Mop::Shr: case Mop::Sar:
-    case Mop::Push: case Mop::CallThrough: return true;
+    case Mop::Push: case Mop::CallThrough: case Mop::JumpTable: return true;
     case Mop::Imul: return !i.c.is_immediate();
     default: return false;
     }
 }
-bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return; }
+bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return || op == Mop::JumpTable; }
 
 Effects effects_of(const Ins& i) {
     Effects e;
@@ -357,11 +386,11 @@ Effects effects_of(const Ins& i) {
     return e;
 }
 
-MachineCode encode(const std::vector<Ins>& code, int labels) { return Encoder(labels).run(code); }
+MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables) { return Encoder(labels, even_tables).run(code); }
 
 std::string text_of(const std::vector<Ins>& code) {
     static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar",
-                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "make-frame", "drop-frame", "pop", "nothing"};
+                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing"};
     static constexpr const char* kRegisters[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     const auto reg = [](Reg r) { return r < kFirstVirtual ? std::string(kRegisters[r]) : std::format("v{}", r); };
     const auto operand = [&](const Operand& o) -> std::string {
@@ -379,6 +408,7 @@ std::string text_of(const std::vector<Ins>& code) {
     for (const Ins& i : code) {
         out += std::format("{}{}{}{}{}", kNames[static_cast<std::size_t>(i.op)], i.size == 4 ? "" : std::format(".{}", i.size), operand(i.a), operand(i.b), operand(i.c));
         if (i.label >= 0) out += std::format(" L{}{}", i.label, i.op == Mop::JumpIf ? std::format(" cond{}", static_cast<int>(i.condition)) : "");
+        for (const int t : i.targets) out += std::format(" L{}", t);
         out += "\n";
     }
     return out;

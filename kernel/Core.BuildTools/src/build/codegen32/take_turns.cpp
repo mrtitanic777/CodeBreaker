@@ -13,9 +13,11 @@ namespace {
 constexpr std::array<Reg, 3> kTurns{EAX, ECX, EDX};
 
 bool has(const std::vector<Reg>& all, Reg r) { return std::ranges::find(all, r) != all.end(); }
+// How often it is named, but as what is only written.
 int named(const Ins& i, Reg r) {
     int n = 0;
     Ins copy = i;
+    if (writes_first(i) && !reads_first(i) && i.a.is_register() && !(i.a == i.b)) copy.a = {};
     each_register(copy, [&](const Reg& k) { n += k == r; });
     return n;
 }
@@ -30,14 +32,25 @@ public:
             const Block block = blocks()[b];
             for (std::size_t at = block.begin; at < block.end; ++at) {
                 const Ins& i = u_.code[at];
+                if (i.op == Mop::Label) written_ = {};
+                if ((i.op == Mop::Call || i.op == Mop::CallThrough) && gives_result(block, at)) written_[EAX] = static_cast<int>(at) + 1;
                 if (i.op == Mop::Call || i.op == Mop::CallThrough || !i.a.is_register() || !writes_first(i) || std::ranges::find(kTurns, i.a.reg) == kTurns.end()) continue;
-                if (i.op == Mop::Mov && i.b.is_memory()) give(blocks()[b], at);
+                if ((i.op == Mop::Mov || i.op == Mop::MovZero || i.op == Mop::MovSign) && i.b.is_memory()) give(blocks()[b], at);
                 written_[u_.code[at].a.reg] = static_cast<int>(at) + 1;
             }
         }
     }
 
 private:
+    // Whether what a call leaves in EAX is used.
+    bool gives_result(const Block& b, std::size_t at) const {
+        for (std::size_t k = at + 1; k < b.end; ++k) {
+            const Effects e = effects_of(u_.code[k]);
+            if (has(e.reads, EAX)) return true;
+            if (has(e.writes, EAX)) return false;
+        }
+        return b.live_out.has(EAX);
+    }
     std::vector<Block> blocks() const { return blocks_of(u_.code, kFirstVirtual, u_.labels); }
 
     // Up to where the register written at `at` is wanted; nothing: it is changed, asked for by its number or wanted after the block.

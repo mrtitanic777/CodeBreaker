@@ -8,6 +8,7 @@
 
 #include "build/codegen32/in_order.hpp"
 #include "build/codegen32/simplify.hpp"
+#include "build/codegen32/switches.hpp"
 
 namespace cb::build::codegen32 {
 
@@ -82,8 +83,7 @@ private:
         in_register_.assign(f_.locals.size(), true);
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
-            if (l.is_volatile) throw NotYet("a volatile variable");
-            if (l.is_record || l.size > 4 || l.size == 3) in_register_[i] = false;
+            if (l.is_volatile || l.is_record || l.size > 4 || l.size == 3) in_register_[i] = false;
             u_.slots.push_back({l.size, l.parameter && l.passed < 0, l.offset, l.is_record});
         }
         for (const Step& s : f_.body) look(s.value);
@@ -103,12 +103,16 @@ private:
     }
     void look(const Node* n) {
         if (n == nullptr) return;
-        if (n->is_volatile) throw NotYet("a volatile variable");
         if (n->op == Op::Copy || n->op == Op::Record || n->op == Op::MakeFar || n->op == Op::SegmentOf || n->op == Op::SegmentRegister) throw NotYet("a record or a segment");
         const bool whole = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress && n->a->value == 0
                            && size_of(n->type) == f_.locals[static_cast<std::size_t>(n->a->local)].size;
-        if (n->op == Op::LocalAddress) in_register_[static_cast<std::size_t>(n->local)] = false;
-        if (!whole) look(n->a);
+        const bool direct = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress;
+        if (direct && !whole) in_register_[static_cast<std::size_t>(n->a->local)] = false;
+        if (n->op == Op::LocalAddress) {      // (where it goes is not followed)
+            in_register_[static_cast<std::size_t>(n->local)] = false;
+            u_.slots[static_cast<std::size_t>(n->local)].is_array = true;
+        }
+        if (!direct) look(n->a);
         look(n->b);
         look(n->c);
         for (const Node* a : n->arguments) look(a);
@@ -262,6 +266,12 @@ private:
         return r;
     }
 
+    // What a load, an assignment or a change is of.
+    Operand memory_of(const Node* n) {
+        Operand m = memory(n->a);
+        m.is_volatile = n->is_volatile;
+        return m;
+    }
     // What an address is, as an operand of an instruction.
     Operand memory(Node* address, std::int32_t plus = 0) {
         Sum s;
@@ -414,7 +424,7 @@ private:
         case Op::LocalAddress: return address_value(n);
         case Op::Load: {
             if (variable(n) != kNoReg) return in(variable(n));
-            const Operand m = memory(n->a);
+            const Operand m = memory_of(n);
             const Reg r = u_.make({m.symbol != 0 && m.base == kNoReg && m.index == kNoReg ? f_.declared[m.symbol - 1] + m.value : -1, -1, false});
             emit(Mop::Mov, in(r), m, size);
             return in(r);
@@ -572,11 +582,11 @@ private:
         const bool address_first = is_leaf(n->b) || n->b->op == Op::Constant || (has_call(n->a) && !has_call(n->b));
         Operand m, v;
         if (address_first) {
-            m = memory(n->a);
+            m = memory_of(n);
             v = value(n->b);
         } else {
             v = value(n->b);
-            m = memory(n->a);
+            m = memory_of(n);
         }
         emit(Mop::Mov, m, v, size);
         return v;
@@ -591,11 +601,11 @@ private:
             return in(old);
         }
         Operand y = value(n->b);
-        const Operand m = memory(n->a);
+        const Operand m = memory_of(n);
         const bool direct = m.base == kNoReg && m.index == kNoReg;
         const bool adds = n->binary == Op::Add || n->binary == Op::Sub;
         const bool divides = n->binary == Op::Div || n->binary == Op::Mod;
-        if (!wanted && !divides && n->binary != Op::Mul && (adds || !direct)) {
+        if (!wanted && !divides && n->binary != Op::Mul && (adds || !direct || n->is_volatile)) {
             if (shifts && !y.is_immediate()) {
                 emit(Mop::Mov, in(ECX), y);
                 y = in(ECX);
@@ -656,6 +666,10 @@ private:
             update(n, variable(n) != kNoReg);
             return;
         case Op::Call: call(n, false); return;
+        case Op::Load:      // (a volatile one: read, and nothing done with it)
+            if (n->is_volatile) emit(Mop::Test, memory_of(n), number(0), 1);
+            else effect(n->a);
+            return;
         case Op::AndAnd: case Op::OrOr: case Op::Choose: {
             const int no = new_label();
             if (n->op == Op::Choose) {
@@ -1009,6 +1023,33 @@ private:
         return true;
     }
 
+    void through_table(Reg r, const Search& k) {
+        const int n = tables_++;
+        if (k.number != 0) {
+            r = copy_of(in(r), 4);
+            emit(Mop::Sub, in(r), number(k.number));
+        }
+        const std::size_t places = k.places.empty() ? k.targets.size() : k.places.size();
+        emit(Mop::Cmp, in(r), number(static_cast<std::int32_t>(places) - 1));
+        jump_if(Condition::Above, k.label);
+        Operand m;
+        m.kind = Operand::Kind::Memory;
+        if (!k.places.empty()) {
+            m.symbol = bytes_of_table(n);
+            m.base = r;
+            r = u_.make();
+            emit(Mop::MovZero, in(r), m, 1);
+            m.base = kNoReg;
+        }
+        m.symbol = addresses_of_table(n);
+        m.index = r;
+        m.scale = 4;
+        Ins& i = emit(Mop::JumpTable, m);
+        i.label = n;
+        i.targets = k.targets;
+        i.places = k.places;
+    }
+
     // --- statements ---
     void statement(const Step& s, bool is_last) {
         if (s.value != nullptr) put_in_order(f_, s.value);
@@ -1024,12 +1065,19 @@ private:
             break;
         case Step::Kind::Switch: {
             const Reg r = copy_of(value(s.value), 4);
-            if (s.cases.size() > 7) throw NotYet("a table of jumps");
-            for (const auto& c : s.cases) {
-                emit(Mop::Cmp, in(r), number(static_cast<std::int32_t>(c.value)));
-                jump_if(Condition::Equal, c.label);
+            if (s.cases.empty()) {
+                jump(s.label >= 0 ? s.label : exit_);
+                break;
             }
-            jump(s.label >= 0 ? s.label : exit_);
+            for (const Search& k : plan_switch(s.cases, s.label >= 0 ? s.label : exit_, is_signed(s.value->type), u_.favour_size, u_.labels)) {
+                switch (k.kind) {
+                case Search::Kind::Compare: emit(Mop::Cmp, in(r), number(k.number)); break;
+                case Search::Kind::JumpIf: jump_if(k.condition, k.label); break;
+                case Search::Kind::Jump: jump(k.label); break;
+                case Search::Kind::Label: label(k.label); break;
+                case Search::Kind::Table: through_table(r, k); break;
+                }
+            }
             break;
         }
         }
@@ -1041,6 +1089,7 @@ private:
     std::vector<Reg> registers_;       // of each local; kNoReg: it is in memory
     int exit_ = 0;
     int pushed_ = 0;
+    int tables_ = 0;
 };
 
 }  // namespace

@@ -117,7 +117,7 @@ Pairs pairs_of(const Ins& i) {
     case Mop::Push: case Mop::Pop:
         if (i.a.is_memory()) return Pairs::Never;
         break;
-    case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: return Pairs::Second;
+    case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::JumpTable: return Pairs::Second;
     case Mop::Shl: case Mop::Shr: case Mop::Sar: return i.b.is_immediate() ? Pairs::First : Pairs::Never;
     case Mop::Adc: case Mop::Sbb: return Pairs::First;
     case Mop::Test:
