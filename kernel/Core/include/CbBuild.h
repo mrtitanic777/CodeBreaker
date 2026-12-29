@@ -163,6 +163,15 @@ CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const
 /* One link. */
 CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 
+/* WinCompiler's own LINK and LIB, called as makefiles call Microsoft's: their arguments and exit codes, for 16-bit and for 32-bit
+   programs. The linker reads the variables LINK and LIB. Files are read and written on the disk alone: no `files`, no `wrote`. */
+#define CB_LINKER_OWN_16 ((uint32_t)16)
+#define CB_LINKER_OWN_32 ((uint32_t)32)
+#define CB_LIBRARIAN_OWN_16 ((uint32_t)116)
+#define CB_LIBRARIAN_OWN_32 ((uint32_t)132)
+/* One run of the tool CB_LINKER_OWN_* or CB_LIBRARIAN_OWN_*. */
+CB_API CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run);
+
 /* The assembler reads and writes no file itself: a run is wholly in memory. */
 /* Gives a file the run asks for that is not among `files` (an include), by its full name: 1 and its bytes, which stay good until
    the next call or the end of the run, or 0 when there is none. */

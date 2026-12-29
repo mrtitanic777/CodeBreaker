@@ -12,6 +12,7 @@
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/librarian.hpp"
 #include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
 #include "core/env.hpp"
@@ -100,5 +101,7 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
     const front::Host host = host_in(folder, variables);
     return run_of(front::compile(front::parse_link_line(arguments, machine_of(bits), host.read, value_of(variables, "LINK")), host));
 }
+
+Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_librarian(arguments, machine_of(bits), host_in(folder, {}))); }
 
 }  // namespace cb::build::tools

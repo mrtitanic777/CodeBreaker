@@ -24,6 +24,7 @@ const Calls& calls() {
         c.query = core->function<decltype(&BdQueryTools)>("BdQueryTools");
         c.compile = core->function<decltype(&BdCompileSource)>("BdCompileSource");
         c.link = core->function<decltype(&BdLinkProgram)>("BdLinkProgram");
+        c.run_own_tool = core->function<decltype(&BdRunOwnTool)>("BdRunOwnTool");
         CbBuildInfo info{};
         info.size = sizeof info;
         if (CB_SUCCEEDED(c.query(&info)) && info.isAvailable != 0) {

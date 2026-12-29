@@ -510,6 +510,7 @@ Not CodeBreaker's: it reads them to find things.
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |
 | `LIB` | list | Folders of libraries the Microsoft linker searches (CodeBreaker adds to it for the programs it builds) |
+| `LINK` | text | Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL) |
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |

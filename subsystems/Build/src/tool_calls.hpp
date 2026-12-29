@@ -18,6 +18,7 @@ struct Calls {
     decltype(&BdQueryTools) query = nullptr;
     decltype(&BdCompileSource) compile = nullptr;
     decltype(&BdLinkProgram) link = nullptr;
+    decltype(&BdRunOwnTool) run_own_tool = nullptr;
     bool available = false;     // a kernel beside this program, with the tools in it
     std::string compilers;      // what its compilers are made of
     std::string own_compiler;   // ... and WinCompiler's own

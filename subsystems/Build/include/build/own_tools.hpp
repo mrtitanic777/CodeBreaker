@@ -1,0 +1,39 @@
+// build/own_tools.hpp -- WinCompiler's own compiler, linker and librarian (Core.dll's), called as makefiles call Microsoft's cl, LINK and LIB.
+//
+//     own_tools::run(own_tools::Tool::Compiler, x86cc::Target::i386, {"/c", "/O2", "a.c"}, folder, own_tools::variables());
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "build/x86cc/x86cc.hpp"
+
+namespace cb::build::own_tools {
+
+enum class Tool : std::uint8_t { Compiler, Linker, Librarian };
+
+// The variables those tools look at, CL, LINK, INCLUDE and LIB, as this process has them.
+std::map<std::string, std::string> variables();
+
+// One run in `folder`: the same files, messages (in `out`) and exit code as Microsoft's. Throws Error when it could not run at all.
+x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+               const std::map<std::string, std::string>& environment);
+
+// What is to be done with the arguments of `codebreaker cl`, `link` and `lib`: `--target i86|i386` may stand first.
+struct Call {
+    x86cc::Target target = x86cc::Target::i386;
+    bool has_target = false;
+    std::vector<std::string> arguments;
+};
+// Throws UsageError at a target that there is not.
+Call call_of(std::span<const std::string> arguments);
+
+// Whether these are the words of Open Watcom's linker (`system dos file a.obj`) and not Microsoft's LINK's: `codebreaker link` takes both. A file
+// of directives (`@NAME`) is looked into, in `folder`.
+bool are_directives(std::span<const std::string> arguments, const std::filesystem::path& folder);
+
+}  // namespace cb::build::own_tools

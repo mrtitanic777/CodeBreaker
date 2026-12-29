@@ -13,4 +13,7 @@ namespace cb::build::front {
 // file (@NAME), a + at its end goes on with it, and a ; ends everything. `before`: what the variable LINK says.
 CommandLine parse_link_line(const std::vector<std::string>& arguments, Machine machine, const ReadFile& read, std::string_view before = {});
 
+// The words of a text, a response file's or a variable's; "..." is one.
+std::vector<std::string> words_of(std::string_view text);
+
 }  // namespace cb::build::front
