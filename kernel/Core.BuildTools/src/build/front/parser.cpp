@@ -168,15 +168,24 @@ void Parser::pragma(const Pragma& p) {
     const auto is = [&](Mark m) { return i < p.tokens.size() && p.tokens[i].is(m); };
     // The words, numbers and texts in the parentheses, without their commas.
     std::vector<Token> given;
+    std::size_t before_comma = 0;       // so many of them stand before the first comma
     if (is(Mark::LeftParenthesis))
-        for (++i; i < p.tokens.size() && !is(Mark::RightParenthesis); ++i)
-            if (!is(Mark::Comma)) given.push_back(p.tokens[i]);
+        for (++i; i < p.tokens.size() && !is(Mark::RightParenthesis); ++i) {
+            if (is(Mark::Comma)) {
+                if (before_comma == 0) before_comma = given.size();
+            } else given.push_back(p.tokens[i]);
+        }
+    if (before_comma == 0) before_comma = given.size();
     const auto text = [&](std::size_t n) -> std::string {
         if (n >= given.size()) return {};
         return given[n].kind == TokenKind::Text ? read_characters(unit_, *given[n].text, p.at).bytes : *given[n].text;
     };
     const auto refused = [&] { unit_.diagnostics.error(p.at, 1001, "not compiled: #pragma " + name); };
-    const auto segment = [&]() -> Name { return given.empty() ? nullptr : unit_.arena.name(text(0)); };
+    const auto segment = [&]() -> Name {
+        std::string all;                // (texts that stand beside each other are one)
+        for (std::size_t n = 0; n < before_comma; ++n) all += text(n);
+        return given.empty() ? nullptr : unit_.arena.name(all);
+    };
     const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
 
     if (name == "pack") {

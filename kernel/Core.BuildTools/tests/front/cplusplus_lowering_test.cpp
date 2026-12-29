@@ -289,6 +289,21 @@ CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
     CB_CHECK_EQ(Reading("#pragma init_seg(compiler)\n#pragma init_seg(lib)\n", target_of(900)).numbers(), "4074 2356");
 });
 
+CB_TEST("front_cplusplus.lowering.segment_names_in_two_texts", [] {
+    // Two texts beside each other are one name; behind a comma stands the segment's class.
+    const auto segments = [](const std::string& names) {
+        Reading r("#pragma code_seg(" + names + ")\nvoid f() {}\n#pragma data_seg(" + names + ")\nint n = 1;\n",
+                  target_of(900), true);
+        std::string all;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (d->segment != nullptr) all += *d->segment + " ";
+        return all;
+    };
+    CB_CHECK_EQ(segments("\".text$\" \"MY_INIT\""), ".text$MY_INIT .text$MY_INIT ");
+    CB_CHECK_EQ(segments("\"MINE\", \"CODE\""), "MINE MINE ");
+    CB_CHECK_EQ(segments(""), "");
+});
+
 CB_TEST("front_cplusplus.lowering.destroyed_without_constructor", [] {
     // A class with a destructor and no constructor: its objects are destroyed all the same.
     const std::string source = "struct D { int n; ~D(); }; void f();\n"
