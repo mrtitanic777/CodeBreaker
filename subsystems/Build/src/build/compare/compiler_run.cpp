@@ -43,7 +43,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_meetings_(seed >= kFirstWithMeetings) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -289,7 +289,71 @@ private:
         }
     }
 
+    // A way out of what stands around: of a loop, a switch or the function.
+    std::string leave() {
+        const int n = pick(6);
+        if (n < 3 && breakable_ > 0) return "break;";
+        if (n < 5 && loops_ > 0) return "continue;";
+        return result_ == "void" ? "return;" : std::format("return {};", value(1));
+    }
+    void inner(int depth, bool loop) {
+        loops_ += loop ? 1 : 0;
+        ++breakable_;
+        ++indent_;
+        for (int n = pick(3); n >= 0; --n) statement(depth);
+        --indent_;
+        --breakable_;
+        loops_ -= loop ? 1 : 0;
+    }
+    void meeting(int depth) {
+        switch (depth > 0 ? pick(9) : 8) {
+        case 0: case 1: case 2: {   // a loop, which ends whatever is in it
+            const std::string n = counter();
+            const int times = 1 + pick(4);
+            line(std::format("{{ int {} = {};", n, pick(3) ? std::to_string(times) : std::format("({} & 3)", simple())));
+            const int kind = pick(5);
+            line(kind == 0 ? std::format("while ({}-- > 0) {{", n) : kind == 1 ? "do {" : kind == 2 ? std::format("for (; {0} > 0; {0}--) {{", n)
+                 : kind == 3 ? std::format("for (;;) {{ if (--{} < 0) break;", n) : std::format("while ({} && {}-- > 0) {{", test(0), n));
+            counters_.push_back(n);
+            inner(depth - 1, true);
+            counters_.pop_back();
+            line(kind == 1 ? std::format("}} while (--{} > 0); }}", n) : "} }");
+            break;
+        }
+        case 3: case 4: case 5: {   // a switch, whose cases end in all ways
+            line(std::format("switch ({}) {{", pick(4) ? std::format("({} & 7)", simple()) : simple()));
+            const int cases = 1 + pick(6), where = pick(cases + 3), step = 1 + pick(3), first = pick(8);
+            for (int i = 0; i < cases; ++i) {
+                if (i == where) line("default:");
+                line(std::format("case {}:", (first + i * step * 3) % 23 - (step == 3 ? 4 : 0)));
+                if (pick(6) == 0) continue;
+                inner(depth - 1, false);
+                if (pick(3)) line("    " + (pick(3) ? std::string("break;") : leave()));
+            }
+            line("    ;");
+            line("}");
+            break;
+        }
+        case 6: case 7:
+            line(std::format("if ({}) {{", test(1)));
+            block(depth - 1);
+            if (pick(2)) line("    " + leave());
+            if (pick(2)) {
+                line("} else {");
+                block(depth - 1);
+                if (pick(3) == 0) line("    " + leave());
+            }
+            line("}");
+            break;
+        default: line(std::format("if ({}) {}", test(0), leave())); break;
+        }
+    }
+
     void statement(int depth) {
+        if (with_meetings_ && pick(depth > 0 ? 3 : 6) != 0 && (depth > 0 || loops_ > 0)) {
+            meeting(depth);
+            return;
+        }
         if (own_stack_ && pick(3) == 0) {
             far_statement();
             return;
@@ -516,7 +580,7 @@ private:
         const int statements = 2 + pick(5);
         for (int i = 0; i < statements; ++i) {
             if (as_decompiled_ && pick(6) == 0) another_pointer();
-            statement(2);
+            statement(with_meetings_ ? 3 : 2);
         }
         line(std::format("return {};", value(2)));
         if (own_stack_) {
@@ -532,10 +596,13 @@ private:
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
+    static constexpr std::uint32_t kFirstWithMeetings = 6'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
+    bool with_meetings_;   // loops and switches stand inside each other, and are left from everywhere in them
+    int loops_ = 0, breakable_ = 0;   // ... how many are around the statement made: loops, and loops and switches
     std::vector<Halves> halves_;
     std::vector<std::string> records_, copied_, called_;   // own_stack_: `r0.` and the like, the whole ones, and what can be called
     RandomProgram program_;
