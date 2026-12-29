@@ -519,7 +519,7 @@ void Preprocessor::directive(Position at) {
         macros_.erase(rest[0].text);
         return;
     }
-    if (word == "error") unit_.diagnostics.fatal(at, 1189, "#error :  " + source.rest_of_line());
+    if (word == "error") return unit_.diagnostics.error(at, 2189, "#error :  " + source.rest_of_line());      // (1.52c to 4.0 read on)
     unit_.diagnostics.fatal(at, 1021, "invalid preprocessor command '" + word + "'");
 }
 
