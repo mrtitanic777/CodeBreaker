@@ -28,7 +28,7 @@ constexpr std::pair<std::string_view, std::string_view> kSwitches[] = {
     {"-ms", "/AS"},   {"-mm", "/AM"},   {"-mc", "/AC"},  {"-ml", "/AL"},  {"-mh", "/AH"}, {"-ecc", "/Gd"}, {"-ecd", "/Gz"}, {"-zl", "/Zl"},     {"-w0", "/w"},
     {"-s", "/Gs"},    {"-os", "/Os"},   {"-oh", "/Oh"},  {"-ot", "/Ot"},  {"-od", "/Od"}, {"-ox", "/Ox"},  {"-zW", "/Gw"},  {"-of+", "/Oy-"},   {"-fpi87", "/FPi87"},
     {"-zc", ""},      {"-obmilr", ""},  {"-zmsc", ""},   {"-zq", ""},     {"-j", ""},     {"-zfp", ""},    {"-zgp", ""},    {"-zastd=c99", ""}, {"-bt=dos", ""},
-    {"-bt=nt", ""},   {"-zu", ""},
+    {"-bt=nt", ""},   {"-zu", ""},       {"-zmss", "/O1"}, {"-oilr", "/Oi"},   {"-4r", "/G4"},
 };
 
 }  // namespace
@@ -40,10 +40,15 @@ bool wanted() {
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
 
+bool reads(x86cc::Target target, std::string_view text) { return target != x86cc::Target::i86 || text.find("__declspec(naked)") == std::string_view::npos; }
+
+bool takes(const std::filesystem::path& compiler, std::string_view text) { return takes(compiler) && reads(*target_of(compiler), text); }
+
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
 std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {
     std::vector<std::string> out = {"/c"};
+    if (target == x86cc::Target::i386) out.emplace_back("/NF");     // (the rebuild links and reads OMF, wcc386's own format)
     bool has_signed_characters = false, has_other_stack = false;
     for (const std::string& s : wcc) {
         if (!s.starts_with('-')) {
@@ -83,6 +88,7 @@ x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::s
     std::vector<std::string> arguments;
     try {
         arguments = switches(target, wcc);
+        arguments.emplace_back("/D__WATCOMC__");   // (by that name the decompiler's C asks whether #pragma aux is understood)
     } catch (const Error& e) {   // (one function's own switch: that function is refused)
         x86cc::Run refused;
         refused.exit_code = 2;

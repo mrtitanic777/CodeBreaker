@@ -154,7 +154,7 @@ Specifiers Parser::parse_specifiers() {
         TypeKind k = base;
         switch (base) {
         case TypeKind::Error: case TypeKind::Int:
-            // (`long long` is not Microsoft's: __int64)
+            // (`long long` is not Microsoft's: __int64. With 16 bits it has neither, but the headers of rebuilt modules declare types of it)
             k = longs == 2 ? (is_unsigned ? TypeKind::UnsignedInt64 : TypeKind::Int64) : longs != 0 ? (is_unsigned ? TypeKind::UnsignedLong : TypeKind::Long) : shorts != 0 ? (is_unsigned ? TypeKind::UnsignedShort : TypeKind::Short) : is_unsigned ? TypeKind::UnsignedInt : TypeKind::Int;
             break;
         case TypeKind::Char:
@@ -199,7 +199,14 @@ Modifiers Parser::parse_modifiers() {
         case Word::Const: m.qualifiers.is_const = true; next(); break;
         case Word::Volatile: m.qualifiers.is_volatile = true; next(); break;
         case Word::Unaligned: m.qualifiers.is_unaligned = true; next(); break;
-        case Word::Based: next(); m.qualifiers.based = parse_based(); break;
+        case Word::Based: {
+            next();
+            const Based* const b = parse_based();
+            // (in 32 bits every segment is reached the same way: a segment's name says only where the thing goes)
+            if (b != nullptr && b->kind == Based::Kind::Segment && !unit_.target.is_16()) m.segment = b->segment;
+            else m.qualifiers.based = b;
+            break;
+        }
         case Word::Cdecl: convention(Convention::Cdecl); break;
         case Word::Pascal: convention(unit_.target.is_16() ? Convention::Pascal : Convention::Stdcall); break;
         case Word::Fastcall: convention(Convention::Fastcall); break;
@@ -719,6 +726,7 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
     add(f->attributes, d.modifiers.attributes);
     f->is_inline |= s.is_inline;
     if (d.modifiers.qualifiers.based != nullptr && d.modifiers.qualifiers.based->kind == Based::Kind::Segment) f->segment = d.modifiers.qualifiers.based->segment;
+    else if (d.modifiers.segment != nullptr) f->segment = d.modifiers.segment;
     if (scope_ != file && scope_->find(d.name) == nullptr) scope_->add(f);
     return f;
 }
@@ -782,6 +790,7 @@ void Parser::parse_initializer_of(VariableDeclaration* v) {
     }
     if (v->initializer != nullptr) unit_.diagnostics.error(v->at, 2374, "'" + *v->name + "' : multiple initialization");
     v->initializer = parse_initializer(v->type);
+    v->end = peek().at;
     if (v->segment == nullptr && (!v->is_local || v->storage == Storage::Static)) v->segment = data_segment_;
 }
 

@@ -21,9 +21,13 @@ private:
     std::vector<std::uint64_t> after_;
 };
 
+// The same for one register after one instruction: the ways from there are followed until they read or write it.
+bool is_wanted_after(const std::vector<Ins>& code, std::size_t ins, Reg r);
+
 struct Allocated {
     bool done = false;
     std::vector<Reg> for_frame;   // not done: the values that could be kept in the frame to make room, the one needed longest first
+    std::vector<Reg> given;       // done: the register each virtual one has
 };
 
 // Gives every virtual register one of the processor's and puts it into the code. `wanted`: the locals in registers, the most wanted first.

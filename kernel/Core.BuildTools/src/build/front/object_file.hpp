@@ -24,7 +24,7 @@ struct ObjectFile {
         std::uint32_t line = 0;
     };
     struct Section {
-        enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };
+        enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };  // (Debug: CodeView's)
         std::string name;
         std::string class_name;     // OMF
         Kind kind = Kind::Data;
@@ -33,6 +33,7 @@ struct ObjectFile {
         // The linker keeps one of all sections that define the same name (COMDAT). It defines one name only, at its start. In OMF it goes into the
         // segment that has its name here, a far function wherever there is room.
         bool is_common = false;
+        bool is_alone = false;      // ... and no other module may have one of that name
         std::vector<std::uint8_t> bytes;
         std::uint32_t zeros = 0;    // Zero: its size
         std::vector<Reference> references;
@@ -57,6 +58,7 @@ struct ObjectFile {
     };
 
     std::string source;             // the name of the source file
+    bool is_32 = false;             // as_omf: segments of 32 bits, reached in the flat model
     std::vector<Section> sections;
     std::vector<Symbol> symbols;
     std::vector<std::string> libraries;     // searched without being named to the linker

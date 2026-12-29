@@ -8,35 +8,119 @@
 
 namespace cb::build::codegen16 {
 
+// Each stretch without jumps is summed up first - what it reads before it writes it, and what it writes - so that only the sums are gone over
+// until nothing changes, and the instructions once.
 Liveness::Liveness(const std::vector<Ins>& code, int labels, std::size_t registers) : words_((registers + 63) / 64), after_(code.size() * words_, 0) {
-    std::vector<std::size_t> at(static_cast<std::size_t>(labels), code.size());
-    for (std::size_t i = 0; i < code.size(); ++i)
-        if (code[i].op == Mop::Label) at[static_cast<std::size_t>(code[i].label)] = i;
+    struct Stretch {
+        std::size_t from, to;             // its first instruction, and the one after its last
+        std::size_t first_way, last_way;  // where it leads, in `ways`
+    };
+    constexpr std::size_t kNowhere = static_cast<std::size_t>(-1);
+    const std::size_t n = code.size();
+    const bool in_one_word = words_ == 1;
     std::vector<Effects> effects;
-    effects.reserve(code.size());
-    for (const Ins& ins : code) effects.push_back(effects_of(ins));
-    std::vector<std::uint64_t> before(code.size() * words_, 0), now(words_);
+    std::vector<RegisterBits> bits;
+    if (in_one_word) bits.reserve(n);
+    else effects.reserve(n);
+    std::vector<Stretch> stretches;
+    std::vector<std::size_t> at(static_cast<std::size_t>(labels), kNowhere);   // the stretch a label begins
+    bool begins = true;
+    for (std::size_t i = 0; i < n; ++i) {
+        const Ins& ins = code[i];
+        if (in_one_word) bits.push_back(register_bits_of(ins));
+        else effects.push_back(effects_of(ins));
+        if (begins || ins.op == Mop::Label) stretches.push_back({i, i, 0, 0});
+        if (ins.op == Mop::Label) at[static_cast<std::size_t>(ins.label)] = stretches.size() - 1;
+        stretches.back().to = i + 1;
+        begins = ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || !ins.targets.empty();
+    }
+    std::vector<std::size_t> ways;
+    const auto leads = [&](std::size_t to) {
+        if (to < stretches.size()) ways.push_back(to);
+    };
+    for (std::size_t s = 0; s < stretches.size(); ++s) {
+        const Ins& last = code[stretches[s].to - 1];
+        stretches[s].first_way = ways.size();
+        if (last.op != Mop::Jump && last.op != Mop::Return && last.op != Mop::JumpTable) leads(s + 1);
+        if (last.op == Mop::Jump || last.op == Mop::JumpIf) leads(at[static_cast<std::size_t>(last.label)]);
+        for (const int t : last.targets) leads(at[static_cast<std::size_t>(t)]);
+        stretches[s].last_way = ways.size();
+    }
+    const auto step = [&](std::uint64_t* row, std::size_t i) {
+        if (in_one_word) {
+            *row = (*row & ~bits[i].writes) | bits[i].reads;
+            return;
+        }
+        const Effects& e = effects[i];
+        for (const Reg r : e.writes) row[r / 64] &= ~(std::uint64_t{1} << (r % 64));
+        for (const Reg r : e.reads) row[r / 64] |= std::uint64_t{1} << (r % 64);
+    };
+    std::vector<std::uint64_t> reads(stretches.size() * words_, 0), writes(stretches.size() * words_, 0);
+    for (std::size_t s = 0; s < stretches.size(); ++s)
+        for (std::size_t i = stretches[s].to; i-- > stretches[s].from;) {
+            step(&reads[s * words_], i);
+            if (in_one_word) writes[s] |= bits[i].writes;
+            else
+                for (const Reg r : effects[i].writes) writes[s * words_ + r / 64] |= std::uint64_t{1} << (r % 64);
+        }
+    std::vector<std::uint64_t> before = reads, now(words_);
+    const auto gather = [&](const Stretch& s) {
+        std::fill(now.begin(), now.end(), 0);
+        for (std::size_t w = s.first_way; w < s.last_way; ++w)
+            for (std::size_t k = 0; k < words_; ++k) now[k] |= before[ways[w] * words_ + k];
+    };
     for (bool again = true; again;) {
         again = false;
-        for (std::size_t i = code.size(); i-- > 0;) {
-            std::fill(now.begin(), now.end(), 0);
-            const auto from = [&](std::size_t next) {
-                if (next < code.size())
-                    for (std::size_t w = 0; w < words_; ++w) now[w] |= before[next * words_ + w];
-            };
-            const Ins& ins = code[i];
-            if (ins.op != Mop::Jump && ins.op != Mop::Return && ins.op != Mop::JumpTable) from(i + 1);
-            if (ins.op == Mop::Jump || ins.op == Mop::JumpIf) from(at[static_cast<std::size_t>(ins.label)]);
-            for (const int t : ins.targets) from(at[static_cast<std::size_t>(t)]);
-            std::copy(now.begin(), now.end(), after_.begin() + static_cast<std::ptrdiff_t>(i * words_));
-            for (const Reg r : effects[i].writes) now[r / 64] &= ~(std::uint64_t{1} << (r % 64));
-            for (const Reg r : effects[i].reads) now[r / 64] |= std::uint64_t{1} << (r % 64);
-            const auto old = before.begin() + static_cast<std::ptrdiff_t>(i * words_);
-            if (!std::equal(now.begin(), now.end(), old)) {
-                std::copy(now.begin(), now.end(), old);
-                again = true;
+        for (std::size_t s = stretches.size(); s-- > 0;) {
+            gather(stretches[s]);
+            for (std::size_t k = 0; k < words_; ++k) {
+                const std::uint64_t with = reads[s * words_ + k] | (now[k] & ~writes[s * words_ + k]);
+                again = again || with != before[s * words_ + k];
+                before[s * words_ + k] = with;
             }
         }
+    }
+    for (const Stretch& s : stretches) {
+        gather(s);
+        for (std::size_t i = s.to; i-- > s.from;) {
+            std::copy(now.begin(), now.end(), after_.begin() + static_cast<std::ptrdiff_t>(i * words_));
+            step(now.data(), i);
+        }
+    }
+}
+
+bool is_wanted_after(const std::vector<Ins>& code, std::size_t ins, Reg r) {
+    std::vector<int> labels;       // those that ways lead to
+    std::size_t followed = 0;      // ... and how many of them were gone on from
+    const auto leads = [&](int label) {
+        if (std::ranges::find(labels, label) == labels.end()) labels.push_back(label);
+    };
+    const auto is_in = [r](const Registers& some) { return std::ranges::find(some, r) != some.end(); };
+    for (std::size_t i = ins;;) {
+        // on from behind the instruction at `i`
+        bool goes_on = true;
+        while (goes_on) {
+            const Ins& last = code[i];
+            if (last.op == Mop::Jump || last.op == Mop::JumpIf) leads(last.label);
+            for (const int t : last.targets) leads(t);
+            goes_on = last.op != Mop::Jump && last.op != Mop::Return && last.op != Mop::JumpTable && ++i < code.size();
+            if (!goes_on) break;
+            if (code[i].op == Mop::Label) {   // (one that a way was at before says nothing new)
+                if (std::ranges::find(labels, code[i].label) != labels.end()) break;
+                labels.insert(labels.begin() + static_cast<std::ptrdiff_t>(followed++), code[i].label);
+                continue;
+            }
+            const Effects e = effects_of(code[i]);
+            if (is_in(e.reads)) return true;
+            goes_on = !is_in(e.writes);
+        }
+        std::size_t next = code.size();
+        while (next == code.size()) {
+            if (followed == labels.size()) return false;
+            const int label = labels[followed++];
+            next = static_cast<std::size_t>(std::ranges::find_if(code, [&](const Ins& x) { return x.op == Mop::Label && x.label == label; }) - code.begin());
+        }
+        i = next;
     }
 }
 
@@ -102,18 +186,17 @@ public:
                 if (!give(r, temps)) return failed(r);
             }
         rewrite();
-        return {true, {}};
+        return {true, {}, {given_.begin() + kFirstVirtual, given_.end()}};
     }
 
 private:
     // A parameter that is given another value before it is read is not loaded, and takes no register from the others.
     void drop_unread_parameters() {
-        const Liveness live(f_.code, f_.labels, all_);
+        std::vector<bool> unread(f_.code.size(), false);
+        for (std::size_t i = 0; i < f_.code.size(); ++i)
+            if (const Ins& ins = f_.code[i]; ins.at_entry && ins.op == Mop::Mov && ins.a.is_register()) unread[i] = !is_wanted_after(f_.code, i, ins.a.reg);
         std::size_t at = 0;
-        std::erase_if(f_.code, [&](const Ins& ins) {
-            const std::size_t here = at++;
-            return ins.at_entry && ins.op == Mop::Mov && ins.a.is_register() && !live.after(here, ins.a.reg);
-        });
+        std::erase_if(f_.code, [&](const Ins&) { return unread[at++]; });
     }
 
     // One that is first used further on is not held over the calls the function begins with.
@@ -181,18 +264,21 @@ private:
     }
     // Of the values one variable holds one after the other, those that share a block with one that calls leave in SI or DI are there too.
     void keep_beside_others(const std::vector<Reg>& of_local) {
+        std::vector<Reg> held;
+        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(held), [&](Reg r) { return only_si_di(r); });
+        if (held.empty()) return;
+        std::vector<bool> is_of_local(all_, false);
+        for (const Reg r : of_local) is_of_local[r] = true;
         std::vector<std::vector<std::size_t>> blocks(all_);
         std::size_t block = 0;
         for (const Ins& ins : f_.code) {
             if (ins.op == Mop::Label) ++block;
             const Effects e = effects_of(ins);
-            for (const std::vector<Reg>* of : {&e.reads, &e.writes})
+            for (const Registers* of : {&e.reads, &e.writes})
                 for (const Reg r : *of)
-                    if (is_virtual(r) && (blocks[r].empty() || blocks[r].back() != block)) blocks[r].push_back(block);
+                    if (is_of_local[r] && (blocks[r].empty() || blocks[r].back() != block)) blocks[r].push_back(block);
             if (ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return) ++block;
         }
-        std::vector<Reg> held;
-        std::copy_if(of_local.begin(), of_local.end(), std::back_inserter(held), [&](Reg r) { return only_si_di(r); });
         for (const Reg r : of_local) {
             Virtual& v = f_.virtuals[r - kFirstVirtual];
             const auto known = static_cast<std::size_t>(v.local) < kept_.variable.size();

@@ -87,7 +87,15 @@ public:
         ask_at_the_bottom(f_);
         choose_registers();
         end_ = new_label();
-        for (std::size_t i = 0; i < f_.body.size(); ++i) step(i);
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            const std::size_t from = code_.size();
+            step(i);
+            const auto line = static_cast<std::uint16_t>(f_.body[i].line);
+            for (std::size_t k = from; k < code_.size(); ++k) {
+                code_[k].line = line;
+                code_[k].block = static_cast<std::uint16_t>(f_.body[i].block);
+            }
+        }
         put_label(end_);
         return with_frame(f_, std::move(code_), in_register_);
     }
@@ -270,6 +278,7 @@ private:
     // --- places ---
     static bool starts_in_frame(const Node& e) {
         const Node& n = without_casts(e);
+        if (n.op == Op::Comma) return starts_in_frame(*n.b);
         return n.op == Op::LocalAddress || ((n.op == Op::Add || n.op == Op::Sub) && (starts_in_frame(*n.a) || starts_in_frame(*n.b)));
     }
     // An address without the numbers added to it, which go into `plus`.
@@ -1814,6 +1823,7 @@ namespace {
 // What is not known here yet. It would be made wrongly, so nothing of the function is made.
 void refuse(const Node& e) {
     if (is_float(e.type)) throw NotYet("a floating value without optimization");
+    if (e.op == Op::Absolute || e.op == Op::RotateLeft || e.op == Op::RotateRight) throw NotYet("a function of the library in place without optimization");
     for (const Node* k : {e.a, e.b, e.c})
         if (k) refuse(*k);
     for (const Node* k : e.arguments) refuse(*k);

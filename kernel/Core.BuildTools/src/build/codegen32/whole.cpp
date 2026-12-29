@@ -72,6 +72,7 @@ public:
             code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         }
         if (f_.optimize) without_needless_jumps(code);
+        if (f_.shortest) jump_to_last_calls(code, &Ins::pushed);
         if (!framed_) from_esp(code);
         if (steps != nullptr) *steps += "-- whole\n" + text_of(code);
         std::vector<std::uint32_t> at;
@@ -1600,11 +1601,16 @@ private:
             release(r);
             bytes += 4;
         }
-        if (passed.size() == 2) {
-            const Node* first = arguments[passed[0]];
-            if (loses(first)) first = kept(first);
-            move_to(EDX, ints(arguments[passed[1]]));
-            move_to(ECX, ints(first));
+        if (passed.size() == 2) {      // (the second is worked out first, as those on the stack are from last to first)
+            const Node *first = arguments[passed[0]], *second = arguments[passed[1]];
+            if (loses(first)) {
+                if (second->op != Op::Constant) second = kept(second);
+                move_to(ECX, ints(first));
+                move_to(EDX, ints(second));
+            } else {
+                move_to(EDX, ints(second));
+                move_to(ECX, ints(first));
+            }
         } else if (passed.size() == 1) move_to(ECX, ints(arguments[passed[0]]));
         live_ = 0;
         if (named) call(function->symbol, n->callee_pops ? bytes : 0);

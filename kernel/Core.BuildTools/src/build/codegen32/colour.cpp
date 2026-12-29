@@ -173,7 +173,21 @@ private:
         }
         std::erase_if(all, [&](Reg r) { return u_.value(r).no_spill || uses_[r] == 0; });
         if (all.empty()) throw NotYet("too few registers");
+        // One that is used by the instruction after the one that makes it holds no register for longer than its loads and stores would.
+        const std::vector<bool> brief = brief_ones();
+        if (!std::ranges::all_of(all, [&](Reg r) { return brief[r]; })) std::erase_if(all, [&](Reg r) { return brief[r]; });
         return *std::ranges::min_element(all, {}, [&](Reg r) { return static_cast<double>(uses_[r]) / static_cast<double>(near_[find(r)].size() + 1); });
+    }
+    std::vector<bool> brief_ones() {
+        std::vector<std::size_t> first(count(), u_.code.size()), last(count(), 0);
+        for (std::size_t at = 0; at < u_.code.size(); ++at)
+            each_register(u_.code[at], [&](Reg& r) {
+                first[r] = std::min(first[r], at);
+                last[r] = at;
+            });
+        std::vector<bool> brief(count());
+        for (Reg r = kFirstVirtual; r < count(); ++r) brief[r] = last[r] <= first[r] + 1;
+        return brief;
     }
     void put_to_memory(Reg v) {
         // What comes from a parameter's place, or is a number, is loaded again where it is used.
@@ -189,22 +203,26 @@ private:
         home.kind = Operand::Kind::Memory;
         if (!again) {
             home.local = static_cast<int>(u_.slots.size());
-            u_.slots.push_back({});
+            u_.slots.push_back({.is_spill = true});
         }
         std::vector<Ins> code;
+        Reg at_hand = kNoReg;       // it has the value, from the instruction before
         for (Ins i : u_.code) {
             if (again && i.op == Mop::Mov && i.a.is_register() && i.a.reg == v && writes_first(i)) continue;
             bool found = false;
             each_register(i, [&](const Reg& r) { found = found || r == v; });
             if (!found) {
+                at_hand = kNoReg;
                 code.push_back(i);
                 continue;
             }
             const Effects e = effects_of(i);
             const bool reads = std::ranges::find(e.reads, v) != e.reads.end(), wrote = std::ranges::find(e.writes, v) != e.writes.end();
-            const Reg t = u_.make({-1, -1, true});
+            const bool has_it = reads && at_hand != kNoReg;
+            const Reg t = has_it ? at_hand : u_.make({-1, -1, true});
+            at_hand = again ? kNoReg : t;
             each_register(i, [&](Reg& r) { if (r == v) r = t; });
-            if (reads) {
+            if (reads && !has_it) {
                 Ins load = again ? *again : Ins{};
                 load.op = Mop::Mov;
                 load.a = in(t);
@@ -236,5 +254,61 @@ private:
 }  // namespace
 
 void colour(Unit& u) { Colouring(u).run(); }
+
+void reload_less(Unit& u) {
+    const auto spill = [&](const Operand& o) { return o.is_memory() && o.local >= 0 && u.slots[static_cast<std::size_t>(o.local)].is_spill ? o.local : -1; };
+    if (std::ranges::none_of(u.slots, &Slot::is_spill)) return;
+    const std::vector<Block> blocks = blocks_of(u.code, u.values.size() + kFirstVirtual, u.labels);
+    // What a register still has is not loaded again.
+    for (const Block& b : blocks) {
+        std::array<int, kFirstVirtual> has;
+        has.fill(-1);
+        for (std::size_t at = b.begin; at < b.end; ++at) {
+            Ins& i = u.code[at];
+            const int stored = spill(i.a);
+            if (i.op == Mop::Mov && stored >= 0) {
+                std::ranges::replace(has, stored, -1);
+                if (i.b.is_register()) has[i.b.reg] = stored;
+                continue;
+            }
+            const int loaded = i.op == Mop::Mov && i.a.is_register() ? spill(i.b) : -1;
+            if (loaded >= 0) {
+                if (has[i.a.reg] == loaded) {
+                    i = {};
+                    continue;
+                }
+                if (const auto other = std::ranges::find(has, loaded); other != has.end()) i.b = in(static_cast<Reg>(other - has.begin()));
+            }
+            for (const Reg r : effects_of(i).writes) has[r] = -1;
+            if (loaded >= 0) has[i.a.reg] = loaded;
+        }
+    }
+    // Nor is stored what nothing loads: neither the rest of the block nor, when it says nothing, a block that begins with a load.
+    std::vector<bool> loaded_first(u.slots.size(), false);
+    const auto loads = [&](const Ins& i, int slot) { return spill(i.b) == slot || spill(i.c) == slot || (spill(i.a) == slot && i.op != Mop::Mov); };
+    for (const Block& b : blocks) {
+        std::vector<bool> known(u.slots.size(), false);
+        for (std::size_t at = b.begin; at < b.end; ++at)
+            for (const Operand* o : {&u.code[at].a, &u.code[at].b, &u.code[at].c})
+                if (const int slot = spill(*o); slot >= 0 && !known[static_cast<std::size_t>(slot)]) {
+                    known[static_cast<std::size_t>(slot)] = true;
+                    if (loads(u.code[at], slot)) loaded_first[static_cast<std::size_t>(slot)] = true;
+                }
+    }
+    for (const Block& b : blocks) {
+        std::vector<bool> wanted = loaded_first;
+        for (std::size_t at = b.end; at-- > b.begin;) {
+            Ins& i = u.code[at];
+            if (const int stored = spill(i.a); i.op == Mop::Mov && stored >= 0) {
+                if (!wanted[static_cast<std::size_t>(stored)]) i = {};
+                else wanted[static_cast<std::size_t>(stored)] = false;
+                continue;
+            }
+            for (const Operand* o : {&i.a, &i.b, &i.c})
+                if (const int slot = spill(*o); slot >= 0) wanted[static_cast<std::size_t>(slot)] = true;
+        }
+    }
+    std::erase_if(u.code, [](const Ins& i) { return i.op == Mop::Nothing; });
+}
 
 }  // namespace cb::build::codegen32

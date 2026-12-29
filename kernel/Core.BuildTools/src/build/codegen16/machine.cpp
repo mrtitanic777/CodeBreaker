@@ -46,8 +46,12 @@ Operand segment_of(SymbolId symbol) {
     return o;
 }
 
-Effects effects_of(const Ins& ins) {
-    Effects e;
+namespace {
+
+// `E`: Effects, or something made in the same way.
+template <class E>
+E find_effects(const Ins& ins) {
+    E e;
     const auto read = [&](const Operand& o) {
         if (o.is_register()) e.reads.push_back(o.reg);
         if (o.is_memory()) {
@@ -143,7 +147,7 @@ Effects effects_of(const Ins& ins) {
     case Mop::Rcl: case Mop::Rcr:
         e.reads.push_back(FLAGS);
         [[fallthrough]];
-    case Mop::Shl: case Mop::Shr: case Mop::Sar: read(ins.b); change(ins.a); e.writes.push_back(FLAGS); break;
+    case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror: read(ins.b); change(ins.a); e.writes.push_back(FLAGS); break;
     case Mop::Cbw: e.reads.push_back(AX); e.writes.push_back(AX); break;
     case Mop::Cwd: case Mop::Cdq: e.reads.push_back(AX); e.writes.push_back(DX); break;
     case Mop::Push: read(ins.a); e.writes_memory = true; break;
@@ -198,6 +202,23 @@ Effects effects_of(const Ins& ins) {
     return e;
 }
 
+struct EffectBits {
+    struct Bits {
+        std::uint64_t bits = 0;
+        void push_back(Reg r) { bits |= std::uint64_t{1} << r; }
+    };
+    Bits reads, writes;
+    bool reads_memory = false, writes_memory = false;
+};
+
+}  // namespace
+
+Effects effects_of(const Ins& ins) { return find_effects<Effects>(ins); }
+RegisterBits register_bits_of(const Ins& ins) {
+    const EffectBits e = find_effects<EffectBits>(ins);
+    return {e.reads.bits, e.writes.bits};
+}
+
 namespace {
 
 class Encoder {
@@ -248,11 +269,47 @@ public:
                 if (distance < -128 || distance > 127) long_[i] = again = true;
             }
         }
+        is_placed_ = true;
         pass();   // (with every label's final place)
+        lines();
+        parts();
         return std::move(out_);
     }
 
 private:
+    // The way out has the line of its return.
+    void lines() {
+        std::vector<std::uint16_t> line(code_.size());
+        for (std::size_t i = 0; i < code_.size(); ++i) line[i] = code_[i].line;
+        for (std::size_t i = code_.size(); i-- > 0;) {
+            const bool leads_out = code_[i].op == Mop::Pop || code_[i].op == Mop::Leave;
+            if (line[i] == 0 && leads_out && i + 1 < code_.size()) line[i] = line[i + 1];
+        }
+        int now = 0;
+        for (std::size_t i = 0; i < code_.size(); ++i) {
+            const int end = i + 1 < code_.size() ? start_[i + 1] : here();
+            if (line[i] == 0 || line[i] == now || start_[i] == end) continue;
+            now = line[i];
+            out_.lines.push_back({static_cast<std::uint32_t>(start_[i]), now});
+        }
+    }
+    void parts() {
+        out_.end = static_cast<std::uint32_t>(here());
+        for (std::size_t i = 0; i < code_.size(); ++i) {
+            const auto begin = static_cast<std::uint32_t>(start_[i]), end = static_cast<std::uint32_t>(i + 1 < code_.size() ? start_[i + 1] : here());
+            if (code_[i].after_way_in) out_.body = begin;
+            if (code_[i].begins_way_out) out_.end = begin;
+            const int block = code_[i].block;
+            if (block == 0 || begin == end) continue;
+            const auto known = std::ranges::find(out_.blocks, block, &MachineCode::Block::number);
+            if (known == out_.blocks.end()) {
+                out_.blocks.push_back({block, begin, end});
+                continue;
+            }
+            known->begin = std::min(known->begin, begin);
+            known->end = std::max(known->end, end);
+        }
+    }
     void pass() {
         out_ = {};
         start_.assign(code_.size(), 0);
@@ -420,6 +477,8 @@ private:
         case Mop::Shr: n = 5; break;
         case Mop::Sar: n = 7; break;
         case Mop::Rcl: n = 2; break;
+        case Mop::Rol: n = 0; break;
+        case Mop::Ror: n = 1; break;
         default: n = 3; break;
         }
         if (ins.b.is_register()) {
@@ -444,7 +503,7 @@ private:
         }
         for (const Operand* o : {&ins.a, &ins.b})
             if (ins.op != Mop::Lea) prefix(*o);
-        const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar;
+        const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar || ins.op == Mop::Rol || ins.op == Mop::Ror;
         const bool later = ins.op == Mop::Enter || ins.op == Mop::Leave || ins.op == Mop::ImulBy || (ins.op == Mop::Push && ins.a.is_immediate()) || (shifts && ins.b.is_constant() && ins.b.value != 1);
         if (processor_ < 1 && later) impossible(ins);   // (the 8086 does not have it)
         switch (ins.op) {
@@ -485,7 +544,7 @@ private:
             if (fits_byte(ins.c)) byte(ins.c.value);
             else word(ins.c.value);
             break;
-        case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rcl: case Mop::Rcr: shift(ins); break;
+        case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rcl: case Mop::Rcr: case Mop::Rol: case Mop::Ror: shift(ins); break;
         case Mop::Cbw: byte(0x98); break;
         case Mop::Cwd: case Mop::Cdq: byte(0x99); break;
         case Mop::Movsx:
@@ -535,6 +594,13 @@ private:
                     out_.fixups.push_back(f);
                 }
                 out_.bytes.insert(out_.bytes.end(), ins.code->bytes.begin(), ins.code->bytes.end());
+                for (const InlineCode::Place& l : ins.code->labels) at_[static_cast<std::size_t>(l.label)] = static_cast<int>(from + l.at);
+                for (const InlineCode::Place& j : ins.code->jumps) {
+                    const int by = at_[static_cast<std::size_t>(j.label)] + j.plus - static_cast<int>(from + j.at + (j.is_short ? 1 : 2));
+                    if (j.is_short && is_placed_ && (by < -128 || by > 127)) throw std::range_error("a short jump of _asm to a label too far away");
+                    out_.bytes[from + j.at] = static_cast<std::uint8_t>(by);
+                    if (!j.is_short) out_.bytes[from + j.at + 1] = static_cast<std::uint8_t>(by >> 8);
+                }
                 break;
             }
             if (ins.push_cs) byte(0x0E);
@@ -638,6 +704,7 @@ private:
     const std::vector<Ins>& code_;
     std::vector<int> at_, start_;
     std::vector<bool> long_;
+    bool is_placed_ = false;            // every label's place is known
     std::vector<std::pair<std::uint32_t, int>> entries_;   // of the jump tables: where each is, and the label it leads to
     int processor_;
     MachineCode out_;
@@ -668,9 +735,9 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 54> kNames{
+    static constexpr std::array<std::string_view, 56> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
-        "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
+        "shl", "shr", "sar", "rcl", "rcr", "rol", "ror", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
         "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "x87", "lahf", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {

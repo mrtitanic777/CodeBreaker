@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "build/codegen16/build_tree.hpp"
+#include "build/codegen16/simplify.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -21,6 +22,7 @@ public:
         const std::vector<Step> body = std::exchange(f_.body, {});
         for (const Step& s : body) {
             std::ranges::fill(in_use_, std::size_t{0});   // (what a step kept is not wanted after it)
+            line_ = s.line;
             switch (s.kind) {
             case Step::Kind::Evaluate: effects(*s.value); break;
             case Step::Kind::Label: put_label(s.label); break;
@@ -47,6 +49,7 @@ private:
     Step& step(Step::Kind kind) {
         Step& s = f_.body.emplace_back();
         s.kind = kind;
+        s.line = line_;
         return s;
     }
     void put_label(int label) { step(Step::Kind::Label).label = label; }
@@ -58,6 +61,8 @@ private:
         n->b = b;
         return n;
     }
+
+    int line_ = 0;      // of the step that is taken apart
 
     // A variable of the frame that this step has not used yet.
     int variable(int size) {
@@ -237,7 +242,7 @@ private:
             evaluate(write);
             return e.old_value ? now : made;
         }
-        case Op::Negate: case Op::Complement: {
+        case Op::Negate: case Op::Complement: case Op::Absolute: {
             Node* v = operand(*e.a);
             if (v->op == Op::Constant) v = kept(v);
             if (size_of(e.type) == 1) return as(kept(make(e.op, Type::I16, as(v, Type::I16))), e.type);
@@ -247,6 +252,13 @@ private:
             Node* const a = operand(*e.a);
             Node* const b = operand(*e.b);
             return binary(e.op, e.type, a, b);
+        }
+        case Op::RotateLeft: case Op::RotateRight: {
+            Node* v = operand(*e.a);
+            if (v->op == Op::Constant) v = kept(v);
+            Node* const n = make(e.op, e.type, as(v, e.type), as(operand(*e.b), Type::U16));
+            n->symbol = e.symbol;
+            return kept(n);
         }
         case Op::Not: case Op::Compare: case Op::AndAnd: case Op::OrOr:
             return either(e.type, e, [&] { return f_.constant(e.type, 1); }, [&] { return f_.constant(e.type, 0); });
@@ -270,7 +282,7 @@ private:
         }
         case Op::FloatStatus: return kept(copy(e));
         case Op::Call: return kept(called(e));
-        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::Absolute: case Op::FloatStep: break;
+        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::FloatStep: break;
         }
         effects(e);
         return f_.constant(Type::I16, 0);
@@ -279,13 +291,24 @@ private:
     Node* called(const Node& e) {
         Node* n = copy(e);
         if (e.a && e.a->op != Op::CodeAddress) n->a = operand(*e.a);
-        for (Node*& a : n->arguments) {
+        const auto one = [&](Node*& a) {
             if (a->op == Op::Record) {
                 Node* record = copy(*a);
                 record->a = place(*a->a);
+                if (has_call(*a->a)) {      // (what a function gives in storage of its own is lost with the next call of it)
+                    Node* const mine = TreeBuilder(f_).record_variable(record->value);
+                    Node* const put = make(Op::Copy, Type::Void, mine, record->a);
+                    put->value = record->value;
+                    evaluate(put);
+                    record->a = f_.make(Op::LocalAddress, Type::U16);
+                    record->a->local = mine->local;
+                }
                 a = record;
             } else a = operand(*a);
-        }
+        };
+        // (in the order they are pushed)
+        if (e.pascal) std::ranges::for_each(n->arguments, one);
+        else std::ranges::for_each(n->arguments.rbegin(), n->arguments.rend(), one);
         return n;
     }
 

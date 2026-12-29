@@ -78,6 +78,7 @@ void code_switch(Target& t, std::string_view letters) {
         if (c >= '0' && c <= '6') t.processor = c - '0';
         switch (c) {
         case 's': t.checks_stack = false; break;
+        case 'y': t.functions_apart = t.is_16(); break;
         case 'f': t.pools_texts = true; break;
         case 'e': t.checks_stack = true; break;
         case 'w': t.windows_entry = t.is_for_windows = t.is_16(); break;

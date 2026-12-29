@@ -153,6 +153,7 @@ public:
             else if (option.starts_with("Tc") || option.starts_with("Tp")) source(text(2), option[1] == 'c' ? Language::C : Language::Cpp);
             else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
+            else if (option == "NF" && !is_16()) in_omf_ = true;
             else if (option == "F" || (option.starts_with("F") && option[1] >= '0' && option[1] <= '9')) stack(text(1));
             else if (option == "V" || option == "H" || option == "W") one(std::string(option) + text(1));
             else if (!option.empty()) one(option);
@@ -252,7 +253,8 @@ private:
             switch (all[i]) {
             case 's': out_.action = CommandLine::Action::CheckOnly; break;
             case 'l': no_libraries_ = true; break;
-            case 'd': case 'i': case '7': out_.line_numbers = true; break;
+            case 'd': out_.line_numbers = true; break;
+            case 'i': case '7': out_.line_numbers = out_.symbols = true; break;
             case 'p': {
                 const std::size_t end = std::min(all.find_first_not_of("0123456789", i + 1), all.size());
                 const std::string_view number = all.substr(i + 1, end - i - 1);
@@ -288,6 +290,7 @@ private:
         for (const auto& [is_on, name] : {std::pair{is_debug_, "_DEBUG=1"}, {is_shared_, "_DLL=1"}, {is_threaded_, "_MT=1"}})
             if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
         out_.target = Target::of_switches(code_, machine_);
+        out_.target.in_omf = in_omf_;
         const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;
         if (is_16() && runtime_ != 0 && out_.target.processor < 2) error(2016, "'/G0' or '/G1' and '/M" + std::string(1, runtime_) + "' command-line options are incompatible");
         if (is_16() && ((runtime_ == 'L' && is_87) || (runtime_ != 0 && runtime_ != 'L' && is_calls))) error(2016, "'/M" + std::string(1, runtime_) + "' and '/FP" + (is_87 ? "...87" : "a") + "' command-line options are incompatible");
@@ -314,6 +317,7 @@ private:
     CommandLine& out_;
     Machine machine_;
     std::string code_;                  // the switches the target reads
+    bool in_omf_ = false;               // /NF: 32-bit objects as OMF
     std::string library_ = "LIBC";      // 32 bits
     char runtime_ = 0;                  // 16 bits: D, T or L of /MD, /MT, /ML
     bool is_threaded_ = false, is_shared_ = false, is_debug_ = false;

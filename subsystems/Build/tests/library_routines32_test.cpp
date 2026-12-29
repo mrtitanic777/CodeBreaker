@@ -1,6 +1,7 @@
 // The routines of the C library that 32-bit code calls: assembled by CodeBreaker's assembler and run in the emulator.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <set>
@@ -9,6 +10,11 @@
 
 #include "build/functions.hpp"
 #include "build/library_routines32.hpp"
+#include "build/x86cc/x86cc.hpp"
+#include "build/x86link/x86link.hpp"
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
@@ -111,4 +117,38 @@ CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_var
     if (build::functions::with_wincompiler()) return;
     const auto plain = decompile::c_text::cflags();
     CB_CHECK(std::ranges::equal(build::functions::cflags32(), plain));
+    CB_CHECK_EQ(build::functions::made_by(), "");      // (nor do kept verdicts depend on our compilers)
+});
+
+// Compiled by our generator, linked with the routines and run by Windows itself: its exceptions come to __except_handler3, and RtlUnwind back to
+// __global_unwind2. Each step adds its digit to `log`.
+CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
+    if (!sys::kWindows || !build::x86cc::available() || !build::x86link::available()) return;
+    const fs::ScopedTempDir dir("cb-library32");
+    fs::write_text(dir.path() / "t.c",
+                   "int _abnormal_termination(void);\nunsigned long _exception_code(void);\n"
+                   "void __stdcall ExitProcess(unsigned);\nvoid __stdcall RaiseException(unsigned long, unsigned long, unsigned long, void *);\n"
+                   "int log;\nvoid __cdecl add(int digit) { log = log * 10 + digit; }\n"
+                   "int __cdecl filter(int code, int wanted, int digit, int answer) { add(digit); return code == wanted ? answer : 0; }\n"
+                   // a frame of its own whose __finally runs while the system unwinds
+                   "void __cdecl inner(int *p) { __try { __try { *p = 1; } __except (filter(_exception_code(), 7, 1, 1)) { add(9); } } __finally { add(_abnormal_termination() ? 3 : 8); } add(9); }\n"
+                   "void __cdecl fault(void) { __try { inner(0); add(9); } __except (filter(_exception_code(), 0xC0000005, 2, 1)) { add(4); } add(5); }\n"
+                   "int __cdecl leaves(void) { __try { return 6; } __finally { add(_abnormal_termination() ? 6 : 8); } }\n"
+                   "void __cdecl goes_on(void) { __try { RaiseException(0x1234, 0, 0, 0); add(7); } __except (filter(_exception_code(), 0x1234, 1, -1)) { add(9); } }\n"
+                   "void __stdcall start(void) { int kept = 100; fault(); if (log != 12345) ExitProcess(log); log = 0; if (leaves() != 6 || log != 6) ExitProcess(1000 + log);\n"
+                   "  log = 0; goes_on(); if (log != 17) ExitProcess(2000 + log); ExitProcess(kept); }\n");
+    const auto compiled = build::x86cc::compile(build::x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zl", "-ecd", "-4r", "-zmss", "-oilr", "t.c"}, dir.path());
+    CB_CHECK_EQ(compiled.out + compiled.err, "");
+    const Bytes object = fs::read_file(dir.path() / "t.obj");
+    const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
+    for (const char* name : {"__except_handler3", "__global_unwind2", "__local_unwind2", "__abnormal_termination", "__except_list"}) CB_CHECK(wanted.contains(name));
+    fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
+    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
+                                              "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess", "import", "'_RaiseException@16'", "KERNEL32.RaiseException", "import", "'_RtlUnwind@16'", "KERNEL32.RtlUnwind"},
+                                             dir.path());
+    CB_CHECK_EQ(linked.out + linked.err, "");
+    process::ProcessSpec spec;
+    spec.argv = {fs::to_text(dir.path() / "t.exe")};
+    spec.timeout = std::chrono::seconds(20);
+    CB_CHECK_EQ(process::run(spec).exit_code, 100u);
 });

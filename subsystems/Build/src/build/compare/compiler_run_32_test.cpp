@@ -32,6 +32,30 @@ CB_TEST("build.compare.compiler_run_32.unsigned_divided", [] {
     for (const std::string_view switches : {"/O1", "/O2"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
 });
 
+// More values at a time than there are registers, changed in a loop and across a call: some are kept on the stack, and loaded only when no register has them.
+CB_TEST("build.compare.compiler_run_32.more_values_than_registers", [] {
+    RandomFunctions program;
+    program.source =
+        "int f0(int a, int b) { return a * 3 + b; }\n"
+        "int f1(int a, int b, int c, int d) {\n"
+        "  int e = a + b, f = b - c, g = c ^ d, h = d + a, i = 0; unsigned char less = 0, same = 1;\n"
+        "  do { less = (unsigned char)a < (unsigned char)c; same = (unsigned char)(a & 1) == (unsigned char)less;\n"
+        "    e += f; f ^= g; g += h - same; h -= e & 15; a = a + 1; c = c + less; i = i + 1; } while (i < 9);\n"
+        "  return e + f * 3 + g * 5 + h * 7 + a + c + less + same; }\n"
+        "int f2(int a, int b, int c, int d) {\n"
+        "  int e = a + 1, f = b + 2, g = c + 3, h = d + 4, i;\n"
+        "  for (i = 0; i < 5; ++i) { e += f0(f, g); f = f0(g, h) - e; g ^= h; h += i; if (h & 1) f += e; else g -= f; }\n"
+        "  return e ^ f ^ g ^ h ^ a ^ b ^ c ^ d; }\n";
+    for (int f = 0; f <= 2; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.parameters = f == 0 ? 2 : 4;
+    }
+    for (int f = 1; f <= 2; ++f)
+        for (const std::uint32_t a : {0U, 7U, 0xFFFFFFF0U}) program.calls.push_back({f, {a, 5, a ^ 0x2BU, 0x1234}});
+    for (const std::string_view switches : {"/O1", "/O2"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+});
+
 // A signed char as an unsigned short, and that as an int: the upper half is zeros. (Open Watcom's generator made one conversion of the two, with the
 // sign in the upper half; ours never did, so the two were not alike.)
 CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {

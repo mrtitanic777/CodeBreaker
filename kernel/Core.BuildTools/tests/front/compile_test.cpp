@@ -1,10 +1,12 @@
 // The whole of the front end: a command line in, object files out (build/front/compile.hpp).
+#include <format>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "build/codegen16/codegen16.hpp"
 #include "build/front/compile.hpp"
+#include "build/front/cplusplus/cplusplus.hpp"
 #include "core/testing.hpp"
 
 using namespace cb::build::front;
@@ -36,6 +38,7 @@ Done run(const std::vector<std::string>& arguments, const std::map<std::string, 
         r.why = "not here";
         return r;
     };
+    host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     const Compiled made = compile(CommandLine::parse(arguments, machine, host.read), host);
     done.exit_code = made.exit_code;
     done.out = made.out;
@@ -57,6 +60,30 @@ std::vector<Record> records(const Bytes& b) {
         out.push_back({(sum & 0xFF) == 0 ? b[at] : -1, std::string(b.begin() + static_cast<std::ptrdiff_t>(at + 3), b.begin() + static_cast<std::ptrdiff_t>(end - 1))});
         at = end;
     }
+    return out;
+}
+// The line numbers of an OMF file, as "line@offset".
+std::string lines_of(const std::vector<Record>& all) {
+    std::string out;
+    const auto word = [](const std::string& s, std::size_t at) { return static_cast<unsigned char>(s[at]) | static_cast<unsigned char>(s[at + 1]) << 8; };
+    for (const Record& r : all)
+        if (r.kind == 0x94)
+            for (std::size_t at = 2; at + 4 <= r.body.size(); at += 4) out += std::format("{}{}@{:x}", out.empty() ? "" : " ", word(r.body, at), word(r.body, at + 2));
+    return out;
+}
+std::vector<std::string> bodies(const std::vector<Record>& all, int kind) {
+    std::vector<std::string> out;
+    for (const Record& r : all)
+        if (r.kind == kind) out.push_back(r.body);
+    return out;
+}
+unsigned word(const std::string& s, std::size_t at) { return static_cast<unsigned char>(s.at(at)) | static_cast<unsigned>(static_cast<unsigned char>(s.at(at + 1))) << 8; }
+// The kinds of the records with debug information, by the number of their segment.
+std::string debug_records(const std::vector<Record>& all, char segment) {
+    std::string bytes, out;
+    for (const Record& r : all)
+        if (r.kind == 0xA1 && r.body.at(0) == segment) bytes += r.body.substr(5);
+    for (std::size_t at = 4; at + 4 <= bytes.size(); at += 2 + word(bytes, at)) out += std::format("{}{:x}", out.empty() ? "" : " ", word(bytes, at + 2));
     return out;
 }
 bool has(const std::vector<Record>& all, int kind, const std::string& text) {
@@ -121,6 +148,169 @@ CB_TEST("front_compile.an_object_file_of_16_bits", [] {
     CB_CHECK(has(all, 0xB0, "_open"));                  // COMDEF
     CB_CHECK(has(all, 0xA0, "words"));                  // LEDATA
     CB_CHECK(has(all, 0x88, "MLIBCE"));                 // COMENT
+});
+
+// Microsoft C 8 writes the same numbers for this, and a line 0 at each function's `ret` besides.
+CB_TEST("front_compile.the_lines_of_16_bit_code", [] {
+    const std::string source = R"(int total;
+int f(int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (i == 3)
+            continue;
+        total += i;
+    }
+    switch (n) {
+    case 1:
+        total = 4;
+        break;
+    default:
+        total = 5;
+    }
+    while (n)
+        n--;
+    return total;
+}
+int g(int a)
+{
+    return a + 1;
+}
+)";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/AS", "/G2s", "a.c"});
+        const Done d = run(switches, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return records(d.written.at("a.obj"));
+    };
+    const std::vector<Record> plain = made({"/Od", "/Zd"}), optimized = made({"/Ox", "/Zd"});
+    CB_CHECK_EQ(lines_of(plain), std::string("3@0 5@6 6@e 7@17 8@1a 9@21 10@30 12@36 13@3c 15@3f 16@45 17@53 18@56 19@63 20@69 22@6e 23@74 24@7d"));
+    CB_CHECK(lines_of(optimized).starts_with("3@0 5@3 6@c 8@11 5@15 16@1a"));
+    // (they change no byte of the code)
+    CB_CHECK(bodies(plain, 0xA0) == bodies(made({"/Od"}), 0xA0));
+    CB_CHECK(bodies(optimized, 0xA0) == bodies(made({"/Ox"}), 0xA0));
+    CB_CHECK(lines_of(made({"/Od"})).empty());
+});
+
+// A statement has the line where it ends, one with others in it where its head ends, an `else` its own.
+CB_TEST("front_compile.lines_of_long_statements", [] {
+    const std::string source = R"(int f(int n,
+      int m)
+{
+    int i = n
+        + 1,
+        j = 2;
+    if (n
+        == m
+       )
+        i = 3;
+    else
+        i = j
+            + 4;
+    for (j = 0;
+         j < 5;
+         j++)
+        i += j;
+    return i
+        + j;
+}
+)";
+    const Done d = run({"/c", "/AS", "/G2s", "/Od", "/Zd", "a.c"}, {{"a.c", source}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    CB_CHECK_EQ(lines_of(records(d.written.at("a.obj"))), std::string("3@0 5@6 6@f 9@14 10@1f 11@24 13@27 16@30 17@38 19@4b 20@54"));
+});
+
+// Microsoft C 8 writes the same records for these, but in another order; its linker and CVPACK read ours.
+CB_TEST("front_compile.what_a_debugger_is_told", [] {
+    const std::string source = R"(typedef struct point { int x, y : 3; struct point *next; } spot;
+static const spot start = {1, 2};
+long far_off[70000 / 4 / 2];
+int f(int a, spot *p) {
+    static char seen;
+    { long b = a; a += (int)b; }
+    return a + p->x + seen + start.x;
+}
+)";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/AM", "/G2s", "/Od", "a.c"});
+        const Done d = run(switches, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return records(d.written.at("a.obj"));
+    };
+    const std::vector<Record> plain = made({}), told = made({"/Z7"});
+    for (const Record& r : told) CB_CHECK(r.kind > 0);
+    CB_CHECK(has(told, 0x88, "\1CV") && !has(plain, 0x88, "\1CV"));
+    CB_CHECK(has(told, 0x96, "$$SYMBOLS") && has(told, 0x96, "DEBTYP"));
+    CB_CHECK_EQ(debug_records(told, 5), std::string("9 105 100 100 101 107 100 6 6 101 102 4 4 1"));
+    CB_CHECK_EQ(debug_records(told, 6), std::string("5 206 2 204 201 8 1 3"));
+    CB_CHECK(!lines_of(told).empty());
+    CB_CHECK(bodies(plain, 0xA0) == bodies(told, 0xA0));        // (no byte of the code is another)
+    CB_CHECK(debug_records(made({"/Zi"}), 6) == debug_records(told, 6));
+    CB_CHECK(debug_records(made({"/Zd"}), 5).empty());
+
+    const Done d = run({"/c", "/Z7", "a.c"}, {{"a.c", "struct s { int a; } given = {5};\n"}}, Machine::Bits32);
+    CB_CHECK_EQ(d.exit_code, 0);
+    const Bytes& b = d.written.at("a.obj");
+    const std::string s(b.begin(), b.end());
+    for (const std::string& part : {std::string(".debug$S"), std::string(".debug$T"), std::string("\x05given", 6), std::string("\x01s", 2)}) CB_CHECK(s.find(part) != std::string::npos);
+});
+
+// What stands alone and has no value anybody wants makes no code.
+CB_TEST("front_compile.a_place_alone_as_a_statement", [] {
+    const std::string source = R"(int arr[4]; int f(void);
+int g(int n) { SOME for (START n; n--;) ; return n; }
+)";
+    const auto code = [&](const std::string& some, const std::string& start) {
+        std::string s = source;
+        s.replace(s.find("SOME"), 4, some);
+        s.replace(s.find("START"), 5, start);
+        const Done d = run({"/c", "/AM", "a.c"}, {{"a.c", s}});
+        CB_CHECK_EQ(d.out, std::string("a.c\n"));
+        return bodies(records(d.written.at("a.obj")), 0xA0).at(0);
+    };
+    CB_CHECK(code("\"text\"; arr; f; (void)\"other\";", "\"start\",") == code("", ""));
+    CB_CHECK(code("n; arr[1]; ((char *)arr)[n];", "") == code("", ""));
+});
+
+// Debug information is no use of a constant that nothing else names.
+CB_TEST("front_compile.unused_constants_and_a_debugger", [] {
+    const auto size = [](const std::string& name) {
+        const Done d = run({"/c", "/AM", name, "a.cpp"}, {{"a.cpp", "static const int lonely = 5; const long used = 7; const long *p = &used;\nint f() { return 1; }\n"}});
+        CB_CHECK_EQ(d.out, std::string("a.cpp\n"));
+        return bodies(records(d.written.at("a.obj")), 0xA0);
+    };
+    CB_CHECK(size("/Z7") == size("/W3"));
+});
+
+// The linker stops reading a file on its first way at a mark, which may not stand before what it has to see then.
+CB_TEST("front_compile.the_end_of_the_first_pass", [] {
+    const std::map<std::string, std::string> files{{"a.c", "int f(int a) { return a; }\n"}};
+    const std::string mark("\0\xA2\1", 3);
+    CB_CHECK(has(records(run({"/c", "a.c"}, files).written.at("a.obj")), 0x88, mark));
+    CB_CHECK(!has(records(run({"/c", "/Gy", "a.c"}, files).written.at("a.obj")), 0x88, mark));
+});
+
+// As Microsoft C 8 has them: no two modules may have one of a name, a static one's name is this module's alone, and where a far one goes is the linker's choice.
+CB_TEST("front_compile.functions_by_themselves", [] {
+    const Done d = run({"/c", "/AM", "/G2s", "/Ox", "/Gy", "a.c"}, {{"a.c", "static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * 3; }\nint _near n(int a) { return f(a); }\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    const std::vector<Record> all = records(d.written.at("a.obj"));
+    CB_CHECK(!has(all, 0x90, "_f") && !has(all, 0x96, "_s"));
+    CB_CHECK(has(all, 0xCA, "_s"));                     // LLNAMES
+    const std::vector<std::string> apart = bodies(all, 0xC2);   // COMDAT
+    CB_CHECK_EQ(apart.size(), std::size_t{3});
+    CB_CHECK(apart.at(0).starts_with(std::string("\4\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(1).starts_with(std::string("\0\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(2).starts_with(std::string("\0\0\0\0\0\0\0\1", 8)));
+    // (a far function may be in another segment: it is called as such)
+    CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
+});
+
+CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
+    for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
+        CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);
+    // (types the headers of rebuilt modules declare, which nothing uses)
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long uint8; int f(void) { return 1; }\n"}}).exit_code, 0);
 });
 
 CB_TEST("front_compile.an_object_file_of_32_bits", [] {

@@ -31,6 +31,7 @@ Result generate(Function& function, std::string* steps) {
         tidy(u);
         show("tidied", u);
         colour(u);
+        reload_less(u);
         show("coloured", u);
         fold(u);
         drop_jumps(u);
@@ -49,6 +50,7 @@ Result generate(Function& function, std::string* steps) {
         schedule(u);
         show("scheduled", u);
         place_operands(u);
+        if (function.shortest) jump_to_last_calls(u.code, &Ins::pops);
         out.code = encode(u.code, u.labels, !u.favour_size);
         out.made = true;
     } catch (const std::exception& e) {

@@ -26,6 +26,7 @@ struct Slot {
     bool parameter = false;
     int offset = 0;         // a parameter: after the return address; else, when `placed`, in the frame
     bool is_array = false;
+    bool is_spill = false;  // of a value that found no register: only ever loaded and stored whole
 };
 
 struct Unit {

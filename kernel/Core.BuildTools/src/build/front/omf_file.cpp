@@ -1,4 +1,4 @@
-// The object file of 16-bit code: the records Intel and Microsoft call OMF.
+// The object file of 16-bit code: the records Intel and Microsoft call OMF. Those of 32-bit code have offsets of 4 bytes and a type that is odd.
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -12,12 +12,15 @@ namespace {
 
 enum class RecordType : std::uint8_t {
     Header = 0x80, Comment = 0x88, End = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C, Data = 0xA0, Commons = 0xB0,
-    CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4,
+    Segment32 = 0x99, Data32 = 0xA1, CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4, LocalNames = 0xCA,
 };
 
 // The classes of a comment.
-constexpr std::uint8_t kTranslator = 0x00, kLibrary = 0x9F, kExtension = 0xA0, kPassEnd = 0xA2, kUser = 0xDF;
+constexpr std::uint8_t kTranslator = 0x00, kLibrary = 0x9F, kExtension = 0xA0, kDebugStyle = 0xA1, kPassEnd = 0xA2, kUser = 0xDF;
 constexpr std::uint8_t kExport = 0x02;      // of kExtension
+
+// The groups, by their numbers in a file.
+constexpr unsigned kDataGroup = 1, kFlatGroup = 2;      // (the second in files of 32 bits only)
 
 constexpr std::size_t kMostData = 1000;     // of a record; the linkers of the time read 1024 bytes at once
 
@@ -30,6 +33,11 @@ public:
         return *this;
     }
     Record& word(unsigned v) { return byte(v & 0xFF).byte(v >> 8 & 0xFF); }
+    // An offset or a size, in the records that have a form of 32 bits.
+    Record& offset(std::uint32_t v, bool is_32) {
+        word(v & 0xFFFF);
+        return is_32 ? word(v >> 16) : *this;
+    }
     // A number of a name, a segment and so on: one byte below 128, else two.
     Record& index(unsigned v) {
         if (v >= 0x80) byte(0x80 | v >> 8);
@@ -74,6 +82,7 @@ public:
     std::vector<std::uint8_t> run() {
         Record(RecordType::Header).name(file_.source).write(out_);
         comment(kTranslator, "CodeBreaker C");
+        if (std::ranges::any_of(file_.sections, is_debug)) comment(kDebugStyle, "\x01" "CV");
         for (const std::string& s : file_.libraries) comment(kLibrary, s);
         for (const std::string& s : file_.comments) comment(kUser, s);
         names();
@@ -84,7 +93,8 @@ public:
             const ObjectFile::Symbol& symbol = file_.symbols[static_cast<std::size_t>(s)];
             Record(RecordType::Comment).byte(0).byte(kExtension).byte(kExport).byte(0).name(symbol.name).name("").write(out_);
         }
-        Record(RecordType::Comment).byte(0).byte(kPassEnd).byte(1).write(out_);
+        // (a linker looks no further on its first way through: it has to see what is common then)
+        if (std::ranges::none_of(file_.sections, &ObjectFile::Section::is_common)) Record(RecordType::Comment).byte(0).byte(kPassEnd).byte(1).write(out_);
         for (std::size_t s = 0; s < file_.sections.size(); ++s) data(static_cast<int>(s));
         Record(RecordType::End).byte(0).write(out_);
         return std::move(out_);
@@ -106,23 +116,34 @@ private:
     void names() {
         name_number("");
         name_number("DGROUP");
+        if (file_.is_32) name_number("FLAT");
         for (const ObjectFile::Section& s : file_.sections) {
             name_number(s.name);
             name_number(s.class_name);
         }
         for (const ObjectFile::Symbol& s : file_.symbols)
-            if (is_common(s)) name_number(s.name);
-        Record r(RecordType::Names);
-        for (const std::string& s : in_order_) {
-            if (r.length() + s.size() > kMostData) {
-                r.write(out_);
-                r = Record(RecordType::Names);
+            if (is_common(s) && !s.is_local) name_number(s.name);
+        const std::size_t seen_by_all = in_order_.size();
+        for (const ObjectFile::Symbol& s : file_.symbols)
+            if (is_common(s) && s.is_local) name_number(s.name);
+        const auto write = [&](RecordType type, std::size_t from, std::size_t to) {
+            Record r(type);
+            for (; from < to; ++from) {
+                const std::string& s = in_order_[from];
+                if (r.length() + s.size() > kMostData) {
+                    r.write(out_);
+                    r = Record(type);
+                }
+                r.name(s);
             }
-            r.name(s);
-        }
-        r.write(out_);
+            if (r.length() != 0) r.write(out_);
+        };
+        write(RecordType::Names, 0, seen_by_all);
+        write(RecordType::LocalNames, seen_by_all, in_order_.size());
     }
 
+    static bool is_debug(const ObjectFile::Section& s) { return s.kind == ObjectFile::Section::Kind::Debug; }
+    RecordType wide(RecordType type) const { return static_cast<RecordType>(static_cast<unsigned>(type) | (file_.is_32 ? 1U : 0U)); }
     bool is_common(const ObjectFile::Symbol& s) const { return s.kind == ObjectFile::Symbol::Kind::Defined && file_.sections[static_cast<std::size_t>(s.section)].is_common; }
 
     void segments() {
@@ -132,10 +153,17 @@ private:
             else segment_.push_back(segment_.at(static_cast<std::size_t>(std::ranges::find(file_.sections, s.name, &ObjectFile::Section::name) - file_.sections.begin())));
             if (s.is_common) continue;
             const std::uint32_t size = s.size();
-            if (size > 0x10000) throw std::length_error("segment '" + s.name + "' has more than 64K");
+            if (is_debug(s)) {
+                // (each module's own, and with the size in 32 bits: there may be more than 64K)
+                constexpr unsigned kAnywhere = 0x20, kHas32Bits = 1;
+                Record(RecordType::Segment32).byte(kAnywhere | kHas32Bits).word(size & 0xFFFF).word(size >> 16).index(name_number(s.name)).index(name_number(s.class_name)).index(1).write(out_);
+                continue;
+            }
+            if (size > 0x10000 && !file_.is_32) throw std::length_error("segment '" + s.name + "' has more than 64K");
             const unsigned alignment = s.alignment >= 256 ? 4 : s.alignment >= 16 ? 3 : s.alignment >= 4 ? 5 : s.alignment >= 2 ? 2 : 1;
             constexpr unsigned kPublic = 2;     // parts of one name from several modules follow each other
-            Record(RecordType::Segment).byte(alignment << 5 | kPublic << 2 | (size == 0x10000 ? 2 : 0)).word(size & 0xFFFF).index(name_number(s.name)).index(name_number(s.class_name)).index(1).write(out_);
+            const unsigned last_bits = file_.is_32 ? 1 : size == 0x10000 ? 2 : 0;       // (offsets of 32 bits; a size of 64K)
+            Record(wide(RecordType::Segment)).byte(alignment << 5 | kPublic << 2 | last_bits).offset(size, file_.is_32).index(name_number(s.name)).index(name_number(s.class_name)).index(1).write(out_);
         }
         Record group(RecordType::Group);
         group.index(name_number("DGROUP"));
@@ -145,6 +173,7 @@ private:
             for (std::size_t i = 0; i < file_.sections.size(); ++i)
                 if (file_.sections[i].in_group && !file_.sections[i].is_common && file_.sections[i].kind == kind) group.byte(0xFF).index(segment_[i]);
         group.write(out_);
+        if (file_.is_32) Record(RecordType::Group).index(name_number("FLAT")).write(out_);
     }
 
     void externals() {
@@ -191,11 +220,12 @@ private:
         for (const ObjectFile::Symbol& s : file_.symbols) {
             if (s.kind != ObjectFile::Symbol::Kind::Defined || s.is_local || is_common(s)) continue;
             const ObjectFile::Section& in = file_.sections[static_cast<std::size_t>(s.section)];
-            Record(RecordType::Publics).index(in.in_group ? 1 : 0).index(segment_[static_cast<std::size_t>(s.section)]).name(s.name).word(s.offset).index(0).write(out_);
+            Record(wide(RecordType::Publics)).index(in.in_group ? kDataGroup : file_.is_32 ? kFlatGroup : 0).index(segment_[static_cast<std::size_t>(s.section)]).name(s.name).offset(s.offset, file_.is_32).index(0).write(out_);
         }
     }
 
-    static std::uint32_t width(ObjectFile::Reference::Kind kind) { return kind == ObjectFile::Reference::Kind::FarPointer ? 4 : 2; }
+    static bool has_32_bits(ObjectFile::Reference::Kind kind) { return kind == ObjectFile::Reference::Kind::Offset32 || kind == ObjectFile::Reference::Kind::Relative32; }
+    static std::uint32_t width(ObjectFile::Reference::Kind kind) { return kind == ObjectFile::Reference::Kind::FarPointer || has_32_bits(kind) ? 4 : 2; }
 
     void data(int number) {
         const ObjectFile::Section& s = file_.sections[static_cast<std::size_t>(number)];
@@ -208,9 +238,10 @@ private:
             if (r.symbol < 0 || r.kind == ObjectFile::Reference::Kind::Segment) continue;
             const ObjectFile::Symbol& to = file_.symbols[static_cast<std::size_t>(r.symbol)];
             if (to.kind != ObjectFile::Symbol::Kind::Defined || is_common(to)) continue;
-            const std::uint32_t sum = (bytes[r.at] | static_cast<std::uint32_t>(bytes[r.at + 1]) << 8) + to.offset;
-            bytes[r.at] = static_cast<std::uint8_t>(sum & 0xFF);
-            bytes[r.at + 1] = static_cast<std::uint8_t>(sum >> 8 & 0xFF);
+            const std::uint32_t offset_bytes = has_32_bits(r.kind) ? 4 : 2;
+            std::uint32_t sum = to.offset;
+            for (std::uint32_t i = 0; i < offset_bytes; ++i) sum += static_cast<std::uint32_t>(bytes[r.at + i]) << 8 * i;
+            for (std::uint32_t i = 0; i < offset_bytes; ++i) bytes[r.at + i] = static_cast<std::uint8_t>(sum >> 8 * i & 0xFF);
         }
         std::size_t next = 0;
         for (std::uint32_t at = 0; at < bytes.size();) {
@@ -218,16 +249,18 @@ private:
             // (no place is divided)
             for (std::size_t i = next; i < references.size() && references[i].at < end; ++i)
                 if (references[i].at + width(references[i].kind) > end) end = references[i].at;
-            Record r(s.is_common ? RecordType::CommonData : RecordType::Data);
+            // (debug information has offsets of 32 bits in files of 16 bits too)
+            const bool is_wide = is_debug(s) || file_.is_32;
+            Record r(s.is_common ? wide(RecordType::CommonData) : is_wide ? RecordType::Data32 : RecordType::Data);
             if (s.is_common) common_start(r, number, at);
-            else r.index(segment_[static_cast<std::size_t>(number)]).word(at);
+            else r.index(segment_[static_cast<std::size_t>(number)]).offset(at, is_wide);
             for (std::uint32_t i = at; i < end; ++i) r.byte(bytes[i]);
             r.write(out_);
-            Record fixups(RecordType::Fixups);
+            Record fixups(wide(RecordType::Fixups));
             for (; next < references.size() && references[next].at < end; ++next) {
                 if (fixups.length() + 8 > kMostData) {
                     fixups.write(out_);
-                    fixups = Record(RecordType::Fixups);
+                    fixups = Record(wide(RecordType::Fixups));
                 }
                 fixup(fixups, references[next], references[next].at - at);
             }
@@ -247,10 +280,10 @@ private:
     void common_start(Record& r, int number, std::uint32_t at) {
         const ObjectFile::Section& s = file_.sections[static_cast<std::size_t>(number)];
         const ObjectFile::Symbol& name = name_in(number);
-        constexpr unsigned kGoesOn = 1, kAnyOfThem = 0x10, kFarCode = 1, kInSegment = 0;
+        constexpr unsigned kGoesOn = 1, kLocal = 4, kNoOther = 0, kAnyOfThem = 0x10, kFarCode = 1, kInSegment = 0;
         const bool is_far = name.is_function && name.is_far;
-        r.byte(at == 0 ? 0 : kGoesOn).byte(kAnyOfThem | (is_far ? kFarCode : kInSegment)).byte(is_far ? 2 : 0).word(at).index(0);
-        if (!is_far) r.index(s.in_group ? 1 : 0).index(segment_[static_cast<std::size_t>(number)]);
+        r.byte((at == 0 ? 0 : kGoesOn) | (name.is_local ? kLocal : 0)).byte((s.is_alone ? kNoOther : kAnyOfThem) | (is_far ? kFarCode : kInSegment)).byte(is_far ? 2 : 0).offset(at, file_.is_32).index(0);
+        if (!is_far) r.index(s.in_group ? kDataGroup : file_.is_32 ? kFlatGroup : 0).index(segment_[static_cast<std::size_t>(number)]);
         r.index(name_number(name.name));
     }
 
@@ -261,11 +294,21 @@ private:
         case Kind::Offset16: case Kind::Relative16: place = 1; break;
         case Kind::Segment: place = 2; break;
         case Kind::FarPointer: place = 3; break;
-        default: throw std::logic_error("a place of 32 bits in an object file of 16");
+        case Kind::Offset32: case Kind::Relative32:
+            if (!file_.is_32) throw std::logic_error("a place of 32 bits in an object file of 16");
+            place = 9;
+            break;
+        default: throw std::logic_error("a place that OMF does not have");
         }
-        out.byte(0x80 | (r.kind != Kind::Relative16 ? 0x40 : 0) | place << 2 | at >> 8).byte(at & 0xFF);
+        out.byte(0x80 | (r.kind != Kind::Relative16 && r.kind != Kind::Relative32 ? 0x40 : 0) | place << 2 | at >> 8).byte(at & 0xFF);
         constexpr unsigned kOfTarget = 5, kNoDisplacement = 4;
         enum : unsigned { kSegment, kGroup, kExternal };
+        if (file_.is_32) {
+            const unsigned by_name = r.symbol >= 0 ? external_[static_cast<std::size_t>(r.symbol)] : 0;
+            const int in = r.symbol >= 0 ? file_.symbols[static_cast<std::size_t>(r.symbol)].section : r.section;
+            out.byte(kGroup << 4 | kNoDisplacement | (by_name != 0 ? kExternal : kSegment)).index(kFlatGroup).index(by_name != 0 ? by_name : segment_.at(static_cast<std::size_t>(in)));
+            return;
+        }
         if (r.symbol >= 0 && external_[static_cast<std::size_t>(r.symbol)] != 0) {
             out.byte(kOfTarget << 4 | kNoDisplacement | kExternal).index(external_[static_cast<std::size_t>(r.symbol)]);
             return;
@@ -278,10 +321,10 @@ private:
 
     void lines(int number, const ObjectFile::Section& s) {
         for (std::size_t at = 0; at < s.lines.size();) {
-            Record r(s.is_common ? RecordType::CommonLines : RecordType::Lines);
+            Record r(wide(s.is_common ? RecordType::CommonLines : RecordType::Lines));
             if (s.is_common) r.byte(at == 0 ? 0 : 1).index(name_number(name_in(number).name));
             else r.index(0).index(segment_[static_cast<std::size_t>(number)]);
-            for (; at < s.lines.size() && r.length() < kMostData; ++at) r.word(s.lines[at].line).word(s.lines[at].at);
+            for (; at < s.lines.size() && r.length() < kMostData; ++at) r.word(s.lines[at].line).offset(s.lines[at].at, file_.is_32);
             r.write(out_);
         }
     }

@@ -25,7 +25,7 @@ Operand from_bp(std::int32_t value) {
     return o;
 }
 
-bool has_flags(const std::vector<Reg>& registers) { return std::ranges::find(registers, FLAGS) != registers.end(); }
+bool has_flags(const Registers& registers) { return std::ranges::find(registers, FLAGS) != registers.end(); }
 bool changes_flags(const Ins& ins) {
     return has_flags(effects_of(ins).writes);
 }
@@ -158,13 +158,22 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].block < 0) put(i, room);
 
+    const auto homes = [&] {
+        using Home = MachineCode::Home;
+        std::vector<Home> all;
+        for (std::size_t i = 0; i < places.size(); ++i) all.push_back(in_register[i] != kNoReg ? Home{Home::Kind::Register, in_register[i]} : Home{Home::Kind::Frame, places[i]});
+        return all;
+    };
+
     std::vector<Ins> out;
     if (naked) {
         for (Ins& ins : code) {
             put_places_in(ins, places);
             out.push_back(std::move(ins));
         }
-        return encode(out, f.labels, f.processor);
+        MachineCode made = encode(out, f.labels, f.processor);
+        made.homes = homes();
+        return made;
     }
     const auto load_ds = [&] {
         out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
@@ -235,11 +244,20 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].parameter && f.locals[i].passed < 0 && in_register[i] != kNoReg) out.push_back(make(Mop::Mov, 2, in(in_register[i]), from_bp(places[i])));
 
+    const std::size_t body = out.size();
     for (Ins& ins : code) {
         put_places_in(ins, places);
         out.push_back(std::move(ins));
     }
 
+    const std::size_t way_out = out.size();
+    const auto done = [&] {
+        out[way_out].line = static_cast<std::uint16_t>(f.end_line);
+        out[body].after_way_in = out[way_out].begins_way_out = true;
+        MachineCode made = encode(out, f.labels, f.processor);
+        made.homes = homes();
+        return made;
+    };
     if (saves_all) {
         constexpr std::int32_t kSavedAx = 18, kSavedDx = 14;
         if (!interrupt && f.result != Type::Void) {
@@ -253,7 +271,7 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
         out.push_back(f.processor >= 1 ? plain({0x07, 0x1F, 0x61}) : plain({0x07, 0x1F, 0x5F, 0x5E, 0x5D, 0x5B, 0x5B, 0x5A, 0x59, 0x58}));
         if (interrupt) {
             out.push_back(plain({0xCF}));   // iret
-            return encode(out, f.labels, f.processor);
+            return done();
         }
     } else {
         if (f.gives_high >= 0) {
@@ -277,7 +295,7 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     leave.far_call = f.far_code;
     leave.pops = f.pops;
     out.push_back(leave);
-    return encode(out, f.labels, f.processor);
+    return done();
 }
 
 }  // namespace cb::build::codegen16

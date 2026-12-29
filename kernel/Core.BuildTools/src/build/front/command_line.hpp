@@ -59,6 +59,7 @@ struct CommandLine {
     int warning_level = 1;
     bool warnings_are_errors = false;           // /WX
     bool line_numbers = false;                  // /Zd, /Zi, /Z7
+    bool symbols = false;                       // /Zi, /Z7
     ModuleOptions module;                       // (its source is filled in for each)
     std::vector<std::string> said;              // what cl says of the command line itself
 

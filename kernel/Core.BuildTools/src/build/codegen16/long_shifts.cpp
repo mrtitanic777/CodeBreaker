@@ -91,4 +91,45 @@ std::vector<Ins> shifted_by_cl(bool left, bool with_sign, int again, int end) {
     return code;
 }
 
+std::vector<Ins> rotated_by_cl(bool left, int again, int next, int end) {
+    std::vector<Ins> code;
+    const auto emit = [&](Mop op, int size, const Operand& a = {}, const Operand& b = {}) {
+        Ins& ins = code.emplace_back();
+        ins.op = op;
+        ins.size = size;
+        ins.a = a;
+        ins.b = b;
+    };
+    const auto label = [&](int number) {
+        emit(Mop::Label, 0);
+        code.back().label = number;
+    };
+    const auto jump_if = [&](Condition c, int to) {
+        emit(Mop::JumpIf, 0);
+        code.back().condition = c;
+        code.back().label = to;
+    };
+    const Operand count = in(CX, Operand::Part::Low);
+    if (end >= 0) {
+        emit(Mop::Or, 1, count, count);
+        jump_if(Condition::Equal, end);
+    }
+    label(again);
+    if (left) {
+        emit(Mop::Add, 2, in(AX), in(AX));
+        emit(Mop::Adc, 2, in(DX), in(DX));
+        emit(Mop::Adc, 2, in(AX), immediate(0));
+    } else {
+        emit(Mop::Shr, 2, in(DX), immediate(1));
+        emit(Mop::Rcr, 2, in(AX), immediate(1));
+        jump_if(Condition::AboveEqual, next);
+        emit(Mop::Or, 1, in(DX, Operand::Part::High), immediate(0x80));
+        label(next);
+    }
+    emit(Mop::Dec, 1, count);
+    jump_if(Condition::NotEqual, again);
+    if (end >= 0) label(end);
+    return code;
+}
+
 }  // namespace cb::build::codegen16

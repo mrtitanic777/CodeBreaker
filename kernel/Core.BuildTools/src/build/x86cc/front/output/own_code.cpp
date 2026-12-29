@@ -417,6 +417,9 @@ private:
         if( !fastcall && !cdecl_like )
             for( const int r : { 0, 1, 2, 3, 8 } )
                 if( !loses( r ) ) c.keeps |= 1u << r;
+        // (not the registers its result is in, whatever is said of them)
+        if( const TYPEPTR called = function_type( handle ); called != NULL && !is_record( called->object ) && type_of( called->object ) != Type::Void )
+            c.keeps &= own::size_of( type_of( called->object ) ) == 4 ? ~5u : ~1u;
         const bool reversed = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0, caller_pops = more || ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
         far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
         loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;
@@ -952,10 +955,10 @@ private:
         const bool is_volatile = ( parm->right->op.flags & OPFLAG_VOLATILE ) != 0;
         // one of a byte or a word is that number
         if( size <= 2 ) return( trees_.after( first, load( from, size == 1 ? Type::U8 : Type::U16, is_volatile ) ) );
-        Node* n = make( Op::Record, Type::Void, from );
+        // (what is to be done for it is done where it stands among the arguments: Microsoft C 8 works them out in the order it pushes them)
+        Node* n = make( Op::Record, Type::Void, trees_.after( first, from ) );
         n->value = size;
         n->is_volatile = is_volatile;
-        before_call_ = trees_.after( before_call_, first );
         return( n );
     }
     // The address of an element of an array.
@@ -1608,6 +1611,34 @@ private:
         std::size_t arguments;
         int gives;              // the bytes of its result, or 0: its first argument
     };
+    // The type of a function that may be one of the library's, or a null pointer.
+    TYPEPTR maybe_library( SYM_HANDLE called )
+    {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        const TYPEPTR function = function_type( called );
+        return( sym.attribs.stg_class == SC_STATIC || function == NULL || function->u.fn.parms == NULL || takes_more( function ) ? NULL : function );
+    }
+    // Those that are an operator: abs, labs and the rotations. A null pointer: it is another, or declared in another way.
+    Node* operator_in_place( SYM_HANDLE called, const std::vector<Node*>& arguments, Type result )
+    {
+        struct Operator { Op op; Type type; bool has_count; const char *near_routine, *far_routine; };      // (the routine that rotates 4 bytes)
+        static const std::map<std::string_view, Operator> kOperators{
+            { "abs", { Op::Absolute, Type::I16, false, nullptr, nullptr } }, { "labs", { Op::Absolute, Type::I32, false, nullptr, nullptr } },
+            { "_rotl", { Op::RotateLeft, Type::U16, true, nullptr, nullptr } }, { "_rotr", { Op::RotateRight, Type::U16, true, nullptr, nullptr } },
+            { "_lrotl", { Op::RotateLeft, Type::U32, true, "_aNllrot", "_aFllrot" } }, { "_lrotr", { Op::RotateRight, Type::U32, true, "_aNlrrot", "_aFlrrot" } } };
+        if( maybe_library( called ) == NULL ) return( nullptr );
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        const auto it = kOperators.find( SymName( front_, &sym, called ) );
+        if( it == kOperators.end() ) return( nullptr );
+        const Operator& o = it->second;
+        const auto fits = []( Type a, Type b ) { return( own::size_of( a ) == own::size_of( b ) && !own::is_float( a ) && a != Type::Far ); };
+        if( arguments.size() != ( o.has_count ? 2 : 1 ) || !fits( result, o.type ) || !fits( arguments[0]->type, o.type ) || ( o.has_count && !fits( arguments[1]->type, Type::I16 ) ) ) return( nullptr );
+        Node* n = make( o.op, o.type, cast( arguments[0], o.type ), o.has_count ? cast( arguments[1], Type::U16 ) : nullptr );
+        if( o.near_routine != nullptr ) n->symbol = library_routine( big_code() ? o.far_routine : o.near_routine );
+        return( cast( n, result ) );
+    }
     // Which function of the library is called, where it may be done in place (OPFLAG_IN_PLACE): not one that is declared in another way than the
     // library's.
     std::optional<InPlace> library_function( SYM_HANDLE called, const std::vector<Node*>& arguments, Type result )
@@ -1617,11 +1648,10 @@ private:
             { "strcpy", { Library::Strcpy, 2, 2, 0 } }, { "strcat", { Library::Strcat, 2, 2, 0 } }, { "strlen", { Library::Strlen, 1, 1, 2 } },
             { "strcmp", { Library::Strcmp, 2, 2, 2 } }, { "memcpy", { Library::Memcpy, 2, 3, 0 } }, { "memset", { Library::Memset, 1, 3, 0 } },
             { "memcmp", { Library::Memcmp, 2, 3, 2 } } };
+        const TYPEPTR function = maybe_library( called );
+        if( function == NULL ) return( std::nullopt );
         SYM_ENTRY sym;
         SymGet( front_, &sym, called );
-        if( sym.attribs.stg_class == SC_STATIC ) return( std::nullopt );
-        const TYPEPTR function = function_type( called );
-        if( function == NULL || function->u.fn.parms == NULL || takes_more( function ) ) return( std::nullopt );
         std::string_view name = SymName( front_, &sym, called );
         const bool is_far = name.starts_with( "_f" );
         if( is_far ) name.remove_prefix( 2 );
@@ -1737,8 +1767,14 @@ private:
             if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && !f_.quick )
-            if( const auto in_place = library_function( called, n->arguments, type ) ) return( call_in_place( *in_place, n->arguments, type, result_is_used ) );
+        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && ( !f_.quick || front_.cvars.CompFlags.inline_functions ) ) {
+            // (without optimization only /Oi asks for them)
+            Node* made = operator_in_place( called, n->arguments, type );
+            if( made == nullptr )
+                if( const auto in_place = library_function( called, n->arguments, type ) ) made = call_in_place( *in_place, n->arguments, type, result_is_used );
+            if( made != nullptr && f_.quick ) throw NotTaken( "a function of the library in place without optimization" );
+            if( made != nullptr ) return( made );
+        }
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
         SYM_ENTRY callee;
@@ -1960,7 +1996,7 @@ private:
     int result_size_ = 0;
     int result_place_ = -1;                     // ... the parameter that says where to
     BACK_HANDLE storage_ = NULL;                // (storage)
-    Node* before_call_ = nullptr;               // what the records among a call's arguments need done before it
+    Node* before_call_ = nullptr;               // what a call's arguments in registers of their own need done before it
     std::map<SYM_HANDLE, int> locals_;
     int block_ = 0;
     int entry_stack_ = -1;      // (entry_stack)

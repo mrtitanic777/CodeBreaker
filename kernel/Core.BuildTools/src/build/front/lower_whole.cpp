@@ -201,6 +201,7 @@ private:
         f_.framed = function_.options.keeps_frame;
         f_.exact_floats = target_.exact_floats;
         f_.favour_size = function_.options.favour_size;
+        f_.shortest = f_.favour_size && target_.is_shortest;
         LoweredWhole* const kept = out_.get();
         f_.routine = [kept, &unit = unit_](const char* name) { return symbol_in(*kept, {Symbol::Kind::Routine, nullptr, nullptr, unit.arena.name("_" + std::string(name))}); };
         f_.number = [kept](double value, bool is_single) {
@@ -368,6 +369,7 @@ private:
         default: break;
         }
         // A place whose value nobody wants: it is read all the same when it is volatile.
+        if (!is_used && (e->type->kind == TypeKind::Array || e->type->is_function())) return address(e);
         if (!is_used && e->is_lvalue) return e->type.qualifiers.is_volatile || !e->type->is_scalar() ? load(address(e), e->type) : address(e);
         throw NotTaken("an expression of another kind");
     }
@@ -589,13 +591,16 @@ private:
             Node* const v = value(e, false);
             step(Step::Kind::Evaluate, -1, v);
         };
-        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = static_cast<int>(s->at.line);
+        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = line_of(s);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluated(static_cast<const ExpressionStatement*>(s)->expression); break;
         case StatementKind::Declaration:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
-                if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) initialize(v);
+                if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) {
+                    if (v->end.line != 0) line_ = line_of(v->end);
+                    initialize(v);
+                }
             break;
         case StatementKind::Compound:
             compound(static_cast<const CompoundStatement*>(s)->statements);
@@ -610,6 +615,7 @@ private:
                 break;
             }
             const int end = new_label();
+            line_ = line_of(i->at_else);
             step(Step::Kind::Jump, end);
             step(Step::Kind::Label, otherwise);
             inner(i->otherwise);
@@ -619,7 +625,12 @@ private:
         case StatementKind::While: case StatementKind::For: {
             const auto* w = as<WhileStatement>(s);
             const auto* f = as<ForStatement>(s);
-            if (f != nullptr && f->first != nullptr) inner(f->first);
+            if (f != nullptr && f->first != nullptr) {
+                // (it has the line of the whole head)
+                if (const auto* e = as<ExpressionStatement>(f->first)) evaluated(e->expression);
+                else inner(f->first);
+                line_ = line_of(s);
+            }
             Loop loop{new_label(), new_label(), nullptr};
             const int top = f != nullptr && f->step != nullptr ? new_label() : loop.continue_label;
             step(Step::Kind::Label, top);
@@ -627,7 +638,7 @@ private:
             loop_body(w != nullptr ? w->body : f->body, loop);
             if (top != loop.continue_label) {
                 step(Step::Kind::Label, loop.continue_label);
-                line_ = static_cast<int>(s->at.line);
+                line_ = line_of(s);
                 evaluated(f->step);
             }
             step(Step::Kind::Jump, top);
@@ -641,7 +652,7 @@ private:
             step(Step::Kind::Label, top);
             loop_body(w->body, loop);
             step(Step::Kind::Label, loop.continue_label);
-            line_ = static_cast<int>(w->test->at.line);
+            line_ = line_of(w);
             branch(w->test, top, true);
             step(Step::Kind::Label, loop.break_label);
             break;

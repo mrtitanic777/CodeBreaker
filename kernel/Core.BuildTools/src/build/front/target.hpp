@@ -45,6 +45,7 @@ struct Target {
     bool optimizes = true;              // false: /Od, or no switch that asks for it
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
+    bool in_omf = false;                // /NF, no switch of Microsoft's: 32-bit code in OMF with the segments that has, and _segname, as a module's rebuild needs it
     bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
     enum class Floats : std::uint8_t { Emulated, Inline, Calls };
     Floats floats = Floats::Emulated;   // 16 bits: /FPi, /FPi87 and /FPc87, /FPa and /FPc
@@ -62,6 +63,7 @@ struct Target {
     bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
+    bool functions_apart = false;       // /Gy, 16 bits: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
 
     // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.
     static Target of_switches(std::string_view switches, Machine machine);
