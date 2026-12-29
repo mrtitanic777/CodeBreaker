@@ -16,9 +16,6 @@ Ins make(Mop op, int label) {
     return i;
 }
 
-bool same(const Ins& x, const Ins& y) {
-    return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.symbol == y.symbol && x.takes == y.takes && x.pops == y.pops && x.pushed == y.pushed;
-}
 bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
 
 // The last instructions of pieces that go on at one label, any two that are the same: Visual C++ compares each with one piece only.
@@ -27,7 +24,7 @@ bool share_any_end(Unit& u) {
     for (std::size_t kept = 1; kept < code.size(); ++kept) {
         if (code[kept].op != Mop::Jump || !can_be_shared(code[kept - 1])) continue;
         for (std::size_t j = kept + 1; j < code.size(); ++j) {
-            if (code[j].op != Mop::Jump || code[j].label != code[kept].label || !same(code[j - 1], code[kept - 1])) continue;
+            if (code[j].op != Mop::Jump || code[j].label != code[kept].label || code[j - 1] != code[kept - 1]) continue;
             // (the later one stays: what jumps there jumps over less)
             const int label = u.labels++;
             code[kept].label = label;
@@ -106,7 +103,7 @@ void share_ends(Unit& u) {
             }
             if (kept == 0 || !can_be_shared(code[kept - 1])) continue;
             for (const std::size_t j : jumps) {
-                if (j == 0 || j == kept || !same(code[j - 1], code[kept - 1])) continue;
+                if (j == 0 || j == kept || code[j - 1] != code[kept - 1]) continue;
                 const int label = u.labels++;
                 code[j].label = label;
                 code.insert(code.begin() + static_cast<std::ptrdiff_t>(kept) - 1, make(Mop::Label, label));

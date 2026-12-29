@@ -122,6 +122,39 @@ CB_TEST("build.compare.compiler_run_32.every_function", [] {
     }
 });
 
+// Branches whose ends are nearly the same: copies that differ in the last bytes or in the string instruction, calls of two functions, the same store in two
+// sizes. What is only alike is not made once. (Blocks of __finally: front_lower_whole.ends_that_differ_in_their_bytes_are_not_joined.)
+CB_TEST("build.compare.compiler_run_32.ends_that_are_nearly_the_same", [] {
+    RandomFunctions program;
+    program.source =
+        "struct a { char c[128]; }; struct b { char c[129]; }; struct c { char c[130]; }; struct d { char c[131]; };\n"
+        "static int n;\n"
+        "static void more(int k) { n += k; }\n"
+        "static void less(int k) { n -= k; }\n"
+        "void f0(char *p, int k) { if (k == 1) *(struct a *)(p + 150) = *(struct a *)p; else if (k == 2) *(struct b *)(p + 150) = *(struct b *)p;\n"
+        "  else if (k == 3) *(struct c *)(p + 150) = *(struct c *)p; else *(struct d *)(p + 150) = *(struct d *)p; }\n"
+        "void f1(char *p, int k) { switch (k & 3) { case 0: *(struct a *)(p + 150) = *(struct a *)p; break; case 1: *(struct c *)(p + 150) = *(struct c *)p; break;\n"
+        "  case 2: *(struct a *)(p + 140) = *(struct a *)p; break; default: *(struct b *)(p + 150) = *(struct b *)p; } }\n"
+        "int f2(char *p, int k) { n = k; if (k & 1) { p[k & 7] = 1; more(k); } else { p[k & 7] = 2; less(k); } if (k & 2) more(3); else less(3); return n; }\n"
+        "void f3(char *p, int k) { if (k & 1) { p[0] = 7; *(short *)(p + 4) = (short)k; } else { p[0] = 7; *(int *)(p + 4) = k; } }\n";
+    constexpr std::uint32_t kAt = 0x20060;
+    for (int f = 0; f <= 3; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.result = f == 2 ? 4 : 0;
+        made.parameters = 2;
+        for (const std::uint32_t k : {0U, 1U, 2U, 3U, 0x12345678U}) program.calls.push_back({f, {kAt, k}});
+    }
+    for (const bool all_to_one : {false, true}) {
+        program.all_to_one_generator = all_to_one;
+        for (const std::string_view switches : {"/O1", "/O2", "/Ox", "/O1 /Oh"}) {
+            const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+            CB_CHECK_EQ(said.differs, std::string());
+            CB_CHECK_EQ(said.not_judged, std::string());
+        }
+    }
+});
+
 // Conventions that Microsoft C has not: arguments and results in registers of their own, `#pragma aux`, __watcall, __pascal, __syscall, _Optlink.
 CB_TEST("build.compare.compiler_run_32.conventions_of_their_own", [] {
     RandomFunctions program;

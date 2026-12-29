@@ -102,12 +102,16 @@ struct Ins {
         int label = -1;             // or the distance to this label; with `symbol`, the function's own, the label's address
         int size = 4;
         bool section = false;       // the segment of `symbol`, 2 bytes
+        friend bool operator==(const Patch&, const Patch&) = default;
     };
     std::vector<Patch> patches;
     int extension = 0;
     bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
     int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
+
+    // Whether they are the same instruction: every pass that asks goes by this, and everything said above counts, bytes and relocations too.
+    friend bool operator==(const Ins&, const Ins&) = default;
 };
 
 // Every register an instruction names or implies: `use` for those it reads, `define` for those it writes (one it changes is given to both, `use` first).
