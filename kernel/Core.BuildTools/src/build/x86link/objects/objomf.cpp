@@ -718,6 +718,9 @@ static void UseSymbols(Link& link,  bool static_sym, bool iscextdef )
         newnode->entry = sym;
         newnode->isweak = false;
         DefineReference(link,  sym );
+        if( link.OnlyComdats && link.LikeLink ) {   // (CodeBreaker: named is needed: LINK looks no further)
+            DataRef(link,  sym );
+        }
         SkipIdx(link);/*  skip type index */
     }
 }
