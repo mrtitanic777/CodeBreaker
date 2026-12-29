@@ -779,6 +779,7 @@ target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_for
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32_test.cpp")
+cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/front_run_test.cpp")
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
 cb_apply_flags(cb_compiler_compare)
 target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)
