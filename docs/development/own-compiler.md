@@ -176,6 +176,11 @@ Not as Microsoft's:
 - The segment of a far variable is a number in the instruction, not a word of `CONST`.
 - `/Od` with `/Oi` or `/f-`, for which Microsoft C uses its other generator without optimization.
 - Which jumps are short with `/G3`: ours are all that can be.
+- Floating point: right, but with the steps of the other generator (`floats.cpp`). Microsoft compares by a routine of the library and exchanges the two on top of the stack.
+- Where a bit field is assigned to and its value is used as well: `Q23.EXE` gives that value without its sign, which is wrong; ours has it.
+- A variable that assembly names is reached with 16 bits of displacement.
+
+What Microsoft C recorded for the programs in `testdata/programs16` is also what their code does without optimization; the tests run them that way too.
 
 ## Longs with `/G3`
 

@@ -7800,6 +7800,81 @@ not_optimized_entries.c	/AM /G2s /Od /Gw	a5
 not_optimized_entries.c	/AM /G2s /Od /Gw	a6
 not_optimized_entries.c	/AM /G2s /Od /Gw	a7
 not_optimized_entries.c	/AM /G2s /Od /Gw	a8
+not_optimized_interrupts.c	/AS /G0s /Od	i1
+not_optimized_interrupts.c	/AS /G0s /Od	i2
+not_optimized_interrupts.c	/AS /G0s /Od	i3
+not_optimized_interrupts.c	/AS /G0s /Od	s1
+not_optimized_interrupts.c	/AS /G0s /Od	s2
+not_optimized_interrupts.c	/AS /G0s /Od	s3
+not_optimized_interrupts.c	/AS /G0s /Od	a3
+not_optimized_interrupts.c	/AS /G0 /Od	i1
+not_optimized_interrupts.c	/AS /G0 /Od	i2
+not_optimized_interrupts.c	/AS /G0 /Od	i3
+not_optimized_interrupts.c	/AS /G0 /Od	s1
+not_optimized_interrupts.c	/AS /G0 /Od	s2
+not_optimized_interrupts.c	/AS /G0 /Od	s3
+not_optimized_interrupts.c	/AS /G0 /Od	a3
+not_optimized_interrupts.c	/AM /G2 /Od	i1
+not_optimized_interrupts.c	/AM /G2 /Od	i2
+not_optimized_interrupts.c	/AM /G2 /Od	i3
+not_optimized_interrupts.c	/AM /G2 /Od	s1
+not_optimized_interrupts.c	/AM /G2 /Od	s2
+not_optimized_interrupts.c	/AM /G2 /Od	s3
+not_optimized_interrupts.c	/AM /G2 /Od	a3
+not_optimized_interrupts.c	/AL /G2s /Od	i1
+not_optimized_interrupts.c	/AL /G2s /Od	i2
+not_optimized_interrupts.c	/AL /G2s /Od	i3
+not_optimized_interrupts.c	/AL /G2s /Od	s1
+not_optimized_interrupts.c	/AL /G2s /Od	s2
+not_optimized_interrupts.c	/AL /G2s /Od	s3
+not_optimized_interrupts.c	/AL /G2s /Od	a3
+not_optimized_windows.c	/AS /G2s /Od /GD	e1
+not_optimized_windows.c	/AS /G2s /Od /GD	e2
+not_optimized_windows.c	/AS /G2s /Od /GD	e3
+not_optimized_windows.c	/AS /G2s /Od /GD	e4
+not_optimized_windows.c	/AS /G2s /Od /GD	e5
+not_optimized_windows.c	/AS /G2s /Od /GD	e6
+not_optimized_windows.c	/AS /G0 /Od /GD	e1
+not_optimized_windows.c	/AS /G0 /Od /GD	e2
+not_optimized_windows.c	/AS /G0 /Od /GD	e3
+not_optimized_windows.c	/AS /G0 /Od /GD	e4
+not_optimized_windows.c	/AS /G0 /Od /GD	e5
+not_optimized_windows.c	/AS /G0 /Od /GD	e6
+not_optimized_windows.c	/AM /G2s /Od /GA	e1
+not_optimized_windows.c	/AM /G2s /Od /GA	e2
+not_optimized_windows.c	/AM /G2s /Od /GA	e3
+not_optimized_windows.c	/AM /G2s /Od /GA	e4
+not_optimized_windows.c	/AM /G2s /Od /GA	e5
+not_optimized_windows.c	/AM /G2s /Od /GA	e6
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e1
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e2
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e3
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e4
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e5
+not_optimized_windows.c	/AS /G0s /Od /GA /GEa /GEm	e6
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e1
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e2
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e3
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e4
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e5
+not_optimized_windows.c	/AM /G0s /Od /GA /GEd	e6
+not_optimized_windows.c	/AM /G2 /Od /Gw	e1
+not_optimized_windows.c	/AM /G2 /Od /Gw	e2
+not_optimized_windows.c	/AM /G2 /Od /Gw	e3
+not_optimized_windows.c	/AM /G2 /Od /Gw	e4
+not_optimized_windows.c	/AM /G2 /Od /Gw	e5
+not_optimized_windows.c	/AM /G2 /Od /Gw	e6
+not_optimized_windows.c	/AM /G2 /Od /Gq	e1
+not_optimized_windows.c	/AM /G2 /Od /Gq	e2
+not_optimized_windows.c	/AM /G2 /Od /Gq	e3
+not_optimized_windows.c	/AM /G2 /Od /Gq	e4
+not_optimized_windows.c	/AM /G2 /Od /Gq	e6
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e1
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e2
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e3
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e4
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e5
+not_optimized_windows.c	/AS /G2s /Od /GA /GEf	e6
 numbers.c	/AM /G2sw /Ox	a2
 numbers.c	/AM /G2sw /Ox	a3
 numbers.c	/AM /G2sw /Ox	a4
