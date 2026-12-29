@@ -235,6 +235,46 @@ bool Expressions::same(QualifiedType a, QualifiedType b, bool with_qualifiers) c
     }
 }
 
+Expressions::Likeness Expressions::likeness(QualifiedType before, QualifiedType now) const {
+    const Qualifiers &a = before.qualifiers, &b = now.qualifiers;
+    const bool one_kind = before->kind == now->kind;
+    // (measured with 1.52c and 2.0: a pointer's own const is not looked at)
+    const bool one_way = (one_kind && before->is_pointer()) || (a.is_const == b.is_const && a.is_volatile == b.is_volatile);
+    Likeness inside = Likeness::Same;
+    if (before.type == now.type) {
+        // nothing more to look at
+    } else if (!one_kind) {
+        // In C integers of one size go together; in 32 bits those with and without a sign do as well.
+        const bool one_size = !unit_.target.is_cpp() && before->is_integer() && now->is_integer() && unit_.types.size_of(before.type) == unit_.types.size_of(now.type) &&
+                              (!unit_.target.is_16() || unit_.types.is_unsigned(before.type) == unit_.types.is_unsigned(now.type));
+        if (!one_size) return Likeness::OtherType;
+    } else if (const auto* const p = as<PointerType>(before.type)) {
+        const QualifiedType x = p->to, y = static_cast<const PointerType*>(now.type)->to;
+        inside = likeness(x, y);
+        const bool one_distance = x->is_function() || unit_.target.of_data(x.qualifiers.distance) == unit_.target.of_data(y.qualifiers.distance);
+        if (inside == Likeness::Same && (!one_distance || x.qualifiers.based != y.qualifiers.based)) inside = Likeness::OtherModifiers;
+    } else if (const auto* const r = as<ArrayType>(before.type)) {
+        const auto* const other = static_cast<const ArrayType*>(now.type);
+        if (r->count && other->count && *r->count != *other->count) return Likeness::OtherType;
+        inside = likeness(r->element, other->element);
+    } else if (const auto* const f = as<FunctionType>(before.type)) {
+        const auto* const other = static_cast<const FunctionType*>(now.type);
+        inside = likeness(f->result, other->result);
+        if (inside != Likeness::OtherType && !same(before, now, false)) {
+            FunctionType alike = *other;        // (is it only how it is called?)
+            alike.result = f->result;
+            alike.convention = f->convention;
+            alike.distance = f->distance;
+            if (!same(before, QualifiedType(&alike), false)) return Likeness::OtherType;
+            const auto how = [&](Convention c) { return c == Convention::Default ? unit_.target.convention : c; };
+            if (how(f->convention) != how(other->convention) || unit_.target.of_code(f->distance) != unit_.target.of_code(other->distance)) inside = Likeness::OtherModifiers;
+        }
+    } else if (!same(before, now, false)) {
+        return Likeness::OtherType;
+    }
+    return inside == Likeness::Same && !one_way ? Likeness::OtherModifiers : inside;
+}
+
 QualifiedType Expressions::merged(QualifiedType a, QualifiedType b) {
     if (a.type == b.type || a->kind != b->kind) return a;
     if (const auto* x = as<ArrayType>(a.type)) {

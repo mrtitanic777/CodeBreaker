@@ -571,3 +571,103 @@ CB_TEST("front_link.an_object_that_is_not_there_is_said_in_links_words", [] {
     CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj", "/link", "/entry:start", "/subsystem:console"}, 2).find("LINK : error LNK1104: cannot open file \"nothere.obj\"") != std::string::npos);
     CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj"}, 2, Bits::Sixteen).find("LINK : fatal error L1093: nothere.obj : object file not found") != std::string::npos);
 });
+
+// (measured with Visual C++ 1.52c and 2.0)
+CB_TEST("front_link.what_is_declared_again_must_mean_the_same", [] {
+    const Folder f("again");
+    struct Case { const char* text; int error_16; int error_32; bool is_cpp_only = false; };      // (-1: not asked)
+    const auto check = [&](const Case& c, bool is_cpp, Bits bits, int error) {
+        const char* const name = is_cpp ? "a.cpp" : "a.c";
+        f.write(name, c.text);
+        const std::string said = f.run({"/c", name}, error != 0 ? 2 : 0, bits);
+        CB_CHECK_EQ(said.find("error"), error != 0 ? said.find(std::format("error C{}", error)) : std::string::npos);
+    };
+    for (const Case& c : {
+             Case{"extern int v;\nint _far v;\n", 2373, -1}, Case{"extern int _far v;\nint v;\n", 2373, -1},
+             Case{"extern int _near v;\nint v;\n", 0, -1}, Case{"extern int _huge v;\nint _far v;\n", 2373, -1},
+             Case{"extern int v[];\nint _far v[3];\n", 2373, -1}, Case{"extern int _export v;\nint v;\n", 0, -1},
+             Case{"extern int v;\nint _export v;\n", 2373, -1}, Case{"extern int _far *v;\nint *v;\n", 2373, -1},
+             Case{"extern int (_far *v)(void);\nint (*v)(void);\n", 2373, -1}, Case{"extern int _far *v;\nlong *v;\n", 2371, -1},
+             Case{"extern const int v;\nint v;\n", 2373, 2373}, Case{"extern const int *v;\nint *v;\n", 2373, 2373},
+             Case{"extern const int v[3];\nint v[3];\n", 2373, 2373}, Case{"extern int *const v;\nint *v;\n", 0, 0},
+             Case{"extern double v;\nint v;\n", 2371, 2371}, Case{"int f(int);\nint _far f(int a){return a;}\n", 2373, -1},
+             Case{"int _pascal f(int);\nint f(int a){return a;}\n", 2373, -1}, Case{"int __stdcall f(int);\nint f(int a){return a;}\n", -1, 2373},
+             Case{"int f(int);\nint __stdcall f(int a){return a;}\n", -1, 2373}, Case{"int f(int);\nint _export f(int a){return a;}\n", 2373, -1},
+             Case{"struct S{void _far f();};\nvoid S::f(){}\n", 2373, -1, true}, Case{"struct S{void _pascal f();};\nvoid S::f(){}\n", 0, -1, true},
+             Case{"struct S{void __stdcall f();};\nvoid S::f(){}\n", -1, 0, true}, Case{"struct S{void f();};\nvoid __stdcall S::f(){}\n", -1, 2373, true},
+             Case{"struct S{static int v;};\nint _far S::v;\n", 2373, -1, true}, Case{"class _export S{void f();};\nvoid S::f(){}\n", 0, -1, true}})
+        for (const bool is_cpp : {false, true}) {
+            if (c.is_cpp_only && !is_cpp) continue;
+            if (c.error_16 >= 0) check(c, is_cpp, Bits::Sixteen, c.error_16);
+            if (c.error_32 >= 0) check(c, is_cpp, Bits::ThirtyTwo, c.error_32);
+        }
+    // in C integers of one size go together, in 32 bits with a sign or without
+    for (const Case& c : {Case{"extern short v;\nint v;\n", 0, 2371}, Case{"extern unsigned v;\nint v;\n", 2371, 0},
+                          Case{"extern long *v;\nint *v;\n", 2371, 0}, Case{"long f(int);\nint f(int a){return a;}\n", 2371, 0}}) {
+        check(c, false, Bits::Sixteen, c.error_16);
+        check(c, false, Bits::ThirtyTwo, c.error_32);
+    }
+});
+
+// (measured with LINK 2.50)
+CB_TEST("front_link.exports_are_found_by_their_plain_names", [] {
+    const Folder f("plain-exports");
+    f.write("a.cpp", "char v = 1; int f(int a) { return a; } struct S { int m(); }; int S::m() { return 1; }\n");
+    f.run({"/c", "/Zl", "a.cpp"});
+    f.write("t.def", "LIBRARY t\nEXPORTS\n v @ 5 NONAME\n f @ 2\n m\n");
+    const auto link = [&](std::vector<std::string> more) {
+        std::vector<std::string> arguments = {"/nologo", "/dll", "/noentry", "/out:t.dll", "a.obj"};
+        arguments.insert(arguments.end(), more.begin(), more.end());
+        return link_c(Bits::ThirtyTwo, arguments, f.path);
+    };
+    const auto made = link({"/def:t.def"});
+    CB_CHECK_EQ(made.out, std::string());
+    CB_CHECK_EQ(made.exit_code, 0);
+    const std::string library = f.read("t.dll");
+    CB_CHECK(library.find(std::string("\0f\0m\0", 5)) != std::string::npos);
+    CB_CHECK(library.find("?f@@") == std::string::npos);
+    // the names that LINK 2.50 looks for at the end of the table of imports
+    const std::string imports = f.read("t.lib");
+    CB_CHECK(imports.find(std::string("\0NULL_IMPORT_DESCRIPTOR", 23)) != std::string::npos && imports.find("t_IMPORT_DESCRIPTOR") != std::string::npos);
+    CB_CHECK(imports.find("__NULL_IMPORT_DESCRIPTOR") == std::string::npos);
+    const std::size_t entry = imports.find(".idata$2");         // (its section and a name for it, or LINK 2.50 misses the table's first entry)
+    CB_CHECK(entry != std::string::npos && imports.find(".idata$2", entry + 1) != std::string::npos);
+
+    std::error_code error;
+    stdfs::remove(f.path / "t.dll", error);
+    const auto none = link({"/export:nix", "/export:f", "/export:nox"});
+    CB_CHECK_EQ(none.out, std::string("LINK : error LNK2001: unresolved external symbol \"nix\"\nLINK : error LNK2001: unresolved external symbol \"nox\"\n"
+                                      "t.lib : error LNK1120: 2 unresolved externals\nLINK : error LNK1141: failure during build of exports file\n"));
+    CB_CHECK_EQ(none.exit_code, 38);
+    CB_CHECK(!f.has("t.dll"));
+});
+
+CB_TEST("front_link.a_default_library_may_be_left_out", [] {
+    const Folder f("nodefaultlib");
+    f.write("a.c", "#pragma comment(lib, \"nowhere1.lib\")\nint start(void) { return 0; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto link = [&](const char* option) { return link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", option, "a.obj"}, f.path); };
+    CB_CHECK_EQ(link("/nodefaultlib:NOWHERE1").exit_code, 0);
+    CB_CHECK_EQ(link("/nodefaultlib:nowhere1.lib").out, std::string());
+    CB_CHECK_EQ(link("/nodefaultlib:nowhere2.lib").out, std::string("LINK : error LNK1104: cannot open file \"nowhere1.lib\"\n"));
+    // one that is there, with nothing in it that the program needs
+    f.write("d.c", "__declspec(dllexport) int f(int a) { return a + 1; }\n");
+    f.run({"/LD", "/Zl", "d.c", "/Fenowhere1.dll", "/link", "/noentry"});
+    CB_CHECK_EQ(link("/nodefaultlib:nowhere2.lib").out, std::string());
+});
+
+// The start code of Visual C++'s MSVCRT.LIB does so: it defines __onexit itself and calls the DLL's through its address.
+CB_TEST("front_link.the_address_of_an_import_is_not_that_of_the_programs_own_function", [] {
+    const Folder f("own-and-imported");
+    f.write("d.c", "__declspec(dllexport) int f(int a) { return a + 1; }\n");
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"}), std::string("d.c\n"));
+    f.write("a.c", "__declspec(dllimport) int f(int);\nint g(void) { return f(1); }\n");
+    f.write("b.c", "int g(void);\nint f(int a) { return a + g(); }\nint start(void) { return f(2); }\n");
+    f.run({"/c", "/Zl", "a.c", "b.c"});
+    for (const bool is_own_first : {true, false}) {
+        const auto made = link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", "/out:t.exe", is_own_first ? "b.obj" : "a.obj", is_own_first ? "a.obj" : "b.obj", "d.lib"}, f.path);
+        CB_CHECK_EQ(made.out, std::string());
+        CB_CHECK_EQ(made.exit_code, 0);
+        CB_CHECK(f.read("t.exe").find("d.dll") != std::string::npos);
+    }
+});

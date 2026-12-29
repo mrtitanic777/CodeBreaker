@@ -7,6 +7,7 @@
 #include "build/front/cplusplus/class_layout.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "build/front/literals.hpp"
+#include "build/front/placing.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -516,6 +517,23 @@ bool Cplusplus::is_whole(Parser& p, QualifiedType type) {
 
 // ---- functions and variables
 
+namespace {
+
+// Whether a later declaration of a function is called as the first one said (measured with 1.52c and 2.0). A member's
+// convention may be left out later, and in 16 bits nothing is said of one that is added.
+bool means_the_same_call(const Unit& unit, const FunctionDeclaration& f, const FunctionType& before,
+                         const FunctionType& now) {
+    if (before.is_interrupt || now.is_interrupt) return true;
+    const bool is_member = f.of != nullptr;
+    const bool class_says_it = is_member && f.of->attributes.is_export;
+    if (unit.target.is_16() && !class_says_it && unit.target.of_code(before.distance) != unit.target.of_code(now.distance))
+        return false;
+    if (is_member) return unit.target.is_16() || now.convention == Convention::Default || now.convention == before.convention;
+    return convention_of(unit, before, f.name) == convention_of(unit, now, f.name);
+}
+
+}  // namespace
+
 FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s, const Declarator& d) {
     in_first_value_.reset();
     Semantics& means = this->means(p);
@@ -632,6 +650,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         if (!means.same(type.result, before.result))
             unit_.diagnostics.error(d.at, 2556,
                                     "'" + name_of(*f) + "' : overloaded functions only differ by return type");
+        if (!means_the_same_call(unit_, *f, before, type)) p.other_modifiers(d.name, d.at);
         // What was said the first time need not be said again.
         if (type.convention == Convention::Default) type.convention = before.convention;
         if (type.distance == Distance::Default) type.distance = before.distance;
@@ -682,9 +701,7 @@ VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s,
         none->type = d.type;
         return none;
     }
-    if (!p.expressions().same(v->type, d.type))
-        unit_.diagnostics.error(d.at, 2371, "'" + *d.name + "' : redefinition; different basic types");
-    else
+    if (p.goes_with(v, d.type, d.name, d.at))
         v->type = p.expressions().merged(v->type, d.type);
     if (d.type.qualifiers.distance != Distance::Default) v->type.qualifiers.distance = d.type.qualifiers.distance;
     if (s.storage == Storage::Extern && d.of->kind() != ScopeKind::Class) return v;

@@ -56,6 +56,9 @@ public:
 
     // Whether two types are the same to C: near is what the model says anyway, a list of parameters fits none.
     bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = true) const;
+    // How a declaration goes with an earlier one of the same name.
+    enum class Likeness { Same, OtherModifiers, OtherType };
+    Likeness likeness(QualifiedType before, QualifiedType now) const;
     // What is known of both together (an array's count, a function's parameters).
     QualifiedType merged(QualifiedType a, QualifiedType b);
 
