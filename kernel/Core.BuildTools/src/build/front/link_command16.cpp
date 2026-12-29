@@ -151,18 +151,25 @@ public:
         out_.is_one_segment = is_tiny;
 
         std::vector<std::string> d;
-        d.push_back("option quiet, caseexact, nodefaultlibs, likelink");
+        d.push_back("option quiet, caseexact, nodefaultlibs, likelink" + std::string(translates_ || is_tiny ? "" : ", nofarcalls"));
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {
-            d.push_back("disable 1014");                    // (a stack is made without a segment of its own)
-            d.push_back("option version=3.10, protmode, upperexports");
+            d.push_back("disable 1014, 1046");              // (a stack is made without a segment of its own; SEGMENTS may name some that are not there)
+            d.push_back("option version=3.10, protmode, upperexports, selectorfixups");
             if (is_library_) d.push_back("option noapptype");
             d.push_back("option alignment=" + std::to_string(alignment_));
             if (stack_ == 0 && !is_library_) stack_ = kStack;
             // (wlink gives what is said of `type data` to the code, and what is said of `type code` to the rest)
-            d.push_back("segment type data " + (code_.empty() ? std::string("loadoncall") : code_) + (code_.find("shared") == std::string::npos ? " nonshared" : ""));
-            d.push_back("segment type code " + (data_.empty() ? std::string("loadoncall") : data_));
+            const std::string_view shared = is_library_ && auto_data_ != "manyautodata" ? "shared" : "nonshared";
+            d.push_back("segment type data " + in_full(code_, "", "nonshared"));
+            d.push_back("segment type code " + in_full(data_, "", shared));
+            for (const auto& s : segments_) d.push_back("segment " + in_marks(s.name) + " " + (s.is_code ? in_full(s.attributes, code_, "nonshared") : in_full(s.attributes, data_, shared)));
+        }
+        if (is_windows && !has_description_) d.push_back("option description " + in_marks(base_name(out_.program) + ".exe"));
+        if (!order_.empty()) {
+            d.push_back("order clname CODE" + order_);
+            if (!says_packing_) d.push_back("option packcode=0");
         }
         if (stack_ != 0) d.push_back("option stack=" + std::to_string(stack_));
         if (map_) d.push_back("option map=" + in_marks(map_name()));
@@ -248,9 +255,14 @@ private:
         else if (option == "TINY") is_tiny_ = true;
         else if (option == "NODEFAULTLIBRARYSEARCH" && value.empty()) without_all_ = true;
         else if (option == "NODEFAULTLIBRARYSEARCH") without_.insert(library_name(value));
-        else if (option == "FARCALLTRANSLATION") more_.emplace_back("option farcalls");
-        else if (option == "PACKCODE" && !value.empty()) more_.push_back("option packcode=" + std::to_string(number()));
-        else if (option == "NOPACKCODE") more_.emplace_back("option packcode=0");
+        else if (option == "FARCALLTRANSLATION") translates_ = true;
+        else if (option == "PACKCODE") {
+            says_packing_ = true;
+            if (!value.empty()) more_.push_back("option packcode=" + std::to_string(number()));
+        } else if (option == "NOPACKCODE") {
+            says_packing_ = true;
+            more_.emplace_back("option packcode=0");
+        }
         else if (option == "PACKDATA" && !value.empty()) more_.push_back("option packdata=" + std::to_string(number()));
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
@@ -265,12 +277,10 @@ private:
     // The attributes of CODE, DATA and SEGMENTS in the linker's words.
     std::string attributes(const std::vector<std::string>& words, std::size_t from) {
         std::string out;
-        bool has_load = false;
         for (std::size_t i = from; i < words.size(); ++i) {
             const std::string w = upper_case(words[i]);
             const auto put = [&](std::string_view s) { out += (out.empty() ? "" : " ") + std::string(s); };
-            if (w == "PRELOAD" || w == "LOADONCALL") has_load = true;
-            if (w == "PRELOAD" || w == "LOADONCALL" || w == "FIXED" || w == "DISCARDABLE" || w == "SHARED" || w == "NONSHARED" || w == "EXECUTEONLY" || w == "EXECUTEREAD" || w == "READONLY" || w == "READWRITE") put(lower_case(w));
+            if (w == "PRELOAD" || w == "LOADONCALL" || w == "FIXED" || w == "DISCARDABLE" || w == "SHARED" || w == "NONSHARED" || w == "EXECUTEONLY" || w == "EXECUTEREAD" || w == "NONDISCARDABLE" || w == "READONLY" || w == "READWRITE") put(lower_case(w));
             else if (w == "MOVEABLE" || w == "MOVABLE") put("moveable");
             else if (w == "PURE") put("shared");
             else if (w == "IMPURE") put("nonshared");
@@ -278,10 +288,25 @@ private:
             else if (w == "SINGLE") auto_data_ = "oneautodata";
             else if (w == "MULTIPLE") auto_data_ = "manyautodata";
             else if (w == "NONE") auto_data_ = "noautodata";
-            else if (w != "NONDISCARDABLE" && w != "CONFORMING" && w != "NONCONFORMING" && w != "IOPL" && w != "NOIOPL" && w != "EXPANDDOWN" && w != "NOEXPANDDOWN")   // (OS/2's alone)
+            else if (w != "CONFORMING" && w != "NONCONFORMING" && w != "IOPL" && w != "NOIOPL" && w != "EXPANDDOWN" && w != "NOEXPANDDOWN")   // (OS/2's alone)
                 error(1108, "module-definition file: '" + words[i] + "' is not known");
         }
-        return (has_load ? "" : out.empty() ? "loadoncall" : "loadoncall ") + out;
+        return out;
+    }
+
+    // ... all of them: what they do not say is as in `others`; when that does not say it either, a segment is fixed.
+    static std::string in_full(const std::string& attributes, const std::string& others, std::string_view shared) {
+        const auto says = [](const std::string& in, std::string_view s) { return (" " + in + " ").find(" " + std::string(s) + " ") != std::string::npos; };
+        const auto one_of = [&](std::initializer_list<std::string_view> known, std::string_view otherwise) {
+            for (const std::string* in : {&attributes, &others})
+                for (const std::string_view s : known)
+                    if (says(*in, s)) return " " + std::string(s);
+            return otherwise.empty() ? std::string() : " " + std::string(otherwise);
+        };
+        const bool is_fixed = says(attributes, "fixed") || (!says(attributes, "moveable") && !says(attributes, "discardable") && !says(others, "moveable") && !says(others, "discardable"));
+        std::string out = one_of({"preload", "loadoncall"}, "loadoncall").substr(1) + (is_fixed ? " fixed" : " moveable") + one_of({"shared", "nonshared"}, shared);
+        if (!is_fixed && !says(attributes, "nondiscardable") && (says(attributes, "discardable") || says(others, "discardable"))) out += " discardable";
+        return out + one_of({"executeonly", "executeread"}, "") + one_of({"readonly", "readwrite"}, "");
     }
 
     // name[=internal] [@ordinal] [RESIDENTNAME] [NODATA] [PRIVATE] [n]
@@ -333,7 +358,7 @@ private:
                     if (w == "initinstance" || w == "initglobal") starts_ = " " + w;
                     else if (w != "windowapi" && w != "windowcompat" && w != "newfiles" && w != "private") error(1108, "module-definition file: '" + l[i] + "' is not known");
                 }
-            } else if (part == "description") more_.push_back("option description " + in_marks(l[0]));
+            } else if (part == "description") has_description_ = true, more_.push_back("option description " + in_marks(l[0]));
             else if (part == "stacksize") stack_ = stack_ != 0 ? stack_ : number_of(l[0]).value_or(0);
             else if (part == "heapsize") more_.push_back("option heapsize=" + (upper_case(l[0]) == "MAXVAL" ? "65535" : std::to_string(number_of(l[0]).value_or(0))));
             else if (part == "code") code_ = attributes(l, 0);
@@ -353,7 +378,10 @@ private:
     void put_segment(const std::vector<std::string>& l) {
         std::size_t at = 1;
         if (l.size() > 2 && lower_case(l[1]) == "class") at = 3;
-        more_.push_back("segment " + in_marks(l[0]) + " " + attributes(l, at));
+        // (those listed come first, in this order, and nothing is packed unless that is asked for)
+        const bool is_code = at == 1 || upper_case(l[2]).ends_with("CODE");
+        if (is_code) order_ += " segment " + in_marks(l[0]);
+        segments_.push_back({l[0], attributes(l, at), is_code});
     }
     void put_stub(const std::string& name, const std::vector<std::string>& folders) {
         if (upper_case(name) == "NONE") return more_.push_back("option nostub");
@@ -381,10 +409,15 @@ private:
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
     std::set<std::string> without_;                 // libraries the objects ask for in vain
-    std::string definitions_, code_, data_, auto_data_, starts_;
+    struct Listed {
+        std::string name, attributes;
+        bool is_code = true;
+    };
+    std::vector<Listed> segments_;                  // SEGMENTS
+    std::string order_, definitions_, code_, data_, auto_data_, starts_;
     std::optional<std::string> map_;
     std::uint32_t stack_ = 0, alignment_ = 512;
-    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true;
+    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true, says_packing_ = false, has_description_ = false, translates_ = false;
 };
 
 }  // namespace

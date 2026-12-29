@@ -331,6 +331,9 @@ Statement* Parser::parse_statement_alone() {
     if (starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) return parse_declaration_statement();
     auto* s = make<ExpressionStatement>(t.at);
     s->expression = whole(parse_expression());
+    const Expression* called = s->expression;
+    while (const auto* c = as<CastExpression>(called)) called = c->operand;
+    if (function_ != nullptr && as<CallExpression>(called) != nullptr && called->type->is_floating()) function_->drops_float = true;
     if (!expect(Mark::Semicolon)) skip_to_end_of_declaration();
     return s;
 }

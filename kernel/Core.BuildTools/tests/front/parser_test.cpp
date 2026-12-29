@@ -126,6 +126,11 @@ CB_TEST("front_parser.statements", [] {
     CB_CHECK_EQ(Reading("int f(void) { break; }").said(), "a.c(1) : error C2043: illegal break");
 });
 
+CB_TEST("front_parser.a_cast_behind_two_signs", [] {
+    CB_CHECK_EQ(Reading("int a; char *p; void f(void) { ++(char)a; --(int)a; ++(char)*p; }", Target::bits16()).said(), "");
+    CB_CHECK(Reading("int a; void f(void) { ++ -a; }", Target::bits16()).said().find("C2105") != std::string::npos);
+});
+
 CB_TEST("front_parser.first_values", [] {
     const auto value = [](const std::string& text) { return Reading("struct P { int x, y; }; struct R { struct P p, q; char n[4]; };" + text).first_value("v"); };
     CB_CHECK_EQ(value("struct R v = { 1, 2, { 3 }, \"ab\" };"), "{.p={.x=1, .y=2}, .q={.x=3}, .n=\"ab.\"}");

@@ -255,7 +255,7 @@ private:
             if (!made.made) return made.why.empty() ? "not known" : made.why;
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
-            if (has_floats) has_floats_ = true;
+            if (has_floats || f.drops_float) has_floats_ = true;
             if (debug_) describe(f, l, made.code);
             if (options_.line_numbers)
                 for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
