@@ -278,6 +278,7 @@ private:
     std::unordered_set<const Declaration*> known_;
     std::unordered_set<const Declaration*> done_;
     std::unordered_map<const FunctionDeclaration*, const FunctionType*> types_; // to be set when all is made
+    std::unordered_map<FunctionDeclaration*, std::vector<ParameterDeclaration*>> parameters_; // the same
     std::map<std::string, FunctionDeclaration*> own_functions_;
     std::map<std::string, VariableDeclaration*> own_data_;
     std::vector<VariableDeclaration*> locals_;

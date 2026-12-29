@@ -151,15 +151,17 @@ void Lowering::function(FunctionDeclaration& f) {
         return p;
     };
     const Header& h = now_.header;
-    std::vector<ParameterDeclaration*> own = f.parameters;
-    if (h.makes_virtual_bases) f.parameters.push_back(now_.makes_virtual_bases = parameter("$initVBases", c_.word()));
+    const std::vector<ParameterDeclaration*>& own = f.parameters;
+    // (the function keeps what was written until the end: other functions still ask for it)
+    std::vector<ParameterDeclaration*>& all = parameters_[&f] = own;
+    if (h.makes_virtual_bases) all.push_back(now_.makes_virtual_bases = parameter("$initVBases", c_.word()));
     if (h.hidden) {
         now_.hidden = parameter("$result", h.type->result.type);
-        f.parameters.insert(f.parameters.begin(), now_.hidden);
+        all.insert(all.begin(), now_.hidden);
     }
     if (h.for_object) {
         now_.self = parameter("this", (h.self_last ? h.type->parameters.back() : h.type->parameters.front()).type);
-        f.parameters.insert(h.self_last ? f.parameters.end() : f.parameters.begin(), now_.self);
+        all.insert(h.self_last ? all.end() : all.begin(), now_.self);
     }
     std::vector<const CompoundStatement*> around;
     find_labels(f.body, around);
@@ -1030,6 +1032,7 @@ void Lowering::unit_ended() {
     }
     // Now nobody asks any more what the types were in C++.
     for (const auto& [f, type] : types_) const_cast<FunctionDeclaration*>(f)->type = type;
+    for (auto& [f, all] : parameters_) f->parameters = std::move(all);
     const auto as_c = [&](VariableDeclaration& v) { v.type = c_.type(v.type); };
     for (const Declaration* const d : known_)
         if (const auto* const v = as<VariableDeclaration>(d)) as_c(*const_cast<VariableDeclaration*>(v));

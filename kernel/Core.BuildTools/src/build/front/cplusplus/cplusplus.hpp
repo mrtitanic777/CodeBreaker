@@ -83,7 +83,7 @@ private:
     Scope* around(const Parser& p) const;                       // the innermost namespace, or the file
     static const ClassDeclaration* class_read(const Parser& p); // whose members are read just here
 
-    bool makes_object(const Parser& p, std::size_t ahead) const; // the ( behind a type there: T(5), not T (*)(int)
+    bool makes_object(const Parser& p, std::size_t ahead) const override; // the ( behind a type there: T(5), not T (*)(int)
     void read_operator(Parser& p, Declarator& d);
     void read_bases(Parser& p, ClassDeclaration& c);
     void read_class(Parser& p, ClassDeclaration& c);

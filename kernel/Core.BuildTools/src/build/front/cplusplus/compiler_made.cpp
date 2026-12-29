@@ -138,7 +138,8 @@ VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const Vi
     }
     for (std::size_t i = 0; i < values.size(); ++i)
         v->initializer->elements.push_back({static_cast<std::uint32_t>(i), nullptr, first(values[i])});
-    // (4.0 has the class's object_locator() in the word before the table; a variable has no place for that yet)
+    if (unit_.target.type_information && !unit_.target.is_16())
+        v->before = first(c_.address(c_.name(object_locator(c, t))));
     made_.push_back(v);
     return v;
 }

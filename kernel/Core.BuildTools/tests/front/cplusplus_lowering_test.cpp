@@ -105,7 +105,7 @@ std::string through_the_generators(const char* source, int version) {
     host.generators_32.whole = [](cb::build::codegen32::whole::Function& f) {
         return cb::build::codegen32::whole::generate(f);
     };
-    host.cpp = [](Unit& unit) { return make_cpp_parts(unit, "a.cpp"); };
+    host.cpp = [](Unit& unit, const std::string& path) { return make_cpp_parts(unit, path); };
     const bool is_16 = version < 900;
     std::vector<std::string> arguments{"/c", "/Ox", "a.cpp"};
     if (!is_16) arguments.insert(arguments.begin(), "/GX");
@@ -182,4 +182,58 @@ CB_TEST("front_cplusplus_lowering.a_frame_only_where_something_is_to_be_undone",
 CB_TEST("front_cplusplus_lowering.the_generators_take_it", [] {
     for (const int version : {800, 900, 1000}) CB_CHECK_EQ(through_the_generators(kAll, version), "a.cpp\n");
     for (const int version : {900, 1000}) CB_CHECK_EQ(through_the_generators(kThrows, version), "a.cpp\n");
+});
+
+CB_TEST("front_cplusplus_lowering.a_copy_constructor_is_known_after_its_body_was_made", [] {
+    const Reading r("struct V { int v; V(int); V(const V&); }; struct W { V v; W(int); }; "
+                    "V::V(const V& o) : v(o.v + 1) {} W f(W& w) { return w; }",
+                    target_of(1000), true);
+    CB_CHECK_EQ(made(r, "?f@@YA?AUW@@AAU1@@Z"),
+                "{ (call {constructor} (value $result) (as 'const struct W *' (value w))); return (value $result); }");
+});
+
+CB_TEST("front_cplusplus_lowering.a_static_of_an_inline_function_stands_once", [] {
+    const Reading r("inline int once(int k) { static int n = 100; return n += k; } int f() { return once(1); }",
+                    target_of(1000), true);
+    int count = 0;
+    for (const ValueDeclaration* const d : r.unit.defined)
+        if (as<VariableDeclaration>(d) != nullptr) {
+            ++count;
+            CB_CHECK_EQ(*d->link_name, "?n@?1??once@@YAHH@Z@4HA");
+            CB_CHECK(d->attributes.is_common);
+        }
+    CB_CHECK_EQ(count, 1);
+});
+
+CB_TEST("front_cplusplus_lowering.extern_c_without_braces_only_declares", [] {
+    const Reading r("extern \"C\" int there; extern \"C\" { int here; } extern \"C\" int also = 2; "
+                    "int f() { return there + here; }",
+                    target_of(1000), true);
+    CB_CHECK_EQ(made(r, "_there"), "(there is none)");
+    CB_CHECK_EQ(made(r, "_here"), "");
+    CB_CHECK_EQ(made(r, "_also"), "2");
+});
+
+CB_TEST("front_cplusplus_lowering.pointers_to_members_with_virtual_bases_are_results", [] {
+    for (const int version : {800, 900, 1000})
+        CB_CHECK_EQ(through_the_generators("struct V { int v; }; struct A : virtual V { int a; int h(int); }; "
+                                           "int (A::*pick(int k))(int) { return k ? &A::h : 0; } "
+                                           "int A::*data(int k) { return k ? &A::a : 0; } "
+                                           "int f(A& a) { return (a.*pick(1))(5) + a.*data(1); }",
+                                           version),
+                    "a.cpp\n");
+});
+
+CB_TEST("front_cplusplus_lowering.the_locator_stands_before_the_table", [] {
+    const auto word = [](Target t) {
+        const Reading r("struct A { virtual int f(); }; int A::f() { return 1; } void g() { A a; }", t, true);
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const v = as<VariableDeclaration>(d); v != nullptr && *v->link_name == "??_7A@@6B@")
+                return v->before != nullptr ? text_of(v->before) : std::string("nothing");
+        return std::string("no table");
+    };
+    Target t = target_of(1000);
+    CB_CHECK_EQ(word(t), "nothing");
+    t.type_information = true;
+    CB_CHECK_EQ(word(t), "(& ??_R4A@@6B@)");
 });
