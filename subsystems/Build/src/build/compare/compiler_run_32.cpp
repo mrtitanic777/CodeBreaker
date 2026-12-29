@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <set>
 #include <utility>
 
 #include "build/compare/compiler_compare.hpp"
@@ -31,10 +32,12 @@ struct Shared {
 };
 constexpr std::uint32_t kSharedAt = 0x20000, kSharedSize = 0x1000;
 constexpr std::uint32_t kRecordSize = 16;
-constexpr std::array<Shared, 14> kShared{{
+constexpr std::array<Shared, 20> kShared{{
     {"g0", "int g0", 0x20010}, {"g1", "int g1", 0x20020}, {"u0", "unsigned u0", 0x20030}, {"s0", "short s0", 0x20040}, {"w0", "unsigned short w0", 0x20050},
     {"c0", "char c0", 0x20060}, {"b0", "unsigned char b0", 0x20070}, {"hash", "int hash", 0x20080}, {"ga", "int ga[16]", 0x20100}, {"gs", "short gs[16]", 0x20180},
     {"gt", "char gt[16]", 0x201C0}, {"gr", "struct S gr[4]", 0x20200}, {"gp", "int *gp", 0x20090}, {"gu", "unsigned gu[16]", 0x20280},
+    {"va", "volatile int va", 0x202D0}, {"vb", "volatile unsigned char vb", 0x202E0}, {"vs", "volatile short vs", 0x202F0},
+    {"gq", "struct Q gq", 0x20240}, {"go", "struct O go", 0x20250}, {"gx", "struct X gx[3]", 0x20260},
 }};
 std::uint32_t shared(std::string_view name) {
     return std::ranges::find(kShared, name, &Shared::name)->at;
@@ -62,7 +65,7 @@ public:
     Maker(std::uint32_t seed, Level level) : random_(seed), level_(level) {}
 
     RandomFunctions run() {
-        program_.source = "struct S { int a; char b; unsigned char c; short d; unsigned e; struct S *next; };\n";
+        program_.source = "struct S { int a; char b; unsigned char c; short d; unsigned e; struct S *next; };\nstruct Q { int x, y; };\nstruct O { char t[7]; };\nstruct X { short x, y; };\n";
         for (const Shared& s : kShared) program_.source += std::format("extern {};\n", s.declared);
         if (has(Level::Calls))
             for (const Outside& o : kOutside) program_.source += std::format("extern {};\n", o.declared);
@@ -71,7 +74,7 @@ public:
         for (int t = 0; t < kTimes; ++t)
             for (std::size_t i = 0; i < made_.size(); ++i) {
                 RandomFunctions::Call c{static_cast<int>(i), {}};
-                for (const std::string_view type : made_[i].parameters) c.arguments.push_back(argument(type));
+                for (const std::string_view type : made_[i].parameters) arguments(type, c.arguments);
                 program_.calls.push_back(std::move(c));
             }
         return std::move(program_);
@@ -85,6 +88,7 @@ private:
     struct Made {
         std::string name;
         std::vector<std::string_view> parameters;
+        std::string_view result;
     };
 
     bool has(Level l) const { return level_ >= l; }
@@ -109,13 +113,25 @@ private:
         return pick(3) == 0 ? static_cast<std::uint32_t>(random_()) : static_cast<std::uint32_t>(one_of(kNumbers));
     }
 
+    // (a record is given as the words it is made of; what it points to must be one of the records)
+    void arguments(std::string_view type, std::vector<std::uint32_t>& to) {
+        if (!is_record(type)) {
+            to.push_back(argument(type));
+            return;
+        }
+        for (int i = words_of(type); i > 0; --i) to.push_back(type == "struct S" && i == 1 ? argument("struct S *") : argument("int"));
+    }
+    static bool is_record(std::string_view type) { return type.starts_with("struct ") && !is_pointer(type); }
+    static int words_of(std::string_view type) { return type == "struct S" ? 4 : type == "struct X" ? 1 : is_record(type) ? 2 : 1; }
+
     // Something a value can be stored in, of a type that is no pointer.
     std::string place() {
         std::vector<std::string> all{"g0", "g1", "u0"};
         if (has(Level::Narrow)) all.insert(all.end(), {"s0", "w0", "c0", "b0"});
         for (int again = 0; again < 3; ++again)
             for (const Variable& v : variables_) {
-                if (!is_pointer(v.type)) all.push_back(v.name);
+                if (is_record(v.type)) all.push_back(v.name + member(v.type));
+                else if (!is_pointer(v.type)) all.push_back(v.name);
                 else if (v.type == "struct S *")
                     for (const std::string_view m : {"a", "b", "c", "d", "e", "next->a"}) all.push_back(v.name + "->" + std::string(m));
                 else {
@@ -134,13 +150,19 @@ private:
             all.push_back(std::format("gr[{}].{}", pick(4), pick(2) ? "e" : "b"));
             all.push_back(std::format("gp[{}]", pick(4)));
         }
+        if (has(Level::Volatile)) all.insert(all.end(), {"va", "vb", "vs", "va"});
+        if (has(Level::Records)) all.insert(all.end(), {"gq" + member("struct Q"), "go" + member("struct O"), std::format("gx[{}]", pick(3)) + member("struct X"), std::format("gx[({}) & 1]", simple()) + member("struct X")});
         return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string member(std::string_view type) {
+        static constexpr std::string_view kOfS[] = {".a", ".b", ".c", ".d", ".e", ".next->a"}, kOfTwo[] = {".x", ".y"};
+        return type == "struct S" ? std::string(one_of(kOfS)) : type == "struct O" ? std::format(".t[{}]", pick(7)) : std::string(one_of(kOfTwo));
     }
     std::string simple() {
         std::vector<std::string> all{number()};
         for (int again = 0; again < 2; ++again)
             for (const Variable& v : variables_)
-                if (!is_pointer(v.type)) all.push_back(v.name);
+                if (!is_pointer(v.type) && !is_record(v.type)) all.push_back(v.name);
         for (const std::string& c : counters_) all.push_back(c);
         return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
     }
@@ -202,7 +224,12 @@ private:
     }
     std::string_view parameter_type() {
         static constexpr std::string_view k[] = {"int *", "char *", "struct S *", "short *"};
+        if (has(Level::Records) && pick(6) == 0) return record_type();
         return !has(Level::Pointers) || pick(3) ? type() : one_of(k);
+    }
+    std::string_view record_type() {
+        static constexpr std::string_view k[] = {"struct S", "struct S", "struct Q", "struct O", "struct X"};
+        return one_of(k);
     }
 
     void line(const std::string& s) { program_.source += std::string(static_cast<std::size_t>(indent_) * 4, ' ') + s + "\n"; }
@@ -213,8 +240,182 @@ private:
         --indent_;
     }
 
+    std::string counter() { return std::format("n{}", counted_++); }
+    // Where an array of the type begins, or a little further on: eight more can be reached from there.
+    std::string into_array(std::string_view type) {
+        if (type == "struct S *") return std::format("&gr[{} & 3]", simple());
+        const std::string_view array = type == "int *" ? "ga" : type == "short *" ? "gs" : "gt";
+        return pick(3) == 0 ? std::string(array) : pick(2) ? std::format("{} + {}", array, pick(8)) : std::format("&{}[{} & 7]", array, simple());
+    }
+    std::string pointer(std::string_view type) {
+        std::vector<std::string> all{into_array(type)};
+        for (const Variable& v : variables_)
+            if (v.type == type) all.push_back(v.name);
+        if (type == "struct S *" && all.size() > 1) all.push_back(all.back() + "->next");
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    // A record of the type: a variable, one of an array, or what a pointer points to.
+    std::string record(std::string_view type) {
+        std::vector<std::string> all;
+        if (type == "struct S") all = {std::format("gr[{}]", pick(4)), std::format("gr[{} & 3]", simple()), "*(" + pointer("struct S *") + ")"};
+        else if (type == "struct X") all = {std::format("gx[{}]", pick(3)), std::format("gx[{} & 1]", simple())};
+        else all = {type == "struct Q" ? "gq" : "go"};
+        for (int again = 0; again < 2; ++again)
+            for (const Variable& v : variables_)
+                if (v.type == type) all.push_back(v.name);
+        return all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+    }
+    std::string of_type(std::string_view type) { return is_record(type) ? record(type) : is_pointer(type) ? pointer(type) : value(1); }
+
+    // A way out of what stands around: of a loop, a switch or the function.
+    std::string leave() {
+        const int n = pick(6);
+        if (n < 3 && breakable_ > 0) return "break;";
+        if (n < 5 && loops_ > 0) return "continue;";
+        return result_ == "void" ? "return;" : std::format("return {};", of_type(result_));
+    }
+    void inner(int depth, bool loop) {
+        loops_ += loop ? 1 : 0;
+        ++breakable_;
+        ++indent_;
+        const std::size_t before = variables_.size();
+        if (pick(3) == 0) {   // a variable of its own
+            line("{");
+            const std::string_view t = pick(4) ? type() : "int *";
+            const std::string n = std::format("l{}", counted_++);
+            line(std::format("{} {} = {};", t, n, of_type(t)));
+            variables_.push_back({n, t});
+        }
+        const bool own = variables_.size() != before;
+        for (int n = pick(3); n >= 0; --n) statement(depth);
+        if (own) line("}");
+        variables_.resize(before);
+        --indent_;
+        --breakable_;
+        loops_ -= loop ? 1 : 0;
+    }
+    // A loop, which ends whatever is in it.
+    void counted_loop(int depth) {
+        const std::string n = counter();
+        const int times = 1 + pick(5), kind = pick(6);
+        const bool up = pick(3) == 0;
+        line("{");
+        line(std::format("int {} = {};", n, up ? "0" : pick(3) ? std::to_string(times) : std::format("({} & 3)", simple())));
+        if (up) line(kind < 4 ? std::format("for (; {0} < {1}; {0}++) {{", n, pick(3) ? std::to_string(times) : std::format("({} & 3)", simple())) : std::format("while ({}++ < {}) {{", n, times));
+        else
+            line(kind == 0 ? std::format("while ({}-- > 0) {{", n) : kind == 1 ? "do {" : kind == 2 ? std::format("for (; {0} > 0; {0}--) {{", n)
+                 : kind == 3 ? std::format("for (;;) {{ if (--{} < 0) break;", n) : kind == 4 ? std::format("while ({} && {}-- > 0) {{", test(0), n) : std::format("for (; {0}; --{0}) {{", n));
+        counters_.push_back(n);
+        inner(depth - 1, true);
+        counters_.pop_back();
+        line(!up && kind == 1 ? std::format("}} while (--{} > 0);", n) : "}");
+        line("}");
+    }
+    // A pointer that goes along an array.
+    void walking_loop(int depth) {
+        static constexpr std::string_view k[] = {"int *", "char *", "struct S *", "short *"};
+        const std::string_view t = one_of(k), array = t == "int *" ? "ga" : t == "short *" ? "gs" : t == "char *" ? "gt" : "gr";
+        const std::string n = counter();
+        const int times = t == "struct S *" ? 3 : 1 + pick(8);
+        line("{");
+        line(std::format("{}{};", t, n));
+        line(pick(2) ? std::format("for ({0} = {1}; {0} < {1} + {2}; {0}++) {{", n, array, times) : std::format("for ({0} = {1} + {2}; {0}-- > {1};) {{", n, array, times));
+        variables_.push_back({n, t});
+        inner(depth - 1, true);
+        variables_.pop_back();
+        line("}");
+        line("}");
+    }
+    void any_switch(int depth) {
+        static constexpr int kSteps[] = {1, 2, 3, 4, 5, 8, 10, 16, 300};
+        const int kind = pick(6), step = one_of(kSteps), from = pick(3) ? pick(20) - 6 : 0, most = 1 + pick(12);
+        std::set<int> values;
+        for (int i = 0; i < most; ++i)
+            values.insert(kind < 2 ? i : kind == 2 ? from + i * step : kind == 3 ? from + i + (i > most / 2 ? 40 : 0) : kind == 4 ? pick(200) - 50 : static_cast<int>(random_()));
+        const std::string of = simple();
+        const std::string_view as = pick(4) ? "" : pick(2) ? "(unsigned)" : "(char)";
+        switch (pick(4)) {
+        case 0: line(std::format("switch ({}{}) {{", as, of)); break;
+        case 1: line(std::format("switch ({}({} & 7)) {{", as, of)); break;
+        case 2: line(std::format("switch ({}(({} & 15) * {} + {})) {{", as, of, kind == 2 ? step : 1, from)); break;
+        default: line(std::format("switch ({}(({} & 63) + {})) {{", as, of, kind == 5 ? 0 : *values.begin())); break;
+        }
+        int before_default = pick(3) ? pick(static_cast<int>(values.size()) + 1) : -1;
+        for (auto v = values.begin();;) {
+            if (before_default-- == 0) {
+                line("default:");
+                if (pick(4)) inner(depth - 1, false);
+                line(pick(4) ? "    break;" : "    ;");
+            }
+            if (v == values.end()) break;
+            for (int same = pick(3) ? 1 : 1 + pick(4); same > 0 && v != values.end(); --same) line(std::format("case {}:", *v++));
+            if (pick(6) == 0) continue;
+            inner(depth - 1, false);
+            if (pick(4)) line("    " + (pick(3) ? std::string("break;") : leave()));
+        }
+        line("    ;");
+        line("}");
+    }
+    void any_if(int depth) {
+        line(std::format("if ({}) {{", test(1)));
+        block(depth - 1);
+        if (pick(2)) line("    " + leave());
+        if (pick(2)) {
+            line("} else {");
+            block(depth - 1);
+            if (pick(3) == 0) line("    " + leave());
+        }
+        line("}");
+    }
+    // One of the functions made before this one. (Alone: what it changes is not used beside it.)
+    void own_call() {
+        const Made& f = made_[static_cast<std::size_t>(pick(static_cast<int>(made_.size())))];
+        std::string given;
+        for (const std::string_view t : f.parameters) given += (given.empty() ? "" : ", ") + of_type(t);
+        const std::string call = std::format("{}({})", f.name, given);
+        if (f.result == "void" || pick(6) == 0) line(call + ";");
+        else if (is_record(f.result) && pick(3) == 0) line(std::format("g0 = {}{};", call, f.result == "struct S" ? ".d" : f.result == "struct O" ? ".t[2]" : ".y"));
+        else line(std::format("{} = {};", is_record(f.result) ? record(f.result) : place(), call));
+    }
+    void other_pointer() {
+        std::vector<Variable> all;
+        for (const Variable& v : variables_)
+            if (is_pointer(v.type) && !v.name.starts_with("n")) all.push_back(v);
+        if (all.empty()) return;
+        const Variable& v = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+        line(std::format("{} = {};", v.name, pointer(v.type)));
+    }
+    void meeting(int depth) {
+        called_ = false;
+        if (depth <= 0) {
+            if (breakable_ > 0 && pick(3) == 0) line(std::format("if ({}) {}", test(0), leave()));
+            else other_pointer();
+            return;
+        }
+        switch (pick(12)) {
+        case 0: case 1: case 2: counted_loop(depth); break;
+        case 3: walking_loop(depth); break;
+        case 4: case 5: case 6: any_switch(depth); break;
+        case 7: case 8: any_if(depth); break;
+        case 9: line(std::format("if ({}) {}", test(1), leave())); break;
+        case 10: other_pointer(); break;
+        default:
+            if (loops_ == 0 && !made_.empty()) own_call();
+            else other_pointer();
+        }
+    }
+
     void statement(int depth) {
         static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+        if (has(Level::Records) && pick(5) == 0) {
+            const std::string_view t = record_type();
+            line(std::format("{} = {};", record(t), record(t)));
+            return;
+        }
+        if (has(Level::Meetings) && (depth > 0 ? pick(3) != 0 : pick(6) == 0)) {
+            meeting(depth);
+            return;
+        }
         called_ = false;
         const bool nests = depth > 0 && has(Level::Branches);
         switch (pick(nests ? has(Level::Switches) ? 16 : has(Level::Loops) ? 15 : 12 : 9)) {
@@ -241,7 +442,7 @@ private:
             }
             line("}");
             break;
-        case 11: line(std::format("if ({}) return {};", test(1), result_ == "void" ? "" : value(1))); break;
+        case 11: line(std::format("if ({}) return {};", test(1), result_ == "void" ? "" : of_type(result_))); break;
         case 12: case 13: {   // a loop that counts up
             const std::string n = std::format("n{}", counted_++);
             line("{");
@@ -295,6 +496,7 @@ private:
     void walk() {
         std::string count, pointer, array;
         for (const Variable& v : variables_) {
+            if (is_record(v.type)) continue;
             if (!is_pointer(v.type)) count = v.name;
             else if (v.type != "struct S *") {
                 pointer = v.name;
@@ -317,10 +519,21 @@ private:
         if (!pointer.empty()) line(std::format("{} = {};", pointer, array));
     }
 
+    // A variable of one of the types, of the function's outermost block.
+    void local(std::string_view a, std::string_view b, std::string_view c, std::string_view d) {
+        const std::string_view types[] = {a, b, c, d};
+        const std::string_view t = one_of(types);
+        const std::string n = std::format("v{}", variables_.size());
+        line(std::format("{} {} = {};", t, n, of_type(t)));
+        variables_.push_back({n, t});
+    }
+
     void function(int which) {
         static constexpr std::string_view kConventions[] = {"", "__stdcall ", "__stdcall ", "__fastcall "};
-        Made f{std::format("f{}", which), {}};
+        Made f{std::format("f{}", which), {}, {}};
         result_ = pick(6) ? type() : "void";
+        if (has(Level::Records) && pick(4) == 0) result_ = record_type();
+        f.result = result_;
         variables_.clear();
         counters_.clear();
         std::string parameters;
@@ -340,16 +553,30 @@ private:
             line(std::format("{} {} = {};", t, n, pick(2) ? number() : simple()));
             variables_.push_back({n, t});
         }
+        if (has(Level::Meetings))
+            for (int i = pick(3); i > 0; --i) local("int *", "char *", "short *", "struct S *");
+        if (has(Level::Records))
+            for (int i = pick(3); i > 0; --i) local("struct S", "struct Q", "struct O", "struct X");
+        if (has(Level::Volatile) && pick(3) == 0) {
+            const std::string n = std::format("v{}", variables_.size());
+            line(std::format("volatile {} {} = {};", type(), n, simple()));
+            variables_.push_back({n, "int"});
+        }
         if (has(Level::Loops) && pick(3) == 0) walk();
-        for (int i = pick(5); i > 0; --i) statement(2);
+        for (int i = pick(5); i > 0; --i) statement(has(Level::Meetings) ? 3 : 2);
         called_ = false;
-        if (result_ != "void") line(std::format("return {};", value(2)));
+        if (result_ != "void") line(std::format("return {};", is_record(result_) ? record(result_) : value(2)));
         program_.source += "}\n";
         RandomFunctions::Function said;
         said.name = f.name;
         said.convention = convention == 0 ? RandomFunctions::Convention::C : convention == 3 ? RandomFunctions::Convention::Fast : RandomFunctions::Convention::Standard;
         said.result = result_ == "void" ? 0 : result_.ends_with("char") ? 1 : result_.ends_with("short") ? 2 : 4;
-        said.parameters = static_cast<int>(f.parameters.size());
+        said.gives_record = result_ == "struct S" || result_ == "struct O";
+        if (result_ == "struct Q") said.result = 8;
+        for (const std::string_view t : f.parameters) {
+            if (convention == 3 && !is_record(t) && said.in_registers.size() < 2) said.in_registers.push_back(said.parameters);
+            said.parameters += words_of(t);
+        }
         program_.functions.push_back(said);
         made_.push_back(std::move(f));
     }
@@ -362,6 +589,7 @@ private:
     std::vector<std::string> counters_;
     std::string_view result_;
     int indent_ = 1, counted_ = 0;
+    int loops_ = 0, breakable_ = 0;   // how many are around the statement made: loops, and loops and switches
     bool called_ = false;
 };
 
@@ -407,7 +635,7 @@ public:
     }
 
     struct After {
-        std::uint32_t result = 0;
+        std::uint32_t result = 0, upper = 0;   // EAX, and EDX where the result has 8 bytes
         Bytes memory;
         std::string failed;
     };
@@ -421,14 +649,18 @@ public:
             out.failed = "no " + name;
             return out;
         }
-        const std::size_t in_registers = f.convention == RandomFunctions::Convention::Fast ? std::min<std::size_t>(arguments.size(), 2) : 0;
+        std::vector<std::uint32_t> given;
+        if (f.gives_record) given.push_back(kGivenAt);
+        for (std::size_t i = 0; i < arguments.size(); ++i)
+            if (std::ranges::find(f.in_registers, static_cast<int>(i)) == f.in_registers.end()) given.push_back(arguments[i]);
+        const auto in_register = [&](std::size_t i, std::uint32_t other) { return i < f.in_registers.size() ? arguments[static_cast<std::size_t>(f.in_registers[i])] : other; };
         Bytes stack(kStackSize, filler_);
         const std::uint32_t sp = 0x8000;
         put32(stack, sp, kEnd);
-        for (std::size_t i = in_registers; i < arguments.size(); ++i) put32(stack, sp + 4 + 4 * (i - in_registers), arguments[i]);
+        for (std::size_t i = 0; i < given.size(); ++i) put32(stack, sp + 4 + 4 * i, given[i]);
         emu::unicorn::check(uc.uc_mem_write(engine_.get(), kStackAt, stack.data(), stack.size()), "uc_mem_write");
         const std::uint32_t rubbish = filler_ * 0x01010101u;
-        const std::array<std::pair<int, std::uint32_t>, 8> before{{{UC_X86_REG_EAX, rubbish}, {UC_X86_REG_ECX, in_registers > 0 ? arguments[0] : rubbish + 1}, {UC_X86_REG_EDX, in_registers > 1 ? arguments[1] : rubbish + 2},
+        const std::array<std::pair<int, std::uint32_t>, 8> before{{{UC_X86_REG_EAX, rubbish}, {UC_X86_REG_ECX, in_register(0, rubbish + 1)}, {UC_X86_REG_EDX, in_register(1, rubbish + 2)},
                                                                    {UC_X86_REG_EBX, 0x11112222}, {UC_X86_REG_ESI, 0x33334444}, {UC_X86_REG_EDI, 0x55556666}, {UC_X86_REG_EBP, 0x77778888}, {UC_X86_REG_ESP, kStackAt + sp}}};
         for (const auto& [reg, v] : before) {
             const std::uint64_t wide = v;
@@ -445,12 +677,13 @@ public:
         if (e != UC_ERR_OK) out.failed = std::format("it crashed: error {} at {:x}", static_cast<int>(e), ip - at->second);
         else if (ip != kEnd) out.failed = std::format("it did not end: at {:x}", ip - at->second);
         else {
-            const std::uint32_t popped = f.convention == RandomFunctions::Convention::C ? 0 : static_cast<std::uint32_t>(4 * (arguments.size() - in_registers));
+            const std::uint32_t popped = f.convention == RandomFunctions::Convention::C ? 0 : static_cast<std::uint32_t>(4 * given.size());
             if (reg(UC_X86_REG_ESP) != kStackAt + sp + 4 + popped) out.failed = std::format("ESP is off by {}", static_cast<int>(reg(UC_X86_REG_ESP) - (kStackAt + sp + 4 + popped)));
             for (std::size_t i = 3; i < 7; ++i)
                 if (reg(before[i].first) != before[i].second) out.failed = "a register of the caller's is not kept";
         }
         out.result = reg(UC_X86_REG_EAX);
+        if (f.result == 8) out.upper = reg(UC_X86_REG_EDX);
         if (f.result < 4) out.result &= (1u << (8 * f.result)) - 1;
         out.memory.resize(kSharedSize);
         emu::unicorn::check(uc.uc_mem_read(engine_.get(), kSharedAt, out.memory.data(), out.memory.size()), "uc_mem_read");
@@ -459,6 +692,7 @@ public:
 
 private:
     static constexpr std::uint32_t kStackAt = 0x30000, kStackSize = 0x10000, kImageAt = 0x400000, kImageSize = 0x100000, kEnd = 0x41F000;
+    static constexpr std::uint32_t kGivenAt = kSharedAt + 0x320;   // where a record goes that a function gives
 
     void lay_out(ByteView data) {
         const coff::Object object = coff::Object::parse(data);
@@ -571,6 +805,7 @@ Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy
         if (!right.failed.empty()) return {{}, "the other one's " + f.name + ": " + right.failed + "\n"};
         std::string said;
         if (!got.failed.empty()) said = got.failed;
+        else if (got.upper != right.upper) said = std::format("it gives {:x} above, not {:x}", got.upper, right.upper);
         else if (f.result != 0 && got.result != right.result) said = std::format("it gives {:x}, not {:x}", got.result, right.result);
         else if (got.memory != right.memory) {
             const auto at = std::ranges::mismatch(got.memory, right.memory).in1 - got.memory.begin();

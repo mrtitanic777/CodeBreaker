@@ -14,16 +14,18 @@
 namespace cb::build::compare {
 
 // How much of C the functions have: each level has what the ones below it have.
-enum class Level : std::uint8_t { Numbers, Narrow, Pointers, Calls, Branches, Loops, Switches };
-inline constexpr Level kLastLevel = Level::Switches;
+enum class Level : std::uint8_t { Numbers, Narrow, Pointers, Calls, Branches, Loops, Switches, Meetings, Volatile, Records };
+inline constexpr Level kLastLevel = Level::Records;
 
 struct RandomFunctions {
     enum class Convention : std::uint8_t { C, Standard, Fast };
     struct Function {
         std::string name;
         Convention convention = Convention::C;
-        int result = 4;                                   // the bytes of what it gives; 0: nothing
-        int parameters = 0;                               // (each takes 4 bytes)
+        int result = 4;                                   // the bytes of what it gives in EAX, and in EDX when they are 8; 0: nothing
+        int parameters = 0;                               // in words of 4 bytes: a record may have more than one
+        bool gives_record = false;                        // to the address it is given before its parameters
+        std::vector<int> in_registers;                    // Fast: the parameters' words in ECX and EDX
     };
     struct Call {
         int function = 0;
