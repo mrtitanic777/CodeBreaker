@@ -8,6 +8,6 @@
 namespace cb::build::codegen16 {
 
 // `labels`: how many there are in the code.
-void fill_gaps(std::vector<Ins>& code, int labels);
+void fill_gaps(std::vector<Ins>& code);
 
 }  // namespace cb::build::codegen16

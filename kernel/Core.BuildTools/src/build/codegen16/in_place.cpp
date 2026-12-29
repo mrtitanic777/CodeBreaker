@@ -119,8 +119,7 @@ private:
             return;
         }
         if (last.op == Mop::Sub) {   // x - v: v - x, turned over
-            const Liveness live(f_.code, f_.labels, static_cast<Reg>(kFirstVirtual + f_.virtuals.size()));
-            if (live.after(i, FLAGS) || !loaded || start != i) return;
+            if (!loaded || start != i || is_wanted_after(f_.code, i, FLAGS)) return;
             f_.code[i - 1].op = Mop::Sub;
             f_.code[i - 1].a = last.b;
             f_.code[i].op = Mop::Neg;
