@@ -11,6 +11,7 @@
 
 #include "build/front/link_command.hpp"
 #include "build/own_compiler.hpp"
+#include "build/rc/compiler.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
@@ -18,6 +19,7 @@
 namespace {
 
 namespace stdfs = std::filesystem;
+namespace rc = cb::build::rc;
 using cb::build::tools::Bits;
 using cb::build::tools::compile_c;
 using cb::build::tools::link_c;
@@ -728,6 +730,34 @@ CB_TEST("front_link.the_address_of_an_import_is_not_that_of_the_programs_own_fun
         CB_CHECK_EQ(made.exit_code, 0);
         CB_CHECK(f.read("t.exe").find("d.dll") != std::string::npos);
     }
+});
+
+CB_TEST("front_link.a_res_file_brings_its_resources_with_their_languages", [] {
+    const Folder f("res");
+    const auto res = [&](const char* name, const std::string& script) {
+        rc::Options options;
+        options.is_32 = true;
+        const auto made = rc::compile(script, "s.rc", options, [](const std::string&) { return std::optional<cb::Bytes>(); });
+        f.write(name, std::string(made.res->begin(), made.res->end()));
+    };
+    res("a.res", "9 RCDATA { \"one\" }\nLANGUAGE 7, 1\n9 RCDATA { \"two\" }\n");
+    res("b.res", "8 RCDATA { \"other\" }\n");
+    res("twice.res", "8 RCDATA { 1 }\n8 RCDATA { 2 }\n");
+    f.write("a.c", "int start(void) { return 1; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto link = [&](const std::vector<std::string>& files) {
+        std::vector<std::string> all{"/nologo", "/entry:start", "/subsystem:console", "/out:t.exe", "a.obj"};
+        all.insert(all.end(), files.begin(), files.end());
+        return link_c(Bits::ThirtyTwo, all, f.path);
+    };
+    CB_CHECK_EQ(link({"a.res"}).out, std::string());
+    const std::string program = f.read("t.exe");
+    CB_CHECK(program.find("one") != std::string::npos && program.find("two") != std::string::npos);
+    // (the directory of the languages: two numbers, German in German and English in English)
+    CB_CHECK(program.find(std::string("\0\0\x02\0\x07\x04\0\0", 8)) != std::string::npos);
+    CB_CHECK_EQ(link({"a.res", "b.res"}).out, std::string("b.res : warning LNK4059: a.res already specified; additional resource file ignored\n"));
+    CB_CHECK_EQ(link({"a.res", "a.res"}).out, std::string("a.res : warning LNK4042: object specified more than once; extras ignored\n"));
+    CB_CHECK(link({"twice.res"}).exit_code != 0);
 });
 
 // (measured with Visual C++ 1.52c)

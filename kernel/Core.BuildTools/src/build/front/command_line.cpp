@@ -185,6 +185,7 @@ private:
         if (e == ".c" || e == ".cpp" || e == ".cxx" || e == ".cc") return source(std::string(w), e == ".c" ? Language::C : Language::Cpp);
         if (e == ".lib") out_.link.libraries.emplace_back(w);
         else if (e == ".def") out_.link.definitions = w;
+        else if (e == ".res" && !is_16() && !out_.link.resources.empty()) out_.link.arguments.emplace_back(w);
         else if (e == ".res" && !is_16()) out_.link.resources = w;     // (LINK of 16 bits takes it for an object file; RC puts resources in)
         else if (e == ".asm") error(2021, "not assembled: '" + std::string(w) + "'");
         else {
