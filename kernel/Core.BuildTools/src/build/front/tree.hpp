@@ -374,10 +374,11 @@ struct ReturnStatement : Statement {
 // One instruction of _asm, as it is written; the names of C in it are found.
 struct AssemblyLine {
     Position at;
+    LabelDeclaration* label = nullptr;          // it stands before the instruction; `text` may be empty then
     std::string text;
     struct Use {
         std::uint32_t first = 0, last = 0;      // [first, last) of the text
-        Declaration* declaration = nullptr;
+        Declaration* declaration = nullptr;     // (behind a point: the member of a record)
     };
     std::vector<Use> uses;
 };

@@ -301,7 +301,7 @@ Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, Decl
     Declarator d;
     d.at = peek().at;
     bool is_nested = at(Mark::LeftParenthesis);
-    if (is_nested && use != DeclaratorUse::Named) is_nested = !peek(1).is(Mark::RightParenthesis) && !peek(1).is(Mark::Ellipsis) && !starts_type(1);
+    if (is_nested && use != DeclaratorUse::Named) is_nested = !peek(1).is(Mark::RightParenthesis) && !peek(1).is(Mark::Ellipsis) && !is_type_behind(1);
     if (is_nested) {
         const TokenRange inner = skip_brackets();
         Declarator around;
@@ -359,7 +359,7 @@ QualifiedType Parser::parse_suffixes(QualifiedType type, Declarator& d, bool is_
     }
     if (at(Mark::LeftParenthesis)) {
         // T x(1, 2): a first value, not a parameter
-        if (cpp_ != nullptr && d.name != nullptr && !peek(1).is(Mark::RightParenthesis) && !peek(1).is(Mark::Ellipsis) && !starts_type(1)) return type;
+        if (cpp_ != nullptr && d.name != nullptr && !peek(1).is(Mark::RightParenthesis) && !peek(1).is(Mark::Ellipsis) && !is_type_behind(1)) return type;
         next();
         FunctionType f;
         bool old_style = false;
@@ -487,6 +487,7 @@ QualifiedType Parser::parse_record(ClassKey key, Position position, Specifiers& 
     }
     if (record == nullptr) {
         record = make<ClassDeclaration>(position);
+        records_.push_back(record);
         record->name = has_name ? name.text : nullptr;
         record->key = key;
         record->type = unit_.types.class_type(record);

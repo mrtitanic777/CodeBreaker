@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "build/front/declarations.hpp"
+#include "build/front/tree.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -72,6 +73,34 @@ std::string before_name(const Qualifiers& q) {
     return out + name_of(q.distance);
 }
 
+std::string written(QualifiedType t, std::string inner);
+
+// The arguments of a class made from a template, as Microsoft writes them: numbers of 32 bits with a sign, no const, no space before the last >.
+std::string written(const std::vector<TemplateArgument*>& arguments) {
+    std::string out;
+    for (const TemplateArgument* a : arguments) {
+        out += out.empty() ? "<" : ",";
+        if (a->value == nullptr) {
+            QualifiedType t = a->type;
+            t.qualifiers.is_const = false;
+            out += written(t, "");
+        } else if (const auto* n = as<IntegerExpression>(a->value)) {
+            out += std::to_string(static_cast<std::int32_t>(n->value));
+        } else {
+            const Expression* e = a->value;
+            for (;;) {
+                if (const auto* c = as<CastExpression>(e)) e = c->operand;
+                else if (const auto* u = as<UnaryExpression>(e)) e = u->operand;
+                else break;
+            }
+            const auto* const reference = as<ReferenceExpression>(e);
+            const auto* const named = reference != nullptr ? as<ValueDeclaration>(reference->declaration) : nullptr;
+            out += named != nullptr ? written(named->type, " " + *named->name) : "...";
+        }
+    }
+    return out.empty() ? out : out + ">";
+}
+
 // `inner`: the declarator so far, what stands where the name is.
 std::string written(QualifiedType t, std::string inner) {
     if (!t) return "<none>" + inner;
@@ -127,7 +156,7 @@ std::string written(QualifiedType t, std::string inner) {
     case TypeKind::Class: {
         const ClassDeclaration& d = *static_cast<const ClassType*>(t.type)->declaration;
         const char* const key = d.key == ClassKey::Struct ? "struct " : d.key == ClassKey::Union ? "union " : "class ";
-        return beside(before_name(t.qualifiers) + key + (d.name != nullptr ? *d.name : "<unnamed>"));
+        return beside(before_name(t.qualifiers) + key + (d.name != nullptr ? *d.name : "<unnamed>") + written(d.template_arguments));
     }
     case TypeKind::Enum: {
         const EnumDeclaration& d = *static_cast<const EnumType*>(t.type)->declaration;
