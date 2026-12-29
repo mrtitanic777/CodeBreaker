@@ -1126,6 +1126,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     source_form::Input in;
     in.build_folder = c.folder;
     in.module = b.name;
+    in.own_front = own_front::wanted();
     const std::string linked = fs::read_text(c.folder / "m.lnk");
     for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
     in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };
@@ -1325,7 +1326,18 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                     if (const auto text = c.texts.find(name); text != c.texts.end() && reads_code_data(text->second, seg)) b.code_data_readers[n].insert(name);
         }
     }
-    const Assembler assembler(s, c.wasm, env, folder);
+    const Assembler assembler(s, c.wasm, env, folder, own_front::wanted());   // (with our own front end, our own assembler)
+    // What the build writes in assembly itself.
+    const auto assemble_part = [&](const std::string& stem, const std::string& text) -> ToolRun {
+        if (assembler.own()) {
+            const Assembler::Result r = assembler.assemble(stem, text);
+            return {r.code, r.message, {}};
+        }
+        fs::write_text(folder / (stem + ".asm"), text);
+        ToolRun r = run_tool(c.wasm, {"-q", "-fo=" + stem + ".obj", stem + ".asm"}, folder, env, std::chrono::minutes(10));
+        if (r.code == 0) c.builder().note_made(folder / (stem + ".obj"), {fs::to_text(c.wasm.stem()), {"-q"}, stem + ".asm", text, folder});
+        return r;
+    };
     const ReadInPlaceFn read_in_place = [&](std::uint32_t seg, const CodeDataInPlace& layout) -> std::optional<std::map<std::string, std::string>> {
         for (const auto& [name, text] : c.texts) {   // (C of another segment has the other layout)
             const auto own = c.segment_of.find(name);
@@ -1438,10 +1450,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const std::string routines = self_loading && !c.by_segment.empty() ? ct::interrupt_routines(vectors, std::format("CODE{}", c.by_segment.rbegin()->first), "MCODE")
                                                                                      : ct::interrupt_routines(vectors);
         interrupts_last = self_loading;
-        fs::write_text(folder / "interrupts.asm", routines);
-        const ToolRun r = run_tool(c.wasm, {"-q", "-fo=interrupts.obj", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
+        const ToolRun r = assemble_part("interrupts", routines);
         if (r.code == 0) {
-            c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines, folder});
             if (!interrupts_last) lines.push_back("file interrupts.obj");
         } else {
             b.error = "the interrupt routines: " + trimmed_tail(!r.out.empty() ? r.out : r.err, 200);
@@ -1611,9 +1621,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         src.push_back("end");
         src.push_back("");
-        fs::write_text(folder / "constants.asm", text::join(src, "\n"));
-        if (run_tool(c.wasm, {"-q", "-fo=constants.obj", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
-            c.builder().note_made(folder / "constants.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "constants.asm", text::join(src, "\n"), folder});
+        if (assemble_part("constants", text::join(src, "\n")).code == 0) {
             lines.push_back("file constants.obj");
         } else {
             constants.clear();
@@ -1628,9 +1636,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         std::string src = "; the emulator's fix-ups: the values are the loader's to add\n";
         for (const char* name : {"FIARQQ", "FISRQQ", "FICRQQ", "FIERQQ", "FIDRQQ", "FIWRQQ"}) src += std::format("public {0}\n{0} equ 0\n", name);
         src += "end\n";
-        fs::write_text(folder / "emulator.asm", src);
-        if (run_tool(c.wasm, {"-q", "-fo=emulator.obj", "emulator.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
-            c.builder().note_made(folder / "emulator.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "emulator.asm", src, folder});
+        if (assemble_part("emulator", src).code == 0) {
             lines.push_back("file emulator.obj");
         }
     }

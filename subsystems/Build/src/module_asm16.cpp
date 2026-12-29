@@ -167,7 +167,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         if (!candidates.empty() && services.prober != nullptr) {
             std::vector<build::assembly::Candidate> values;
             for (const auto& [offset, candidate] : candidates) values.push_back(candidate);
-            ok = services.prober->probe(values, {}, {}, folder, build::assembly::Mode::Real16);
+            ok = services.prober->probe(values, {}, {}, folder, assembler.own() ? build::assembly::Mode::Own16 : build::assembly::Mode::Real16);
         }
         std::set<std::uint32_t>& good = piece.good;
         good.clear();

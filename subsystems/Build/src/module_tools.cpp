@@ -13,6 +13,7 @@
 #include "core/text.hpp"
 #include "formats/detect.hpp"
 #include "formats/omf.hpp"
+#include "toolchain/asm/own_assembler.hpp"
 
 namespace cb::build::module::internal {
 
@@ -337,6 +338,7 @@ std::optional<std::string> write_dos_stub(const stdfs::path& original, const std
 // ---- the assembler -------------------------------------------------------------------------------------------------------
 
 std::string Assembler::tool_inputs() const {
+    if (own_) return "own assembler 1";
     return services_.builder == nullptr ? std::string() : services_.builder->tool_inputs({exe_, env_}, "WASM");
 }
 
@@ -347,7 +349,7 @@ Assembler::Result Assembler::assemble(const std::string& stem, std::string_view 
     // variable of options, the options, the text, and the stem -- the object names its source file, stem.asm, and the messages of a
     // failure name it too)
     std::string key;
-    if (services_.cache != nullptr) {
+    if (services_.cache != nullptr && !own_) {
         key = base::cache::key({"wasm16 cb 1", tool_inputs(), flags, stem, text});
         if (const std::optional<Bytes> had = services_.cache->get("wasm16", key); had && had->size() >= 2) {
             const ByteView rest = ByteView(*had).subspan(2);
@@ -366,6 +368,13 @@ Assembler::Result Assembler::assemble(const std::string& stem, std::string_view 
     {
         std::error_code ec;
         stdfs::remove(obj, ec);
+    }
+    if (own_) {   // (nothing of it is kept: it takes no longer than to look for it)
+        const assembly::Assembled made = assembly::assemble_own(text, fs::to_text(stdfs::path(stem).filename()) + ".asm");
+        if (!made.object) return {1, made.log};
+        fs::write_file(obj, *made.object);
+        note(stem, text, {});
+        return {0, ""};
     }
     std::vector<std::string> args = flags;
     args.push_back("-fo=" + stem + ".obj");
@@ -398,7 +407,7 @@ Assembler::Result Assembler::assemble(const std::string& stem, std::string_view 
 
 void Assembler::note(const std::string& stem, std::string_view text, const std::vector<std::string>& flags) const {
     if (services_.builder != nullptr)
-        services_.builder->note_made(folder_ / (stem + ".obj"), {fs::to_text(exe_.stem()), flags, stem + ".asm", std::string(text), folder_});
+        services_.builder->note_made(folder_ / (stem + ".obj"), {own_ ? std::string("own-asm16") : fs::to_text(exe_.stem()), flags, stem + ".asm", std::string(text), folder_});
 }
 
 std::string write_filler(const Assembler& assembler, std::uint32_t seg, std::string_view stem, std::uint32_t n) {

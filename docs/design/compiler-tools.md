@@ -86,6 +86,12 @@ choices, multi-pass jump sizing, record order in OMF and COFF objects).
 - **Instruction cases:** about 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
 - **NASM's own MASM-mode tests:** 85 fixtures and golden bytes in `subsystems/Build/tests/testdata/masm`.
 
+**For 16-bit pieces** (`subsystems/Toolchain/src/asm/own_assembler.cpp`, `codebreaker assemble FILE --target i86`): the module builds write
+their pieces in MASM's words with segments, `assume`, `extrn` and `dup`. It turns those lines into what x86asm reads, asks for the encoding
+that MASM and `wasm` take where two exist, and joins the two halves of a far address into one relocation. All 1,874 pieces of eight Windows
+modules came out with `wasm`'s bytes and relocations. The records of the objects are not always the same: `wasm` also lists outside names
+that nothing uses.
+
 The Python scripts that once made the generated tables cannot run again (their NASM inputs are gone); they are kept at tag v3.0.0
 in `docs/history/x86asm-generators`.
 
@@ -306,8 +312,8 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 - x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
-- `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
-  and could replace it after proof; not started.
+- `wasm`, OpenWatcom's assembler, is still started by the DOS and VxD builds, and by the Win16 builds unless `CB_OWN_FRONT=1` is set. With it, x86asm
+  assembles the pieces of a Win16 build (`own_assembler`, below); the DOS and VxD builds could follow after the same proof.
 - x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.

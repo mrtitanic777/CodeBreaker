@@ -118,9 +118,11 @@ std::optional<std::string> write_dos_stub(const stdfs::path& original, const std
 // one, is not assembled again.
 class Assembler {
 public:
-    Assembler(const Services& services, stdfs::path exe, Env env, stdfs::path folder)
-        : services_(services), exe_(std::move(exe)), env_(std::move(env)), folder_(std::move(folder)) {}
-    bool available() const { return !exe_.empty(); }
+    Assembler(const Services& services, stdfs::path exe, Env env, stdfs::path folder, bool own = false)
+        : services_(services), exe_(std::move(exe)), env_(std::move(env)), folder_(std::move(folder)), own_(own) {}
+    bool available() const { return own_ || !exe_.empty(); }
+    // Whether it is CodeBreaker's own (toolchain/asm/own_assembler), and no program is started.
+    bool own() const { return own_; }
     const stdfs::path& exe() const { return exe_; }
     const stdfs::path& folder() const { return folder_; }
     const Env& env() const { return env_; }
@@ -141,6 +143,7 @@ private:
     stdfs::path exe_;
     Env env_;
     stdfs::path folder_;
+    bool own_ = false;
 };
 
 // The functions of a 32-bit module's listing, cut out of it.

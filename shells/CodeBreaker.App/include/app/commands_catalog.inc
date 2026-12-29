@@ -9,7 +9,7 @@
     {"lookup", "lookup NAME", "explain a name, a service call or a signature"},
     {"xbox", "xbox [xex|edit|crypto|config|image|sdk-import|nand|match] ...", "Xbox 360 tools: edit and re-sign a program, crypto, recompiler setup"},
     {"disassemble", "disassemble FILE [--at ADDR] [--cpu NAME] [--count N]", "CodeBreaker's disassembler: any program or ROM, for any processor (`disassemble --list`)"},
-    {"assemble", "assemble SOURCE --cpu NAME [-o OUT] | assemble SOURCE -f obj [-o OUT]", "CodeBreaker's assembler: source for any processor to its bytes (`assemble --list`)"},
+    {"assemble", "assemble SOURCE --cpu NAME [-o OUT] | assemble SOURCE -f obj [-o OUT] | assemble SOURCE --target i86 [-o OUT]", "CodeBreaker's assembler: source for any processor to its bytes (`assemble --list`)"},
     {"compile", "compile SOURCE.c [--target i86|i386] [--own-front] [args]", "CodeBreaker's compiler: C to an object, in this program (OpenWatcom's wcc / wcc386)"},
     {"link", "link [--target i86|i386] ARGUMENTS | link <wlink's directives>", "CodeBreaker's linker: objects to a program, called as Microsoft's LINK or as OpenWatcom's wlink"},
     {"cl", "cl [--target i86|i386] ARGUMENTS", "CodeBreaker's own C and C++ compiler, called as Microsoft's cl: for makefiles"},
