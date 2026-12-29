@@ -107,12 +107,12 @@ private:
         return nullptr;
     }
 
-    // x * 6 / 3. (Not where the product may have lost its upper bits, x * 2 being another value then: without a sign, or in the C of a rebuilt module,
+    // x * 6 / 3. (Not x * 8 / 4: Microsoft C has a shift there by then, whose upper bits are lost. Not where the product may have lost its upper bits, x * 2 being another value then: without a sign, or in the C of a rebuilt module,
     // whose machine code did just that. An int's product has all of its bits in C.)
     Node* quotient() {
         if (f_.shortest || type_ != Type::I16 || !is_constant(e_.b) || e_.b->value < 2 || e_.a->op != Op::Mul || e_.a->type != type_) return nullptr;
         const auto a = product_in(e_.a);
-        return a && a->by % e_.b->value == 0 ? multiplied(a->of, a->by / e_.b->value) : nullptr;
+        return a && !is_power_of_two(a->by) && a->by % e_.b->value == 0 ? multiplied(a->of, a->by / e_.b->value) : nullptr;
     }
 
     Function& f_;
