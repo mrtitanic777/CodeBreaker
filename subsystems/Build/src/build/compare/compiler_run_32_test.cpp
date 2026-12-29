@@ -14,6 +14,24 @@ CB_TEST("build.compare.compiler_run_32.random_functions", [] {
         }
 });
 
+// An unsigned number divided by a variable that is known to be a power of two. (Open Watcom's generator shifted its sign in.)
+CB_TEST("build.compare.compiler_run_32.unsigned_divided", [] {
+    RandomFunctions program;
+    program.source =
+        "unsigned f0(unsigned a) { unsigned b = 16; return a / b; }\n"
+        "unsigned f1(unsigned a) { unsigned b = 127; return a / ((b & 15) + 1); }\n"
+        "unsigned f2(unsigned a) { unsigned b = 2; return a / b; }\n"
+        "int f3(int a) { int b = 8; return a / b; }\n"
+        "unsigned f4(unsigned a) { unsigned b = 8; return a % b; }\n";
+    for (int f = 0; f <= 4; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.parameters = 1;
+        for (const std::uint32_t a : {0x80000010U, 0xFFFFFFF1U, 100U}) program.calls.push_back({f, {a}});
+    }
+    for (const std::string_view switches : {"/O1", "/O2"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+});
+
 // A signed char as an unsigned short, and that as an int: the upper half is zeros. (Open Watcom's generator made one conversion of the two, with the
 // sign in the upper half; ours never did, so the two were not alike.)
 CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {

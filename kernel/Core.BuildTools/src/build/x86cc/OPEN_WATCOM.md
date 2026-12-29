@@ -21,6 +21,8 @@ hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../co
 On 2026-12-28 a fault of the generator itself was corrected in `codegen/optimize/peepopt.cpp` (both targets): a `signed char` or `short` made an
 `unsigned short` and then an `int` was sign-extended all the way, as if the step in between were not there (`unsigned short v = *p; return v + 128;` with a
 negative `*p`); `KeepsValue` now says which two conversions may be made one.
+The same day in `codegen/select/verify.cpp` (both targets): an unsigned division whose divisor turned out to be a power of two only after
+constants were carried on (`unsigned b = 16; return a / b;`) was made with an arithmetic shift, wrong for the upper half of the numbers.
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
