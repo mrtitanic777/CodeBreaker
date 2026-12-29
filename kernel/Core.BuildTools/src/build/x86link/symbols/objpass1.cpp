@@ -1096,7 +1096,8 @@ void DefineLazyExtdef(Link& link,  symbol *sym, symbol *defsym, bool isweak )
                 SET_SYM_TYPE( sym, SYM_LAZY_REF );
             }
             sym->e.def = defsym;
-            if( link.LinkFlags & LF_STRIP_CODE ) {
+            if( link.LinkFlags & LF_STRIP_CODE && !link.OnlyComdats ) {
+                // (CodeBreaker: with UNUSEDCOMDATS who refers to the weak name refers to the default, see PassOnReferences)
                 DataRef(link,  sym->e.def );  // default must not be removed
             }
         }

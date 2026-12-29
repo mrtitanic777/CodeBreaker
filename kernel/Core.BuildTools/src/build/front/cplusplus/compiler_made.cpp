@@ -124,9 +124,11 @@ Expression* Lowering::address_in(FunctionDeclaration& f, const Type* as) {
 VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const VirtualTable& t) {
     const std::string name = names_.virtual_table(c, t.name);
     if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
-    // (its place is known before its functions are, whose bodies may need it)
     const Type* const entry = c_.code_pointer();
+    if (c.attributes.is_import && !unit_.target.is_16()) return imported_table(name, entry, t.entries.size());
+    // (its place is known before its functions are, whose bodies may need it)
     VariableDeclaration* const v = table(name, entry, {});
+    v->attributes.is_export = c.attributes.is_export;
     v->type = unit_.types.array_of(static_cast<const ArrayType*>(v->type.type)->element,
                                    static_cast<std::uint32_t>(t.entries.size()));
     own_data_[name] = v;
@@ -155,9 +157,11 @@ VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const Vi
 VariableDeclaration* Lowering::virtual_base_table(const ClassDeclaration& c, const VirtualBaseTable& t) {
     const std::string name = names_.virtual_base_table(c, t.name);
     if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
+    if (c.attributes.is_import && !unit_.target.is_16()) return imported_table(name, c_.word(), t.entries.size());
     std::vector<Expression*> values;
     for (const std::int32_t e : t.entries) values.push_back(c_.number(e));
     VariableDeclaration* const v = table(name, c_.word(), values);
+    v->attributes.is_export = c.attributes.is_export;
     own_data_[name] = v;
     made_.push_back(v);
     return v;
@@ -181,6 +185,7 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
     type.parameters = {self};
     type.convention = unit_.target.is_16() ? Convention::Pascal : Convention::Thiscall;
     FunctionDeclaration* const f = own_function(name, type, true);
+    f->attributes.is_export = c.attributes.is_export;
     known = f;
     ParameterDeclaration* const it = parameter(c_, *f, "this", self);
     const Again where = [this, it] { return c_.load(c_.name(it)); };
@@ -197,11 +202,40 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
     return f;
 }
 
+// The objects of a far class lie in the far heap when that of the program is near: a pair of functions of its own in
+// the library, which only the pointer tells from the usual ones.
+FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclaration& f) {
+    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+    const ClassDeclaration* const c = class_of(type);
+    const bool is_far =
+        unit_.target.is_16() && !unit_.target.far_data() && c != nullptr && c->distance == Distance::Far;
+    if (!is_far || f.of != nullptr || f.function_type()->parameters.size() != 1) return f;
+    FunctionDeclaration*& known = own_functions_[f.op == Operator::New ? "far operator new" : "far operator delete"];
+    if (known != nullptr) return *known;
+    known = unit_.arena.make<FunctionDeclaration>(f);
+    known->is_defined = false;
+    known->body = nullptr;
+    known->link_name = nullptr;
+    known->order = c_.next_order();
+    Qualifiers far_away;
+    far_away.distance = Distance::Far;
+    const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), far_away});
+    FunctionType changed = *f.function_type();
+    (f.op == Operator::New ? changed.result : changed.parameters.front()) = memory;
+    known->type = unit_.types.function(changed);
+    for (std::size_t i = 0; i < known->parameters.size(); ++i) {
+        auto* const p = unit_.arena.make<ParameterDeclaration>(*known->parameters[i]);
+        p->type = p->written = changed.parameters[i];
+        known->parameters[i] = p;
+    }
+    return *known;
+}
+
 // `delete p`: the object destroyed and, as the number says, its memory given back; of several objects, all of them.
 FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bool of_vectors) {
     FunctionDeclaration& destructor = *destructor_of(c);
     decorated::FunctionType named = names_.function_type(destructor);
-    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void, {}, named.self_reach));
     named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
     const auto special =
         of_vectors ? decorated::Special::VectorDeletingDestructor : decorated::Special::ScalarDeletingDestructor;
@@ -210,7 +244,9 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     if (known != nullptr) return known;
     const bool is_16 = unit_.target.is_16();
     const Type* const self = c_.pointer_to(c.type);
-    const Type* const memory = c_.pointer_to(c_.basic(TypeKind::Void));
+    Qualifiers of_memory;
+    of_memory.distance = c.distance; // (far for a far class)
+    const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), of_memory});
     const Type* const number = c_.basic(TypeKind::UnsignedInt);
     FunctionType type;
     type.result = memory;
@@ -219,6 +255,7 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     type.distance = destructor.function_type()->distance;
     FunctionDeclaration* const f = own_function(name, type, true);
     f->is_inline = !destructor.is_virtual; // (it goes into the place of its calls)
+    f->attributes.is_export = c.attributes.is_export;
     known = f;
     ParameterDeclaration* const a = parameter(c_, *f, is_16 ? "__flags" : "this", type.parameters[0].type);
     ParameterDeclaration* const b = parameter(c_, *f, is_16 ? "this" : "__flags", type.parameters[1].type);
@@ -238,7 +275,7 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     const FoundMember own = find_member(c, operator_name(unit_.arena, Operator::Delete));
     const Declaration* const global = unit_.file_scope->find(operator_name(unit_.arena, Operator::Delete));
     const auto give_back = [&](const Declaration* d, Expression* p) {
-        FunctionDeclaration& release = *functions_of(d).front();
+        FunctionDeclaration& release = for_memory_of(c.type, *functions_of(d).front());
         need(release);
         std::vector<Expression*> arguments{c_.pointer(p, c_.type(release.function_type()->parameters[0]).type)};
         if (release.function_type()->parameters.size() > 1)
@@ -269,17 +306,13 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
 // In the tables stands the name of the one that destroys arrays too, whoever makes the table: another file may make
 // arrays of the class. The function itself is made only where `new C[n]` is; elsewhere the name is a weak one, for
 // which the one of a single object stands in. (Measured with 1.52c, 2.0 and 4.0, which look at the whole file, inline
-// functions nobody calls included. Of a class that is exported they make both.)
+// functions nobody calls included. Of a class that is exported 2.0 and 4.0 make both.)
 FunctionDeclaration* Lowering::virtual_deleting_destructor(const ClassDeclaration& c) {
     if (c.is_made_in_arrays) return deleting_destructor(c, true);
     FunctionDeclaration* const single = deleting_destructor(c, false);
-    if (c.attributes.is_export) {
-        FunctionDeclaration* const several = deleting_destructor(c, true);
-        single->attributes.is_export = several->attributes.is_export = true;
-        return several;
-    }
+    if (c.attributes.is_export && !unit_.target.is_16()) return deleting_destructor(c, true);
     decorated::FunctionType named = names_.function_type(*destructor_of(c));
-    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void, {}, named.self_reach));
     named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
     const std::string name = names_.of(c, decorated::Special::VectorDeletingDestructor, named, true);
     FunctionDeclaration*& known = own_functions_[name];
@@ -294,8 +327,9 @@ FunctionDeclaration* Lowering::virtual_deleting_destructor(const ClassDeclaratio
 
 // ---- all elements of an array
 
-FunctionDeclaration* Lowering::iterator(Iterator which) {
+FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
     const bool is_16 = unit_.target.is_16();
+    const bool is_far = is_16 && (objects == Distance::Far || unit_.target.far_data());
     // The two for exceptions stand in the library, which knows what to do when one of the calls throws.
     const bool is_library = which == Iterator::SafeConstruct || which == Iterator::SafeDestroy;
     const bool two = which == Iterator::SafeConstruct;
@@ -305,8 +339,8 @@ FunctionDeclaration* Lowering::iterator(Iterator which) {
         return is_16 && d == Distance::Far ? decorated::Reach::Far : decorated::Reach::Near;
     };
     const decorated::Reach code = reach(unit_.target.of_code(Distance::Default));
-    const auto to_object = decorated::make::pointer(decorated::make::basic(
-        decorated::Basic::Void, {}, is_16 && unit_.target.far_data() ? decorated::Reach::Far : decorated::Reach::Near));
+    const auto to_object = decorated::make::pointer(
+        decorated::make::basic(decorated::Basic::Void, {}, is_far ? decorated::Reach::Far : decorated::Reach::Near));
     decorated::FunctionType one;
     one.result = nothing;
     one.parameters = {to_object};
@@ -330,7 +364,9 @@ FunctionDeclaration* Lowering::iterator(Iterator which) {
     FunctionDeclaration*& known = own_functions_[name];
     if (known != nullptr) return known;
 
-    const Type* const object = c_.pointer_to(c_.basic(TypeKind::Void));
+    Qualifiers of_object;
+    if (is_far) of_object.distance = Distance::Far;
+    const Type* const object = c_.pointer_to({c_.basic(TypeKind::Void), of_object});
     FunctionType each;
     each.result = c_.basic(TypeKind::Void);
     each.parameters = {object};
@@ -395,7 +431,8 @@ FunctionDeclaration* Lowering::iterator(Iterator which) {
 
 Expression* Lowering::all_elements(Iterator which, Expression* begin, QualifiedType element, Expression* count,
                                    FunctionDeclaration* f, FunctionDeclaration* destructor) {
-    FunctionDeclaration* const all = iterator(which);
+    const ClassDeclaration* const c = class_of(element);
+    FunctionDeclaration* const all = iterator(which, c != nullptr ? c->distance : Distance::Default);
     const std::vector<QualifiedType>& types = all->function_type()->parameters;
     const auto address = [&](FunctionDeclaration* one) {
         need(*one);
@@ -432,6 +469,7 @@ FunctionDeclaration* Lowering::closure(FunctionDeclaration& constructor, bool of
     type.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
     type.distance = constructor.function_type()->distance;
     FunctionDeclaration* const f = own_function(name, type, true);
+    f->attributes.is_export = c.attributes.is_export;
     known = f;
     ParameterDeclaration *it = nullptr, *other = nullptr;
     for (const QualifiedType& p : type.parameters)
@@ -489,7 +527,7 @@ FunctionDeclaration* Lowering::thunk(const VirtualEntry& entry, FunctionDeclarat
         name = names_.of(entry);
     } else { // (a deleting destructor)
         decorated::FunctionType named = names_.function_type(*entry.function);
-        named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+        named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void, {}, named.self_reach));
         named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
         name = names_.of(*entry.function->of, decorated::Special::VectorDeletingDestructor, named, true,
                          decorated::Thunk{.by = entry.adjust, .displacement = entry.displacement});

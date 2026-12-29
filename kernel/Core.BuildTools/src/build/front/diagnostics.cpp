@@ -18,13 +18,21 @@ void Diagnostics::error(Position at, int number, std::string text) {
     ++errors_;
 }
 
-void Diagnostics::warning(Position at, int number, int level, std::string text) {
+std::optional<Diagnostic> Diagnostics::warning_made(Position at, int number, int level, std::string text) const {
     const Treatment how = treatment(number);
-    if (how == Treatment::Disabled || (level > warning_level_ && how != Treatment::AsError)) return;
-    if (how == Treatment::Once && std::ranges::any_of(all_, [&](const Diagnostic& d) { return d.number == number; })) return;
+    if (how == Treatment::Disabled || (level > warning_level_ && how != Treatment::AsError)) return std::nullopt;
+    if (how == Treatment::Once && std::ranges::any_of(all_, [&](const Diagnostic& d) { return d.number == number; })) return std::nullopt;
     const bool is_error = how == Treatment::AsError || warnings_are_errors_;
-    all_.push_back({is_error ? Severity::Error : Severity::Warning, number, level, at, std::move(text)});
-    if (is_error) ++errors_;
+    return Diagnostic{is_error ? Severity::Error : Severity::Warning, number, level, at, std::move(text)};
+}
+
+void Diagnostics::add(Diagnostic d) {
+    if (d.severity == Severity::Error || d.severity == Severity::Fatal) ++errors_;
+    all_.push_back(std::move(d));
+}
+
+void Diagnostics::warning(Position at, int number, int level, std::string text) {
+    if (auto made = warning_made(at, number, level, std::move(text))) add(std::move(*made));
 }
 
 void Diagnostics::note(Position at, std::string text) { all_.push_back({Severity::Note, 0, 0, at, std::move(text)}); }

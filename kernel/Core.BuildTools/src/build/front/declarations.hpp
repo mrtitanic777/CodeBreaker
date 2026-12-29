@@ -171,6 +171,7 @@ struct FunctionDeclaration : ValueDeclaration {
     std::vector<TemplateArgument*> template_arguments;
     std::vector<const TextExpression*> texts;       // in the order of the source, when statements with some were left out and the texts stay
     CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
+    bool stays = false;                     // is in the object file even when every call of it was expanded
     const FunctionDeclaration* stand_in = nullptr;  // called in its place when no module defines it
 
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}

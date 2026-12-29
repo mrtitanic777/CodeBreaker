@@ -7,6 +7,7 @@
 #include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
 #include "build/front/link_words.hpp"
+#include "build/front/uninitialized.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -123,6 +124,7 @@ private:
         }
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
+        warn_of_uninitialized(unit);
         expand_inline(unit);
         leave_out_unreachable(unit);
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
