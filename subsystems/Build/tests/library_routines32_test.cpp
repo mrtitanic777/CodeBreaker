@@ -14,6 +14,7 @@
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
@@ -118,11 +119,10 @@ CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_var
     CB_CHECK(std::ranges::equal(build::functions::cflags32(), plain));
 });
 
-#ifdef _WIN32
 // Compiled by our generator, linked with the routines and run by Windows itself: its exceptions come to __except_handler3, and RtlUnwind back to
 // __global_unwind2. Each step adds its digit to `log`.
 CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
-    if (!build::x86cc::available() || !build::x86link::available()) return;
+    if (!sys::kWindows || !build::x86cc::available() || !build::x86link::available()) return;
     const fs::ScopedTempDir dir("cb-library32");
     fs::write_text(dir.path() / "t.c",
                    "int _abnormal_termination(void);\nunsigned long _exception_code(void);\n"
@@ -151,4 +151,3 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
     spec.timeout = std::chrono::seconds(20);
     CB_CHECK_EQ(process::run(spec).exit_code, 100u);
 });
-#endif
