@@ -95,6 +95,9 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   From 9,000,000 on they use the library's string functions instead of all these loops.
   With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
   in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
+- `cl` without `/c` links as well: programs for Windows of 32 bits, and with the libraries of Visual C++ 1.52c programs and libraries for DOS and Windows 3.1
+  (`front/link_command.cpp`, `front/link_command16.cpp`: LINK's options and `.def` files). The test `program_run16.` makes whole 16-bit programs and runs them
+  in the emulator (`program_run16.hpp`); it needs 1.52c's headers and libraries, which the repository does not hold.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
