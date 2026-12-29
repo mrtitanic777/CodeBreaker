@@ -1,4 +1,5 @@
 // The complete 32-bit generator (build/codegen32/whole.hpp), given a tree by hand.
+#include <stdexcept>
 #include <string>
 
 #include "build/codegen32/whole.hpp"
@@ -77,6 +78,33 @@ CB_TEST("codegen32.a_frame_of_cpp_has_states_a_cleanup_and_a_handler", [] {
     CB_CHECK(goes_on);
     CB_CHECK(table);
     CB_CHECK(library);
+});
+
+// The function goes on after a handler with the ESP kept in its frame: it must be the one below the room _alloca gave.
+CB_TEST("codegen32.the_stack_after_alloca_is_kept_for_a_handler", [] {
+    const auto made = [](bool in_handler) {
+        Function f;
+        f.cpp_frame = f.cpp_catches = true;
+        f.self = 1;
+        f.cpp_table = 2;
+        f.routine = [](const char*) -> SymbolId { return 3; };
+        f.labels = 1;
+        const Step room = step(Step::Kind::Evaluate, -1, f.make(Op::Alloca, Type::U32, f.constant(Type::I32, 16)));
+        if (!in_handler) f.body.push_back(room);
+        f.body.push_back(step(Step::Kind::Label, 0));
+        f.body.push_back(step(Step::Kind::Return));
+        f.body.push_back(step(Step::Kind::Catch, 0));
+        if (in_handler) f.body.push_back(room);
+        f.body.push_back(step(Step::Kind::EndCatch, 0));
+        return generate(f);
+    };
+    const Result r = made(false);
+    bool kept = false;      // mov [ebp-16],esp behind the prologue
+    for (std::size_t at = r.body; at < r.catches.at(0); ++at) kept = kept || holds(r.code, at, {0x89, 0x65, 0xF0});
+    CB_CHECK(kept);
+    bool refused = false;
+    try { made(true); } catch (const std::logic_error&) { refused = true; }
+    CB_CHECK(refused);
 });
 
 }  // namespace cb::build::codegen32::whole

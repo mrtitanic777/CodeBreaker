@@ -10,8 +10,8 @@
 
 namespace cb::build::front::cplusplus {
 
-std::unique_ptr<CppParts> make_cpp_parts(Unit& unit, std::string source) {
-    return std::make_unique<Cplusplus>(unit, std::move(source));
+std::unique_ptr<CppParts> make_cpp_parts(Unit& unit, std::string source, bool makes_c) {
+    return std::make_unique<Cplusplus>(unit, std::move(source), makes_c);
 }
 
 namespace {
@@ -580,7 +580,8 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         f->of = of;
         f->special = d.special;
         f->op = d.op;
-        f->linkage = of != nullptr ? Linkage::Cpp : linkage_;
+        const bool is_main = of == nullptr && d.name != nullptr && *d.name == "main" && p.scope()->outer() == nullptr;
+        f->linkage = of != nullptr ? Linkage::Cpp : is_main ? Linkage::C : linkage_;
         f->parameters = d.parameters;
         f->order = p.numbered();
         if (of != nullptr)
@@ -690,7 +691,9 @@ bool Cplusplus::read_linkage(Parser& p) {
         while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
         p.expect(Mark::RightBrace);
     } else {
+        const bool outer = std::exchange(only_declares_, true);
         p.parse_external_declaration();
+        only_declares_ = outer;
     }
     linkage_ = before;
     return true;
