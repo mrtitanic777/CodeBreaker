@@ -207,8 +207,8 @@ void changes_after_use(Unit& u) {
         const Reg old = copy.a.reg, now = copy.b.reg;
         if ((change.op != Mop::Add && change.op != Mop::Sub) || !change.a.is_register() || change.a.reg != now || !change.b.is_number()) continue;
         if (use.op == Mop::Cmp || use.op == Mop::Label || ends_block(use.op) || effects_of(use).reads_flags) continue;
-        const auto wants_flags = [&](std::size_t at) { return at < u.code.size() && (u.code[at].op == Mop::Adc || u.code[at].op == Mop::Sbb); };
-        if (wants_flags(i + 3) || wants_flags(i + 4)) continue;      // (the carry of a sum of 8 bytes)
+        const auto wants_flags = [&](std::size_t at) { return at < u.code.size() && effects_of(u.code[at]).reads_flags; };
+        if (wants_flags(i + 3) || wants_flags(i + 4)) continue;      // (the carry of a sum of 8 bytes, or a jump)
         bool has_old = false, has_now = false;
         each_register(use, [&](const Reg& r) {
             has_old = has_old || r == old;

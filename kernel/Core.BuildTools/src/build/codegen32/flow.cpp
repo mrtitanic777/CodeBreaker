@@ -20,6 +20,31 @@ void step_back(const Ins& i, RegisterSet& live) {
     for (const Reg r : e.reads) live.add(r);
 }
 
+bool flags_wanted_after(const std::vector<Ins>& code, std::size_t at) {
+    std::vector<std::size_t> left;
+    std::vector<int> seen;
+    const auto goes_on_at = [&](int label) {
+        if (std::ranges::find(seen, label) != seen.end()) return;
+        seen.push_back(label);
+        const auto to = std::ranges::find_if(code, [&](const Ins& i) { return i.op == Mop::Label && i.label == label; });
+        if (to != code.end()) left.push_back(static_cast<std::size_t>(to - code.begin()));
+    };
+    const auto leave = [&](std::size_t from) {
+        const Ins& i = code[from];
+        each_target(i, goes_on_at);
+        if (i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable && from + 1 < code.size()) left.push_back(from + 1);
+    };
+    leave(at);
+    while (!left.empty()) {
+        const std::size_t now = left.back();
+        left.pop_back();
+        const Effects e = effects_of(code[now]);
+        if (e.reads_flags) return true;
+        if (!e.writes_flags) leave(now);
+    }
+    return false;
+}
+
 std::vector<Block> blocks_of(const std::vector<Ins>& code, std::size_t registers, int labels) {
     std::vector<Block> blocks;
     std::vector<int> at_label(static_cast<std::size_t>(labels), -1);

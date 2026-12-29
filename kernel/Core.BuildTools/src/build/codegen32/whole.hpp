@@ -54,6 +54,8 @@ enum class Op : std::uint8_t {
     ExceptionInfo,    // in a filter: the address of the two pointers
     State,            // C++: `value` is the state from here on, written with `size` bytes: 4, or 1 when the old and the new one are both known and 0 to 255
     RunCleanup,       // C++: the body of the cleanup `value` runs here
+    Fill,             // from the address a on: c times the low `size` bytes (1, 2, 4) of b
+    Move,             // from the address a on: c times `size` bytes from the address b on, one after the other. Both only as a whole statement
 };
 
 enum class Math : std::uint8_t { Fabs, Sqrt, Sin, Cos, Tan, Atan, Atan2, Log, Log10, Exp, Pow, Fmod, Acos, Asin, Cosh, Sinh, Tanh };
@@ -120,6 +122,8 @@ struct Node {
     Relation relation = Relation::Equal;
     Math math = Math::Fabs;
     bool old_value = false;         // Update
+    bool downwards = false;         // Move: each lies below the one before
+    bool in_fours = false;          // Fill, Move: it may be done four bytes at once; b of a Fill has them all
     bool is_volatile = false;
     bool callee_pops = false;       // Call
     bool this_in_ecx = false;       // Call: thiscall, the first argument in ECX
@@ -243,6 +247,9 @@ struct Result {
 
 // Throws std::logic_error for a tree that is no C function.
 Result generate(Function& function, std::string* steps = nullptr);
+
+// Whether it has a loop that generate() makes one string instruction of; the optimizing generator has none.
+bool has_string_loop(Function& function);
 
 constexpr bool in_registers(int record_size) { return record_size == 1 || record_size == 2 || record_size == 4 || record_size == 8; }
 

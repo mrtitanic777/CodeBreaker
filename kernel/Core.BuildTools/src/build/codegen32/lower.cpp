@@ -218,23 +218,25 @@ private:
                 m->b = f_.constant(type, is_power(t.times) ? log_of(t.times) : t.times);
                 t.key = key_of(f_, m);
             }
-            if (t.times < 0) t.key = key_of_negated(t.key);
+            if (is_less(t.times)) t.key = key_of_negated(t.key);
         }
         // Of equal ones the later goes first; not the first two of a longer sum, nor those taken away.
         if (s.terms.size() == 2) std::ranges::reverse(s.terms);
-        else if (s.terms.size() > 2 && std::ranges::all_of(s.terms, [](const Term& t) { return t.times > 0; })) {
+        else if (s.terms.size() > 2 && std::ranges::all_of(s.terms, [](const Term& t) { return !is_less(t.times); })) {
             std::rotate(s.terms.begin(), s.terms.begin() + 2, s.terms.end());
             std::reverse(s.terms.begin(), s.terms.end() - 2);
         }
         std::ranges::stable_sort(s.terms, [](const Term& a, const Term& b) { return a.key > b.key; });
-        const auto first = std::ranges::find_if(s.terms, [](const Term& t) { return t.times > 0; });
+        const auto first = std::ranges::find_if(s.terms, [](const Term& t) { return !is_less(t.times); });
         if (first != s.terms.end()) std::rotate(s.terms.begin(), first, first + 1);
     }
+    // Whether a term is taken away. (-2^31 times is 2^31 times: added.)
+    static bool is_less(std::int32_t times) { return times < 0 && times != std::numeric_limits<std::int32_t>::min(); }
     static bool is_scale(std::int32_t times) { return times == 1 || times == 2 || times == 4 || times == 8; }
 
     // A term by itself, as many times as it counts (without its sign).
     Operand term(const Term& t, int size) {
-        const std::int32_t times = std::abs(t.times);
+        const std::int32_t times = is_less(t.times) ? -t.times : t.times;
         if (times == 1) return value(t.node);
         const Operand v = value(t.node);
         if (v.is_immediate()) return number(wrap_mul(v.value, times));
@@ -358,7 +360,7 @@ private:
     Operand added(Sum s, int size, bool leads) {
         if (s.has_address()) throw NotYet("an address in a sum");
         if (s.terms.empty()) return number(s.number);
-        if (s.terms[0].times < 0) {
+        if (is_less(s.terms[0].times)) {
             if (s.number != 0) {      // 5 - a - b
                 const Reg r = copy_of(number(s.number), size);
                 for (const Term& t : s.terms) emit(Mop::Sub, in(r), term(t, size), size);
@@ -404,7 +406,7 @@ private:
             r = lea(x, y, 1, 0);
             from = 2;
         } else r = copy_of(term(s.terms[0], size), size);
-        for (std::size_t i = from; i < before; ++i) emit(s.terms[i].times < 0 ? Mop::Sub : Mop::Add, in(r), term(s.terms[i], size), size);
+        for (std::size_t i = from; i < before; ++i) emit(is_less(s.terms[i].times) ? Mop::Sub : Mop::Add, in(r), term(s.terms[i], size), size);
         if (ends_in_lea) {
             const Reg z = in_register(value(last.node));
             return in(lea(r, z, last.times, s.number));
@@ -929,15 +931,35 @@ private:
         return a == Op::Not || a == Op::Compare || a == Op::AndAnd || a == Op::OrOr;
     }
     static bool turns(const Node* n) { return n->op == Op::Not || n->relation == Relation::Equal; }
-    static bool is_plain(const Node* n) {
-        while (goes_deeper(n)) n = n->a;
+    // The condition that decided_by() finds in a comparison with 0; null: none.
+    static const Node* condition_in(const Node* n) {
+        if (n->op != Op::Compare || (n->relation != Relation::Equal && n->relation != Relation::NotEqual) || n->b->op != Op::Constant || n->b->value != 0) return nullptr;
+        for (const Node* a = n->a;; a = a->b) {
+            while (a->op == Op::Cast && is_truth(a->a)) a = a->a;
+            if (is_truth(a)) return a;
+            if (a->op != Op::Comma) return nullptr;
+        }
+    }
+    // Whether branch() makes one comparison and one jump of it, the jump last.
+    bool is_plain(const Node* n) const {
+        while (true) {
+            const Node* in = goes_deeper(n) ? n->a : f_.shortest ? condition_in(n) : nullptr;
+            if (in == nullptr) break;
+            n = in;
+        }
         return n->op != Op::AndAnd && n->op != Op::OrOr && n->op != Op::Constant && n->op != Op::Comma;
+    }
+    // Takes back the jump that branch() has ended with.
+    Ins last_jump() {
+        const Ins jump = u_.code.back();
+        if (jump.op != Mop::JumpIf) throw NotYet("a condition of more than one jump");
+        u_.code.pop_back();
+        return jump;
     }
     // A comparison and its jump with a number put in `r` between them.
     void branch_with(Node* n, int to, bool when, Reg r, std::int32_t v) {
         branch(n, to, when);
-        const Ins jump = u_.code.back();
-        u_.code.pop_back();
+        const Ins jump = last_jump();
         emit(Mop::Mov, in(r), number(v));
         u_.code.push_back(jump);
     }
@@ -1076,8 +1098,7 @@ private:
         put_in_order(f_, s[0].value);
         const int size = size_of(s[1].value->type);
         branch(s[0].value, s[5].label, !s[0].when);
-        const Ins jump = u_.code.back();
-        u_.code.pop_back();
+        const Ins jump = last_jump();
         const Operand m = memory(s[1].value->a);
         emit(Mop::Mov, m, number(s[1].value->b->value), size);
         u_.code.push_back(jump);
