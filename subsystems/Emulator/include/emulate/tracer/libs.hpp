@@ -61,6 +61,21 @@ inline std::uint64_t reg(uc_engine* engine, int id) {
     return v[0];
 }
 
+// Whether what ran last, up to `ran_to`, was a relative jump or call back past address 0, to `address` in the last page of the 32-bit addresses, where
+// nothing is: the run ends there. Unicorn makes a 64-bit address of such a target, and takes it for one it has at hand once a hook has mapped the
+// page: it then ended the run, or read through what was left of a table and crashed, by the time of day. A call there through a pointer does no harm.
+inline bool jumped_past_0(uc_engine* engine, uc_mem_type type, std::uint64_t address, std::uint64_t ran_to) {
+    if (type != UC_MEM_FETCH_UNMAPPED || (address & 0xFFFFF000u) != 0xFFFFF000u) return false;
+    std::uint8_t b[6] = {};
+    for (std::uint64_t size : {std::uint64_t{6}, std::uint64_t{5}, std::uint64_t{2}})   // (the longer ones may begin before what is mapped)
+        if (ran_to >= size && ucl().mem_read(engine, ran_to - size, b + 6 - size, size) == UC_ERR_OK) break;
+    const auto goes_there = [&](std::int32_t by) { return static_cast<std::uint32_t>(ran_to + static_cast<std::uint32_t>(by)) == static_cast<std::uint32_t>(address); };
+    const bool near_one = b[1] == 0xE8 || b[1] == 0xE9 || (b[0] == 0x0F && (b[1] & 0xF0) == 0x80);
+    if (near_one && goes_there(static_cast<std::int32_t>(b[2] | b[3] << 8 | b[4] << 16 | static_cast<std::uint32_t>(b[5]) << 24))) return true;
+    const bool short_one = b[4] == 0xEB || (b[4] & 0xF0) == 0x70 || (b[4] >= 0xE0 && b[4] <= 0xE3);
+    return short_one && goes_there(static_cast<std::int8_t>(b[5]));
+}
+
 inline void set_reg(uc_engine* engine, int id, std::uint64_t value) {
     std::uint64_t v[8] = {value};
     ucl().reg_write(engine, id, v);

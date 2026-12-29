@@ -31,6 +31,7 @@
 #include <stdexcept>
 
 #include "app/convert.hpp"
+#include <utility>
 #include "app/convert_judge.hpp"
 #include "app/parts.hpp"
 #include "base/config.hpp"
@@ -132,11 +133,24 @@ void cv_keep_dos_side_files(const stdfs::path& scratch, const stdfs::path& work)
     }
 }
 
+// What came of assembling the source again, for a program whose built copy is not kept: one that came out the same is the file it was made from.
+Compiled cv_assembled(bool built, bool same) {
+    if (!built) return {Compiled::State::Failed, {}, "The assembly source did not assemble into a program, so there is no program to run."};
+    return {Compiled::State::Built, {}, same ? "The source was assembled again and is your original file byte for byte, so no second copy was kept: run the original."
+                                             : "The source was assembled again, but some bytes differ from the original, so it may not run and was not kept."};
+}
+
 // The program the writer assembled from its source to check itself, kept as the conversion's built program: <work>/build/<the input's own
 // name>, with BUILD.txt saying how it was made, whether it is the original byte for byte, and what it still needs to run. Nothing when the
 // assembler built nothing.
-void cv_keep_built(const std::optional<stdfs::path>& image, bool same, const stdfs::path& input, const stdfs::path& work) {
-    if (!image || !stdfs::is_regular_file(*image)) return;
+void cv_keep_built(Reporter& r, const std::optional<stdfs::path>& image, bool same, const stdfs::path& input, const stdfs::path& work) {
+    if (!image || !stdfs::is_regular_file(*image)) {
+        r.compiled(cv_assembled(false, false));
+        return;
+    }
+    r.compiled({Compiled::State::Built, stdfs::path("build") / input.filename(),
+                same ? "Ready to run: it is the original byte for byte. It needs the files the original has beside it (DLLs, data)."
+                     : "It may not be ready to run: some of its bytes differ from the original's (build/BUILD.txt)."});
     const stdfs::path folder = work / "build";
     stdfs::create_directories(folder);
     const std::string name = fs::to_text(input.filename());
@@ -158,6 +172,12 @@ void cv_keep_built(const std::optional<stdfs::path>& image, bool same, const std
 // ---- Windows and DOS programs ------------------------------------------------------------------------------------------------
 
 enum class CvMz { Pe, Ne, Le, Dos };
+
+// A 64-bit program, or a large 32-bit one: only its C or C++ is written.
+Compiled cv_not_compiled() {
+    return {Compiled::State::NotTried, {}, "The C or C++ is there to read: it does not build into the whole program yet, so there is nothing to run. "
+                                           "`codebreaker convert FILE --asm` writes assembly source that is built again (slow for a large program)."};
+}
 
 // The words under the progress bar while the decompiler works: which job, how far, and once it has taken a while, for how long.
 std::string cv_decompile_words(std::string_view phase, std::size_t done, std::size_t total, std::chrono::steady_clock::duration taken) {
@@ -234,6 +254,7 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
         }
         r.count(1, 1, fs::to_text(input.filename()));
         if (!whole_file) {
+            r.compiled(cv_not_compiled());
             r.enter(State::Decompiling);
             cv_decompile(r, config, input, work);
             return;
@@ -249,7 +270,7 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
                 o.say = say;
                 const source::pe_writer::Result done = source::pe_writer::reconstruct(input, scratch, o);
                 cv_keep(done.source, work);
-                cv_keep_built(done.image, done.same, input, work);
+                cv_keep_built(r, done.image, done.same, input, work);
                 break;
             }
             case CvMz::Ne: {
@@ -258,7 +279,7 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
                 o.say = say;
                 const source::ne_writer::Result done = source::ne_writer::reconstruct(input, scratch, o);
                 cv_keep(done.source, work);
-                cv_keep_built(done.image, done.same, input, work);
+                cv_keep_built(r, done.image, done.same, input, work);
                 break;
             }
             case CvMz::Le: {
@@ -266,13 +287,14 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
                 o.say = say;
                 const source::le_writer::Result done = source::le_writer::reconstruct(input, scratch, o);
                 cv_keep(done.source, work);
-                cv_keep_built(done.image, done.same, input, work);
+                cv_keep_built(r, done.image, done.same, input, work);
                 break;
             }
             case CvMz::Dos: {
                 const source::dos_writer::Result done = source::dos_writer::reconstruct(input, scratch, tools.dos_options());
                 if (done.sources.empty()) throw NotConvertible("No source could be written for this DOS program.");
                 for (const stdfs::path& s : done.sources) cv_keep(s, work);
+                r.compiled(cv_assembled(done.linked, done.file_same.value_or(done.same)));
                 cv_keep_dos_side_files(scratch, work);
                 break;
             }
@@ -327,6 +349,7 @@ Route cv_pe64_route() {
         r.enter(State::Opening);
         if (const std::optional<std::string> packed = cv_packed(input)) throw NotConvertible(*packed);
         r.count(1, 1, fs::to_text(input.filename()));
+        r.compiled(cv_not_compiled());
 
         r.enter(State::Decompiling);
         cv_decompile(r, config::current(), input, work);
@@ -408,6 +431,7 @@ Route cv_machine_route(std::string machine) {
             if (image != nullptr && e.path() == image->written.built) continue;
             cv_keep(e.path(), work);
         }
+        r.compiled(cv_assembled(image->written.linked, image->written.same));
         const std::size_t functions = image->written.functions.size();
         r.count(functions, functions, std::format("{} functions", functions));
         stdfs::remove_all(scratch, ec);
@@ -433,9 +457,13 @@ public:
     void enter(State) override { outer_.check(); }
     void count(std::uint64_t, std::uint64_t, std::string_view) override { outer_.check(); }
     void check() override { outer_.check(); }
+    void compiled(Compiled c) override { last_ = std::move(c); }
+    // What the program just converted came to; then nothing, for the next one.
+    Compiled take_compiled() { return std::exchange(last_, Compiled{}); }
 
 private:
     Reporter& outer_;
+    Compiled last_;
 };
 
 Plan cv_plan(const stdfs::path& input);
@@ -485,7 +513,7 @@ void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& 
     if (programs.empty()) throw NotConvertible("There are no programs in this file that CodeBreaker can read.");
 
     r.enter(State::Disassembling);
-    std::uint64_t done = 0, converted = 0;
+    std::uint64_t done = 0, converted = 0, built = 0, failed = 0;
     std::string left_out;
     cv_InnerReporter inner(r);
     for (const stdfs::path& program : programs) {
@@ -495,8 +523,12 @@ void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& 
             const stdfs::path target = unique_output_folder(work, fs::to_text(program.stem()));
             stdfs::create_directories(target);
             try {
+                (void)inner.take_compiled();
                 plan.route->run(inner, program, target);
                 ++converted;
+                const Compiled c = inner.take_compiled();
+                if (c.state == Compiled::State::Built) ++built;
+                if (c.state == Compiled::State::Failed) ++failed;
             } catch (const NotConvertible& e) {
                 left_out += fs::to_text(program.filename()) + ": " + e.what() + "\n";
                 std::error_code ec;
@@ -517,6 +549,10 @@ void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& 
     stdfs::remove_all(unpacked, ec);
     if (converted == 0) throw NotConvertible("None of the programs inside this image could be converted.\n" + left_out);
     if (!left_out.empty()) fs::write_text(work / "not_converted.txt", left_out);
+    r.compiled({built > 0 ? Compiled::State::Built : failed > 0 ? Compiled::State::Failed : Compiled::State::NotTried, {},
+                std::format("Of the {} programs converted, {} were built again from their source, {} failed to build, and for {} it was not attempted. A Windows program "
+                            "that was built is in its folder's build folder.",
+                            converted, built, failed, converted - built - failed)});
 }
 
 Route cv_container_route() {
@@ -682,6 +718,7 @@ Route cv_translate_route(const cap::Path& path, std::string from_name, std::stri
         stdfs::remove_all(scratch, ec);
         if (result.verdict != tf::Verdict::Agrees) cv_translation_failed(result, from_name, to_name);
         r.note(result.checked);
+        r.compiled({Compiled::State::Built, {}, "The translation was compiled and run to check it. That copy was not kept: compile the source to have a program to run."});
     };
     return route;
 }

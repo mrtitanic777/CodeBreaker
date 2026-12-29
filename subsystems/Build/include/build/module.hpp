@@ -139,6 +139,7 @@ struct Built {
     std::vector<std::string> absent;                   // called, but nothing reconstructed: stand-ins too
     OrderedMap<std::string, std::string> assembled;    // {function: why} rejected C, written as its own instructions
     OrderedMap<std::string, std::string> refused;      // {function: why} every one whose C the compiler rejected, whatever stands in its place
+    std::size_t assembled_cleanups = 0;                // of these, the compiler's own: they clean up after a C++ exception, and nobody wrote them
     OrderedMap<std::string, std::string> assembly_refused;   // why a rejected function could not be
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
@@ -184,6 +185,7 @@ struct Built {
         std::uint32_t segment = 0, offset = 0;
     };
     std::vector<KeptNumber> kept_numbers;
+    std::vector<std::string> moved_numbers;   // those of them whose function is elsewhere in the image: they go to whatever stands there now
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room: below where a segment is cut, or in its 64K}
     std::vector<FrameFit> frame_fit;

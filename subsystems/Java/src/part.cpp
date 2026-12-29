@@ -16,6 +16,7 @@ namespace cb::parts {
 
 namespace stdfs = std::filesystem;
 using convert::NotConvertible;
+using convert::Compiled;
 using convert::Plan;
 using convert::Reporter;
 using convert::Route;
@@ -87,11 +88,14 @@ std::optional<Plan> claim(const convert::File& file) {
         const std::string converted = p.kind == java::port::SourceKind::ProjectWorkspace ? p.converted + ". " : std::format("Converted {} Java files. ", p.java_files);
         switch (b.status) {
             case java::tools::PcBuild::Status::NoCMake:
+                r.compiled({Compiled::State::NotTried, {}, "CMake is not installed."});
                 throw std::runtime_error("CMake is not installed, so the converted C++ was not built (its CMakeLists.txt is written).");
             case java::tools::PcBuild::Status::Failed:
                 throw std::runtime_error(std::format("The converted C++ did not build (exit {}; the log is {}):\n{}", b.exit_code, fs::to_text(b.log), b.tail));
             case java::tools::PcBuild::Status::Built:
                 r.count(1, 1, b.exe.empty() ? std::string("built") : fs::to_text(b.exe.filename()));
+                r.compiled({Compiled::State::Built, b.exe.empty() ? stdfs::path(p.name) : b.exe.lexically_relative(out),
+                            "The game is ready to try: it was built, but not run."});
                 r.note(converted + "Built " + (b.exe.empty() ? fs::to_text(project) : fs::to_text(b.exe)) + ".");
                 break;
         }

@@ -156,6 +156,7 @@ int run_command(std::span<const std::string> args) {
             out("100%  Done\n{} files written to {}\n", done.files, fs::to_text(done.output));
             if (!done.language.empty()) out("Language: {}\n", done.language);
             if (!done.checked.empty()) out("Checked: {}\n", done.checked);
+            out("{}\n", compiled_words(done.compiled));
             return kExitOk;
         case State::Unsupported:
             out("Unsupported: {}\n", done.message);

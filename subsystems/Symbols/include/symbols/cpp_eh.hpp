@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,10 @@ struct Functions {
 namespace x86 {
 // The FuncInfos of a 32-bit image that have try blocks. Empty for an image that is not 32-bit x86 or has none.
 Functions find(const formats::pe::Image& image);
+
+// Where the pieces of code begin that destroy a function's objects when an exception goes through it (the actions of every FuncInfo's unwind map; addresses).
+// The compiler makes them of the destructors its source needs: they are nobody's functions.
+std::set<std::uint64_t> cleanups(const formats::pe::Image& image);
 }  // namespace x86
 
 namespace x64 {

@@ -187,6 +187,8 @@ bool hook_fetch(uc_engine *, uc_mem_type, uint64_t address, int, int64_t, void *
 // by count: too many pages mapped, and faults that map nothing new.
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {
     Run *r = static_cast<Run *>(user);
+    if (jumped_past_0(uc, type, address, r->ran_to))
+        return false;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     uint64_t lo = address & ~(PAGE - 1), hi = (address + span - 1) & ~(PAGE - 1);
     int newly = 0;

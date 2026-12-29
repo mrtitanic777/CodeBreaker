@@ -43,6 +43,7 @@ constexpr float kRecentRemoveWidth = 76;
 constexpr float kPreviewListWidth = 220;
 constexpr float kPreviewIcon = 44;
 constexpr float kTabStripHeight = 36;
+constexpr float kCompiledHeight = 36;       // two lines of 13 px
 
 Rect centered(float cx, float y, float w, float h) { return Rect{cx - w / 2, y, w, h}; }
 
@@ -52,6 +53,7 @@ Extras extras_for(const Model& model, View view) {
     Extras e;
     if (view == View::Idle) e.recent_rows = static_cast<int>(std::min<std::size_t>(model.recent.size(), 5));
     e.preview = view == View::Done && !model.preview_files.empty();
+    e.compiled = view == View::Done && !model.done_compiled.empty();
     e.queue = view == View::Working && !model.queue.empty();
     e.tab = static_cast<int>(model.source_tab);
     return e;
@@ -189,6 +191,10 @@ Layout compute_layout(View view, float width, float height, float rail, const Ex
         l.open_folder = {bx, y + (kPreviewIcon - kButtonHeight) / 2, 124, kButtonHeight};
         l.browse = {bx + 124 + 8, l.open_folder.y, 180, kButtonHeight};   // "Convert another file"
         y += kPreviewIcon + 12;
+        if (extras.compiled) {
+            l.compiled = {x, y, w, kCompiledHeight};
+            y += kCompiledHeight + 8;
+        }
         l.tabs = {x, y, w, kTabStripHeight};
         l.tab_files = {x, y, 52, kTabStripHeight};
         l.tab_functions = {l.tab_files.right() + 24, y, 80, kTabStripHeight};
@@ -212,7 +218,8 @@ Layout compute_layout(View view, float width, float height, float rail, const Ex
         const float w = std::min(560.0f, std::max(0.0f, l.right_card.w - 2 * kCardPadX));
         const float x = l.right_card.x + (l.right_card.w - w) / 2;
         const float mid = x + w / 2;
-        const float group = 56 + 14 + 22 + 4 + 16 + 32 + 19 + 8 + 34 + 6 + 18 + 16 + kButtonHeight;
+        const float compiled = extras.compiled ? kCompiledHeight + 8 : 0;
+        const float group = compiled + 56 + 14 + 22 + 4 + 16 + 32 + 19 + 8 + 34 + 6 + 18 + 16 + kButtonHeight;
         const float area_top = l.right_desc.bottom();
         const float area_h = l.right_card.bottom() - kCardPadBottom - area_top;
         float y = area_top + std::max(0.0f, (area_h - group) / 2);
@@ -221,7 +228,8 @@ Layout compute_layout(View view, float width, float height, float rail, const Ex
         l.file_name = {x, y, w, 22};
         y += 22 + 4;
         l.detail = {x, y, w, 16};       // "Conversion finished. 12 files written."
-        y += 16 + 32;
+        if (extras.compiled) l.compiled = {x, y + 16 + 8, w, kCompiledHeight};
+        y += 16 + compiled + 32;
         l.output_label = {x, y, w, 19};
         y += 19 + 8;
         l.field = {x, y, w, 34};
