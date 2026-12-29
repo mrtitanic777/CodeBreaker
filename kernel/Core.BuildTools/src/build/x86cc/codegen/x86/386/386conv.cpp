@@ -39,6 +39,7 @@
 #include "namelist.h"
 #include "insutil.h"
 #include "inssegs.h"
+#include "foldins.h"
 #include "_split.h"
 #include "backrun.hpp"
 
@@ -451,6 +452,7 @@ instruction     *rDOCVT( BackRun& back, instruction *ins )
      && ins->type_class != U8
      && ( dst->n.class_ != N_REGISTER
        || !HW_CEqual( dst->r.reg, HW_DX_AX ) ) ) { /* U2div */
+        src = ConstOfClass( back, src, ins->base_type_class );
         how = OK;
     } else {
         how = AskHow( back, ins->base_type_class, ins->type_class );

@@ -269,18 +269,17 @@ static bool Chains( const os2_reloc_item &item )
  * whether other places that want the same may follow this one in a chain
  */
 {
-    if( item.reloc_type == INTERNAL_REFERENCE )
-        return( item.fixtype == OSF_SOURCE_SEG );
-    return( ( item.reloc_type == IMPORTED_ORDINAL || item.reloc_type == IMPORTED_NAME )
+    return( ( item.reloc_type == INTERNAL_REFERENCE || item.reloc_type == IMPORTED_ORDINAL || item.reloc_type == IMPORTED_NAME )
       && ( item.fixtype == OSF_SOURCE_SEG || item.fixtype == OSF_SOURCE_PTR_32 || item.fixtype == OSF_SOURCE_OFF_16 ) );
 }
 
 static unsigned long WriteChainedRelocs(Link& link,  group_entry *group, unsigned long seg_start, unsigned long relocsize )
 /***********************************************************************************************************
- * CodeBreaker (OPTION SELECTORFIXUPS): a selector to a segment of the module, or a function of
- * another module, wherever it is wanted, is one record and a chain through the places -- each
- * holds where the next is, the last 0FFFFh -- as the original linker wrote them (KRNL386 follows
- * them itself). A record for each place made SHELL.DLL 7 KB longer, NETDI.DLL 17
+ * CodeBreaker: a place in the module, or a function of another module, wherever it is wanted, is
+ * one record and a chain through the places -- each holds where the next is, the last 0FFFFh -- as
+ * the original linker wrote them (KRNL386 follows them itself). A record for each place made
+ * SHELL.DLL 7 KB longer, NETDI.DLL 17, and LZEXPAND.DLL, whose far calls go through the entry
+ * table, 1
  */
 {
     std::vector<os2_reloc_item>                             items( relocsize / sizeof( os2_reloc_item ) );
@@ -293,7 +292,7 @@ static unsigned long WriteChainedRelocs(Link& link,  group_entry *group, unsigne
         if( Chains( item ) ) {
             const bool  internal = item.reloc_type == INTERNAL_REFERENCE;
             const int   module = internal ? item.put.internal.grp_num : item.put.ordinal.modref_idx;
-            const int   entry = internal ? 0 : item.put.ordinal.ord_num;    /* (or where its name is) */
+            const int   entry = internal ? item.put.internal.off : item.put.ordinal.ord_num;    /* (or where its name is) */
             const auto  [place, is_first] = last.try_emplace( { item.fixtype, item.reloc_type, module, entry }, item.reloc_offset );
             if( !is_first ) {
                 const unsigned_16   next = item.reloc_offset;
@@ -317,17 +316,11 @@ static unsigned long WriteOS2Relocs(Link& link,  group_entry *group, unsigned lo
  */
 {
     unsigned long relocsize;
-    unsigned long relocnum;
 
     relocsize = RelocSize( group->g.reloclist );
-    relocnum = relocsize / sizeof( os2_reloc_item );
-    if( relocnum == 0 )
+    if( relocsize / sizeof( os2_reloc_item ) == 0 )
         return( 0 );
-    if( link.FmtData.u.os2fam.selector_fixups )
-        return( WriteChainedRelocs(link,  group, seg_start, relocsize ) );
-    WriteLoadU16(link,  relocnum );
-    DumpRelocList(link,  group->g.reloclist );
-    return( relocsize );
+    return( WriteChainedRelocs(link,  group, seg_start, relocsize ) );
 }
 
 static void WriteOS2Data(Link& link,  unsigned_32 stub_len, os2_exe_header *exe_head )

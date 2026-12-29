@@ -156,7 +156,8 @@ bool names_alone_differ(const std::vector<std::string>& a, const std::vector<std
 
 // What the run `r` of a function did; `wide`: four-byte result; `data_length`: bytes of the data segment; `places`: the module's own functions by the
 // (segment, offset) a far pointer to one names, as callbacks are told.
-GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places);
+GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places,
+                     bool stack_in_data = false);   // (stack_in_data: a program, whose frame DS reaches as well as SS)
 
 // An input as a verdict names it: its first argument words, and for a guided one what else it sets.
 std::string gate_input_text(const lanes::Vector16& v);

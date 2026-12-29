@@ -924,7 +924,8 @@ tn      FoldDiv( BackRun& back, tn left, tn rite, const type_def *tipe )
 
                     li = CFConvertByType( lv, tipe );
                     ri = CFConvertByType( rv, tipe );
-                    fold = IntToType( back, li / ri, tipe );
+                    /* with 64 bits: the smallest number by -1 stops the processor with 32 */
+                    fold = IntToType( back, static_cast<int_32>(static_cast<long long>(li) / ri), tipe );
                     BurnTree( back, left );
                     BurnTree( back, rite );
                 }
@@ -982,9 +983,13 @@ tn      FoldMod( BackRun& back, tn left, tn rite, const type_def *tipe )
                 signed_64       li;
                 signed_64       ri;
 
+                /* (as numbers of the type: -1 made unsigned is still -1 here, and 65535 made an int still 65535) */
+                lv = CnvCFToType( back, lv, tipe );
+                rv = CnvCFToType( back, rv, tipe );
                 li = CFGetInteger64Value( back, lv );
                 ri = CFGetInteger64Value( back, rv );
-
+                CFFree( back, &back.cfloat.cgh, lv );
+                CFFree( back, &back.cfloat.cgh, rv );
                 if( tipe->attr & TYPE_SIGNED ) {
                     I64Div( &li, &ri, &div, &rem );
                 } else {
@@ -1001,7 +1006,7 @@ tn      FoldMod( BackRun& back, tn left, tn rite, const type_def *tipe )
 
                         li = CFConvertByType( lv, tipe );
                         ri = CFConvertByType( rv, tipe );
-                        fold = IntToType( back, li % ri, tipe );
+                        fold = IntToType( back, static_cast<int_32>(static_cast<long long>(li) % ri), tipe );
                         BurnTree( back, left );
                         BurnTree( back, rite );
                     }
@@ -1291,7 +1296,9 @@ static  tn      FindBase( tn tree, bool op_eq )
 {
     type_attr           child_attr;
     type_attr           this_attr;
+    bool                widened;
 
+    widened = false;
     for( ;; ) {
         if( tree->class_ != TN_UNARY )
             break;
@@ -1301,8 +1308,9 @@ static  tn      FindBase( tn tree, bool op_eq )
             break;
         child_attr = tree->u.left->tipe->attr;
         this_attr = tree->tipe->attr;
-        if( op_eq ) {
-            // if we are doing a EQ/NE comparison we can ignore sign changes
+        if( op_eq && !widened ) {
+            // if we are doing a EQ/NE comparison we can ignore sign changes,
+            // but not below a widening: what is widened there depends on the sign
             child_attr &= ~TYPE_SIGNED;
             this_attr  &= ~TYPE_SIGNED;
         } else if( (this_attr & TYPE_SIGNED) && tree->u.left->tipe->length < tree->tipe->length ) {
@@ -1312,6 +1320,8 @@ static  tn      FindBase( tn tree, bool op_eq )
         }
         if( child_attr != this_attr )
             break;
+        if( tree->u.left->tipe->length < tree->tipe->length )
+            widened = true;
         tree = tree->u.left;
     }
     return( tree );

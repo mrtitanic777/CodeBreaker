@@ -2,17 +2,23 @@
 // cb_compiler_compare <folder> --agree                              agreed.txt there: the functions that are the same, which the tests hold it to
 // cb_compiler_compare <folder> --record <Visual C++ 1.52c's folder> [--switches "/AM /G2s /Ox"]     that record made
 // cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] [--judge <Visual C++ 1.52c's folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
+// ... --run <seed> 1 --judge <folder> --reduce [--keep <file>]      that program with the lines left out that its fault does not need (the file: what is left so far)
 // ... --32 vc20                                                     32-bit code, beside the record NAME.vc20.expected of Visual C++ 2.0's (vc40: 4.0's)
 // cb_compiler_compare --32 vc20 --run <first seed> <how many> [--level 0 to 9] [--switches "/O1"] [--keep <folder>] [--judge <Visual C++ 2.0's folder>]   the same for 32-bit code (compiler_run_32.hpp)
 //
 // --source <file> with --run: that C in place of the C of the first seed, whose functions and calls stay (to make a fault smaller by hand).
 //
+// --jobs <how many>: compiles or programs at once (4).
+//
 // --list prints every function: file, switches, name, "same" / "differs" / "refused", Microsoft's code, ours (or why there is none), tabs between.
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build/compare/compiler_compare.hpp"
@@ -52,6 +58,118 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
     return wrong == 0 ? 0 : 1;
 }
 
+// The program without the lines its fault does not need. A shorter one is taken only while Microsoft's compiler and Open Watcom's agree on what it does
+// and ours does not: what C leaves open would set those two apart as well. Where they do not agree from the start, Microsoft's alone says what is right.
+int reduce(std::uint32_t seed, const std::string& switches, const std::string& keep, const std::string& judge) {
+    namespace compare = cb::build::compare;
+    constexpr std::size_t kMost = compare::kMostInstructions / 2;
+    compare::RandomProgram program = compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches));
+    bool both = true;
+    const auto is_wrong = [&](const std::vector<std::string>& lines) {
+        compare::RandomProgram shorter = program;
+        shorter.source.clear();
+        for (const std::string& line : lines) shorter.source += line + "\n";
+        const auto run = [&](compare::MadeBy maker) {
+            return compare::run_program(shorter, switches, maker, cb::fs::ScopedTempDir("cbreduce").path(), cb::fs::from_text(judge), kMost);
+        };
+        const compare::RunResult own = run(compare::MadeBy::Own);
+        if (!own.failed.empty()) return false;
+        const compare::RunResult watcom = both ? run(compare::MadeBy::OpenWatcom) : compare::RunResult{};
+        if (both && (!watcom.failed.empty() || watcom.results == own.results)) return false;
+        const compare::RunResult microsoft = run(compare::MadeBy::Microsoft);
+        return microsoft.failed.empty() && microsoft.results != own.results && (!both || microsoft.results == watcom.results);
+    };
+    std::vector<std::string> lines;
+    for (std::size_t at = 0; at < program.source.size();) {
+        const std::size_t end = std::min(program.source.find('\n', at), program.source.size());
+        lines.push_back(program.source.substr(at, end - at));
+        at = end + 1;
+    }
+    if (!is_wrong(lines)) {
+        both = false;
+        if (!is_wrong(lines)) {
+            std::printf("nothing to reduce: ours is right, or one of them does not end\n");
+            return 1;
+        }
+        std::printf("/* Open Watcom's compiler does not agree with Microsoft's */\n");
+    }
+    const auto depth = [](std::string_view line) { return std::ranges::count(line, '{') - std::ranges::count(line, '}'); };
+    // [from, to) left out, or only the two lines at its ends
+    struct Cut {
+        std::size_t from, to;
+        bool ends;
+    };
+    const auto without = [&](const Cut& c) {
+        std::vector<std::string> left;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (c.ends ? i != c.from && i + 1 != c.to : i < c.from || i >= c.to) left.push_back(lines[i]);
+        return left;
+    };
+    // A function keeps its last `return`, and what gives an array or a record in the frame its first value, as long as the function is there.
+    const auto needed = [&](std::size_t i) {
+        const std::string& line = lines[i];
+        if (!line.starts_with("    ") || line.size() < 8 || line[4] == ' ') return false;
+        if (line.starts_with("    return")) return i + 1 < lines.size() && lines[i + 1] == "}";
+        return line.find(" = ") != std::string::npos && (line[6] == '.' || (line[6] == '[' && line[7] >= '0' && line[7] <= '9'));
+    };
+    const auto allowed = [&](const Cut& c) {
+        if (c.ends) return true;
+        bool whole = false;   // (a function's first line is among them)
+        for (std::size_t i = c.from; i < c.to; ++i) {
+            if (!lines[i].empty() && lines[i].front() != ' ' && lines[i].ends_with("{")) whole = true;
+            if (!whole && needed(i)) return false;
+        }
+        return true;
+    };
+    // The first of the cuts, from one of them on, that leaves the fault; several are tried at once.
+    constexpr std::size_t kAtOnce = 4;
+    cb::parallel::ThreadPool pool(kAtOnce);
+    const auto first_good = [&](const std::vector<Cut>& cuts, std::size_t at) {
+        for (; at < cuts.size(); at += kAtOnce) {
+            const std::size_t n = std::min(kAtOnce, cuts.size() - at);
+            std::array<bool, kAtOnce> good = {};
+            cb::parallel::parallel_for(pool, n, [&](std::size_t i) { good[i] = is_wrong(without(cuts[at + i])); });
+            if (const auto it = std::ranges::find(good, true); it != good.end()) return at + static_cast<std::size_t>(it - good.begin());
+        }
+        return cuts.size();
+    };
+    // Up to where as many braces are closed as opened, `size` lines or more on, but not over `most`; 0: nowhere.
+    const auto balanced = [&](std::size_t from, std::size_t size, std::size_t most) {
+        std::ptrdiff_t open = 0;
+        for (std::size_t to = from; to < lines.size() && to < from + most;) {
+            open += depth(lines[to++]);
+            if (to >= from + size && open == 0) return to;
+        }
+        return std::size_t{0};
+    };
+    for (bool shorter = true; shorter;) {
+        shorter = false;
+        for (std::size_t size = std::max<std::size_t>(lines.size() / 2, 1);; size /= 2) {
+            const bool ends = size == 0;   // (last of all)
+            for (std::size_t start = 0;;) {
+                std::vector<Cut> cuts;
+                for (std::size_t from = start; from < lines.size(); from += std::max<std::size_t>(size / 2, 1)) {
+                    const std::size_t to = !ends ? balanced(from, size, 2 * size) : depth(lines[from]) > 0 ? balanced(from, 1, lines.size()) : 0;
+                    if (const Cut c = {from, to, ends}; to != 0 && allowed(c)) cuts.push_back(c);
+                }
+                const std::size_t good = first_good(cuts, 0);
+                if (good == cuts.size()) break;
+                start = cuts[good].from;
+                lines = without(cuts[good]);
+                shorter = true;
+                if (!keep.empty()) {
+                    std::string text;
+                    for (const std::string& line : lines) text += line + "\n";
+                    cb::fs::write_text(cb::fs::from_text(keep), text);
+                }
+            }
+            if (ends) break;
+        }
+    }
+    for (const std::string& line : lines) std::printf("%s\n", line.c_str());
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -59,17 +177,20 @@ int main(int argc, char** argv) {
     std::string folder, microsoft, keep, judge, source, switches;
     compare::Level level = compare::kLastLevel;
     compare::Lane lane;
-    bool list = false, agree = false, usage = argc < 2;
+    bool list = false, agree = false, shorten = false, usage = argc < 2;
     std::uint32_t first = 0, count = 0;
+    std::size_t jobs = 4;
     for (int i = 1; i < argc; ++i) {
         const std::string word = argv[i];
         if (word == "--list") list = true;
         else if (word == "--agree") agree = true;
+        else if (word == "--reduce") shorten = true;
         else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i]};
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
         else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
         else if (word == "--source" && i + 1 < argc) source = argv[++i];
         else if (word == "--level" && i + 1 < argc) level = static_cast<compare::Level>(std::min(std::strtoul(argv[++i], nullptr, 10), static_cast<unsigned long>(compare::kLastLevel)));
+        else if (word == "--jobs" && i + 1 < argc) jobs = std::max<std::size_t>(std::strtoul(argv[++i], nullptr, 10), 1);
         else if (word == "--run" && i + 2 < argc) {
             first = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
             count = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -80,19 +201,19 @@ int main(int argc, char** argv) {
         else usage = true;
     }
     if (switches.empty()) switches = lane.is_32() ? "/O1" : "/AM /G2s /Ox";
-    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, 4);
+    if (!usage && shorten && count == 1 && !judge.empty() && !lane.is_32()) return reduce(first, switches, keep, judge);
+    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs);
     if (usage || folder.empty()) {
         std::fprintf(stderr, "usage: cb_compiler_compare <folder> [--32 vc20] [--list | --agree] [--record <Visual C++ 1.52c's folder> [--switches \"/AM /G2s /Ox\"]]\n");
         return 2;
     }
-    constexpr std::size_t kJobs = 4;
     try {
         if (!microsoft.empty()) {
-            const compare::Recorded made = compare::record_folder(cb::fs::from_text(microsoft), cb::fs::from_text(folder), switches, kJobs, lane);
+            const compare::Recorded made = compare::record_folder(cb::fs::from_text(microsoft), cb::fs::from_text(folder), switches, jobs, lane);
             std::printf("%zu functions of %zu compiles recorded, %zu refused\n", made.functions, made.files, made.refused);
             return 0;
         }
-        const std::vector<compare::Row> rows = compare::compare_folder(cb::fs::from_text(folder), kJobs, lane);
+        const std::vector<compare::Row> rows = compare::compare_folder(cb::fs::from_text(folder), jobs, lane);
         if (list)
             for (const compare::Row& r : rows)
                 std::printf("%s\t%s\t%s\t%s\t%s\t%s\n", r.file.c_str(), r.switches.c_str(), r.function.c_str(),

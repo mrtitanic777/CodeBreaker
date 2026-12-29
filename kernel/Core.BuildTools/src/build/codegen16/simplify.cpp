@@ -1034,7 +1034,7 @@ private:
         if (test.value->op != Op::Compare) return;
         std::size_t back = top + 2;
         while (back < body.size() && !(body[back].kind == Step::Kind::Jump && body[back].label == body[top].label)) ++back;
-        if (back + 1 >= body.size() || body[back + 1].kind != Step::Kind::Label) return;
+        if (back + 1 >= body.size() || body[back + 1].kind != Step::Kind::Label || !goes_on_at(back + 1, test.label)) return;   // (see `turn_loops`)
         // the step: the last thing it does, or the first
         const auto steps = [&](std::size_t s) { return s > top + 1 && body[s].kind == Step::Kind::Evaluate && body[s].value && body[s].value->op == Op::Update; };
         const bool at_the_start = !steps(back - 1) && steps(top + 2);
