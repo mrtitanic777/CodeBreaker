@@ -58,6 +58,7 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
 
 // The command line of a tool the build ran (without the program's folder: wmake finds it on PATH).
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
+    if (made.tool == "x86asm") return std::format("codebreaker assemble -f obj -o {} {}", object, source);   // (CodeBreaker's own assembler)
     // (C by CodeBreaker's compiler, x86cc, the one the build compiled with: it has gone on from OpenWatcom's wcc -- a real-mode module's
     // far frames, for one -- so OpenWatcom's own wcc.exe would not make the build's objects)
     std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")

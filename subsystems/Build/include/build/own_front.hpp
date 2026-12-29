@@ -24,12 +24,6 @@ bool wanted();
 // Whether it is wanted, and `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
-// Whether it can read the C `text`. Not the build's own routines for longs with 16 bits (long_routines16.hpp): they are `__declspec(naked)`, assembly
-// without an entry, and Microsoft's 16-bit C has no word for that. Open Watcom's reader takes them.
-bool reads(x86cc::Target target, std::string_view text);
-// Whether it is wanted for `compiler` and can read `text`.
-bool takes(const std::filesystem::path& compiler, std::string_view text);
-
 // What it is made of, for the keys of cached compiles.
 std::string_view identity();
 

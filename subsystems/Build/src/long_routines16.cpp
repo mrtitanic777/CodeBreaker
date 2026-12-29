@@ -4,9 +4,14 @@
 #include <array>
 #include <format>
 #include <utility>
+#include <vector>
 
 #include "build/codegen16/long_routines.hpp"
+#include "core/error.hpp"
+#include "core/regex.hpp"
+#include "core/text.hpp"
 #include "formats/omf.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 
 namespace cb::build {
 
@@ -14,6 +19,14 @@ namespace {
 
 using codegen16::LongForm;
 using codegen16::LongOperator;
+
+// A routine: its name as the linker sees it, and its instructions, a line each, as both C's _asm and (in_assembly) our assembler read them. Without
+// instructions it is the variable __fac.
+struct Routine {
+    std::string name;
+    bool far_code = false;
+    std::string code;
+};
 
 // DX:AX by CX:BX, unsigned: the quotient in DX:AX, the rest in CX:BX. A divisor of one word is two divisions of the processor's; for another the quotient is
 // one word, worked out a bit at a time.
@@ -95,7 +108,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kOtherNam
                                                                                       {"__aFNaulmul", "__aFNalmul"},
                                                                                       {"__aFFaulmul", "__aFFalmul"}}};
 
-std::string routine(std::size_t index, std::string_view name) {
+Routine routine(std::size_t index, std::string_view name) {
     const bool far_code = index >= codegen16::kLongRoutines / 2;
     const auto form = static_cast<LongForm>(index / codegen16::kLongOperators % codegen16::kLongForms);
     const auto op = static_cast<LongOperator>(index % codegen16::kLongOperators);
@@ -121,14 +134,13 @@ std::string routine(std::size_t index, std::string_view name) {
     }
     body += "        pop di\n        pop si\n        pop bp\n";
     body += std::format("        {}{}\n", far_code ? "retf" : "ret", bytes ? std::format(" {}", bytes) : std::string());
-    // (C puts the first of the name's underscores before it)
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body);
+    return {std::string(name), far_code, std::move(body)};
 }
 
 // Open Watcom's own: DX:AX by CX:BX, the result in DX:AX, a division's rest in CX:BX.
 constexpr std::string_view kWatcomRoutines[] = {"__U4M", "__I4M", "__U4D", "__I4D"};
 
-std::string watcom_routine(std::string_view name, bool far_code) {
+Routine watcom_routine(std::string_view name, bool far_code) {
     std::string body = "        push si\n        push di\n";
     if (name.ends_with('M')) body += work_of(LongOperator::Mul);
     else if (name == "__U4D") body += kDivide;
@@ -137,15 +149,15 @@ std::string watcom_routine(std::string_view name, bool far_code) {
                 "    plus:\n        or cx, cx\n        jns plus_too\n" + negated("cx", "bx") + "    plus_too:\n" + std::string(kDivide) +
                 "        pop di\n        or di, di\n        jns quotient_so\n" + negated("dx", "ax") + "    quotient_so:\n" +
                 "        pop di\n        or di, di\n        jns rest_so\n" + negated("cx", "bx") + "    rest_so:\n";
-    body += "        pop di\n        pop si\n";
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}        {}\n    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body, far_code ? "retf" : "ret");
+    body += std::format("        pop di\n        pop si\n        {}\n", far_code ? "retf" : "ret");
+    return {std::string(name), far_code, std::move(body)};
 }
 
 // What a function without /Gs calls first: the size of its variables is in AX (in CX for a _fastcall function, which has its arguments in the other
 // registers), and SP is that much lower afterwards. Microsoft's own also stop the program when the stack is full; where it ends only their library knows.
 constexpr std::string_view kStackChecks[] = {"__aNchkstk", "__aFchkstk", "__aNrchkstk", "__aFrchkstk"};
 
-std::string stack_check(std::string_view name) {
+Routine stack_check(std::string_view name) {
     const bool far_code = name[3] == 'F';
     std::string body;
     if (name[4] == 'c') {
@@ -155,44 +167,94 @@ std::string stack_check(std::string_view name) {
         for (int at = 0; at < (far_code ? 8 : 6); at += 2) body += std::format("        mov cx, [bp+{0}]\n        mov ss:[si+{0}], cx\n", at);
         body += std::format("        pop bp\n        pop si\n        {}\n", far_code ? "retf" : "ret");
     }
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body);
+    return {std::string(name), far_code, std::move(body)};
 }
 
 // The distance of two huge pointers, in bytes: the segments' distance is one of 64 KB for each 1 shifted left by __AHSHIFT.
 constexpr std::string_view kHugeDistances[] = {"__aNahdiff", "__aFahdiff"};
 
-std::string huge_distance(std::string_view name) {
+Routine huge_distance(std::string_view name) {
     const bool far_code = name[3] == 'F';
     const int at = far_code ? 6 : 4;
-    return std::format("extern int _cdecl _near _AHSHIFT;\nvoid __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        mov dx, [bp+{}]\n        sub dx, [bp+{}]\n        sbb bx, bx\n"
+    return {std::string(name), far_code, std::format("        push bp\n        mov bp, sp\n        mov dx, [bp+{}]\n        sub dx, [bp+{}]\n        sbb bx, bx\n"
                        "        mov cx, offset _AHSHIFT\n        jcxz shifted\n    next:\n        sar bx, 1\n        rcr dx, 1\n        loop next\n    shifted:\n"
-                       "        mov ax, [bp+{}]\n        sub ax, [bp+{}]\n        sbb dx, 0\n        pop bp\n        {} 8\n    }}\n}}\n",
-                       far_code ? "_far" : "_near", name.substr(1), at + 2, at + 6, at, at + 4, far_code ? "retf" : "ret");
+                       "        mov ax, [bp+{}]\n        sub ax, [bp+{}]\n        sbb dx, 0\n        pop bp\n        {} 8\n",
+                       at + 2, at + 6, at, at + 4, far_code ? "retf" : "ret")};
 }
 
 // A floating value made a whole number of 4 bytes, towards 0: from the 8087's stack to DX:AX.
 constexpr std::string_view kFloatToLong[] = {"__aNftol", "__aFftol"};
 
-std::string float_to_long(std::string_view name) {
+Routine float_to_long(std::string_view name) {
     const bool far_code = name[3] == 'F';
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 12\n        fstcw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        or ah, 0Ch\n"
+    return {std::string(name), far_code, std::format("        push bp\n        mov bp, sp\n        sub sp, 12\n        fstcw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        or ah, 0Ch\n"
                        "        mov [bp-4], ax\n        fldcw [bp-4]\n        fistp qword ptr [bp-12]\n        fldcw [bp-2]\n        fwait\n        mov ax, [bp-12]\n        mov dx, [bp-10]\n        mov sp, bp\n        pop bp\n"
-                       "        {}\n    }}\n}}\n",
-                       far_code ? "_far" : "_near", name.substr(1), far_code ? "retf" : "ret");
+                       "        {}\n",
+                       far_code ? "retf" : "ret")};
 }
 
 // 4 bytes in DX:AX rotated by CL places, to the left or to the right.
 constexpr std::string_view kRotations[] = {"__aNllrot", "__aFllrot", "__aNlrrot", "__aFlrrot"};
 
-std::string rotation(std::string_view name) {
+Routine rotation(std::string_view name) {
     const bool far_code = name[3] == 'F', left = name[5] == 'l';
-    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        xor ch, ch\n        jcxz rotated\n    next:\n{}        loop next\n    rotated:\n        {}\n    }}\n}}\n",
-                       far_code ? "_far" : "_near", name.substr(1),
-                       left ? "        shl ax, 1\n        rcl dx, 1\n        adc ax, 0\n" : "        shr dx, 1\n        rcr ax, 1\n        jnc none\n        or dh, 80h\n    none:\n", far_code ? "retf" : "ret");
+    return {std::string(name), far_code, std::format("        xor ch, ch\n        jcxz rotated\n    next:\n{}        loop next\n    rotated:\n        {}\n",
+                       left ? "        shl ax, 1\n        rcl dx, 1\n        adc ax, 0\n" : "        shr dx, 1\n        rcr ax, 1\n        jnc none\n        or dh, 80h\n    none:\n", far_code ? "retf" : "ret")};
 }
 
 // Where a function leaves a float or a double that it gives back.
 constexpr std::string_view kFloatResult = "__fac";
+
+std::vector<Routine> routines_named(const std::set<std::string>& names, bool far_code) {
+    std::vector<Routine> out;
+    const auto has = [&](std::string_view name) { return names.contains(std::string(name)); };
+    for (const std::string_view name : kStackChecks)
+        if (has(name)) out.push_back(stack_check(name));
+    for (const std::string_view name : kWatcomRoutines)
+        if (has(name)) out.push_back(watcom_routine(name, far_code));
+    for (const std::string_view name : kHugeDistances)
+        if (has(name)) out.push_back(huge_distance(name));
+    for (const std::string_view name : kFloatToLong)
+        if (has(name)) out.push_back(float_to_long(name));
+    for (const std::string_view name : kRotations)
+        if (has(name)) out.push_back(rotation(name));
+    if (has(kFloatResult)) out.push_back({std::string(kFloatResult), false, {}});
+    for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {
+        const std::string_view name = codegen16::kLongRoutineNames[i];
+        if (has(name)) out.push_back(routine(i, name));
+        for (const auto& [other, same] : kOtherNames)
+            if (same == name && has(other)) out.push_back(routine(i, other));
+    }
+    return out;
+}
+
+// The number the segment of a huge pointer grows by is 1 shifted left by __AHSHIFT, a name with a number and no place.
+constexpr std::string_view kHugeShift = "_AHSHIFT";
+bool reads_the_shift(const Routine& r) { return r.code.find(kHugeShift) != std::string::npos; }
+
+std::string in_c(const Routine& r) {
+    if (r.code.empty()) return "double _near _fac;\n";
+    // (C puts the first of the name's underscores before it)
+    return std::format("{}void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", reads_the_shift(r) ? "extern int _cdecl _near _AHSHIFT;\n" : "", r.far_code ? "_far" : "_near",
+                       r.name.substr(1), r.code);
+}
+
+// The same for our assembler: the labels are the routine's own (`.next`), and a segment is written inside the brackets.
+std::string in_assembly(const Routine& r) {
+    static const Regex label(R"(^ +(\w+):$)"), jump(R"(^( +(?:j\w+|loop)(?: short)? )(\w+)$)"), prefix(R"(\b([es]s):\[)");
+    std::string out = std::format("align 2\nglobal {0}\n{0}:\n", r.name);
+    if (r.code.empty()) return std::format("segment _BSS class=BSS align=2\ngroup DGROUP _BSS\nglobal {0}\n{0}: resb 8\n", r.name);
+    for (const std::string_view line : text::lines(r.code)) {
+        std::string s(line);
+        if (const auto m = label.match(line)) s = std::format(".{}:", m->group(1));
+        else if (const auto j = jump.match(line); j && j->group(2) != "cx") s = std::format("{}.{}", j->group(1), j->group(2));   // (`jmp cx` is a register's)
+        s = prefix.replace_all(s, "[$1:");
+        s = text::replace_all(s, "qword ptr", "qword");
+        s = text::replace_all(s, "offset _AHSHIFT", "__AHSHIFT");
+        out += s + "\n";
+    }
+    return out;
+}
 
 }  // namespace
 
@@ -223,24 +285,28 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
 
 std::string long_routines_source(const std::set<std::string>& names, bool far_code) {
     std::string out;
-    for (const std::string_view name : kStackChecks)
-        if (names.contains(std::string(name))) out += stack_check(name);
-    for (const std::string_view name : kWatcomRoutines)
-        if (names.contains(std::string(name))) out += watcom_routine(name, far_code);
-    for (const std::string_view name : kHugeDistances)
-        if (names.contains(std::string(name))) out += huge_distance(name);
-    for (const std::string_view name : kFloatToLong)
-        if (names.contains(std::string(name))) out += float_to_long(name);
-    for (const std::string_view name : kRotations)
-        if (names.contains(std::string(name))) out += rotation(name);
-    if (names.contains(std::string(kFloatResult))) out += "double _near _fac;\n";
-    for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {
-        const std::string_view name = codegen16::kLongRoutineNames[i];
-        if (names.contains(std::string(name))) out += routine(i, name);
-        for (const auto& [other, same] : kOtherNames)
-            if (same == name && names.contains(std::string(other))) out += routine(i, other);
-    }
+    for (const Routine& r : routines_named(names, far_code)) out += in_c(r);
     return out;
+}
+
+std::string long_routines_assembly(const std::set<std::string>& names, bool far_code, std::string_view segment, std::string_view segment_class) {
+    std::string variables, code = std::format("segment {} class={} align=2\n", segment, segment_class);
+    for (const Routine& r : routines_named(names, far_code)) {
+        if (reads_the_shift(r) && variables.find("extern") == std::string::npos) variables += "extern __AHSHIFT\n";
+        (r.code.empty() ? variables : code) += in_assembly(r);
+    }
+    return "; What the compiled code calls for integers of 4 bytes and the like, for CodeBreaker's assembler (codebreaker assemble -f obj).\nbits 16\n" + variables + code;
+}
+
+Bytes long_routines_object(const std::set<std::string>& names, bool far_code, std::string_view segment, std::string_view segment_class) {
+    const std::string source = long_routines_assembly(names, far_code, segment, segment_class);
+    x86asm::Request request;
+    request.cwd = "C:/library";
+    request.args = {"-f", "obj", "-w-all", "-o", "longs.obj", "longs.asm"};
+    request.files["C:/library/longs.asm"] = Bytes(source.begin(), source.end());
+    x86asm::Result made = x86asm::assemble(request);
+    if (made.exit != 0 || made.files.size() != 1) throw Error("the routines for integers of 4 bytes: " + made.messages);
+    return std::move(made.files.begin()->second);
 }
 
 }  // namespace cb::build

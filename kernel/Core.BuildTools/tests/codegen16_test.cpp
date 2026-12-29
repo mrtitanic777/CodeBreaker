@@ -5,6 +5,7 @@
 
 #include "build/codegen16/shorter.hpp"
 #include "build/codegen16/tidy.hpp"
+#include "build/codegen16/ungiven.hpp"
 #include "core/testing.hpp"
 
 namespace cb::build::codegen16 {
@@ -119,6 +120,37 @@ CB_TEST("codegen16.a_number_is_pushed_through_a_register_on_the_8086", [] {
     };
     CB_CHECK(!pushes_it(0));
     CB_CHECK(pushes_it(2));
+});
+
+// What is read from the frame has been put there: by one of the ways at least, for only the C can say which is taken.
+CB_TEST("codegen16.a_local_that_nothing_was_put_into_is_found", [] {
+    const auto place = [](int local) {
+        Operand m;
+        m.kind = Operand::Kind::Memory;
+        m.local = local;
+        return m;
+    };
+    const Ins store = ins(Mop::Mov, place(1), in(DX)), read = ins(Mop::Mov, in(AX), place(1)), returns = gives_back(bit(AX));
+    const auto found = [](std::vector<Ins> code, std::vector<Local> locals = std::vector<Local>(2)) {
+        Body body;
+        body.labels = 2;
+        body.code = std::move(code);
+        return read_before_given(body, locals);
+    };
+    CB_CHECK(found({read, store, returns}) == 1);
+    CB_CHECK(found({ins(Mop::Mov, place(0), in(DX)), read, returns}) == 1);
+    CB_CHECK(!found({store, read, returns}));
+    CB_CHECK(!found({jump_if(Condition::Equal, 0), store, at(0), read, returns}));
+    // round a loop it has been given
+    CB_CHECK(!found({ins(Mop::Mov, in(CX), immediate(3)), at(0), jump_if(Condition::Equal, 1), read, at(1), store, ins(Mop::Dec, in(CX)), jump_if(Condition::NotEqual, 0), returns}));
+    // the C itself reads it so; its address is used; it has another one's place
+    std::vector<Local> locals(2);
+    locals[1].is_given = true;
+    CB_CHECK(!found({read, returns}, locals));
+    CB_CHECK(!found({ins(Mop::Lea, in(BX), place(1)), read, returns}));
+    locals[1].is_given = false;
+    locals[1].home = 0;
+    CB_CHECK(!found({ins(Mop::Mov, place(0), in(DX)), read, returns}, locals));
 });
 
 }  // namespace

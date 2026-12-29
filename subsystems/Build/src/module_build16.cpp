@@ -13,6 +13,7 @@
 #include "base/cache.hpp"
 #include "build/l2cc/measure.hpp"
 #include "build/long_routines16.hpp"
+#include "build/own_front.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
@@ -1676,7 +1677,15 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const std::string& line : lines)
             if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(c.builder().object(folder / line.substr(5)));
         if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
-            if (const std::string why = c.extra("longs", long_routines_source(wanted, true)); why.empty()) lines.push_back("file longs.obj");
+            // (by our assembler with our own front end: Microsoft's 16-bit C has no word for a function without an entry)
+            std::string why;
+            if (own_front::wanted()) {
+                const std::string source = long_routines_assembly(wanted, true, "longs_TEXT", "XCODE");
+                fs::write_text(folder / "longs.asm", source);
+                fs::write_file(folder / "longs.obj", long_routines_object(wanted, true, "longs_TEXT", "XCODE"));
+                c.builder().note_made(folder / "longs.obj", {"x86asm", {}, "longs.asm", source, folder});
+            } else why = c.extra("longs", long_routines_source(wanted, true));
+            if (why.empty()) lines.push_back("file longs.obj");
             else if (b.error.empty()) b.error = "the routines for integers of 4 bytes: " + why;
         }
     }
