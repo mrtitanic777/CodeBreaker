@@ -1,11 +1,14 @@
 #include "build/front/lower.hpp"
 
+
 #include <algorithm>
 #include <array>
 #include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
+
+#include "build/front/placing.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -405,13 +408,11 @@ private:
             }
             if (v->attributes.is_thread) throw NotTaken("a variable of its own kind");
             if (v->attributes.is_import && !v->is_defined) return imported(v);
-            const Qualifiers& q = v->type.qualifiers;
-            if (target_.is_16() && q.distance == Distance::Huge) throw NotTaken("a huge variable");
-            if (q.based != nullptr && q.based->kind != Based::Kind::Segment) throw NotTaken("a based variable");
-            const bool in_code = q.based != nullptr && *q.based->segment == "_CODE", in_segment = q.based != nullptr && !in_code && *q.based->segment != "_DATA" && *q.based->segment != "_CONST";
-            // (one of a size nobody gives here may be in a segment of its own, where data is far)
-            const bool may_be_far = target_.far_data() && v->storage == Storage::Extern && !v->is_defined && v->type->kind == TypeKind::Array && !static_cast<const ArrayType*>(v->type.type)->count;
-            const bool is_far = target_.is_16() && (in_segment || q.distance == Distance::Far || (may_be_far && q.based == nullptr));
+            const Based* const based = v->type.qualifiers.based;
+            if (based != nullptr && based->kind != Based::Kind::Segment) throw NotTaken("a based variable");
+            const Name given = segment_given(*v);
+            const bool in_code = target_.is_16() && given != nullptr && *given == "_CODE";
+            const bool is_far = front::is_far(unit_, *v);
             Node* const n = f_.make(Op::GlobalAddress, is_far ? Type16::Far : address_word());
             n->symbol = symbol(v);
             return in_code ? make(Op::MakeFar, Type16::Far, segment_register(kCS), n) : n;

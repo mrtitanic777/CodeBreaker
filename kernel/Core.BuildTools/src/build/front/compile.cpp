@@ -1,0 +1,111 @@
+#include "build/front/compile.hpp"
+
+#include <exception>
+#include <utility>
+
+namespace cb::build::front {
+namespace {
+
+class Compile {
+public:
+    Compile(const CommandLine& command, const Host& host) : command_(command), host_(host) {}
+
+    Compiled run() {
+        for (const std::string& s : command_.said) say(s);
+        if (command_.sources.empty()) {
+            say("Command line error D2003 : missing source filename");
+            result_.exit_code = 2;
+        }
+        for (const CommandLine::Source& s : command_.sources) one(s);
+        return std::move(result_);
+    }
+
+private:
+    void say(const std::string& line) { result_.out += line + "\n"; }
+
+    void one(const CommandLine::Source& source) {
+        say(source.path);
+        const auto text = host_.read(source.path);
+        if (!text) {
+            say(source.path + " : fatal error C1083: Cannot open source file: '" + source.path + "': No such file or directory");
+            result_.exit_code = 2;
+            return;
+        }
+        Target target = command_.target;
+        target.language = source.language;
+        Unit unit(target);
+        unit.diagnostics.set_warning_level(command_.warning_level);
+        unit.diagnostics.set_warnings_are_errors(command_.warnings_are_errors);
+        try {
+            read_and_make(unit, source, *text);
+        } catch (const FatalError&) {
+            // (it is among what was said)
+        } catch (const std::exception& e) {
+            say(source.path + " : fatal error C1001: internal compiler error: " + e.what());
+            result_.exit_code = 2;
+        }
+        for (const Diagnostic& d : unit.diagnostics.all()) say(unit.diagnostics.text_of(d));
+        if (unit.diagnostics.errors() != 0) result_.exit_code = 2;
+    }
+
+    void read_and_make(Unit& unit, const CommandLine::Source& source, const std::string& text) {
+        std::vector<std::string> folders = command_.include_folders;
+        if (!command_.no_standard_folders) folders.insert(folders.end(), host_.standard_folders.begin(), host_.standard_folders.end());
+        Preprocessor preprocessor(unit, host_.read, std::move(folders));
+        for (const std::string& d : command_.definitions) {
+            if (d.starts_with('!')) preprocessor.undefine(d.substr(1));
+            else preprocessor.define(d);
+        }
+        std::string all;
+        for (const std::string& f : command_.forced_includes) all += "#include \"" + f + "\"\n";
+        if (!all.empty()) all += "#line 1\n";
+        all += text;
+        TokenList tokens = preprocessor.run(all, source.path);
+        using Action = CommandLine::Action;
+        if (command_.action == Action::Preprocess) {
+            result_.out += text_of(unit, tokens, command_.with_lines);
+            return;
+        }
+        if (command_.action == Action::PreprocessToFile) {
+            const std::string made = text_of(unit, tokens, command_.with_lines);
+            std::string to = command_.preprocessed;
+            if (to.empty()) {
+                to = command_.object_of(source);
+                to.replace(to.size() - 4, 4, ".i");
+            }
+            write(to, {made.begin(), made.end()});
+            return;
+        }
+        std::unique_ptr<CppParts> cpp;
+        if (source.language == Language::Cpp) {
+            if (!host_.cpp) unit.diagnostics.fatal({}, 1001, "C++ is not built into this compiler");
+            cpp = host_.cpp(unit);
+        }
+        Parser(unit, std::move(tokens), cpp.get()).parse_unit();
+        if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
+        const Generator& generate = unit.target.is_16() ? host_.generate_16 : host_.generate_32;
+        if (!generate) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
+        ModuleOptions options = command_.module;
+        options.source = source.path;
+        options.line_numbers = command_.line_numbers;
+        const ObjectFile made = make_module(unit, options, generate);
+        if (unit.diagnostics.errors() != 0) return;
+        write(command_.object_of(source), unit.target.is_16() ? made.as_omf() : made.as_coff());
+    }
+
+    void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
+        if (host_.write(path, bytes)) return;
+        say(path + " : fatal error C1083: Cannot open compiler generated file: '" + path + "'");
+        result_.exit_code = 2;
+    }
+
+    const CommandLine& command_;
+    const Host& host_;
+    Compiled result_;
+};
+
+}  // namespace
+
+Compiled compile(const CommandLine& command, const Host& host) { return Compile(command, host).run(); }
+
+}  // namespace cb::build::front

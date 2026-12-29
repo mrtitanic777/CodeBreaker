@@ -1,5 +1,7 @@
 #include "build/front/target.hpp"
 
+#include <algorithm>
+
 namespace cb::build::front {
 
 Target Target::bits16(Model model) {
@@ -37,6 +39,13 @@ void model_switch(Target& t, std::string_view letters) {
 }
 
 void code_switch(Target& t, std::string_view letters) {
+    if (letters.starts_with('t')) {
+        t.data_threshold = 0;
+        for (const char c : letters.substr(1))
+            if (c >= '0' && c <= '9') t.data_threshold = std::min(t.data_threshold * 10 + (c - '0'), 0x7FFF);
+        if (letters.size() == 1) t.data_threshold = 256;
+        return;
+    }
     if (letters == "X") t.exceptions = true;
     if (letters == "R") t.type_information = true;
     if (letters == "X" || letters == "R" || letters == "D" || letters == "A") return;       // (/GD, /GA: only the entry of exported functions)
@@ -44,6 +53,7 @@ void code_switch(Target& t, std::string_view letters) {
         if (c >= '0' && c <= '6') t.processor = c - '0';
         switch (c) {
         case 's': t.checks_stack = false; break;
+        case 'f': t.pools_texts = true; break;
         case 'e': t.checks_stack = true; break;
         case 'w': case 'W': t.windows_entry = t.is_16(); break;
         case 'd': t.convention = Convention::Cdecl; break;

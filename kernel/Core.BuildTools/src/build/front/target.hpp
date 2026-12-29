@@ -49,6 +49,8 @@ struct Target {
     bool intrinsics = false;            // /Oi: the library's functions in place
     bool checks_stack = true;           // /Ge; false: /Gs
     bool windows_entry = false;         // /Gw: far functions begin as Windows wants it
+    int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
+    bool pools_texts = false;           // /Gf: equal texts are one
 
     // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.
     static Target of_switches(std::string_view switches, Machine machine);

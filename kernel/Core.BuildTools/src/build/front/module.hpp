@@ -1,0 +1,27 @@
+// A translation unit that was read made an object file: its functions through a code generator, its data, and the names of both.
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "build/codegen16/codegen16.hpp"
+#include "build/front/object_file.hpp"
+#include "build/front/unit.hpp"
+
+namespace cb::build::front {
+
+struct ModuleOptions {
+    std::string source;                     // the source file's name, as it was given
+    std::string code_segment;               // /NT; empty: _TEXT, or NAME_TEXT where each module has its own
+    bool line_numbers = false;              // /Zd
+    std::vector<std::string> libraries;     // the ones the program is linked with when nothing else is said
+};
+
+// build/codegen16's or build/codegen32's `generate`.
+using Generator = std::function<codegen16::Result(codegen16::Function&)>;
+
+// What cannot be made is said among the unit's diagnostics.
+ObjectFile make_module(Unit& unit, const ModuleOptions& options, const Generator& generate);
+
+}  // namespace cb::build::front
