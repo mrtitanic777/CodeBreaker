@@ -4,7 +4,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "build/front/expressions.hpp"
@@ -158,6 +161,7 @@ public:
     Expressions& expressions() { return expressions_; }
     FunctionDeclaration* function() const { return function_; }     // the one whose body is read
     int packing() const { return packing_; }                        // #pragma pack
+    int numbered(int names = 1);                                    // the next number (ValueDeclaration::order), and this many are taken
     template <class T, class... Args>
     T* make(Position position, Args&&... args) {
         T* const made = unit_.arena.make<T>(std::forward<Args>(args)...);
@@ -172,6 +176,9 @@ private:
     void next();                                        // to the next token, pragmas seen to
     void pragma(const Pragma& p);
     void end_of_unit();
+    Expression* converted(Expression* e, QualifiedType to, Expressions::For why);       // C++'s own conversions first
+    Expression* whole(Expression* e);                   // the end of a full expression
+    bool is_type_name(const Token& t) const;
 
     QualifiedType parse_record(ClassKey key, Position at, Specifiers& specifiers);
     void parse_members(ClassDeclaration* record);
@@ -183,10 +190,15 @@ private:
     QualifiedType parse_suffixes(QualifiedType type, Declarator& d, bool is_of_name);
     void parse_old_style_parameters(Declarator& d);
     void parse_function_definition(const Specifiers& specifiers, Declarator& declarator);
+    void parse_initializer_of(VariableDeclaration* variable);
     VariableDeclaration* declare_variable(const Specifiers& specifiers, const Declarator& declarator);
-    void check_redeclared(const Declaration* before, Name name, Position at);
+    // Whether a variable or function of the name that is there already goes with the new type; it says when not.
+    bool goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position at);
+    void place_in_segment(ValueDeclaration* d, Name wanted);
+    QualifiedType as_parameter(QualifiedType type);     // an array or a function: a pointer
     void parse_aggregate(QualifiedType& type, Initializer& into, bool has_braces);
-    Initializer* parse_element(QualifiedType type);
+    Initializer* parse_element(QualifiedType& type);
+    bool is_text_for(QualifiedType type) const;
 
     Expression* parse_binary(int above);
     Expression* parse_unary();
@@ -197,7 +209,7 @@ private:
     Statement* parse_label_or_case();
     Statement* parse_assembly();
     Statement* parse_structured_exception();
-    Expression* parse_test();                           // ( expression )
+    Expression* parse_test(bool jumps_when = false);    // ( expression ); it jumps when it is so, or when not
 
     struct Placed {                                     // #pragma alloc_text
         Name function, segment;
@@ -220,11 +232,15 @@ private:
     int breaks_ = 0;                                    // ... and `break`
     int tries_ = 0;                                     // __leave
     std::unordered_map<Name, LabelDeclaration*> labels_;
-    int order_ = 0;
+    // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
+    int next_number_ = 105;                             // (what cl defines came before)
+    bool had_function_ = false;
+    std::uint32_t behind_case_ = 0;                     // where the reader was behind the last `case x:`
+    std::set<std::string, std::less<>> texts_;          // the ones that have a number
 
     int packing_;
     std::vector<std::pair<Name, int>> packings_;        // #pragma pack(push)
-    FunctionDeclaration::Options options_;
+    FunctionDeclaration::Options options_;              // as they hold now
     Name code_segment_ = nullptr, data_segment_ = nullptr, constant_segment_ = nullptr, zero_segment_ = nullptr;
     std::vector<Placed> placed_;
     std::unordered_map<Name, bool> intrinsics_;         // #pragma intrinsic, function

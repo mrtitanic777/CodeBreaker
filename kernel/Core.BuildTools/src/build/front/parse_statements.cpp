@@ -1,0 +1,362 @@
+#include <array>
+#include <utility>
+
+#include "build/front/parser.hpp"
+
+namespace cb::build::front {
+namespace {
+
+// The names of _asm that are none of C's.
+bool is_register(const std::string& text) {
+    static constexpr std::array<std::string_view, 32> kRegisters{"ax", "bx", "cx", "dx", "si", "di", "bp", "sp", "al", "ah", "bl", "bh", "cl", "ch", "dl", "dh", "cs", "ds", "es", "ss", "fs", "gs",
+                                                                 "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp", "st", "eip"};
+    std::string lower = text;
+    for (char& c : lower)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    for (const std::string_view r : kRegisters)
+        if (lower == r) return true;
+    return false;
+}
+
+// The labels Microsoft's compiler makes to jump when the test holds, or when it does not.
+int labels_of(const Expression* test, bool when) {
+    if (const auto* u = as<UnaryExpression>(test); u != nullptr && u->op == UnaryOperator::Not) return labels_of(u->operand, !when);
+    const auto* b = as<BinaryExpression>(test);
+    if (b == nullptr || (b->op != BinaryOperator::LogicalAnd && b->op != BinaryOperator::LogicalOr)) return 0;
+    if ((b->op == BinaryOperator::LogicalOr) == when) return labels_of(b->left, when) + labels_of(b->right, when);
+    return 1 + labels_of(b->left, !when) + labels_of(b->right, when);
+}
+
+}  // namespace
+
+void Parser::parse_function_body(FunctionDeclaration* f) {
+    FunctionDeclaration* const before = std::exchange(function_, f);
+    auto switches = std::exchange(switches_, {});
+    auto labels = std::exchange(labels_, {});
+    const int loops = std::exchange(loops_, 0), breaks = std::exchange(breaks_, 0), tries = std::exchange(tries_, 0);
+    // The parameters and what is declared outermost are in one scope.
+    Scope* const scope = new_scope(ScopeKind::Function, f);
+    for (ParameterDeclaration* p : f->parameters) {
+        if (p->name == nullptr && !unit_.target.is_cpp()) unit_.diagnostics.error(p->at, 2055, "expected formal parameter list, not a type list");
+        scope->add(p);
+    }
+    {
+        const InScope in(*this, scope);
+        if (cpp_ != nullptr) cpp_->before_body(*this, f);
+        if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
+        else expect(Mark::LeftBrace);
+    }
+    if (f->body != nullptr) f->end = f->body->end;
+    for (const auto& [name, label] : labels_)
+        if (!label->is_defined) unit_.diagnostics.error(label->at, 2094, "label '" + *name + "' was undefined");
+    function_ = before;
+    switches_ = std::move(switches);
+    labels_ = std::move(labels);
+    loops_ = loops;
+    breaks_ = breaks;
+    tries_ = tries;
+}
+
+CompoundStatement* Parser::parse_compound(Scope* scope) {
+    auto* out = make<CompoundStatement>(peek().at);
+    if (!expect(Mark::LeftBrace)) return out;
+    out->scope = scope != nullptr ? scope : new_scope(ScopeKind::Block);
+    const InScope in(*this, out->scope);
+    while (!at(Mark::RightBrace)) {
+        if (peek().is_end()) unit_.diagnostics.fatal(peek().at, 1004, "unexpected end of file found");
+        const std::uint32_t start = at_;
+        out->statements.push_back(parse_statement());
+        if (at_ == start) next();       // (it was said that this does not belong here)
+    }
+    out->end = take().at;
+    return out;
+}
+
+Statement* Parser::parse_declaration_statement() {
+    auto* out = make<DeclarationStatement>(peek().at);
+    const Specifiers s = parse_specifiers();
+    if (accept(Mark::Semicolon)) return out;
+    do {
+        const Declarator d = parse_declarator(s, DeclaratorUse::Named);
+        Declaration* const made = declare(s, d);
+        if (made == nullptr) {
+            skip_to_end_of_declaration();
+            return out;
+        }
+        out->declarations.push_back(made);
+        if (auto* v = as<VariableDeclaration>(made)) {
+            if (cpp_ == nullptr || !cpp_->initialize(*this, v))
+                if (accept(Mark::Assign)) parse_initializer_of(v);
+            if (v->is_local && unit_.types.size_of(v->type) == 0 && !v->type->is_error() && !v->type->is_dependent()) unit_.diagnostics.error(v->at, 2133, "'" + *v->name + "' : unknown size");
+        }
+    } while (accept(Mark::Comma));
+    if (!expect(Mark::Semicolon)) skip_to_end_of_declaration();
+    return out;
+}
+
+Expression* Parser::parse_test(bool jumps_when) {
+    expect(Mark::LeftParenthesis);
+    Expression* const e = whole(expressions_.test(parse_expression()));
+    expect(Mark::RightParenthesis);
+    numbered(labels_of(e, jumps_when));
+    return e;
+}
+
+Statement* Parser::parse_label_or_case() {
+    const Position position = peek().at;
+    const std::uint32_t position_of_case = at_;
+    if (at(Word::Case) || at(Word::Default)) {
+        auto* c = make<CaseStatement>(position, at(Word::Case) ? StatementKind::Case : StatementKind::Default);
+        next();
+        SwitchStatement* const around = switches_.empty() ? nullptr : switches_.back();
+        if (around == nullptr) unit_.diagnostics.error(position, c->kind == StatementKind::Case ? 2046 : 2047, "illegal case or default");
+        if (c->kind == StatementKind::Case) {
+            const std::int64_t value = parse_constant();
+            c->value = expressions_.integer(around != nullptr && around->value->type->is_integer() ? around->value->type.type : unit_.types.basic(TypeKind::Int), static_cast<std::uint64_t>(value), position);
+        }
+        // (cases that stand together have one label)
+        if (c->kind == StatementKind::Default || around == nullptr || around->cases.empty() || behind_case_ != position_of_case) numbered();
+        expect(Mark::Colon);
+        if (c->kind == StatementKind::Case) behind_case_ = at_;
+        if (around != nullptr) {
+            for (const CaseStatement* other : around->cases) {
+                const auto *a = as<IntegerExpression>(c->value), *b = as<IntegerExpression>(other->value);
+                if (a != nullptr && b != nullptr ? a->value == b->value : c->value == nullptr && other->value == nullptr) unit_.diagnostics.error(position, a != nullptr ? 2196 : 2048, a != nullptr ? "case value already used" : "more than one default");
+            }
+            around->cases.push_back(c);
+        }
+        c->body = at(Mark::RightBrace) ? make<Statement>(peek().at, StatementKind::Empty) : parse_statement();
+        return c;
+    }
+    const Token name = take();
+    next();     // :
+    LabelDeclaration*& label = labels_[name.text];
+    if (label == nullptr) {
+        label = make<LabelDeclaration>(name.at);
+        label->name = name.text;
+        numbered();
+    } else if (label->is_defined) {
+        unit_.diagnostics.error(name.at, 2045, "'" + *name.text + "' : label redefined");
+    }
+    label->is_defined = true;
+    auto* l = make<LabelStatement>(position);
+    l->label = label;
+    l->body = at(Mark::RightBrace) ? make<Statement>(peek().at, StatementKind::Empty) : parse_statement();
+    return l;
+}
+
+Statement* Parser::parse_statement() {
+    if (cpp_ != nullptr)
+        if (Statement* s = cpp_->statement(*this)) return s;
+    const Token t = peek();
+    if (at(Mark::LeftBrace)) return parse_compound();
+    if (accept(Mark::Semicolon)) return make<Statement>(t.at, StatementKind::Empty);
+    if (at(Word::Case) || at(Word::Default) || (at_name() && peek(1).is(Mark::Colon))) return parse_label_or_case();
+    const auto body_of_loop = [&] {
+        ++loops_;
+        ++breaks_;
+        Statement* const s = parse_statement();
+        --loops_;
+        --breaks_;
+        return s;
+    };
+    switch (word()) {
+    case Word::If: {
+        next();
+        auto* s = make<IfStatement>(t.at);
+        numbered();
+        s->test = parse_test();
+        s->then = parse_statement();
+        if (accept(Word::Else)) {
+            numbered();
+            s->otherwise = parse_statement();
+        }
+        return s;
+    }
+    case Word::While: {
+        next();
+        auto* s = make<WhileStatement>(t.at);
+        numbered(3);
+        s->test = parse_test();
+        s->body = body_of_loop();
+        return s;
+    }
+    case Word::Do: {
+        next();
+        auto* s = make<WhileStatement>(t.at, StatementKind::DoWhile);
+        numbered(3);
+        s->body = body_of_loop();
+        if (!accept(Word::While)) syntax_error();
+        s->test = parse_test(true);
+        accept(Mark::Semicolon);        // (Microsoft C does without)
+        return s;
+    }
+    case Word::For: {
+        next();
+        auto* s = make<ForStatement>(t.at);
+        expect(Mark::LeftParenthesis);
+        if (!accept(Mark::Semicolon)) {
+            if (unit_.target.is_cpp() && starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) {
+                s->first = parse_declaration_statement();
+            } else {
+                auto* first = make<ExpressionStatement>(peek().at);
+                first->expression = whole(parse_expression());
+                s->first = first;
+                expect(Mark::Semicolon);
+            }
+        }
+        numbered(3);
+        if (!at(Mark::Semicolon)) {
+            s->test = whole(expressions_.test(parse_expression()));
+            numbered(labels_of(s->test, false));
+        }
+        expect(Mark::Semicolon);
+        if (!at(Mark::RightParenthesis)) s->step = whole(parse_expression());
+        expect(Mark::RightParenthesis);
+        s->body = body_of_loop();
+        return s;
+    }
+    case Word::Switch: {
+        next();
+        auto* s = make<SwitchStatement>(t.at);
+        numbered(4);
+        expect(Mark::LeftParenthesis);
+        s->value = whole(expressions_.promoted(parse_expression()));
+        expect(Mark::RightParenthesis);
+        if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
+        switches_.push_back(s);
+        ++breaks_;
+        s->body = parse_statement();
+        --breaks_;
+        switches_.pop_back();
+        return s;
+    }
+    case Word::Break: case Word::Continue: {
+        const bool is_break = at(Word::Break);
+        next();
+        if ((is_break ? breaks_ : loops_) == 0) unit_.diagnostics.error(t.at, is_break ? 2043 : 2044, is_break ? "illegal break" : "illegal continue");
+        expect(Mark::Semicolon);
+        return make<Statement>(t.at, is_break ? StatementKind::Break : StatementKind::Continue);
+    }
+    case Word::Goto: {
+        next();
+        auto* s = make<GotoStatement>(t.at);
+        if (at_name()) {
+            const Token name = take();
+            LabelDeclaration*& label = labels_[name.text];
+            if (label == nullptr) {
+                label = make<LabelDeclaration>(name.at);
+                label->name = name.text;
+                numbered();
+            }
+            label->is_used = true;
+            s->label = label;
+        } else {
+            syntax_error();
+        }
+        expect(Mark::Semicolon);
+        return s;
+    }
+    case Word::Return: {
+        next();
+        auto* s = make<ReturnStatement>(t.at);
+        const QualifiedType result = function_->function_type()->result;
+        if (!at(Mark::Semicolon)) {
+            Expression* const e = parse_expression();
+            if (result->is_void()) {
+                // (a call of another void function may stand there)
+                if (!e->type->is_void() && !e->type->is_error()) unit_.diagnostics.warning(t.at, 4098, 1, "void function returning a value");
+                auto* alone = make<ExpressionStatement>(t.at);
+                alone->expression = whole(e);
+                auto* both = make<CompoundStatement>(t.at);
+                both->scope = scope_;
+                both->end = t.at;
+                both->statements = {alone, s};
+                expect(Mark::Semicolon);
+                return both;
+            }
+            s->value = whole(converted(e, result, Expressions::For::Return));
+        }
+        expect(Mark::Semicolon);
+        return s;
+    }
+    case Word::Asm: return parse_assembly();
+    case Word::Try: case Word::Leave: return parse_structured_exception();
+    default: break;
+    }
+    if (starts_type() && (cpp_ == nullptr || cpp_->is_declaration(*this))) return parse_declaration_statement();
+    auto* s = make<ExpressionStatement>(t.at);
+    s->expression = whole(parse_expression());
+    if (!expect(Mark::Semicolon)) skip_to_end_of_declaration();
+    return s;
+}
+
+Statement* Parser::parse_structured_exception() {
+    const Position position = peek().at;
+    if (accept(Word::Leave)) {
+        if (tries_ == 0) unit_.diagnostics.error(position, 2705, "illegal '__leave'");
+        expect(Mark::Semicolon);
+        return make<Statement>(position, StatementKind::Leave);
+    }
+    next();
+    ++tries_;
+    CompoundStatement* const body = parse_compound();
+    --tries_;
+    if (accept(Word::Except)) {
+        auto* s = make<TryExceptStatement>(position);
+        s->body = body;
+        expect(Mark::LeftParenthesis);
+        s->filter = whole(converted(parse_expression(), unit_.types.basic(TypeKind::Int), Expressions::For::Argument));
+        expect(Mark::RightParenthesis);
+        s->handler = parse_compound();
+        return s;
+    }
+    if (accept(Word::Finally)) {
+        auto* s = make<TryFinallyStatement>(position);
+        s->body = body;
+        s->handler = parse_compound();
+        return s;
+    }
+    syntax_error();
+    return body;
+}
+
+Statement* Parser::parse_assembly() {
+    auto* out = make<AssemblyStatement>(peek().at);
+    next();
+    int braces = accept(Mark::LeftBrace) ? 1 : 0;
+    const bool is_block = braces != 0;
+    bool starts = true;
+    while (!peek().is_end()) {
+        const Token t = peek();
+        if (is_block ? t.is(Mark::RightBrace) && braces == 1 : t.is(Mark::RightBrace) || (t.starts_line && !out->lines.empty())) break;
+        if (!is_block && at(Word::Asm)) break;          // (the next statement)
+        next();
+        if (words_.of(t) == Word::Asm) {
+            starts = true;
+            continue;
+        }
+        if (t.is(Mark::LeftBrace)) ++braces;
+        if (t.is(Mark::RightBrace)) --braces;
+        if (starts || t.starts_line) {
+            out->lines.push_back({t.at, {}, {}});
+            starts = false;
+        }
+        AssemblyLine& line = out->lines.back();
+        if (!line.text.empty() && t.space_before) line.text += ' ';
+        const auto first = static_cast<std::uint32_t>(line.text.size());
+        line.text += *t.text;
+        // (the first word is the instruction, or a label)
+        if (first == 0 || t.kind != TokenKind::Name || words_.of(t) != Word::None || is_register(*t.text)) continue;
+        if (Declaration* d = find(t.text)) {
+            d->is_used = true;
+            if (auto* v = as<VariableDeclaration>(d)) v->has_address_taken = true;
+            line.uses.push_back({first, static_cast<std::uint32_t>(line.text.size()), d});
+        }
+    }
+    if (is_block) expect(Mark::RightBrace);
+    accept(Mark::Semicolon);
+    return out;
+}
+
+}  // namespace cb::build::front
