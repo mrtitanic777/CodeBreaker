@@ -14,9 +14,22 @@ Convention convention_of(const Unit& unit, const FunctionType& type, Name name) 
     return unit.target.convention;
 }
 
+const CallRules* rules_of(const Unit& unit, const FunctionType& type, Name name) {
+    if (const auto known = unit.call_rules.find(name); known != unit.call_rules.end()) return known->second;
+    return type.rules;
+}
+
 std::string object_name(const Unit& unit, const ValueDeclaration& d) {
     if (d.link_name != nullptr) return *d.link_name;
     const std::string& name = *d.name;
+    if (const auto rules = unit.call_rules.find(d.name); rules != unit.call_rules.end() && !rules->second->name_pattern.empty()) {
+        std::string out;
+        for (const char c : rules->second->name_pattern) {
+            if (c == '*') out += name;
+            else out += c;
+        }
+        return out;
+    }
     const auto upper = [&] {
         std::string s = name;
         std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });

@@ -4,6 +4,7 @@
 
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
+#include "build/front/cplusplus/cplusplus.hpp"
 #include "build/front/module.hpp"
 #include "build/front/parser.hpp"
 #include "build/front/preprocessor.hpp"
@@ -27,6 +28,7 @@ Made made_of(const std::string& source, const std::vector<std::string>& switches
         made.object = bytes;
         return true;
     };
+    host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); }};
     std::vector<std::string> arguments = switches;
     arguments.insert(arguments.end(), {"/c", "/Zl", "a.c"});
@@ -134,4 +136,17 @@ CB_TEST("front_lower_whole.a_frame_of_cpp_and_its_table", [] {
         CB_CHECK_EQ(int{code.at(to + 3)}, n == 0 ? 0x22 : 0x33);
     }
     CB_CHECK_EQ(section(".data").references.size(), 2U);
+});
+
+// Plain classes of 1, 2, 4 and 8 bytes come back in registers in C++ too: the same source gives the same object file as in C.
+CB_TEST("front_lower_whole.plain_classes_come_back_as_in_c", [] {
+    const std::string source = "#ifdef __cplusplus\nextern \"C\" {\n#endif\ntypedef struct { char a; } A; typedef struct { short a; } B; typedef struct { int a; } C; typedef struct { int a, b; } D; typedef struct { int a, b, c; } E;\n"
+                               "A a(int n) { A r; r.a = (char)n; return r; } B b(int n) { B r; r.a = (short)n; return r; } C c(int n) { C r; r.a = n; return r; } D d(int n) { D r; r.a = r.b = n; return r; }\n"
+                               "E e(int n) { E r; r.a = r.b = r.c = n; return r; }\n#ifdef __cplusplus\n}\n#endif\n";
+    for (const char* how : {"/O2", "/Od"}) {
+        const Made c = made_of(source, {how, "/TC"}), cpp = made_of(source, {how, "/TP"});
+        CB_CHECK_EQ(c.said, std::string("a.c\n"));
+        CB_CHECK_EQ(cpp.said, std::string("a.c\n"));
+        CB_CHECK(c.object == cpp.object);
+    }
 });

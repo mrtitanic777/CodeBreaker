@@ -23,6 +23,13 @@ Target Target::bits32() {
 namespace {
 
 void model_switch(Target& t, std::string_view letters) {
+    // /Alfw: code near (s) or far (l), data near (n), far (f) or huge (h), each by its own letter
+    if (letters.find_first_of("slnfh") != std::string_view::npos) {
+        const auto has = [&](char c) { return letters.find(c) != std::string_view::npos; };
+        const bool far_code = has('l') || (t.far_code() && !has('s'));
+        const bool huge = has('h'), far_data = huge || has('f') || (t.far_data() && !has('n'));
+        t.model = huge ? Model::Huge : far_code ? (far_data ? Model::Large : Model::Medium) : far_data ? Model::Compact : Model::Small;
+    }
     for (const char c : letters) {
         switch (c) {
         case 'T': t.model = Model::Tiny; break;
@@ -48,14 +55,34 @@ void code_switch(Target& t, std::string_view letters) {
     }
     if (letters == "X") t.exceptions = true;
     if (letters == "R") t.type_information = true;
-    if (letters == "X" || letters == "R" || letters == "D" || letters == "A") return;       // (/GD, /GA: only the entry of exported functions)
+    if (letters == "D") t.exports_ds = Target::ExportsDs::DataGroup;
+    if (letters == "A") t.exports_ds = Target::ExportsDs::Application;
+    if (t.is_16() && (letters == "D" || letters == "A")) t.is_for_windows = true;
+    if (t.is_16() && letters == "D") t.is_library = true;
+    if (letters.starts_with('E')) {
+        for (const char c : letters.substr(1)) {
+            switch (c) {
+            case 'a': t.exports_ds = Target::ExportsDs::Ax; break;
+            case 'd': t.exports_ds = Target::ExportsDs::DataGroup; break;
+            case 's': t.exports_ds = Target::ExportsDs::Stack; break;
+            case 'f': t.all_exported = true; break;
+            case 'm': t.marks_frames = true; break;
+            case 'r': t.reduced_entry = true; break;
+            default: break;
+            }
+        }
+        return;
+    }
+    if (letters == "X" || letters == "R" || letters == "D" || letters == "A") return;
     for (const char c : letters) {
         if (c >= '0' && c <= '6') t.processor = c - '0';
         switch (c) {
         case 's': t.checks_stack = false; break;
         case 'f': t.pools_texts = true; break;
         case 'e': t.checks_stack = true; break;
-        case 'w': case 'W': t.windows_entry = t.is_16(); break;
+        case 'w': t.windows_entry = t.is_for_windows = t.is_16(); break;
+        case 'W': t.reduced_entry = t.is_for_windows = t.is_16(); break;
+        case 'q': t.marks_frames = t.is_16(); break;
         case 'd': t.convention = Convention::Cdecl; break;
         case 'c': t.convention = Convention::Pascal; break;
         case 'r': t.convention = Convention::Fastcall; break;
@@ -79,6 +106,7 @@ void optimizing_switch(Target& t, std::string_view letters) {
         case 's': t.favours_size = true; break;
         case 't': t.favours_size = false; break;
         case 'h': t.is_shortest = true; break;
+        case 'y': t.keeps_frame = letters.ends_with("y-"); break;
         case 'x':
             t.optimizes = t.intrinsics = true;
             t.checks_stack = false;
@@ -104,6 +132,11 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         case 'A': model_switch(t, rest); break;
         case 'G': code_switch(t, rest); break;
         case 'O': optimizing_switch(t, rest); break;
+        case 'F':
+            if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
+            else if (rest == "Pi") t.floats = Floats::Emulated;
+            else if (rest == "Pa" || rest == "Pc") t.floats = Floats::Calls;
+            break;
         case 'J': t.char_is_unsigned = true; break;
         case 'Z':
             if (rest == "a") t.extensions = false;

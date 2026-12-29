@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "build/front/call_rules.hpp"
 #include "build/front/unit.hpp"
 
 namespace cb::build::front {
@@ -12,6 +13,9 @@ std::string object_name(const Unit& unit, const ValueDeclaration& d);
 
 // How a function of this type is called; `name` is the function's own, when it is known.
 Convention convention_of(const Unit& unit, const FunctionType& type, Name name);
+
+// What #pragma aux says of it; a null pointer: nothing.
+const CallRules* rules_of(const Unit& unit, const FunctionType& type, Name name);
 
 // The segment a variable was given by #pragma data_seg or _based(_segname("X")); null: it is where such variables go.
 // ("_CODE", "_DATA", "_CONST" and "_STACK" are the segments of these kinds.)

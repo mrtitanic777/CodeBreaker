@@ -21,7 +21,6 @@ enum class Convention : std::uint8_t {
     Pascal,      // _pascal, _fortran
     Fastcall,
     Thiscall,    // a member function of 32 bits: `this` in ECX
-    Registers,   // #pragma aux: the registers it names
 };
 
 // The memory models: /AT, /AS, /AM, /AC, /AL, /AH; Flat has 32 bits.
@@ -47,9 +46,20 @@ struct Target {
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
     bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
+    enum class Floats : std::uint8_t { Emulated, Inline, Calls };
+    Floats floats = Floats::Emulated;   // 16 bits: /FPi, /FPi87 and /FPc87, /FPa and /FPc
     bool intrinsics = false;            // /Oi: the library's functions in place
     bool checks_stack = true;           // /Ge; false: /Gs
+    bool keeps_frame = false;           // /Oy-, in 16 bits no switch of Visual C++ 1.52c: every function has its frame
     bool windows_entry = false;         // /Gw: far functions begin as Windows wants it
+    bool is_for_windows = false;        // /GA, /GD, /Gw, /GW: _WINDOWS is defined ...
+    bool is_library = false;            // ... and with /GD _WINDLL
+    // /GD, /GA and /GE: what an exported far function sets DS to: nothing, AX (/GEa), DGROUP (/GD, /GEd), SS (/GEs), or with /GA SS but in _loadds.
+    enum class ExportsDs : std::uint8_t { Nothing, Ax, DataGroup, Stack, Application };
+    ExportsDs exports_ds = ExportsDs::Nothing;
+    bool all_exported = false;          // /GEf: every far function begins so
+    bool marks_frames = false;          // /GEm, /Gq: BP is odd where a far function pushes it
+    bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
 
