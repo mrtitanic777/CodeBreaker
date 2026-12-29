@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31573,
+      "lines": 31584,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1654978,
+    "lines": 1654989,
     "exports": 114
   }
 }

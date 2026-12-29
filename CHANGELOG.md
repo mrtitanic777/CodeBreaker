@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A folder of programs stays within 256 MB on an old computer** (2026-12-29): a big program was begun by a process that still held what the ones before it
+  had left. With little memory it starts in a new one: `MSJT3032.DLL`, the heaviest of Windows 95, no longer goes over 300 MB behind others. The C is the same.
 - **C no longer calls a function without the object it takes in a register** (2026-12-29): `MSHTML.DLL` of Windows 95 has a small function that takes its object in ECX
   and ends in a jump through a table, so nothing said that it takes one. Its caller became C that gave it none, and typing in a form on a page ended Internet Explorer.
   A 32-bit function that calls such a one stays assembly now. `build --microsoft` links `MSVCRT20.DLL`, which has a `_setjmp` of its own, and `MSHTML.DLL`.

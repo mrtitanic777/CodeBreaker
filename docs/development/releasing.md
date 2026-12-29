@@ -86,12 +86,6 @@ Then make the USB download. It needs the 32-bit program as well, and puts both b
 .\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter
 ```
 
-Then, in Git Bash, the engine tuned by a record of itself at work (a dozen programs of the kinds an old computer has; about ten minutes):
-
-```bash
-tools/Scripts/src/speed/tuned_engine.sh build/gcc32 PROGRAM PROGRAM...
-```
-
 ```powershell
 tools\Scripts\src\make_usb.cmd build\release\CodeBreaker-X.Y.Z-usb
 ```
