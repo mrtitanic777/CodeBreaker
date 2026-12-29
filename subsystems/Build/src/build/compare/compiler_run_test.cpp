@@ -42,6 +42,24 @@ CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
     CB_CHECK(judged > static_cast<int>(kPrograms * switches.size() * 9 / 10));
 });
 
+// The stack in a segment of its own, as a library's caller has it.
+CB_TEST("compiler_run.the_stack_may_be_another_segment", [] {
+    constexpr std::uint32_t kPrograms = 40;
+    const std::vector<std::string> switches{"/AMw /G2s /Oxs", "/AMw /G3s /Oxsh", "/AMw /G2sw /Ox"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const auto seed = static_cast<std::uint32_t>(4'000'000 + i / switches.size());
+        const run::Verdict v = run::difference(run::random_program(seed, true), switches[i % switches.size()]);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(switches[i % switches.size()] + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
 // The code that is made shorter than Microsoft's (/Oxsh, a switch of ours alone), for C with far pointers taken apart and copies of parameters.
 CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
     constexpr std::uint32_t kPrograms = 40;

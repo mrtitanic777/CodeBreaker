@@ -143,6 +143,7 @@ struct GatePrint {
     std::int64_t result = 0;
     std::optional<std::string> result_place;                       // four bytes that are a far pointer to one of the module's functions, or to its data beside the code
     bool low_word_only = false;                                    // four bytes, DX as it came in: SETUPX's 24:0000 answers 0Dh on a way that sets AX alone
+    std::optional<std::int64_t> frame_through_ds;                  // where it first read or wrote a place of its own frame through DS, its stack in another segment
     std::optional<std::int64_t> pop;                               // bytes the stack moved
     std::optional<std::array<bool, 3>> kept;                       // SI, DI, DS
 };

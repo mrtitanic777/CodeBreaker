@@ -460,7 +460,7 @@ private:
             for (const Variable& v : variables_)
                 if (v.type == t && pick(2)) a = v.name;
             if (a.empty() && pick(2)) a = address_of_own(t);
-            if (a.empty()) a = is_pointer(t) ? argument(t) : value(1);
+            if (a.empty()) a = is_pointer(t) || t == "FN" ? argument(t) : value(1);
             arguments += (arguments.empty() ? "" : ", ") + a;
         }
         if (depth_calls_ >= 2) {   // (a function calls few others: the work would double with each)

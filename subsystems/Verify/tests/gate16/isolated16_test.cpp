@@ -128,6 +128,51 @@ CB_TEST("verify.isolated16.every_function_beside_itself_and_beside_another_is_th
     iso_compare("unknown name", gate.check(iso_module(), own, odd, options), iso_golden().at("cases").at("unknown"));
 });
 
+// A text of up to 64 characters copied to sixteen bytes of the frame, unless there is none. One with no end runs over the return address: that excuses nothing (NETDI's 36:3148 and
+// 5:12A8, whose C had the frame in DS).
+CB_TEST("verify.isolated16.a_text_that_overruns_the_frame_excuses_nothing", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    struct Copy {
+        bool through_ds = false;   // the frame's bytes written in DS
+        bool ends = true;          // it stops at the text's end
+        bool once = false;         // it copies one character
+    };
+    const auto module_of = [&](const std::string& label, const Copy& copy) {
+        // enter 10h, 0 / push si / cmp word [bp+8], 0 / jz done / les si, [bp+6] / lea bx, [bp-10h] / mov cx, 40h / again: mov al, es:[si] / mov ss:[bx], al /
+        // inc si / inc bx / or al, al / jz done / loop again / done: xor ax, ax / pop si / leave / retf 4
+        Bytes code{0xC8, 0x10, 0, 0, 0x56, 0x83, 0x7E, 0x08, 0, 0x74, 0x17, 0xC4, 0x76, 0x06, 0x8D, 0x5E, 0xF0, 0xB9, 0x40, 0, 0x26, 0x8A, 0x04, 0x36, 0x88, 0x07,
+                   0x46, 0x43, 0x0A, 0xC0, 0x74, 0x02, 0xE2, 0xF2, 0x33, 0xC0, 0x5E, 0xC9, 0xCA, 0x04, 0};
+        if (copy.through_ds) code[23] = 0x3E;
+        if (!copy.ends) code[28] = 0x0C, code[29] = 0x01;     // or al, 1
+        if (copy.once) code[32] = 0x90, code[33] = 0x90;
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _text\n");
+        return file;
+    };
+    const auto judge = [&](const sfs::path& original, const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("text", IsolatedTables::Function{4, true});
+        options.tables->place["text"] = {4, 0x13A};
+        return gate.check(original, ours.parent_path(), {"text"}, options).at(0);
+    };
+    const sfs::path ending = module_of("ending", {}), endless = module_of("endless", {.ends = false});
+    CB_CHECK(judge(ending, ending).verdict == store::Verdict::Equivalent);
+    CB_CHECK(judge(ending, module_of("ending_ds", {.through_ds = true})).verdict == store::Verdict::Divergent);
+    CB_CHECK(judge(endless, module_of("endless_ds", {.through_ds = true, .ends = false})).verdict != store::Verdict::Equivalent);
+    // (it returns where there is no text, and goes another way on every text: nothing was seen of that way)
+    const Isolated16Answer once = judge(endless, module_of("once", {.ends = false, .once = true}));
+    CB_CHECK_EQ(std::string(word(once.verdict)) + " " + once.why.substr(0, 31), "inconclusive not judged: overruns its frame:");
+});
+
 CB_TEST("verify.isolated16.the_work_is_shared_over_threads_and_the_answers_come_in_the_order_asked", [] {
     IsoWorld w;
     const Isolated16 gate(w.spec());
@@ -248,6 +293,13 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c.exit = "fault";
     CB_CHECK_EQ(gate_difference(a, c).value(), "ends: original ret, ours fault");
     c = b;
+    // its frame used through DS, by ours alone
+    c.frame_through_ds = 0xFE82;
+    CB_CHECK_EQ(gate_difference(a, c).value(), "uses its frame through DS: ours at DS:fe82, the original never");
+    a.frame_through_ds = 0xFEA0;
+    CB_CHECK(!gate_difference(a, c).has_value());
+    a.frame_through_ds.reset();
+    c = b;
     a.calls = {"x()", "y()", "z()"};
     c.calls = {"x()", "w()"};
     CB_CHECK_EQ(gate_difference(a, c).value(), "calls: original [y(), z()], ours [w()]");
@@ -353,6 +405,26 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c.interrupts[1].registers[5] = "100";
     a.interrupts[0].entered = 0;   // (the original put it there for the first)
     CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 21h: original DI = 0, ours 100");
+});
+
+// BX beside ES is an offset only where the build set ES for the interrupt: left holding the stack's selector, it made BX = 0 a place in the stack.
+CB_TEST("verify.isolated16.an_interrupts_offset_is_told_with_the_segment_it_was_given", [] {
+    const auto bx = [](std::uint16_t set) {
+        auto t = std::make_shared<w16::Trace16>();
+        t->entry_regs.ds = 0x400;
+        t->entry_regs.ss = 0x330;
+        emulate::ImportHit hit;
+        hit.api = "INT 2Fh";
+        hit.interrupt = 0x2F;
+        hit.registers = {0x4A11, 0, 0, 0, 0, 0, 0x400, 0x330};
+        hit.registers_set = set;
+        t->imports_hit.push_back(hit);
+        emulate::Run run;
+        run.raw = std::shared_ptr<const w16::Trace16>(t);
+        return gate_print(run, false, 0, {}).interrupts.at(0).registers[1];
+    };
+    CB_CHECK_EQ(bx(0x03), "0");       // (AX and BX)
+    CB_CHECK_EQ(bx(0x83), "stack");   // (and ES)
 });
 
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {

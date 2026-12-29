@@ -78,6 +78,8 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   registers, and a caller made by another compiler would not agree with it.
   From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
   of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
+  With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
+  in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
