@@ -111,6 +111,13 @@ bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
                                       Expressions::For::Initializer));
         return true;
     }
+    // (extern "C" int x; says extern as well)
+    if (only_declares_ && !v->is_local && !of_class && v->storage == Storage::None && !unit_.defined.empty() &&
+        unit_.defined.back() == v) {
+        unit_.defined.pop_back();
+        v->is_defined = false;
+        v->storage = Storage::Extern;
+    }
     if (!v->is_defined && !v->is_local) return true; // extern
     if (v->type->kind == TypeKind::Reference) {
         unit_.diagnostics.error(v->at, 2530, "'" + *v->name + "' : references must be initialized");

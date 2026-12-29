@@ -195,6 +195,19 @@ template <class Make> Expression* Lowering::with_temporaries(Expression*, const 
     return c_.comma(c_.comma(c_.assign(c_.name(kept), e), ends), c_.load(c_.name(kept)));
 }
 
+// Whether something in it is made that has to go again.
+bool Lowering::makes_objects(const Expression* e) {
+    bool found = false;
+    const std::function<void(Expression*&)> look = [&](Expression*& part) {
+        found |= part->kind == ExpressionKind::Temporary || part->kind == ExpressionKind::Construct ||
+                 (part->type && part->type->is_class() && part->kind == ExpressionKind::Call);
+        if (!found) for_each_part(*part, look);
+    };
+    auto* all = const_cast<Expression*>(e);
+    look(all);
+    return found;
+}
+
 Expression* Lowering::whole(Expression* e, As as) {
     if (auto* const w = front::as<WithTemporariesExpression>(e)) e = w->value;
     c_.at_ = e->at;
@@ -204,6 +217,10 @@ Expression* Lowering::whole(Expression* e, As as) {
     case As::Place: return c_.at(with_temporaries(e, [&] { return c_.address(place(e)); }));
     case As::Value: break;
     }
+    // (what is only read from a place stays there)
+    if (const auto* const c = front::as<CastExpression>(e);
+        c != nullptr && c->cast == CastKind::LvalueToValue && e->type->is_class() && !makes_objects(e))
+        return value(e);
     if (c_.type(e->type)->is_class()) {
         // (a value of several words is in a variable, or is put into one that lives on)
         VariableDeclaration* const v = c_.temporary(e->type.type);
@@ -364,7 +381,10 @@ Expression* Lowering::value(Expression* e) {
         --conditional_;
         return plain();
     }
-    case ExpressionKind::Call: return called(static_cast<CallExpression*>(e), nullptr);
+    case ExpressionKind::Call:
+        // (a pointer to a member can be a record)
+        if (c_.type(e->type)->is_class()) return c_.load(as_temporary(e));
+        return called(static_cast<CallExpression*>(e), nullptr);
     case ExpressionKind::Cast: {
         auto* const c = static_cast<CastExpression*>(e);
         const Type* const to = e->type.type;

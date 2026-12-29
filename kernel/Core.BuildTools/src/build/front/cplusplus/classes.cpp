@@ -691,7 +691,9 @@ bool Cplusplus::read_linkage(Parser& p) {
         while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
         p.expect(Mark::RightBrace);
     } else {
+        const bool outer = std::exchange(only_declares_, true);
         p.parse_external_declaration();
+        only_declares_ = outer;
     }
     linkage_ = before;
     return true;

@@ -141,6 +141,7 @@ private:
     Expression* put(const Again& where, QualifiedType type, Expression* e);
     // The whole of an expression, its temporaries destroyed at its end.
     enum class As : std::uint8_t { Value, Effect, Place, Test };
+    static bool makes_objects(const Expression* e);
     Expression* whole(Expression* e, As as);
     Expression* whole_put(const Again& where, QualifiedType type, Expression* e);
     Expression* put_base(const Again& where, const Type* type, Expression* e);

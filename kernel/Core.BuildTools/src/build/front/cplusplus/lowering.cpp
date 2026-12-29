@@ -1020,8 +1020,7 @@ void Lowering::unit_ended() {
             need(*f);
             function(*f);
         } else if (auto* const v = as<VariableDeclaration>(d)) {
-            // (a constant without another module that sees it goes when nobody names it; so does nothing else)
-            variable(*v);
+            if (!v->is_local) variable(*v); // (one in a function comes with it)
         }
     }
     while (!wanted_.empty()) {

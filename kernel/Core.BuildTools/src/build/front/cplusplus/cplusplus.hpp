@@ -145,6 +145,7 @@ private:
     bool makes_c_;
     std::unique_ptr<Semantics> semantics_;
     Linkage linkage_ = Linkage::Cpp;
+    bool only_declares_ = false; // extern "C" without braces
 
     // Behind `A::` in a declarator names are looked up in A first.
     Scope* declared_in_ = nullptr;   // A's
