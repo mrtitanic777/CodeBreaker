@@ -160,7 +160,7 @@ public:
         out_.is_one_segment = is_tiny;
 
         std::vector<std::string> d;
-        d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
+        d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink, unusedcomdats") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {
