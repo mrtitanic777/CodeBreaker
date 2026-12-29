@@ -1,6 +1,7 @@
 #include "build/front/link_command.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <format>
@@ -51,6 +52,30 @@ std::optional<std::uint32_t> number_of(std::string_view s) {
     return v;
 }
 
+// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
+std::string description_of(std::string_view definitions) {
+    std::string out;
+    while (!definitions.empty()) {
+        const std::size_t end = std::min(definitions.find('\n'), definitions.size());
+        std::string_view line = definitions.substr(0, end);
+        definitions.remove_prefix(std::min(end + 1, definitions.size()));
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        constexpr std::string_view kSpace = " \t", kWord = "description";
+        const auto skip_space = [&] { line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size())); };
+        skip_space();
+        if (lower_case(line.substr(0, kWord.size())) != kWord) continue;
+        line.remove_prefix(kWord.size());
+        if (!line.empty() && kSpace.find(line[0]) == std::string_view::npos && line[0] != '\'' && line[0] != '"') continue;
+        skip_space();
+        if (line.starts_with('\'') && line.rfind('\'') != 0) out = line.substr(1, line.rfind('\'') - 1);
+        else out = line.substr(0, line.find(';'));
+    }
+    return out;
+}
+
+// An object file with this among its constants.
+std::vector<std::uint8_t> object_of_constants(std::string_view text);
+
 std::string in_marks(std::string_view name) { return "'" + std::string(name) + "'"; }
 
 class Planning {
@@ -72,7 +97,12 @@ public:
             return again;
         });
         if (definitions_.empty()) definitions_ = command_.link.definitions;
-        if (!definitions_.empty()) read_definitions();
+        if (!definitions_.empty()) {
+            const std::size_t before = out_.said.size();
+            read_definitions();
+            if (out_.said.size() != before) error(1141, "failure during build of exports file");
+        }
+        look_at_objects();
         if (objects_.empty()) error(1561, "entry point must be defined");
         names();
 
@@ -100,6 +130,11 @@ public:
         if (!out_.import_list.empty()) d.push_back("option impfile=" + in_marks(out_.import_list));
         d.insert(d.end(), more_.begin(), more_.end());
         for (const std::string& o : objects_) d.push_back("file " + in_marks(o));
+        if (!description_.empty()) {
+            constexpr const char* kObject = "description.obj";       // in memory only
+            d.push_back("file " + in_marks(kObject));
+            out_.files.emplace_back(kObject, object_of_constants(description_));
+        }
         for (const std::string& f : folders) d.push_back("libpath " + in_marks(f));
         for (const std::string& l : libraries_)
             if (!read_(l) && std::ranges::none_of(folders, [&](const std::string& f) { return read_(f + "/" + l).has_value(); })) error(1104, "cannot open file \"" + l + "\"");
@@ -109,7 +144,36 @@ public:
     }
 
 private:
-    void error(int number, const std::string& text) { out_.said.push_back("LINK : error LNK" + std::to_string(number) + ": " + text); }
+    void error(int number, const std::string& text, const std::string& in = "LINK") { out_.said.push_back(in + " : error LNK" + std::to_string(number) + ": " + text); }
+    void warning(int number, const std::string& text, const std::string& in = "LINK") { out_.warnings.push_back(in + " : warning LNK" + std::to_string(number) + ": " + text); }
+
+    // What is no object file at all is not for the linker.
+    void look_at_objects() {
+        for (const std::string& o : objects_) {
+            const auto bytes = read_(o);
+            if (!bytes) continue;           // (the linker says so)
+            constexpr std::uint32_t kCoff = 0x14C, kOmf = 0x80, kOmfLibrary = 0xF0;
+            constexpr std::size_t kHeader = 20, kSymbol = 18;
+            const std::uint32_t first = number_at(*bytes, 0, 1);
+            const bool is_coff = bytes->size() >= kHeader && number_at(*bytes, 0, 2) == kCoff;
+            if (!is_coff && first != kOmf && first != kOmfLibrary && !bytes->starts_with("!<arch>\n")) {
+                error(1136, "invalid or corrupt file", o);
+            } else if (const std::uint64_t names = number_at(*bytes, 8, 4) + std::uint64_t{kSymbol} * number_at(*bytes, 12, 4); is_coff && names > bytes->size()) {
+                error(1106, std::format("invalid file or disk full: cannot seek to 0x{:X}", names), o);
+            }
+        }
+    }
+    // major[.minor]
+    static bool is_version(std::string_view s) {
+        const std::size_t dot = std::min(s.find('.'), s.size());
+        const auto is_number = [](std::string_view n) { return !n.empty() && n.find_first_not_of("0123456789") == std::string_view::npos; };
+        return is_number(s.substr(0, dot)) && (dot == s.size() || is_number(s.substr(dot + 1)));
+    }
+    void check_version(std::string& version) {
+        if (is_version(version)) return;
+        warning(4010, "invalid version number " + version + "; default version assumed");
+        version.clear();
+    }
     void option(const std::string& text) { more_.push_back("option " + text); }
 
     // reserve[,commit], both in full double words; a heap is a page at least
@@ -136,8 +200,14 @@ private:
         const std::string name = lower_case(std::string_view(a).substr(1, colon - 1)), value = colon < a.size() ? a.substr(colon + 1) : "";
         const auto number = [&](std::string_view s) {
             const auto n = number_of(s);
-            if (!n) error(1117, "syntax error in option \"" + a.substr(1) + "\"");
+            if (!n) error(1147, "invalid number specified with option \"" + a + "\"");
             return n.value_or(0);
+        };
+        const auto wrong = [&] { error(1117, "syntax error in option \"" + a.substr(1) + "\""); };
+        const auto check_sizes = [&] {
+            const std::size_t comma = std::min(value.find(','), value.size());
+            if (comma != 0) number(std::string_view(value).substr(0, comma));
+            if (comma < value.size()) number(std::string_view(value).substr(comma + 1));
         };
         // reserve[,commit]
         if (name == "out") program_ = value;
@@ -145,26 +215,39 @@ private:
         else if (name == "entry") entry_ = value;
         else if (name == "noentry") has_entry_ = false;
         else if (name == "base") base_ = number(value);
-        else if (name == "stack") sizes("stack", "stack", value);
-        else if (name == "heap") sizes("heapsize", "heap", value);
+        else if (name == "stack") check_sizes(), sizes("stack", "stack", value);
+        else if (name == "heap") check_sizes(), sizes("heapsize", "heap", value);
         else if (name == "def") definitions_ = value;
         else if (name == "export") export_of(value);
         else if (name == "implib") out_.import_library = value;
         else if (name == "nodefaultlib" && value.empty()) option("nodefaultlibs");
         else if (name == "nodefaultlib") more_.push_back("disable library " + in_marks(value));
-        else if (name == "defaultlib") libraries_.push_back(value);
+        else if (name == "defaultlib") {
+            for (std::size_t at = 0; at <= value.size();) {
+                const std::size_t end = std::min(value.find(',', at), value.size());
+                if (end > at) libraries_.push_back(value.substr(at, end - at));
+                at = end + 1;
+            }
+        }
         else if (name == "include") more_.push_back("reference " + in_marks(value));
         else if (name == "map") map_ = value;
-        else if (name == "align") option("objalign=" + std::to_string(number(value)));
-        else if (name == "version") option("version=" + value);
-        else if (name == "force") {
+        else if (name == "align") {
+            const std::uint32_t n = number(value);
+            if (std::has_single_bit(n)) option("objalign=" + std::to_string(n));
+            else warning(4043, "invalid /ALIGN value " + value + " (must be power of 2); assumed default");
+        } else if (name == "version") {
+            std::string version = value;
+            check_version(version);
+            if (!version.empty()) option("version=" + version);
+        } else if (name == "force") {
             const std::string which = lower_case(value);
+            if (!which.empty() && which != "multiple" && which != "unresolved") return wrong();
             if (which != "multiple") option("undefsok");
             if (which != "unresolved") takes_two_ = true;
         } else if (name == "opt") {
             const std::string which = lower_case(value);
             if (which == "ref" || which == "noref") leaves_out_ = which == "ref";
-            else error(1117, "syntax error in option \"" + a.substr(1) + "\"");
+            else wrong();
         } else if (name == "debug") {
             is_debugged_ = true;
         }
@@ -172,36 +255,53 @@ private:
         else if (name == "subsystem") subsystem(value);
         else if (name == "section") {
             const std::size_t comma = std::min(value.find(','), value.size());
-            section(value.substr(0, comma), comma < value.size() ? value.substr(comma + 1) : "");
+            if (comma == 0) return wrong();
+            if (!section(value.substr(0, comma), comma < value.size() ? value.substr(comma + 1) : "")) error(1137, "invalid argument specified with /SECTION");
         }
         else if (name == "machine") {
             const std::string m = lower_case(value);
-            if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option \"" + a.substr(1) + "\"");
+            if (m == "mips" || m == "m68k") error(1117, "option \"" + a.substr(1) + "\" is not supported");
+            else if (m != "ix86" && m != "i386" && m != "x86") warning(4012, "invalid value \"" + value + "\", must be IX86, MIPS, or M68K; option ignored");
         } else if (name == "incremental") {
-            is_incremental_ = lower_case(value) != "no";       // (nothing is left out then, and that is all of it here)
-        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "verbose" && name != "release" && name != "warn") {
+            const std::string which = lower_case(value);
+            if (!which.empty() && which != "yes" && which != "no") return wrong();
+            is_incremental_ = which != "no";       // (nothing is left out then, and that is all of it here)
+        } else if (name == "release") {
+            option("checksum");
+        } else if (static const std::set<std::string> kNotYet = {"comment", "driver", "exetype", "mac", "macdata", "macres", "merge", "order", "profile", "stub", "vxd"}; kNotYet.contains(name)) {
+            // (LINK does something with them that this one does not)
+            error(1117, "option \"" + a.substr(1) + "\" is not supported");
+        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "verbose" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
     }
 
-    // R, W, E, S; D: thrown away once it was loaded
-    void section(const std::string& name, const std::string& letters, bool is_known = true) {
+    // R, W, E, S; D: thrown away once it was loaded. (LINK 2.50 takes K, L and P, too, and does nothing.) False: something else is among them.
+    bool section(const std::string& name, const std::string& letters) {
         std::uint32_t flags = 0;
         for (const char c : lower_case(letters)) {
-            const std::uint32_t f = c == 'r' ? 0x40000000u : c == 'w' ? 0x80000000u : c == 'e' ? 0x20000000u : c == 's' ? 0x10000000u : c == 'd' ? 0x02000000u : 0;
-            is_known &= f != 0;
+            const std::uint32_t f = c == 'r' ? 0x40000000u : c == 'w' ? 0x80000000u : c == 'e' ? 0x20000000u : c == 's' ? 0x10000000u : c == 'd' ? 0x02000000u : c == 'x' ? 0x00040000u : 0;
+            if (f == 0 && c != 'k' && c != 'l' && c != 'p') return false;
             flags |= f;
         }
-        if (name.empty() || !is_known) return error(1118, "syntax error in \"SECTIONS\" statement");
         more_.push_back(std::format("option sectionflags={}", in_marks(std::format("{}:{:X}", name, flags))));
+        return true;
     }
 
     void subsystem(const std::string& value) {
         const std::size_t comma = std::min(value.find(','), value.size());
         subsystem_ = lower_case(std::string_view(value).substr(0, comma));
-        if (comma < value.size()) version_ = value.substr(comma + 1);
-        if (subsystem_ != "console" && subsystem_ != "windows" && subsystem_ != "native") error(1146, "invalid argument '" + value + "' specified with /SUBSYSTEM");
+        if (comma < value.size()) {
+            version_ = value.substr(comma + 1);
+            check_version(version_);
+        }
+        if (subsystem_ == "posix") {
+            error(1117, "option \"subsystem:" + value + "\" is not supported");
+        } else if (subsystem_ != "console" && subsystem_ != "windows" && subsystem_ != "native") {
+            warning(4011, "unknown subsystem " + subsystem_ + "; default assumed");
+            subsystem_.clear();
+        }
     }
 
     // name[=internal][,@ordinal[,NONAME]][,DATA]
@@ -224,10 +324,14 @@ private:
         bool is_private = false, has_name = true;
         for (std::size_t i = 1; i < words.size(); ++i) {
             const std::string w = lower_case(words[i]);
-            if (w.starts_with('@')) ordinal = "." + std::to_string(number_of(std::string_view(w).substr(1)).value_or(0));
+            if (w.starts_with('@')) {
+                const auto n = number_of(std::string_view(w).substr(1));
+                if (!n) error(1119, "invalid ordinal number \"" + words[i].substr(1) + "\"", definitions_.empty() ? "LINK" : definitions_);
+                ordinal = "." + std::to_string(n.value_or(0));
+            }
             else if (w == "noname") has_name = false;
             else if (w == "private") is_private = true;
-            else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1107, "invalid module-definition statement: '" + words[i] + "'");
+            else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1122, "invalid keyword \"" + words[i] + "\"", definitions_.empty() ? "LINK" : definitions_);
         }
         std::string d = "export " + in_marks(name) + ordinal;
         if (!internal.empty()) d += "=" + in_marks(internal);
@@ -240,6 +344,7 @@ private:
     void read_definitions() {
         const auto text = read_(definitions_);
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
+        description_ = description_of(*text);
         std::string part;
         for (std::vector<std::string>& l : lines_of_definitions(*text)) {
             if (l.empty()) continue;
@@ -250,7 +355,9 @@ private:
                 l.erase(l.begin());
                 if (l.empty() && part != "library") continue;
             }
-            if (part == "exports") {
+            if (part.empty()) {
+                warning(4017, l[0] + " statement not supported; ignored", definitions_);
+            } else if (part == "exports") {
                 put_export(l);
             } else if (part == "name" || part == "library") {
                 if (part == "library") is_library_ = true;
@@ -263,7 +370,7 @@ private:
             } else if (part == "version") {
                 option("version=" + l[0]);
             } else if (part == "description") {
-                // (LINK puts it among the constants, where nobody reads it)
+                // (description_of)
             } else if (part == "subsystem") {
                 subsystem(l[0]);
             } else if (part == "sections" || part == "segments") {
@@ -278,7 +385,7 @@ private:
                     else if (kOf16Bits.contains(w)) out_.said.push_back(definitions_ + " : warning LNK4017: " + l[i] + " statement not supported; ignored");
                     else is_known = false;
                 }
-                section(l[0], letters, is_known);
+                if (!is_known || !section(l[0], letters)) error(1118, "syntax error in \"SECTIONS\" statement", definitions_);
             } else if (part != "exetype" && part != "code" && part != "data" && part != "protmode") {
                 // (those are of 16 bits: LINK passes them over with a warning)
                 error(1107, "module-definition statement not taken: '" + part + "'");
@@ -325,6 +432,7 @@ private:
         if (!has_entry_) return with_subsystem("", own);
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
+        if (subsystem_ == "native") return "_NtProcessStartup";
         if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or it is missing, and the linker says so)
         return with_subsystem(own, own);
     }
@@ -337,7 +445,7 @@ private:
     const ReadFile& read_;
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
-    std::string program_, definitions_, resources_, entry_, subsystem_, version_;
+    std::string program_, definitions_, resources_, entry_, subsystem_, version_, description_;
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
     std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
@@ -480,6 +588,13 @@ SmallObject descriptor(const std::string& dll, const std::string& stem) {
     o.relocate(entry, 16, addresses, O::kWithoutBase);
     return o;
 }
+std::vector<std::uint8_t> object_of_constants(std::string_view text) {
+    constexpr std::uint32_t kConstants = 0x40000040, kAlign16 = 0x00500000;
+    SmallObject o;
+    o.section(".rdata", Bytes(text.begin(), text.end()), kConstants | kAlign16);
+    return o.bytes();
+}
+
 SmallObject last_descriptor() {
     SmallObject o;
     o.symbol("__NULL_IMPORT_DESCRIPTOR", o.section(".idata$3", Bytes(20), SmallObject::kData | SmallObject::kAlign4));

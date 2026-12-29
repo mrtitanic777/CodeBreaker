@@ -6,6 +6,7 @@
 #include "build/front/layout.hpp"
 #include "build/front/literals.hpp"
 #include "build/front/parser.hpp"
+#include "build/front/placing.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -742,7 +743,12 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
         changed.is_interrupt |= before->is_interrupt;
         if (now->rules == nullptr) changed.rules = before->rules;
         type.type = unit_.types.function(changed);
-        if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
+        // (measured with 1.52c and 2.0: in C each declaration must mean the same distance and convention, said or not)
+        const auto is_far = [&](const FunctionType& t) { return t.distance == Distance::Far || (t.distance == Distance::Default && unit_.target.far_code()); };
+        const bool is_the_same = unit_.target.is_cpp() || now->is_interrupt || before->is_interrupt ||
+                                 (is_far(*now) == is_far(*before) && convention_of(unit_, *now, d.name) == convention_of(unit_, *before, d.name));
+        if (!is_the_same) unit_.diagnostics.error(d.at, 2373, "'" + *d.name + "' : redefinition; different type modifiers");
+        else if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
         else f->type = type;
         if (s.storage == Storage::Static && f->storage != Storage::Static) f->storage = Storage::Static;
         f->is_implicit = false;

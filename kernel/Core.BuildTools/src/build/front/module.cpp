@@ -118,6 +118,7 @@ private:
         s.in_group = at(like).in_group;
         s.alignment = alignment;
         s.is_common = true;
+        s.turn = ++turns_;
         out_.sections.push_back(std::move(s));
         return static_cast<int>(out_.sections.size()) - 1;
     }
@@ -427,6 +428,7 @@ private:
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
         define(&f, in, start);
+        if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
         scope_tables_.clear();
         std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
@@ -718,6 +720,7 @@ private:
     std::map<std::pair<int, int>, int> tables_;                 // section_of_tables
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
+    int turns_ = 0;                                             // Section::turn
     std::map<std::string, Placed> pool_;                        // /Gf
     std::unordered_map<const TextExpression*, Placed> placed_texts_;   // before the function that has them (FunctionDeclaration::texts)
     std::map<const ValueDeclaration*, bool> failed_;

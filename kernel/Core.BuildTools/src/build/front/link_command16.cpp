@@ -128,6 +128,11 @@ public:
                 error(1093, objects_[i] + " : object file not found");
                 continue;
             }
+            // (OMF, a library of it, or what a compiler of 32 bits made: anything else is not for the linker)
+            if (bytes->empty() || (*bytes)[0] == '\0' || std::string_view("\x80\xF0\x4C").find((*bytes)[0]) == std::string_view::npos) {
+                out_.said.push_back(objects_[i] + " : fatal error L1101: invalid object module");
+                continue;
+            }
             const ObjectFacts facts = facts_of(*bytes);
             is_windows |= facts.is_segmented;
             if (facts.has_text && !first_code) first_code = i;
@@ -250,10 +255,14 @@ private:
         if (word.empty() || option.empty()) return warning(4017, given + " : unrecognized option name; option ignored");
         const auto number = [&] {
             const auto n = number_of(value);
-            if (!n) error(1003, given + " : invalid numeric value");
+            if (!n) error(1004, given.substr(1) + " : invalid numeric value");
             return n.value_or(0);
         };
-        if (option == "STACK") stack_ = number();
+        if (option == "STACK") {
+            constexpr std::uint32_t kMost = 0xFFFE;
+            stack_ = value.empty() ? kMost + 1 : number();
+            if (stack_ > kMost) error(1006, given.substr(1) + " : stack size exceeds 64K-2");
+        }
         else if (option == "ALIGNMENT") alignment_ = number();
         else if (option == "MAP") map_ = map_ ? map_ : std::string();
         else if (option == "TINY") is_tiny_ = true;

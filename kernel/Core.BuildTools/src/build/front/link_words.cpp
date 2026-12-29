@@ -1,5 +1,7 @@
 #include "build/front/link_words.hpp"
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -40,6 +42,8 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (const auto library = between(line, "W1008: cannot open ", " : ")) return missing_library(*library);
             if (const auto object = between(line, "E2008: cannot open ", " : ")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
+            if (const auto made = between(line, "E3008: cannot open ", " : "); made && !is_16_) return "LINK : error LNK1104: cannot open file \"" + *made + "\"\n";
+            if (!is_16_ && line.find(": exported symbol ") != std::string::npos && line.ends_with(" not found")) continue;      // (said once more as a missing name)
             if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
                 has_start_ = false;
                 continue;
@@ -120,5 +124,15 @@ private:
 }  // namespace
 
 std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16) { return Translation(program, is_16).run(said); }
+
+int exit_code_of_link(const std::string& words) {
+    // (measured, each of them: the last error's place among LINK's messages)
+    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1120", 24}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1147", 43}, {"1169", 64}, {"1561", 94}};
+    constexpr std::string_view kError = " : error LNK";
+    const std::size_t at = words.rfind(kError);
+    if (at == std::string::npos) return 2;
+    const auto known = kCodes.find(std::string_view(words).substr(at + kError.size(), 4));
+    return known == kCodes.end() ? 2 : known->second;
+}
 
 }  // namespace cb::build::front

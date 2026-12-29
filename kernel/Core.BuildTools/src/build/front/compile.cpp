@@ -27,6 +27,7 @@ public:
         }
         for (const CommandLine::Source& s : command_.sources) one(s);
         if (result_.exit_code == 0 && !command_.only_compiles && command_.action == CommandLine::Action::Compile) link();
+        if (result_.exit_code != 0 && command_.link.is_called_itself && !command_.target.is_16()) result_.exit_code = exit_code_of_link(result_.out);
         return std::move(result_);
     }
 
