@@ -243,10 +243,12 @@ arrays_filled.c	/AL /G2s /Oxs	f1
 arrays_filled.c	/AL /G2s /Oxs	f3
 arrays_in_loops.c	/AM /G2s /Oxs	a3
 arrays_in_loops.c	/AM /G2s /Oxs	a4
+arrays_in_loops.c	/AM /G2s /Oxs	a6
 arrays_in_loops.c	/AM /G2s /Oxs	a7
 arrays_in_loops.c	/AM /G2s /Oxs	a8
 arrays_in_loops.c	/AM /G2s /Oxs	a9
 arrays_in_loops.c	/AM /G2s /Oxs	b4
+arrays_in_loops.c	/AM /G2s /Oxs	b5
 arrays_in_loops.c	/AM /G2s /Oxs	b6
 arrays_in_loops.c	/AM /G2s /Oxs	b7
 arrays_in_loops.c	/AM /G2s /Oxs	b8
@@ -258,10 +260,12 @@ arrays_in_loops.c	/AM /G2s /Oxs	d9
 arrays_in_loops.c	/AM /G2s /Oxs	e5
 arrays_in_loops.c	/AM /G2sw /Ox	a3
 arrays_in_loops.c	/AM /G2sw /Ox	a4
+arrays_in_loops.c	/AM /G2sw /Ox	a6
 arrays_in_loops.c	/AM /G2sw /Ox	a7
 arrays_in_loops.c	/AM /G2sw /Ox	a8
 arrays_in_loops.c	/AM /G2sw /Ox	a9
 arrays_in_loops.c	/AM /G2sw /Ox	b4
+arrays_in_loops.c	/AM /G2sw /Ox	b5
 arrays_in_loops.c	/AM /G2sw /Ox	b6
 arrays_in_loops.c	/AM /G2sw /Ox	b7
 arrays_in_loops.c	/AM /G2sw /Ox	b8
@@ -274,6 +278,8 @@ arrays_of_the_module.c	/AM /G2s /Oxs	a1
 arrays_of_the_module.c	/AM /G2s /Oxs	a2
 arrays_of_the_module.c	/AM /G2s /Oxs	a3
 arrays_of_the_module.c	/AM /G2s /Oxs	a5
+arrays_of_the_module.c	/AM /G2s /Oxs	a6
+arrays_of_the_module.c	/AM /G2s /Oxs	a7
 arrays_of_the_module.c	/AM /G2s /Oxs	b1
 arrays_of_the_module.c	/AM /G2s /Oxs	b2
 arrays_of_the_module.c	/AM /G2s /Oxs	b3
@@ -294,6 +300,8 @@ arrays_of_the_module.c	/AM /G2sw /Ox	a1
 arrays_of_the_module.c	/AM /G2sw /Ox	a2
 arrays_of_the_module.c	/AM /G2sw /Ox	a3
 arrays_of_the_module.c	/AM /G2sw /Ox	a5
+arrays_of_the_module.c	/AM /G2sw /Ox	a6
+arrays_of_the_module.c	/AM /G2sw /Ox	a7
 arrays_of_the_module.c	/AM /G2sw /Ox	b1
 arrays_of_the_module.c	/AM /G2sw /Ox	b2
 arrays_of_the_module.c	/AM /G2sw /Ox	b3

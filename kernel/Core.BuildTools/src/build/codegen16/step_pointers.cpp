@@ -417,12 +417,13 @@ private:
         std::ranges::reverse(before);
         std::vector<Step>& body = f_.body;
         const auto at = [&](std::size_t s) { return body.begin() + static_cast<std::ptrdiff_t>(s); };
-        merge(steps, counts);
+        merge(steps);
+        const bool counted = counts_in_store(counts);
         if (goes_on) {
             goes_on->relation = Relation::Less;
             const std::vector<Uses> now = uses_in(0, body.size());
             const bool still = now[count].reads > 2;   // (its step and its test)
-            if (still) steps.insert(steps.begin(), counts);
+            if (still && !counted) steps.insert(steps.begin(), counts);
             Step again;
             again.kind = Step::Kind::Branch;
             again.repeats = true;
@@ -439,13 +440,28 @@ private:
             if (!still) body.erase(at(first));
             return;
         }
+        if (counted) body.erase(at(back_ - 1));
         body.insert(at(back_ - 1), steps.begin(), steps.end());
         body.insert(at(top_), before.begin(), before.end());
         top_ += before.size();
     }
 
+    // `p[i] = i; i++`, when nothing just before it asks for i: `p[i] = i++`.
+    bool counts_in_store(const Step& counts) {
+        const Step &last = f_.body[back_ - 2], &before = f_.body[back_ - 3];
+        if (back_ - 2 <= top_ + 1 || last.kind != Step::Kind::Evaluate || !last.value || last.value->op != Op::Assign) return false;
+        Node& value = *last.value->b;
+        if (value.op != Op::Load || value.is_volatile || read_local(value) != counter_ || mentions_counter(*last.value->a)) return false;
+        if (before.kind == Step::Kind::Evaluate && before.value && mentions_counter(*before.value)) return false;
+        const Type type = value.type;
+        value = *counts.value;
+        value.type = type;
+        value.old_value = true;
+        return true;
+    }
+
     // The steps that go into the last thing the loop does: `x = *p; p++` is `x = *p++`.
-    void merge(std::vector<Step>& steps, Step&) {
+    void merge(std::vector<Step>& steps) {
         Step& last = f_.body[back_ - 2];
         if (back_ - 2 <= top_ + 1 || last.kind != Step::Kind::Evaluate || !last.value || last.value->op == Op::Call) return;
         std::erase_if(steps, [&](const Step& s) {
