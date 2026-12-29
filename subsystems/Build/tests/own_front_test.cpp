@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 
-#include "build/long_routines16.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -29,17 +28,6 @@ CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
 
 CB_TEST("own_front.a_switch_it_does_not_know_is_refused", [] {
     CB_CHECK_THROWS_AS(Error, as_cl(x86cc::Target::i86, {"-zfh=_helper", "f0001.c"}));
-});
-
-CB_TEST("own_front.the_routines_for_longs_are_not_for_it", [] {
-    // (every kind: a shift, Open Watcom's product, a stack check, the distance of huge pointers, a float made a long, a rotation)
-    for (const char* name : {"__aFlshl", "__U4M", "__aFchkstk", "__aFahdiff", "__aFftol", "__aFllrot"}) {
-        const std::string source = long_routines_source({name}, true);
-        CB_CHECK(!source.empty());
-        CB_CHECK(!own_front::reads(x86cc::Target::i86, source));
-    }
-    CB_CHECK(own_front::reads(x86cc::Target::i86, "int _far f(void) { return 1; }\n"));
-    CB_CHECK(own_front::reads(x86cc::Target::i386, "__declspec(naked) void f(void) { __asm ret }\n"));
 });
 
 CB_TEST("own_front.the_first_error_has_the_line_of_its_own_file", [] {

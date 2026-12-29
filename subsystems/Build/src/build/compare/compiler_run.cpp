@@ -1080,10 +1080,15 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
     const Bytes object = fs::read_file(folder / "r.obj");
-    const std::set<std::string> missing = long_routines_missing({&object, 1});
+    std::set<std::string> missing = long_routines_missing({&object, 1});
     const std::string floats = float_routines(formats::omf::names_of(object).second);
+    const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
+    if (maker == MadeBy::OwnFront && !missing.empty()) {   // (as module builds do with it: by our assembler)
+        fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
+        link.insert(link.end(), {"file", "assembled.obj"});
+        missing.clear();
+    }
     if (!missing.empty() || !floats.empty()) {
-        const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
         fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats);
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
