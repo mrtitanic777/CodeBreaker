@@ -11,6 +11,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "formats/omf.hpp"
 #include "l2/l2.hpp"
 
 namespace {
@@ -203,6 +204,74 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
     const std::map<std::string, std::string> stems = {{"alpha", "s01/f1"}, {"beta", "s01/f2"}};
     CB_CHECK_EQ(name_of_stem("s01/f2", stems).value(), "beta");
     CB_CHECK(!name_of_stem("s02/f1", stems));
+});
+
+// A 16-bit object with one near call at 0 to `external`, its public there, and `size` bytes.
+Bytes mt_near_call(const std::string& symbol, const std::string& external, std::uint16_t size) {
+    namespace omf = formats::omf;
+    Bytes out;
+    const auto put = [&](std::uint8_t type, std::initializer_list<Bytes> parts) {
+        Bytes all;
+        for (const Bytes& p : parts) all.insert(all.end(), p.begin(), p.end());
+        const Bytes r = omf::record(type, all);
+        out.insert(out.end(), r.begin(), r.end());
+    };
+    put(0x80, {omf::name("t")});
+    put(0x96, {omf::name(""), omf::name("CODE4"), omf::name("MCODE")});
+    put(0x98, {Bytes{0x28, static_cast<std::uint8_t>(size & 0xFF), static_cast<std::uint8_t>(size >> 8), 2, 3, 1}});
+    put(0x8C, {omf::name(external), Bytes{0}});
+    put(0x90, {Bytes{0, 1}, omf::name(symbol), Bytes{0, 0, 0}});
+    put(0xA0, {Bytes{1, 0, 0, 0xE8, 0, 0}});
+    put(0x9C, {Bytes{0x84, 0x01, 0x56, 0x01}});   // self-relative, a word at 1, of external 1
+    put(0x8A, {Bytes{0}});
+    return out;
+}
+
+CB_TEST("build.module.a_near_call_across_the_end_of_its_segment_is_found", [] {
+    using namespace internal;
+    fs::ScopedTempDir dir("cb-module");
+    fs::write_file(dir.path() / "low.obj", mt_near_call("_low", "_high", 0x100));
+    fs::write_file(dir.path() / "middle.obj", mt_near_call("_middle", "_low", 0x7F90));
+    fs::write_file(dir.path() / "high.obj", mt_near_call("_high", "_middle", 0x10));
+    const std::string link = "format windows dll\nfile low.obj\nfile middle.obj\nfile high.obj\n";
+    const auto calls = near_across_the_end(dir.path(), link, "0004:0000      _low\r\n0004:0100*     _middle\r\n0004:8090+     _high\r\n");
+    CB_CHECK_EQ(calls.size(), std::size_t(1));
+    if (!calls.empty()) {
+        CB_CHECK_EQ(calls[0].stem, std::string("low"));
+        CB_CHECK_EQ(calls[0].at, 0u);
+        CB_CHECK_EQ(calls[0].symbol, std::string("_high"));
+    }
+    CB_CHECK(near_across_the_end(dir.path(), link, "0004:0000 _low\n0004:0100 _middle\n0004:7000 _high\n").empty());
+    CB_CHECK(near_across_the_end(dir.path(), link, "0004:0000 _low\n0004:0100 _middle\n0005:8090 _high\n").empty());
+});
+
+CB_TEST("build.module.the_fewest_functions_go_back_to_their_instructions", [] {
+    std::size_t left = 9;
+    const std::vector<std::string> got = internal::fewest_that_cover({{"a", "b"}, {"b"}, {}, {"c", "b"}, {"d"}}, left);
+    const std::vector<std::string> expected{"b", "d"};
+    CB_CHECK(got == expected);
+    CB_CHECK_EQ(left, std::size_t(1));
+    CB_CHECK(internal::is_without_room(internal::kAcrossTheEnd) && !internal::is_without_room("calls: original [], ours [f()]"));
+});
+
+CB_TEST("build.module.calls_across_the_end_are_only_counted_unless_asked_for", [] {
+    using namespace internal;
+    const std::vector<NearAcross> calls = {{"s04/f1", 4, 0x10, "_b"}, {"asm/frame04_00", 4, 0x20, "_a"}, {"asm/frame04_00", 4, 0x30, "_kept"}, {"s04/f3", 4, 0x40, "_kept"}};
+    const std::map<std::string, std::string> stems = {{"a", "s04/f1"}, {"b", "s04/f2"}, {"c", "s04/f3"}, {"kept", "asm/f4"}};
+    const std::map<std::string, std::string> symbols = {{"_a", "a"}, {"_b", "b"}, {"_c", "c"}, {"_kept", "kept"}};
+    const auto may_go = [](const std::string& n) { return n != "c"; };
+    {
+        const fs::ScopedEnv off("CB_NEAR_WRAPS", std::nullopt);
+        const AroundTheEnd got = around_the_end(calls, stems, symbols, may_go);
+        CB_CHECK(got.go_back.empty());
+        CB_CHECK_EQ(got.with_c, std::size_t(3));
+        CB_CHECK_EQ(got.left, std::size_t(0));
+    }
+    const fs::ScopedEnv on("CB_NEAR_WRAPS", "1");
+    const AroundTheEnd got = around_the_end(calls, stems, symbols, may_go);
+    CB_CHECK(got.go_back == std::vector<std::string>{"a"});
+    CB_CHECK_EQ(got.with_c, std::size_t(3));
+    CB_CHECK_EQ(got.left, std::size_t(1));
 });
 
 CB_TEST("build.module.a_name_without_a_place_is_told", [] {

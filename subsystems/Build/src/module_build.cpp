@@ -76,7 +76,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         return build(module, next);
     };
     if (!b.resident_overflow.empty()) {
-        say(log, std::format("{}: {} find no room in their segment as C: rebuilt from their instructions", b.name, b.resident_overflow.size()));
+        say(log, std::format("{}: {} have no place in their segment as C: rebuilt from their instructions", b.name, b.resident_overflow.size()));
         // (and the gate still runs on what is left as C, if this build was to run it: the overflow is found before the gate, and a build handed its gated set runs none)
         OrderedMap<std::string, std::string> merged = b.gated;
         for (const auto& [name, why] : b.resident_overflow) merged.insert_or_assign(name, why);
