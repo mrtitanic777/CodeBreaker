@@ -69,6 +69,7 @@ private:
     void function(FunctionDeclaration& f);
     void add_prologue(FunctionDeclaration& f, Statements& out);
     void variable(VariableDeclaration& v);
+    bool in_initializers_segment_ = false; // #pragma init_seg holds for the variable that is made
     // What a variable that lives as long as the program begins with, and what is done at its end.
     void dynamic_value(VariableDeclaration& v, Statements& made, Statements& gone);
     void split_constants(const Again& place, QualifiedType type, Initializer& i, Statements& made);

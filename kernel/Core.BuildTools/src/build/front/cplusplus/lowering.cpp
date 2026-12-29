@@ -1011,13 +1011,17 @@ void Lowering::variable(VariableDeclaration& v) {
     const Type* const code = c_.pointer_to(f->type);
     VariableDeclaration* const p = own_data("_$S" + std::to_string(c_.next_order()), code);
     p->storage = Storage::Static;
-    p->segment = unit_.arena.name(is_16 ? "XIFU" : ".CRT$XCU");
+    p->segment = in_initializers_segment_ ? unit_.initializers_segment : unit_.arena.name(is_16 ? "XIFU" : ".CRT$XCU");
     p->initializer = first(c_.address_of(f));
 }
 
 void Lowering::unit_ended() {
     const std::vector<ValueDeclaration*> defined = unit_.defined;
-    for (ValueDeclaration* const d : defined) {
+    for (std::size_t i = 0; i < defined.size(); ++i) {
+        ValueDeclaration* const d = defined[i];
+        // (before Visual C++ 4.0 the pragma holds for the whole file, wherever it stands)
+        in_initializers_segment_ =
+            unit_.initializers_segment != nullptr && (unit_.target.version < 1000 || i >= unit_.initializers_from);
         if (auto* const f = as<FunctionDeclaration>(d)) {
             // (one that is inline is there when it is called)
             if (f->is_inline && f->storage != Storage::Extern && !f->attributes.is_export) continue;

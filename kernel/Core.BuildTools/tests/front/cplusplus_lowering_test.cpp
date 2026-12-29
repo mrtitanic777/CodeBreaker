@@ -271,3 +271,20 @@ CB_TEST("front_cplusplus_lowering.a_thunk_with_an_ellipsis_leaves_the_arguments_
         std::string::npos);
     for (const int version : {800, 900, 1000}) CB_CHECK_EQ(through_the_generators(source, version), "a.cpp\n");
 });
+
+CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
+    // The segments the addresses of the functions stand in that make a and b, one after the other.
+    const auto segments = [](int version, const std::string& where) {
+        Reading r("struct A { A(); int k; }; A a;\n#pragma init_seg(" + where + ")\nA b;\n", target_of(version), true);
+        std::string all;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (d->kind == DeclarationKind::Variable && d->segment != nullptr) all += *d->segment + " ";
+        return all;
+    };
+    CB_CHECK_EQ(segments(800, "lib"), "XIFL XIFL ");
+    CB_CHECK_EQ(segments(800, "compiler"), "XIFM XIFM ");
+    CB_CHECK_EQ(segments(900, "lib"), ".CRT$XCL .CRT$XCL ");
+    CB_CHECK_EQ(segments(1000, "compiler"), ".CRT$XCU .CRT$XCC ");
+    CB_CHECK_EQ(segments(1000, "\"MINE\""), ".CRT$XCU MINE ");
+    CB_CHECK_EQ(Reading("#pragma init_seg(compiler)\n#pragma init_seg(lib)\n", target_of(900)).numbers(), "4074 2356");
+});

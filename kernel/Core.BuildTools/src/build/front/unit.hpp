@@ -34,6 +34,8 @@ struct Unit {
     Scope* file_scope;
     std::vector<ValueDeclaration*> defined;     // the functions and variables of the object file, in the order of the source
     std::vector<LinkerComment> comments;
+    Name initializers_segment = nullptr;        // #pragma init_seg: where the addresses of the functions stand that make the objects
+    std::size_t initializers_from = 0;          // how many of `defined` there were before it
     std::unordered_map<Name, const CallRules*> call_rules;      // #pragma aux with the name of a function or a variable
 };
 
