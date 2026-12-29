@@ -1649,8 +1649,8 @@ private:
     }
     void to_function(Node* n, const FunctionDeclaration* called) {
         n->a = code_address(called);
-        // (one that is defined further down is not known to be in this segment, nor one the linker may place anywhere)
-        n->same_segment = is_defined_before(called) && called->segment == function_.segment && !target_.functions_apart && !called->attributes.is_common;
+        // (also one defined further down; not one the linker may place anywhere)
+        n->same_segment = is_defined_here(called) && called->segment == function_.segment && !target_.functions_apart && !called->attributes.is_common;
     }
     void to_address(Node* n, const CallExpression* c) {
         n->a = value(c->function);
@@ -1840,13 +1840,7 @@ private:
             statement(all[i]);
         }
     }
-    bool is_defined_before(const FunctionDeclaration* called) const {
-        for (const ValueDeclaration* d : unit_.defined) {
-            if (d == called) return true;
-            if (d == &function_) return false;
-        }
-        return false;
-    }
+    bool is_defined_here(const FunctionDeclaration* called) const { return std::ranges::find(unit_.defined, static_cast<const ValueDeclaration*>(called)) != unit_.defined.end(); }
     // Four bytes of the frame a far address is put in, to call through.
     Node* call_place() {
         Local l;
