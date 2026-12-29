@@ -1546,6 +1546,10 @@ TREEPTR AsgnOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
         op2 = RValue( front, op2 );
         CheckParmAssign( front, typ, op2, 0, true );
         op2 = BaseConv( front, typ, op2 );
+#if _CPU == 386
+        if( ( opr == T_EQUAL || opr == T_ASSIGN_LAST ) && typ->decl_type == TYP_POINTER && TypeOf( op2 )->decl_type == TYP_POINTER && BaseOfPointer( front, typ ) != BaseOfPointer( front, TypeOf( op2 ) ) )
+            op2 = ChangeBase( front, op2, TypeOf( op2 ), typ );
+#endif
         op2 = BoolConv( front, typ, op2 );
         if( opr == T_ASSIGN_LAST )
             opr = T_EQUAL;
@@ -1978,6 +1982,10 @@ TREEPTR FixupAss( FrontRun& front, TREEPTR opnd, TYPEPTR newtyp )
     cnv = CnvTable[decl1][decl2];
     if( cnv == CER ) {
         return(  opnd  );
+#if _CPU == 386
+    } else if( cnv == P2P && typ->decl_type == TYP_POINTER && newtyp->decl_type == TYP_POINTER && BaseOfPointer( front, typ ) != BaseOfPointer( front, newtyp ) ) {
+        return( ChangeBase( front, opnd, typ, newtyp ) );
+#endif
     } else if( cnv == P2P ) {
         pointer_class     new_ptrclass;
         pointer_class     old_ptrclass;
