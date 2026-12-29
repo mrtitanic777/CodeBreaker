@@ -144,6 +144,18 @@ CB_TEST("front_lower_whole.a_loop_is_tested_at_its_end", [] {
     }
 });
 
+// An address with a product in it goes along with the loop's counter: no product is made in the loop.
+CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
+    const std::string inner = "extern double a[60][60], b[60][60]; double f(int i, int j) { double t = 0; int k; for (k = 0; k < 60; k++) t += a[i][k] * b[k][j]; return t; }";
+    const Made m = made_of(inner, {"/O2"});
+    CB_CHECK_EQ(std::ranges::count(m.code(), 0x69), 1);      // imul of i, in front of the loop
+    const std::string both = "struct r { double x, y; int k; }; extern struct r t[]; void f(int n) { int i; for (i = 0; i < n; i++) t[i].x += t[i].y * 0.5; }";
+    for (const char* how : {"/O2", "/O1"}) CB_CHECK(made_of(both, {how}).holds({0x83, 0xC0, 0x18}) || made_of(both, {how}).holds({0x83, 0xC1, 0x18}) || made_of(both, {how}).holds({0x83, 0xC2, 0x18}));
+    // (a counter that is changed in another way too stays as it is)
+    const std::string other = "struct r { double x, y; int k; }; extern struct r t[]; int g(int); void f(int n) { int i; for (i = 0; i < n; i++) { t[i].x += t[i].y * 0.5; i = g(i); } }";
+    CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));

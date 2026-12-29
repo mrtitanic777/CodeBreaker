@@ -52,7 +52,10 @@ public:
 
     Result run(std::string* steps) {
         is_shortened_ = why_not_shortened() == nullptr;
-        if (is_shortened_) turn_loops(f_);
+        if (is_shortened_) {
+            turn_loops(f_);
+            step_addresses(f_);
+        }
         labels_ = f_.labels;
         exit_ = labels_++;
         handler_ = labels_++;

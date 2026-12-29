@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace cb::build::codegen32::whole {
@@ -83,8 +85,14 @@ public:
     // Before step `at`: from what the statements in front of it say that come one after the other.
     Known(const Function& f, const Simple& simple, std::size_t at) : simple_(simple) {
         std::size_t from = at;
-        while (from > 0 && f.body[from - 1].kind == Kind::Evaluate) --from;
-        for (; from < at; ++from) done(*f.body[from].value);
+        while (from > 0 && (f.body[from - 1].kind == Kind::Evaluate || f.body[from - 1].kind == Kind::Branch)) --from;
+        for (; from < at; ++from)
+            if (f.body[from].kind == Kind::Evaluate) done(*f.body[from].value);
+            else forget(*f.body[from].value);
+    }
+    std::optional<std::int64_t> value_of(int local) const {
+        const auto k = numbers_.find(local);
+        return k == numbers_.end() ? std::nullopt : std::optional(k->second);
     }
     std::optional<std::int64_t> value_of(const Node& n) const {
         if (!is_small(n.type)) return std::nullopt;
@@ -119,11 +127,11 @@ private:
         }
         std::optional<std::int64_t> v;
         if (n.op == Op::Assign && simple_.of(n) >= 0) v = value_of(*n.b);
-        if (is_within(n, Op::RunCleanup)) numbers_.clear();
         forget(n);
         if (v) numbers_[simple_.of(n)] = *v;
     }
     void forget(const Node& n) {
+        if (n.op == Op::RunCleanup) numbers_.clear();
         if (n.op == Op::Assign || n.op == Op::Update) numbers_.erase(simple_.of(n));
         each_below(n, [&](const Node& x) { forget(x); });
     }
@@ -217,8 +225,250 @@ private:
     const Simple simple_;
 };
 
+// An address as a sum: of a name or a local's place, a number, and variables times numbers.
+struct Sum {
+    const Node* name = nullptr;
+    std::uint32_t number = 0;
+    std::map<int, std::uint32_t> variables;      // each with how many times
+
+    bool goes_with(const Sum& o) const {
+        const bool same = name == nullptr || o.name == nullptr ? name == o.name : name->op == o.name->op && name->local == o.name->local && name->symbol == o.name->symbol;
+        return same && variables == o.variables;
+    }
+    // Whether an instruction's operand can say it.
+    bool is_operand() const {
+        const auto scales = [](std::uint32_t by) { return by == 1 || by == 2 || by == 4 || by == 8; };
+        if (variables.size() > 2 || !std::ranges::all_of(variables, [&](const auto& v) { return scales(v.second); })) return false;
+        return variables.size() < 2 || (name == nullptr && (variables.begin()->second == 1 || variables.rbegin()->second == 1));
+    }
+};
+
+class Stepper {
+public:
+    explicit Stepper(Function& f) : f_(f) {}
+
+    void run() {
+        one_by_one();
+        // the innermost loops first: what is worked out in front of one is in the next one
+        for (std::set<int> done;;) {
+            const std::optional<Loop> loop = shortest(done);
+            if (!loop) return;
+            done.insert(f_.body[loop->begin].label);
+            if (can_be_changed(*loop)) step(*loop);
+        }
+    }
+
+private:
+    struct Loop {
+        std::size_t begin = 0, end = 0;      // its label, and what leads back to it
+    };
+    struct Use {
+        Node** at;
+        Sum sum;
+    };
+    static constexpr std::size_t kMost = 4;  // addresses for each loop: there are six registers
+
+    // The statements of `i++, j++` on their own.
+    void one_by_one() {
+        for (std::size_t at = 0; at < f_.body.size(); ++at)
+            while (f_.body[at].kind == Kind::Evaluate && f_.body[at].value->op == Op::Comma) {
+                Step first = f_.body[at];
+                first.value = f_.body[at].value->a;
+                f_.body[at].value = f_.body[at].value->b;
+                f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(at), first);
+            }
+    }
+    std::optional<Loop> shortest(const std::set<int>& done) const {
+        std::map<int, std::size_t> labels;
+        std::map<int, Loop> loops;
+        for (std::size_t at = 0; at < f_.body.size(); ++at) {
+            const Step& s = f_.body[at];
+            if (s.kind == Kind::Label) labels[s.label] = at;
+            if (s.kind != Kind::Jump && s.kind != Kind::Branch) continue;
+            const auto to = labels.find(s.label);
+            if (to != labels.end() && !done.contains(s.label)) loops[s.label] = {to->second, at};
+        }
+        std::optional<Loop> best;
+        for (const auto& [label, loop] : loops)
+            if (!best || loop.end - loop.begin < best->end - best->begin) best = loop;
+        return best;
+    }
+    // It is come to at its beginning only, or by the jump in front of that, and nothing in it can go on elsewhere by an exception.
+    bool can_be_changed(const Loop& loop) const {
+        std::set<int> inside;
+        for (std::size_t at = loop.begin; at <= loop.end; ++at) {
+            const Kind k = f_.body[at].kind;
+            if (k == Kind::Label) inside.insert(f_.body[at].label);
+            else if (k != Kind::Evaluate && k != Kind::Jump && k != Kind::Branch && k != Kind::Switch && k != Kind::Return) return false;
+        }
+        for (std::size_t at = 0; at < f_.body.size(); ++at) {
+            if (at >= loop.begin && at <= loop.end) continue;
+            const Step& s = f_.body[at];
+            if (std::ranges::any_of(s.cases, [&](const Case& c) { return inside.contains(c.label); })) return false;
+            const bool leads = s.kind == Kind::Jump || s.kind == Kind::Branch || s.kind == Kind::Switch || s.kind == Kind::EndCatch;
+            if (leads && inside.contains(s.label) && !(s.kind == Kind::Jump && at + 1 == loop.begin)) return false;
+        }
+        return true;
+    }
+
+    // What the loop does to its variables: 0 of one that it does not name; nothing when it is changed otherwise than by a number.
+    void find_changes(const Loop& loop, const Simple& simple) {
+        others_.clear();
+        for (std::size_t at = loop.begin; at <= loop.end; ++at)
+            if (const Node* n = f_.body[at].value; n != nullptr && !(f_.body[at].kind == Kind::Evaluate && step_of(*n, simple))) find_others(*n, simple);
+    }
+    void find_others(const Node& n, const Simple& simple) {
+        if ((n.op == Op::Assign || n.op == Op::Update) && simple.of(n) >= 0) others_.insert(simple.of(n));
+        each_below(n, [&](const Node& x) { find_others(x, simple); });
+    }
+    // Of a statement that adds a number to a variable: which one, and the number.
+    static std::optional<std::pair<int, std::uint32_t>> step_of(const Node& n, const Simple& simple) {
+        const int local = simple.of(n);
+        if (n.op != Op::Update || local < 0 || (n.type != Type::I32 && n.type != Type::U32) || (n.wide != Type::I32 && n.wide != Type::U32) || n.b->op != Op::Constant || !is_small(n.b->type)
+            || (n.binary != Op::Add && n.binary != Op::Sub)) return std::nullopt;
+        const auto by = static_cast<std::uint32_t>(as(n.b->type, n.b->value));
+        return std::pair(local, n.binary == Op::Add ? by : 0u - by);
+    }
+
+    bool add_up(const Node& n, std::uint32_t times, const Simple& simple, Sum& sum) const {
+        if (n.type != Type::I32 && n.type != Type::U32) return false;
+        const auto number_of = [](const Node* x) { return x->op == Op::Constant && is_small(x->type) ? std::optional(static_cast<std::uint32_t>(as(x->type, x->value))) : std::nullopt; };
+        switch (n.op) {
+        case Op::Constant: sum.number += times * static_cast<std::uint32_t>(n.value); return true;
+        case Op::GlobalAddress: case Op::LocalAddress:
+            if (sum.name != nullptr || times != 1) return false;
+            sum.name = &n;
+            sum.number += static_cast<std::uint32_t>(n.value);
+            return true;
+        case Op::Load: {
+            const int local = simple.of(n);
+            if (local < 0 || others_.contains(local)) return false;
+            if ((sum.variables[local] += times) == 0) sum.variables.erase(local);
+            return true;
+        }
+        case Op::Cast: return add_up(*n.a, times, simple, sum);
+        case Op::Add: return add_up(*n.a, times, simple, sum) && add_up(*n.b, times, simple, sum);
+        case Op::Sub: return add_up(*n.a, times, simple, sum) && add_up(*n.b, 0u - times, simple, sum);
+        case Op::Mul:
+            if (const auto by = number_of(n.b)) return add_up(*n.a, times * *by, simple, sum);
+            if (const auto by = number_of(n.a)) return add_up(*n.b, times * *by, simple, sum);
+            return false;
+        case Op::Shl:
+            if (const auto by = number_of(n.b); by && *by < 32) return add_up(*n.a, times << *by, simple, sum);
+            return false;
+        default: return false;
+        }
+    }
+    void find_uses(Node*& n, bool is_address, const Simple& simple, std::vector<Use>& uses) const {
+        if (n->op == Op::Add || n->op == Op::Sub) {
+            Sum sum;
+            if (add_up(*n, 1, simple, sum) && (is_address || sum.name != nullptr) && !sum.variables.empty()) {
+                if (!sum.is_operand()) uses.push_back({&n, sum});
+                return;
+            }
+        }
+        const bool of_place = n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update || n->op == Op::BitField;
+        for (Node** x : {&n->a, &n->b, &n->c})
+            if (*x != nullptr) find_uses(*x, of_place && x == &n->a, simple, uses);
+        for (Node*& x : n->arguments) find_uses(x, false, simple, uses);
+    }
+
+    void step(const Loop& loop) {
+        const Simple simple(f_);
+        find_changes(loop, simple);
+        std::vector<Use> uses;
+        for (std::size_t at = loop.begin; at <= loop.end; ++at)
+            if (f_.body[at].value != nullptr) find_uses(f_.body[at].value, false, simple, uses);
+        std::vector<std::vector<Use>> groups;
+        for (const Use& u : uses) {
+            const auto g = std::ranges::find_if(groups, [&](const std::vector<Use>& all) { return all[0].sum.goes_with(u.sum); });
+            if (g == groups.end()) groups.push_back({u});
+            else g->push_back(u);
+        }
+        // (what one address costs in front of the loop and at its step is won back by the second)
+        if (f_.favour_size) std::erase_if(groups, [](const std::vector<Use>& g) { return g.size() < 2; });
+        std::ranges::stable_sort(groups, [](const auto& a, const auto& b) { return a.size() > b.size(); });
+        if (groups.size() > kMost) groups.resize(kMost);
+        if (groups.empty()) return;
+
+        const std::size_t before = loop.begin > 0 && f_.body[loop.begin - 1].kind == Kind::Jump && goes_inside(loop, f_.body[loop.begin - 1].label) ? loop.begin - 1 : loop.begin;
+        const Known known(f_, simple, before);
+        std::vector<Step> first, body(f_.body.begin() + static_cast<std::ptrdiff_t>(before), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end) + 1);
+        std::vector<int> kept;
+        for (const std::vector<Use>& g : groups) {
+            kept.push_back(static_cast<int>(f_.locals.size()));
+            f_.locals.push_back({});
+            first.push_back(evaluate(f_.make(Op::Assign, Type::U32, place(kept.back()), sum_of(g[0].sum, known))));
+            for (const Use& u : g) {
+                const Type type = (*u.at)->type;
+                Node* now = f_.make(Op::Load, type, place(kept.back()));
+                const std::uint32_t further = u.sum.number - g[0].sum.number;
+                // (`body` has the same trees)
+                *u.at = further == 0 ? now : f_.make(Op::Add, type, now, f_.constant(type, static_cast<std::int32_t>(further)));
+            }
+        }
+        // (a use may be a statement's whole value)
+        for (std::size_t k = 0; k < body.size(); ++k) body[k].value = f_.body[before + k].value;
+        for (const Step& s : body) {
+            first.push_back(s);
+            if (s.kind != Kind::Evaluate) continue;
+            const auto change = step_of(*s.value, simple);
+            if (!change) continue;
+            for (std::size_t g = 0; g < groups.size(); ++g) {
+                const auto times = groups[g][0].sum.variables.find(change->first);
+                if (times == groups[g][0].sum.variables.end()) continue;
+                Node* n = f_.make(Op::Update, Type::U32, place(kept[g]), f_.constant(Type::U32, static_cast<std::int32_t>(times->second * change->second)));
+                n->binary = Op::Add;
+                n->wide = Type::U32;
+                first.push_back(evaluate(n));
+            }
+        }
+        const auto from = f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(before), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end) + 1);
+        f_.body.insert(from, first.begin(), first.end());
+    }
+    bool goes_inside(const Loop& loop, int label) const {
+        return std::any_of(f_.body.begin() + static_cast<std::ptrdiff_t>(loop.begin), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end), [&](const Step& s) { return s.kind == Kind::Label && s.label == label; });
+    }
+    static Step evaluate(Node* n) {
+        Step s;
+        s.value = n;
+        return s;
+    }
+    Node* place(int local) {
+        Node* n = f_.make(Op::LocalAddress, Type::U32);
+        n->local = local;
+        return n;
+    }
+    Node* sum_of(const Sum& sum, const Known& known) {
+        std::uint32_t number = sum.number;
+        Node* all = nullptr;
+        const auto add = [&](Node* n) { all = all == nullptr ? n : f_.make(Op::Add, Type::U32, all, n); };
+        if (sum.name != nullptr) {
+            Node* name = f_.make(sum.name->op, Type::U32);
+            name->local = sum.name->local;
+            name->symbol = sum.name->symbol;
+            add(name);
+        }
+        for (const auto& [local, times] : sum.variables) {
+            if (const auto v = known.value_of(local)) {
+                number += times * static_cast<std::uint32_t>(*v);
+                continue;
+            }
+            Node* n = f_.make(Op::Load, Type::U32, place(local));
+            add(times == 1 ? n : f_.make(Op::Mul, Type::U32, n, f_.constant(Type::U32, static_cast<std::int32_t>(times))));
+        }
+        if (all == nullptr) return f_.constant(Type::U32, static_cast<std::int32_t>(number));
+        if (number != 0) all = f_.make(Op::Add, Type::U32, all, f_.constant(Type::U32, static_cast<std::int32_t>(number)));
+        return all;
+    }
+
+    Function& f_;
+    std::set<int> others_;      // the variables that the loop changes otherwise than by adding a number
+};
+
 }  // namespace
 
 void turn_loops(Function& f) { Turner(f).run(); }
+void step_addresses(Function& f) { Stepper(f).run(); }
 
 }  // namespace cb::build::codegen32::whole
