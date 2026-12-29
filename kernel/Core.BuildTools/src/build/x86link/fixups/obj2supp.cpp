@@ -200,7 +200,9 @@ static void TraceFixup(Link& link,  fix_type type, target_spec *target )
     if( link.LinkFlags & LF_STRIP_CODE ) {
 #endif
         if( target->type == FIX_TARGET_SEG ) {
-            if( link.LinkFlags & LF_STRIP_CODE ) {
+            if( link.OnlyComdats ) {
+                AddSegEdge(link,  link.CurrRec.seg, target->u.sdata );
+            } else if( link.LinkFlags & LF_STRIP_CODE ) {
                 if( target->u.sdata->iscode
                   && target->u.sdata != link.CurrRec.seg ) {
                     RefSeg( target->u.sdata );
@@ -208,7 +210,7 @@ static void TraceFixup(Link& link,  fix_type type, target_spec *target )
             }
         } else if( target->type == FIX_TARGET_EXT ) {
             if( link.LinkFlags & LF_STRIP_CODE ) {
-                DCERelocRef(link,  target->u.sym, !link.CurrRec.seg->iscode );
+                DCERelocRef(link,  target->u.sym, !MayBeLeftOut( link, link.CurrRec.seg ) );
             }
 #ifdef _EXE
             if( (type & FIX_REL) == 0

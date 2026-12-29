@@ -61,7 +61,14 @@ public:
         resources_ = command_.link.resources;
         is_library_ = command_.link.is_library;
         if (command_.link.stack != 0) option("stack=" + std::to_string(command_.link.stack));
+        is_debugged_ = command_.line_numbers;             // (cl hands /DEBUG on with /Zd, /Zi and /Z7)
         for (const std::string& a : command_.link.arguments) argument(a);
+        std::set<std::string> seen;
+        std::erase_if(objects_, [&](const std::string& o) {
+            const bool again = !seen.insert(lower_case(o)).second;
+            if (again) out_.warnings.push_back(o + " : warning LNK4042: object specified more than once; extras ignored");
+            return again;
+        });
         if (definitions_.empty()) definitions_ = command_.link.definitions;
         if (!definitions_.empty()) read_definitions();
         if (objects_.empty()) error(1561, "entry point must be defined");
@@ -71,6 +78,9 @@ public:
         d.push_back("option quiet, caseexact");
         d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
         d.push_back("option rdata");
+        if (leaves_out_.value_or(!is_debugged_)) d.push_back("option unusedcomdats");
+        d.push_back("option onedefinition");
+        d.push_back(takes_two_ ? "option redefsok" : "option noredefsok");
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
         const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
@@ -112,7 +122,7 @@ private:
         const std::string name = lower_case(std::string_view(a).substr(1, colon - 1)), value = colon < a.size() ? a.substr(colon + 1) : "";
         const auto number = [&](std::string_view s) {
             const auto n = number_of(s);
-            if (!n) error(1117, "syntax error in option '" + a.substr(1) + "'");
+            if (!n) error(1117, "syntax error in option \"" + a.substr(1) + "\"");
             return n.value_or(0);
         };
         // reserve[,commit]
@@ -138,13 +148,23 @@ private:
         else if (name == "map") map_ = value;
         else if (name == "align") option("objalign=" + std::to_string(number(value)));
         else if (name == "version") option("version=" + value);
-        else if (name == "force") option("undefsok, redefsok");
+        else if (name == "force") {
+            const std::string which = lower_case(value);
+            if (which != "multiple") option("undefsok");
+            if (which != "unresolved") takes_two_ = true;
+        } else if (name == "opt") {
+            const std::string which = lower_case(value);
+            if (which == "ref" || which == "noref") leaves_out_ = which == "ref";
+            else error(1117, "syntax error in option \"" + a.substr(1) + "\"");
+        } else if (name == "debug") {
+            is_debugged_ = true;
+        }
         else if (name == "fixed") option("norelocs");
         else if (name == "subsystem") subsystem(value);
         else if (name == "machine") {
             const std::string m = lower_case(value);
             if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option '" + a.substr(1) + "'");
-        } else if (name != "nologo" && name != "debug" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "opt" && name != "verbose" && name != "release" && name != "warn") {
+        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "verbose" && name != "release" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
@@ -279,6 +299,8 @@ private:
     std::string program_, definitions_, resources_, entry_, subsystem_, version_;
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
+    std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG keeps it unless /OPT:REF is said
+    bool is_debugged_ = false, takes_two_ = false;
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
 };
 

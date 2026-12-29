@@ -152,6 +152,32 @@ void RefSeg( segdata * seg )
     seg->visited = false;
 }
 
+bool MayBeLeftOut( const Link& link, const segdata * seg )
+/********************************************************/
+/* CodeBreaker: whether a segment is there only when something refers to it */
+{
+    return( link.OnlyComdats ? seg->iscdat && !seg->isidata : seg->iscode );
+}
+
+void AddSegEdge(Link& link,  segdata * seg, segdata * target )
+/************************************************************/
+/* CodeBreaker: reference from a segment to a segment */
+{
+    edgelist *  edge;
+
+    if( seg == target || target->isrefd )
+        return;
+    if( seg->isrefd || !MayBeLeftOut( link, seg ) ) {
+        RefSeg( target );
+        return;
+    }
+    edge = AllocEdge(link);
+    edge->u.seg = target;
+    edge->issym = false;
+    edge->next = static_cast<edgelist *>( seg->a.refs );
+    seg->a.refs = edge;
+}
+
 void DataRef(Link& link,  symbol * sym )
 /*********************************/
 /* symbol referenced from data, so make sure it is included */
@@ -180,7 +206,7 @@ void AddEdge(Link& link,  segdata * seg, symbol * sym )
           && seg != sym->p.seg
           && sym->p.seg != nullptr ) {
             if( seg->isrefd
-              || !seg->iscode ) {
+              || !MayBeLeftOut( link, seg ) ) {
                 RefSeg( sym->p.seg );
             } else if( !sym->p.seg->isrefd ) {
                 edge = AllocEdge(link);
@@ -192,7 +218,7 @@ void AddEdge(Link& link,  segdata * seg, symbol * sym )
         }
     } else {    /* symbol is undefined */
         if( seg->isrefd
-          || !seg->iscode ) {
+          || !MayBeLeftOut( link, seg ) ) {
             sym->info |= SYM_1_DCE_REF;
             PruneNonSymEdges( sym );
         } else {

@@ -131,7 +131,10 @@ and `wlink`'s output. Linking from memory (inputs through a callback) and a type
 
 **More than `wlink`, for objects of Microsoft's 32-bit compilers:** `-export:` directives with all they say (`name=internal,@ordinal,DATA`),
 `-include:`, objects for any processor (OLDNAMES.LIB), exports of a definition file that name a function as the source does, and `option rdata`,
-which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes.
+which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes. Two options are given by
+WinCompiler's own `cl` only: `option unusedcomdats` leaves out functions and data in COMDATs that nothing refers to (LINK's /OPT:REF; everything
+outside a COMDAT stays and counts as a reference), and `option onedefinition` says a name defined twice with the module that had it first, also for
+COMDATs that may be there only once. `build/front/link_words.cpp` turns the linker's messages into LINK's (LNK2005, LNK1169, LNK2001, LNK1120).
 
 **For 16-bit programs with Microsoft's libraries:** relocations in iterated data; in Windows programs an imported function whose object names
 another segment as its frame (LINK leaves the whole address to the loader); `option upperexports` (names that objects export are written in upper

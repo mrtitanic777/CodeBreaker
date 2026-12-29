@@ -5,6 +5,7 @@
 
 #include "build/front/inline_expansion.hpp"
 #include "build/front/link_command.hpp"
+#include "build/front/link_words.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -44,7 +45,7 @@ private:
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
         const auto [exit_code, said] = host_.link(plan.directives, plan.files);
-        result_.out += said;
+        result_.out += in_words_of_link(said, plan.program, command_.target.is_16());
         if (exit_code != 0) result_.exit_code = 2;
         if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
