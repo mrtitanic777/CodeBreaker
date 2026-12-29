@@ -64,6 +64,10 @@ bool is_copy_constructor(const FunctionDeclaration& f);
 // the caller says.
 bool is_plain(const ClassDeclaration& c);
 
+// The way from an object of the class to a field of it: through the unions and structs without a name around it, the
+// field last. (Just the field when it is not in the class.)
+std::vector<FieldDeclaration*> way_to_field(const ClassDeclaration& c, FieldDeclaration& f);
+
 // Whether a const part or a reference in it has to be given its value, and no constructor is written that could.
 bool needs_first_values(const ClassDeclaration& c);
 

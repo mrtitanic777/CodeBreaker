@@ -64,8 +64,11 @@ std::vector<Expression*> Lowering::member_pointer_words(const PointerToMemberExp
         out.push_back(f->is_virtual ? virtual_call(*f, code) : address_in(*f, code));
         v = pointer_to_member(c, *f, c.inheritance, unit_.target);
     } else {
-        const auto& field = *static_cast<const FieldDeclaration*>(e.member);
-        v = pointer_to_member(c, *field.of, field.offset, c.inheritance, unit_.target);
+        auto& field = *static_cast<FieldDeclaration*>(e.member);
+        const std::vector<FieldDeclaration*> way = way_to_field(c, field);
+        std::uint32_t offset = 0;
+        for (const FieldDeclaration* const one : way) offset += one->offset;
+        v = pointer_to_member(c, way.size() > 1 ? c : *field.of, offset, c.inheritance, unit_.target);
     }
     for (const std::int32_t w : words_of(v, c.inheritance, is_function_pointer(type))) out.push_back(c_.number(w));
     return out;

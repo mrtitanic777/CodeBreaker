@@ -360,3 +360,71 @@ CB_TEST("front_cplusplus.lowering.run_time_types_by_a_virtual_base", [] {
         CB_CHECK(made(r, one).find("(? ") != std::string::npos);
     CB_CHECK(made(r, "?plain@@YAPAUE@@PAUA@@@Z").find("(? ") == std::string::npos);
 });
+
+CB_TEST("front_cplusplus.lowering.caught_without_unwinding", [] {
+    // Without /GX what is thrown is caught all the same. Only a function with a try has tables then.
+    for (const int version : {900, 1000}) {
+        const Reading r("struct A { ~A(); }; void f();\nvoid passes() { A a; f(); }\n"
+                        "int catches() {\n try { A a; f(); } catch (int) { return 1; } return 0; }\n",
+                        target_of(version), true);
+        CB_CHECK_EQ(r.said(), "a.cpp(4) : warning C4530: C++ exception handler used, but unwind semantics are not "
+                              "enabled. Specify -GX");
+        for (const ValueDeclaration* const d : r.unit.defined) {
+            if (d->link_name == nullptr || d->kind != DeclarationKind::Function) continue;
+            const CppFrame* const frame = static_cast<const FunctionDeclaration*>(d)->frame;
+            if (*d->link_name == "?passes@@YAXXZ") CB_CHECK(frame == nullptr);
+            if (*d->link_name == "?catches@@YAHXZ") {
+                CB_CHECK(frame != nullptr);
+                if (frame == nullptr) continue;
+                CB_CHECK_EQ(frame->handlers.size(), std::size_t{1});
+                CB_CHECK_EQ(frame->cleanups.size(), std::size_t{0});
+            }
+        }
+    }
+});
+
+CB_TEST("front_cplusplus.lowering.structs_without_names_in_each_other", [] {
+    // Members of a struct without a name, in a union without a name, are the class's own: found, and given values.
+    const std::string source =
+        "struct F { int a; union { int v; struct { int s, t; }; }; F(int k); }; F::F(int k) : s(k), t(9) { }\n"
+        "int whole = sizeof(F); int f(F* p) { return p->t; }\n";
+    for (const int version : {800, 900, 1000}) {
+        const Reading r(source, target_of(version), true);
+        CB_CHECK_EQ(r.said(), "");
+        CB_CHECK(made(r, "?f@@YAHPAUF@@@Z").find("t") != std::string::npos);
+        if (version != 800) CB_CHECK(made(r, "??0F@@QAE@H@Z").find('9') != std::string::npos);
+    }
+    CB_CHECK_EQ(Reading("class F { union { int v; struct { int s; }; }; }; int f(F* p) { return p->s; }").numbers(),
+                "2248");
+});
+
+CB_TEST("front_cplusplus.addresses_as_numbers_in_lists", [] {
+    const auto numbers = [](const char* text) { return Reading(text).numbers(); };
+    CB_CHECK_EQ(numbers("extern int v; int a[] = { 1, &v }; struct E { int n; }; const E e = { &v };"), "");
+    CB_CHECK_EQ(numbers("extern int v; void f() { static int a[] = { &v }; } int* b[] = { 5 };"), "");
+    CB_CHECK_EQ(numbers("extern int v; unsigned a[] = { &v };"), "2230");
+    CB_CHECK_EQ(numbers("char* a[] = { 5 };"), "2230");
+    CB_CHECK_EQ(numbers("extern int v; int a = &v;"), "2440");
+    CB_CHECK_EQ(numbers("extern int v; void f() { int a[] = { &v }; }"), "2440");
+});
+
+CB_TEST("front_cplusplus.casts_to_private_bases", [] {
+    const std::string classes = "class I { public: int i; }; class D : I { }; class E : virtual D { };\n";
+    const auto numbers = [&](const char* text) { return Reading(classes + text).numbers(); };
+    CB_CHECK_EQ(numbers("I* a(D* d) { return (I*)d; } I& b(D& d) { return (I&)d; } I* c(E* e) { return (I*)e; }"), "");
+    CB_CHECK_EQ(numbers("I* a(D* d) { return d; }"), "2243");
+});
+
+CB_TEST("front_cplusplus.no_exceptions_in_16_bits", [] {
+    const Reading r("void g(); void f() { try { g(); throw 1; } catch (int) { } }", target_of(800));
+    CB_CHECK_EQ(r.numbers(), "2290 2290 2290");
+});
+
+CB_TEST("front_cplusplus.lowering.places_in_a_union_without_a_name", [] {
+    const Reading r("struct G { char x; union { int v; char c; }; G(); }; G::G() : v(5) { }\n"
+                    "int G::*w = &G::v; int own = sizeof(G);\n",
+                    target_of(900), true);
+    CB_CHECK_EQ(r.said(), "");
+    CB_CHECK_EQ(made(r, "?w@@3PQG@@HQ1@"), "4");
+    CB_CHECK_EQ(made(r, "??0G@@QAE@XZ"), "{ (= (. (. (* (value this)) <unnamed>) v) 5); return (value this); }");
+});

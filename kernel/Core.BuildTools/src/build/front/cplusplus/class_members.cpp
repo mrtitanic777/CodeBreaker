@@ -268,6 +268,25 @@ FunctionDeclaration* default_constructor_of(const ClassDeclaration& c, bool& is_
     return nullptr;
 }
 
+namespace {
+bool leads_to(const ClassDeclaration& c, const FieldDeclaration& f, std::vector<FieldDeclaration*>& way) {
+    for (Declaration* const d : c.in_order) {
+        auto* const one = as<FieldDeclaration>(d);
+        if (one == nullptr || (one != &f && !one->is_unnamed_record)) continue;
+        way.push_back(one);
+        if (one == &f || leads_to(*class_of(one->type), f, way)) return true;
+        way.pop_back();
+    }
+    return false;
+}
+} // namespace
+
+std::vector<FieldDeclaration*> way_to_field(const ClassDeclaration& c, FieldDeclaration& f) {
+    std::vector<FieldDeclaration*> way;
+    if (f.of == &c || !leads_to(c, f, way)) way = {&f};
+    return way;
+}
+
 bool is_plain(const ClassDeclaration& c) {
     if (has_tables(c) || !c.bases.empty() || destructor_of(c) != nullptr) return false;
     for (const FunctionDeclaration* f : constructors_of(c))
