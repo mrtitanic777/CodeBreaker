@@ -249,8 +249,9 @@ private:
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_FAR_CALL | FECALL_X86_FAR16_CALL ) ) throw NotTaken( "a far function" );
         SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
-        const bool fastcall = inf == &FastcallInfo( front_ );
-        if( !fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
+        const bool of_fastcall = inf == &FastcallInfo( front_ ) || ( inf == &DefaultInfo( front_ ) && front_.callinfo.DftCallConv == &FastcallInfo( front_ ) );
+        const bool fastcall = of_fastcall && !VarFunc( front_, &sym );
+        if( !of_fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
         return( Convention{ ( cclass & FECALL_GEN_CALLER_POPS ) == 0, fastcall } );
     }
 

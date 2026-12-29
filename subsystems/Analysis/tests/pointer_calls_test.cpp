@@ -210,4 +210,49 @@ CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own
     CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
 });
 
+// The same with the service's number in the function itself (KERNEL32's BFF713E2).
+CB_TEST("analyze.pointer_calls.a_function_that_has_the_services_number_hands_on_too", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 3 / push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xE8, 0x02, 0, 0, 0});           // call gate
+    a.ret();
+    a.raw({0xCC});
+    const Va gate = a.here();
+    a.raw({0xB8, 0x01, 0, 0x01, 0});        // gate: mov eax, 10001h
+    a.raw({0x2E, 0xFF, 0x1D, 0, 0x20, 0x40, 0});   // call far cs:[402000h]
+    a.ret();
+    const auto found = calls(a, nullptr, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(!found.at(one).caller_removes);
+});
+
+// KERNEL32's BFF86EAE: `push edi` stands before a branch, and is an argument on both ways. What stands behind the handler of its `__try` is no function's, and is
+// its end all the same: without it nothing said how many, and the driver was called with one argument less than it takes.
+CB_TEST("analyze.pointer_calls.a_push_before_a_branch_is_an_argument_on_both_ways", [] {
+    const auto of = [](bool tail) {
+        test::Asm a(kCode);
+        a.raw({0x55, 0x8B, 0xEC, 0x57});        // push ebp / mov ebp, esp / push edi
+        a.raw({0x8D, 0x7D, 0x08});              // lea edi, [ebp + 8]
+        a.raw({0x57});                          // push edi
+        a.raw({0x75, 0x04});                    // jne other
+        a.raw({0xFF, 0xD0});                    // call eax
+        a.raw({0xEB, static_cast<std::uint8_t>(tail ? 0x0B : 0x06)});   // jmp end
+        a.raw({0x6A, 0x02, 0x6A, 0x01});        // other: push 2 / push 1
+        const Va two = a.here();
+        a.raw({0xFF, 0xD1});                    // call ecx
+        if (!tail) {
+            a.raw({0x8B, 0xE5, 0x5D, 0xC3});    // end: mov esp, ebp / pop ebp / ret      (says nothing of the stack)
+            return calls(a).at(two).bytes;
+        }
+        a.raw({0xEB, 0x03});                    // jmp end
+        const Va handler = a.here();
+        a.raw({0x33, 0xC0, 0xC3});              // (another function) xor eax, eax / ret
+        a.raw({0x5F, 0x8B, 0xE5, 0x5D, 0xC3});  // end: pop edi / mov esp, ebp / pop ebp / ret
+        return calls(a, nullptr, handler).at(two).bytes;
+    };
+    CB_CHECK_EQ(of(false), -1);
+    CB_CHECK_EQ(of(true), 12);
+});
+
 }  // namespace pointer_calls_test

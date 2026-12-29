@@ -334,7 +334,7 @@ struct ProductionState {
             const toolchain::watcom::OpenWatcom ow = toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
             const stdfs::path reference = corpus ? corpus->reference() : stdfs::path();
             prototypes = std::make_unique<symbols::prototypes::PrototypeTable>(
-                symbols::prototypes::read_headers(symbols::prototypes::HeaderFolders::standard(ow.root(), reference)));
+                symbols::prototypes::read_headers(symbols::prototypes::HeaderFolders::standard(ow.root(), reference, config.checkout_root())));
         }
         return *prototypes;
     }

@@ -46,8 +46,8 @@ cli::Command flat_thunk(const Surroundings& around) {
     services.locations.period_compiler = around.config.path("period_compiler").value_or(std::filesystem::path{});
     services.locations.openwatcom = open_watcom(around);
     services.retail = around.retail();
-    services.sdk = [root = services.locations.openwatcom.root(), reference] {
-        const auto folders = symbols::prototypes::HeaderFolders::standard(root, reference);
+    services.sdk = [root = services.locations.openwatcom.root(), reference, checkout = around.config.checkout_root()] {
+        const auto folders = symbols::prototypes::HeaderFolders::standard(root, reference, checkout);
         return build::flat_thunk::sdk_prototypes(symbols::prototypes::PrototypeTable(symbols::prototypes::read_headers(folders)));
     };
     return build::flat_thunk::command(std::move(services));

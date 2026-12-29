@@ -1,0 +1,9 @@
+/* wlantype.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+#define DOT11_SSID_MAX_LENGTH 32
+typedef DOT11_BSS_TYPE *PDOT11_BSS_TYPE;
+typedef struct _DOT11_SSID { ULONG uSSIDLength; UCHAR ucSSID[DOT11_SSID_MAX_LENGTH]; } DOT11_SSID;
+typedef DOT11_SSID *PDOT11_SSID;
+typedef DOT11_AUTH_ALGORITHM *PDOT11_AUTH_ALGORITHM;
+typedef DOT11_CIPHER_ALGORITHM *PDOT11_CIPHER_ALGORITHM;
+typedef struct DOT11_AUTH_CIPHER_PAIR { DOT11_AUTH_ALGORITHM AuthAlgoId; DOT11_CIPHER_ALGORITHM CipherAlgoId; } DOT11_AUTH_CIPHER_PAIR;
+typedef DOT11_AUTH_CIPHER_PAIR *PDOT11_AUTH_CIPHER_PAIR;

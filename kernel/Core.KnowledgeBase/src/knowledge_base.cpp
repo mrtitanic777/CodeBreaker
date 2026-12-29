@@ -6,9 +6,14 @@
 #include <chrono>
 #include <map>
 #include <mutex>
+#include <set>
+#include <string>
 #include <utility>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
+#include "core/fs.hpp"
+#include "core/text.hpp"
 #include "database/sqlite.hpp"
 
 namespace cb::knowledge_base {
@@ -20,6 +25,21 @@ namespace {
 // The tag of the `tag` column: the value is a `knowledge::Value::encode()`.
 constexpr const char* kTagValue = "K";
 constexpr std::size_t kMaxReaders = 16;   // connections kept for reads that found the first one taken
+
+// The modules that lend no names (CB_NAMES_NOT_FROM: a file with a hash a line). Programs decompiled side by side would name each other's functions, or not,
+// by which was first.
+const std::set<std::string, std::less<>>& lending_nothing() {
+    static const std::set<std::string, std::less<>> modules = [] {
+        std::set<std::string, std::less<>> out;
+        const std::optional<std::string> file = env::get("CB_NAMES_NOT_FROM");
+        if (!file || file->empty()) return out;
+        const std::string all = fs::read_text(fs::from_text(*file));
+        for (const std::string_view line : text::lines(all))
+            if (!line.empty()) out.emplace(line);
+        return out;
+    }();
+    return modules;
+}
 
 // The knowledge base's tables. A whole kind's rows have a `seq` (the order they were made in); learned and given rows have
 // none and come after.
@@ -157,7 +177,7 @@ struct KnowledgeBase::Impl {
 };
 
 KnowledgeBase::KnowledgeBase(const std::filesystem::path& file) : impl_(std::make_unique<Impl>(file)) {
-    impl_->database.exec("PRAGMA journal_mode=WAL");
+    impl_->database.share();
     impl_->database.exec("PRAGMA synchronous=NORMAL");
     // one statement per exec: SQLite's prepare runs the first only
     const std::string_view schema = kSchema;
@@ -379,9 +399,10 @@ std::vector<Body> KnowledgeBase::names_of_module(std::string_view module) {
         // a body this module has not named: the name the other modules give it, when they agree
         std::map<std::string, std::vector<std::pair<std::string, std::string>>> others;
         for (const sql::Row& row : db.query(
-                 "SELECT b.addr, o.name, m.name FROM body b JOIN body o ON o.hash=b.hash AND o.module<>b.module AND o.name IS NOT NULL "
+                 "SELECT b.addr, o.name, m.name, o.module FROM body b JOIN body o ON o.hash=b.hash AND o.module<>b.module AND o.name IS NOT NULL "
                  "LEFT JOIN module m ON m.sha=o.module WHERE b.module=? AND b.name IS NULL",
                  {text_param(module)})) {
+            if (lending_nothing().contains(cell_text(row[3]))) continue;
             auto& v = others[cell_text(row[0])];
             const std::string n = cell_text(row[1]);
             if (std::any_of(v.begin(), v.end(), [&](const auto& e) { return e.first == n; })) continue;

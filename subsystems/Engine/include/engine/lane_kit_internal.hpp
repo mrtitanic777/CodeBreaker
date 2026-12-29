@@ -73,6 +73,8 @@ public:
     std::map<std::string, std::string> import_dlls(const std::filesystem::path& module) override;
     std::optional<std::uint32_t> argument_bytes(std::string_view dll, std::string_view name) override;
     std::optional<std::vector<decompile::struct_text::Structure>> recover_structures(const std::filesystem::path& module) override;
+    // What the functions in a 32-bit module's virtual tables are called (analyze::classes::module_method_names), by address.
+    std::map<core16::Va, std::string> method_names(const std::filesystem::path& module);
     decompile::describe::PowerPcFacts powerpc_facts(const std::filesystem::path& module) override;
     std::vector<decompile::decompiler::Va> powerpc_functions(const std::filesystem::path& module) override;
     void described(const std::filesystem::path& module, const decompile::describe::PeDescription& description) override;

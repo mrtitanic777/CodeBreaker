@@ -192,6 +192,23 @@ CB_TEST("analyze.conventions.a_register_read_before_it_is_written_is_passed_in",
     CB_CHECK(facts.at(0x401020).convention == "register");
 });
 
+// NOTEPAD's 404419: `mov ax, [405080]`, and on into the function behind it, which compares AX with the character in CL.
+CB_TEST("analyze.conventions.a_function_that_runs_on_into_the_next_takes_what_that_one_takes", [] {
+    test::Asm a(0x401000);
+    a.raw({0xB8, 0x05, 0, 0, 0});                                 // 401000: mov eax, 5
+    a.raw({0x03, 0xC1, 0xC2, 0x04, 0x00}).pad_to(0x401010);       // 401005: add eax, ecx / ret 4
+    a.raw({0xE8, 0x0B, 0, 0, 0}).raw({0x8B, 0xC1, 0xC3}).pad_to(0x401020);   // 401010: call 401020 (which does not come back); 401015: mov eax, ecx / ret
+    a.raw({0xEB, 0xFE}).pad_to(0x401030);                         // 401020: jmp $
+    Image image = program(a, {0x401000, 0x401005, 0x401010, 0x401015, 0x401020}, 0x401030);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK((facts.at(0x401005).reg_args == std::vector<std::string>{"eax", "ecx"}));
+    CB_CHECK(facts.at(0x401000).reg_args == std::vector<std::string>{"ecx"});
+    CB_CHECK(facts.at(0x401000).removes == 4);
+    CB_CHECK(facts.at(0x401000).convention == "thiscall");
+    CB_CHECK(facts.at(0x401010).reg_args.empty());
+});
+
 CB_TEST("analyze.conventions.a_function_without_a_frame_that_takes_the_address_after_its_last_argument_is_variadic", [] {
     // sprintf: sub esp, 20h; lea ecx, [esp+2Ch]; push ecx; mov edx, [esp+2Ch]; push edx; mov eax, [esp+2Ch]; push eax; call; add esp, 2Ch; ret
     test::Asm a(0x401000);

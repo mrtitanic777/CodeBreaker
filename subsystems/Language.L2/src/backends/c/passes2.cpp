@@ -1797,6 +1797,8 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         }
         dset(arr, {d.off, d.size * (int64_t)run.size(), true, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];", d.typ});
     }
+    // An array of these grows up to the next of them, or to the frame's top, where that is no more than so many bytes.
+    constexpr std::int64_t kFrameTop = 2, kLargestGrown = 0x400;
     std::vector<std::pair<std::string, D>> arrays;
     for (auto& nd : decl)
         if (nd.second.is_array && (walked.count(nd.first) || lv.passed(nd.first))) arrays.push_back(nd);
@@ -1977,9 +1979,21 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     // A scalar whose address is passed on, with others of any width against it: one record, as those of one width are (above). USER's 16:0CDE sets a far
     // pointer's offset at [bp-0Eh], its selector and a count, a long to the decompiler, and passes the first one's address: apart, the routine it was for
     // took the pointer's selector from whatever lay beside it, and Windows died with a blue screen as it started.
+    // (not one a buffer below it grows over, see the sizes given further down; one with a field after it does not: COMMCTRL's 8:56D8 fills a record to draw a
+    // column's heading, and its rectangle above that was two longs 26 bytes apart: Device Manager's columns had no headings)
+    const auto grown_over = [&](const D& d) {
+        const std::pair<std::string, D>* below = nullptr;
+        for (const auto& a : arrays)
+            if (a.second.off > d.off && (!below || a.second.off < below->second.off)) below = &a;
+        if (!below || !below->second.is_array) return false;
+        std::int64_t end = kFrameTop;
+        for (const auto& a : arrays)
+            if (a.second.off < below->second.off) end = std::max(end, a.second.off);
+        return below->second.off - end <= kLargestGrown;
+    };
     for (const auto& nd : decl) {
         const D& d = nd.second;
-        if (d.is_array || d.size <= 0 || lowest_buffer > d.off || in_arrays(nd.first) || !lv.addressed(nd.first) || !lv.passed(nd.first)) continue;
+        if (d.is_array || d.size <= 0 || grown_over(d) || in_arrays(nd.first) || !lv.addressed(nd.first) || !lv.passed(nd.first)) continue;
         std::vector<std::pair<std::string, D>> run{nd};
         for (int64_t atb = d.off - d.size; atb > 0;) {
             const auto next = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return a.second.off == atb && a.second.size > 0; });
@@ -2065,11 +2079,11 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         const std::string& owner = ad.first;
         D a = *afind(owner);
         if (!a.is_array) continue;   // (a scalar at a buffer's start keeps its size)
-        int64_t mx = 2;
+        int64_t mx = kFrameTop;
         for (auto& x : arrays)
             if (x.first != owner && x.second.off < a.off) mx = std::max(mx, x.second.off);
         int64_t need = a.off - mx;
-        if (a.size < need && need <= 0x400) {
+        if (a.size < need && need <= kLargestGrown) {
             std::string newline = resized(a.line, (need + elem_size(a.typ) - 1) / elem_size(a.typ));
             replace(a.line, newline);
             *afind(owner) = {a.off, need, true, newline, a.typ};

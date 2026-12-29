@@ -62,7 +62,15 @@ CB_TEST("front_lower_whole.try_has_its_table", [] {
 });
 
 CB_TEST("front_lower_whole.what_is_not_taken_is_an_error", [] {
-    CB_CHECK(made_of("int f(int n) { __try { n++; } __finally { return n; } }", {"/O2"}).said.find("error C1001") != std::string::npos);
+    CB_CHECK(made_of("int f(int n) { __try { __asm { jmp out } } __finally { n = 0; } out: return n; }", {"/O2"}).said.find("error C1001") != std::string::npos);
+});
+
+CB_TEST("front_lower_whole.jumps_out_of_blocks_and_into_them", [] {
+    CB_CHECK_EQ(made_of("int f(int n) { __try { n++; } __finally { return n; } }", {"/O2"}).said, std::string("a.c\n"));
+    CB_CHECK_EQ(made_of("int f(int n) { __try { n++; } __finally { if (n) goto out; } n = 3; out: return n; }", {"/O2"}).said, std::string("a.c\n"));
+    CB_CHECK_EQ(made_of("int f(int n) { switch (n) { case 1: __try { case 2: n++; } __finally { n--; } } return n; }", {"/O2"}).said, std::string("a.c\n"));
+    CB_CHECK(made_of("int f(int n) { if (n) goto in; __try { in: n++; } __finally { n--; } return n; }", {"/O2"}).said.find("C2705") != std::string::npos);
+    CB_CHECK(made_of("int f(int n) { if (n) goto in; __try { n++; } __except (1) { in: n--; } return n; }", {"/O2"}).said.find("C2705") != std::string::npos);
 });
 
 // A function with a cleanup and a handler, as the C++ part leaves it, and the table that says where they are.

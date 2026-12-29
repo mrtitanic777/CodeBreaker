@@ -140,6 +140,8 @@ std::vector<Class> hierarchy(const Image& image, const Model& model, std::span<c
 std::map<Va, std::string> method_names(std::span<const Class> classes);
 // The same for a module on disk: its virtual tables found and named. Empty for a file with no tables, or one this cannot read.
 std::map<Va, std::string> module_method_names(const std::filesystem::path& module);
+// The same of an image that is loaded, with its calls and how its functions are called.
+std::map<Va, std::string> module_method_names(Image& image, const call_graph::Graph& graph, const ConventionFacts& facts);
 
 // ---- exception handling -----------------------------------------------------------------------------------------------------
 

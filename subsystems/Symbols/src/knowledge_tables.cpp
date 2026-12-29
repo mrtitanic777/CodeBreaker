@@ -6,6 +6,7 @@
 #include <set>
 
 #include "core/error.hpp"
+#include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "knowledge/reads.hpp"
 
@@ -252,13 +253,22 @@ std::vector<runtime_library::SignatureRow> signatures(knowledge::Knowledge& kb, 
     return out;
 }
 
-const runtime_library::SignatureTable& signature_table(knowledge::Knowledge& kb, std::string_view platform_name) {
+namespace {
+std::shared_ptr<const runtime_library::SignatureTable> table_of(knowledge::Knowledge& kb, std::string_view platform_name, bool keep) {
     const std::string p = knowledge::platform(platform_name);
-    const std::shared_ptr<void> made = kb.cached("symbols:signatures:" + p, [&]() -> std::shared_ptr<void> {
+    return std::static_pointer_cast<const runtime_library::SignatureTable>(kb.cached("symbols:signatures:" + p, [&]() -> std::shared_ptr<void> {
         return std::make_shared<runtime_library::SignatureTable>(
             runtime_library::SignatureTable::from([&](const auto& take) { each_signature(kb, p, take); }));
-    });
-    return *static_cast<const runtime_library::SignatureTable*>(made.get());
+    }, keep));
+}
+}  // namespace
+
+const runtime_library::SignatureTable& signature_table(knowledge::Knowledge& kb, std::string_view platform_name) {
+    return *table_of(kb, platform_name, true);   // (the base keeps it)
+}
+
+std::shared_ptr<const runtime_library::SignatureTable> signature_table_for_one(knowledge::Knowledge& kb, std::string_view platform_name) {
+    return table_of(kb, platform_name, !parallel::little_memory());
 }
 
 std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge& kb, std::string_view platform_name, ByteView code) {

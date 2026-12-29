@@ -1435,6 +1435,14 @@ private:
         const std::uint16_t ip = word_at(uc_, kStackBase + spn);
         const std::uint32_t cs = callee.far ? word_at(uc_, kStackBase + spn + 2) : static_cast<std::uint32_t>(uc_.reg_read(r.cs));
         const std::uint32_t first = spn + (callee.far ? 4 : 2);
+        if (callee.makes_room) {   // (AX as at entry: a byte function's AH, which the probe left a piece of the stack's address in, is no result of its)
+            const auto room = static_cast<std::uint32_t>(uc_.reg_read(r.eax) + 1) & 0xFFFE;
+            uc_.reg_write(r.eax, kEntryAx);
+            uc_.reg_write(r.esp, (first - room) & 0xFFFF);
+            uc_.reg_write(r.cs, cs);
+            uc_.reg_write(r.eip, ip);
+            return;
+        }
         std::vector<std::uint16_t> words;
         const std::uint32_t taken = pop != 0 || !callee.removes ? pop : callee.takes;   // (its arguments, whoever removes them)
         for (std::uint32_t k = 0; k < taken / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)) & (k < 32 && (callee.bytes >> k & 1) ? 0xFF : 0xFFFF));

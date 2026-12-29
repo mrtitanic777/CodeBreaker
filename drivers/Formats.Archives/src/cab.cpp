@@ -630,8 +630,8 @@ Bytes build(std::span<const SourceFile> files, const WriteOptions& options) {
         entries.u32(static_cast<std::uint32_t>(f.data.size()));
         entries.u32(offset);
         entries.u16(0);   // folder 0
-        entries.u16(stamp.date);
-        entries.u16(stamp.time);
+        entries.u16(f.timestamp.value_or(stamp).date);
+        entries.u16(f.timestamp.value_or(stamp).time);
         entries.u16(ascii_only ? kAttrArchive : (kAttrArchive | kAttrUtf8Name));
         entries.cstr(f.name);
         offset += static_cast<std::uint32_t>(f.data.size());

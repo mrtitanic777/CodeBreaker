@@ -36,6 +36,12 @@ bool ends_flow(std::string_view m) {
     return m == "ret" || m == "retf" || m == "jmp" || m == "hlt" || m == "iretd" || m == "iret" || m == "ud2" || m.starts_with("int3");
 }
 
+// A driver's call of another: `int 20h`, then the service's number and the driver's, which are no instructions. The system writes a call over it, or a jump where
+// the number has its highest bit set (IRDALAN.SYS has a table of those).
+constexpr std::uint8_t kService = 6;   // bytes
+bool is_service(const xf::Insn& insn) { return insn.mnemonic == "int" && insn.size == kService; }
+bool jumps_to_service(const xf::Insn& insn) { return is_service(insn) && (insn.bytes[3] & 0x80) != 0; }
+
 // The macros that write a register-to-register instruction in the direction NASM does not: width 1 is a 32-bit register, 2 a 16-bit one (it
 // takes the operand-size prefix in 32-bit code), 0 a byte register.
 const std::vector<std::string>& prelude() {
@@ -326,9 +332,7 @@ void Image::decode_code() {
         work.pop_back();
         while (in_code(a) && !insns_.contains(a)) {
             if (covered_.contains(a)) break;   // into the middle of one already decoded
-            const std::optional<std::size_t> o = offset(a);
-            if (!o) break;
-            const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
+            const std::optional<xf::Insn> one = instruction(decoder, a);
             if (!one || !fits(*one) || !in_code(a + one->size - 1)) break;
             bool overlap = false;
             for (std::uint32_t k = 0; k < one->size && !overlap; ++k) overlap = covered_.contains(a + k);
@@ -337,7 +341,7 @@ void Image::decode_code() {
             for (std::uint32_t k = 0; k < one->size; ++k) covered_[a + k] = a;
             const std::optional<std::uint32_t> target = xf::branch_target(*one);
             if (target && in_code(*target)) work.push_back(*target);
-            if (ends_flow(one->mnemonic)) break;
+            if (ends_flow(one->mnemonic) || jumps_to_service(*one)) break;
             a += one->size;
         }
     }
@@ -353,6 +357,20 @@ void Image::decode_code() {
     }
 }
 
+// The instruction at a place of the file, a driver's `int 20h` with the numbers behind it.
+std::optional<xf::Insn> Image::instruction(const platforms::Decoder& decoder, Va va) const {
+    const std::optional<std::size_t> o = offset(va);
+    if (!o) return std::nullopt;
+    const ByteView b = bytes(*o, *o + kLongestInstruction);
+    std::optional<xf::Insn> one = xf::decode(decoder, b, static_cast<std::uint32_t>(va));
+    constexpr std::uint16_t kNative = 1;
+    if (one && b.size() >= kService && b[0] == 0xCD && b[1] == 0x20 && pe_.optional_header().subsystem == kNative) {
+        std::copy_n(b.begin(), kService, one->bytes.begin());
+        one->size = kService;
+    }
+    return one;
+}
+
 // Whether the instructions from here to the first that ends the flow (or meets one already read) are ones a compiler writes: a table or an identifier read as
 // instructions soon has a port, a far jump, a decimal adjustment, a prefix that means nothing or `add [eax], al` (two zeros) in it.
 bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
@@ -365,7 +383,7 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
         if (insns_.contains(a)) return true;
         const std::optional<std::size_t> o = offset(a);
         if (!o || !in_code(a) || covered_.contains(a)) return false;
-        const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
+        const std::optional<xf::Insn> one = instruction(decoder, a);
         // (the registers a thread of KERNEL32 begins with: `popad / popfd`, which nothing but code has)
         const auto restores = [&] { const ByteView next = bytes(*o + 1, *o + 2); return one && one->mnemonic == "popal" && !next.empty() && next[0] == 0x9D; };
         if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic) && !restores() && !(one->mnemonic == "wait" && relocated))) return false;   // (USER32's thunks do load ES, further on)
@@ -380,7 +398,7 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
             const ByteView behind = bytes(*o + 1, *o + 2);
             return behind.empty() || behind[0] == 0 || behind[0] == 0xCC || behind[0] == 0x90 || reads_as_code(decoder, a + 1);
         }
-        if (ends_flow(one->mnemonic)) return true;
+        if (ends_flow(one->mnemonic) || jumps_to_service(*one)) return true;
         a += one->size;
     }
     return true;
@@ -613,7 +631,7 @@ std::optional<std::string> Image::nasm_text(const xf::Insn& insn, const std::opt
     static const Regex scaled_index(R"(\[(\w\w:)?(e\w\w\*[248]))");
     static const Regex base_and_index(R"([a-z]{2,3}\s*[+-])");
     const std::string& m = insn.mnemonic;
-    if (m == "ljmp" || m == "lcall") return std::nullopt;
+    if (m == "ljmp" || m == "lcall" || is_service(insn)) return std::nullopt;
     if (xf::is_string_op(m)) {
         for (const std::uint8_t p : insn.prefix) {
             if (xf::is_segment_prefix(p)) return std::nullopt;

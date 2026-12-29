@@ -188,7 +188,7 @@ std::string text_of(const Statement* s) {
     }
     case StatementKind::Assembly: {
         std::string out = "asm {";
-        for (const AssemblyLine& l : static_cast<const AssemblyStatement*>(s)->lines) out += " " + l.text + ";";
+        for (const AssemblyLine& l : static_cast<const AssemblyStatement*>(s)->lines) out += (l.label != nullptr ? " " + name_of(l.label) + ":" : "") + " " + l.text + ";";
         return out + " }";
     }
     case StatementKind::TryExcept: {

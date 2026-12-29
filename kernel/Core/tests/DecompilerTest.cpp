@@ -2,6 +2,7 @@
 #include "CbDecompiler.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +161,49 @@ void TestAddressTakenAway() {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
+// A jump of 16-bit code to where the program has no bytes leaves it, as a boot loader does for the sector it read at 0:7C00. (The empty
+// memory there was followed as instructions, round the segment and back into the program: a loop that is not there, and 350 MB.)
+void TestLeavesTheProgram() {
+    // mov ax,7; mov [100h],ax; jmp 0:7C00h
+    const CodeFile file(std::string("\xb8\x07\x00\xa3\x00\x01\xea\x00\x7c\x00\x00", 11));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("boot", "arch\tx86:LE:16:Real Mode:default\nbytes\t200\t" + file.path.generic_string() + "\t0\tb\nF\t200\tload\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "func_0x00007c00()") && Has(text, "return") && !Has(text, "while"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
+// An array of the stack walked down from its end, by an index: the decompiler took it to begin 16 bytes lower with each round of its rules, each a
+// change that called for the next, until it had gone 4 MB down (460 MB and 8 seconds; 1.1 GB for DOSMGR.VXD of Windows 95).
+void TestArrayFromItsEnd() {
+    // f(n, items, ...): char buffer[532]; for (to = buffer + 16 * n - 16; n > 0; --n, to -= 16, items += 16) { two fields }; g(buffer)
+    const CodeFile file(std::string("\x55\x89\xe5\x81\xec\x14\x02\x00\x00\x53\x56\x57\x8b\x45\x08\x89\xc2\xc1\xe2\x04\x8d\x94\x15\xdc"
+                           "\xfd\xff\xff\x8b\x75\x0c\x66\x8b\x0e\x66\x89\x0a\xf6\xc5\x40\x74\x0a\x66\x8b\x4e\x04\x66\x89\x4a"
+                           "\x08\xeb\x06\x8b\x4e\x08\x89\x4a\x08\x83\xea\x10\x83\xc6\x10\x48\x7f\xdc\x8d\x85\xec\xfd\xff\xff"
+                           "\x50\xe8\x06\x00\x00\x00\x59\x5f\x5e\x5b\xc9\xc3\x8b\x44\x24\x04\x8b\x00\xc3", 91));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("array", "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + file.path.generic_string() + "\t0\t5b\nF\t401000\tfill\t0\nF\t401054\tg\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "fill(") && Has(text, "while"));
+    for (std::size_t at = text.find('['); at != std::string::npos; at = text.find('[', at + 1)) EXPECT(std::strtoul(text.c_str() + at + 1, nullptr, 0) < 10000);
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
+// A stack pointer one byte below where the function began is FFFFh from there in 16-bit code, which stood for "not found yet" where the changes of
+// the stack across calls are worked out: a loop there went round for ever and its list doubled (154 GB for VBRUN300.DLL of Windows 95).
+void TestStackOneByteDown() {
+    // dec sp; again: call g; dec cx; jnz again; inc sp; ret; g: ret
+    const CodeFile file(std::string("\x4c\xe8\x05\x00\x49\x75\xfa\x44\xc3\xc3", 10));
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("down", "arch\tx86:LE:16:Real Mode:default\nbytes\t200\t" + file.path.generic_string() + "\t0\ta\nF\t200\tcalls\t0\nF\t209\tg\t0\n",
+                program, nullptr, 0) == CB_STATUS_SUCCESS);
+    const std::string text = Decompiled(program, 0);
+    EXPECT(Has(text, "g(") && !Has(text, "decompile failed"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 }  // namespace
 
 int RunDecompilerTests() {
@@ -182,6 +226,9 @@ int RunDecompilerTests() {
     TestRunsPastTheEnd("arch\tx86:LE:32:default:windows\nbytes\t401000\t" + path + "\t0\t8\nF\t401000\tcut\t0\n");   // (without its ret)
     TestLongFunctions();
     TestAddressTakenAway();
+    TestLeavesTheProgram();
+    TestArrayFromItsEnd();
+    TestStackOneByteDown();
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }

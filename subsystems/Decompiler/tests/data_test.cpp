@@ -690,6 +690,24 @@ CB_TEST("decompile.data.functions_named_by_number", [] {
     CB_CHECK(found(true) == (std::set<core16::SegOff>{{code.index, f}}));
 });
 
+// A function of another segment named by an offset beside that segment's selector: DEFRAG's sub_3_48DE, `mov ax, 6642h / mov dx, seg 1`.
+CB_TEST("decompile.data.functions_named_by_halves", [] {
+    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Segment code = ne::Module::open(file).segments().front();
+    const std::uint32_t start = code.length - 0x10;
+    const auto low = [](std::uint32_t v) { return static_cast<std::uint8_t>(v); };
+    const auto high = [](std::uint32_t v) { return static_cast<std::uint8_t>(v >> 8); };
+    const Bytes text = {0xB8, 0x20, 0x01, 0xBA, 0xFF, 0xFF, 0xC3, 0x90};   // mov ax, 120h / mov dx, <segment 4> / ret
+    std::copy(text.begin(), text.end(), file.begin() + code.file_offset + start);
+    // the segment's first fix-up, made one of the selector alone
+    const Bytes fixup = {2, 0, low(start + 4), high(start + 4), 4, 0, 0, 0};
+    std::copy(fixup.begin(), fixup.end(), file.begin() + code.file_offset + code.length + 2);
+    const ne::Module m = ne::Module::open(file);
+    const core16::SegOff by{code.index, start}, named{4, 0x120};
+    CB_CHECK(cb::decompile::describe::named_by_halves(m, {by, named}) == (std::map<core16::SegOff, std::set<core16::SegOff>>{{by, {named}}}));
+    CB_CHECK(cb::decompile::describe::named_by_halves(m, {by, {4, 0x121}, {code.index, 0x120}}).empty());   // no function there; that offset of another segment
+});
+
 // The rows of the table a module exports as __GP: a selector, where a fault may come and where it goes on (USER's at 1:0F52).
 CB_TEST("decompile.data.fault_ranges_of_the_exported_table", [] {
     Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));

@@ -359,8 +359,9 @@ private:
         return at;
     }
     Node* place_led_to(const Expression* pointer) {
-        const Based* const based = target_.is_16() ? based_of(pointer->type.type) : nullptr;
+        const Based* const based = based_of(pointer->type.type);
         if (based == nullptr) return value(pointer);
+        if (!target_.is_16()) return make(Op::Add, Type16::U32, value(pointer), base_of(*based));
         if (const auto* u = as<UnaryExpression>(pointer); u != nullptr && u->op == UnaryOperator::AddressOf) return address(u->operand);
         if (const auto* c = as<CastExpression>(pointer)) {
             if (c->cast == CastKind::ArrayToPointer) return address(c->operand);
@@ -381,6 +382,18 @@ private:
             return add_to_address(base, value(pointer));
         }
         return make(Op::MakeFar, Type16::Far, segment_of(*based), value(pointer));
+    }
+    // 32 bits: a pointer that is based is a distance from another.
+    Node* base_of(const Based& b) {
+        if (b.kind != Based::Kind::Pointer) throw NotTaken("a pointer based on another kind of thing");
+        return value(b.expression);
+    }
+    Node* made_based(const Expression* from, const Based* to) {
+        const Based* const based = based_of(from->type.type);
+        Node* const n = value(from);
+        if (n->op == Op::Constant && n->value == 0) return n;       // (a null pointer is 0 in each)
+        Node* const place = based != nullptr ? make(Op::Add, Type16::U32, n, base_of(*based)) : cast(n, Type16::U32);
+        return to != nullptr ? make(Op::Sub, Type16::U32, place, base_of(*to)) : place;
     }
     Node* segment_part(Node* far) {
         if (far->op == Op::MakeFar) return far->a;
@@ -618,6 +631,7 @@ private:
             }
             return cast(value(c->operand), type_of(to));
         case CastKind::PointerBased:
+            if (!target_.is_16()) return made_based(c->operand, based_of(to));
             if (based_of(to) == nullptr) return cast(led_to(c->operand), type_of(to));
             return cast(value(c->operand), Type16::U16);
         case CastKind::Integer: case CastKind::Pointer: case CastKind::PointerDistance: case CastKind::NullPointer: case CastKind::Qualifiers: return cast(value(c->operand, is_used), type_of(to));

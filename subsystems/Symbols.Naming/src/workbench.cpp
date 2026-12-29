@@ -55,7 +55,7 @@ knowledge::Knowledge& Workbench::knowledge() {
         } catch (const Error&) {   // (no reference folder: the headers of the compiler alone spell the names)
         }
         const std::filesystem::path openwatcom = toolchain::watcom::OpenWatcom::from_settings(environment_.config->text("openwatcom")).root();
-        parts_->knowledge = std::make_unique<knowledge::Knowledge>(store(), symbols::prototypes::HeaderFolders::standard(openwatcom, reference));
+        parts_->knowledge = std::make_unique<knowledge::Knowledge>(store(), symbols::prototypes::HeaderFolders::standard(openwatcom, reference, environment_.config->checkout_root()));
     }
     return *parts_->knowledge;
 }

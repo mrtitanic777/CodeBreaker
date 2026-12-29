@@ -123,6 +123,7 @@ private:
   void collectEdges(void);				///< Collect edges between basic blocks as PcodeOp to PcodeOp pairs
   void splitBasic(void);				///< Split raw p-code ops up into basic blocks
   void connectBasic(void);				///< Generate edges between basic blocks
+  bool leavesProgram(const Address &from,const Address &dest) const;	///< Is this a jump out of the program's bytes
   bool willExceedMaximum(const Address &curaddr);	///< Decide, with no p-code kept, whether the flow ends at the maximum
   bool setFallthruBound(Address &bound);		///< Find end of the next unprocessed region
   void handleOutOfBounds(const Address &fromaddr,const Address &toaddr);

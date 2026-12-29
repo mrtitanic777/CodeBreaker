@@ -198,9 +198,22 @@ CB_TEST("symbols.prototypes.missing_folders_and_stamp", [] {
 
     // the standard folders are those that exist
     cb::fs::make_dirs(tmp.path() / "ref" / "Microsoft Windows 95 DDK" / "INC16");
-    const proto::HeaderFolders standard = proto::HeaderFolders::standard({}, tmp.path() / "ref");
+    const proto::HeaderFolders standard = proto::HeaderFolders::standard({}, tmp.path() / "ref", tmp.path() / "cb");
     CB_CHECK_EQ(standard.w32.size(), std::size_t{0});
     CB_CHECK_EQ(standard.w16.size(), std::size_t{1});
+
+    // without OpenWatcom its headers are the ones CodeBreaker carries; an installed one comes before them
+    const std::filesystem::path shipped = proto::HeaderFolders::shipped(tmp.path() / "cb");
+    cb::fs::make_dirs(shipped / "nt");
+    cb::fs::make_dirs(shipped / "win");
+    const proto::HeaderFolders carried = proto::HeaderFolders::standard({}, tmp.path() / "ref", tmp.path() / "cb");
+    CB_CHECK(carried.w32 == (std::vector<std::filesystem::path>{shipped / "nt"}));
+    CB_CHECK_EQ(carried.w16.size(), std::size_t{2});
+    CB_CHECK(carried.w16[0] == shipped / "win");
+    cb::fs::make_dirs(tmp.path() / "ow" / "h" / "nt");
+    const proto::HeaderFolders installed = proto::HeaderFolders::standard(tmp.path() / "ow", tmp.path() / "ref", tmp.path() / "cb");
+    CB_CHECK(installed.w32 == (std::vector<std::filesystem::path>{tmp.path() / "ow" / "h" / "nt"}));
+    CB_CHECK(installed.w16[0] == shipped / "win");
 });
 
 CB_TEST("symbols.prototypes.the_windows_sdk_is_the_64_bit_table_and_apart_from_the_period_one", [] {

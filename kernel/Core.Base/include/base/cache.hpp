@@ -193,6 +193,21 @@ public:
         put(kind, key, w.data(), Codec<T>::kSchema);
     }
 
+    // While it lives, the results put under `kind` are written in one go: for many put one after the other, with nothing slow between them
+    // (another process that writes the kind waits).
+    class Together {
+    public:
+        Together(Cache& cache, std::string_view kind);
+        Together(const Together&) = delete;
+        Together& operator=(const Together&) = delete;
+        ~Together();
+
+    private:
+        Cache& cache_;
+        std::string kind_;
+        bool began_ = false;
+    };
+
     // Where the result filed under `key` is, for a tool that writes its own file (the folder is made when the file
     // is). Such files count toward the cap too; call hold() after writing.
     std::filesystem::path path(std::string_view kind, std::string_view key);

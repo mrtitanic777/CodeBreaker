@@ -804,6 +804,8 @@ static void prepareExportSection( BackRun& back, owl_file_handle file ) {
             export_name = &sym->name->text[ 0 ];
             OWLEmitData( back, directive, export_string, strlen( export_string ) );
             OWLEmitData( back, directive, export_name, strlen( export_name ) );
+            if( sym->type == OWL_TYPE_OBJECT )
+                OWLEmitData( back, directive, ",data", 5 );
         }
     }
     if( directive != NULL ) {

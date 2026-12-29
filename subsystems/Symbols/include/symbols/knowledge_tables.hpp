@@ -37,6 +37,8 @@ std::string spelling(knowledge::Knowledge& kb, std::string_view name);
 std::vector<runtime_library::SignatureRow> signatures(knowledge::Knowledge& kb, std::string_view platform);
 // ... as the table they are looked up in, made once for as long as the base lives and shared by all who ask.
 const runtime_library::SignatureTable& signature_table(knowledge::Knowledge& kb, std::string_view platform);
+// ... for one program: on a computer with little memory it goes with the pointer, unless the base has it already.
+std::shared_ptr<const runtime_library::SignatureTable> signature_table_for_one(knowledge::Knowledge& kb, std::string_view platform);
 // The runtime-library function `code` starts with, or nullopt (win16 or win32).
 std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge& kb, std::string_view platform, ByteView code);
 

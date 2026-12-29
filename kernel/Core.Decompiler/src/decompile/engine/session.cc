@@ -108,6 +108,11 @@ class Image : public LoadImage {
     }
     return va >= first && va < end;
   }
+  bool isNowhere(uintb va) const override {
+    if (arch_.rfind("x86:LE:16", 0) != 0 || holds(va)) return false;
+    auto slot = slot_value_.upper_bound(va);
+    return slot == slot_value_.begin() || va - (--slot)->first >= (uint64_t)slot_size_;
+  }
   uintb zerosFrom(uintb va) const override {
     const bool x64 = arch_.rfind("x86:LE:64", 0) == 0;
     if (!x64 && arch_.rfind("x86:LE:32", 0) != 0) return 0;   // (16-bit code goes round within its segment)
@@ -619,7 +624,7 @@ void setUp(Analysis& a, const Description& d) {
         PrototypePieces pieces;
         pieces.model = m.getModel(f.model);
         pieces.name = f.name;
-        pieces.outtype = m.types->getBase(f.result == 4 ? 4 : 2, TYPE_INT);
+        pieces.outtype = m.types->getBase(f.result == 4 || f.result == 1 ? f.result : 2, TYPE_INT);
         pieces.firstVarArgSlot = -1;
         std::vector<ParameterPieces> in;
         std::vector<std::string> names;
@@ -649,7 +654,7 @@ void setUp(Analysis& a, const Description& d) {
         fp.setPieces(pieces);
         fp.setCustomInputs(in, names);
         fp.setInputLock(true);
-        fp.setOutputLock(f.result == 2 || f.result == 4);
+        fp.setOutputLock(f.result == 1 || f.result == 2 || f.result == 4);
         fp.setModelLock(true);
         fp.setExtraPop(f.pop + ret_addr);
         return;
@@ -682,17 +687,17 @@ void setUp(Analysis& a, const Description& d) {
             pieces.intypes.push_back(m.types->getBase(atoi(sizes[i].c_str()), TYPE_INT));
           pieces.innames.push_back("a" + std::to_string(i + 1));
         }
-        if (f.result == 2 || f.result == 4)
+        if (f.result == 1 || f.result == 2 || f.result == 4)
           pieces.outtype = m.types->getBase(f.result, TYPE_INT);
         fp.setPieces(pieces);
         fp.setInputLock(true);
         // the result: what its instructions leave in AX (DX:AX) when it returns, where the
         // description says (an export's caller is Windows: nothing in the module shows it read);
         // otherwise two bytes or four, left to the analysis
-        fp.setOutputLock(f.result == 2 || f.result == 4);
+        fp.setOutputLock(f.result == 1 || f.result == 2 || f.result == 4);
       } else {
         fp.setModel(m.getModel(f.model));
-        if (f.result == 2 || f.result == 4) {
+        if (f.result == 1 || f.result == 2 || f.result == 4) {
           // the arguments left to the analysis, the result as the description says
           PrototypePieces pieces;
           pieces.model = m.getModel(f.model);
@@ -1286,6 +1291,19 @@ class PrintL2 : public PrintC {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
   }
+  // The type of a piece of a variable (`x._2_2_`): the value's that is read or written there. What PrintC gives with the piece is the operation it is in, whose
+  // result is something else: of `4 < x._2_2_` it is the comparison's, and the C compared a number without a sign as one with a sign (WINFILE's 8:093A).
+  std::string pieceType(const Tree& t, const std::string& field) {
+    int off = 0, size = 0, used = 0;
+    if (std::sscanf(field.c_str(), "_%d_%d_%n", &off, &size, &used) != 2 || used != (int)field.size()) return optype(t);
+    const Tree* leaf = &t;
+    while (leaf->tok != nullptr && !leaf->kids.empty()) leaf = leaf->kids[0].get();
+    const Varnode* v = leaf->tok == nullptr ? leaf->vn : nullptr;
+    if (v == nullptr || v->isAnnotation() || v->getSize() != size || t.op == nullptr) return optype(t);
+    if (v == t.op->getOut()) return ",\"type\":" + type(v->getHighTypeDefFacing(), v->getHigh());
+    const int4 slot = t.op->getSlot(v);
+    return slot < t.op->numInput() ? ",\"type\":" + type(v->getHighTypeReadFacing(t.op), v->getHigh()) : optype(t);
+  }
   // ---- the same bits as a float and as a number
   // PrintC takes a value of a type not known for a float without a word: a stack slot of 8 bytes that is written whole as a double and read by halves is an
   // `xunknown8`, and `x = a / b` was in C the double made a whole number (the 3D savers printed their speed so, over the end of the text). Said as what it is:
@@ -1368,7 +1386,7 @@ class PrintL2 : public PrintC {
       if (p == "." || p == "->") {
         std::string field = t.kids.size() > 1 ? t.kids[1]->name : "";
         std::string obj = p == "->" ? "{\"node\":\"Unary\",\"op\":\"*\",\"x\":" + kid(0) + "}" : kid(0);
-        return "{\"node\":\"Select\"" + optype(t) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
+        return "{\"node\":\"Select\"" + pieceType(t, field) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
       }
       return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + taken(0) +
              ",\"right\":" + taken(1) + "}";

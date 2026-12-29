@@ -85,4 +85,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Whether waiting for a slot is said on stderr (it is, unless turned off here: by a program that is one of several sharing out one job).
+void say_waiting(bool on);
+
 }  // namespace cb::base::budget

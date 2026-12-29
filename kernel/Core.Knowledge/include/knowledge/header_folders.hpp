@@ -16,8 +16,13 @@ struct HeaderFolders {
     std::vector<std::filesystem::path> w64;
 
     // The folders of OpenWatcom (`openwatcom_root`, may be empty) and of the period SDK and DDK (`reference_root`)
-    // that exist, and the newest Windows SDK's um and shared folders when one is installed (w64).
-    static HeaderFolders standard(const std::filesystem::path& openwatcom_root, const std::filesystem::path& reference_root);
+    // that exist, and the newest Windows SDK's um and shared folders when one is installed (w64). Where OpenWatcom is not
+    // installed its place is taken by what CodeBreaker carries of its headers (`shipped(checkout_root)`): the names, constants
+    // and structures of Windows are the same on every computer.
+    static HeaderFolders standard(const std::filesystem::path& openwatcom_root, const std::filesystem::path& reference_root,
+                                  const std::filesystem::path& checkout_root);
+    // config/knowledge/windows/openwatcom of CodeBreaker's folder: `nt` and `win`.
+    static std::filesystem::path shipped(const std::filesystem::path& checkout_root);
 };
 
 // The newest Windows SDK's include folders on this computer (`<kit>/Include/<version>/um` and `shared`): the WindowsSdkDir

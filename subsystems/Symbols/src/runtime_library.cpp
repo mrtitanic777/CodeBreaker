@@ -6,6 +6,7 @@
 #include <cstring>
 #include <set>
 
+#include "core/capstone_api.hpp"
 #include "core/bytes_read.hpp"
 #include "symbols/mask.hpp"
 #include "core/crypto.hpp"
@@ -242,20 +243,26 @@ bool reaches_thunk_pointer(std::span<const CodeRegion> code, const platforms::De
     const std::size_t from = static_cast<std::size_t>(va - r->va);
     const ByteView window = r->bytes.subspan(from, std::min(kStubWindow, r->bytes.size() - from));
     constexpr std::string_view kPointer = "dword ptr [0x";
-    for (const x86::Insn& ins : x86::decode(cs, window, va)) {
-        if (ins.mnemonic == "call" && ins.op_str.starts_with(kPointer) && ins.op_str.ends_with(']')) {
-            const auto slot = rl_text::parse_int<std::uint64_t>(
-                std::string_view(ins.op_str).substr(kPointer.size() - 2, ins.op_str.size() - kPointer.size() + 1), 16);
-            if (slot && region_of(code, *slot) != nullptr) return true;
+    bool reaches = false;
+    std::optional<std::uint64_t> on;   // where a jump goes on
+    // (read up to where that is known, not the whole window: most functions return long before its end)
+    cs.each(window, va, 0, [&](const cs_insn& ins) {
+        const std::string_view mnemonic = ins.mnemonic, op_str = ins.op_str;
+        if (mnemonic == "call" && op_str.starts_with(kPointer) && op_str.ends_with(']')) {
+            const auto slot = rl_text::parse_int<std::uint64_t>(op_str.substr(kPointer.size() - 2, op_str.size() - kPointer.size() + 1), 16);
+            if (slot && region_of(code, *slot) != nullptr) {
+                reaches = true;
+                return false;
+            }
         }
-        if (ins.mnemonic == "jmp" && ins.op_str.starts_with("0x")) {
+        if (mnemonic == "jmp" && op_str.starts_with("0x")) {
             // (a short stub sets up and jumps to the common thunk code: `mov cl, 3 / jmp`)
-            const auto target = rl_text::parse_int<std::uint64_t>(ins.op_str, 16);
-            return hops > 0 && target && reaches_thunk_pointer(code, cs, *target, hops - 1);
+            on = rl_text::parse_int<std::uint64_t>(op_str, 16);
+            return false;
         }
-        if (ins.mnemonic == "ret" || ins.mnemonic == "retn" || ins.mnemonic == "int3") return false;
-    }
-    return false;
+        return mnemonic != "ret" && mnemonic != "retn" && mnemonic != "int3";
+    });
+    return reaches || (hops > 0 && on && reaches_thunk_pointer(code, cs, *on, hops - 1));
 }
 
 }  // namespace

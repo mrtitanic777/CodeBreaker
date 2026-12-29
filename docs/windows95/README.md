@@ -84,7 +84,14 @@ codebreaker teeth <module>             # break functions the judge passed: does 
 ```
 
 `regress` needs QEMU, your own Windows 95 files and 30 GB free. It runs at most 3 machines at once (`--vms`, default 1).
-`install` defaults to one run, the others to two.
+`install` defaults to one run, the others to two. `CB_MACHINE_WINDOW=1` shows each machine in a window; click and type nothing there, for
+the test does both.
+
+Without Windows' hypervisor QEMU translates the instructions itself, and QEMU 11.1.0 has a fault there that ends Setup now and then with
+"SUWIN caused an Illegal Instruction in module SYSDETMG.DLL at 0003:FB7A", while it analyzes the computer. A near call back past the start of
+a 64 KB segment comes out at the segment's end, as on a real processor; when that call and the bytes before the segment lie in the same 4 KB
+of memory, QEMU goes to those bytes instead. QEMU's own log showed it (2026-12-28: the call at 0003:0114 of our `SYSDETMG.DLL`). Nothing is
+wrong with the file: run the install again. With `CB_INSTALL_DISK` set, the machine's memory at such a box is kept.
 
 `<build folder>/module.l2.json` records every function: a C function, or a machine fragment with the reason it is not C.
 
@@ -340,7 +347,7 @@ Other options: `--disk IMAGE`, `--wait SECONDS` (default 300), `--tag NAME`.
 - A driver the corpus keeps in `WINDOWS\SYSTEM` goes to `WINDOWS\SYSTEM\VMM32\`, where Windows loads it in place of the bundled copy.
   With `--vmm32`, the corpus `VMM32.VXD` holds VMM alone, so the installed bundle's other drivers are put there too.
 - `MSDOS.SYS` in the copy gets `BootLog=1` and `AutoScan=0`.
-- QEMU runs with no window, at below-normal priority, one machine.
+- QEMU runs with no window (`CB_MACHINE_WINDOW=1` shows one), at below-normal priority, one machine.
 - **PASS:** the desktop on screen. **FAIL:** a blue screen, a screen that stays black or in text ("Windows protection error"), a
   timeout, or QEMU exiting.
 - The report says, from `BOOTLOG.TXT`, whether each named driver loaded. The last screen and log are kept per tag in

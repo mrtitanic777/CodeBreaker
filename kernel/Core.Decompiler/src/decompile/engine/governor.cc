@@ -91,6 +91,13 @@ inline void count(long long n) {
   untold += n;
   if (untold > 65536 || untold < -65536) tell();
 }
+// A big piece that would take the function past the whole budget is refused, and the function fails there: a list that doubles for ever does
+// not come to a check (over_budget). Only what the function itself holds counts, so another one's never makes it fail.
+const std::size_t kBig = 1 << 20;
+bool refuse(std::size_t n) {
+  if (!in_kernel || !budget || !my_slot || my_slot->started_ms.load() == 0) return false;
+  return my_slot->held.load() + untold - my_slot->base_held.load() + (long long)n > budget;
+}
 }  // namespace governor
 
 void* operator new(std::size_t n) {
@@ -100,6 +107,7 @@ void* operator new(std::size_t n) {
       return p;
     }
   }
+  if (n > governor::kBig && governor::refuse(n)) throw std::bad_alloc();
   governor::count((long long)n);
   void* p = std::malloc(n + 16);
   if (!p) {

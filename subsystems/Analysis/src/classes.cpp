@@ -560,13 +560,16 @@ std::map<Va, std::string> method_names(std::span<const Class> classes) {
     return out;
 }
 
+std::map<Va, std::string> module_method_names(Image& image, const call_graph::Graph& graph, const ConventionFacts& facts) {
+    const Model model = build_model(Inputs{image, graph, facts});
+    return method_names(hierarchy(image, model, {}));
+}
+
 std::map<Va, std::string> module_method_names(const std::filesystem::path& module) {
     try {
         Image image = image::load_pe(formats::pe::Image::open(module));
         const call_graph::Graph graph = call_graph::build(image);
-        const ConventionFacts facts = conventions::summary(conventions::functions(image, graph));
-        const Model model = build_model(Inputs{image, graph, facts});
-        return method_names(hierarchy(image, model, {}));
+        return module_method_names(image, graph, conventions::summary(conventions::functions(image, graph)));
     } catch (const std::exception&) {   // isolation boundary: a module whose class analysis fails is named sub_<address> as before
         return {};
     }

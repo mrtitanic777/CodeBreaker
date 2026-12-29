@@ -365,7 +365,8 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
         if (i < directories.size() && directories[i].rva != 0)
             remade.insert(directories[i].rva);
     }
-    d.movable = !formats::pe_functions::address_words(image).empty();
+    // (a table with nothing in it says it too, that no number is an address: IMM32, whose functions all return at once)
+    d.movable = !formats::pe_functions::address_words(image).empty() || (directories.size() > 5 && directories[5].rva != 0 && directories[5].size != 0);
 
     // (a module whose every written section is shared needs no segment apart: the linker shares all its data)
     const bool own = std::ranges::any_of(sections, [](const pe::Section& s) { return (s.characteristics & kSharedAndWritten) == 0x80000000; });

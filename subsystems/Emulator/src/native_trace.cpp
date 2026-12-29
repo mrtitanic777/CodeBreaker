@@ -186,6 +186,7 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
             const auto own = g.by_place.find(place);
             return std::pair(own != g.by_place.end() ? own->second : g.value, place);
         };
+    if (o.fills) r.fills = [this](std::int64_t place, std::int64_t argument) { return impl_->options.fills(impl_->name_at(place), argument); };
     if (o.counted_by_call) r.counted_by_call = [this](std::int64_t place) { return impl_->options.counted_by_call(impl_->name_at(place)); };
     if (o.uncounted) r.uncounted = [this](std::int64_t place) { return impl_->options.uncounted(impl_->name_at(place)); };
     r.stub_cleanup = o.stub_cleanup;

@@ -65,7 +65,7 @@ CB_TEST("front_cplusplus.templates", [] {
                      "template<class T, int N> T Stack<T, N>::pop() { return items[--top]; }\n"
                      "int f() { Stack<int, 8> s; s.push(most(4, 5)); return s.pop(); }",
                      "f"),
-                "{ class Stack s = (construct 'class Stack'); (with (call (. s push) (as 'const int' "
+                "{ class Stack<int,8> s = (construct 'class Stack<int,8>'); (with (call (. s push) (as 'const int' "
                 "(temporary (call most 4 5))))); return (call (. s pop)); }");
 });
 

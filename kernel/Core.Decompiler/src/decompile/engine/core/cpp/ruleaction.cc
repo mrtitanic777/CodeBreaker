@@ -6586,6 +6586,10 @@ void RulePtrArith::getOpList(vector<uint4> &oplist) const
   oplist.push_back(CPUI_INT_ADD);
 }
 
+// A conversion can be undone (RulePtrsubUndo) and made again a little further on without end: in MARQUEE.OCX of Windows 95 an array of the
+// stack was taken to begin 16 bytes lower each time, 209,707 times in 300 MB, until the function was given up. Functions settle in a dozen rounds.
+const int4 RulePtrArith::max_conversions = 200;
+
 int4 RulePtrArith::applyOp(PcodeOp *op,Funcdata &data)
 
 {
@@ -6601,11 +6605,14 @@ int4 RulePtrArith::applyOp(PcodeOp *op,Funcdata &data)
   if (slot == op->numInput()) return 0;
   if (evaluatePointerExpression(op, slot) != 2) return 0;
   if (!verifyPreferredPointer(op, slot)) return 0;
+  const Address addr = op->getAddr();	// (the op is gone once converted)
+  map<Address,int4>::const_iterator made = conversions.find(addr);
+  if (made != conversions.end() && (*made).second >= max_conversions) return 0;
 
   AddTreeState state(data,op,slot);
-  if (state.apply()) return 1;
-  if (state.initAlternateForm()) {
-    if (state.apply()) return 1;
+  if (state.apply() || (state.initAlternateForm() && state.apply())) {
+    conversions[addr] += 1;
+    return 1;
   }
   return 0;
 }

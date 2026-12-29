@@ -21,6 +21,7 @@
 #include "decompile/c_text.hpp"
 #include "decompile/c_text_dos.hpp"
 #include "decompile/decompiler.hpp"
+#include "decompile/to_file.hpp"
 #include "decompile/decompiler_internal.hpp"
 #include "decompile/pe_split.hpp"
 #include "decompile/m6502.hpp"
@@ -883,6 +884,7 @@ c_text::Decompiled Decompiler::raw(const std::filesystem::path& module, std::spa
         out.by_va = std::move(r.by_va);
         out.notes = std::move(r.notes);
         out.numbered = std::move(d.by_number);
+        out.renamed = std::move(d.renamed);
         out.described = d.names;
         return out;
     }
@@ -899,6 +901,7 @@ c_text::Decompiled Decompiler::raw_x86(const std::filesystem::path& module, std:
     out.notes = std::move(r.run.notes);
     out.packed = std::move(r.run.packed);
     out.numbered = std::move(r.numbered);
+    out.renamed = std::move(r.renamed);
     return out;
 }
 
@@ -937,6 +940,7 @@ c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& modul
     out.notes = std::move(r.notes);
     out.packed = std::move(r.packed);
     out.numbered = std::move(description.by_number);
+    out.renamed = std::move(description.renamed);
     return out;
 }
 
@@ -947,6 +951,7 @@ Decompiler::ModuleRun Decompiler::run_module(const std::filesystem::path& module
     ModuleRun out;
     out.run = run(description.path, {}, options);
     out.numbered = std::move(description.by_number);
+    out.renamed = std::move(description.renamed);
     return out;
 }
 
@@ -999,6 +1004,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     out.by_va = std::move(r.by_va);
     out.notes = std::move(r.notes);
     out.numbered = described->description.by_number;
+    out.renamed = described->description.renamed;
     out.tries = described->tries;
     return c_text::compilable32(*this, module, std::move(out));
 }
@@ -1300,6 +1306,8 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     }
     if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
     if (l2.unit == nullptr) return false;
+    c_texts.clear();   // (the unit has its own)
+    raw_out.notes.clear();
     {
         NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
         p.unchecked = made.unchecked;
@@ -1517,21 +1525,22 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
     const std::string& stem = p.stem;
     const bool dos = p.dos;
     const std::string& cpp_file = p.cpp_file;
-    const std::string& native_text = p.native_text;
     const std::string& native_companion = p.native_companion;
-    std::string text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
-    if (!header.empty()) text += header + "\n\n";
-    bool first = true;
-    for (const std::string& n : order) {
-        const std::string* body = texts.find(n);
-        if (body == nullptr) continue;
-        if (!first) text += "\n\n";
-        first = false;
-        text += text::trim(*body);
+    std::string text = std::move(p.native_text);   // (a C++ program's, whole; else the functions' one after the other)
+    if (text.empty()) {
+        text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
+        if (!header.empty()) text += header + "\n\n";
+        bool first = true;
+        for (const std::string& n : order) {
+            const std::string* body = texts.find(n);
+            if (body == nullptr) continue;
+            if (!first) text += "\n\n";
+            first = false;
+            text += text::trim(*body);
+        }
+        text += "\n";
     }
-    text += "\n";
     std::vector<std::pair<std::string, std::string>> files, class_files;
-    if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
         if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
@@ -1542,10 +1551,13 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         text = std::move(r.text);
         files = std::move(r.files);
     } else if (!pe_places.empty()) {   // a 32-bit program as its source files, where every function has its place
+        const auto written = static_cast<std::size_t>(std::count_if(order.begin(), order.end(), [&](const std::string& n) { return texts.find(n) != nullptr; }));
+        std::map<std::string, std::size_t> places;   // (a text is copied for each place but its last)
+        for (const auto& [va, name] : pe_places) ++places[name];
         std::vector<std::tuple<pe_split::Va, std::string, std::string>> named;
         for (const auto& [va, name] : pe_places)
-            if (const std::string* body = texts.find(name); body != nullptr) named.emplace_back(static_cast<pe_split::Va>(va), name, *body);
-        const auto written = static_cast<std::size_t>(std::count_if(order.begin(), order.end(), [&](const std::string& n) { return texts.find(n) != nullptr; }));
+            if (std::string* body = texts.find(name); body != nullptr)
+                named.emplace_back(static_cast<pe_split::Va>(va), name, --places[name] == 0 ? std::move(*body) : *body);
         if (named.size() == written) {
             const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
             const std::vector<pe_split::Function> functions = pe_split::functions_of(carve, named);
@@ -1592,56 +1604,71 @@ AsC Decompiler::make_c(const std::filesystem::path& module) {
     return as_c_finish(parts, module);
 }
 
+// ---- the source written --------------------------------------------------------------------------------------------------------
+
+ToFile decompile_to_file(Decompiler& decompiler, const store::converted::Store& converted, const std::filesystem::path& module, const Destination& to) {
+    const AsC c = decompiler.as_c(module);
+    const bool cpp = c.files.size() == 1 && c.files.front().first.ends_with(".cpp");   // (a C++ program)
+    std::optional<store::converted::Project> project;
+    std::filesystem::path out;
+    if (to.file) {
+        out = *to.file;
+        if (cpp && to.name_by_language) out.replace_extension(".cpp");
+    } else {   // the binary's project folder: Converted/<name>/src/
+        project = converted.project(module);
+        out = project->src() / (text::lower(fs::to_text(module.stem())) + (cpp ? ".cpp" : ".c"));
+    }
+    ToFile made;
+    const auto write = [&](const std::filesystem::path& file, const std::string& body) {
+        fs::write_text(file, body);
+        made.written.push_back(file);
+    };
+    if (to.by_class && !c.class_files.empty())
+        for (const auto& [name, body] : c.class_files) write(out.parent_path() / name, body);
+    else
+        write(out, c.text);
+    for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
+        if (name.ends_with("_c.c")) write(out.parent_path() / name, body);
+    if (project)
+        project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as C (readable; not built or judged)");
+    made.line = fs::to_text(module.filename()) + ": " + std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions -> " + fs::to_text(out);
+    return made;
+}
+
 // ---- the command ---------------------------------------------------------------------------------------------------------------
 
 int command(Decompiler& decompiler, const base::Corpus& corpus, const store::converted::Store& converted, std::span<const std::string> args) {
     const bool help = std::any_of(args.begin(), args.end(), [](const std::string& a) { return a == "--help" || a == "-h"; });
     if (args.empty() || help) {
         out_text(
-            "codebreaker decompile <module> [--out FILE] [--by-class]\n\n"
+            "codebreaker decompile <module> [--out FILE] [--by-class]\n"
+            "codebreaker decompile <module|folder>... [--out FOLDER] [--by-class]\n\n"
             "Decompile any module the corpus or a path names -- a 32-bit or 16-bit Windows module, a\n"
             "virtual device driver, a DOS program, a PowerPC image, a NES cartridge -- and write its functions as C. "
             "Nothing is built or judged; `module` does that.\n"
             "--out FILE  where the C goes, also -o (without it: the module's own project folder, which the last line names)\n"
+            "            for several modules or a folder of them, the folder their C goes to, laid out as they are;\n"
+            "            they are decompiled side by side, as many as there are processors (CB_JOBS)\n"
             "--by-class  a C++ program as a header and a source file a class, beside FILE (<name>.h, <Class>.h,\n"
             "            <Class>.cpp, <name>_data.cpp, <name>.cpp) in place of the one file\n");
         flush_out();
         return help ? 0 : 2;
     }
     // every word read before the work, and one that is not known refused: a mistyped option must not send the C to the project folder
-    std::optional<std::filesystem::path> out_file;
-    bool by_class = false;
+    Destination to;
     for (std::size_t i = 1; i < args.size(); ++i) {
         if (args[i] == "--out" || args[i] == "-o") {
             if (i + 1 == args.size()) throw UsageError(args[i] + " needs a file name");
-            out_file = fs::from_text(args[++i]);
+            to.file = fs::from_text(args[++i]);
         } else if (args[i] == "--by-class") {
-            by_class = true;
+            to.by_class = true;
         } else {
             throw UsageError("decompile does not know '" + args[i] + "' (codebreaker decompile --help)");
         }
     }
     const std::optional<std::filesystem::path> path = corpus.retail(args[0]);
     if (!path) throw UsageError("no module '" + args[0] + "'");
-    const AsC c = decompiler.as_c(*path);
-    std::optional<store::converted::Project> project;
-    std::filesystem::path out;
-    if (out_file) {
-        out = *out_file;
-    } else {   // the binary's project folder: Converted/<name>/src/
-        project = converted.project(*path);
-        out = project->src() / (text::lower(fs::to_text(path->stem())) + ".c");
-        if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
-    }
-    if (by_class && !c.class_files.empty())
-        for (const auto& [name, body] : c.class_files) fs::write_text(out.parent_path() / name, body);
-    else
-        fs::write_text(out, c.text);
-    for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
-        if (name.ends_with("_c.c")) fs::write_text(out.parent_path() / name, body);
-    if (project)
-        project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as C (readable; not built or judged)");
-    out_text(fs::to_text(path->filename()) + ": " + std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions -> " + fs::to_text(out) + "\n");
+    out_text(decompile_to_file(decompiler, converted, *path, to).line + "\n");
     flush_out();
     return 0;
 }

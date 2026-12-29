@@ -123,6 +123,32 @@ bool CastStrategyC::checkIntPromotionForCompare(const PcodeOp *op,int4 slot) con
   return true;
 }
 
+bool CastStrategyC::isPromotedApart(const PcodeOp *op) const
+
+{
+  bool hasSigned = false;
+  bool hasUnsigned = false;
+  for(int4 i=0;i<2;++i) {
+    const Varnode *vn = op->getIn(i);
+    if (vn->getSize() >= promoteSize) return false;
+    if (vn->isConstant() && !signbit_negative(vn->getOffset(),vn->getSize())) return false;	// The same number either way
+    switch(vn->getHighTypeReadFacing(op)->getMetatype()) {
+    case TYPE_INT:
+      hasSigned = true;
+      break;
+    case TYPE_UINT:
+    case TYPE_UNKNOWN:		// Declared as an unsigned number
+    case TYPE_PARTIALSTRUCT:
+    case TYPE_PARTIALUNION:
+      hasUnsigned = true;
+      break;
+    default:
+      return false;
+    }
+  }
+  return hasSigned && hasUnsigned;
+}
+
 bool CastStrategyC::checkIntPromotionForExtension(const PcodeOp *op) const
 
 {

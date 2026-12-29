@@ -83,6 +83,14 @@ public:
   /// \return \b true if a cast is required before comparing
   virtual bool checkIntPromotionForCompare(const PcodeOp *op,int4 slot) const=0;
 
+  /// \brief Check if the sides of an equality test are promoted to an integer in different ways
+  ///
+  /// The machine compares the bits of two small values. In the source both are promoted first: a signed one with its
+  /// sign, an unsigned one with zeros. A negative value then never equals an unsigned one, though the bits are the same.
+  /// \param op is the given equality test
+  /// \return \b true if one side must be cast so that both are promoted in the same way
+  virtual bool isPromotedApart(const PcodeOp *op) const { return false; }
+
   /// \brief Check if integer promotion forces a cast for the input to the given extension.
   ///
   /// Compute to what level the given slot has seen integer promotion and if
@@ -194,6 +202,7 @@ public:
   virtual int4 localExtensionType(const Varnode *vn,const PcodeOp *op) const;
   virtual int4 intPromotionType(const Varnode *vn) const;
   virtual bool checkIntPromotionForCompare(const PcodeOp *op,int4 slot) const;
+  virtual bool isPromotedApart(const PcodeOp *op) const;
   virtual bool checkIntPromotionForExtension(const PcodeOp *op) const;
   virtual bool checkIntPromotionForArgument(const Varnode *vn) const;
   virtual bool isPromotedToSigned(const Varnode *vn) const;

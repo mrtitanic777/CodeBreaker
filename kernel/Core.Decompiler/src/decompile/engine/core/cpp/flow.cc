@@ -531,11 +531,13 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
       // The Ghidra application supplies this as a flow override per instruction; here the
       // function table is complete before analysis starts, so it can be decided on the spot.
       // Without it, flow walks into the other function -- or, for an import, into nothing.
+      // So is a jump of 16-bit code to where the program has no bytes: a boot loader's to the sector it read at 0:7C00, whose
+      // empty memory was followed as 17,000 instructions (350 MB for the 1.5 KB of RPLBOOT.SYS).
       PcodeOp *bop = data.findPrimaryBranch(curaddr,true,false,false,true);
       if (bop != (PcodeOp *)0 && bop->isDead() && bop->code() == CPUI_BRANCH) {
 	const Address &dest( bop->getIn(0)->getAddr() );
 	if (!dest.isConstant() && dest != data.getAddress() &&
-	    data.getScopeLocal()->getParent()->queryFunction(dest) != (Funcdata *)0) {
+	    (data.getScopeLocal()->getParent()->queryFunction(dest) != (Funcdata *)0 || leavesProgram(curaddr,dest))) {
 	  data.opSetOpcode(bop,CPUI_CALL);
 	  PcodeOp *newReturn = data.newOp(1,curaddr);
 	  data.opSetOpcode(newReturn,CPUI_RETURN);
@@ -550,6 +552,15 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
   if (isfallthru)
     addrlist.push_back(curaddr+step);
   return isfallthru;
+}
+
+/// \param from is the address of the jump
+/// \param dest is where it goes
+/// \return \b true if the jump is in the program and goes to where the program has no bytes, in 16-bit code
+bool FlowInfo::leavesProgram(const Address &from,const Address &dest) const
+
+{
+  return dest.getSpace() == from.getSpace() && glb->loader->isNowhere(dest.getOffset()) && !glb->loader->isNowhere(from.getOffset());
 }
 
 /// The instructions are followed from here on in the very order fallthru() and xrefControlFlow() follow them, so the last one read
@@ -651,7 +662,7 @@ bool FlowInfo::willExceedMaximum(const Address &curaddr)
       if (b.opc == CPUI_BRANCHIND) break;
       if ((b.opc != CPUI_BRANCH && b.opc != CPUI_CBRANCH) || b.spc->getType() == IPTR_CONSTANT) continue;
       const Address dest(b.spc,b.offset);
-      if (b.opc == CPUI_BRANCH && dest != start && scope->queryFunction(dest) != (Funcdata *)0) {
+      if (b.opc == CPUI_BRANCH && dest != start && (scope->queryFunction(dest) != (Funcdata *)0 || leavesProgram(cur,dest))) {
 	if (relative) return false;
 	tail = i;
       }

@@ -131,6 +131,47 @@ CB_TEST("build.x86cc.the_assembler_knows_members_and_a_pointer_counts_from_its_b
     CB_CHECK(holds(object, {0x2B, 0x05}));      // sub eax,[base]
 });
 
+// Every static variable of a function has a place of its own (they once shared the first), and /Gr has other names than /Gz.
+CB_TEST("build.x86cc.statics_of_a_function_have_places_and_a_default_convention_has_names", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test/statics");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "int s(int n) { static int k; static char c; { static int in; in += n; c++; return k += in + c; } }\n"
+                                       "int v(int n, ...) { return n; }\nint main(void) { return s(1) + v(2, 3); }\n");
+    const auto object = [&](const char* convention) {
+        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-zl", "-eoc", "-j", "-od", convention, "-zmsc", "t.c"}, folder).exit_code, 0);
+        return cb::fs::read_text(folder / "t.obj");
+    };
+    const std::string plain = object("-ecc"), standard = object("-ecd"), fast = object("-ecf");
+    stdfs::remove_all(folder, ec);
+    // The size of .bss, the raw size in its section's header: three variables, each at a multiple of 4.
+    const std::size_t bss = plain.find(std::string(".bss\0\0\0\0", 8));
+    CB_CHECK(bss != std::string::npos);
+    if (bss != std::string::npos) CB_CHECK_EQ(static_cast<int>(plain[bss + 16]), 12);
+    CB_CHECK(standard.find("_s@4") != std::string::npos);
+    CB_CHECK(fast.find("@s@4") != std::string::npos);
+    CB_CHECK(fast.find("@v@") == std::string::npos);       // (one with ... stays cdecl)
+    CB_CHECK(fast.find("@main@") == std::string::npos);
+});
+
+// The same for 16-bit code: the uninitialized segment has the length of both variables (records of type 98h: attributes, length).
+CB_TEST("build.x86cc.statics_of_a_16_bit_function_have_places", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test/statics16");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "int s(int n) { static int k; { static int in; in += n; return k += in; } }\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-bt=windows", "-ms", "-zl", "-zq", "-s", "-ecc", "-oilr", "-zmsc", "t.c"}, folder).exit_code, 0);
+    const std::string object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    const auto word = [&](std::size_t at) { return static_cast<unsigned char>(object[at]) + 256u * static_cast<unsigned char>(object[at + 1]); };
+    bool found = false;
+    for (std::size_t at = 0; at + 6 <= object.size(); at += 3 + word(at + 1))
+        if (static_cast<unsigned char>(object[at]) == 0x98 && word(at + 4) == 4) found = true;
+    CB_CHECK(found);
+});
+
 // CodeView 4 in the object: symbols and types of the function, its parameter, its variable and the program's.
 CB_TEST("build.x86cc.debug_information_of_32_bit_code_is_codeview", [] {
     if (!x86cc::available()) return;

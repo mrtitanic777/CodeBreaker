@@ -214,6 +214,14 @@
       "ordinal": 210
     },
     {
+      "name": "CcBeginWrites",
+      "ordinal": 211
+    },
+    {
+      "name": "CcEndWrites",
+      "ordinal": 212
+    },
+    {
       "name": "CmOpenBase",
       "ordinal": 300
     },

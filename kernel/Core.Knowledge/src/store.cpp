@@ -474,9 +474,13 @@ void Store::each(std::string_view platform, std::string_view kind, const RowTold
 }
 
 void Store::each_authored(const KindId& kind, const RowTold& tell) {
-    if (const std::optional<AuthoredKind> authored = sources_.lookup(kind); authored && stamp_of(kind.platform, kind.kind) != sources_.stamp(*authored))
-        (void)sources_.authored(kind, *this);   // (its file changed: loaded again)
+    ensure_authored(kind);
     each(kind.platform, kind.kind, tell);
+}
+
+void Store::ensure_authored(const KindId& kind) {
+    if (const std::optional<AuthoredKind> authored = sources_.lookup(kind); authored && stamp_of(kind.platform, kind.kind) != sources_.stamp(*authored))
+        (void)sources_.authored(kind, *this);
 }
 
 Rows Store::authored_table(const KindId& kind) {
@@ -485,8 +489,7 @@ Rows Store::authored_table(const KindId& kind) {
 }
 
 std::optional<Value> Store::authored_value(const KindId& kind, std::string_view key) {
-    const std::optional<AuthoredKind> authored = sources_.lookup(kind);
-    if (authored && stamp_of(kind.platform, kind.kind) != sources_.stamp(*authored)) (void)sources_.authored(kind, *this);
+    ensure_authored(kind);
     return get(kind.platform, kind.kind, key);
 }
 

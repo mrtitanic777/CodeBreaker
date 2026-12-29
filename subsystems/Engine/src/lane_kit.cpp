@@ -96,7 +96,7 @@ knowledge::Knowledge& LaneKit::Impl::knowledge() {
         store_ = std::make_unique<knowledge::Store>(knowledge::Store::default_path(knowledge::DataFolders::under(config.checkout_root())),
                                                     knowledge::DataFolders::under(config.checkout_root()));
         const toolchain::watcom::OpenWatcom ow = openwatcom();
-        symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(ow.root(), corpus->reference());
+        symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(ow.root(), corpus->reference(), config.checkout_root());
         knowledge_ = std::make_unique<knowledge::Knowledge>(*store_, std::move(folders));
     }
     return *knowledge_;

@@ -31,6 +31,7 @@ using ImportBytes = std::function<std::optional<std::int64_t>(const std::string&
 
 // Whether a function hands its call on to code that takes off its arguments, as many as there are: it moves its return address over its first argument
 // (`mov eax, [esp+4] / pop [esp] / call far [gate]`, KERNEL32's way into the drivers, whose services take one to nine). Each call of it has its own count.
+// So does one that has the service's number itself (`mov eax, 10001h / call far [gate]`): it has pushed nothing, and the service goes back to its caller.
 bool hands_on(const Function& function);
 
 // The calls through a pointer, and of a function that hands on, of one function (32-bit code) whose arguments are known, by the call's address.

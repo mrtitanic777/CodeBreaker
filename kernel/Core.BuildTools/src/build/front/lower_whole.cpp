@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "build/front/assembler.hpp"
 #include "build/front/placing.hpp"
 
 namespace cb::build::front {
@@ -316,8 +317,7 @@ private:
         case CastKind::ArrayToPointer: case CastKind::FunctionToPointer: return address(c->operand);
         case CastKind::ToVoid: return value(c->operand, false);
         case CastKind::PointerBased:
-            if (based_of(to) != nullptr) throw NotTaken("a pointer made a based one");
-            return led_to(c->operand);
+            return made_based(c);
         case CastKind::ToBoolean: {
             Node* const n = value(c->operand);
             Node* const not_nothing = make(Op::Compare, WholeType::I32, n, is_float(n->type) ? make(Op::Number, n->type) : constant(n->type, 0));
@@ -329,6 +329,17 @@ private:
             return cast(value(c->operand, is_used), type_of(to));
         default: throw NotTaken("a conversion of another kind");
         }
+    }
+
+    // A pointer that is based made one of another kind: the distance from its new base.
+    Node* made_based(const CastExpression* c) {
+        const Based *from = based_of(c->operand->type.type), *to = based_of(c->type.type);
+        for (const Based* b : {from, to})
+            if (b != nullptr && b->kind != Based::Kind::Pointer) throw NotTaken("a pointer based on another kind of thing");
+        Node* const n = value(c->operand);
+        if (n->op == Op::Constant && n->value == 0) return n;       // (a null pointer is 0 in each)
+        Node* const place = from != nullptr ? make(Op::Add, WholeType::U32, n, value(from->expression)) : cast(n, WholeType::U32);
+        return to != nullptr ? make(Op::Sub, WholeType::U32, place, value(to->expression)) : place;
     }
 
     Node* unary_value(const UnaryExpression* u) {
@@ -487,6 +498,7 @@ private:
 
     // ---- statements
     Step& step(Step::Kind kind, int label = -1, Node* v = nullptr) {
+        regions_of_steps_.push_back(region_);
         Step& s = f_.body.emplace_back();
         s.kind = kind;
         s.label = label;
@@ -524,7 +536,7 @@ private:
                 if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) initialize(v);
             break;
         case StatementKind::Compound:
-            for (const Statement* one : static_cast<const CompoundStatement*>(s)->statements) inner(one);
+            compound(static_cast<const CompoundStatement*>(s)->statements);
             break;
         case StatementKind::If: {
             const auto* i = static_cast<const IfStatement*>(s);
@@ -589,17 +601,16 @@ private:
             break;
         }
         case StatementKind::Goto:
-            if (in_finally_) throw NotTaken("a goto in a __finally");
             step(Step::Kind::Jump, label_of(static_cast<const GotoStatement*>(s)->label)); break;
         case StatementKind::Label:
             step(Step::Kind::Label, label_of(static_cast<const LabelStatement*>(s)->label));
             inner(static_cast<const LabelStatement*>(s)->body);
             break;
         case StatementKind::Return: {
-            if (in_finally_) throw NotTaken("a return out of a __finally");
             if (apart_) throw NotTaken("a return out of a handler");
             const auto* r = static_cast<const ReturnStatement*>(s);
             Node* const v = r->value == nullptr ? nullptr : cast(value(r->value), f_.result);
+            if (in_finally_) step(Step::Kind::Evaluate, -1, stack_of_the_frame());
             step(Step::Kind::Return, -1, v).unwinds = scope_ >= 0;
             break;
         }
@@ -610,10 +621,52 @@ private:
             step(Step::Kind::Jump, leave_label_);
             break;
         case StatementKind::EndCatch: step(Step::Kind::EndCatch, label_of(static_cast<const EndCatchStatement*>(s)->target)); break;
-        case StatementKind::Assembly: throw NotTaken("_asm");
+        case StatementKind::Assembly: assembly({static_cast<const AssemblyStatement*>(s)}); break;
         default: throw NotTaken("a statement of another kind");
         }
         line_ = 0;
+    }
+
+    void compound(const std::vector<Statement*>& all) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (all[i]->kind != StatementKind::Assembly) {
+                inner(all[i]);
+                continue;
+            }
+            // (_asm after _asm is one: its jumps are the shorter for it)
+            std::vector<const AssemblyStatement*> together;
+            for (; i < all.size() && all[i]->kind == StatementKind::Assembly; ++i) together.push_back(static_cast<const AssemblyStatement*>(all[i]));
+            --i;
+            line_ = static_cast<int>(together.front()->at.line);
+            assembly(together);
+            line_ = 0;
+        }
+    }
+    void assembly(const std::vector<const AssemblyStatement*>& statements) {
+        std::vector<const AssemblyLine*> lines;
+        for (const AssemblyStatement* s : statements)
+            for (const AssemblyLine& l : s->lines) lines.push_back(&l);
+        const AssembledCode made = assemble(unit_, lines, f_.optimize);
+        if (made.bytes.empty() && made.labels.empty()) return;
+        InPlaceCode& code = out_->assembled.emplace_back();
+        code.bytes = made.bytes;
+        for (const AssembledCode::Label& l : made.labels) code.labels.push_back({l.at, label_of(l.label)});
+        for (const AssembledCode::Patch& p : made.patches) {
+            using Kind = AssembledCode::Patch::Kind;
+            InPlaceCode::Patch& x = code.patches.emplace_back();
+            x.at = p.at;
+            x.plus = p.plus;
+            switch (p.kind) {
+            case Kind::Address: case Kind::Relative: x.symbol = symbol({Symbol::Kind::Declaration, p.declaration, nullptr, nullptr}); break;
+            case Kind::Import: x.symbol = symbol({Symbol::Kind::Import, p.declaration, nullptr, nullptr}); break;
+            case Kind::Local: x.local = local(static_cast<const VariableDeclaration*>(p.declaration)); break;
+            case Kind::Label: x.label = label_of(p.label); break;
+            }
+            x.relative = p.kind == Kind::Relative || p.kind == Kind::Label;
+        }
+        Node* const n = make(Op::InPlace, WholeType::Void);
+        n->code = &code;
+        step(Step::Kind::Evaluate, -1, n);
     }
 
     int label_of(const LabelDeclaration* l) {
@@ -669,14 +722,35 @@ private:
     }
 
     // ---- __try
+    // The blocks a jump may leave, and may not go into.
+    struct Region {
+        enum class Kind : std::uint8_t { Function, Try, Handler, Finally };
+        int outer = -1;
+        Kind kind = Kind::Function;
+        int scope = -1;             // the __try around what stands here
+    };
+    // (`last`: a label at its end)
+    void within(const Region& r, const Statement* s, int last = 0) {
+        const int outer = std::exchange(region_, static_cast<int>(regions_.size()));
+        regions_.push_back(r);
+        inner(s);
+        if (last != 0) step(Step::Kind::Label, last);
+        region_ = outer;
+    }
+    // A __finally block runs as a function of its own on the same frame. Who leaves it by a jump gives ESP its value of before: the library's
+    // __try keeps that at [EBP - 24].
+    Node* stack_of_the_frame() {
+        Node* const n = make(Op::InPlace, WholeType::Void);
+        n->code = &kStackOfTheFrame;
+        return n;
+    }
     // The body in a scope of its own; it ends in the one around it.
     int try_body(const CompoundStatement* body, bool is_finally) {
         const int scope = static_cast<int>(f_.scopes.size()), outer = std::exchange(scope_, scope);
         f_.scopes.push_back({outer, is_finally});
         const int leave = new_label(), leave_before = std::exchange(leave_label_, leave);
         step(Step::Kind::SetScope, scope);
-        inner(body);
-        step(Step::Kind::Label, leave);
+        within({region_, Region::Kind::Try, scope}, body, leave);
         leave_label_ = leave_before;
         scope_ = outer;
         step(Step::Kind::SetScope, outer);
@@ -691,7 +765,7 @@ private:
         Node* const filter = cast(value(s->filter), WholeType::I32);
         in_filter_ = false;
         step(Step::Kind::FilterEnd, scope, filter);     // (the handler begins in the scope around it: the run-time library says so)
-        inner(s->handler);
+        within({region_, Region::Kind::Handler, scope_}, s->handler);
         handled_ = handled;
         step(Step::Kind::Label, end);
     }
@@ -699,44 +773,71 @@ private:
         const int scope = try_body(s->body, true);
         step(Step::Kind::Finally, scope);
         const bool was_in = std::exchange(in_finally_, true);
-        Loop* const loops = std::exchange(loops_, nullptr);     // (a jump out of it is refused)
-        inner(s->handler);
-        loops_ = loops;
+        within({region_, Region::Kind::Finally, scope_}, s->handler);
         in_finally_ = was_in;
         step(Step::Kind::EndFinally);
     }
-    // A jump to a label of a scope further out leaves those between: their __finally blocks are done first.
+    static const InPlaceCode* code_of(const Step& s) { return s.value != nullptr && s.value->op == Op::InPlace ? s.value->code : nullptr; }
+    // Whether `inner` is `outer` or within it; else a jump from it to there goes into a block.
+    bool is_within(int inner, int outer) const {
+        while (inner >= 0 && inner != outer) inner = regions_[static_cast<std::size_t>(inner)].outer;
+        return inner == outer;
+    }
+    // A jump to a label of a block further out leaves those between: their __finally blocks are done first.
     void leave_scopes() {
-        std::map<int, int> scope_of;
-        int now = -1;
-        for (const Step& s : f_.body) {
-            if (s.kind == Step::Kind::SetScope) now = s.label;
-            if (s.kind == Step::Kind::Label) scope_of[s.label] = now;
+        std::map<int, int> region_of;       // the labels
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            const Step& s = f_.body[i];
+            if (s.kind == Step::Kind::Label) region_of[s.label] = regions_of_steps_[i];
+            if (const InPlaceCode* c = code_of(s))
+                for (const InPlaceCode::Label& l : c->labels) region_of[l.label] = regions_of_steps_[i];
         }
+        const auto scope_of = [&](int region) { return regions_[static_cast<std::size_t>(region)].scope; };
+        const auto goes_into = [&](int from, int to) {
+            if (is_within(from, to)) return false;
+            unit_.diagnostics.error(function_.at, 2705, "'" + *function_.name + "' : illegal jump into __try scope");
+            return true;
+        };
         std::vector<Step> body;
-        const auto add = [&](Step::Kind kind, int label) {
+        const auto add = [&](Step::Kind kind, int label, Node* v = nullptr) {
             Step& s = body.emplace_back();
             s.kind = kind;
             s.label = label;
+            s.value = v;
         };
-        now = -1;
-        for (Step& s : f_.body) {
-            if (s.kind == Step::Kind::SetScope) now = s.label;
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            Step& s = f_.body[i];
+            const int now = regions_of_steps_[i];
+            if (const InPlaceCode* c = code_of(s))
+                for (const InPlaceCode::Patch& p : c->patches)
+                    if (p.label >= 0 && region_of.at(p.label) != now && !goes_into(now, region_of.at(p.label))) throw NotTaken("a jump of _asm out of a __try");
+            // (Microsoft's go straight to a case within a __try, which does not guard it then)
+            if (s.kind == Step::Kind::Switch)
+                for (const Case& c : s.cases)
+                    for (int r = region_of.at(c.label); r != now; r = regions_[static_cast<std::size_t>(r)].outer)
+                        if (regions_[static_cast<std::size_t>(r)].kind != Region::Kind::Try) throw NotTaken("a case in a handler");
             const bool jumps = s.kind == Step::Kind::Jump || s.kind == Step::Kind::Branch;
-            if (s.kind == Step::Kind::Switch && (scope_of.at(s.label) != now || std::ranges::any_of(s.cases, [&](const Case& c) { return scope_of.at(c.label) != now; }))) throw NotTaken("a switch around a __try with a case in it");
-            if (!jumps || scope_of.at(s.label) == now) {
+            const int to = jumps ? region_of.at(s.label) : now;
+            if (to == now || goes_into(now, to)) {
                 body.push_back(std::move(s));
                 continue;
             }
-            const int to = s.label, past = new_label();
+            bool leaves_finally = false;
+            for (int r = now; r != to; r = regions_[static_cast<std::size_t>(r)].outer) leaves_finally |= regions_[static_cast<std::size_t>(r)].kind == Region::Kind::Finally;
+            if (!leaves_finally && scope_of(now) == scope_of(to)) {
+                body.push_back(std::move(s));
+                continue;
+            }
+            const int label = s.label, past = new_label();
             const bool has_test = s.kind == Step::Kind::Branch;
             if (has_test) {
                 s.when = !s.when;
                 s.label = past;
                 body.push_back(std::move(s));
             }
-            add(Step::Kind::Unwind, scope_of.at(to));
-            add(Step::Kind::Jump, to);
+            if (leaves_finally) add(Step::Kind::Evaluate, -1, stack_of_the_frame());
+            if (scope_of(now) != scope_of(to)) add(Step::Kind::Unwind, scope_of(to));
+            add(Step::Kind::Jump, label);
             if (has_test) add(Step::Kind::Label, past);
         }
         f_.body = std::move(body);
@@ -819,7 +920,7 @@ private:
         done = offset + bytes_of(type);
     }
 
-    static const InPlaceCode kStoreWords;
+    static const InPlaceCode kStoreWords, kStackOfTheFrame;
 
     Unit& unit_;
     const TypeTable& types_;
@@ -835,6 +936,9 @@ private:
     int scope_ = -1;            // the __try around this
     int handled_ = -1;          // the one whose filter or handler this is
     int leave_label_ = 0;
+    std::vector<Region> regions_ = std::vector<Region>(1);
+    int region_ = 0;
+    std::vector<int> regions_of_steps_;     // of f_.body
     bool in_filter_ = false, in_finally_ = false;
     bool apart_ = false;        // in a body of the CppFrame
 };
@@ -843,6 +947,12 @@ const InPlaceCode WholeLowering::kStoreWords = [] {
     InPlaceCode c;
     c.bytes = {0xF3, 0xAB};
     c.arguments = {codegen32::bit(codegen32::EDI), codegen32::bit(codegen32::ECX), codegen32::bit(codegen32::EAX)};
+    return c;
+}();
+// mov esp,[ebp-24]
+const InPlaceCode WholeLowering::kStackOfTheFrame = [] {
+    InPlaceCode c;
+    c.bytes = {0x8B, 0x65, 0xE8};
     return c;
 }();
 

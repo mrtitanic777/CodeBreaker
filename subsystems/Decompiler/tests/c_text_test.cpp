@@ -48,7 +48,7 @@ struct Typed final : nl::StandIn {
             n.arity = {{"import1_ord_5", 2}};
         } else if (function == "sub_401000") {
             n.names = {"uRam00403000", "uRam00403004", "_uRam00403004", "pcRam00403010", "cRam00403020"};
-            n.calls = {"MessageBoxA", "sub_401000"};
+            n.calls = {"MessageBoxA", "__3_YAXPAX_Z", "sub_401000"};
             n.called_through = {"cRam00403020"};
         } else if (function.starts_with("points_")) {
             n.names = {"pxRam00403030"};
@@ -334,7 +334,8 @@ CB_TEST("decompile.c_text.compilable32", [] {
     stand.decompiled.notes["sub_401000"] = first;
     stand.decompiled.notes["sub_401100"] = second;
     stand.decompiled.numbered["Ordinal_7"] = {"MFC42", 7, std::nullopt};
-    stand.dlls = {{"MessageBoxA", "USER32"}};
+    stand.dlls = {{"MessageBoxA", "USER32"}, {"__3_YAXPAX_Z", "MSVCRT20"}};
+    stand.decompiled.renamed["__3_YAXPAX_Z"] = 0;   // (`??3@YAXPAX@Z`, C++'s delete: no table knows it by the C name)
     stand.argument_sizes = {{"MessageBoxA", 16}};
 
     stand.headings["sub_401100"] = "int4 __cdecl sub_401100(int4 in_edx,int4 in_esi,int4 a1)";   // (registers no convention names)
@@ -361,10 +362,11 @@ CB_TEST("decompile.c_text.compilable32", [] {
     CB_CHECK(stand.seen.at("sub_401000").without_notes);
     // the declarations: the import (its argument bytes from the table), each function, and the ECX pragma
     CB_CHECK(has(m.preamble, "int __stdcall MessageBoxA();"));
+    CB_CHECK(has(m.preamble, "int __cdecl __3_YAXPAX_Z();"));   // (its caller takes the argument off: MFC30 returned to a wrong place, and WordPad crashed)
     CB_CHECK(has(m.preamble, "int4 __stdcall sub_401000(int4 a1);"));
     CB_CHECK(has(m.preamble, "#pragma aux sub_401000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];"));
     CB_CHECK(m.in_ecx.contains("sub_401000") && m.in_edx.empty());
-    CB_CHECK(m.imports == std::vector<string>{"MessageBoxA"});
+    CB_CHECK(m.imports == (std::vector<string>{"MessageBoxA", "__3_YAXPAX_Z"}));
     // the structure, its filler, and a type the header does not know as the bytes it takes
     CB_CHECK(has(m.preamble, "typedef struct s_f s_f;"));
     CB_CHECK(has(m.preamble, "struct s_f { int4 f_0; uint1 _pad_4[2]; xunknown2 f_6; };"));
@@ -560,4 +562,15 @@ CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
     const cb::translate::ctree::Plans plans = cb::translate::ctree::segment_plan_of(in);
     CB_CHECK(has(plans.at("f").at("segment_values"), "codebreaker_data_segment()"));
     CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
+});
+
+// `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
+CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {
+    const std::string shorts = "int4 f(int4 a1)\n\n{\n  xunknown4 unaff_ESI;\n  \n  g(CONCAT22((int2)((uint4)unaff_ESI >> 0x10),(xunknown2)a1));\n  return 0;\n}\n";
+    CB_CHECK_EQ(ct::without_leftover_halves(shorts), "int4 f(int4 a1)\n\n{\n  \n  g(CONCAT22((int2)0,(xunknown2)a1));\n  return 0;\n}\n");
+    // read whole somewhere, it is still something the code was given
+    const std::string whole = "int4 f(void)\n\n{\n  int4 unaff_ESI;\n  \n  g((xunknown2)((uint4)unaff_ESI >> 0x10));\n  return unaff_ESI;\n}\n";
+    CB_CHECK(ct::without_leftover_halves(whole).find("  int4 unaff_ESI;\n") != std::string::npos);
+    const std::string given = "int4 f(void)\n\n{\n  int4 in_ECX;\n  \n  return (int2)((uint4)in_ECX >> 0x10);\n}\n";
+    CB_CHECK_EQ(ct::without_leftover_halves(given), given);
 });

@@ -40,6 +40,17 @@ CB_TEST("core.parallel.workers_fit_the_computer", [] {
     CB_CHECK_EQ(fitting_workers(8, -1), 6);      // (the system does not say how much there is)
 });
 
+CB_TEST("core.parallel.engines_fit_the_computer", [] {
+    CB_CHECK_EQ(fitting_engines(1, 0.25), 1);
+    CB_CHECK_EQ(fitting_engines(2, 0.5), 2);     // an old computer with two processors: both
+    CB_CHECK_EQ(fitting_engines(4, 0.25), 1);    // what the memory carries
+    CB_CHECK_EQ(fitting_engines(4, 4.0), 4);
+    CB_CHECK_EQ(fitting_engines(16, 32.0), 14);
+    CB_CHECK_EQ(fitting_engines(2, -1), 2);
+    CB_CHECK_EQ(for_engines({.workers = 3, .low_load = true}).workers, 3);   // what somebody said stays
+    CB_CHECK(for_engines({.low_load = true}).low_load);
+});
+
 CB_TEST("core.parallel.little_memory", [] {
     CB_CHECK(is_little_memory(0.25));
     CB_CHECK(is_little_memory(0.5));

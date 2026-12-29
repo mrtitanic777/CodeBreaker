@@ -482,6 +482,30 @@ CB_TEST("emulate.windows16.a_drivers_service_is_asked_by_number_from_the_callers
     CB_CHECK(!t.imports_hit[0].registers.empty() && t.imports_hit[0].registers[0] == 0x3B);
 });
 
+// Microsoft C's stack check: the caller's locals are its room, and AX holds nothing after it -- a function that sets AL alone returns a byte.
+CB_TEST("emulate.windows16.a_stack_check_makes_the_room_it_is_asked_for", [] {
+    World w;
+    fs::ScopedTempDir dir("room");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // push bp / mov bp, sp / mov ax, 5 / push cs / call 200h / push 1234h / mov dx, sp / sub dx, bp / mov al, 1 / leave / retf
+    const Bytes code{0x55, 0x8B, 0xEC, 0xB8, 0x05, 0x00, 0x0E, 0xE8, 0xBC, 0x00, 0x68, 0x34, 0x12, 0x8B, 0xD4, 0x2B, 0xD5, 0xB0, 0x01, 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    ProbeOptions o;
+    o.function = CodePoint{4, 0x13A};
+    Callee& check = o.callees[{4, 0x200}];
+    check.name = "check";
+    check.removes = 0;
+    check.far = check.makes_room = true;
+    const Trace16 t = w.runner.probe(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK(t.calls_out.empty());
+    CB_CHECK_EQ(t.dx_ax >> 16, std::uint32_t{0xFFF8});   // (six bytes of room, five made even, and the word pushed below them)
+    CB_CHECK_EQ(t.dx_ax & 0xFFFF, std::uint32_t{(cb::emulate::windows16::kEntryAx & 0xFF00u) | 1u});
+});
+
 CB_TEST("emulate.windows16.a_callees_registers_are_told_with_its_arguments", [] {
     World w;
     ProbeOptions o;

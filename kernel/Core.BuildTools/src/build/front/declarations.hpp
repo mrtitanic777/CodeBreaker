@@ -75,6 +75,7 @@ struct VariableDeclaration : ValueDeclaration {
     bool is_local = false;              // in a function (a static one has storage Static)
     int block = 1;                      // ... of the blocks begun in it so far, the last one: 1 is the body (part of a static one's name in C++)
     bool has_address_taken = false;
+    Initializer* before = nullptr;      // one more address right before the variable, that nobody sees but the library (a table of virtual functions has its class there)
     VariableDeclaration* first = nullptr;               // the declaration before it of the same variable; null: this is the first
 
     explicit VariableDeclaration(DeclarationKind k = DeclarationKind::Variable) : ValueDeclaration(k) {}

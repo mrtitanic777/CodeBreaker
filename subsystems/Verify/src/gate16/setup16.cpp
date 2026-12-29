@@ -10,6 +10,7 @@
 
 #include "base/runs.hpp"
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -207,12 +208,19 @@ Replace upper_names(const Replace& replace) {
     return out;
 }
 
+// A file for a cabinet that is written again, with the date of the one on the CD: Setup gives it to the installed file.
+struct Packed {
+    std::string name;
+    Bytes data;
+    cab::DosTimestamp timestamp;
+};
+
 // A cabinet of the files, in one folder, MSZIP, carrying the fields that tie it into its set.
-Bytes write_cabinet(const std::vector<std::pair<std::string, Bytes>>& files, const cab::WriteOptions& options) {
+Bytes write_cabinet(const std::vector<Packed>& files, const cab::WriteOptions& options) {
     std::vector<cab::SourceFile> sources;
     sources.reserve(files.size());
-    for (const auto& [name, data] : files)
-        sources.push_back({name, data});
+    for (const Packed& f : files)
+        sources.push_back({f.name, f.data, f.timestamp});
     return cab::build(sources, options);
 }
 
@@ -318,11 +326,11 @@ void replace_on_cd(iso::Volume& cd, Wanted& rest, const std::set<std::string>& t
         const std::string& name = writes[k];
         const cab::Cabinet& c = cabs.at(name);
         const std::map<std::string, stdfs::path>& got = files_of(name);   // (continued ones from its neighbours)
-        std::vector<std::pair<std::string, Bytes>> files;
+        std::vector<Packed> files;
         for (const cab::FileEntry& e : c.files) {
             if (!starts_here(e)) continue;               // (continued: in the one before)
             const auto one = ours.find({name, e.name});
-            files.emplace_back(e.name, fs::read_file(one != ours.end() ? one->second : got.at(e.name)));
+            files.push_back({e.name, fs::read_file(one != ours.end() ? one->second : got.at(e.name)), {e.date, e.time}});
         }
         cab::WriteOptions options;
         options.set_id = c.set_id;
@@ -351,13 +359,13 @@ std::string by_content(ByteView original) {
 void make_cd(const Config& config, const stdfs::path& out, const Replace& replace) {
     Wanted wanted(upper_names(replace));
     const cab::Cabinet mini = cab::read(config.cabinet());
-    std::vector<std::pair<std::string, Bytes>> files;
+    std::vector<Packed> files;
     std::set<std::string> in_mini;
     for (const cab::FileEntry& e : mini.files) {
         const bool named = wanted.has_name(e.name);
         Bytes data = named && wanted.contents.empty() ? Bytes{} : fs::read_file(config.original() / e.name);
         if (const auto ours = wanted.of(e.name, data)) data = fs::read_file(*ours);
-        files.emplace_back(e.name, std::move(data));
+        files.push_back({e.name, std::move(data), {e.date, e.time}});
         in_mini.insert(text::upper(e.name));
     }
     cab::WriteOptions options;
@@ -468,7 +476,7 @@ Machine::Machine(const Config& config, const Replace& replace, std::string_view 
     const std::vector<std::string> rest = {
         "-drive", std::format("file={},format=raw,if=floppy,index=0,snapshot=on", option_path(config.boot_floppy)),
         "-drive", std::format("file={},format=raw,if=ide,index=0{}", option_path(disk), config.unsafe_disk ? ",cache=unsafe" : ""),
-        "-cdrom", fs::to_text(cd), "-boot", "a", "-display", "none",
+        "-cdrom", fs::to_text(cd), "-boot", "a", "-display", env::flag("CB_MACHINE_WINDOW") ? "sdl,window-close=off" : "none",
         "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", impl_->monitor.port())};
     spec.argv.insert(spec.argv.end(), rest.begin(), rest.end());
     spec.out = process::Capture::Discard;
