@@ -1,0 +1,105 @@
+#include "build/front/link_words.hpp"
+
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string_view>
+
+namespace cb::build::front {
+namespace {
+
+// The text between two others in a line, the first of them after `from`.
+std::optional<std::string> between(const std::string& line, std::string_view before, std::string_view after) {
+    const std::size_t at = line.find(before);
+    if (at == std::string::npos) return std::nullopt;
+    const std::size_t start = at + before.size(), end = after.empty() ? line.size() : line.rfind(after);
+    if (end == std::string::npos || end < start) return std::nullopt;
+    return line.substr(start, end - start);
+}
+
+std::string without_folder(const std::string& path) { return path.substr(path.find_last_of("/\\:") + 1); }
+
+// folder/a.lib(b.obj) as it is without the folder; a.obj(a.obj) is a.obj.
+std::string place(const std::string& given) {
+    const std::size_t bracket = given.rfind('(');
+    if (bracket == std::string::npos) return without_folder(given);
+    const std::string file = without_folder(given.substr(0, bracket));
+    std::string module = given.substr(bracket + 1);
+    if (!module.empty() && module.back() == ')') module.pop_back();
+    const bool is_library = file.size() > 4 && (file.ends_with(".lib") || file.ends_with(".LIB") || file.ends_with(".Lib"));
+    return is_library ? file + "(" + without_folder(module) + ")" : file;
+}
+
+class Translation {
+public:
+    Translation(const std::string& program, bool is_16) : program_(without_folder(program)), is_16_(is_16) {}
+
+    std::string run(const std::string& said) {
+        std::istringstream in(said);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!defined_twice(line) && !undefined(line)) out_ += line + "\n";
+        }
+        for (const std::string& name : unplaced_)
+            if (!placed_.contains(name)) say_undefined("LINK", name);
+        if (is_16_) {
+            if (errors_ == 1) out_ += "\nThere was 1 error detected\n";
+            else if (errors_ > 1) out_ += "\nThere were " + std::to_string(errors_) + " errors detected\n";
+        } else if (stops_ && !(placed_.empty() && unplaced_.empty())) {
+            std::set<std::string> names = placed_;
+            names.insert(unplaced_.begin(), unplaced_.end());
+            out_ += program_ + " : error LNK1120: " + std::to_string(names.size()) + " unresolved externals\n";
+        } else if (twice_ != 0) {
+            out_ += program_ + " : error LNK1169: one or more multiply defined symbols found\n";
+        }
+        return std::move(out_);
+    }
+
+private:
+    bool defined_twice(const std::string& line) {
+        const auto name = between(line, "): redefinition of ", " ignored");
+        const auto where = between(line, ": file ", ": redefinition of ");
+        if (!name || !where) return false;
+        const bool is_error = line.starts_with("Error!");
+        const std::size_t by = name->find(" by ");
+        const std::string symbol = name->substr(0, by), at = place(*where);
+        if (is_16_) {
+            const bool is_library = at.ends_with(")");
+            out_ += at + (is_error ? " : error " : " : warning ") + (is_library ? "L2044: " + symbol + " : symbol multiply defined, use /NOE\n" : "L2025: " + symbol + " : symbol defined more than once\n");
+        } else {
+            const std::string first = by == std::string::npos ? "" : " already defined in " + place(name->substr(by + 4));
+            out_ += at + (is_error ? " : error LNK2005: " + symbol + first + "\n" : " : warning LNK4006: " + symbol + first + "; second definition ignored\n");
+        }
+        twice_ += is_error ? 1 : 0;
+        errors_ += is_error ? 1 : 0;
+        return true;
+    }
+    // Each place that wants the name comes first, then that the name is nowhere.
+    bool undefined(const std::string& line) {
+        if (line.starts_with("file "))
+            if (const auto name = between(line, "): undefined symbol ", "")) {
+                if (placed_.insert(*name).second || !is_16_) say_undefined(place(*between(line, "file ", ": undefined symbol ")), *name);
+                return true;
+            }
+        const auto name = between(line, ": ", " is an undefined reference");
+        if (!name) return false;
+        stops_ |= line.starts_with("Error!");
+        unplaced_.insert(*name);
+        return true;
+    }
+    void say_undefined(const std::string& at, const std::string& name) {
+        out_ += is_16_ ? at + " : error L2029: '" + name + "' : unresolved external\n" : at + " : error LNK2001: unresolved external symbol \"" + name + "\"\n";
+        ++errors_;
+    }
+
+    std::string program_, out_;
+    bool is_16_ = false, stops_ = false;
+    int twice_ = 0, errors_ = 0;
+    std::set<std::string> placed_, unplaced_;
+};
+
+}  // namespace
+
+std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16) { return Translation(program, is_16).run(said); }
+
+}  // namespace cb::build::front
