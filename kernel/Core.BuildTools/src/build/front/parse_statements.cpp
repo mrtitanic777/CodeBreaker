@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <array>
+#include <string_view>
 #include <utility>
 
 #include "build/front/parser.hpp"
@@ -16,6 +18,21 @@ bool is_register(const std::string& text) {
     for (const std::string_view r : kRegisters)
         if (lower == r) return true;
     return false;
+}
+
+// The words of _asm's operands: they are never names of C.
+bool is_operator(const std::string& text) {
+    static constexpr std::array<std::string_view, 24> kOperators{"ptr", "byte", "word", "dword", "fword", "qword", "tbyte", "offset", "seg", "short", "near", "far", "type", "size", "length", "mod", "and", "or", "xor", "not", "shl", "shr",
+                                                                 "cr0", "cr3"};
+    std::string lower = text;
+    for (char& c : lower)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return std::ranges::find(kOperators, std::string_view(lower)) != kOperators.end();
+}
+
+bool same_but_for_case(const std::string& a, const std::string& b) {
+    const auto small = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::ranges::equal(a, b, {}, small, small);
 }
 
 // The labels Microsoft's compiler makes to jump when the test holds, or when it does not.
@@ -324,12 +341,49 @@ Statement* Parser::parse_structured_exception() {
     return body;
 }
 
+// (in _asm large and small letters are the same in a label)
+LabelDeclaration* Parser::label_of_assembly(const Token& name) {
+    if (const auto known = labels_.find(name.text); known != labels_.end()) return known->second;
+    for (const auto& [text, label] : labels_)
+        if (same_but_for_case(*text, *name.text)) return label;
+    auto* label = make<LabelDeclaration>(name.at);
+    label->name = name.text;
+    labels_.emplace(name.text, label);
+    numbered();
+    return label;
+}
+
+// The member of the record `record` is or leads to; when it is none, of any record that has one of that name.
+FieldDeclaration* Parser::member_of_assembly(const QualifiedType& record, const Token& name) {
+    const Type* t = record.type;
+    while (t != nullptr) {
+        if (const auto* p = as<PointerType>(t)) t = p->to.type;
+        else if (const auto* a = as<ArrayType>(t)) t = a->element.type;
+        else break;
+    }
+    const auto member = [&](const ClassDeclaration* c) { return c != nullptr && c->members != nullptr ? as<FieldDeclaration>(c->members->find(name.text)) : nullptr; };
+    if (const auto* c = as<ClassType>(t)) return member(c->declaration);
+    FieldDeclaration* found = nullptr;
+    for (const ClassDeclaration* c : records_) {
+        FieldDeclaration* const f = member(c);
+        if (f == nullptr) continue;
+        if (found != nullptr && (found->offset != f->offset || found->type.type != f->type.type)) {
+            unit_.diagnostics.error(name.at, 2410, "'" + *name.text + "' : ambiguous member name");
+            break;
+        }
+        found = f;
+    }
+    return found;
+}
+
 Statement* Parser::parse_assembly() {
     auto* out = make<AssemblyStatement>(peek().at);
     next();
     int braces = accept(Mark::LeftBrace) ? 1 : 0;
     const bool is_block = braces != 0;
     bool starts = true;
+    std::vector<QualifiedType> records;         // what stands before each [ that is open
+    QualifiedType record;                       // ... and before this word: a point and a member may follow
     while (!peek().is_end()) {
         const Token t = peek();
         if (is_block ? t.is(Mark::RightBrace) && braces == 1 : t.is(Mark::RightBrace) || (t.starts_line && !out->lines.empty())) break;
@@ -342,20 +396,49 @@ Statement* Parser::parse_assembly() {
         if (t.is(Mark::LeftBrace)) ++braces;
         if (t.is(Mark::RightBrace)) --braces;
         if (starts || t.starts_line) {
-            out->lines.push_back({t.at, {}, {}});
+            AssemblyLine& fresh = out->lines.emplace_back();
+            fresh.at = t.at;
             starts = false;
+            records.clear();
+            record = {};
+        }
+        // A label, with an instruction behind it or not.
+        if (t.kind == TokenKind::Name && out->lines.back().text.empty() && at(Mark::Colon)) {
+            next();
+            LabelDeclaration* const label = label_of_assembly(t);
+            if (label->is_defined) unit_.diagnostics.error(t.at, 2045, "'" + *t.text + "' : label redefined");
+            label->is_defined = true;
+            if (out->lines.back().label != nullptr) out->lines.emplace_back().at = t.at;
+            out->lines.back().label = label;
+            continue;
         }
         AssemblyLine& line = out->lines.back();
         if (!line.text.empty() && t.space_before) line.text += ' ';
         const auto first = static_cast<std::uint32_t>(line.text.size());
         line.text += *t.text;
-        // (the first word is the instruction, or a label)
-        if (first == 0 || t.kind != TokenKind::Name || words_.of(t) != Word::None || is_register(*t.text)) continue;
-        if (Declaration* d = find(t.text)) {
-            d->is_used = true;
-            if (auto* v = as<VariableDeclaration>(d)) v->has_address_taken = true;
-            line.uses.push_back({first, static_cast<std::uint32_t>(line.text.size()), d});
+        const bool is_member = first != 0 && line.text[first - 1] == '.';
+        if (t.is(Mark::LeftBracket)) records.push_back(std::exchange(record, {}));
+        else if (t.is(Mark::RightBracket) && !records.empty()) {
+            record = records.back();
+            records.pop_back();
+        } else if (!t.is(Mark::Dot) && t.kind != TokenKind::Name) record = {};
+        // (the first word is the instruction, and so is what follows rep)
+        if (first == 0 || t.kind != TokenKind::Name) continue;
+        if (is_member) {
+            if (FieldDeclaration* f = member_of_assembly(record, t)) {
+                line.uses.push_back({first, static_cast<std::uint32_t>(line.text.size()), f});
+                record = f->type;
+            }
+            continue;
         }
+        if (words_.of(t) != Word::None || is_register(*t.text) || is_operator(*t.text) || line.text.starts_with("rep") || line.text.starts_with("REP") || (line.text.starts_with("lock ") && first == 5)) continue;
+        Declaration* d = find(t.text);
+        if (d == nullptr) d = label_of_assembly(t);
+        const auto* of = as<ValueDeclaration>(d);
+        record = of != nullptr ? of->type : QualifiedType{};
+        d->is_used = true;
+        if (auto* v = as<VariableDeclaration>(d)) v->has_address_taken = true;
+        line.uses.push_back({first, static_cast<std::uint32_t>(line.text.size()), d});
     }
     if (is_block) expect(Mark::RightBrace);
     accept(Mark::Semicolon);

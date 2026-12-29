@@ -33,7 +33,7 @@ CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
 CB_TEST("front_run.the_32_bit_compiler_takes_them_too", [] {
     const auto folder = cb::testing::data_path("build/testdata/front");
     const cb::fs::ScopedTempDir out("cbfront");
-    for (const char* name : {"statements.c", "expressions.c", "wide.c"})
+    for (const char* name : {"statements.c", "expressions.c", "wide.c", "assembly.c", "blocks.c"})
         for (const char* how : {"/O2", "/O1", "/Od"}) {
             const auto r = cb::build::tools::compile_c(cb::build::tools::Bits::ThirtyTwo, {"/c", "/Zl", how, "/D_far=", "/Dfar=", "/D_pascal=__stdcall", "/Fo" + (out.path() / "o.obj").string(), name}, folder);
             CB_CHECK_EQ(r.out, std::string(name) + "\n");

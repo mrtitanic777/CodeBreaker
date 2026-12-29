@@ -1,6 +1,7 @@
 // A function's syntax tree made the tree of the 32-bit generator that takes every function (build/codegen32/whole.hpp).
 #pragma once
 
+#include <deque>
 #include <map>
 #include <memory>
 #include <vector>
@@ -13,6 +14,7 @@ namespace cb::build::front {
 struct LoweredWhole {
     codegen32::whole::Function function;
     std::vector<Symbol> symbols;        // symbols[n] is SymbolId n + 1; the generator adds some
+    std::deque<codegen32::whole::InPlaceCode> assembled;    // of _asm: the function's nodes lead to them
     std::map<const VariableDeclaration*, int> locals;       // which of the function's locals each is
 };
 

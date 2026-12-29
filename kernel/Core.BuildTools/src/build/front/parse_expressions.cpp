@@ -110,7 +110,11 @@ Expression* Parser::parse_binary(int above) {
     return left;
 }
 
-bool Parser::at_type_in_parentheses() const { return at(Mark::LeftParenthesis) && starts_type(1); }
+bool Parser::at_type_in_parentheses() const { return at(Mark::LeftParenthesis) && is_type_behind(1); }
+bool Parser::is_type_behind(std::size_t ahead) const {
+    if (!starts_type(ahead)) return false;
+    return cpp_ == nullptr || word(ahead) == Word::None || !peek(ahead + 1).is(Mark::LeftParenthesis) || !cpp_->makes_object(*this, ahead + 1);
+}
 
 Expression* Parser::parse_cast() {
     if (!at_type_in_parentheses()) return parse_unary();

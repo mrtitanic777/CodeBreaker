@@ -19,7 +19,7 @@ struct Host {
     std::function<bool(const std::string& path, const std::vector<std::uint8_t>& bytes)> write;
     std::vector<std::string> standard_folders;      // of INCLUDE
     Generators generators_16, generators_32;        // one that is missing: that code is refused
-    std::function<std::unique_ptr<CppParts>(Unit&)> cpp;    // null: no C++
+    std::function<std::unique_ptr<CppParts>(Unit&, const std::string& source)> cpp;    // null: no C++
 };
 
 struct Compiled {
