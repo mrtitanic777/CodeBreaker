@@ -89,6 +89,7 @@ CB_TEST("app.convert.a_route_that_builds_builds_in_the_output_folder_after_writi
         built_in = out;
         r.count(1, 1, "game.exe");
         r.note("Built game.exe.");
+        r.compiled({Compiled::State::Built, "build/game.exe", "Ready to run."});
     };
     const Outcome done = convert(f.request(), cv_test_planner(route), f.listener(), f.cancel);
     CB_CHECK(done.state == State::Done);
@@ -96,6 +97,7 @@ CB_TEST("app.convert.a_route_that_builds_builds_in_the_output_folder_after_writi
     CB_CHECK(done.stages == expected);
     CB_CHECK(built_in == f.root / "prog" && done.output == built_in);
     CB_CHECK_EQ(done.checked, "Built game.exe.");
+    CB_CHECK_EQ(compiled_words(done.compiled), "Compiled: yes, build/game.exe. Ready to run.");
     CB_CHECK(f.percent_never_goes_down());
 
     // a build that fails: the run fails, says why and where the source is, and the source stays
@@ -105,6 +107,12 @@ CB_TEST("app.convert.a_route_that_builds_builds_in_the_output_folder_after_writi
     const Outcome broken = convert(g.request(), cv_test_planner(failing), nullptr, g.cancel);
     CB_CHECK(broken.state == State::Failed);
     CB_CHECK(broken.message.starts_with("The converted C++ did not build. The source is in "));
+    CB_CHECK(broken.compiled.state == Compiled::State::Failed);
+
+    // a route that says nothing of a build: the person is told that none was attempted
+    CvFixture h;
+    const Outcome plain = convert(h.request(), cv_test_planner(cv_test_route({State::Opening})), nullptr, h.cancel);
+    CB_CHECK_EQ(compiled_words(plain.compiled), "Compiled: not attempted. There is source code only, no program to run.");
     CB_CHECK(stdfs::exists(g.root / "prog" / "out.c"));
 });
 
@@ -370,6 +378,7 @@ CB_TEST("app.convert.a_32_bit_dll_is_disassembled_and_decompiled", [] {
     CB_CHECK(stdfs::exists(done.output / "lz32.dll.asm"));
     // the built program: assembled from that source, the original byte for byte, with a note of how it was made
     CB_CHECK(stdfs::exists(done.output / "build" / "lz32.dll"));
+    CB_CHECK(compiled_words(done.compiled).starts_with("Compiled: yes, build/lz32.dll. Ready to run: it is the original byte for byte."));
     CB_CHECK(fs::read_file(done.output / "build" / "lz32.dll") == fs::read_file(f.input));
     CB_CHECK(fs::read_text(done.output / "build" / "BUILD.txt").find("It is the original program byte for byte") != std::string::npos);
     bool counted = false;   // real counts from the decompiler: functions of the total
@@ -395,6 +404,7 @@ CB_TEST("app.convert.a_64_bit_windows_program_becomes_its_c_with_no_whole_file_a
     CB_CHECK(done.checked.find("judged in the win64 lane") != std::string::npos || done.checked.starts_with("Not judged."));
     CB_CHECK(!stdfs::exists(done.output / "demo.exe.asm"));   // (the whole-file NASM source is `convert --asm`'s)
     CB_CHECK(!stdfs::exists(done.output / "build" / "demo.exe"));
+    CB_CHECK(done.compiled.state == Compiled::State::NotTried && !done.compiled.words.empty());
     CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it (nothing in it says C++)
     CB_CHECK(fs::read_text(done.output / "demo.c").find("Sleep") != std::string::npos);
 });

@@ -7,6 +7,16 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **`Build.cmd` says when a build of chosen targets failed** (2026-12-29): it came back as 0, a build that worked, to whatever had run it. The test programs of one
+  area each (`cb_tests_core` and others) link again.
+- **A conversion always says whether the program was compiled, and whether it is ready to run** (2026-12-29), in the window, on the command line and in the log: "Compiled: yes,
+  build/lz32.dll. Ready to run: ...", "Compiled: not attempted. ..." with why and what to do, or "Compiled: attempted, and it failed. ...". It said only how many files were
+  written, which for a 64-bit program or an Xbox 360 game left one to guess. A .NET program that is built again is kept, in the `build` folder; it was thrown away.
+- **An Xbox 360 game's `Build-` script says how it ended** (2026-12-29) and waits for a key. Without Visual Studio where it was converted, or without its Clang, its window
+  closed without a word. It looks for the Visual Studio of the computer it runs on, and `Play-` says when the game has not been built yet.
+- **CodeBreaker keeps a log of its runs, `codebreaker.log`** (2026-12-29), in the state folder (`work/state`, or the work folder's `codebreaker`): each start of the
+  window or a command, the files converted, warnings and errors, how the run ended and how long it took, and a crash with where it was. At 4 MB it becomes
+  `codebreaker.old.log`, in place of the one before. `CB_LOG_FILE`, or the setting `log_file`, puts it elsewhere; `0` keeps none.
 - **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
   the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that

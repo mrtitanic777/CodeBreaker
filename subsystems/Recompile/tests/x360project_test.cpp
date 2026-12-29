@@ -162,9 +162,14 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
                 "x360_title(pac_man_c_e \"${CMAKE_CURRENT_SOURCE_DIR}/src/ppc\" \"${CMAKE_CURRENT_SOURCE_DIR}/src/module_info.cpp\")\n");
     const std::string build_bat = fs::read_text(out / "Build-pac_man_c_e.bat");
     CB_CHECK(has(build_bat, "rem Builds pac_man_c_e with clang-cl and Ninja (written by CodeBreaker). Run: build\\pac_man_c_e.exe assets\r\n"));
-    CB_CHECK(has(build_bat, "call \"C:\\VS\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul 2>&1 || exit /b 1\r\n"));
-    CB_CHECK(has(build_bat, "set \"LLVM=C:\\VS\\Community\\VC\\Tools\\Llvm\\x64\\bin\"\r\n"));
-    CB_CHECK(has(build_bat, "if defined CB_BUILD_JOBS (cmake --build build -j %CB_BUILD_JOBS% || exit /b 1)"));
+    CB_CHECK(has(build_bat, "set \"VS=C:\\VS\\Community\"\r\n"));
+    CB_CHECK(has(build_bat, "call \"%VS%\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul 2>&1 || goto failed\r\n"));
+    CB_CHECK(has(build_bat, "set \"LLVM=%VS%\\VC\\Tools\\Llvm\\x64\\bin\"\r\n"));
+    CB_CHECK(has(build_bat, "if defined CB_BUILD_JOBS set \"JOBS=-j %CB_BUILD_JOBS%\""));
+    CB_CHECK(has(build_bat, "cmake --build build %JOBS% || goto failed"));
+    CB_CHECK(has(build_bat, "echo Built: build\\pac_man_c_e.exe. It is ready to run"));   // (a double click: how it ended is said, and the window waits)
+    CB_CHECK(has(build_bat, "echo NOT BUILT: pac_man_c_e is not ready to run."));
+    CB_CHECK(has(fs::read_text(out / "Play-pac_man_c_e.bat"), "pac_man_c_e has not been built yet: run Build-pac_man_c_e.bat first."));
     CB_CHECK(has(fs::read_text(out / "Play-pac_man_c_e.bat"), "start \"\" \"%~dp0build\\pac_man_c_e.exe\" \"%~dp0assets\"\r\n"));
 
     // the title folder: its files (a folder too) and no XEX, and no module image files beside the program

@@ -1,5 +1,7 @@
 #include "core/log.hpp"
 
+#include <format>
+
 
 #include "core/fs.hpp"
 #include "core/sys.hpp"
@@ -66,6 +68,41 @@ CB_TEST("core.log.file_and_timestamps", [] {
     CB_CHECK(file.find("stderr only") == std::string::npos);
     CB_CHECK(file.size() > std::string("info: to both\n").size());   // a timestamp precedes the label
     CB_CHECK(fs::read_text(dir.path() / "err.txt").find("stderr only") != std::string::npos);
+});
+
+CB_TEST("core.log.the_file_keeps_warnings_and_records_that_stderr_does_not_show", [] {
+    fs::ScopedTempDir dir("cblog");
+    const auto saved = log::level();
+    {
+        Redirect r(sys::Stream::Err, dir.path() / "err.txt");
+        log::set_level(log::Level::Error);
+        log::set_file(dir.path() / "run.log");
+        log::warn("careful");
+        log::info("chatter");
+        log::record("what happened\nin two lines\n");
+        log::set_file({});
+        log::record("nowhere");
+    }
+    log::set_level(saved);
+    CB_CHECK_EQ(fs::read_text(dir.path() / "err.txt"), "");
+    const std::string file = fs::read_text(dir.path() / "run.log");
+    CB_CHECK(file.find("] warn: careful\n") != std::string::npos);
+    CB_CHECK(file.find("] what happened\n    in two lines\n") != std::string::npos);
+    CB_CHECK(file.find("chatter") == std::string::npos && file.find("nowhere") == std::string::npos);
+});
+
+CB_TEST("core.log.a_full_file_becomes_the_old_one", [] {
+    fs::ScopedTempDir dir("cblog");
+    const auto file = dir.path() / "run.log";
+    const auto old = log::old_file(file);
+    CB_CHECK_EQ(fs::to_text(old.filename()), "run.old.log");
+    log::set_file(file, 2000);
+    for (int i = 0; i < 200; ++i) log::record(std::format("line {} of two hundred", i));
+    log::set_file({});
+    CB_CHECK(fs::file_size(file) <= 2000 && fs::file_size(old) <= 2000);
+    CB_CHECK(fs::read_text(file).find("line 199 of") != std::string::npos);   // the newest is in the file
+    const std::string both = fs::read_text(old) + fs::read_text(file);
+    CB_CHECK(both.find("line 170 of") != std::string::npos && both.find("line 0 of") == std::string::npos);
 });
 
 CB_TEST("core.log.out_writes_exact_utf8_to_stdout", [] {

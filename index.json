@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25592,
-      "publicHeaderLines": 8474,
+      "lines": 25687,
+      "publicHeaderLines": 8482,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -628,8 +628,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6767,
-      "publicHeaderLines": 1578,
+      "lines": 6779,
+      "publicHeaderLines": 1589,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 699
     },
@@ -1570,7 +1570,7 @@
       "exports": [],
       "linked": true,
       "files": 772,
-      "lines": 101134,
+      "lines": 101138,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1832,7 +1832,7 @@
       "exports": [],
       "linked": true,
       "files": 63,
-      "lines": 18190,
+      "lines": 18230,
       "publicHeaderLines": 4697,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1783
@@ -2158,7 +2158,7 @@
       "exports": [],
       "linked": true,
       "files": 27,
-      "lines": 6698,
+      "lines": 6704,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
       "largestFileLines": 1034
@@ -2332,11 +2332,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 228,
-      "lines": 48801,
-      "publicHeaderLines": 5351,
+      "files": 231,
+      "lines": 49221,
+      "publicHeaderLines": 5401,
       "largestFile": "src/app/window/painter.cpp",
-      "largestFileLines": 2485
+      "largestFileLines": 2486
     },
     {
       "binary": "CodeBreaker.Start.exe",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1655395,
+    "lines": 1655972,
     "exports": 114
   }
 }
