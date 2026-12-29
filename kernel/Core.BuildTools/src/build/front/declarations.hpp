@@ -305,7 +305,7 @@ public:
     Declaration* owner() const { return owner_; }       // the class, namespace or function
 
     // Only here, not further out.
-    Declaration* find(Name name) const;                 // (a tag in C++ when nothing else has the name)
+    Declaration* find(Name name) const;                 // (in C++ a class and an enum are put there with `add` as well)
     Declaration* find_tag(Name name) const;
 
     void add(Declaration* declaration);                 // under its name; one that is there already gives way
