@@ -287,6 +287,11 @@ private:
             out_.fixups.push_back({static_cast<std::uint32_t>(out_.bytes.size()), Fixup::Kind::NearCall, i.symbol, 0});
             dword(0);
             break;
+        case Mop::JumpAway:
+            byte(0xE9);
+            out_.fixups.push_back({static_cast<std::uint32_t>(out_.bytes.size()), Fixup::Kind::NearCall, i.symbol, 0});
+            dword(0);
+            break;
         case Mop::CallThrough: byte(0xFF); modrm(2, i.a); break;
         case Mop::Jump: case Mop::JumpIf: jump(i); break;
         case Mop::JumpTable: byte(0xFF); modrm(4, i.a); break;
@@ -410,6 +415,17 @@ Effects effects_of(const Ins& i) {
     return e;
 }
 
+void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken) {
+    for (std::size_t at = 0; at < code.size(); ++at) {
+        if (code[at].op != Mop::Call || code[at].*taken != 0) continue;
+        std::size_t end = at + 1;
+        while (end < code.size() && (code[end].op == Mop::Label || code[end].op == Mop::Nothing)) ++end;
+        if (end == code.size() || code[end].op != Mop::Return || code[end].pops != 0) continue;
+        code[at].op = Mop::JumpAway;
+        if (end == at + 1) code[end].op = Mop::Nothing;   // (nothing else comes to that return)
+    }
+}
+
 MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places) {
     Encoder encoder(labels, even_tables);
     MachineCode made = encoder.run(code);
@@ -419,7 +435,7 @@ MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, s
 
 std::string text_of(const std::vector<Ins>& code) {
     static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar",
-                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw"};
+                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw", "jump-away"};
     static constexpr const char* kRegisters[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     const auto reg = [](Reg r) { return r < kFirstVirtual ? std::string(kRegisters[r]) : std::format("v{}", r); };
     const auto operand = [&](const Operand& o) -> std::string {
