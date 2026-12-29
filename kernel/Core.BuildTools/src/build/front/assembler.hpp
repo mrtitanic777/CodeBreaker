@@ -29,7 +29,6 @@ struct AssembledCode {
         const ValueDeclaration* declaration = nullptr;
         const LabelDeclaration* label = nullptr;
         std::int32_t plus = 0;
-        bool is_short = false;          // Label, 16 bits: one byte
     };
     struct Label {
         std::size_t at = 0;

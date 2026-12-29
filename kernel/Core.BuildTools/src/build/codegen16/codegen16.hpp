@@ -18,6 +18,11 @@ inline constexpr SymbolId kFirstLongRoutine = 0xFFFFFF00;
 struct MachineCode {
     std::vector<std::uint8_t> bytes;
     std::vector<Fixup> fixups;
+    struct Line {
+        std::uint32_t at;
+        int line;
+    };
+    std::vector<Line> lines;    // where the code of a line of the source begins (Step::line)
 };
 
 struct Result {

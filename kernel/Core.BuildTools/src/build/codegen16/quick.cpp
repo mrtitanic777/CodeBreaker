@@ -87,7 +87,12 @@ public:
         ask_at_the_bottom(f_);
         choose_registers();
         end_ = new_label();
-        for (std::size_t i = 0; i < f_.body.size(); ++i) step(i);
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            const std::size_t from = code_.size();
+            step(i);
+            const auto line = static_cast<std::uint16_t>(f_.body[i].line);
+            for (std::size_t k = from; k < code_.size(); ++k) code_[k].line = line;
+        }
         put_label(end_);
         return with_frame(f_, std::move(code_), in_register_);
     }

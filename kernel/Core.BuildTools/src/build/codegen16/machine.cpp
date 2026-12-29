@@ -250,10 +250,27 @@ public:
         }
         is_placed_ = true;
         pass();   // (with every label's final place)
+        lines();
         return std::move(out_);
     }
 
 private:
+    // The way out has the line of its return.
+    void lines() {
+        std::vector<std::uint16_t> line(code_.size());
+        for (std::size_t i = 0; i < code_.size(); ++i) line[i] = code_[i].line;
+        for (std::size_t i = code_.size(); i-- > 0;) {
+            const bool leads_out = code_[i].op == Mop::Pop || code_[i].op == Mop::Leave;
+            if (line[i] == 0 && leads_out && i + 1 < code_.size()) line[i] = line[i + 1];
+        }
+        int now = 0;
+        for (std::size_t i = 0; i < code_.size(); ++i) {
+            const int end = i + 1 < code_.size() ? start_[i + 1] : here();
+            if (line[i] == 0 || line[i] == now || start_[i] == end) continue;
+            now = line[i];
+            out_.lines.push_back({static_cast<std::uint32_t>(start_[i]), now});
+        }
+    }
     void pass() {
         out_ = {};
         start_.assign(code_.size(), 0);

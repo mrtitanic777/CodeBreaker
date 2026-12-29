@@ -22,6 +22,7 @@ public:
         const std::vector<Step> body = std::exchange(f_.body, {});
         for (const Step& s : body) {
             std::ranges::fill(in_use_, std::size_t{0});   // (what a step kept is not wanted after it)
+            line_ = s.line;
             switch (s.kind) {
             case Step::Kind::Evaluate: effects(*s.value); break;
             case Step::Kind::Label: put_label(s.label); break;
@@ -48,6 +49,7 @@ private:
     Step& step(Step::Kind kind) {
         Step& s = f_.body.emplace_back();
         s.kind = kind;
+        s.line = line_;
         return s;
     }
     void put_label(int label) { step(Step::Kind::Label).label = label; }
@@ -59,6 +61,8 @@ private:
         n->b = b;
         return n;
     }
+
+    int line_ = 0;      // of the step that is taken apart
 
     // A variable of the frame that this step has not used yet.
     int variable(int size) {

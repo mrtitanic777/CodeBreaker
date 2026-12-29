@@ -174,6 +174,7 @@ struct Step {
     bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
     int end = -1;                   // Switch: the label after it; only for code that is not optimized
+    int line = 0;                   // of the source; 0: not told
 };
 
 struct Local {
@@ -218,6 +219,7 @@ struct Function {
     std::vector<Step> body;
     std::vector<int> blocks{-1};    // each block's surrounding one; 0 is the function (quick only)
     int labels = 0;                 // labels are numbers below this
+    int line = 0, end_line = 0;     // of the source, for what is done on the way in and out; 0: not told
     int spare_words = 0;            // words of the frame that nothing uses: Microsoft C leaves one for the times a loop is counted down
     Type result = Type::Void;
     bool far_code = false;          // it is called far, and returns so

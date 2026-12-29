@@ -1609,6 +1609,7 @@ private:
     Step& step(Step::Kind kind) {
         Step& s = f_.body.emplace_back();
         s.kind = kind;
+        s.line = line_;
         return s;
     }
     void evaluate(Node* v) { step(Step::Kind::Evaluate).value = v; }
@@ -1655,7 +1656,10 @@ private:
 
     void body() {
         if (f_.quick && function_.body->scope != nullptr) declare(*function_.body->scope);
+        f_.line = line_of(function_.body->at);
+        f_.end_line = line_of(function_.end);
         compound(function_.body->statements, true);
+        line_ = f_.end_line;
         drop(end_label_);
         step(Step::Kind::Return);
     }
@@ -1664,6 +1668,7 @@ private:
         loop.outer = std::exchange(loops_, &loop);
         inner(s);
         loops_ = loop.outer;
+        at_the_end_of(s);
         drop(loop.continue_label);
     }
     void inner(const Statement* s) {
@@ -1671,8 +1676,16 @@ private:
         statement(s);
     }
 
+    static int line_of(const Position& at) { return static_cast<int>(at.line); }
+    // (a loop's test and what it does each time, and a switch's comparisons, have the line where what is inside ends)
+    void at_the_end_of(const Statement* s) {
+        if (const auto* c = as<CompoundStatement>(s)) line_ = line_of(c->end);
+    }
+    static bool is_only_around_others(StatementKind k) { return k == StatementKind::Compound || k == StatementKind::Label || k == StatementKind::Case || k == StatementKind::Default; }
+
     void statement(const Statement* s) {
         const bool is_last = std::exchange(is_last_, false);
+        if (!is_only_around_others(s->kind)) line_ = line_of(s->at);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluate(value(static_cast<const ExpressionStatement*>(s)->expression, false)); break;
@@ -1718,6 +1731,7 @@ private:
                 if (!branch(test, loop.break_label, false)) loop.break_label = 0;
             }
             loop_body(w != nullptr ? w->body : f->body, loop);
+            if (f != nullptr && !f_.quick) line_ = line_of(f->at);      // (with optimization they have the loop's own)
             if (f != nullptr && f->step != nullptr) evaluate(value(f->step, false));
             jump(top);
             drop(loop.break_label);
@@ -1729,6 +1743,7 @@ private:
             const int top = new_label();
             drop(top);
             loop_body(w->body, loop);
+            line_ = line_of(w->test->at);
             branch(w->test, top, true);
             drop(loop.break_label);
             break;
@@ -1844,6 +1859,7 @@ private:
         loop.outer = std::exchange(loops_, &loop);
         inner(s->body);
         loops_ = loop.outer;
+        at_the_end_of(s->body);
         if (is_long) return drop(loop.break_label);
         if (f_.quick && loop.break_label == 0) loop.break_label = new_label();
         if (otherwise == 0) {
@@ -1851,6 +1867,7 @@ private:
             otherwise = loop.break_label;
         }
         f_.body[at].label = otherwise;
+        if (!f_.quick) f_.body[at].line = line_;        // (the quick generator has the comparisons at the end)
         f_.body[at].cases = std::move(cases);
         if (f_.quick) f_.body[at].end = loop.break_label;
         drop(loop.break_label);
@@ -1967,6 +1984,7 @@ private:
     const FunctionDeclaration& function_;
     const bool may_be_quick_;
     const bool jumps_by_assembly_;
+    int line_ = 0;                                  // of the statement that is being made
     std::set<const LabelDeclaration*> labels_of_assembly_;
     Lowered out_;
     Function& f_;

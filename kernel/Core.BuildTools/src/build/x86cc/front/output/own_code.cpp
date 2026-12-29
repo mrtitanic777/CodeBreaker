@@ -417,6 +417,9 @@ private:
         if( !fastcall && !cdecl_like )
             for( const int r : { 0, 1, 2, 3, 8 } )
                 if( !loses( r ) ) c.keeps |= 1u << r;
+        // (not the registers its result is in, whatever is said of them)
+        if( const TYPEPTR called = function_type( handle ); called != NULL && !is_record( called->object ) && type_of( called->object ) != Type::Void )
+            c.keeps &= own::size_of( type_of( called->object ) ) == 4 ? ~5u : ~1u;
         const bool reversed = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0, caller_pops = more || ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
         far_ = ( target & FECALL_X86_FAR_CALL ) != 0;
         loads_ds_ = ( target & FECALL_X86_LOAD_DS_ON_ENTRY ) != 0;

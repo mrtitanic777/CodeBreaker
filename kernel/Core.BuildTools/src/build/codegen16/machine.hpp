@@ -86,6 +86,7 @@ Operand segment_of(SymbolId symbol);
 
 struct Ins {
     Mop op = Mop::Nothing;
+    std::uint16_t line = 0;         // of the source; 0: that of the instruction before
     int size = 2;                   // the operands' bytes (4: by the 80386; AX, CX, DX are EAX, ECX, EDX then)
     Operand a, b, c;
     Condition condition = Condition::Equal;

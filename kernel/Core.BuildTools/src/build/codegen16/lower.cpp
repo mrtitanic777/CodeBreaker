@@ -101,6 +101,7 @@ private:
     // --- what is written ---
     Ins& emit(Mop op, int size, Operand a = {}, Operand b = {}, Operand c = {}) {
         Ins& ins = out_.code.emplace_back();
+        ins.line = line_;
         ins.op = op;
         ins.size = size;
         ins.a = a;
@@ -3076,6 +3077,7 @@ private:
     }
 
     void statement(const Step& s) {
+        line_ = static_cast<std::uint16_t>(s.line);
         switch (s.kind) {
         case Step::Kind::Evaluate:
             evaluate(*s.value);
@@ -3101,6 +3103,7 @@ private:
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
+    std::uint16_t line_ = 0;        // of the step that is being made
     const Node* held_ = nullptr;   // an address that is in registers now
     Operand held_place_;           // ... the memory there
 };

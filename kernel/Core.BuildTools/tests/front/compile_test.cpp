@@ -1,4 +1,5 @@
 // The whole of the front end: a command line in, object files out (build/front/compile.hpp).
+#include <format>
 #include <map>
 #include <string>
 #include <vector>
@@ -59,6 +60,21 @@ std::vector<Record> records(const Bytes& b) {
     }
     return out;
 }
+// The line numbers of an OMF file, as "line@offset".
+std::string lines_of(const std::vector<Record>& all) {
+    std::string out;
+    const auto word = [](const std::string& s, std::size_t at) { return static_cast<unsigned char>(s[at]) | static_cast<unsigned char>(s[at + 1]) << 8; };
+    for (const Record& r : all)
+        if (r.kind == 0x94)
+            for (std::size_t at = 2; at + 4 <= r.body.size(); at += 4) out += std::format("{}{}@{:x}", out.empty() ? "" : " ", word(r.body, at), word(r.body, at + 2));
+    return out;
+}
+std::vector<std::string> bodies(const std::vector<Record>& all, int kind) {
+    std::vector<std::string> out;
+    for (const Record& r : all)
+        if (r.kind == kind) out.push_back(r.body);
+    return out;
+}
 bool has(const std::vector<Record>& all, int kind, const std::string& text) {
     for (const Record& r : all)
         if (r.kind == kind && r.body.find(text) != std::string::npos) return true;
@@ -105,6 +121,48 @@ CB_TEST("front_compile.an_object_file_of_16_bits", [] {
     CB_CHECK(has(all, 0xB0, "_open"));                  // COMDEF
     CB_CHECK(has(all, 0xA0, "words"));                  // LEDATA
     CB_CHECK(has(all, 0x88, "MLIBCE"));                 // COMENT
+});
+
+// Microsoft C 8 writes the same numbers for this, and a line 0 at each function's `ret` besides.
+CB_TEST("front_compile.the_lines_of_16_bit_code", [] {
+    const std::string source = R"(int total;
+int f(int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (i == 3)
+            continue;
+        total += i;
+    }
+    switch (n) {
+    case 1:
+        total = 4;
+        break;
+    default:
+        total = 5;
+    }
+    while (n)
+        n--;
+    return total;
+}
+int g(int a)
+{
+    return a + 1;
+}
+)";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/AS", "/G2s", "a.c"});
+        const Done d = run(switches, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return records(d.written.at("a.obj"));
+    };
+    const std::vector<Record> plain = made({"/Od", "/Zd"}), optimized = made({"/Ox", "/Zd"});
+    CB_CHECK_EQ(lines_of(plain), std::string("3@0 5@6 6@e 7@17 8@1a 9@21 10@30 12@36 13@3c 15@3f 16@45 17@53 18@56 19@63 20@69 22@6e 23@74 24@7d"));
+    CB_CHECK(lines_of(optimized).starts_with("3@0 5@3 6@c 8@11 5@15 16@1a"));
+    // (they change no byte of the code)
+    CB_CHECK(bodies(plain, 0xA0) == bodies(made({"/Od"}), 0xA0));
+    CB_CHECK(bodies(optimized, 0xA0) == bodies(made({"/Ox"}), 0xA0));
+    CB_CHECK(lines_of(made({"/Od"})).empty());
 });
 
 CB_TEST("front_compile.an_object_file_of_32_bits", [] {

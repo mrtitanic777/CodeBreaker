@@ -204,7 +204,10 @@ private:
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
-            place(f, its_section(), made.code, l.symbols);
+            const int in = its_section();
+            const std::uint32_t start = place(f, in, made.code, l.symbols);
+            if (options_.line_numbers)
+                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
         } catch (const NotTaken& e) {
             return e.what();
