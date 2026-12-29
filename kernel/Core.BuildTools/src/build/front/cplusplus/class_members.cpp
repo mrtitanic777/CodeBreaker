@@ -341,4 +341,19 @@ void declare_missing_members(Unit& unit, ClassDeclaration& c) {
     }
 }
 
+bool needs_first_values(const ClassDeclaration& c) {
+    if (c.has_constructor) return false;
+    const auto in_base = [](const BaseClass& b) { return needs_first_values(*class_of(b.type)); };
+    if (std::ranges::any_of(c.bases, in_base)) return true;
+    return std::ranges::any_of(c.in_order, [](const Declaration* d) {
+        const auto* const field = as<FieldDeclaration>(d);
+        if (field == nullptr || (field->name == nullptr && !field->is_unnamed_record)) return false;
+        QualifiedType type = field->type;
+        while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+        if (type->kind == TypeKind::Reference || type.qualifiers.is_const) return true;
+        const ClassDeclaration* const part = class_of(type);
+        return part != nullptr && needs_first_values(*part);
+    });
+}
+
 } // namespace cb::build::front::cplusplus

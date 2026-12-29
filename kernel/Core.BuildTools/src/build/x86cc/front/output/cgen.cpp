@@ -1784,7 +1784,7 @@ void GenInLineFunc( FrontRun& front, SYM_HANDLE sym_handle )
 static bool PutsInLine( FrontRun& front )
 {
 #if _CPU == 386
-    static const bool off = getenv( "CB_OWN_CODE_OFF" ) != NULL;
+    const bool off = own_code_flag( front, "CB_OWN_CODE_OFF" );
 
     return( off || ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 );
 #else

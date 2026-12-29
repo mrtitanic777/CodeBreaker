@@ -7,6 +7,9 @@
 
 namespace cb::build::front::cplusplus::decorated {
 
+Part::Part(std::string name) : text(std::move(name)) {}
+Part::Part(const char* name) : text(name) {}
+Part::Part(Local in) : local(std::move(in)) {}
 Part::Part(std::string name, std::vector<TemplateArgument> given)
     : text(std::move(name)), arguments(std::move(given)) {}
 bool Part::operator==(const Part& other) const {

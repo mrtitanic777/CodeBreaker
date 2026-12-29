@@ -103,8 +103,50 @@ Expression* Cplusplus::named(Parser& p, const Found& found, Position at, bool is
     return e;
 }
 
+// A member for objects where there is no object; it is there (null) only behind the & that makes a pointer to it.
+// `start`: where the name began.
+Expression* Cplusplus::without_object(Parser& p, const Found& found, std::uint32_t start, Position at,
+                                      bool is_qualified) {
+    const std::uint32_t here = p.place();
+    std::uint32_t before = start;
+    const auto is_behind = [&](auto what) { // (what stands before it, brackets aside)
+        if (before == 0) return false;
+        p.rewind(before - 1);
+        const bool is_one = p.at(what);
+        p.rewind(here);
+        return is_one;
+    };
+    while (is_behind(Mark::LeftParenthesis)) --before;
+    if (is_behind(Mark::Ampersand)) {
+        // a & A::k is no address
+        if (--before == 0) return nullptr;
+        p.rewind(before - 1);
+        const TokenKind kind = p.peek().kind;
+        const bool is_operand = p.at_name() || p.at(Word::This) || p.at(Mark::RightParenthesis) ||
+                                p.at(Mark::RightBracket) || kind == TokenKind::Number || kind == TokenKind::Character;
+        p.rewind(here);
+        if (!is_operand) return nullptr;
+    }
+    const std::string name = *found.declaration->name;
+    if (p.scope()->kind() == ScopeKind::Prototype)
+        return wrong(p, at, 2648, "'" + name + "' : use of member as default parameter requires static member");
+    if (is_behind(Word::Sizeof)) return wrong(p, at, 2070, "illegal sizeof operand");
+    if (p.at(Mark::LeftParenthesis)) return wrong(p, at, 2064, "term does not evaluate to a function");
+    // (the class around this one: Visual C++ 4.0 looks no further than for types, statics and enumerators there)
+    const FunctionDeclaration* const f = p.function();
+    const ClassDeclaration* const own = f != nullptr ? f->of : nullptr;
+    const bool is_inherited = own != nullptr && is_base(*found.in, *own);
+    const bool is_outer = !is_qualified && own != found.in && !is_inherited;
+    const std::string whole =
+        "'" + (is_inherited ? text_of_class(*own) + "::" : "") + text_of_class(*found.in) + "::" + name + "'";
+    if (is_outer && unit_.target.version >= 1000)
+        return wrong(p, at, 2327, whole + " : member from enclosing class is not a type name, static, or enumerator");
+    return wrong(p, at, 2597, whole + " : does not specify an object");
+}
+
 Expression* Cplusplus::read_name(Parser& p) {
     const Position at = p.peek().at;
+    const std::uint32_t start = p.place();
     const Qualifier q = read_qualifier(p);
     Declarator d;
     if (p.at(Word::Operator)) {
@@ -127,6 +169,8 @@ Expression* Cplusplus::read_name(Parser& p) {
         return wrong(p, at, 2065, "'" + *d.name + "' : undeclared identifier");
     }
     Expression* const e = named(p, found, at, q.is_there);
+    if (e->kind == ExpressionKind::PointerToMember && found.declaration->kind == DeclarationKind::Field)
+        if (Expression* const said = without_object(p, found, start, at, q.is_there)) return said;
     // f<int>(x)
     if (auto* const o = as<OverloadedExpression>(e); o != nullptr && p.at(Mark::Less)) {
         const bool has_template = std::ranges::any_of(
@@ -155,8 +199,15 @@ Expression* Cplusplus::primary(Parser& p) {
     case Word::This: {
         p.take();
         Expression* const self = means.this_object(t.at);
-        if (self == nullptr)
-            return wrong(p, t.at, 2355, "'this' : can only be referenced inside non-static member functions");
+        if (self == nullptr) {
+            const FunctionDeclaration* const f = p.function();
+            if (f == nullptr)
+                return wrong(p, t.at, 2355, "'this' : can only be referenced inside non-static member functions");
+            const bool is_member = f->of != nullptr;
+            return wrong(p, t.at, is_member ? 2671 : 2673,
+                         "'" + *f->name + "' : " + (is_member ? "static member" : "global") +
+                             " functions do not have 'this' pointers");
+        }
         return static_cast<UnaryExpression*>(self)->operand;
     }
     case Word::True:

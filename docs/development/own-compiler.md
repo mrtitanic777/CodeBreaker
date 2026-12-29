@@ -72,8 +72,8 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - The functions are in `subsystems/Build/tests/testdata/compiler16`, all our own C. Microsoft's result for each is recorded beside them (`*.expected`), so
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
-- `--programs <folder>` runs the programs of `tests/testdata/programs16`, each with the switches its first line names, both the usual way and in small steps,
-  and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again).
+- `--programs <folder>` runs the programs of `tests/testdata/programs16`, C and C++, each with the switches its first line names, both the usual way and in small steps,
+  and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again, with its LIB for C++).
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),
   runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and four sets of switches.
   `--judge <folder of Visual C++ 1.52c>` lets Microsoft's compiler decide where the two differ: Open Watcom's is wrong now and then, or does what
@@ -97,7 +97,8 @@ every step, because the same bytes on small functions do not prove the others ri
 `CB_OWN_FRONT=1` has the builds of 16-bit and 32-bit modules read the C with WinCompiler's own front end as well (`subsystems/Build/src/own_front.cpp` turns wcc's switches into cl's).
 It is off by default. The check for variables that are never given a value still uses Open Watcom's compiler.
 
-`CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) use WinCompiler. It is off by default. `CB_OWN_CODE_WHY=1` names each
+`CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) and 32-bit ones (`--module`) use WinCompiler. It is off by default.
+For 32 bits the code is made for size (`-zmss`), and the routines of Microsoft's C library that it calls are linked in from `subsystems/Build/src/library_routines32.cpp`. `CB_OWN_CODE_WHY=1` names each
 function our generator does not take, and why.
 
 The decompiler's C is not Microsoft's C: its functions are `__stdcall`, or have the registers of their arguments named by a pragma, and read SS and DS

@@ -2,6 +2,7 @@
 #include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
+#include "build/library_routines32.hpp"
 #include "build/long_routines16.hpp"
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include "core/process.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/c_text.hpp"
 #include "decompile/period16.hpp"
 #include "formats/omf.hpp"
 
@@ -254,6 +256,18 @@ const std::vector<std::string>& cflags16() {
                                                    // (a test of a pointer already read through is made all the same: Windows' code reads through null far pointers
                                                    // and tests them after -- SETUPX's WILDCARDSTRCMPI called AnsiNext with the null the original kept from it)
                                                    "-oz"};
+    return flags;
+}
+
+const std::vector<std::string>& cflags32() {
+    static const std::vector<std::string> flags = [] {
+        std::vector<std::string> out;
+        for (const std::string_view f : decompile::c_text::cflags()) out.emplace_back(f);
+        // (the own front end reads wcc's switches as cl's, and knows none of these yet)
+        if (with_wincompiler() && !own_front::wanted())
+            for (const char* f : {"-4r", "-oilr", "-zmss"}) out.emplace_back(f);
+        return out;
+    }();
     return flags;
 }
 
@@ -1402,6 +1416,16 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         head.insert(head.end(), exports.begin(), exports.end());
         return head;
     };
+    if (with_wincompiler()) {
+        std::vector<Bytes> made;
+        for (const std::string& n : in.order)
+            if (stems.contains(n)) made.push_back(object(outdir / (stems.at(n) + ".obj")));
+        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+            fs::write_file(outdir / "library.obj", library_routines32_object(wanted));
+            lines.push_back("file library.obj");
+            if (const std::string unwinds = "import '_RtlUnwind@16' 'KERNEL32'.'RtlUnwind'"; wanted.contains("__global_unwind2") && seen.insert(unwinds).second) lines.push_back(unwinds);
+        }
+    }
     // Those are the original's before a library is asked: GDI32's CreateBrushIndirect calls its own CreatePatternBrush, and OpenWatcom's gdi32.lib has
     // one too, which is an import of GDI32.
     if (!lacking.empty())

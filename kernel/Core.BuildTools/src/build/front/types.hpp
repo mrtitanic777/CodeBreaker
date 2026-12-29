@@ -139,6 +139,7 @@ struct FunctionType : Type {
     bool variadic = false;                  // `...`
     Convention convention = Convention::Default;
     Distance distance = Distance::Default;  // _near or _far: how it is called
+    bool is_interrupt = false;              // _interrupt: a call pushes the flags too, which its iret takes
     Qualifiers of_this;                     // a member function's `const`, `volatile`, and _near or _far for `this`
     bool throws_listed = false;             // `throw(...)` stands after it
     std::vector<QualifiedType> throws;

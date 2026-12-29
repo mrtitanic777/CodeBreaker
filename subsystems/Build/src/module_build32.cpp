@@ -10,6 +10,7 @@
 #include <set>
 
 #include "build/l2cc/measure.hpp"
+#include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -178,8 +179,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const stdfs::path& folder;
         ~Release() { builder.release_memory(folder); }
     } released{builder, folder};
-    std::vector<std::string> cflags;
-    for (std::string_view f : ct::cflags()) cflags.emplace_back(f);
+    std::vector<std::string> cflags = functions::cflags32();
     cflags.push_back("-e=20");
     const formats::pe::Image pe = formats::pe::Image::open(original);
     const std::uint64_t image_base = pe.optional_header().image_base;
@@ -973,6 +973,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         definitions::Directives directives = definitions::export_directives(iface, symbol_at);
         lines.insert(lines.end(), directives.lines.begin(), directives.lines.end());
         b.exports_missing = std::move(directives.missing);
+    }
+    if (functions::with_wincompiler()) {
+        std::vector<Bytes> made;
+        for (const std::string& o : objects) made.push_back(builder.object(folder / o));
+        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+            fs::write_file(folder / "library.obj", library_routines32_object(wanted));
+            lines.push_back("file library.obj");
+        }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
         if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));

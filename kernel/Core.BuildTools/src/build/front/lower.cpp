@@ -1365,7 +1365,7 @@ private:
             Fastcall registers(target_.is_16(), how.most_in_registers);
             for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
-        if (called != nullptr) n->pushes_flags = called->attributes.is_interrupt;
+        n->pushes_flags = function->is_interrupt || (called != nullptr && called->attributes.is_interrupt);
         const bool is_float_result = codegen16::is_float(type);
         if (how.rules != nullptr) {
             if (record != nullptr || is_float_result) throw NotTaken("such a result of a function with #pragma aux");
@@ -1541,7 +1541,7 @@ private:
             }
             case Kind::Label:
                 is_with_assembly();
-                out.jumps.push_back({at, label_of(p.label), p.plus, p.is_short});
+                out.jumps.push_back({at, label_of(p.label), p.plus, p.size == 1});
                 continue;
             case Kind::Import: throw NotTaken("an imported name in _asm");
             }

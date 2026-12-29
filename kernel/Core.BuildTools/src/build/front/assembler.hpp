@@ -21,7 +21,10 @@ struct AssembledCode {
             Relative,       // from behind these bytes to `declaration`
             Label,          // ... to `label`, which stands elsewhere in the function
         };
-        std::size_t at = 0;             // 4 bytes; with 16 bits 2
+        std::size_t at = 0;             // 4 bytes; with 16 bits 2; `size` says when it is 1
+        int size = 0;                   // 1: of a jump that has no longer form (loop, jecxz)
+        int modrm = 0;                  // 32 bits, a Local: how many bytes before `at` its ModRM byte stands: one byte may do for it
+        bool shortens = false;          // 32 bits, a Label: the jump may be made a short one
         Kind kind = Kind::Address;
         const ValueDeclaration* declaration = nullptr;
         const LabelDeclaration* label = nullptr;
@@ -35,7 +38,7 @@ struct AssembledCode {
     std::vector<std::uint8_t> bytes;
     std::vector<Patch> patches;
     std::vector<Label> labels;          // in order
-    std::uint8_t writes = 0;            // 16 bits: the general registers that may have changed, a bit for each number (SI is 6, DI is 7)
+    std::uint8_t writes = 0;            // the general registers that may have changed, a bit for each number (BX is 3, SI is 6, DI is 7)
 };
 
 // `short_jumps`: a jump whose target is near enough takes one byte for it (as with /O; a jump to a label outside these lines never does).

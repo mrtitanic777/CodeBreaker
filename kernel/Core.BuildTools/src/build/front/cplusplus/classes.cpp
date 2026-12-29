@@ -228,6 +228,13 @@ void Cplusplus::finish_class(Parser&, ClassDeclaration& c) {
     if (!c.has_destructor)
         if (FunctionDeclaration* const f = destructor_of(c)) c.in_order.push_back(f);
     lay_out(c, unit_.types);
+    // (Visual C++ 4.0 only says so where an object is made)
+    if (unit_.target.version < 1000 && needs_first_values(c)) {
+        const char* const key = c.key == ClassKey::Union ? "union" : c.key == ClassKey::Class ? "class" : "struct";
+        unit_.diagnostics.error(c.at, 2610,
+                                std::format("{} '{}' can never be instantiated; user-defined constructor is required",
+                                            key, c.name != nullptr ? text_of_class(c) : "__unnamed"));
+    }
     // A function in a table that nobody wrote: the class has no objects of its own.
     for (const VirtualTable& t : virtual_tables(c, unit_.target))
         c.is_abstract |= std::ranges::any_of(t.entries, [](const VirtualEntry& e) { return e.function->is_pure; });

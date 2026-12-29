@@ -69,10 +69,11 @@ struct Part {
     std::string text;
     std::vector<TemplateArgument> arguments = {}; // of a template
     std::optional<Local> local = {};              // in place of a name
-    Part(std::string name) : text(std::move(name)) {}
-    Part(const char* name) : text(name) {}
+    // (written where TemplateArgument is known)
+    Part(std::string name);
+    Part(const char* name);
     Part(std::string name, std::vector<TemplateArgument> given);
-    explicit Part(Local in) : local(std::move(in)) {}
+    explicit Part(Local in);
     bool operator==(const Part&) const;
 };
 using Name = std::vector<Part>; // the outermost first: N::A::f
@@ -186,8 +187,8 @@ enum class Special : std::uint8_t {
     ScalarDeletingDestructor,
     VectorConstructorIterator,
     VectorDestructorIterator,
-    CopyConstructorClosure,    // calls a copy constructor that has more arguments than one,
-    DefaultConstructorClosure, // or any constructor whose arguments all have a value of their own
+    CopyConstructorClosure,        // calls a copy constructor that has more arguments than one,
+    DefaultConstructorClosure,     // or any constructor whose arguments all have a value of their own
     SafeVectorConstructorIterator, // (4.0: when a constructor throws, what was made already is destroyed)
     SafeVectorDestructorIterator,
 };
