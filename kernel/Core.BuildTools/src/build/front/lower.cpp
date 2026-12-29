@@ -1349,8 +1349,9 @@ private:
             Type16 type = is_wide(b->left) ? Type16::U32 : type_of(b->left->type.type);
             Node* left = cast(value(b->left), type);
             Node* right = cast(value(b->right), type);
-            // Two bytes of one kind are compared as bytes.
-            if (left->op == Op::Cast && right->op == Op::Cast && size_of(left->a->type) == 1 && left->a->type == right->a->type) {
+            // Two bytes of one kind are compared as bytes, but not signed ones made unsigned: a byte below 0 is then above every other.
+            if (left->op == Op::Cast && right->op == Op::Cast && size_of(left->a->type) == 1 && left->a->type == right->a->type &&
+                (!codegen16::is_signed(left->a->type) || codegen16::is_signed(type) || *relation == Relation::Equal || *relation == Relation::NotEqual)) {
                 left = left->a;
                 right = right->a;
                 type = left->type;
