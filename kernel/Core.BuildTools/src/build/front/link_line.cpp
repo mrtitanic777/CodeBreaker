@@ -11,27 +11,6 @@ namespace {
 
 bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 
-// The words of a text; "..." is one.
-std::vector<std::string> words_of(std::string_view text) {
-    std::vector<std::string> out;
-    std::string word;
-    bool has_word = false, is_quoted = false;
-    for (const char c : text) {
-        if (c == '"') {
-            is_quoted = !is_quoted;
-            has_word = true;
-        } else if (!is_quoted && is_space(c)) {
-            if (has_word) out.push_back(std::exchange(word, {}));
-            has_word = false;
-        } else {
-            word += c;
-            has_word = true;
-        }
-    }
-    if (has_word) out.push_back(word);
-    return out;
-}
-
 // The five fields of the 16-bit LINK, read letter by letter.
 class Fields {
 public:
@@ -118,6 +97,26 @@ void read_fields(CommandLine& out, const std::vector<std::string>& arguments, co
 }
 
 }  // namespace
+
+std::vector<std::string> words_of(std::string_view text) {
+    std::vector<std::string> out;
+    std::string word;
+    bool has_word = false, is_quoted = false;
+    for (const char c : text) {
+        if (c == '"') {
+            is_quoted = !is_quoted;
+            has_word = true;
+        } else if (!is_quoted && is_space(c)) {
+            if (has_word) out.push_back(std::exchange(word, {}));
+            has_word = false;
+        } else {
+            word += c;
+            has_word = true;
+        }
+    }
+    if (has_word) out.push_back(word);
+    return out;
+}
 
 CommandLine parse_link_line(const std::vector<std::string>& arguments, Machine machine, const ReadFile& read, std::string_view before) {
     CommandLine out;
