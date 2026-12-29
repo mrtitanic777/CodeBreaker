@@ -84,7 +84,8 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         if (!made.fault.empty() && env::flag("CB_OWN_CODE_WHY")) std::fprintf(stderr, "the function of line %d: %s\n", f.line, made.fault.c_str());
         return made;
     };
-    host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
+    // (CB_OWN_CODE_WHOLE=1: every function by the generator that takes them all, to test it)
+    if (value_of(variables, "CB_OWN_CODE_WHOLE") != "1") host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
     host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
