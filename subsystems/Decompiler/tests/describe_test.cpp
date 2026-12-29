@@ -1514,3 +1514,19 @@ CB_TEST("decompile.describe.a_decorated_name_says_who_removes_the_arguments", []
     CB_CHECK(!dsc::caller_cleans("?Attach@CWnd@@QAEHPAUHWND__@@@Z"));   // __thiscall
     CB_CHECK(!dsc::caller_cleans("malloc"));   // (nothing said)
 });
+
+CB_TEST("decompile.describe.a_register_argument_read_as_32_bits", [] {
+    // or ebx, ebx / jz / mov [436h], ebx / retf (WINOA386's 1:1F90, a virtual machine's handle): BX is an argument, and its upper half with it
+    const dsc::RegisterArguments wide = dsc::register_argument_bits(code_of({0x66, 0x0B, 0xDB, 0x74, 0x05, 0x66, 0x89, 0x1E, 0x36, 0x04, 0xCB}), 0);
+    CB_CHECK_EQ(wide.bx, 0xFFFF);
+    CB_CHECK(wide.wide);
+    // or bx, bx / jz / mov [436h], bx / retf: BX alone; and mov ebx, [68h] first: its own
+    CB_CHECK(!dsc::register_argument_bits(code_of({0x0B, 0xDB, 0x74, 0x04, 0x89, 0x1E, 0x36, 0x04, 0xCB}), 0).wide);
+    CB_CHECK(!dsc::register_argument_bits(code_of({0x66, 0x8B, 0x1E, 0x68, 0x00, 0x66, 0x0B, 0xDB, 0xCB}), 0).wide);
+    // shl eax, 10h / shrd eax, edx, 10h / ret: DX:AX made one number, of their low halves
+    const dsc::RegisterArguments pair = dsc::register_argument_bits(code_of({0x66, 0xC1, 0xE0, 0x10, 0x66, 0x0F, 0xAC, 0xD0, 0x10, 0xC3}), 0);
+    CB_CHECK(pair.any());
+    CB_CHECK(!pair.wide);
+    // test bx, bx / call 6 / ret / or ebx, ebx / ret: handed on by a near call
+    CB_CHECK(dsc::register_argument_bits(code_of({0x85, 0xDB, 0xE8, 0x01, 0x00, 0xC3, 0x66, 0x0B, 0xDB, 0xC3}), 0).wide);
+});

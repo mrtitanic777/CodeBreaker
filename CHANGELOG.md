@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
+  middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
+  in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as
+  its lower half, and C that names a place past the end of its own array.
 - **A 32-bit driver's calls of other drivers are written as they are** (2026-12-28): the numbers behind such a call (`int 20h`) were read as instructions, and what
   came after them went wrong. `IRDALAN.SYS` of Windows 95 had six functions that could not be rebuilt for it, and has one. `build --microsoft` links `IRDALAN.SYS`,
   `SSFLWBOX.SCR` and `ICCVID.DLL` too.

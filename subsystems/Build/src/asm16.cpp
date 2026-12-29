@@ -683,6 +683,11 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     if (bits_ == 16) far_pointer_offsets(md, symbol_for, internal_selector, seg);   // (its numbers are imm16s: see there)
     if (bits_ == 16) near_pointer_offsets(blob_, symbol_for, seg);
     raw_far_pointers(symbol_for, internal_selector);
+    if (const auto jump = raw_jump_into_a_hole()) {
+        why_ = std::format("a jump into the middle of a function rebuilt from C, at {:04x} ({:04x})", jump->second, jump->first);
+        reaches_ = jump->second;
+        return;
+    }
     module_ = module.module_name();
     seg_ = seg;
     public_ = public_symbol;
@@ -1063,6 +1068,67 @@ std::map<std::string, std::uint32_t> Function::raw_calls_into_holes() {
         at = stop;
     }
     return out;
+}
+
+// Code no function's instructions reach is kept as its bytes, and a jump in it goes where it went: into filler, where the function it ends in became C and is
+// placed elsewhere. WINOA386's 2:4670, called from such bytes too (2:02EE), pushes two numbers and goes on in the middle of 2:4687: every DOS window that closed
+// fast crashed. Text and tables are such bytes as well, and read as code they are full of jumps: only what a near call of theirs calls is followed, to its ends,
+// and one that comes upon bytes that are no instruction says nothing.
+std::optional<std::pair<std::uint32_t, std::uint32_t>> Function::raw_jump_into_a_hole() const {
+    if (holes_.empty() || bits_ != 16) return std::nullopt;
+    const platforms::Decoder md = platforms::Decoder::open(platforms::Arch::X86, bits_, false);
+    const std::uint32_t end = std::min<std::uint32_t>(end_, static_cast<std::uint32_t>(blob_.size()));
+    std::vector<bool> taken(end, false);   // decoded already, or a function rebuilt from C
+    for (const auto& [a, i] : ins_)
+        for (std::size_t k = 0; k < i.bytes.size() && a + k < end; ++k) taken[a + k] = true;
+    for (const auto& [a, d] : calls_)
+        for (std::uint32_t k = a; k < std::min(end, a + 3); ++k) taken[k] = true;
+    for (const Hole& h : holes_)
+        for (std::uint32_t k = h.start; k < std::min(end, h.end); ++k) taken[k] = true;
+    const auto rel16 = [&](std::uint32_t a) { return (a + 2 + (blob_[a] | blob_[a + 1] << 8)) & 0xFFFF; };
+    std::set<std::uint32_t> called;
+    for (std::uint32_t a = start_; a + 3 <= end; ++a) {
+        if (blob_[a] != 0xE8 || taken[a]) continue;
+        if (const std::uint32_t t = rel16(a + 1); t >= start_ && t < end && !taken[t]) called.insert(t);
+    }
+    for (const std::uint32_t entry : called) {
+        std::optional<std::pair<std::uint32_t, std::uint32_t>> found;
+        std::set<std::uint32_t> seen;
+        std::vector<std::uint32_t> work{entry};
+        bool code = true;
+        while (code && !work.empty()) {
+            std::uint32_t at = work.back();
+            work.pop_back();
+            while (code && seen.insert(at).second) {
+                if (at < start_ || at >= end) {
+                    code = false;
+                    break;
+                }
+                if (taken[at]) break;   // (on into code that is followed)
+                const std::vector<platforms::Insn> one = md.disasm(ByteView(blob_).subspan(at, std::min<std::size_t>(15, end - at)), at, 1);
+                if (one.empty()) {
+                    code = false;
+                    break;
+                }
+                const std::uint32_t next = at + static_cast<std::uint32_t>(one[0].size);
+                const std::uint8_t op = blob_[at];
+                std::optional<std::uint32_t> to;
+                if (op == 0xEB || (op >= 0x70 && op <= 0x7F) || (op >= 0xE0 && op <= 0xE3)) to = (next + static_cast<std::uint32_t>(static_cast<std::int8_t>(blob_[at + 1]))) & 0xFFFF;
+                else if ((op == 0xE8 || op == 0xE9) && one[0].size == 3) to = rel16(at + 1);
+                else if (op == 0x0F && one[0].size == 4 && (blob_[at + 1] & 0xF0) == 0x80) to = rel16(at + 2);
+                if (to) {
+                    const auto hole = std::find_if(holes_.begin(), holes_.end(), [&](const Hole& h) { return h.start <= *to && *to < h.end; });
+                    const bool by_name = hole != holes_.end() && *to == hole->start && (op == 0xE8 || op == 0xE9);   // (written by its name)
+                    if (hole != holes_.end() && !by_name && !found) found = {at, *to};
+                    if (hole == holes_.end() && op != 0xE8) work.push_back(*to);
+                }
+                if (op == 0xEB || op == 0xE9 || op == 0xEA || op == 0xC2 || op == 0xC3 || op == 0xCA || op == 0xCB || op == 0xCF || (op == 0xFF && (blob_[at + 1] & 0x30) == 0x20)) break;
+                at = next;
+            }
+        }
+        if (code && found) return found;
+    }
+    return std::nullopt;
 }
 
 std::string Function::write(const Good& good_in, std::optional<std::pair<std::uint32_t, std::uint32_t>> piece) {

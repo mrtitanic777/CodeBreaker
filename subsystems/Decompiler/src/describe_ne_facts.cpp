@@ -1909,6 +1909,8 @@ void take_registers(const Insn& i, const std::set<std::string_view>& saved, std:
     const bool same = eq_any(i.mn, {"xor", "sub", "sbb"}) && ops.size() == 2 && ops[0] == ops[1];
     // (`xchg bx, ax` before `jmp word ptr cs:[bx+..]` is a short `mov bx, ax`: what BX held is not wanted)
     const bool moved = i.mn == "xchg" && eq_any(i.op_str, {"bx, ax", "ax, bx"});
+    // (`shl eax, 10h` and `shrd eax, edx, 10h` put a pair of words together: the upper halves are pushed out)
+    const bool low_half = eq_any(i.mn, {"shl", "shrd"}) && !i.operands.empty() && i.operands.back().kind == OperandKind::Immediate && (i.operands.back().imm & 0xFF) == 16;
     if (!same) {
         for (std::uint16_t r : i.regs_read) {
             const std::string name = register_name16(r);
@@ -1916,6 +1918,7 @@ void take_registers(const Insn& i, const std::set<std::string_view>& saved, std:
             if (f.empty() || written.count(f) || (moved && f == "bx")) continue;
             std::uint16_t& bits = f == "ax" ? taken.ax : f == "dx" ? taken.dx : taken.bx;
             bits |= i.mn == "push" || name.back() == 'l' ? 0x00FF : name.back() == 'h' ? 0xFF00 : 0xFFFF;
+            if (name.front() == 'e' && !low_half) taken.wide = true;
         }
     }
     for (std::uint16_t r : i.regs_write) {
@@ -1981,6 +1984,7 @@ RegisterArguments read_register_arguments(const Code16& code, std::int64_t off, 
                     if (!written.count("ax")) taken.ax |= on.ax;
                     if (!written.count("dx")) taken.dx |= on.dx;
                     if (!written.count("bx")) taken.bx |= on.bx;
+                    if (on.wide && ((on.ax && !written.count("ax")) || (on.dx && !written.count("dx")) || (on.bx && !written.count("bx")))) taken.wide = true;
                 }
                 break;   // (it leaves its own in all three)
             }

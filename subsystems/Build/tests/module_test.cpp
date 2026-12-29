@@ -857,3 +857,20 @@ CB_TEST("build.module.read_segments_where_used_reads_ds_and_ss_at_each_use", [] 
         CB_CHECK_EQ(read_segments_where_used(same), same);
     CB_CHECK_EQ(read_segments_where_used("{\n  int x = unaff_DS == 3;\n}"), "{\n  int x = unaff_DS == 3;\n}");
 });
+
+CB_TEST("build.module.c_that_names_a_place_past_its_own_array", [] {
+    namespace internal = cb::build::module::internal;
+    const std::string head = "int f()\n{\n  BYTE axStackY_96 [128];\n  int i;\n";
+    CB_CHECK_EQ(internal::past_its_array(head + "  g((int)(axStackY_96 + 0x90));\n}\n"), "axStackY_96 + 0x90");
+    CB_CHECK_EQ(internal::past_its_array("int2 f()\n{\n  xunknown1 axStackY_96 [128];\n  g((int2)(axStackY_96 + 0x90));\n}\n"), "axStackY_96 + 0x90");
+    CB_CHECK_EQ(internal::past_its_array(head + "  g((int)(axStackY_96 + 0x80));\n}\n"), "");      // (its end is a place of its own)
+    CB_CHECK_EQ(internal::past_its_array(head + "  g((int)(frame.axStackY_96 + 0x90));\n}\n"), "");   // a member of a frame
+});
+
+CB_TEST("build.module.ds_kept_in_the_frame_and_put_back_is_not_left_changed", [] {
+    const auto leaves = [](const Bytes& code) { return cb::build::module::internal::leaves_ds(decompile::describe::decode16(ByteView(code), 0, true)); };
+    CB_CHECK(!leaves({0x8C, 0x5E, 0xF8, 0x8E, 0xD9, 0x8E, 0x5E, 0xF8, 0xC3}));   // mov [bp-8], ds / mov ds, cx / mov ds, [bp-8] / ret (NETDI's 27:03EC)
+    CB_CHECK(leaves({0x8C, 0x5E, 0xF8, 0x8E, 0xD9, 0x8E, 0x5E, 0xF6, 0xC3}));    // another place's word
+    CB_CHECK(!leaves({0x1E, 0x8E, 0xD9, 0x1F, 0xC3, 0x8E, 0xD9}));               // push ds / mov ds, cx / pop ds / ret, and what lies after it
+    CB_CHECK(leaves({0x8E, 0xD8, 0xC3}));                                        // mov ds, ax / ret (USER's 1:222B)
+});

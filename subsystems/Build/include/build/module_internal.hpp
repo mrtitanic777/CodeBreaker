@@ -272,6 +272,7 @@ std::optional<std::uint32_t> resident_limit_of(ByteView code);
 bool ax_only_handed_back(std::string_view body);
 // Functions whose C cannot say what the original passes or returns in a register: {name: why}.
 // (`unread`: the functions whose DX no caller reads)
+std::string past_its_array(const std::string& text);
 std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at, const std::set<std::string>& unread,
                                                             const std::map<std::string, std::string>& texts);
 // Where a function calls through a pointer in its module's data with AX, BX, CX or DX loaded and not read by itself: arguments no C passes (MOUSE.DRV's ENABLE:
