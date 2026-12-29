@@ -706,6 +706,7 @@ void Parser::place_in_segment(ValueDeclaration* d, Name wanted) {
     if (wanted != nullptr) d->segment = wanted;
     const Based* const b = d->type.qualifiers.based;
     if (b != nullptr && b->kind == Based::Kind::Segment) d->segment = b->segment;
+    if (auto* const v = as<VariableDeclaration>(d); v != nullptr && v->segment != nullptr && *v->segment == "_CODE" && !unit_.target.is_rebuild) v->code_segment = code_segment_;
 }
 
 Declaration* Parser::declare(const Specifiers& s, const Declarator& d) {

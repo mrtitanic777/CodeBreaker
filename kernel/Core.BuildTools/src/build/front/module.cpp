@@ -249,6 +249,13 @@ private:
     // (to be told of does not count as being named)
     bool is_there(const VariableDeclaration& v) const { return !is_left_out_unused(v) || symbols_.contains(&v); }
 
+    // Where a variable based on _CODE stands: with its function, or in the segment the code had where it was declared.
+    int among_code(const VariableDeclaration& v) {
+        if (v.code_segment != nullptr) return named_section(*v.code_segment, true);
+        const bool is_with_function = v.is_local || v.is_implicit || unit_.target.is_rebuild;
+        return is_with_function && code_now_ >= 0 ? code_now_ : code_;
+    }
+
     // ---- functions
     void function(const FunctionDeclaration& f) {
         const int in = f.segment != nullptr ? named_section(*f.segment, true) : code_;
@@ -268,7 +275,8 @@ private:
         if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
-        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
+        // (a far function that makes near calls, or reads what is among the code by CS, stays in its segment; modules built again keep what they had)
+        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && (!needs_its_segment_ || unit_.target.is_rebuild) && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 
@@ -285,6 +293,9 @@ private:
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
+            constexpr std::int32_t kCS = 9;     // (codegen16/machine.hpp)
+            needs_its_segment_ = std::ranges::any_of(made.code.fixups, [](const codegen16::Fixup& x) { return x.kind == codegen16::Fixup::Kind::NearCall && x.symbol != codegen16::kThisFunction; }) ||
+                          std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return (n.op == codegen16::Op::Call && n.a != nullptr && n.a->type != codegen16::Type::Far) || (n.op == codegen16::Op::SegmentRegister && n.value == kCS); });
             for (const TextExpression* const t : f.texts) placed_texts_.emplace(t, text(*t));
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
@@ -587,8 +598,11 @@ private:
                 return;
             }
         }
-        int in = given != nullptr ? (*given == "_CODE" ? code_now_ < 0 ? code_ : code_now_ : named_section(*given, false))
+        // (a far table of a class stands among the far functions, as with 1.52c: a program with far data segments runs only once at a time)
+        const bool is_far_table = is_common && far && v.is_implicit && given == nullptr && is_constant(v.type);
+        int in = given != nullptr ? (*given == "_CODE" ? among_code(v) : named_section(*given, false))
                        : is_thread ? section(".tls$", "", Section::Kind::Data, 8, false)
+                       : is_far_table ? code_
                        : far ? far_data()
                        : is_constant(v.type) && (is_static || !is_16_) ? constants_
                                                                : data_;
@@ -616,6 +630,7 @@ private:
         const auto start = static_cast<std::uint32_t>(bytes.size());
         bytes.insert(bytes.end(), value_.begin(), value_.end());
         define(&v, in, start);
+        if (is_far_table) out_.symbols[static_cast<std::size_t>(symbol_of(&v))].is_far = true;
         for (Reference r : references_) {
             r.at += start;
             at(in).references.push_back(r);
@@ -716,6 +731,7 @@ private:
     const TypeTable& types_;
     const bool is_16_;
     bool has_floats_ = false;           // a function works with floating numbers
+    bool needs_its_segment_ = false;    // 16 bits: the function made last, whose near calls or CS lead there
     const ModuleOptions& options_;
     const Generators& generators_;
     ObjectFile out_;

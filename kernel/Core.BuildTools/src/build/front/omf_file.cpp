@@ -293,7 +293,7 @@ private:
         const ObjectFile::Section& s = file_.sections[static_cast<std::size_t>(number)];
         const ObjectFile::Symbol& name = name_in(number);
         constexpr unsigned kGoesOn = 1, kLocal = 4, kNoOther = 0, kAnyOfThem = 0x10, kFarCode = 1, kInSegment = 0;
-        const bool is_far = name.is_function && name.is_far;
+        const bool is_far = name.is_far && s.kind == ObjectFile::Section::Kind::Code;
         r.byte((at == 0 ? 0 : kGoesOn) | (name.is_local ? kLocal : 0)).byte((s.is_alone ? kNoOther : kAnyOfThem) | (is_far ? kFarCode : kInSegment)).byte(is_far ? 2 : 0).offset(at, file_.is_32).index(0);
         if (!is_far) r.index(s.in_group ? kDataGroup : file_.is_32 ? kFlatGroup : 0).index(segment_[static_cast<std::size_t>(number)]);
         r.index(name_number(name.name));

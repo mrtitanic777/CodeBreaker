@@ -436,6 +436,40 @@ char sizes[sizeof(F) == 4 && sizeof(N) == 2 && sizeof(D) == 4 && sizeof(NF) == 6
     }
 });
 
+// What the linker keeps once: a far function stands anywhere, one that makes near calls with those it calls. A far class's table stands anywhere.
+CB_TEST("front_compile.where_far_functions_stand", [] {
+    const auto places = [](const std::string& model) {
+        const Done d = run({"/c", model, "/Gy", "/Gs", "a.cpp"}, {{"a.cpp", "class __far C { public: C(); virtual int f(); }; C::C() {} int near_one() { return 1; } int __far far_one() { return near_one(); } int (*p)(); int __far address() { p = near_one; return 1; } int __far through() { return p(); } int __far itself(int n) { return n ? itself(n - 1) : 0; }\n"}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        std::string out;
+        for (const std::string& b : bodies(records(d.written.at("a.obj")), 0xC2)) out += (b.at(1) & 15) == 1 ? "any " : "own ";
+        return out;
+    };
+    // (the table first, then the functions; 1.52c gives each the same place, its table comes later in the file)
+    CB_CHECK_EQ(places("/AS"), "any own own own any own any ");
+    CB_CHECK_EQ(places("/AL"), "any any any any any any any ");
+});
+
+// The near routines of the library stand in _TEXT: code in another segment calls the far ones, whatever the model.
+CB_TEST("front_compile.routines_of_the_library_for_code_in_segments", [] {
+    const auto calls = [](const std::vector<std::string>& more, const std::string& before) {
+        std::vector<std::string> arguments{"/c", "/AS", "a.c"};
+        arguments.insert(arguments.end(), more.begin(), more.end());
+        const Done d = run(arguments, {{"a.c", before + "long l; int _far f(void) { char b[300]; l = l * l; b[1] = 1; return b[1]; }\n"}});
+        if (d.exit_code != 0) return d.out;
+        const auto& made = d.written.at("a.obj");
+        std::string out;
+        for (const char* const name : {"__aNchkstk", "__aNlmul", "__aFchkstk", "__aFlmul"})
+            if (has(made, name)) out += std::string(name) + " ";
+        return out;
+    };
+    CB_CHECK_EQ(calls({}, ""), "__aNchkstk __aNlmul ");
+    CB_CHECK_EQ(calls({}, "#pragma code_seg(\"OTHER\")\n"), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({}, "int _far f(void);\n#pragma alloc_text(OTHER, f)\n"), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({"/NTOTHER"}, ""), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({"/NF"}, "#pragma code_seg(\"OTHER\")\n"), "__aNchkstk __aNlmul ");       // (a module rebuilt keeps its code)
+});
+
 // What is changed before a longjmp has to be there after it: both numbers are written to the frame, with /NF as ever.
 CB_TEST("front_compile.variables_of_a_function_that_calls_setjmp", [] {
     const auto writes = [](const std::string& call, const std::string& more) {
