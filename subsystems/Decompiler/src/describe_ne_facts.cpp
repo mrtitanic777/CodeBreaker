@@ -155,6 +155,13 @@ std::optional<SegOff> direct_call_target(const Insn& i, std::int64_t seg) {
     }
     return std::nullopt;
 }
+// Where a far call of relocated code goes, an import's stand-in address too. (By its text: `Code16::one` decodes without operands, and what asked for
+// them was told of no far call at all.)
+std::optional<Va> far_call_goes(const Insn* i) {
+    if (i == nullptr || i->mn != "lcall" || !contains(i->op_str, ",") || !names_place(i->op_str)) return std::nullopt;
+    const std::vector<std::string_view> parts = text::split(i->op_str, ", ");
+    return static_cast<Va>(number_of(parts[0]).value_or(0) << 16 | (number_of(parts.at(1)).value_or(0) & 0xFFFF));
+}
 // The import a far call goes to (relocated code: its stand-in address), or none.
 const std::string* import_called(const NeDescription& d, const Insn& i) {
     if (i.mn != "lcall" || !contains(i.op_str, ",") || !names_place(i.op_str)) return nullptr;
@@ -600,6 +607,84 @@ std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t e
         return 2;
     }
     return best;
+}
+
+// (TWAIN's sub_1_6160 ends `call 1:A8F6 / mov al, 1`: described as a word, its C returned the high byte of what the callee left, which no C has)
+bool returns_byte(const Code16& code, std::int64_t start, std::int64_t end, const std::function<bool(const PassOn&)>& byte_callee) {
+    std::vector<Insn> ins = decode_resynced(code, start, end);
+    jumps_back_as_returns(ins);
+    const std::set<std::int64_t> targets = jump_targets(ins);
+    for (const std::int64_t t : targets)
+        if (t < start || t >= end) return false;   // (it goes on in another function: that one's result)
+    std::unordered_map<std::int64_t, std::size_t> at;
+    std::unordered_map<std::int64_t, std::vector<std::int64_t>> into;
+    for (std::size_t q = 0; q < ins.size(); ++q) {
+        at[ins[q].address] = q;
+        if (q + 1 < ins.size() && !ends_flow(ins[q].mn)) into[ins[q + 1].address].push_back(ins[q].address);
+        if (ins[q].in_group(kGroupJump) && ins[q].imm_first()) into[ins[q].first_imm() & 0xFFFF].push_back(ins[q].address);
+    }
+    // (code nothing goes to is no way into anything: Microsoft's compiler leaves the jumps after a switch's cases and a `return`)
+    std::set<std::int64_t> reached;
+    for (std::vector<std::int64_t> work{start}; !work.empty();) {
+        const std::int64_t a = work.back();
+        work.pop_back();
+        const auto here = at.find(a);
+        if (here == at.end() || !reached.insert(a).second) continue;
+        const Insn& i = ins[here->second];
+        if (eq_any(i.mn, {"jmp", "ljmp"}) && !i.imm_first()) return false;   // (a switch's table: what it goes to is not seen here)
+        if (i.in_group(kGroupJump) && i.imm_first()) work.push_back(i.first_imm() & 0xFFFF);
+        if (!ends_flow(i.mn)) work.push_back(i.end());
+    }
+    // where the prologue ends, which loads DS through AX; and the room a stack probe makes, written as `sub sp, N / xor ax, ax`
+    std::int64_t prologue = start;
+    for (std::size_t q = 0; q < std::min<std::size_t>(ins.size(), 10); ++q) {
+        const bool room = q > 0 && ins[q].mn == "xor" && ins[q].op_str == "ax, ax" && ins[q - 1].mn == "sub" && ins[q - 1].op_str.starts_with("sp, ");
+        if ((ins[q].mn == "mov" && ins[q].op_str == "ds, ax") || room) prologue = ins[q].end();
+    }
+    bool made = false;   // (a way on which nothing is set returns nothing: COMMCTRL's 3:3378 hands a byte on, or leaves AX alone)
+    for (std::size_t r = 0; r < ins.size(); ++r) {
+        if ((ins[r].mn != "ret" && ins[r].mn != "retf") || !reached.contains(ins[r].address)) continue;
+        if (jump_by_return(ins, r, targets)) return false;
+        // (address, what is behind it): the ways into it are followed back. An AX made before AL is set is a value of its own that is done with,
+        // where something read it (`and ax, 0FFh / cmp ax, 0 / .. / mov al, 1`), and else the word whose high byte is returned (`xor ax, ax / mov al, 1`)
+        enum class Behind { Nothing, Low, LowAndRead };
+        std::set<std::pair<std::int64_t, Behind>> seen;
+        std::vector<std::pair<std::int64_t, Behind>> work{{ins[r].address, Behind::Nothing}};
+        while (!work.empty()) {
+            const auto [here, behind] = work.back();
+            const bool low = behind != Behind::Nothing;
+            work.pop_back();
+            if (!seen.insert({here, behind}).second) continue;
+            if (here <= prologue) {
+                if (!into.contains(here)) continue;
+            }
+            const auto ways = into.find(here);
+            if (ways == into.end()) return false;
+            for (const std::int64_t a : ways->second) {
+                if (a < prologue || !reached.contains(a)) continue;
+                const Insn& p = ins[at[a]];
+                if (p.in_group(kGroupCall)) {
+                    if (low) continue;
+                    PassOn t;
+                    if (p.imm_first() && p.bytes[0] == 0xE8) t = {PassOn::Kind::Near, p.first_imm() & 0xFFFF};
+                    else if (p.mn == "lcall" && p.imm_first()) t = {PassOn::Kind::Far, p.address};
+                    if (!byte_callee || !byte_callee(t)) return false;
+                    made = true;
+                    continue;
+                }
+                if (!p.regs_ok || eq_any(p.mn, {"int", "into", "int3"})) return false;
+                if (hits(p.regs_write, {X86_REG_AX, X86_REG_AH, X86_REG_EAX})) {
+                    if (behind != Behind::LowAndRead) return false;
+                    continue;
+                }
+                Behind next = behind;
+                if (!low && hits(p.regs_write, {X86_REG_AL})) next = Behind::Low, made = true;
+                else if (low && hits(p.regs_read, {X86_REG_AX, X86_REG_AH, X86_REG_EAX})) next = Behind::LowAndRead;
+                work.push_back({a, next});
+            }
+        }
+    }
+    return made;
 }
 
 // `J` lines: each switch jump through a table in its own code segment, `jmp word ptr cs:[reg + table]`, with the places its
@@ -2816,24 +2901,8 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
         for (const SegOff& place : callers_read_ax(d, vs)) own[place] = voided[place];
     }
     std::map<SegOff, std::int64_t> size = own;
-    // What the far call at `off` of place's segment gives back: SYSDETMG's 5:993E ends `lcall 3:2AA0`, a division of longs, and its caller adds DX:AX up; taken
-    // for a word, its C returned AX alone and the caller's read a DX nothing set.
-    std::map<SegOff, std::optional<Va>> goes;
-    const auto far_size = [&](const SegOff& place, std::int64_t off) -> std::int64_t {
-        const SegOff call{place.seg, static_cast<std::uint32_t>(off)};
-        auto it = goes.find(call);
-        if (it == goes.end()) {
-            std::optional<Va> to;
-            if (d.images.count(place.seg))
-                if (const Insn* i = d.relocated(place.seg).one(off); i && i->mn == "lcall" && i->operands.size() == 2 && i->operands[1].kind == OperandKind::Immediate)
-                    to = static_cast<Va>((i->operands[0].imm << 16) | (i->operands[1].imm & 0xFFFF));
-            it = goes.emplace(call, to).first;
-        }
-        if (!it->second) return 2;
-        if (d.long_imports.contains(*it->second)) return 4;
-        const auto got = d.names.contains(*it->second) ? size.find(where(*it->second)) : size.end();
-        return got == size.end() ? 2 : got->second;
-    };
+    // (A far callee's four bytes passed on are found below, by what the callers read and every way to a return. Taken here, by one way alone, SYSDETMG's 5:002E
+    // was four bytes for the `lcall DMSINP` it ends in, and its other way sets AL and leaves DX as it was)
     for (int round = 0; round < 8; ++round) {   // (wrappers of wrappers)
         bool changed = false;
         for (const SegOff& place : order) {
@@ -2854,7 +2923,7 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
                         const auto it = size.find({place.seg, static_cast<std::uint32_t>(t.offset)});
                         got = it == size.end() ? 0 : it->second;
                     } else {
-                        got = t.kind == PassOn::Kind::Far ? far_size(place, t.offset) : 2;
+                        got = 2;
                     }
                     got = got ? got : 2;
                 }
@@ -2916,6 +2985,41 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
         out[va] = it == size.end() ? 0 : it->second;
     }
     return out;
+}
+
+// Those that set AL alone, then those that hand such a one's on. After `unread_dx`: a function first taken for a long can be one of them.
+std::set<Va> byte_results(const NeDescription& d) {
+    std::map<SegOff, std::pair<std::int64_t, std::int64_t>> words;   // place -> (start, end)
+    std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
+    for (const auto& [va, name] : d.names) starts[where(va).seg].push_back(where(va).off);
+    for (auto& [seg, offs] : starts) {
+        if (!d.images.contains(seg)) continue;
+        std::sort(offs.begin(), offs.end());
+        for (std::size_t k = 0; k < offs.size(); ++k) {
+            const auto got = d.results.find(address(seg, offs[k]));
+            if (got != d.results.end() && got->second == 2)
+                words[{seg, offs[k]}] = {offs[k], k + 1 < offs.size() ? static_cast<std::int64_t>(offs[k + 1]) : static_cast<std::int64_t>(d.loaded(seg).size())};
+        }
+    }
+    std::set<Va> bytes;
+    for (std::size_t before = 0;; ) {
+        before = bytes.size();
+        for (auto it = words.begin(); it != words.end();) {
+            const auto [place, span] = *it;
+            const auto byte_callee = [&, seg = place.seg](const PassOn& t) {
+                if (t.kind == PassOn::Kind::Near) return bytes.contains(address(seg, t.offset));
+                if (t.kind != PassOn::Kind::Far) return false;
+                const std::optional<Va> to = far_call_goes(d.relocated(seg).one(t.offset));
+                return to && bytes.contains(*to);
+            };
+            if (returns_byte(d.loaded(place.seg), span.first, span.second, byte_callee)) {
+                bytes.insert(address(place.seg, place.off));
+                it = words.erase(it);
+            } else ++it;
+        }
+        if (bytes.size() == before) break;
+    }
+    return bytes;
 }
 
 // (What such a function leaves in DX is a callee's leftover, or a pointer tested for zero, `or dx, ax`: NETDI's 51:0000 writes a line to a log and returns

@@ -307,6 +307,26 @@ CB_TEST("decompile.describe.a_stack_probe_call_is_read_as_the_room_it_makes", []
     CB_CHECK(code == (Bytes{0x55, 0x81, 0xEC, 0x10, 0x01, 0x33, 0xC0, 0x90, 0x90, 0x56, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x27, 0x01, 0xCB}));
 });
 
+CB_TEST("decompile.describe.a_result_of_one_byte_is_told", [] {
+    const auto byte = [&](Bytes code, bool callee = false) {
+        const auto n = static_cast<std::int64_t>(code.size());
+        return dsc::returns_byte(dsc::Code16(std::move(code)), 0, n, [=](const dsc::PassOn&) { return callee; });
+    };
+    CB_CHECK(byte({0xE8, 0x10, 0x00, 0xB0, 0x01, 0xC3}));                      // call / mov al, 1 / ret: AH is the callee's
+    CB_CHECK(!byte({0x33, 0xC0, 0xB0, 0x01, 0xC3}));                           // xor ax, ax / mov al, 1: a word
+    CB_CHECK(!byte({0xB0, 0x01, 0x98, 0xC3}));                                 // mov al, 1 / cbw
+    CB_CHECK(byte({0x25, 0xFF, 0x00, 0x3D, 0x00, 0x00, 0xB0, 0x01, 0xC3}));    // and ax, 0FFh / cmp ax, 0 / mov al, 1: that AX is done with
+    CB_CHECK(!byte({0xB4, 0x02, 0xB0, 0x01, 0xC3}));                           // mov ah, 2 / mov al, 1
+    CB_CHECK(!byte({0x90, 0xC3}));                                             // nothing set
+    CB_CHECK(!byte({0xE8, 0x10, 0x00, 0xC3}));                                 // a callee's word handed on ...
+    CB_CHECK(byte({0xE8, 0x10, 0x00, 0xC3}, true));                            // ... or its byte
+    CB_CHECK(!byte({0xE3, 0x03, 0xB0, 0x01, 0xC3, 0xB8, 0x01, 0x00, 0xC3}));   // a byte on one way, a word on the other
+    CB_CHECK(byte({0xE3, 0x03, 0xB0, 0x01, 0xC3, 0xB0, 0x00, 0xC3}));
+    CB_CHECK(byte({0xE3, 0x02, 0xB0, 0x01, 0xC3}));                            // a byte on one way, nothing on the other
+    CB_CHECK(byte({0xB0, 0x01, 0xEB, 0x02, 0xEB, 0x00, 0xC3}));                // a jump nothing goes to
+    CB_CHECK(!byte({0xEB, 0xFE}));                                             // it never returns
+});
+
 CB_TEST("decompile.describe.long_shift_is_the_runtime_s_long_shift", [] {
     // WRITE's _LSHL (1:03BA): a far frame, then `xor ch, ch / jcxz / shl ax, 1 / rcl dx, 1 / loop`; _LSHR shifts the other way
     CB_CHECK(dsc::long_shift(Bytes{0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x32, 0xED, 0xE3, 0x06, 0xD1, 0xE0, 0xD1, 0xD2, 0xE2, 0xFA}, 0));

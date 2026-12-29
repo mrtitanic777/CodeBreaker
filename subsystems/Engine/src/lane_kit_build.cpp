@@ -141,7 +141,8 @@ verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& 
                 const std::string_view pop = p[3];
                 const std::string_view digits = !pop.empty() && pop[0] == '-' ? pop.substr(1) : pop;
                 const bool numeric = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
-                out.funcs.insert_or_assign(std::string(p[2]), verify::gate16::IsolatedTables::Function{numeric ? std::stoll(std::string(pop)) : -1, p[4].find("far") != std::string_view::npos});
+                out.funcs.insert_or_assign(std::string(p[2]), verify::gate16::IsolatedTables::Function{numeric ? std::stoll(std::string(pop)) : -1, p[4].find("far") != std::string_view::npos,
+                                                                                                        p.size() > 5 && p[5] == "1"});
             }
         }
     }

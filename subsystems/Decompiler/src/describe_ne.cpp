@@ -360,6 +360,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
             d.results[address(place.seg, place.off)] = 2;
             d.unread.insert(address(place.seg, place.off));
         }
+        if (policy.caller_results)
+            for (const Va va : byte_results(d)) d.results[va] = 1;
     }
     std::map<std::int64_t, std::vector<std::int64_t>> starts16;
     for (const auto& [va, nm, dist] : funcs) {

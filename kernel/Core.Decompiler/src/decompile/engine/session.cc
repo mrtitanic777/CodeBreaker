@@ -624,7 +624,7 @@ void setUp(Analysis& a, const Description& d) {
         PrototypePieces pieces;
         pieces.model = m.getModel(f.model);
         pieces.name = f.name;
-        pieces.outtype = m.types->getBase(f.result == 4 ? 4 : 2, TYPE_INT);
+        pieces.outtype = m.types->getBase(f.result == 4 || f.result == 1 ? f.result : 2, TYPE_INT);
         pieces.firstVarArgSlot = -1;
         std::vector<ParameterPieces> in;
         std::vector<std::string> names;
@@ -654,7 +654,7 @@ void setUp(Analysis& a, const Description& d) {
         fp.setPieces(pieces);
         fp.setCustomInputs(in, names);
         fp.setInputLock(true);
-        fp.setOutputLock(f.result == 2 || f.result == 4);
+        fp.setOutputLock(f.result == 1 || f.result == 2 || f.result == 4);
         fp.setModelLock(true);
         fp.setExtraPop(f.pop + ret_addr);
         return;
@@ -687,17 +687,17 @@ void setUp(Analysis& a, const Description& d) {
             pieces.intypes.push_back(m.types->getBase(atoi(sizes[i].c_str()), TYPE_INT));
           pieces.innames.push_back("a" + std::to_string(i + 1));
         }
-        if (f.result == 2 || f.result == 4)
+        if (f.result == 1 || f.result == 2 || f.result == 4)
           pieces.outtype = m.types->getBase(f.result, TYPE_INT);
         fp.setPieces(pieces);
         fp.setInputLock(true);
         // the result: what its instructions leave in AX (DX:AX) when it returns, where the
         // description says (an export's caller is Windows: nothing in the module shows it read);
         // otherwise two bytes or four, left to the analysis
-        fp.setOutputLock(f.result == 2 || f.result == 4);
+        fp.setOutputLock(f.result == 1 || f.result == 2 || f.result == 4);
       } else {
         fp.setModel(m.getModel(f.model));
-        if (f.result == 2 || f.result == 4) {
+        if (f.result == 1 || f.result == 2 || f.result == 4) {
           // the arguments left to the analysis, the result as the description says
           PrototypePieces pieces;
           pieces.model = m.getModel(f.model);

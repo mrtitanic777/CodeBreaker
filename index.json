@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 43639,
-      "publicHeaderLines": 4040,
+      "lines": 43769,
+      "publicHeaderLines": 4044,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31567,
+      "lines": 31568,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1602,7 +1602,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 30982,
+      "lines": 30984,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1711,10 +1711,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27878,
+      "lines": 27907,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
-      "largestFileLines": 2750
+      "largestFileLines": 2779
     },
     {
       "binary": "Language.Python.lib",
@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31110,
-      "publicHeaderLines": 5056,
+      "lines": 31119,
+      "publicHeaderLines": 5057,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1525
+      "largestFileLines": 1533
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1653313,
+    "lines": 1653484,
     "exports": 114
   }
 }

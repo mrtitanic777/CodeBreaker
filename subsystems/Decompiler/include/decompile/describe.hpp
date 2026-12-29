@@ -462,6 +462,10 @@ struct PassOn {
 // What a function returns, by its instructions: 0, 2 or 4 bytes. `passes` and `voided`, when given, are appended to.
 std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t end, std::vector<PassOn>* passes = nullptr,
                           std::vector<std::int64_t>* voided = nullptr);
+// Does a function return one byte: on every way to each of its returns AL is set alone, and what AH holds is no value of its own -- a call's
+// leftover, or the prologue's? `byte_callee` says it of a function called near, by its offset, or far, by the call's own; its AL goes back as it came.
+std::set<Va> byte_results(const NeDescription& d);   // (the module's, by `d.results`' words)
+bool returns_byte(const Code16& code, std::int64_t start, std::int64_t end, const std::function<bool(const PassOn&)>& byte_callee);
 // `J` lines: each switch jump through a table in its own code segment.
 std::vector<std::string> jump_tables(const NeDescription& d);
 // The imports that leave their arguments to the caller (C's variable arguments: USER's _wsprintf, SETUPX's message box): the module that

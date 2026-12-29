@@ -47,13 +47,14 @@ struct IsolatedTables {
     struct Function {
         std::int64_t removes = -1;
         bool far = false;
+        bool byte = false;   // its result is one byte: AH is what its last call left there, or its prologue
         friend bool operator==(const Function&, const Function&) = default;
     };
     OrderedMap<std::string, Function> funcs;
     std::vector<std::string> wide;                       // sorted
     std::map<std::string, core16::SegOff> place;         // name -> (segment, offset) in the original
 
-    // The tables as a document (the form the engine hands the gate: {"funcs": {name: [removes, far]}, "wide": [...], "place": {name: [seg, off]}}).
+    // The tables as a document (the form the engine hands the gate: {"funcs": {name: [removes, far, byte]}, "wide": [...], "place": {name: [seg, off]}}).
     knowledge::Value to_value() const;
     // FormatError for a document that is not one.
     static IsolatedTables from_value(const knowledge::Value& doc);
