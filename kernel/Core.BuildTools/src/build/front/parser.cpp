@@ -272,6 +272,8 @@ void Parser::pragma(const Pragma& p) {
         std::string all;
         for (std::size_t n = 1; n < given.size(); ++n) all += text(n);     // (texts that stand beside each other)
         unit_.comments.push_back({kind, all});
+    } else if (name == "message") {
+        // (the preprocessor has said it)
     } else if (name == "check_pointer") {
         if (is_on(0)) refused();
     } else if (name == "init_seg") {

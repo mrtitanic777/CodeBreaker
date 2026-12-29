@@ -18,6 +18,7 @@ enum class TokenKind : std::uint8_t {
     Mark,           // ( + ->
     Pragma,         // a whole #pragma line: `value` is its number in TokenList::pragmas
     Header,         // <stdio.h>, behind #include only
+    Comment,        // two slashes put together by ##: the rest of the line is one
     Other,          // a character C has no use for
     LineEnd,        // only within the preprocessor
 };

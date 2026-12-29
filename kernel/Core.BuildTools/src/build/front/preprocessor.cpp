@@ -32,14 +32,19 @@ std::string as_c_text(std::string_view path) {
     return out + '"';
 }
 
-// The value of #if. All numbers have 32 bits, or 64 when one is written so.
+constexpr std::array kMonths{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+// The value of #if. Numbers have 32 bits in 16-bit code, or 64 when one is written so; in 32-bit code all have 64. (Measured with 1.52c and 2.0.)
 class Condition {
 public:
     Condition(Unit& unit, const std::vector<Token>& tokens, Position at) : unit_(unit), tokens_(tokens), start_(at) {}
 
     bool value() {
         const Value v = conditional();
-        if (!failed_ && at_ != tokens_.size()) fail();
+        if (!failed_ && at_ != tokens_.size()) {
+            if (tokens_[at_].is(Mark::RightParenthesis)) unit_.diagnostics.fatal(start_, 1012, "unmatched parenthesis : missing '('");
+            unit_.diagnostics.warning(start_, 4067, 1, "unexpected characters following '#if/#elif' directive - newline expected");
+        }
         return !failed_ && v.bits != 0;
     }
 
@@ -126,6 +131,7 @@ private:
         const bool wide = a.is_wide || b.is_wide, is_unsigned = a.is_unsigned || b.is_unsigned;
         const auto number = [](bool on) { return Value{on ? 1u : 0u, false, false}; };
         if (m == Mark::ShiftLeft || m == Mark::ShiftRight) {
+            if (a.is_wide && b.bits > 63) return {a.is_unsigned || m == Mark::ShiftLeft || static_cast<std::int64_t>(a.bits) >= 0 ? 0 : ~std::uint64_t{0}, a.is_unsigned, true};
             const std::uint64_t count = b.bits & (a.is_wide ? 63u : 31u);
             if (m == Mark::ShiftLeft) return fitted(a.bits << count, a.is_unsigned, a.is_wide);
             return fitted(a.is_unsigned ? a.bits >> count : static_cast<std::uint64_t>(static_cast<std::int64_t>(a.bits) >> count), a.is_unsigned, a.is_wide);
@@ -173,19 +179,21 @@ private:
         if (take(Mark::Not)) return {unary().bits == 0 ? 1u : 0u, false, false};
         if (take(Mark::LeftParenthesis)) {
             const Value v = conditional();
-            return take(Mark::RightParenthesis) ? v : fail();
+            if (!failed_ && !take(Mark::RightParenthesis)) unit_.diagnostics.fatal(start_, 1012, "unmatched parenthesis : missing ')'");
+            return v;
         }
         if (at_ >= tokens_.size()) return fail();
         const Token& t = tokens_[at_++];
         if (t.kind == TokenKind::Name) return {};       // (what is no macro is 0)
-        if (t.kind == TokenKind::Character) return fitted(static_cast<std::uint64_t>(value_of(unit_, read_characters(unit_, *t.text, t.at), t.at)), false, false);
+        if (t.kind == TokenKind::Character) return fitted(static_cast<std::uint64_t>(value_of(unit_, read_characters(unit_, *t.text, t.at), t.at)), false, has_64_bits());
         if (t.kind != TokenKind::Number) return fail();
         const Number n = read_number(unit_, *t.text, t.at);
         if (n.is_floating() || n.type == TypeKind::Error) return fail();
         const bool wide = n.type == TypeKind::Int64 || n.type == TypeKind::UnsignedInt64;
-        // (0xFFFF is an unsigned int of 16 bits, but a long here)
-        return fitted(n.integer, n.type == TypeKind::UnsignedLong || n.type == TypeKind::UnsignedInt64 || t.text->find_first_of("uU") != std::string::npos, wide);
+        const bool is_unsigned = n.type == TypeKind::UnsignedInt || n.type == TypeKind::UnsignedLong || n.type == TypeKind::UnsignedInt64;
+        return fitted(n.integer, is_unsigned, wide || has_64_bits());
     }
+    bool has_64_bits() const { return !unit_.target.is_16(); }
 
     Unit& unit_;
     const std::vector<Token>& tokens_;
@@ -200,14 +208,13 @@ private:
 Preprocessor::Preprocessor(Unit& unit, ReadFile read, std::vector<std::string> include_folders) : unit_(unit), read_(std::move(read)), folders_(std::move(include_folders)) {
     const std::time_t now = std::time(nullptr);
     const std::tm local = sys::local_tm(now);
-    static constexpr std::array kMonths{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     date_ = std::format("\"{} {:2} {}\"", kMonths[static_cast<std::size_t>(local.tm_mon)], local.tm_mday, local.tm_year + 1900);
     time_ = std::format("\"{:02}:{:02}:{:02}\"", local.tm_hour, local.tm_min, local.tm_sec);
     define_predefined();
 }
 
 void Preprocessor::define_predefined() {
-    for (const auto& [name, kind] : {std::pair{"__LINE__", Macro::Kind::Line}, {"__FILE__", Macro::Kind::File}, {"__DATE__", Macro::Kind::Date}, {"__TIME__", Macro::Kind::Time}}) {
+    for (const auto& [name, kind] : {std::pair{"__LINE__", Macro::Kind::Line}, {"__FILE__", Macro::Kind::File}, {"__DATE__", Macro::Kind::Date}, {"__TIME__", Macro::Kind::Time}, {"__TIMESTAMP__", Macro::Kind::TimeStamp}}) {
         auto m = std::make_shared<Macro>();
         m->kind = kind;
         macros_[unit_.arena.name(name)] = std::move(m);
@@ -309,6 +316,8 @@ Token Preprocessor::raw() {
 Token Preprocessor::expanded() {
     for (;;) {
         Token t = raw();
+        if (t.kind == TokenKind::Comment) return behind_comment();
+        if (condition_ && t.kind == TokenKind::Name && *t.text == "defined") return is_defined(t);
         if (t.kind != TokenKind::Name || t.stays) return t;
         const auto it = macros_.find(t.text);
         if (it == macros_.end()) return t;
@@ -319,6 +328,60 @@ Token Preprocessor::expanded() {
         }
         if (!replace(t, macro)) return t;
     }
+}
+
+Token Preprocessor::behind_comment() {
+    for (; !frames_.empty(); frames_.pop_back()) {
+        Frame& f = frames_.back();
+        if (f.ends_here) {
+            f.at = f.tokens.size();
+            return {};
+        }
+        if (f.macro != nullptr) f.macro->is_busy = false;
+    }
+    while (!pushed_.empty())
+        if (const Token t = from_source(); t.kind == TokenKind::LineEnd) return t;
+    open_.back().source->skip_to_line_end();
+    return from_source();
+}
+
+// `defined X` and `defined(X)`. Out of a macro, or in what one is given, Microsoft's know only the first; the other is 0 there.
+Token Preprocessor::is_defined(Token word) {
+    const auto put_back = [&](const Token& t) {
+        if (!t.is_end()) --frames_.back().at;       // (raw() leaves the frame that a token came from)
+    };
+    Token t = raw();
+    bool on = false;
+    if (t.kind == TokenKind::Name) {
+        on = macros_.contains(t.text);
+    } else if (t.is(Mark::LeftParenthesis)) {
+        const bool is_written_there = frames_.size() == *condition_ + 1;
+        t = raw();
+        if (t.kind == TokenKind::Name) on = is_written_there && macros_.contains(t.text);
+        else {
+            unit_.diagnostics.error(word.at, 2004, "expected 'defined(id)'");
+            put_back(t);
+        }
+        t = raw();
+        if (!t.is(Mark::RightParenthesis)) {
+            unit_.diagnostics.warning(word.at, 4004, 1, "incorrect construction after 'defined'");
+            put_back(t);
+        }
+    } else if (!t.is_end()) {
+        unit_.diagnostics.error(word.at, 2003, "expected 'defined id'");
+        put_back(t);
+    }
+    word.kind = TokenKind::Number;
+    word.text = unit_.arena.name(on ? "1" : "0");
+    return word;
+}
+
+// "Tue Dec 29 13:11:43 2026"
+std::string Preprocessor::time_stamp() const {
+    static constexpr std::array kDays{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const auto when = changed_ ? changed_(open_.back().path) : std::nullopt;
+    const std::tm t = sys::local_tm(when.value_or(std::time(nullptr)));
+    return std::format("\"{} {} {:2} {:02}:{:02}:{:02} {}\"", kDays[static_cast<std::size_t>(t.tm_wday)], kMonths[static_cast<std::size_t>(t.tm_mon)], t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, t.tm_year + 1900);
 }
 
 bool Preprocessor::next_is_parenthesis() {
@@ -355,6 +418,7 @@ bool Preprocessor::replace(const Token& name, const std::shared_ptr<Macro>& macr
     case Macro::Kind::File: one(TokenKind::Text, as_c_text(unit_.files.name(name.at.file))); break;
     case Macro::Kind::Date: one(TokenKind::Text, date_); break;
     case Macro::Kind::Time: one(TokenKind::Text, time_); break;
+    case Macro::Kind::TimeStamp: one(TokenKind::Text, time_stamp()); break;
     case Macro::Kind::Written:
         if (macro->takes_arguments) {
             if (!next_is_parenthesis()) return false;
@@ -443,7 +507,11 @@ std::vector<Token> Preprocessor::with_arguments(const Token& name, const Macro& 
             if (i == 0) {
                 t.space_before = space;
                 if (pastes_now) {
-                    const Token both = single_token(unit_, *out.back().text + *t.text, name.at);
+                    Token both = single_token(unit_, *out.back().text + *t.text, name.at);
+                    if (out.back().is(Mark::Slash) && t.is(Mark::Slash) && (unit_.target.extensions || unit_.target.is_cpp())) {
+                        both.kind = TokenKind::Comment;
+                        both.text = unit_.arena.name("//");
+                    }
                     if (!both.is_end()) {
                         const bool before = out.back().space_before;
                         out.back() = both;
@@ -609,7 +677,7 @@ void Preprocessor::pragma_directive(Position at) {
         return;
     }
     if (word == "warning") return warning_pragma(rest, at);
-    if (word == "message") return;              // (it is written while compiling, and nothing else comes of it)
+    if (word == "message") message_pragma(rest, at);      // (and it stands in what /E writes)
     Pragma p;
     p.at = at;
     p.tokens.push_back(tokens[0]);
@@ -621,6 +689,20 @@ void Preprocessor::pragma_directive(Position at) {
     t.value = static_cast<std::uint32_t>(out_.pragmas.size());
     out_.pragmas.push_back(std::move(p));
     out_.tokens.push_back(t);
+}
+
+// Texts beside each other are one.
+void Preprocessor::message_pragma(const std::vector<Token>& tokens, Position at) {
+    if (tokens.empty() || !tokens[0].is(Mark::LeftParenthesis)) {
+        unit_.diagnostics.warning(at, 4083, 1, std::format("expected '('; found '{}'", tokens.empty() ? "newline" : *tokens[0].text));
+        return unit_.diagnostics.message("");
+    }
+    std::string text;
+    std::size_t i = 1;
+    for (; i < tokens.size() && tokens[i].kind == TokenKind::Text; ++i) text += read_characters(unit_, *tokens[i].text, at).bytes;
+    if (i < tokens.size() && tokens[i].kind == TokenKind::Name) unit_.diagnostics.warning(at, 4109, 1, "unexpected identifier '" + *tokens[i].text + "'");
+    else if (i >= tokens.size() || !tokens[i].is(Mark::RightParenthesis)) unit_.diagnostics.warning(at, 4095, 1, std::format("expected ')'; found '{}'", i >= tokens.size() ? "newline" : *tokens[i].text));
+    unit_.diagnostics.message(std::move(text));
 }
 
 void Preprocessor::warning_pragma(const std::vector<Token>& tokens, Position at) {
@@ -649,25 +731,9 @@ void Preprocessor::warning_pragma(const std::vector<Token>& tokens, Position at)
 }
 
 bool Preprocessor::condition(std::vector<Token> tokens, Position at) {
-    // `defined` first: its names are not replaced.
-    std::vector<Token> rest;
-    for (std::size_t i = 0; i < tokens.size(); ++i) {
-        if (tokens[i].kind != TokenKind::Name || *tokens[i].text != "defined") {
-            rest.push_back(tokens[i]);
-            continue;
-        }
-        const bool in_parentheses = i + 1 < tokens.size() && tokens[i + 1].is(Mark::LeftParenthesis);
-        const std::size_t name = i + (in_parentheses ? 2 : 1);
-        if (name >= tokens.size() || tokens[name].kind != TokenKind::Name || (in_parentheses && (name + 1 >= tokens.size() || !tokens[name + 1].is(Mark::RightParenthesis)))) {
-            unit_.diagnostics.fatal(at, 1016, "#if[n]def expected an identifier");
-        }
-        Token t = tokens[i];
-        t.kind = TokenKind::Number;
-        t.text = unit_.arena.name(macros_.contains(tokens[name].text) ? "1" : "0");
-        rest.push_back(t);
-        i = in_parentheses ? name + 1 : name;
-    }
-    rest = expand(std::move(rest));
+    condition_ = frames_.size();
+    const std::vector<Token> rest = expand(std::move(tokens));
+    condition_.reset();
     return Condition(unit_, rest, at).value();
 }
 
@@ -726,7 +792,7 @@ void Preprocessor::skip_group() {
             }
         }
         while (t.kind != TokenKind::LineEnd && !t.is_end()) {
-            source.rest_of_line();
+            source.leave_line();
             t = source.next();
         }
     }
