@@ -57,6 +57,7 @@ FunctionDeclaration* destructor_of(const ClassDeclaration& c); // null: nothing 
 // A constructor that can be called without arguments. Null with `is_missing` false: nothing has to be done.
 FunctionDeclaration* default_constructor_of(const ClassDeclaration& c, bool& is_missing);
 FunctionDeclaration* copy_constructor_of(const ClassDeclaration& c); // (is_trivial says whether bytes are enough)
+FunctionDeclaration* assignment_of(const ClassDeclaration& c);       // its operator = from another object of it
 bool is_copy_constructor(const FunctionDeclaration& f);
 
 // Whether an object of the class can only be made and copied by functions, so that one that is a result is put where

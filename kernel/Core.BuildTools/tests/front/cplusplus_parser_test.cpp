@@ -88,6 +88,27 @@ CB_TEST("front_cplusplus.exceptions_namespaces_and_member_pointers", [] {
                 "{ (= g (member get)); return (+ (call (.* a (value g)) 1) (value (.* a (value m)))); }");
 });
 
+CB_TEST("front_cplusplus.c_s_own_operators_take_part", [] {
+    const auto of = [](const std::string& members, const std::string& use) {
+        return numbers("struct S { S(int); " + members + " }; void f(S s, unsigned k, char* p) { " + use + "; }");
+    };
+    CB_CHECK_EQ(of("int operator[](int) const; operator char*();", "s[1]"), "");
+    CB_CHECK_EQ(of("int operator[](int) const; operator char*();", "s[k]"), "2666");
+    CB_CHECK_EQ(of("int operator[](int) const; operator long();", "s[2L]"), "");
+    CB_CHECK_EQ(of("S operator+(int) const; operator long();", "s + 'c'"), "2666");
+    CB_CHECK_EQ(of("S operator+(const char*) const; operator char*();", "s + p"), "");
+    CB_CHECK_EQ(of("S operator+(const char*) const; operator char*();", "s + 5"), "");
+    CB_CHECK_EQ(of("operator int() const; S operator<<(const S&);", "s << 5L"), "2666");
+    CB_CHECK_EQ(of("operator int() const; S& operator+=(const S&);", "s += 5"), "");
+});
+
+CB_TEST("front_cplusplus.modifiers_begin_a_declarator", [] {
+    CB_CHECK_EQ(
+        numbers("int f(void (_cdecl*)(void)); int g(void (_far _pascal*)(void)); int s = sizeof(int (_cdecl*)(int));",
+                800),
+        "");
+});
+
 CB_TEST("front_cplusplus.errors", [] {
     const std::string p = "class P { int hidden; void f(); public: P(); private: P(const P&); };\n";
     CB_CHECK_EQ(numbers(p + "int a(P& p) { return p.hidden; } void b(P& p) { p.f(); }"), "2248 2248");
@@ -96,6 +117,13 @@ CB_TEST("front_cplusplus.errors", [] {
     CB_CHECK_EQ(numbers("struct R { int& x; R() {} };", 800), "2758");
     CB_CHECK_EQ(numbers("void amb(int, long); void amb(long, int); void t() { amb(1, 1); }"), "2666");
     CB_CHECK_EQ(numbers("int u() { return nothing; }"), "2065");
+    const auto caught = [](const std::string& handlers) {
+        return numbers("struct A { int a; }; struct B : A { int b; }; void t() { try { } " + handlers + " }");
+    };
+    CB_CHECK_EQ(caught("catch (const A&) {} catch (A&) {} catch (B*) {} catch (const A*) {}"), "2312");
+    CB_CHECK_EQ(caught("catch (int&) {} catch (int) {} catch (unsigned) {}"), "2313");
+    CB_CHECK_EQ(caught("catch (A*) {} catch (const B*) {} catch (B*&) {}"), "2314 2315");
+    CB_CHECK_EQ(caught("catch (int) {} catch (int&) {} catch (int*) {} catch (const int*) {}"), "2315");
     CB_CHECK_EQ(Reading(p + "int a(P& p) { return p.hidden; }").said(),
                 "a.cpp(2) : error C2248: 'hidden' : cannot access private member declared in class 'P'");
 });

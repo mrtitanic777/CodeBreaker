@@ -386,12 +386,12 @@ std::string LinkerNames::of(const VariableDeclaration& v, int block) const {
 }
 
 std::string LinkerNames::of(const ClassDeclaration& c, Special special, const decorated::FunctionType& type,
-                            bool is_virtual) const {
+                            bool is_virtual, const std::optional<Thunk>& thunk) const {
     return function_name({.name = name(c),
                           .special = special,
                           .type = type,
                           .member = Member{.kind = is_virtual ? Member::Kind::Virtual : Member::Kind::Plain},
-                          .thunk = {}},
+                          .thunk = thunk},
                          compiler());
 }
 

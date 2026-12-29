@@ -200,6 +200,8 @@ bool rest_has_values(const FunctionDeclaration& f, std::size_t from) {
     return f.parameters.size() <= from || f.parameters[from]->default_value != nullptr;
 }
 
+} // namespace
+
 FunctionDeclaration* assignment_of(const ClassDeclaration& c) {
     for (FunctionDeclaration* f : members_named(c, "operator ="))
         if (f->parameters.size() == 1 && (referred_class(f->function_type()->parameters[0]) == &c ||
@@ -207,6 +209,8 @@ FunctionDeclaration* assignment_of(const ClassDeclaration& c) {
             return f;
     return nullptr;
 }
+
+namespace {
 
 bool copies_need_const(const FunctionDeclaration* f) {
     if (f == nullptr) return true;

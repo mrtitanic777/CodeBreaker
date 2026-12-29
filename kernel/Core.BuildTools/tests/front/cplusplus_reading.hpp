@@ -20,10 +20,10 @@ inline Target target_of(int version) {
 struct Reading {
     Unit unit;
     std::unique_ptr<CppParts> cpp;
-    explicit Reading(const std::string& source, Target target = target_of(1000)) : unit(target) {
+    explicit Reading(const std::string& source, Target target = target_of(1000), bool makes_c = false) : unit(target) {
         try {
             Preprocessor p(unit, [](const std::string&) { return std::nullopt; });
-            cpp = make_cpp_parts(unit, "a.cpp");
+            cpp = make_cpp_parts(unit, "a.cpp", makes_c);
             Parser parser(unit, p.run(source, "a.cpp"), cpp.get());
             parser.parse_unit();
         } catch (const FatalError&) {
