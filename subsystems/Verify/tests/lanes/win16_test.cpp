@@ -155,6 +155,25 @@ CB_TEST("verify.win16.a_fingerprint_is_the_recorded_one", [] {
     CB_CHECK(compared >= 200);
 });
 
+// The locals a call is to fill: a structure as far as it is read, a far pointer, a text never looked into -- and none past a local the function sets itself.
+CB_TEST("verify.win16.the_locals_a_function_hands_out_are_read_from_its_code", [] {
+    using Output = w16::Setup::Output;
+    const Bytes code{0xC8, 0x60, 0, 0,          // enter 60h, 0
+                     0xC7, 0x46, 0xF8, 1, 0,    // mov word [bp-8], 1
+                     0x8D, 0x46, 0xF0, 0x50,    // lea ax, [bp-10h] / push ax
+                     0x8D, 0x46, 0xE0, 0x50,    // lea ax, [bp-20h] / push ax
+                     0x8D, 0x46, 0xA8, 0x50,    // lea ax, [bp-58h] / push ax
+                     0x8B, 0x46, 0xF4,          // mov ax, [bp-0Ch]
+                     0xC4, 0x5E, 0xE2,          // les bx, [bp-1Eh]
+                     0x8B, 0x46, 0xF8,          // mov ax, [bp-8]
+                     0xC9, 0xC3};               // leave / ret
+    const JumpTable::Outputs got = JumpTable(code, 1).outputs({0, static_cast<std::uint32_t>(code.size())}, {});
+    CB_CHECK_EQ(got.size(), std::size_t{3});
+    CB_CHECK((got.at(0x10) == std::vector<Output>{Output::Number, Output::Number, Output::Number}));
+    CB_CHECK((got.at(0x20) == std::vector<Output>{Output::Number, Output::Offset, Output::Selector}));
+    CB_CHECK((got.at(0x58) == std::vector<Output>{Output::Letters, Output::Letters}));
+});
+
 CB_TEST("verify.win16.the_inputs_aimed_at_what_the_code_tests_are_the_recorded_ones", [] {
     const formats::ne::Module nef = formats::ne::Module::open_file(w16_module());
     std::map<std::uint64_t, core16::SegOff> where;
