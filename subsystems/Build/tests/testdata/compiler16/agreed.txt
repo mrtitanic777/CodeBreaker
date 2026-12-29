@@ -10566,11 +10566,9 @@ repeated_pointers.c	/AM /G2s /Oxs	a7
 repeated_pointers.c	/AM /G2s /Oxs	a9
 repeated_pointers.c	/AM /G2s /Oxs	b2
 repeated_pointers.c	/AM /G2s /Oxs	b3
-repeated_pointers.c	/AM /G2s /Oxs	b6
 repeated_pointers.c	/AM /G2s /Oxs	b7
 repeated_pointers.c	/AM /G2s /Oxs	b9
 repeated_pointers.c	/AM /G2s /Oxs	c1
-repeated_pointers.c	/AM /G2s /Oxs	c2
 repeated_pointers.c	/AM /G2s /Oxs	c3
 repeated_pointers.c	/AM /G2s /Oxs	c7
 repeated_pointers.c	/AM /G2s /Oxs	d3
@@ -10580,7 +10578,6 @@ repeated_values.c	/AM /G2s /Oxs	a1
 repeated_values.c	/AM /G2s /Oxs	a2
 repeated_values.c	/AM /G2s /Oxs	a3
 repeated_values.c	/AM /G2s /Oxs	a4
-repeated_values.c	/AM /G2s /Oxs	a6
 repeated_values.c	/AM /G2s /Oxs	a7
 repeated_values.c	/AM /G2s /Oxs	a8
 repeated_values.c	/AM /G2s /Oxs	a9

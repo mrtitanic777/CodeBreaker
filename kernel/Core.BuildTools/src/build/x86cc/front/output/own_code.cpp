@@ -424,7 +424,8 @@ private:
         SYM_ENTRY called_one;
         SymGet( front_, &called_one, handle );
         if( std::string_view( SymName( front_, &called_one, handle ) ) == "_alloca" ) f_.moves_stack = true;
-        if( !fastcall && !cdecl_like )
+        // (one that says only which registers it changes has the arguments of any other)
+        if( !fastcall && ( !cdecl_like || ( target & FECALL_X86_MODIFY_EXACT ) != 0 ) )
             for( const int r : { 0, 1, 2, 3, 8 } )
                 if( !loses( r ) ) c.keeps |= 1u << r;
         // (not the registers its result is in, whatever is said of them)

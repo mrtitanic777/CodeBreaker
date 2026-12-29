@@ -156,7 +156,10 @@ private:
         o.value = at;
         return o;
     }
-    Held& held(int id) { return held_[static_cast<std::size_t>(id)]; }
+    Held& held(int id) {
+        if (id == kNone) throw std::logic_error("a value that is in no register");
+        return held_[static_cast<std::size_t>(id)];
+    }
     // (each time into new words)
     void put_away(Reg r) {
         const int id = holder_[r];
@@ -1231,8 +1234,15 @@ private:
             now.high = kNone;
         }
         Value made;
-        if (shifts) made = shifted_long(e.binary, with_sign, now, by.low);
-        else if (is_long) {
+        if (shifts && size == 4) made = shifted_long(e.binary, with_sign, now, by.low);
+        else if (shifts) {      // (a byte, in a word)
+            get(by.low, bit(CX));
+            const Reg r = get(now.low, kWords & ~bit(CX));
+            emit(e.binary == Op::Shl ? Mop::Shl : with_sign ? Mop::Sar : Mop::Shr, 2, in(r), in(CX, Operand::Part::Low));
+            done();
+            release(by.low);
+            made.low = now.low;
+        } else if (is_long) {
             put_away_all(kLostInCall);
             push_pair(by);
             push_pair(now);
