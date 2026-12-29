@@ -304,6 +304,32 @@ CB_TEST("compiler_run.a_negative_constant_beside_an_unsigned_one_has_16_bits", [
     }
 });
 
+// (the division was done by the compiler with 32 bits, which the processor refuses)
+CB_TEST("compiler_run.the_smallest_number_divided_by_minus_one_does_not_stop_the_compiler", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "long _far known(void) { return (-2147483647L - 1) / -1L; }\n"
+        "long _far rest(void) { return (-2147483647L - 1) % -1L; }\n"
+        "int _far of_int(void) { return (-32767 - 1) / -1; }\n"
+        "long _far late(void) { long a = -2147483647L - 1, b = -1; x = y; return a / b; }\n"
+        "unsigned results[7] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    r = known(); results[0] = (unsigned)r; results[1] = (unsigned)(r >> 16);\n"
+        "    r = rest(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    results[4] = of_int();\n"
+        "    r = late(); results[5] = (unsigned)r; results[6] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"known() low", "known() high", "rest() low", "rest() high", "of_int()", "late() low", "late() high"};
+    const std::vector<std::uint16_t> right{0, 0x8000, 0, 0, 0x8000, 0, 0x8000};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

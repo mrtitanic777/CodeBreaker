@@ -30,6 +30,7 @@ so that `int a = -1; unsigned b = 3; return a / b;` divided 0xFFFFFFFF by 3 and 
 (`a == (signed char)b` with two `unsigned char` was `a == b`).
 `front/expr/cfold.cpp` (`UnsignedOperand`): with a 16-bit `int` a negative constant beside an unsigned one was taken with 32 bits (`65520U == -16` was 0,
 `-16 / 1000U` was 35127).
+`front/expr/cfold.cpp` and `codegen/tree/treefold.cpp`: `(-2147483647L - 1) / -1L` stopped the compiler itself with a divide error.
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 

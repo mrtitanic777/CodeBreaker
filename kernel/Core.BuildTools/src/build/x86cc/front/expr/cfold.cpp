@@ -61,7 +61,8 @@ static uint_32 DoOp32( uint_32 left, opr_code opr, uint_32 right, bool sign )
             value = 0;
         } else {
             if( sign ) {
-                value = static_cast<int_32>(left) / static_cast<int_32>(right);
+                /* with 64 bits: the smallest number by -1 stops the processor with 32 */
+                value = static_cast<uint_32>(static_cast<long long>(static_cast<int_32>(left)) / static_cast<int_32>(right));
             } else {
                 value = left / right;
             }
@@ -72,7 +73,7 @@ static uint_32 DoOp32( uint_32 left, opr_code opr, uint_32 right, bool sign )
             value = 0;
         } else {
             if( sign ) {
-                value = static_cast<int_32>(left) % static_cast<int_32>(right);
+                value = static_cast<uint_32>(static_cast<long long>(static_cast<int_32>(left)) % static_cast<int_32>(right));
             } else {
                 value = left % right;
             }

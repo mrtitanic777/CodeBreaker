@@ -171,3 +171,10 @@ CB_TEST("build.x86cc.a_comparison_for_equality_keeps_the_sign_that_is_made_wider
     CB_CHECK(holds(compiled32("equal", "int f(unsigned char a, unsigned char b) { return a == (signed char)b; }\n"), {0x0F, 0xBE}));       // movsx
     CB_CHECK(!holds(compiled32("equal-same", "int f(signed char a, signed char b) { return a == b; }\n"), {0x0F, 0xBE}));   // still bytes
 });
+
+// (the compiler itself stopped with a divide error)
+CB_TEST("build.x86cc.the_smallest_number_divided_by_minus_one_does_not_stop_the_compiler", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("smallest", "int f(void) { return (-2147483647 - 1) / -1; }\n"), {0xB8, 0, 0, 0, 0x80}));
+    CB_CHECK(holds(compiled32("smallest-late", "int f(void) { int a = -2147483647 - 1, b = -1; return a / b; }\n"), {0xB8, 0, 0, 0, 0x80}));
+});
