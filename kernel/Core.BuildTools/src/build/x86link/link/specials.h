@@ -73,6 +73,7 @@ SPECIAL( CoffDebugSymName,      ".debug$S" );
 SPECIAL( CoffDebugTypeName,     ".debug$T" );
 SPECIAL( CoffDebugPrefix,       ".debug" );
 SPECIAL( CoffIDataSegName,      ".idata" );
+SPECIAL( CoffRdataSegName,      ".rdata" );
 SPECIAL( CoffRelocSegName,      ".reloc" );
 SPECIAL( CoffTocSegName,        ".idata$4toc" );
 SPECIAL( CoffPDataSegName,      ".pdata" );

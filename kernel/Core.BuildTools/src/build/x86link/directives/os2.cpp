@@ -296,6 +296,13 @@ bool ProcLargeAddressAware(Link& link) {
     return true;
 }
 
+// CodeBreaker: Microsoft's linker keeps sections that are only read out of the data that is written. The run-time
+// library's exception handler looks: a table of scopes in memory that can be written is none to it.
+static bool ProcRdata(Link& link) {
+    link.FmtData.u.pe.rdata = true;
+    return true;
+}
+
 bool ProcNoLargeAddressAware(Link& link) {
     link.FmtData.u.pe.nolargeaddressaware = true;
     link.FmtData.u.pe.largeaddressaware = false;
@@ -334,6 +341,7 @@ constexpr Entry MainOptions[] = {
     {"CHECKSUM",            ProcChecksum,               MK_PE},
     {"LARGEaddressaware",   ProcLargeAddressAware,      MK_PE},
     {"NOLARGEaddressaware", ProcNoLargeAddressAware,    MK_PE},
+    {"RDATA",               ProcRdata,                  MK_PE},
     {"MIXed1632",           ProcMixed1632,              MK_OS2_FLAT | MK_WIN_VXD},
 };
 

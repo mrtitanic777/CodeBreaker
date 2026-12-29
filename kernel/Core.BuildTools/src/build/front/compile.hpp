@@ -1,9 +1,10 @@
-// cl: a command line in, object files out.
+// cl: a command line in, object files or a program out.
 #pragma once
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "build/front/command_line.hpp"
@@ -20,6 +21,10 @@ struct Host {
     std::vector<std::string> standard_folders;      // of INCLUDE
     Generators generators_16, generators_32;        // one that is missing: that code is refused
     std::function<std::unique_ptr<CppParts>(Unit&, const std::string& source)> cpp;    // null: no C++
+    std::function<void(const std::string& path)> remove;     // a file the linker left for us only; may be missing
+    std::vector<std::string> library_folders;       // of LIB
+    // The linker, given its directives: 0 when it made the program, and what it said. Null: nothing is linked.
+    std::function<std::pair<int, std::string>(const std::vector<std::string>& directives)> link;
 };
 
 struct Compiled {

@@ -546,7 +546,8 @@ struct Drectve {
 orl_return ParseExport( Drectve &text, callback_export_fn *export_fn, void *cookie )
 /***********************************************************************************/
 {
-    const std::string   arg = text.take_until( ", \t" );
+    // CodeBreaker: with what may follow the name: name[=internalname][,@ordinal[,NONAME]][,PRIVATE][,DATA]
+    const std::string   arg = text.take_until( " \t" );
 
     if( export_fn == nullptr )
         return ORL_OKAY;
@@ -595,8 +596,12 @@ orl_return CoffParseDrectve( const char *contents, size_t len, orl_note_callback
         const char  *cmd = text.contents;
 
         // the command ends at the colon
-        text.contents += strncspn( text.contents, ":", text.len );
+        text.contents += strncspn( text.contents, ": \t", text.len );
         text.len -= static_cast<std::size_t>( text.contents - cmd );
+        if( text.len == 0 || *text.contents != ':' ) {
+            text.eat_white();
+            continue;           // CodeBreaker: one without an argument
+        }
         text.contents++;
         text.len--;
         if( starts_with_nocase( cmd, "export" ) ) {
@@ -611,6 +616,12 @@ orl_return CoffParseDrectve( const char *contents, size_t len, orl_note_callback
             if( ParseDefLibEntry( text, cbs->entry_fn, cookie ) != ORL_OKAY ) {
                 break;
             }
+        } else if( starts_with_nocase( cmd, "include" ) ) {
+            if( ParseDefLibEntry( text, cbs->include_fn, cookie ) != ORL_OKAY ) {
+                break;
+            }
+        } else {
+            text.take_until( " \t" );      // CodeBreaker: another one does not end the reading
         }
         text.eat_white();
     }

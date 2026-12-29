@@ -22,6 +22,8 @@ namespace cb::build::front::cplusplus {
 // Fills in the class's layout, the offsets of its bases and members, which of its functions are virtual because they
 // take the place of a base's, and their places in the table. Its bases have theirs already.
 void lay_out(ClassDeclaration& c, const TypeTable& types);
+// How a pointer to a member of `c` is made: by its bases, and once they have their places also by those.
+Inheritance inheritance_of(const ClassDeclaration& c);
 
 // A base class somewhere in an object of another class.
 struct BasePart {

@@ -186,6 +186,13 @@ static bool checkPEMachine( const unsigned char *buffer )
     return false;
 }
 
+static bool checkNoMachine( const unsigned char *magic )
+/******************************************************/
+// (an object for any processor: Microsoft's OLDNAMES.LIB is made of them, with a section or two)
+{
+    return magic[0] == 0 && magic[1] == 0 && magic[2] != 0 && magic[3] == 0;
+}
+
 static int checkPE( lcl_orl h, orl_io_handle io_hnd )
 /***************************************************/
 // (the stream is moved to the PE header and back: 1 when it holds a PE image, -1 when moving back failed)
@@ -309,7 +316,7 @@ orl_file_format ORLFileIdentify( orl_handle orl_hnd, orl_io_handle io_hnd )
             if( rc > 0 ) {
                 ret_format = ORL_OMF;
             }
-        } else if( checkPEMachine( magic ) ) {
+        } else if( checkPEMachine( magic ) || checkNoMachine( magic ) ) {
             /*
              * check COFF object image
              */
