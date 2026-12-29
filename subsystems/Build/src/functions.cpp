@@ -586,7 +586,7 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
     std::vector<std::string> args(cflags.begin(), cflags.end());
     args.push_back(source);
     std::error_code ec;
-    if (own_front::takes(cc.exe, text)) {
+    if (own_front::takes(cc.exe)) {
         const x86cc::Run r = own_front::compile(cc.exe, args, outdir, cc.env);
         if (r.exit_code == 0 && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
         const Complaint c = complaint_own(text::sanitize_utf8(r.out), source, text);
@@ -883,7 +883,7 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
                                              std::string_view stem, std::string_view text, const std::optional<std::string>& header) {
     BuildCache* cache = impl_->options.cache;
     std::optional<std::string> key;
-    const bool is_own = own_front::takes(cc.exe, text);
+    const bool is_own = own_front::takes(cc.exe);
     if (cache && header && !header->empty())
         key = KeyBuilder().add(is_own ? "own-object " + std::string(own_front::identity()) : "wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
@@ -1198,8 +1198,12 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         std::vector<Bytes> objects;
         for (const std::string& n : in.order)
             if (stems.contains(n)) objects.push_back(object(outdir / (stems.at(n) + ".obj")));
-        if (const auto wanted = long_routines_missing(objects); !wanted.empty() && compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty())
-            lines.push_back("file longs.obj");
+        if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
+            // (by our assembler with our own front end: Microsoft's 16-bit C has no word for a function without an entry)
+            const bool assembled = own_front::wanted();
+            if (assembled) fs::write_file(outdir / "longs.obj", long_routines_object(wanted, true, "longs_TEXT", "CODE"));
+            if (assembled || compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty()) lines.push_back("file longs.obj");
+        }
     }
     lines.push_back("library clibm.lib");
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers

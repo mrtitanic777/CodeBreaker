@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <exception>
 #include <optional>
+#include <stdexcept>
+#include <string>
 
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
@@ -22,6 +24,7 @@
 #include "build/codegen16/small_steps.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
+#include "build/codegen16/ungiven.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -343,7 +346,20 @@ Attempt with_ranges(Function& f, const std::vector<bool>& may, const std::vector
     return {};
 }
 
+// What the generator did wrong, found before it did harm.
+class Fault : public std::logic_error {
+public:
+    using std::logic_error::logic_error;
+};
+
+void note_fault(Result& out, const std::exception& e) {
+    if (dynamic_cast<const Fault*>(&e) && out.fault.empty()) out.fault = e.what();
+}
+
 MachineCode code_of(Attempt a, const Function& f) {
+    // (the code in small steps is what is left then: it moves nothing)
+    if (const std::optional<int> local = read_before_given(*a.body, a.locals); local && !f.in_small_steps)
+        throw Fault("fault of the generator: local " + std::to_string(*local) + " is read before anything is put in it");
     Body body = finished(std::move(*a.body), f, a.locals);
     if (f.processor >= 3) join_words(body, f.favour_size);
     if (f.favour_size) count_with_loop(body);
@@ -616,10 +632,11 @@ Result shortest(const Function& function) {
             chains_found = f.chains_found;
             has_stepped = has_stepped || f.has_stepped;
             if (!is_shorter(*made)) return false;
-            best = {true, *std::move(made), {}};
+            best = {true, *std::move(made), {}, std::move(best.fault)};
             chosen = std::move(now);
             return true;
         } catch (const std::exception& e) {
+            note_fault(best, e);
             if (!best.made) best.why = e.what();
             return false;
         }
@@ -647,7 +664,8 @@ Result shortest(const Function& function) {
                 MachineCode made = code_of(chosen->search, f);
                 looked_at += f.looked_at;
                 if (is_shorter(made)) best.code = std::move(made);
-            } catch (const std::exception&) {   // (what there is stays)
+            } catch (const std::exception& e) {   // (what there is stays)
+                note_fault(best, e);
             }
         }
         if (has_stepped) attempt_with(true, originals, true, false);   // (an index may do with less)
@@ -669,23 +687,28 @@ Result made_of(Function& function) {
         }
     }
     Function f = copy_of(function);
+    Result plain;
     if (function.shortest && !function.in_small_steps) {
         Result made = shortest(function);
         if (made.made) return made;
+        plain.fault = std::move(made.fault);
     } else {
         try {
             return {true, make_code(function), {}};
         } catch (const std::exception& e) {
             if (function.in_small_steps) return {false, {}, e.what()};
+            note_fault(plain, e);
         }
     }
     try {
         f.in_small_steps = true;
         f.shortest = false;
-        return {true, make_code(f), {}};
+        plain.code = make_code(f);
+        plain.made = true;
     } catch (const std::exception& e) {
-        return {false, {}, e.what()};
+        plain.why = e.what();
     }
+    return plain;
 }
 }  // namespace
 

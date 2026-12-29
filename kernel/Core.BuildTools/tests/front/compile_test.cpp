@@ -94,6 +94,36 @@ bool has(const std::vector<Record>& all, int kind, const std::string& text) {
 
 }  // namespace
 
+bool has(const Bytes& object, std::string_view name) { return std::string(object.begin(), object.end()).find(name) != std::string::npos; }
+
+// (measured: a number that is worked with, not a variable of that kind alone)
+CB_TEST("front_compile.floating_numbers_are_asked_for", [] {
+    const auto asks = [](const char* text, Machine m, const char* o = "/Zl") { return has(run({"/c", o, "a.c"}, {{"a.c", text}}, m).written.at("a.obj"), "__fltused"); };
+    {
+        const Machine m = Machine::Bits16;      // (32 bits: link_test.cpp, which has their generator)
+        for (const char* s : {"extern double x; double y; void f(void) { y = x; }", "double f(void), x; void g(void) { x = f(); }", "float *p; float f(void) { return *p; }", "void g(char *, ...); void f(void) { g(\"x\", 1.0); }"}) {
+            CB_CHECK(asks(s, m));
+            CB_CHECK(!asks(s, m, "/NF"));
+        }
+        for (const char* s : {"float x = 1.0f;", "extern double x; int f(void) { return sizeof(x); }", "struct s { double d; } a, b; void f(void) { a = b; }", "double *f(double *p) { return p + 1; }", "int f(void) { return (int)1.5; }"})
+            CB_CHECK(!asks(s, m));
+    }
+});
+
+// (measured with Visual C++ 1.52c)
+CB_TEST("front_compile.what_is_exported_with_ga_and_gd", [] {
+    const auto exports = [](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/Zl", "a.c"});
+        return has(run(switches, {{"a.c", "int __far __pascal __export f(int a) { return a; }"}}).written.at("a.obj"), std::string("\xA0\2\0\1F", 5));
+    };
+    CB_CHECK(exports({}) && exports({"/GD"}) && exports({"/Gw"}) && exports({"/GA", "/GEe"}));
+    CB_CHECK(!exports({"/GA"}) && !exports({"/GA", "/GEs"}));
+    const std::map<std::string, std::string> source = {{"a.c", "int a;"}};
+    CB_CHECK(run({"/c", "/GA", "/Gw", "a.c"}, source).out.find("D2016 : '/GA' and '/Gw'") != std::string::npos);
+    CB_CHECK(run({"/c", "/GEr", "a.c"}, source).out.find("D4007") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "/GEf", "a.c"}, source).out, "a.c\n");
+});
+
 // Every switch a module's rebuild gives (subsystems/Build/src/own_front.cpp makes them of wcc's).
 CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
     const auto said = [](Machine machine, std::vector<std::string> more) {
@@ -103,7 +133,7 @@ CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
         for (const std::string& s : CommandLine::parse(all, machine, [](const std::string&) { return std::optional<std::string>(); }).said) out += s + "\n";
         return out;
     };
-    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
+    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/NF", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
         CB_CHECK_EQ(said(Machine::Bits16, {s}), "");
     for (const char* s : {"/NF", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/G3", "/G4", "/G5"}) CB_CHECK_EQ(said(Machine::Bits32, {s}), "");
     CB_CHECK(CommandLine::parse({"/c", "/Gz", "a.c"}, Machine::Bits16, [](const std::string&) { return std::optional<std::string>(); }).target.convention == Convention::Stdcall);
@@ -484,4 +514,13 @@ CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
     CB_CHECK(made("((U8)a * b & 0xffffffff) / 10"));
     CB_CHECK(made("w >> 7"));
     for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
+});
+
+CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_first_value", [] {
+    const std::string named = "struct s; extern struct s _based(_segname(\"PARTS\")) x; int *b; ";
+    for (const char* value : {"(void _far *)((char _far *)&x + 58)", "(void _far *)&x", "(void _far *)(char _based(_segname(\"PARTS\")) *)&x"})
+        CB_CHECK_EQ(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code, 0);
+    // (an offset alone has no segment, and what a variable gives is known when the program runs)
+    for (const char* value : {"(void _far *)(char _based(_segname(\"PARTS\")) *)4", "(void _far *)(char _based(b) *)&x"})
+        CB_CHECK(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code != 0);
 });

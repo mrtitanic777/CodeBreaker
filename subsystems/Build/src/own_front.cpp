@@ -40,15 +40,10 @@ bool wanted() {
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
 
-bool reads(x86cc::Target target, std::string_view text) { return target != x86cc::Target::i86 || text.find("__declspec(naked)") == std::string_view::npos; }
-
-bool takes(const std::filesystem::path& compiler, std::string_view text) { return takes(compiler) && reads(*target_of(compiler), text); }
-
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
 std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {
-    std::vector<std::string> out = {"/c"};
-    if (target == x86cc::Target::i386) out.emplace_back("/NF");     // (the rebuild links and reads OMF, wcc386's own format)
+    std::vector<std::string> out = {"/c", "/NF"};     // (the rebuild links and reads OMF, wcc386's own format, and has no C library for floating numbers)
     bool has_signed_characters = false, has_other_stack = false;
     for (const std::string& s : wcc) {
         if (!s.starts_with('-')) {

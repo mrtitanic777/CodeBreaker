@@ -192,6 +192,9 @@ static bool WriteSegData(Link& link,  void *_sdata, void *_leader )
     soffset         newpos;
     size_t          pad;
 
+    if( link.LikeLink && sdata->length == 0 ) {
+        return( false );    // (CodeBreaker: an empty piece takes no room, but its place is rounded up, behind that of the next segment)
+    }
     if( !sdata->isuninit
       && !sdata->isdead ) {
         newpos = leader->start + sdata->a.delta;

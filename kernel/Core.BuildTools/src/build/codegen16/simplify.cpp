@@ -351,6 +351,13 @@ private:
             if (k && reads_shared(*k, of, value)) return true;
         return std::ranges::any_of(e.arguments, [&](const Node* k) { return reads_shared(*k, of, value); });
     }
+    // Whether `value` gives a variable something that `e` reads: `a = b = v; return b * 5 - a;` is not `b * 5 - (b = v)`.
+    static bool gives_what_is_read(const Node& value, Node*& e) {
+        if ((value.op == Op::Assign || value.op == Op::Update) && value.a->op == Op::LocalAddress && find_read(e, value.a->local)) return true;
+        for (const Node* k : {value.a, value.b, value.c})
+            if (k && gives_what_is_read(*k, e)) return true;
+        return std::ranges::any_of(value.arguments, [&](const Node* k) { return gives_what_is_read(*k, e); });
+    }
     // Whether a value may be worked out where it reads the local: nothing else in it changes memory, but for the calls
     // the value is an argument of, which come after it. (So Microsoft C 8 puts a value that is used once in the arguments.)
     static bool takes_value(const Node& e, const Node* read) {
@@ -406,6 +413,7 @@ private:
             const bool stores = use.kind == Step::Kind::Evaluate && use.value->op == Op::Assign && !use.value->is_volatile;
             if (stores ? !is_plain(*use.value->a) || !takes_value(*use.value->b, *read) : !takes_value(*use.value, *read)) continue;
             if (has_effect(*a.b) && (stores ? reads_shared(*use.value->a, of, *read) || reads_shared(*use.value->b, of, *read) : reads_shared(*use.value, of, *read))) continue;
+            if (gives_what_is_read(*a.b, use.value)) continue;
             Node* v = a.b;
             if (v->op == Op::Call) v->of_variable = l.home >= 0 || std::ranges::any_of(f_.locals, [&](const Local& other) { return other.home == local; });
             if (at != 0) {

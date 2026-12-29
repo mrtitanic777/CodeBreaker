@@ -33,6 +33,8 @@
 
 
 extern void     DoRelocs(Link& link);
+extern void     KeepLIData( const byte *data, size_t size, bool is32bit );   /* CodeBreaker: for its fixups */
+extern void     KeepLIData( const byte *data, size_t size, bool is32bit );   /* CodeBreaker: for its fixups */
 extern void     ProcBakpat(Link& link);
 extern void     DoBakPats( void );
 extern void     ProcNbkpat(Link& link);

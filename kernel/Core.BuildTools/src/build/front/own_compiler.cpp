@@ -58,12 +58,13 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
     };
     host.standard_folders = folders_of(value_of(variables, "INCLUDE"));
     host.library_folders = folders_of(value_of(variables, "LIB"));
-    host.link = [&](const std::vector<std::string>& directives) {
+    host.link = [&](const std::vector<std::string>& directives, const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& more) {
         // (as a file of directives: what stands on its command line is read differently)
         std::string text;
         for (const std::string& d : directives) text += d + "\n";
         tool_files::Table files;
         files.give(fs::to_text(folder / kDirectives), text);
+        for (const auto& [name, bytes] : more) files.give(fs::to_text(folder / name), {reinterpret_cast<const char*>(bytes.data()), bytes.size()});     // (the bytes stay the plan's)
         const tool_files::Scope scope(files);
         const Run linked = link({"@" + std::string(kDirectives)}, folder, {});
         return std::pair(linked.exit_code, linked.out + linked.err);

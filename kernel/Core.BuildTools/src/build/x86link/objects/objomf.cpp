@@ -30,6 +30,8 @@
 ****************************************************************************/
 
 
+#include <ctype.h>
+#include <string>
 #include <string.h>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
@@ -203,6 +205,17 @@ static void ProcExportKeyword(Link& link)
     intname.len = *link.ObjBuff++;
     intname.name = reinterpret_cast<char *>( link.ObjBuff );
     link.ObjBuff += intname.len;
+    // (CodeBreaker, OPTION UPPEREXPORTS: the name inside is as the object has it then)
+    std::string upper( expname.name, expname.len );
+    if( (link.FmtData.type & MK_NE) && link.FmtData.u.os2fam.upper_exports ) {
+        for( char& c : upper ) {
+            c = static_cast<char>( toupper( static_cast<unsigned char>( c ) ) );
+        }
+        if( intname.len == 0 ) {
+            intname = expname;
+        }
+        expname.name = upper.data();
+    }
     ordinal = 0;
     if( flags & EXPDEF_ORDINAL ) {
         ordinal = MGET_LE_U16_UN( link.ObjBuff );
@@ -838,6 +851,9 @@ static void GetObject(Link& link,  segdata *snode, unsigned obj_offset, bool lid
     size_t      size;
     virt_mem    start;
 
+    if( link.LikeLink && snode->isdead && snode->combine == COMBINE_COMMON ) {
+        snode = CommonPlace( snode );
+    }
     if( snode->isdead
       || snode->isabs ) {   /* ignore dead or abs segments */
         link.ObjFormat |= OBJ_FMT_IGNORE_FIXUPP; /* and any corresponding fixupps */
@@ -852,6 +868,7 @@ static void GetObject(Link& link,  segdata *snode, unsigned obj_offset, bool lid
         start = snode->u1.vm_ptr + obj_offset;
         if( lidata ) {
             DoLIData(link,  start, link.ObjBuff, size );
+            KeepLIData( link.ObjBuff, size, (link.ObjFormat & OBJ_FMT_MS_386) != 0 );
         } else {
             if( size + obj_offset > snode->length ) {
                 LnkMsg(link,  FTL+LOC_REC+MSG_OBJ_FILE_ATTR, nullptr );

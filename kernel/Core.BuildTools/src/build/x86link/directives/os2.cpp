@@ -201,6 +201,12 @@ bool ProcStubVerbatim(Link& link) {
     return true;
 }
 
+// CodeBreaker: the names of functions that objects export in upper case, as LINK writes them: Windows looks for them so (GetProcAddress)
+bool ProcUpperExports(Link& link) {
+    link.FmtData.u.os2fam.upper_exports = true;
+    return true;
+}
+
 // CodeBreaker: a reference to a place in the module itself as the segment's number -- never through the entry table,
 // movable segment or not -- and a far pointer to one as its offset, written in, with only its selector left to the
 // loader (as KRNL386 has them: it relocates itself before there is an entry table to go through)
@@ -327,6 +333,7 @@ constexpr Entry MainOptions[] = {
     {"PROTmode",            ProcProtMode,               MK_NE},
     {"NOAPPType",           ProcNoAppType,              MK_NE},
     {"SELECTORFixups",      ProcSelectorFixups,         MK_NE},
+    {"UPPEREXPorts",        ProcUpperExports,           MK_NE},
     {"STUBVERBatim",        ProcStubVerbatim,           MK_NE},
     {"ENTRYOFFsets",        ProcEntryOffsets,           MK_NE},
     {"REALMODE",            ProcRealMode,               MK_NE},

@@ -153,7 +153,7 @@ public:
             else if (option.starts_with("Tc") || option.starts_with("Tp")) source(text(2), option[1] == 'c' ? Language::C : Language::Cpp);
             else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
-            else if (option == "NF" && !is_16()) in_omf_ = true;
+            else if (option == "NF") for_rebuild_ = true;
             else if (option == "F" || (option.starts_with("F") && option[1] >= '0' && option[1] <= '9')) stack(text(1));
             else if (option == "V" || option == "H" || option == "W") one(std::string(option) + text(1));
             else if (!option.empty()) one(option);
@@ -224,7 +224,10 @@ private:
             return;                                 // (/Fd, /Fp, /Fr: files that are not made)
         case 'M': runtime(o[1], o.ends_with('d')); return;
         case 'L':
-            if (is_16()) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
+            if (is_16()) {
+                special_library_ = o[1];
+                return;
+            }
             out_.link.is_library = true;
             if (library_ == "LIBC") library_ = "LIBCMT";
             if (o == "LDd") library_ += "D";
@@ -289,8 +292,10 @@ private:
         }
         for (const auto& [is_on, name] : {std::pair{is_debug_, "_DEBUG=1"}, {is_shared_, "_DLL=1"}, {is_threaded_, "_MT=1"}})
             if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
+        if (is_16()) entries_for_windows();
         out_.target = Target::of_switches(code_, machine_);
-        out_.target.in_omf = in_omf_;
+        out_.target.in_omf = for_rebuild_ && !is_16();
+        out_.target.asks_for_floats = !for_rebuild_;
         const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;
         if (is_16() && runtime_ != 0 && out_.target.processor < 2) error(2016, "'/G0' or '/G1' and '/M" + std::string(1, runtime_) + "' command-line options are incompatible");
         if (is_16() && ((runtime_ == 'L' && is_87) || (runtime_ != 0 && runtime_ != 'L' && is_calls))) error(2016, "'/M" + std::string(1, runtime_) + "' and '/FP" + (is_87 ? "...87" : "a") + "' command-line options are incompatible");
@@ -298,28 +303,60 @@ private:
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
         if (out_.sources.size() > 1 && !out_.object.empty() && !out_.object.ends_with('/') && !out_.object.ends_with('\\')) error(2036, "'/Fo" + out_.object + "' not allowed with multiple source files");
         if (!no_libraries_) out_.module.libraries = libraries(is_calls, is_87);
+        if (is_16()) for_windows(is_calls, is_87);
+    }
+
+    // /GA, /GD, /Gw and /GW exclude each other, and /GEx is for the first two.
+    void entries_for_windows() {
+        std::string_view one;
+        bool has_ge = false;
+        for (std::size_t at = 0; (at = code_.find(" /G", at)) != std::string::npos; at += 3) {
+            const std::string_view o = std::string_view(code_).substr(at + 3, code_.find(' ', at + 1) - at - 3);
+            if (o.starts_with('E')) has_ge |= o.find_first_of("admrs") != std::string_view::npos;
+            for (const std::string_view w : {"A", "D", "w", "W"}) {
+                if (o != w && ((w != "w" && w != "W") || o.starts_with('E') || o.find(w) == std::string_view::npos)) continue;
+                if (!one.empty() && one != w) return error(2016, "'/G" + std::string(one) + "' and '/G" + std::string(w) + "' command-line options are incompatible");
+                one = w;
+            }
+        }
+        if (!has_ge || one == "A" || one == "D") return;
+        warning(4007, "'/GExxx' requires '/GA or /GD'; option ignored");
+        for (std::size_t at = 0; (at = code_.find(" /GE", at)) != std::string::npos;) code_.erase(at, std::min(code_.find(' ', at + 1), code_.size()) - at);
+    }
+
+    // The libraries of a program or library for Windows (/GA, /GD, /Lw, /Ld), and those of /Lp, /Lc and /Lr, which this version has not.
+    void for_windows(bool is_calls, bool is_87) {
+        const char which = special_library_ != 0 ? special_library_ : out_.target.is_library ? 'd' : out_.target.exports_ds == Target::ExportsDs::Application ? 'w' : 'n';
+        if (which == 'n' || runtime_ != 0) return;
+        const char model = model_letter(), floats = is_87 ? '7' : is_calls ? 'A' : 'E';
+        out_.link.without_library = std::string(1, model) + "LIBC" + floats;
+        const std::string kind = std::string(is_calls ? "A" : "E") + (which == 'p' ? 'P' : which == 'c' || which == 'r' ? 'R' : 'W');
+        out_.link.system_libraries = {std::string(1, model) + (which == 'd' ? "DLLC" : "LIBC") + kind};
+        if (kind[1] == 'W') out_.link.system_libraries.emplace_back("LIBW");
+    }
+    char model_letter() const {
+        switch (out_.target.model) {
+        case Model::Medium: return 'M';
+        case Model::Compact: return 'C';
+        case Model::Large: case Model::Huge: return 'L';
+        default: return 'S';
+        }
     }
 
     std::vector<std::string> libraries(bool is_calls, bool is_87) const {
         if (!is_16()) return {library_, "OLDNAMES"};
         if (runtime_ == 'D') return {};
         if (runtime_ != 0) return {"OLDNAMES.LIB", runtime_ == 'T' ? "LLIBCMT.LIB" : "LLIBCDLL.LIB"};
-        char model = 'S';
-        switch (out_.target.model) {
-        case Model::Medium: model = 'M'; break;
-        case Model::Compact: model = 'C'; break;
-        case Model::Large: case Model::Huge: model = 'L'; break;
-        default: break;
-        }
-        return {std::string(1, model) + "LIBC" + (is_87 ? '7' : is_calls ? 'A' : 'E'), "OLDNAMES.LIB"};
+        return {std::string(1, model_letter()) + "LIBC" + (is_87 ? '7' : is_calls ? 'A' : 'E'), "OLDNAMES.LIB"};
     }
 
     CommandLine& out_;
     Machine machine_;
     std::string code_;                  // the switches the target reads
-    bool in_omf_ = false;               // /NF: 32-bit objects as OMF
+    bool for_rebuild_ = false;          // /NF: 32-bit objects as OMF, and no __fltused
     std::string library_ = "LIBC";      // 32 bits
     char runtime_ = 0;                  // 16 bits: D, T or L of /MD, /MT, /ML
+    char special_library_ = 0;          // 16 bits: the letter of /Lw, /Ld ...
     bool is_threaded_ = false, is_shared_ = false, is_debug_ = false;
     bool no_libraries_ = false;         // /Zl
     std::optional<Language> all_;       // /TC, /TP
