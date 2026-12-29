@@ -244,6 +244,7 @@ private:
 
     // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
     Operand place(const Node& address, bool is_volatile = false) {
+        if (held_ == &address) return held_place_;
         Parts p;
         take_apart(address, p);
         Operand m;
@@ -1502,6 +1503,7 @@ private:
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
             out_.code.back().without_sign = !is_signed(e.type);
+            out_.code.back().divides_late = e.divides_late;
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1627,6 +1629,7 @@ private:
         else ins.pops = (shifts ? 2 : 4) + (form == LongForm::Far ? 4 : 2);
         ins.far_call = f_.far_routines;
         ins.takes = takes;
+        ins.keeps_segment = shifts && form == LongForm::Values;
     }
     // Whether the instruction there reads a word of a name or of the frame into a register.
     bool read_plainly(std::size_t at) const {
@@ -1806,6 +1809,48 @@ private:
     // What `a = b = c` puts in all of them.
     static const Node& last_value(const Node& e) { return e.op == Op::Assign ? last_value(*e.b) : e; }
 
+    // Memory behind a far pointer that is loaded, worked with and stored: the pointer is loaded once, and ES is kept in a register while a routine is called.
+    std::optional<Pair> changed_where_it_is(const Node& e) {
+        Parts p;
+        take_apart(*e.a, p);
+        if (f_.processor < 3 || !p.far_base || p.far_base->op != Op::Load || !p.terms.empty() || p.local >= 0 || p.symbol != 0 || pair_at(*p.far_base->a) || e.is_volatile) return std::nullopt;
+        const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
+        const Reg r = temp(shifts && f_.favour_size ? static_cast<RegSet>(bit(SI) | bit(DI)) : static_cast<RegSet>(bit(BX) | bit(SI) | bit(DI)), BX);
+        emit(Mop::Les, 2, in(r), place(*p.far_base->a, p.far_base->is_volatile));
+        const std::size_t from = out_.code.size();
+        held_place_ = Operand{};
+        held_place_.kind = Operand::Kind::Memory;
+        held_place_.segment = ES;
+        held_place_.base = r;
+        held_place_.value = p.value;
+        const Operand m = held_place_;
+        held_ = e.a;
+        Node load, made;
+        load.op = Op::Load;
+        load.type = made.type = e.type;
+        load.a = e.a;
+        made.op = e.binary;
+        made.a = &load;
+        made.b = e.b;
+        if (e.binary == Op::Mul && e.b->op != Op::Constant) std::swap(made.a, made.b);   // (what the pointer leads to is loaded last)
+        const Pair v = fresh_pair(made);
+        held_ = nullptr;
+        const bool calls = std::any_of(out_.code.begin() + static_cast<std::ptrdiff_t>(from), out_.code.end(), [](const Ins& ins) { return ins.op == Mop::Call && !ins.keeps_segment; });
+        if (calls) {
+            const Reg segment = temp(kWords);
+            Ins keep;
+            keep.op = Mop::Mov;
+            keep.size = 2;
+            keep.a = in(segment);
+            keep.b = in(ES);
+            out_.code.insert(out_.code.begin() + static_cast<std::ptrdiff_t>(from), keep);
+            emit(Mop::Mov, 2, in(ES), in(segment));
+        }
+        emit(Mop::Mov, 2, m, v.low);
+        emit(Mop::Mov, 2, further(m, 2), v.high);
+        return v;
+    }
+
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
             if (!wanted && !pair_at(*e.a) && e.type != Type::Far)
@@ -1876,6 +1921,7 @@ private:
                 emit(Mop::Mov, 2, further(m, 2), left ? t : immediate(0));
                 return {};
             }
+            if (const auto done = changed_where_it_is(e)) return *done;
             Node load, made, store;
             load.op = Op::Load;
             made.op = e.binary;
@@ -2528,6 +2574,8 @@ private:
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
+    const Node* held_ = nullptr;   // an address that is in registers now
+    Operand held_place_;           // ... the memory there
 };
 
 }  // namespace

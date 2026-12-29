@@ -4097,7 +4097,9 @@ long_operators.c	/AM /G3s /Oxs	ushr3_in
 long_operators.c	/AM /G3s /Oxs	ushr8_in
 long_operators.c	/AM /G3s /Oxs	shl1_in
 long_operators.c	/AM /G3s /Oxs	mul_ptr
+long_operators.c	/AM /G3s /Oxs	mul_far
 long_operators.c	/AM /G3s /Oxs	shl_ptr
+long_operators.c	/AM /G3s /Oxs	shl_far
 long_operators.c	/AM /G3s /Oxs	mul10
 long_operators.c	/AM /G3s /Oxs	mul8
 long_operators.c	/AM /G3s /Oxs	mul_int
@@ -4601,6 +4603,7 @@ longs_and_records_386.c	/AM /G3s /Ox	m9
 longs_and_records_386.c	/AM /G3s /Ox	n1
 longs_and_records_386.c	/AM /G3s /Ox	n2
 longs_and_records_386.c	/AM /G3s /Ox	n3
+longs_and_records_386.c	/AM /G3s /Ox	n4
 longs_and_records_386.c	/AM /G3s /Ox	n5
 longs_and_records_386.c	/AM /G3s /Ox	n6
 longs_and_records_386.c	/AL /G3s /Oxs	a1
@@ -4725,6 +4728,7 @@ longs_and_records_386.c	/AS /G3sw /Ox	m9
 longs_and_records_386.c	/AS /G3sw /Ox	n1
 longs_and_records_386.c	/AS /G3sw /Ox	n2
 longs_and_records_386.c	/AS /G3sw /Ox	n3
+longs_and_records_386.c	/AS /G3sw /Ox	n4
 longs_and_records_386.c	/AS /G3sw /Ox	n5
 longs_and_records_386.c	/AS /G3sw /Ox	n6
 longs_beside_addresses.c	/AM /G2s /Oxs	a1
@@ -5680,6 +5684,7 @@ longs_low_half_386.c	/AM /G3s /Ox	c3
 longs_low_half_386.c	/AM /G3s /Ox	c4
 longs_low_half_386.c	/AM /G3s /Ox	c7
 longs_low_half_386.c	/AM /G3s /Ox	c8
+longs_low_half_386.c	/AM /G3s /Ox	c9
 longs_low_half_386.c	/AM /G3s /Ox	d2
 longs_low_half_386.c	/AM /G3s /Ox	d4
 longs_low_half_386.c	/AM /G3s /Ox	d5
@@ -5752,6 +5757,7 @@ longs_low_half_386.c	/AS /G3sw /Ox	c3
 longs_low_half_386.c	/AS /G3sw /Ox	c4
 longs_low_half_386.c	/AS /G3sw /Ox	c7
 longs_low_half_386.c	/AS /G3sw /Ox	c8
+longs_low_half_386.c	/AS /G3sw /Ox	c9
 longs_low_half_386.c	/AS /G3sw /Ox	d2
 longs_low_half_386.c	/AS /G3sw /Ox	d4
 longs_low_half_386.c	/AS /G3sw /Ox	d5
@@ -5845,6 +5851,7 @@ longs_many_386.c	/AM /G3s /Ox	b1
 longs_many_386.c	/AM /G3s /Ox	b2
 longs_many_386.c	/AM /G3s /Ox	b4
 longs_many_386.c	/AM /G3s /Ox	b5
+longs_many_386.c	/AM /G3s /Ox	b6
 longs_many_386.c	/AM /G3s /Ox	b7
 longs_many_386.c	/AM /G3s /Ox	b8
 longs_many_386.c	/AM /G3s /Ox	b9
@@ -5985,6 +5992,7 @@ longs_many_386.c	/AS /G3sw /Ox	b1
 longs_many_386.c	/AS /G3sw /Ox	b2
 longs_many_386.c	/AS /G3sw /Ox	b4
 longs_many_386.c	/AS /G3sw /Ox	b5
+longs_many_386.c	/AS /G3sw /Ox	b6
 longs_many_386.c	/AS /G3sw /Ox	b7
 longs_many_386.c	/AS /G3sw /Ox	b8
 longs_many_386.c	/AS /G3sw /Ox	b9
@@ -6175,6 +6183,7 @@ longs_with_numbers_386.c	/AM /G3s /Ox	l7
 longs_with_numbers_386.c	/AM /G3s /Ox	l8
 longs_with_numbers_386.c	/AM /G3s /Ox	l9
 longs_with_numbers_386.c	/AM /G3s /Ox	m1
+longs_with_numbers_386.c	/AM /G3s /Ox	m2
 longs_with_numbers_386.c	/AM /G3s /Ox	m3
 longs_with_numbers_386.c	/AM /G3s /Ox	m4
 longs_with_numbers_386.c	/AM /G3s /Ox	m5
@@ -6288,6 +6297,7 @@ longs_with_numbers_386.c	/AS /G3sw /Ox	l7
 longs_with_numbers_386.c	/AS /G3sw /Ox	l8
 longs_with_numbers_386.c	/AS /G3sw /Ox	l9
 longs_with_numbers_386.c	/AS /G3sw /Ox	m1
+longs_with_numbers_386.c	/AS /G3sw /Ox	m2
 longs_with_numbers_386.c	/AS /G3sw /Ox	m3
 longs_with_numbers_386.c	/AS /G3sw /Ox	m4
 longs_with_numbers_386.c	/AS /G3sw /Ox	m5
@@ -6347,6 +6357,8 @@ longs_worked_386.c	/AM /G3s /Oxs	k9
 longs_worked_386.c	/AM /G3s /Oxs	l1
 longs_worked_386.c	/AM /G3s /Oxs	l2
 longs_worked_386.c	/AM /G3s /Oxs	l3
+longs_worked_386.c	/AM /G3s /Oxs	l4
+longs_worked_386.c	/AM /G3s /Oxs	l5
 longs_worked_386.c	/AM /G3s /Oxs	l8
 longs_worked_386.c	/AM /G3s /Oxs	l9
 longs_worked_386.c	/AM /G3s /Oxs	m4
@@ -6475,6 +6487,8 @@ longs_worked_386.c	/AL /G3s /Oxs	k9
 longs_worked_386.c	/AL /G3s /Oxs	l1
 longs_worked_386.c	/AL /G3s /Oxs	l2
 longs_worked_386.c	/AL /G3s /Oxs	l3
+longs_worked_386.c	/AL /G3s /Oxs	l4
+longs_worked_386.c	/AL /G3s /Oxs	l5
 longs_worked_386.c	/AL /G3s /Oxs	l8
 longs_worked_386.c	/AL /G3s /Oxs	l9
 longs_worked_386.c	/AL /G3s /Oxs	m4

@@ -101,6 +101,8 @@ struct Ins {
     bool of_long = false;           // the low word of a long variable is put into its register: after it is pushed
     RegSet gives = 0;               // Return: the registers the result is in
     bool without_sign = false;      // Call: of the routine that multiplies, both values have no sign
+    bool divides_late = false;      // Call: of a routine that divides: what it divides by is not looked for where it was pushed
+    bool keeps_segment = false;     // Call: ES is the same afterwards
     RegSet takes = 0;               // Call: the registers it is given values in
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
 };

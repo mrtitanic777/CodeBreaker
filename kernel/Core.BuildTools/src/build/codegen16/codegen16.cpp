@@ -316,6 +316,7 @@ MachineCode make_code(Function& f) {
     if (f.processor >= 3) store_what_changes(f);
     put_in_order(f);
     share_repeated(f);
+    if (f.processor >= 3 && !f.favour_size) find_late_divisors(f);
     copy_for_loops(f);
     const std::vector<bool> may = can_be_in_register(f);
     const std::vector<bool> is_private = has_no_address(f);
