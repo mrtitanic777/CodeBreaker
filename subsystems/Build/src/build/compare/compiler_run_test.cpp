@@ -200,6 +200,30 @@ CB_TEST("compiler_run.an_unsigned_division_by_a_variable_that_is_a_power_of_two"
     }
 });
 
+// ((int)65280u is -256: Open Watcom's generator took 65280 % -32767)
+CB_TEST("compiler_run.the_rest_of_a_constant_made_signed_is_that_of_the_signed_number", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far of_int(void) { unsigned a = 65280U; int b = -32767; x = y; return (int)a % b; }\n"
+        "long _far of_long(void) { unsigned long a = 4294967041UL; long b = -100; x = y; return (long)a % b; }\n"
+        "int _far quotient(void) { unsigned a = 65280U; int b = -100; x = y; return (int)a / b; }\n"
+        "unsigned results[4] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = of_int();\n"
+        "    r = of_long(); results[1] = (unsigned)r; results[2] = (unsigned)(r >> 16);\n"
+        "    results[3] = quotient();\n"
+        "}\n";
+    program.calls = {"of_int()", "of_long() low", "of_long() high", "quotient()"};
+    const std::vector<std::uint16_t> right{0xFF00, 0xFFC9, 0xFFFF, 2};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

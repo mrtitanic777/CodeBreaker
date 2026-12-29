@@ -982,21 +982,16 @@ tn      FoldMod( BackRun& back, tn left, tn rite, const type_def *tipe )
                 signed_64       li;
                 signed_64       ri;
 
+                /* (as numbers of the type: -1 made unsigned is still -1 here, and 65535 made an int still 65535) */
+                lv = CnvCFToType( back, lv, tipe );
+                rv = CnvCFToType( back, rv, tipe );
                 li = CFGetInteger64Value( back, lv );
                 ri = CFGetInteger64Value( back, rv );
-
+                CFFree( back, &back.cfloat.cgh, lv );
+                CFFree( back, &back.cfloat.cgh, rv );
                 if( tipe->attr & TYPE_SIGNED ) {
                     I64Div( &li, &ri, &div, &rem );
                 } else {
-                    /* (-1 made unsigned is still -1 here: only the bits of its type count) */
-                    if( tipe->length < 8 ) {
-                        const uint_32   bits = tipe->length < 4 ? ( (uint_32)1 << ( tipe->length * 8 ) ) - 1 : ~(uint_32)0;
-
-                        U64Low( li ) &= bits;
-                        U64High( li ) = 0;
-                        U64Low( ri ) &= bits;
-                        U64High( ri ) = 0;
-                    }
                     U64Div( &li, &ri, &div, &rem );
                 }
                 fold = Int64ToType( back, rem, tipe );

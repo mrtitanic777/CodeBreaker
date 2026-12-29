@@ -158,3 +158,9 @@ CB_TEST("build.x86cc.an_unsigned_division_by_a_variable_that_is_a_power_of_two_i
         CB_CHECK(holds(compiled32("signed", "int f(int a) { int b = " + number + "; return a / b; }\n"), {0x99}));   // cdq, and the shift
     }
 });
+
+// ((int)4294967041u is -255: the rest was that of the longer number, 41)
+CB_TEST("build.x86cc.the_rest_of_a_constant_made_signed_is_that_of_the_signed_number", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("signed-rest", "int f(void) { unsigned a = 4294967041U; int b = -100; return (int)a % b; }\n"), {0xB8, 0xC9, 0xFF, 0xFF, 0xFF}));   // mov eax,-55
+});

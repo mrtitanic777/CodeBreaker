@@ -23,6 +23,7 @@ hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../co
 step between were not there (`(unsigned long)(unsigned)c` with a negative `c`).
 `codegen/select/verify.cpp` (`IsUnsignedDiv`): an unsigned division whose divisor turned out to be a power of two only after constants were carried on
 (`unsigned b = 16; return a / b;`) was made with an arithmetic shift, wrong for the upper half of the numbers.
+The same in `FoldMod` for numbers with a sign: each constant is taken as a number of the type first (`unsigned a = 65280; return (int)a % b;`).
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
