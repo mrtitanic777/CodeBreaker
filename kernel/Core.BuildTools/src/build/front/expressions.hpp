@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "build/front/tree.hpp"
@@ -19,6 +20,8 @@ public:
     FloatingExpression* floating(const Type* type, double value, Position at);
     Expression* text(std::string bytes, bool is_wide, Position at);                     // (the 0 is added)
     Expression* reference(Declaration* declaration, Position at);                       // a variable, function or enumerator
+    bool only_measures() const { return only_measures_; }
+    bool set_only_measures(bool on) { return std::exchange(only_measures_, on); }       // in the operand of sizeof; what it was before
 
     // What an operand is worth: what an lvalue holds, an array's or a function's address.
     Expression* value(Expression* e);
@@ -71,6 +74,7 @@ private:
     Expression* node(BinaryOperator op, const Type* type, Expression* left, Expression* right, Position at);
 
     Unit& unit_;
+    bool only_measures_ = false;
 };
 
 }  // namespace cb::build::front
