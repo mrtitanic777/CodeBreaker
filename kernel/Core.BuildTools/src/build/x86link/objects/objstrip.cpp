@@ -271,6 +271,30 @@ void AddSymSegEdge(Link& link,  symbol *srcsym, segdata *targsdata )
     }
 }
 
+void PassOnReferences(Link& link,  symbol * from, symbol * to )
+/***************************************************************/
+/* CodeBreaker: an undefined name turns out to be another one: whoever refers to it refers to that */
+{
+    edgelist *  edge = static_cast<edgelist *>( from->p.edges );
+    edgelist *  next;
+
+    from->p.edges = nullptr;
+    if( from->info & SYM_1_DCE_REF ) {
+        DataRef(link,  to );
+    }
+    for( ; edge != nullptr; edge = next ) {
+        next = edge->next;
+        if( edge->issym ) {
+            AddSymEdge(link,  to, edge->u.sym );
+        } else if( edge->reverse_dir ) {
+            AddEdge(link,  edge->u.seg, to );
+        } else {
+            AddSymSegEdge(link,  to, edge->u.seg );
+        }
+        FreeEdge( edge );
+    }
+}
+
 void DefStripSym(Link& link,  symbol * sym, segdata * seg )
 /****************************************************/
 /* Handle the effects of this symbol on the function call graph */
