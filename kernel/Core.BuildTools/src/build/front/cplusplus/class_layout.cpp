@@ -80,30 +80,13 @@ std::vector<const BaseClass*> plain_bases(const ClassDeclaration& c) {
     return plain;
 }
 
-// Two objects with nothing in them may not have the same place. So where a base is next that begins with one, there is
-// a gap when the base before it has one anywhere in it.
+// Whether an object with nothing in it is at the start of a class.
 bool begins_empty(const ClassDeclaration& c) {
     if (c.without_virtual_bases.size == 0) return true;
     // (a table's pointer of its own before the base does not count)
     const std::vector<const BaseClass*> plain = plain_bases(c);
     return !plain.empty() && begins_empty(*class_of(*plain.front()));
 }
-bool has_empty(const ClassDeclaration& c) {
-    const auto in_member = [](const Declaration* d) {
-        const auto* const field = as<FieldDeclaration>(d);
-        if (field == nullptr) return false;
-        const Type* type = field->type.type;
-        while (const auto* const array = as<ArrayType>(type)) type = array->element.type;
-        const auto* const inner = as<ClassType>(type);
-        return inner != nullptr && has_empty(*inner->declaration);
-    };
-    return c.without_virtual_bases.size == 0 || std::ranges::any_of(c.in_order, in_member) ||
-           std::ranges::any_of(c.bases, [](const BaseClass& b) { return has_empty(*class_of(b)); });
-}
-bool needs_gap(Class before, const ClassDeclaration& next) {
-    return before != nullptr && begins_empty(next) && has_empty(*before);
-}
-
 // Which functions take a base's place, and are virtual by that.
 bool finds_overrides(ClassDeclaration& c) {
     bool adds = false;
@@ -155,6 +138,29 @@ std::vector<Class> find_virtual_bases(const ClassDeclaration& c) {
         if (b.is_virtual) add(class_of(b));
     }
     return out;
+}
+
+// The class of the last base or member, as the compiler goes through them: bases, members, virtual bases.
+Class last_part(const ClassDeclaration& c) {
+    if (const std::vector<Class> at_end = find_virtual_bases(c); !at_end.empty()) return at_end.back();
+    for (const Declaration* d : std::views::reverse(c.in_order)) {
+        const auto* const field = as<FieldDeclaration>(d);
+        if (field == nullptr) continue;
+        const Type* type = field->type.type;
+        while (const auto* const array = as<ArrayType>(type)) type = array->element.type;
+        if (const auto* const inner = as<ClassType>(type)) return inner->declaration;
+    }
+    const std::vector<const BaseClass*> plain = plain_bases(c);
+    return plain.empty() ? nullptr : class_of(*plain.back());
+}
+bool ends_empty(const ClassDeclaration& c) {
+    const Class last = last_part(c);
+    return c.without_virtual_bases.size == 0 || (last != nullptr && ends_empty(*last));
+}
+// Two objects with nothing in them may not have the same place: where a base begins with one and the last part of the
+// base before it ends with one, there is a gap. (Members that are numbers do not count, though they lie between.)
+bool needs_gap(Class before, const ClassDeclaration& next) {
+    return before != nullptr && begins_empty(next) && ends_empty(*before);
 }
 
 const VirtualBasePlace* place_of(const ClassDeclaration& c, Class virtual_base) {
@@ -220,12 +226,17 @@ void lay_out(ClassDeclaration& c, const TypeTable& types) {
     const bool own_functions = others.begin() == plain.begin() && adds_functions;
 
     Class before = nullptr;
-    std::uint32_t bases_end = 0; // (of those that have something in them)
+    const BaseClass* last_filled = nullptr;
+    std::uint32_t bases_end = 0; // where a pointer to the virtual bases goes
     for (BaseClass* b : plain) {
         const Class base = class_of(*b);
         if (needs_gap(before, *base)) placer.place(Layout{1, 1});
         b->offset = placer.place(base->without_virtual_bases);
-        if (base->without_virtual_bases.size != 0) bases_end = placer.so_far().size;
+        // (behind the one that is written last, wherever that is, and that has something in it)
+        if (base->without_virtual_bases.size != 0 && b >= last_filled) {
+            last_filled = b;
+            bases_end = placer.so_far().size;
+        }
         before = base;
     }
     const std::vector<Class> at_end = find_virtual_bases(c);
@@ -238,8 +249,9 @@ void lay_out(ClassDeclaration& c, const TypeTable& types) {
     // In 16-bit code it moves by the pointer's size and is no longer aligned.
     Layout plain_part = placer.so_far();
     const std::uint32_t hidden = target.is_16() ? 1 : std::min(pointer, static_cast<std::uint32_t>(packing));
+    const std::uint32_t unit = target.is_16() ? 1 : plain_part.alignment;
     if (own_functions || own_bases) plain_part.alignment = std::max(plain_part.alignment, hidden);
-    const auto pushed = [&](std::uint32_t by) { return target.is_16() ? by : round_up(by, plain_part.alignment); };
+    const auto pushed = [&](std::uint32_t by) { return round_up(by, unit); };
     const auto move_fields = [&](std::uint32_t by) {
         for (Declaration* d : c.in_order)
             if (auto* const field = as<FieldDeclaration>(d)) field->offset += by;
@@ -416,6 +428,19 @@ Overrider final_overrider(const ClassDeclaration& whole, const BasePart& part, F
     return found;
 }
 
+// Whether a function of c or a base is entered through the word before a virtual base. A class has the entries for it
+// from its first base that has it; what comes in by another base goes without, wrong as that is while constructors run.
+bool uses_displacement(const ClassDeclaration& c, const ClassDeclaration& virtual_base, const FunctionDeclaration& f) {
+    if (f.of == &c) return place_of(c, &virtual_base)->has_displacement;
+    for (const BaseClass& b : c.bases) {
+        const Class base = class_of(b);
+        if (base == &virtual_base) return false;
+        if (place_of(*base, &virtual_base) == nullptr) continue;
+        return (base == f.of || is_base(*f.of, *base)) && uses_displacement(*base, virtual_base, f);
+    }
+    return false;
+}
+
 } // namespace
 
 Place this_place(const FunctionDeclaration& function) {
@@ -459,7 +484,7 @@ std::vector<VirtualTable> virtual_tables(const ClassDeclaration& c, const Target
                 const std::uint32_t expected = o.part.offset + this_offset(*o.function);
                 entry.adjust = static_cast<std::int32_t>(table.offset - expected);
             }
-            if (from_outside && place_of(*o.part.type, t.in)->has_displacement)
+            if (from_outside && uses_displacement(c, *t.in, *o.function))
                 entry.displacement = -word - static_cast<std::int32_t>(t.offset);
             table.entries.push_back(entry);
         }

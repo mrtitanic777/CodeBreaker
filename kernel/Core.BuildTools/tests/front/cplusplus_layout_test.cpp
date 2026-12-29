@@ -210,6 +210,58 @@ CB_TEST("front.cplusplus.layout.a_word_says_how_far_a_virtual_base_is_while_cons
     CB_CHECK_EQ(entry.adjust, 0);
 });
 
+CB_TEST("front.cplusplus.layout.empty_bases_and_the_pointer_behind_the_base_written_last", [] {
+    Classes k(Target::bits32());
+    ClassDeclaration* const e = k.end(k.begin("E"));
+    ClassDeclaration* const f = k.end(k.begin("F"));
+    ClassDeclaration* const g = k.begin("G", {{e}, {f}}); // struct G : E, F { char c; };
+    const FieldDeclaration* const c = k.field(g, Char);
+    k.end(g);
+    CB_CHECK_EQ(c->offset, 1u); // (two empty objects do not share a place)
+    CB_CHECK_EQ(g->layout.size, 2u);
+    const auto with_int = [&](const char* name, bool is_virtual) {
+        ClassDeclaration* const x = k.begin(name);
+        if (is_virtual) k.function(x, "f", true);
+        k.field(x, Int);
+        return k.end(x);
+    };
+    ClassDeclaration* const i = with_int("I", false);
+    ClassDeclaration* const v = with_int("V", false);
+    ClassDeclaration* const p = with_int("P", true);
+    ClassDeclaration* const w = k.begin("W", {{i}, {v, true}, {p}}); // struct W : I, virtual V, P { char w; };
+    const FieldDeclaration* const last = k.field(w, Char);
+    k.end(w);
+    CB_CHECK_EQ(w->vbase_pointer, 8);
+    CB_CHECK_EQ(w->bases[0].offset, 12u);
+    CB_CHECK_EQ(last->offset, 16u);
+    CB_CHECK_EQ(w->layout.size, 24u);
+});
+
+CB_TEST("front.cplusplus.layout.only_the_first_way_to_a_virtual_base_minds_its_displacement", [] {
+    Classes k(Target::bits32());
+    ClassDeclaration* const d = k.begin("D"); // struct D { virtual void h(); virtual void f(); int d; };
+    k.function(d, "h", true);
+    k.function(d, "f", true);
+    k.field(d, Int);
+    k.end(d);
+    ClassDeclaration* const m1 = k.end(k.begin("M1", {{d, true}}));
+    ClassDeclaration* const m2 = k.begin("M2", {{d, true}}); // struct M2 : virtual D { M2(); void f(); };
+    m2->has_constructor = true;
+    k.function(m2, "f", false);
+    k.end(m2);
+    const auto last_entry = [&](const char* name, ClassDeclaration* first, ClassDeclaration* second) {
+        ClassDeclaration* const a = k.begin(name, {{first}, {second}}); // struct A : ... { A(); virtual void z(); };
+        a->has_constructor = true;
+        k.function(a, "z", true);
+        k.end(a);
+        return virtual_tables(*a, k.unit.target).back().entries.at(1);
+    };
+    CB_CHECK(last_entry("A1", m1, m2).is_direct());
+    const VirtualEntry entry = last_entry("A2", m2, m1);
+    CB_CHECK_EQ(entry.adjust, 4);
+    CB_CHECK_EQ(entry.displacement.value_or(0), -4);
+});
+
 CB_TEST("front.cplusplus.layout.overloads_stand_together_the_last_first", [] {
     Classes k(Target::bits32());
     ClassDeclaration* const c = k.begin("C"); // { virtual void a(); virtual void b(); virtual void a(int); };
