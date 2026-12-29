@@ -449,10 +449,11 @@ std::string function_name(const Function& f, Compiler compiler) {
         w.out += far_call ? "Z" : "Y";
     } else if (f.thunk && f.thunk->displacement) {
         w.out += "$" + std::string(1, later('0', 2 * static_cast<int>(f.member->access) + (far_call ? 1 : 0)));
-        w.out += number(static_cast<std::uint32_t>(*f.thunk->displacement)) + number(f.thunk->by);
+        w.out += number(static_cast<std::uint32_t>(*f.thunk->displacement)) +
+                 number(static_cast<std::uint32_t>(f.thunk->by));
     } else {
         w.out += member_letter(*f.member, f.thunk.has_value(), far_call);
-        if (f.thunk) w.out += number(f.thunk->by);
+        if (f.thunk) w.out += number(static_cast<std::uint32_t>(f.thunk->by));
     }
     w.function(f.type, f.member && f.member->kind != Member::Kind::Static);
     return w.out;

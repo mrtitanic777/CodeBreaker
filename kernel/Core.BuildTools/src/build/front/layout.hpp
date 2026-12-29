@@ -16,6 +16,8 @@ public:
     void start_at(Layout before);                   // size and alignment of what is there already
     std::uint32_t place(Layout thing);              // something that is no field; where it is
     void place(FieldDeclaration& field);            // fills offset and bit_offset
+    Layout so_far() const { return {size_, alignment_}; }
+    std::uint32_t bits_size() const { return unit_size_; }     // of the number the last field has its bits in; 0: it is no bit field
     Layout finished() const;                        // the size made a multiple of the alignment
 
 private:
