@@ -152,7 +152,7 @@ const Type* Expressions::pointer_to(const Expression* e) { return unit_.types.po
 
 // In C++ `const int n = 5;` is a name for 5 where its value is read.
 const IntegerExpression* Expressions::constant_of(const Expression* e) const {
-    if (!unit_.target.is_cpp() || !e->type.qualifiers.is_const || e->type.qualifiers.is_volatile || !e->type->is_integer()) return nullptr;
+    if (!unit_.target.is_cpp() || !e->type || !e->type.qualifiers.is_const || e->type.qualifiers.is_volatile || !e->type->is_integer()) return nullptr;
     const auto* r = as<ReferenceExpression>(e);
     const auto* v = r != nullptr ? as<VariableDeclaration>(r->declaration) : nullptr;
     if (v == nullptr || v->initializer == nullptr || v->initializer->kind != Initializer::Kind::Value) return nullptr;
@@ -196,7 +196,8 @@ bool Expressions::is_null(const Expression* e) const {
 }
 
 std::optional<std::int64_t> Expressions::constant(const Expression* e) const {
-    const auto* i = as<IntegerExpression>(e);
+    const IntegerExpression* i = constant_of(e);
+    if (i == nullptr) i = as<IntegerExpression>(e);
     if (i == nullptr || !(i->type->is_integer() || i->type->kind == TypeKind::Segment)) return std::nullopt;
     return static_cast<std::int64_t>(i->value);
 }

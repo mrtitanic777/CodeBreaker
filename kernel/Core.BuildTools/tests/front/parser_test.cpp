@@ -177,6 +177,7 @@ CB_TEST("front_parser.static_variables_know_their_block", [] {
 CB_TEST("front_parser.a_constant_of_cpp_is_its_value", [] {
     Target cpp = Target::bits16();
     cpp.language = Language::Cpp;
+    CB_CHECK_EQ(type_of("const int n = 5; int a[n];", "a", cpp), type_of("int a[5];", "a", cpp));
     CB_CHECK_EQ(type_of("const int n = 5; int a[n + 1];", "a", cpp), type_of("int a[6];", "a", cpp));
     CB_CHECK_EQ(Reading("const int n = 5; int f(int x) { switch (x) { case n: return 1; } return *&n; }", cpp).said(), std::string());
     CB_CHECK(Reading("const int n = 5; int a[n];").said().find("error") != std::string::npos);     // (not in C)
