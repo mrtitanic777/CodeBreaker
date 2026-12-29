@@ -5,6 +5,7 @@
 #include "build/codegen32/colour.hpp"
 #include "build/codegen32/fold.hpp"
 #include "build/codegen32/frame.hpp"
+#include "build/codegen32/layout.hpp"
 #include "build/codegen32/lower.hpp"
 #include "build/codegen32/schedule.hpp"
 #include "build/codegen32/simplify.hpp"
@@ -21,12 +22,18 @@ Result generate(Function& function, std::string* steps) {
         simplify(function);
         Unit u = lower(function);
         show("lowered", u);
+        drop_jumps(u);
+        move_to_jumps(u);
         tidy(u);
         show("tidied", u);
         colour(u);
         show("coloured", u);
         fold(u);
         drop_jumps(u);
+        if (u.favour_size) {
+            share_ends(u);
+            drop_jumps(u);
+        }
         add_entry_and_exit(u);
         show("folded", u);
         schedule(u);

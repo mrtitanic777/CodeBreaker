@@ -31,6 +31,8 @@ public:
     explicit Simplifier(Function& f) : f_(f) {}
 
     void run() {
+        drop_unreached();
+        turn_loops();
         find_variables();
         for (Step& s : f_.body) {
             if (s.kind == Step::Kind::Label) known_.clear();
@@ -41,9 +43,99 @@ public:
             s.value = of(s.value);
             remember(s.value);
         }
+        join_returns();
     }
 
 private:
+    // How many steps go to each label.
+    std::map<int, int> uses() const {
+        std::map<int, int> used;
+        for (const Step& s : f_.body) {
+            if (s.kind == Step::Kind::Branch || s.kind == Step::Kind::Jump || s.kind == Step::Kind::Switch) ++used[s.label];
+            for (const auto& c : s.cases) ++used[c.label];
+        }
+        return used;
+    }
+    void drop_unreached() {
+        for (std::size_t before = f_.body.size() + 1; before != f_.body.size();) {
+            before = f_.body.size();
+            const std::map<int, int> used = uses();
+            bool reached = true;
+            std::erase_if(f_.body, [&](const Step& s) {
+                if (s.kind == Step::Kind::Label) {
+                    if (!used.contains(s.label)) return true;
+                    reached = true;
+                }
+                if (!reached) return true;
+                reached = s.kind != Step::Kind::Jump && s.kind != Step::Kind::Return;
+                return false;
+            });
+        }
+    }
+    Node* whole_copy(const Node* n) {
+        if (n == nullptr) return nullptr;
+        Node* c = f_.make(n->op, n->type);
+        *c = *n;
+        c->a = whole_copy(n->a);
+        c->b = whole_copy(n->b);
+        c->c = whole_copy(n->c);
+        for (Node*& a : c->arguments) a = whole_copy(a);
+        return c;
+    }
+    // while (c) x; is if (c) do x; while (c);
+    void turn_loops() {
+        for (std::size_t i = 0; i + 2 < f_.body.size(); ++i) {      // (a branch over a jump is a branch)
+            Step &branch = f_.body[i], &jump = f_.body[i + 1];
+            if (branch.kind != Step::Kind::Branch || jump.kind != Step::Kind::Jump || f_.body[i + 2].kind != Step::Kind::Label || f_.body[i + 2].label != branch.label) continue;
+            branch.label = jump.label;
+            branch.when = !branch.when;
+            f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        }
+        for (std::size_t i = 0; i + 1 < f_.body.size(); ++i) {
+            if (f_.body[i].kind != Step::Kind::Label || f_.body[i + 1].kind != Step::Kind::Branch) continue;
+            const Step top = f_.body[i], test = f_.body[i + 1];
+            std::size_t end = i + 2;
+            while (end < f_.body.size() && !(f_.body[end].kind == Step::Kind::Label && f_.body[end].label == test.label)) ++end;
+            if (end >= f_.body.size() || end < i + 3 || f_.body[end - 1].kind != Step::Kind::Jump || f_.body[end - 1].label != top.label) continue;
+            if (end == i + 3) {      // (nothing but the test)
+                f_.body[i + 1].label = top.label;
+                f_.body[i + 1].when = !test.when;
+                f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+                continue;
+            }
+            const int again = f_.labels++;
+            Step back = test;
+            back.value = whole_copy(test.value);
+            back.label = again;
+            back.when = !test.when;
+            Step begin = top;
+            begin.label = again;
+            f_.body[end - 1] = back;
+            f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(end) - 1, top);      // (for those that go on from inside)
+            f_.body[i] = test;
+            f_.body[i + 1] = begin;
+        }
+        drop_unreached();
+    }
+    // if (c) return 1; return 2; is return c ? 1 : 2;
+    void join_returns() {
+        std::map<int, int> used = uses();
+        const auto gives_number = [](const Step& s) { return s.kind == Step::Kind::Return && s.value != nullptr && is_number(s.value); };
+        for (std::size_t i = 0; i + 3 < f_.body.size(); ++i) {
+            const Step first = f_.body[i];
+            const Step &then = f_.body[i + 1], &label = f_.body[i + 2], &other = f_.body[i + 3];
+            if (first.kind != Step::Kind::Branch || !gives_number(then) || label.kind != Step::Kind::Label || label.label != first.label || used[label.label] != 1 || !gives_number(other)
+                || then.value->type != other.value->type) continue;
+            Node* n = f_.make(Op::Choose, then.value->type);
+            n->a = first.value;
+            n->b = first.when ? other.value : then.value;
+            n->c = first.when ? then.value : other.value;
+            n->value = 1;      // (made of statements: lower.cpp)
+            f_.body[i + 3].value = n;
+            f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i), f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+        }
+    }
+
     // --- the values of variables ---
     // Those whose address is not used and that are always read and written whole.
     void find_variables() {
@@ -175,6 +267,7 @@ private:
             }
             return n;
         case Op::Compare:
+            if (is_number(n->a) && is_number(n->b)) return f_.constant(Type::I32, holds(*n) ? 1 : 0);
             if (is_number(n->a) && !is_number(n->b)) {
                 std::swap(n->a, n->b);
                 n->relation = codegen16::swapped(n->relation);
@@ -184,6 +277,20 @@ private:
         }
     }
 
+    static bool holds(const Node& n) {
+        using codegen16::Relation;
+        const std::int32_t x = n.a->value, y = n.b->value;
+        const bool less = is_signed(n.a->type) ? x < y : static_cast<std::uint32_t>(x) < static_cast<std::uint32_t>(y);
+        switch (n.relation) {
+        case Relation::Equal: return x == y;
+        case Relation::NotEqual: return x != y;
+        case Relation::Less: return less;
+        case Relation::LessEqual: return less || x == y;
+        case Relation::Greater: return !less && x != y;
+        case Relation::GreaterEqual: return !less;
+        }
+        return false;
+    }
     Node* conversion(Node* n) {
         Node* a = n->a;
         const int to = size_of(n->type), from = size_of(a->type);

@@ -1,6 +1,7 @@
 #include "build/codegen32/fold.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 
 #include "build/codegen32/tidy.hpp"
@@ -17,6 +18,9 @@ public:
         sums();
         loads();
         narrower();
+        repeated_comparisons();
+        results_of_arithmetic();
+        zeros();
         shortest();
         drop_unread(u_);
     }
@@ -135,7 +139,9 @@ private:
             for (const Block& b : all)
                 for (std::size_t at = b.begin; at < b.end; ++at) {
                     Ins& i = u_.code[at];
-                    for (Operand* o : {&i.b, &i.a}) {
+                    // (of a comparison of two loads the right one stays in a register)
+                    const bool compares = i.op == Mop::Cmp && i.a.is_register() && i.b.is_register() && load_for(b, at, i.a.reg, i.size) && load_for(b, at, i.b.reg, i.size);
+                    for (Operand* o : compares ? std::array{&i.a, &i.b} : std::array{&i.b, &i.a}) {
                         if (!o->is_register() || !may_be_memory(i, *o)) continue;
                         const Reg r = o->reg;
                         int times = 0;
@@ -153,6 +159,56 @@ private:
                 }
             std::erase_if(u_.code, [](const Ins& i) { return i.op == Mop::Nothing; });
         }
+    }
+
+    // Whether a result is 0 is known from working it out.
+    void results_of_arithmetic() {
+        for (std::size_t at = 1; at + 1 < u_.code.size(); ++at) {
+            Ins& i = u_.code[at];
+            const Ins &made = u_.code[at - 1], &jump = u_.code[at + 1];
+            if (i.op != Mop::Cmp || !i.a.is_register() || !i.b.is_number() || i.b.value != 0 || jump.op != Mop::JumpIf || (jump.condition != Condition::Equal && jump.condition != Condition::NotEqual)) continue;
+            const bool tells = made.op == Mop::Add || made.op == Mop::Sub || made.op == Mop::And || made.op == Mop::Or || made.op == Mop::Xor;
+            if (tells && made.a == i.a && made.size == i.size) i = {};
+        }
+        std::erase_if(u_.code, [](const Ins& i) { return i.op == Mop::Nothing; });
+    }
+
+    // Where a register holds 0, what is compared with 0 or set to it takes the register.
+    void zeros() {
+        const std::vector<Block> all = blocks();
+        for (const Block& b : all) {
+            std::vector<Reg> hold;
+            for (std::size_t at = b.begin; at < b.end; ++at) {
+                Ins& i = u_.code[at];
+                const bool of_zero = i.b.is_number() && i.b.value == 0;
+                if (of_zero && !hold.empty() && (i.op == Mop::Cmp || (i.op == Mop::Mov && i.a.is_memory()))) {
+                    const auto r = std::ranges::find_if(hold, [&](Reg h) { return !(i.a.is_register() && i.a.reg == h) && (i.size != 1 || (kWithBytes & bit(h)) != 0); });
+                    if (r != hold.end()) i.b = in(*r);
+                }
+                if (i.op == Mop::Push && i.a.is_number() && i.a.value == 0 && !hold.empty()) i.a = in(hold.front());
+                if (i.op == Mop::Call || i.op == Mop::CallThrough) hold.clear();
+                for (const Reg w : effects_of(i).writes) std::erase(hold, w);
+                if (of_zero && i.op == Mop::Mov && i.a.is_register() && i.size == 4) hold.push_back(i.a.reg);
+            }
+        }
+    }
+
+    // The same comparison again after a jump that looked at it.
+    void repeated_comparisons() {
+        const std::vector<Block> all = blocks();
+        for (const Block& b : all) {
+            if (b.before.size() != 1) continue;
+            const Block& p = all[static_cast<std::size_t>(b.before[0])];
+            if (&p == &b || p.end - p.begin < 2 || u_.code[p.end - 1].op != Mop::JumpIf || u_.code[p.end - 2].op != Mop::Cmp) continue;
+            const Ins& first = u_.code[p.end - 2];
+            for (std::size_t at = b.begin; at < b.end; ++at) {
+                Ins& i = u_.code[at];
+                if (i.op == Mop::Label) continue;
+                if (i.op == Mop::Cmp && i.a == first.a && i.b == first.b && i.size == first.size) i = {};
+                break;
+            }
+        }
+        std::erase_if(u_.code, [](const Ins& i) { return i.op == Mop::Nothing; });
     }
 
     // A load of which only the low part is stored, or of a count for a shift, is of that part.
@@ -206,6 +262,7 @@ private:
                         i.b.value = static_cast<std::int8_t>(v >> 8);
                     }
                 }
+                if (i.op == Mop::And && i.size == 4 && i.b.is_number() && i.b.value < 0 && i.b.value >= -128 && i.a.is_register() && (kWithBytes & bit(i.a.reg)) != 0 && !flags_wanted(b, at)) i.size = 1;
                 if (i.op == Mop::Cmp && i.a.is_register() && i.b.is_number() && i.b.value == 0 && (i.size != 1 || (kWithBytes & bit(i.a.reg)) != 0)) {
                     i.op = Mop::Test;
                     i.b = i.a;

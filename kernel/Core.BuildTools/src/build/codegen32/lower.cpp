@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
@@ -51,7 +52,10 @@ public:
         u_.labels = f_.labels;
         exit_ = new_label();
         about_the_locals();
-        for (std::size_t i = 0; i < f_.body.size(); ++i) statement(f_.body[i], i + 1 == f_.body.size());
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            if (two_stores(i)) i += 4;      // (the label after them is still to come)
+            else statement(f_.body[i], i + 1 == f_.body.size());
+        }
         Ins& label = emit(Mop::Label);
         label.label = exit_;
         Ins& ret = emit(Mop::Return);
@@ -725,11 +729,11 @@ private:
     }
     // Goes to `to` when the tree is not 0 (`when`) or is 0.
     void branch(Node* n, int to, bool when) {
+        if (goes_deeper(n)) return branch(n->a, to, turns(n) ? !when : when);
         switch (n->op) {
         case Op::Constant:
             if ((n->value != 0) == when) jump(to);
             return;
-        case Op::Not: return branch(n->a, to, !when);
         case Op::AndAnd: case Op::OrOr: {
             if ((n->op == Op::OrOr) == when) {
                 branch(n->a, to, when);
@@ -744,16 +748,10 @@ private:
         }
         case Op::Comma: effect(n->a); return branch(n->b, to, when);
         case Op::Compare: {
+            narrow(n);
             const int size = size_of(n->a->type);
             const bool with_sign = is_signed(n->a->type);
-            Operand a, b;
-            if (has_call(n->b) && !has_call(n->a)) {
-                b = value(n->b);
-                a = value(n->a);
-            } else {
-                a = value(n->a);
-                b = value(n->b);
-            }
+            auto [a, b] = both(n->a, n->b);
             if (a.is_immediate()) a = in(copy_of(a, size));
             emit(Mop::Cmp, a, b, size);
             const Condition c = condition_of(n->relation, with_sign);
@@ -761,6 +759,7 @@ private:
             return;
         }
         default: {
+            n = tested(n);
             const int size = size_of(n->type);
             Operand v = value(n);
             if (v.is_immediate()) v = in(copy_of(v, 4));
@@ -769,29 +768,245 @@ private:
         }
         }
     }
-    Operand truth(Node* n) {
+
+    // --- values of conditions ---
+    // Of a tree of which only whether it is 0 counts: what was made wider is taken as it was before.
+    Node* tested(Node* n) {
+        while (n->op == Op::Cast && size_of(n->type) >= size_of(n->a->type)) n = n->a;
+        if (n->op == Op::And && n->b->op == Op::Constant && n->a->op == Op::Cast) {
+            Node* from = n->a->a;
+            const int size = size_of(from->type);
+            if (size < size_of(n->a->type) && (static_cast<std::uint32_t>(n->b->value) >> (8 * size)) == 0) {
+                n->type = from->type;
+                n->a = from;
+                n->b = f_.constant(from->type, fit(n->b->value, from->type));
+            }
+        }
+        return n;
+    }
+    // A byte or a word compared with a number it can hold is compared as it is.
+    void narrow(Node* n) {
+        if (n->b->op != Op::Constant || n->a->op != Op::Cast) return;
+        Node* from = n->a->a;
+        if (size_of(from->type) >= size_of(n->a->type) || fit(n->b->value, from->type) != n->b->value) return;
+        const bool equality = n->relation == Relation::Equal || n->relation == Relation::NotEqual;
+        if (!equality && is_signed(from->type) && !is_signed(n->a->type)) return;
+        n->a = from;
+        n->b = f_.constant(from->type, n->b->value);
+    }
+    std::pair<Operand, Operand> both(Node* x, Node* y) {
+        if (has_call(y) && !has_call(x)) {
+            const Operand b = value(y);
+            const Operand a = value(x);
+            return {a, b};
+        }
+        const Operand a = value(x);
+        return {a, value(y)};
+    }
+    // Conditions that can be put into the carry.
+    struct Carry {
+        bool when = false;          // what the condition is when the carry is set
+        bool of_zero = false;       // the carry says that something is 0
+    };
+    static bool fits_carry(const Node* n) {
+        if (n->op == Op::Compare) return n->relation == Relation::Equal || n->relation == Relation::NotEqual || !is_signed(n->a->type);
+        return n->op != Op::AndAnd && n->op != Op::OrOr && n->op != Op::Constant && n->op != Op::Comma && n->op != Op::Choose;
+    }
+    Carry carry(Node* n) {
+        const auto is_zero = [&](Node* x) {
+            x = tested(x);
+            Operand v = value(x);
+            if (v.is_immediate()) v = in(copy_of(v, 4));
+            emit(Mop::Cmp, v, number(1), size_of(x->type));
+        };
+        if (n->op != Op::Compare) {
+            is_zero(n);
+            return {false, true};
+        }
+        if (n->relation == Relation::Equal || n->relation == Relation::NotEqual) {
+            const bool equal = n->relation == Relation::Equal;
+            if (n->b->op == Op::Constant && n->b->value == 0) is_zero(n->a);
+            else {
+                narrow(n);
+                const int size = size_of(n->a->type);
+                const auto [x, y] = both(n->a, n->b);
+                const Reg d = copy_of(x, size);
+                emit(Mop::Sub, in(d), y, size);
+                emit(Mop::Cmp, in(d), number(1), size);
+            }
+            return {equal, true};
+        }
+        narrow(n);
+        const int size = size_of(n->a->type);
+        const bool swap = n->relation == Relation::Greater || n->relation == Relation::LessEqual;
+        auto [x, y] = both(n->a, n->b);
+        if (swap) std::swap(x, y);
+        if (x.is_immediate()) x = in(copy_of(x, size));
+        emit(Mop::Cmp, x, y, size);
+        return {n->relation == Relation::Less || n->relation == Relation::Greater, false};
+    }
+    // !!x and (x == y) != 0 are conditions of what is in them.
+    static bool goes_deeper(const Node* n) {
+        if (n->op == Op::Not) return true;
+        if (n->op != Op::Compare || (n->relation != Relation::Equal && n->relation != Relation::NotEqual) || n->b->op != Op::Constant || n->b->value != 0) return false;
+        const Op a = n->a->op;
+        return a == Op::Not || a == Op::Compare || a == Op::AndAnd || a == Op::OrOr;
+    }
+    static bool turns(const Node* n) { return n->op == Op::Not || n->relation == Relation::Equal; }
+    static bool is_plain(const Node* n) {
+        while (goes_deeper(n)) n = n->a;
+        return n->op != Op::AndAnd && n->op != Op::OrOr && n->op != Op::Constant && n->op != Op::Comma;
+    }
+    // A comparison and its jump with a number put in `r` between them.
+    void branch_with(Node* n, int to, bool when, Reg r, std::int32_t v) {
+        branch(n, to, when);
+        const Ins jump = u_.code.back();
+        u_.code.pop_back();
+        emit(Mop::Mov, in(r), number(v));
+        u_.code.push_back(jump);
+    }
+    // One of two numbers.
+    Operand pick(Node* n, std::int32_t yes, std::int32_t no, bool yes_first = false) {
+        if (yes == 1 && no == 0) yes_first = true;
+        while (goes_deeper(n)) {
+            if (turns(n)) {
+                std::swap(yes, no);
+                yes_first = !yes_first;
+            }
+            n = n->a;
+        }
+        if (yes == 1 && no == 0) {
+            Node* bits = n->op == Op::Compare && n->relation == Relation::NotEqual && n->b->op == Op::Constant && n->b->value == 0 ? n->a : n;
+            if (bits->op == Op::And && size_of(bits->type) == 4 && bits->b->op == Op::Constant && std::has_single_bit(static_cast<std::uint32_t>(bits->b->value))) {
+                const Reg r = copy_of(value(bits), 4);
+                const int count = std::countr_zero(static_cast<std::uint32_t>(bits->b->value));
+                if (count != 0) emit(Mop::Shr, in(r), number(count));
+                return in(r);
+            }
+        }
         const Reg r = u_.make();
-        const int no = new_label(), end = new_label();
-        branch(n, no, false);
-        emit(Mop::Mov, in(r), number(1));
-        jump(end);
-        label(no);
-        emit(Mop::Mov, in(r), number(0));
+        if (fits_carry(n)) {
+            const Carry c = carry(n);
+            const std::int32_t set = c.when ? yes : no, clear = c.when ? no : yes;
+            const std::int32_t more = wrap_add(set, wrap_mul(clear, -1));
+            const bool negates = c.of_zero && set == 1 && clear == 0;
+            if ((more == 1 && !negates) || (set == 0 && more != -1)) {
+                emit(Mop::Mov, in(r), number(set));
+                emit(Mop::Adc, in(r), number(-1));
+                if (more != 1) emit(Mop::And, in(r), number(clear));
+                return in(r);
+            }
+            emit(Mop::Sbb, in(r), in(r));
+            if (negates) emit(Mop::Neg, in(r));
+            else if (more != -1) emit(Mop::And, in(r), number(more));
+            if (clear != 0) emit(Mop::Add, in(r), number(clear));
+            return in(r);
+        }
+        const int end = new_label();
+        if ((n->op == Op::AndAnd || n->op == Op::OrOr) && is_plain(n->b)) {
+            const bool all = n->op == Op::AndAnd;
+            const int other = new_label();
+            branch(n->a, other, !all);
+            branch_with(n->b, end, all, r, all ? yes : no);
+            label(other);
+            emit(Mop::Mov, in(r), number(all ? no : yes));
+        } else if (is_plain(n)) {
+            branch_with(n, end, yes_first, r, yes_first ? yes : no);
+            emit(Mop::Mov, in(r), number(yes_first ? no : yes));
+        } else {
+            const int other = new_label();
+            branch(n, other, false);
+            emit(Mop::Mov, in(r), number(yes));
+            jump(end);
+            label(other);
+            emit(Mop::Mov, in(r), number(no));
+        }
         label(end);
         return in(r);
     }
+    Operand truth(Node* n) { return pick(n, 1, 0); }
     Operand choose(Node* n) {
         const int size = size_of(n->type);
-        const Reg r = u_.make();
-        const int no = new_label(), end = new_label();
-        branch(n->a, no, false);
         if (n->type == Type::Void) throw NotYet("a choice without a value");
-        emit(Mop::Mov, in(r), value(n->b), size);
+        const bool yes = n->b->op == Op::Constant, no = n->c->op == Op::Constant;
+        if (yes && no && n->b->value != n->c->value) return pick(n->a, n->b->value, n->c->value, n->value != 0);
+        if (size == 4 && is_signed(n->type))
+            if (const auto v = absolute(n)) return *v;
+        if (size == 4)
+            if (const auto v = smaller_or_larger(n)) return *v;
+        const Reg r = u_.make();
+        const int end = new_label();
+        if (yes != no && is_plain(n->a)) {
+            branch_with(n->a, end, yes, r, yes ? n->b->value : n->c->value);
+            emit(Mop::Mov, in(r), value(yes ? n->c : n->b), size);
+            label(end);
+            return in(r);
+        }
+        const int other = new_label();
+        const bool relation = n->a->op == Op::Compare && !goes_deeper(n->a) && !(n->a->b->op == Op::Constant && n->a->b->value == 0);
+        branch(n->a, other, relation);      // (of two compared the second value is first)
+        emit(Mop::Mov, in(r), value(relation ? n->c : n->b), size);
         jump(end);
-        label(no);
-        emit(Mop::Mov, in(r), value(n->c), size);
+        label(other);
+        emit(Mop::Mov, in(r), value(relation ? n->b : n->c), size);
         label(end);
         return in(r);
+    }
+    // x < 0 ? -x : x
+    std::optional<Operand> absolute(const Node* n) {
+        const Node* c = n->a;
+        if (c->op != Op::Compare || c->b->op != Op::Constant || c->b->value != 0 || !is_signed(c->a->type) || size_of(c->a->type) != 4 || c->relation == Relation::Equal || c->relation == Relation::NotEqual)
+            return std::nullopt;
+        const bool negative = c->relation == Relation::Less || c->relation == Relation::LessEqual;
+        const Node *minus = negative ? n->b : n->c, *plain = negative ? n->c : n->b;
+        if (minus->op != Op::Negate || !same_tree(minus->a, plain) || !same_tree(plain, c->a)) return std::nullopt;
+        emit(Mop::Mov, in(EAX), value(c->a));
+        emit(Mop::Cdq);
+        emit(Mop::Xor, in(EAX), in(EDX));
+        emit(Mop::Sub, in(EAX), in(EDX));
+        return in(copy_of(in(EAX), 4));
+    }
+    // x < y ? x : y
+    std::optional<Operand> smaller_or_larger(const Node* n) {
+        const Node* c = n->a;
+        if (c->op != Op::Compare || !is_signed(c->a->type) || size_of(c->a->type) != 4 || c->relation == Relation::Equal || c->relation == Relation::NotEqual) return std::nullopt;
+        const bool in_order = same_tree(n->b, c->a) && same_tree(n->c, c->b), other_way = same_tree(n->b, c->b) && same_tree(n->c, c->a);
+        if (!in_order && !other_way) return std::nullopt;
+        const bool less = c->relation == Relation::Less || c->relation == Relation::LessEqual;
+        const Reg r = copy_of(value(c->a), 4);
+        const Operand y = value(c->b);
+        emit(Mop::Cmp, in(r), y);
+        const int end = new_label();
+        jump_if(less == in_order ? Condition::Less : Condition::Greater, end);
+        emit(Mop::Mov, in(r), y);
+        label(end);
+        return in(r);
+    }
+    // if (c) g = 1; else g = 2;
+    bool two_stores(std::size_t at) {
+        if (at + 5 >= f_.body.size()) return false;
+        const Step *s = &f_.body[at];
+        const auto stores = [](const Step& one) {
+            return one.kind == Step::Kind::Evaluate && one.value != nullptr && one.value->op == Op::Assign && one.value->a->op == Op::GlobalAddress && one.value->b->op == Op::Constant && !one.value->is_volatile;
+        };
+        if (s[0].kind != Step::Kind::Branch || !is_plain(s[0].value) || !stores(s[1]) || s[2].kind != Step::Kind::Jump || s[3].kind != Step::Kind::Label || s[3].label != s[0].label || !stores(s[4])
+            || s[5].kind != Step::Kind::Label || s[5].label != s[2].label || !same_tree(s[1].value->a, s[4].value->a) || s[1].value->type != s[4].value->type) return false;
+        int used = 0;
+        for (const Step& one : f_.body) {
+            used += (one.kind == Step::Kind::Branch || one.kind == Step::Kind::Jump || one.kind == Step::Kind::Switch) && one.label == s[3].label;
+            for (const auto& c : one.cases) used += c.label == s[3].label;
+        }
+        if (used != 1) return false;
+        put_in_order(f_, s[0].value);
+        const int size = size_of(s[1].value->type);
+        branch(s[0].value, s[5].label, !s[0].when);
+        const Ins jump = u_.code.back();
+        u_.code.pop_back();
+        const Operand m = memory(s[1].value->a);
+        emit(Mop::Mov, m, number(s[1].value->b->value), size);
+        u_.code.push_back(jump);
+        emit(Mop::Mov, m, number(s[4].value->b->value), size);
+        return true;
     }
 
     // --- statements ---

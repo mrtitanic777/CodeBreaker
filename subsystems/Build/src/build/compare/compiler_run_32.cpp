@@ -291,6 +291,32 @@ private:
         }
     }
 
+    // A loop that counts a parameter down, three times at most, and may take a pointer along an array.
+    void walk() {
+        std::string count, pointer, array;
+        for (const Variable& v : variables_) {
+            if (!is_pointer(v.type)) count = v.name;
+            else if (v.type != "struct S *") {
+                pointer = v.name;
+                array = v.type == "int *" ? "ga" : v.type == "short *" ? "gs" : "gt";
+            }
+        }
+        if (count.empty()) return;
+        static constexpr std::string_view kSums[] = {"g0", "u0", "g1"};
+        const std::string_view sum = one_of(kSums);
+        const std::string step = pointer.empty() ? std::format("{} += {};", sum, count)
+                                 : pick(2)       ? std::format("{} += *{}++;", sum, pointer)
+                                 : pick(2)       ? std::format("*{}++ = {};", pointer, count)
+                                                 : std::format("{0} ^= *{1}; {1}++;", sum, pointer);
+        switch (pick(4)) {
+        case 0: line(std::format("do {{ {} }} while (--{} & 3);", step, count)); break;
+        case 1: line(std::format("while ({0} & 3) {{ {1} {0}--; }}", count, step)); break;
+        case 2: line(std::format("while ({}-- & 3) {{ {} }}", count, step)); break;
+        default: line(std::format("for (; ({0} & 3) != 0; {0}--) {{ if ({0} == 2) continue; {1} }}", count, step)); break;
+        }
+        if (!pointer.empty()) line(std::format("{} = {};", pointer, array));
+    }
+
     void function(int which) {
         static constexpr std::string_view kConventions[] = {"", "__stdcall ", "__stdcall ", "__fastcall "};
         Made f{std::format("f{}", which), {}};
@@ -314,6 +340,7 @@ private:
             line(std::format("{} {} = {};", t, n, pick(2) ? number() : simple()));
             variables_.push_back({n, t});
         }
+        if (has(Level::Loops) && pick(3) == 0) walk();
         for (int i = pick(5); i > 0; --i) statement(2);
         called_ = false;
         if (result_ != "void") line(std::format("return {};", value(2)));

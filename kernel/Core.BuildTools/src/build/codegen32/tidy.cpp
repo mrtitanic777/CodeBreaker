@@ -197,19 +197,60 @@ void use_what_is_at_hand(Unit& u) {
     }
 }
 
+// *p++: what is right after the change and wants the old value goes before it.
+void changes_after_use(Unit& u) {
+    std::vector<int> named(u.values.size() + kFirstVirtual, 0);
+    for (Ins& i : u.code) each_register(i, [&](const Reg& r) { ++named[r]; });
+    for (std::size_t i = 0; i + 2 < u.code.size(); ++i) {
+        Ins &copy = u.code[i], &change = u.code[i + 1], &use = u.code[i + 2];
+        if (copy.op != Mop::Mov || copy.size != 4 || !copy.a.is_register() || !copy.b.is_register() || !is_virtual(copy.a.reg) || !is_virtual(copy.b.reg) || named[copy.a.reg] != 2) continue;
+        const Reg old = copy.a.reg, now = copy.b.reg;
+        if ((change.op != Mop::Add && change.op != Mop::Sub) || !change.a.is_register() || change.a.reg != now || !change.b.is_number()) continue;
+        if (use.op == Mop::Cmp || use.op == Mop::Label || ends_block(use.op) || effects_of(use).reads_flags) continue;
+        bool has_old = false, has_now = false;
+        each_register(use, [&](const Reg& r) {
+            has_old = has_old || r == old;
+            has_now = has_now || r == now;
+        });
+        if (!has_old || has_now || (use.a.is_register() && use.a.reg == old)) continue;
+        // what it loads for the next instruction is used before the change too, but by a comparison
+        const bool loads = use.op == Mop::Mov && use.a.is_register() && is_virtual(use.a.reg) && named[use.a.reg] == 2 && i + 3 < u.code.size();
+        bool goes_along = false, has_loaded = false;
+        if (loads) {
+            Ins& next = u.code[i + 3];
+            bool next_has_now = false;
+            each_register(next, [&](const Reg& r) {
+                has_loaded = has_loaded || r == use.a.reg;
+                next_has_now = next_has_now || r == now;
+            });
+            if (has_loaded && next.op == Mop::Cmp) continue;
+            goes_along = has_loaded && !next_has_now && next.op <= Mop::Imul && !effects_of(next).reads_flags;
+        }
+        each_register(use, [&](Reg& r) {
+            if (r == old) r = now;
+        });
+        copy = use;
+        if (goes_along) {
+            use = change;
+            change = u.code[i + 3];
+            u.code[i + 3] = {};
+        } else use = {};
+    }
+    std::erase_if(u.code, [](const Ins& i) { return i.op == Mop::Nothing; });
+}
+
 // --- where parameters are loaded ---
 class Loads {
 public:
     explicit Loads(Unit& u) : u_(u) {}
     void run() {
         const std::size_t registers = u_.values.size() + kFirstVirtual;
-        std::vector<int> writes(registers, 0);
-        for (const Ins& i : u_.code)
-            for (const Reg r : effects_of(i).writes) ++writes[r];
-        std::map<Reg, Ins> loads;      // of the parameters written nowhere else
+        std::map<Reg, Ins> loads;
+        bool at_entry = true;
         std::vector<Ins> code;
         for (const Ins& i : u_.code) {
-            if (i.op == Mop::Mov && i.a.is_register() && is_virtual(i.a.reg) && writes[i.a.reg] == 1 && i.b.is_memory() && i.b.local >= 0 && i.b.base == kNoReg && i.b.index == kNoReg
+            at_entry = at_entry && i.op != Mop::Label && !ends_block(i.op);
+            if (at_entry && i.op == Mop::Mov && i.a.is_register() && is_virtual(i.a.reg) && !loads.contains(i.a.reg) && i.b.is_memory() && i.b.local >= 0 && i.b.base == kNoReg && i.b.index == kNoReg
                 && u_.slots[static_cast<std::size_t>(i.b.local)].parameter && u_.value(i.a.reg).local == i.b.local) loads.emplace(i.a.reg, i);
             else code.push_back(i);
         }
@@ -220,7 +261,9 @@ public:
         for (std::size_t i = 0; i < code.size(); ++i) {
             // (what is stored first, then its address; the index before the base)
             const Ins& at = code[i];
-            for (const Reg v : {at.b.reg, at.b.index, at.b.base, at.a.reg, at.a.index, at.a.base}) {
+            // and what is compared goes in its order
+            const Operand &one = at.op == Mop::Cmp ? at.a : at.b, &two = at.op == Mop::Cmp ? at.b : at.a;
+            for (const Reg v : {one.reg, one.index, one.base, two.reg, two.index, two.base}) {
                 const auto l = loads.find(v);
                 if (l == loads.end()) continue;
                 const Ins load = l->second;
@@ -291,6 +334,16 @@ private:
                 best = b;
             }
         }
+        // or between a block and the loop it falls into
+        for (std::size_t h = 1; h < blocks.size(); ++h) {
+            if (!in_loop_[h] || code[blocks[h].begin].op != Mop::Label || !std::ranges::all_of(used, [&](std::size_t k) { return over_[k][h]; })) continue;
+            const std::size_t p = h - 1;      // (the only one from outside)
+            const bool falls = std::ranges::find(blocks[h].before, static_cast<int>(p)) != blocks[h].before.end() && code[blocks[p].end - 1].op != Mop::Jump
+                               && !(code[blocks[p].end - 1].op == Mop::JumpIf && code[blocks[p].end - 1].label == code[blocks[h].begin].label);
+            if (!falls || !std::ranges::all_of(blocks[h].before, [&](int k) { return static_cast<std::size_t>(k) == p || over_[static_cast<std::size_t>(k)][h]; }) || in_loop_[p]) continue;
+            if (static_cast<std::size_t>(std::ranges::count(over_[h], true)) > depth) return blocks[h].begin;
+        }
+        if (depth == 0) return 0;      // (the function begins with the loop)
         const Block& b = blocks[best];
         for (std::size_t i = b.begin; i < b.end; ++i)
             if (reads(code[i], v)) return i;
@@ -387,6 +440,17 @@ void drop_jumps(Unit& u) {
         }
         for (std::size_t i = 0; i < code.size(); ++i) {
             if (code[i].op != Mop::Jump && code[i].op != Mop::JumpIf) continue;
+            // a jump over a jump
+            if (code[i].op == Mop::JumpIf && i + 2 < code.size() && code[i + 1].op == Mop::Jump) {
+                std::size_t k = i + 2;
+                while (k < code.size() && code[k].op == Mop::Label && code[k].label != code[i].label) ++k;
+                if (k < code.size() && code[k].op == Mop::Label) {
+                    code[i].condition = opposite(code[i].condition);
+                    code[i].label = code[i + 1].label;
+                    code[i + 1] = {};
+                    again = true;
+                }
+            }
             int hops = 0;
             for (auto to = leads.find(code[i].label); to != leads.end() && hops < 8; to = leads.find(code[i].label), ++hops) code[i].label = to->second;
             std::size_t k = i + 1;
@@ -407,6 +471,7 @@ void tidy(Unit& u) {
     use_what_is_at_hand(u);
     use_what_is_at_hand(u);
     drop_unread(u);
+    changes_after_use(u);
     drop_jumps(u);
     Loads(u).run();
 }
