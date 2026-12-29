@@ -128,11 +128,12 @@ static bool tight_frame(std::uint32_t seg) {
     return list.find("," + std::to_string(seg) + ",") != std::string::npos;
 }
 
-// Whether CB_JOIN_HOLES asks for segment `seg`'s holes to be one room where they stand side by side (they are anyway when its functions would not fit).
+// Whether segment `seg`'s holes are one room where they stand side by side: yes, unless CB_JOIN_HOLES is off or names other segments (they are anyway when its
+// functions would not fit). Each in a room of its own, a function one byte too long left its whole place as filler: 10,600 bytes of NETDI, 1,900 with this.
 static bool join_holes(std::uint32_t seg) {
     const std::string v = env::text("CB_JOIN_HOLES");
-    if (v.empty() || env::is_off(v)) return false;
-    return v == "on" || ("," + v + ",").find("," + std::to_string(seg) + ",") != std::string::npos;
+    if (env::is_off(v)) return false;
+    return v.empty() || v == "on" || ("," + v + ",").find("," + std::to_string(seg) + ",") != std::string::npos;
 }
 
 // The bytes of a frame that are an instruction followed as code, or written by a name.
@@ -293,7 +294,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             for (const std::string& n : *left) all += size.at(n) + 1;
         return all > 0xFE00;
     };
-    // (each in its own place while there is room: only a segment that has none takes its holes together)
+    // (CB_JOIN_HOLES=off: only a segment that has no room takes its holes together)
     if (!moves && !joined && too_big()) {
         joined = true;
         packed = place(aside);
