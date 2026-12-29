@@ -307,11 +307,41 @@ orl_return NullFunc( Link&, orl_sec_handle )
 orl_return ExportCallback( const char *name, void *cookie )
 {
     Link& link = *static_cast<Link *>( cookie );
-    length_name lname;
+    // CodeBreaker: name[=internalname][,@ordinal[,NONAME]][,PRIVATE][,DATA]. As Microsoft's LINK has it, `_name` is exported as `name`, any
+    // other decorated name as it is, and an export of a definition file stands before the object's own.
+    std::string_view text = name;
+    const std::size_t comma = text.find( ',' );
+    std::string_view options = comma == std::string_view::npos ? std::string_view() : text.substr( comma + 1 );
+    text = text.substr( 0, comma );
+    const std::size_t equals = text.find( '=' );
+    const std::string_view internal = text.substr( equals == std::string_view::npos ? 0 : equals + 1 );
+    std::string_view external = text.substr( 0, equals );
+    if( equals == std::string_view::npos && (link.FmtData.type & MK_PE) && external.starts_with( '_' ) && external.find( '@' ) == std::string_view::npos ) {
+        external.remove_prefix( 1 );
+    }
+    if( link.FmtData.type & MK_PE ) {
+        for( const entry_export *e = link.FmtData.u.os2fam.exports; e != nullptr; e = e->next ) {
+            if( external == e->name.u.ptr ) {
+                return ORL_OKAY;
+            }
+        }
+    }
+    const length_name expname{ external.size(), external.data() }, intname{ internal.size(), internal.data() };
+    unsigned flags = 0;
+    unsigned long ordinal = 0;
+    if( options.starts_with( '@' ) ) {
+        ordinal = strtoul( options.data() + 1, nullptr, 10 );
+        flags = 0x80;                       // (an ordinal was given)
+    }
+    HandleExport(link,  &expname, &intname, flags, static_cast<ordinal_t>( ordinal ) );
+    return ORL_OKAY;
+}
 
-    lname.name = name;
-    lname.len = strlen( name );
-    HandleExport(link,  &lname, &lname, 0, 0 );
+// CodeBreaker: a symbol that has to be there, though nothing names it
+orl_return IncludeCallback( const char *name, void *cookie )
+{
+    Link& link = *static_cast<Link *>( cookie );
+    SymOp(link,  ST_CREATE_REFERENCE, name, strlen( name ) );
     return ORL_OKAY;
 }
 
@@ -351,6 +381,7 @@ orl_return P1Note( Link& link, orl_sec_handle sec )
     cb.export_fn = ExportCallback;
     cb.deflib_fn = DeflibCallback;
     cb.entry_fn = EntryCallback;
+    cb.include_fn = IncludeCallback;
     cb.scantab_fn = nullptr;
     ORLNoteSecScan( sec, &cb, &link );
     return ORL_OKAY;
@@ -410,7 +441,9 @@ void AllocSeg(Link& link,  void *_snode, void * )
     } else if( sdata->isuninit ) {
         clname = BSSClassName;
     } else {
-        clname = DataClassName;
+        const bool is_only_read = ( link.FmtData.type & MK_PE ) && link.FmtData.u.pe.rdata
+            && ( ORLSecGetFlags( snode->handle ) & ORL_SEC_FLAG_WRITE_PERMISSION ) == 0;
+        clname = is_only_read ? CoffRdataSegName : DataClassName;
         if( memcmp( sname, CoffPDataSegName, sizeof( CoffPDataSegName ) ) == 0 ) {
             sdata->ispdata = true;
         } else if( memcmp( sname, CoffReldataSegName, sizeof( CoffReldataSegName ) ) == 0 ) {
@@ -418,7 +451,11 @@ void AllocSeg(Link& link,  void *_snode, void * )
         }
     }
     AllocateSegment(link,  snode, clname );
-    if( clname == TLSClassName ) {
+    if( clname == CoffRdataSegName ) {
+        snode->entry->u.leader->class_->flags |= CLASS_READ_ONLY;
+        group = GetGroup(link,  CoffRdataSegName );
+        AddToGroup(link,  group, snode->entry->u.leader );
+    } else if( clname == TLSClassName ) {
         group = GetGroup(link,  TLSGrpName );
         AddToGroup(link,  group, snode->entry->u.leader );
     } else if( !sdata->iscode
@@ -685,6 +722,10 @@ orl_return ProcSymbol( Link& link, orl_symbol_handle symhdl )
               && snode->entry->iscdat ) {
                 DefineComdatSym(link,  snode, sym, U64Low( val64 ) );
             } else {
+                if( snode != nullptr
+                  && snode->entry == nullptr ) {
+                    snode = nullptr;    // (of a section that is not taken: Microsoft's library names a place in .drectve)
+                }
                 sym->info |= SYM_DEFINED;
                 DefineSymbol(link,  sym, snode, U64Low( val64 ), 0 );
             }
