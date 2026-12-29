@@ -274,11 +274,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const std::uint64_t a : uses.data)
                 if (!std::ranges::binary_search(starts, a) && (!pieces->code(a) || !pieces->holder(a))) read_only.wanted.insert(a);
         }
-        if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C")) {
-            std::set<std::string> kept;
-            for (const std::string_view name : text::split(*keep_c, ',')) kept.emplace(name);
+        std::optional<std::set<std::string>> only_c = b.only_c;
+        if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C"); keep_c && !only_c)
+            for (only_c.emplace(); const std::string_view name : text::split(*keep_c, ',')) only_c->emplace(name);
+        if (only_c) {
             for (const std::uint64_t start : starts)
-                if (const auto name = at.find(start); name == at.end() || !kept.contains(name->second)) by_code.try_emplace(start, "asked for (CB_ASM_KEEP_C)");
+                if (const auto name = at.find(start); name == at.end() || !only_c->contains(name->second)) by_code.try_emplace(start, "asked for (CB_ASM_KEEP_C)");
         } else if (env_value("CB_ASM_ONLY") == "all") {
             for (const std::uint64_t start : starts) by_code.try_emplace(start, "asked for (CB_ASM_ONLY)");
         } else if (s.unproven32 && !env::flag("CB_NO_GATE"))
@@ -330,6 +331,41 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 by_code.try_emplace(to, "it is handed a number in ECX or EDX");
             }
             for (const std::uint64_t to : uses.entered) by_code.try_emplace(to, "it is entered in the middle, a distance from its beginning");
+        }
+        // A function that reads ECX or EDX as its caller left them, where no declaration says so: C that calls it leaves there what it happens to have. MSHTML's
+        // sub_0302C0 takes its object in ECX and ends in a jump through a table; its caller's C called it without one, and typing in a form on a page ended Internet
+        // Explorer. One that leaves the register to such a function takes it as well.
+        static const Regex unsaid_cx(R"(\bin_(?:E?CX|C[LH])\b)"), unsaid_dx(R"(\bin_(?:E?DX|D[LH])\b)");
+        std::map<std::uint64_t, unsigned> taken;   // {function: ECX and EDX, bits 1 and 2}
+        std::vector<std::uint64_t> takers;
+        const auto undeclared = [&](std::uint64_t function, unsigned bits) {
+            const auto name = at.find(function);
+            if (name == at.end()) return bits;
+            if ((bits & 1) != 0 && takes_register(m.preamble, name->second, "[ecx]")) bits &= ~1U;
+            if ((bits & 2) != 0 && takes_register(m.preamble, name->second, "[edx]")) bits &= ~2U;
+            return bits;
+        };
+        std::map<std::uint64_t, std::vector<std::uint64_t>> callers;
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = uses_of(start);
+            for (const std::uint64_t to : uses.branches) callers[to].push_back(start);
+            const auto name = at.find(start);
+            const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
+            unsigned bits = uses.stub ? 0U : uses.takes;   // (its C, where it has one, says what of that is an argument: memmove reads any EDX)
+            if (text != nullptr) bits = (unsaid_cx.test(*text) ? 1U : 0U) | (unsaid_dx.test(*text) ? 2U : 0U);
+            if (bits = undeclared(start, bits); bits != 0) taken[start] = bits, takers.push_back(start);
+        }
+        while (!takers.empty()) {
+            const std::uint64_t function = takers.back();
+            takers.pop_back();
+            for (const std::uint64_t caller : callers[function]) {
+                by_code.try_emplace(caller, "it calls a function that takes a register its declaration does not say");
+                const auto uses = uses_of(caller).leaves_to;
+                const auto left = uses.find(function);
+                if (left == uses.end()) continue;
+                const unsigned more = undeclared(caller, left->second & taken[function]) & ~taken[caller];
+                if (more != 0) taken[caller] |= more, takers.push_back(caller);
+            }
         }
         // A C function gives EBX, ESI and EDI back as they were, and takes it that what it calls does. One of KERNEL32's gives the number of a drive in EBX: as C
         // it gave none, every drive was one of the network's, and Windows 95 kept the short names of its folders. So such a function stays assembly, and what

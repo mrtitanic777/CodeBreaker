@@ -70,7 +70,8 @@ public:
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
     // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
     // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
-    static constexpr int kRev = 61;
+    // 62: a call that fills a structure (GetClientRect, GetTextMetricsA) does so in every run, with other values each time.
+    static constexpr int kRev = 62;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -121,7 +122,6 @@ public:
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
         std::optional<std::map<std::int64_t, std::uint32_t>> given_back;   // calls give kSafe back through pointers to locals, or these (native_trace::GivenBack's places)
-        bool structures = false;                 // imports that fill a structure do, each call with other values (fills)
         bool memory = false;                     // imports that give out memory do (kBlocks), whatever the others return
         std::optional<std::array<std::uint32_t, 4>> sentinels;
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took

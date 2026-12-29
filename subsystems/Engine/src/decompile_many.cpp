@@ -38,6 +38,10 @@ namespace {
 constexpr std::string_view kKind = "decompile-many";
 // A worker that holds more than this after a program ends, and a new one goes on: what a long run gathers is given back.
 constexpr std::uint64_t kHeldLittle = 160ull << 20, kHeld = 1024ull << 20;
+// With little memory a big program starts in a new worker unless this one holds hardly more than a new one would: MSJT3032 of Windows 95 took
+// 314 MB behind five others, where it takes 235 alone.
+constexpr std::uint64_t kHeldBeforeBig = 64ull << 20;
+constexpr std::uintmax_t kBigProgram = 600u << 10;
 constexpr double kGbEach = 0.25, kGbEachLittle = 0.17;   // what one worker and the engine it starts take (and on a computer with little memory)
 
 enum class Said { Begun = 0, Done = 1, Failed = 2, NoMore = 3 };
@@ -48,6 +52,14 @@ void say_to(const stdfs::path& file, Said what, std::size_t item, std::string_vi
     for (const stdfs::path& p : written) out.text(fs::to_text(p));
     const std::string text = out.str() + "\n";
     fs::append_file(file, as_bytes(text));
+}
+
+// What a worker may hold and still go on, by the program that is likely its next (the one after it in the list: another worker may take that).
+std::uint64_t most_held(const std::vector<Item>& items, std::size_t next) {
+    if (!parallel::little_memory()) return kHeld;
+    std::error_code ec;
+    const std::uintmax_t size = next < items.size() ? stdfs::file_size(items[next].program, ec) : 0;
+    return !ec && size >= kBigProgram ? kHeldBeforeBig : kHeldLittle;
 }
 
 int worker(const jobs::Args& args) {
@@ -67,7 +79,6 @@ int worker(const jobs::Args& args) {
     }
     const store::converted::Store converted(config.converted_root());
     LaneKit kit(std::move(config));
-    const std::uint64_t most = parallel::little_memory() ? kHeldLittle : kHeld;
     for (std::uint64_t i = claims.next(); i < items.size(); i = claims.next()) {
         const auto at = static_cast<std::size_t>(i);
         const Item& item = items[at];
@@ -79,7 +90,7 @@ int worker(const jobs::Args& args) {
         } catch (const std::exception& e) {   // isolation boundary: one program of many
             say_to(report, Said::Failed, at, fs::to_text(item.program.filename()) + ": " + e.what());
         }
-        if (sys::process_memory_bytes().value_or(0) > most) return 0;   // (its place is taken by a new one)
+        if (sys::process_memory_bytes().value_or(0) > most_held(items, at + 1)) return 0;   // (its place is taken by a new one)
     }
     say_to(report, Said::NoMore, 0, "");
     return 0;

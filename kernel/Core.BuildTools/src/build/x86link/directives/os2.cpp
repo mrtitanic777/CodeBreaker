@@ -309,6 +309,23 @@ static bool ProcRdata(Link& link) {
     return true;
 }
 
+// CodeBreaker: SECTIONFLAGS='NAME:FLAGS', the flags in hexadecimal: such a section of the objects is one of the program, too, and has these flags. When none of
+// them says how it is reached (read, write, execute), that stays as it is.
+static bool ProcSectionFlags(Link& link) {
+    if (!have_equals(Want::include_dot)) return false;
+    const std::string text(reader().text());
+    const std::size_t colon = text.rfind(':');
+    if (colon == std::string::npos) return false;
+    link.SectionFlags[text.substr(0, colon)] |= static_cast<unsigned_32>(std::strtoul(text.c_str() + colon + 1, nullptr, 16));
+    return true;
+}
+
+// CodeBreaker: the names of the sections, the fields of the header and the numbers of the exports as Microsoft's LINK for 32 bits has them.
+static bool ProcLikeLink32(Link& link) {
+    link.LikeLink32 = true;
+    return true;
+}
+
 bool ProcNoLargeAddressAware(Link& link) {
     link.FmtData.u.pe.nolargeaddressaware = true;
     link.FmtData.u.pe.largeaddressaware = false;
@@ -349,6 +366,8 @@ constexpr Entry MainOptions[] = {
     {"LARGEaddressaware",   ProcLargeAddressAware,      MK_PE},
     {"NOLARGEaddressaware", ProcNoLargeAddressAware,    MK_PE},
     {"RDATA",               ProcRdata,                  MK_PE},
+    {"SECTIONFLAGS",        ProcSectionFlags,           MK_PE},
+    {"LIKELINK32",          ProcLikeLink32,             MK_PE},
     {"MIXed1632",           ProcMixed1632,              MK_OS2_FLAT | MK_WIN_VXD},
 };
 
@@ -417,7 +436,14 @@ bool ProcExpInternal(Link& link) {
     return true;
 }
 
+// CodeBreaker: NONAME of a definition file: the DLL has the number alone (with OPTION LIKELINK32)
+bool ProcNoName(Link& link) {
+    link.FmtData.u.os2fam.exports->isanonymous = true;
+    return true;
+}
+
 constexpr Entry Exp_Keywords[] = {
+    {"NONAME",      ProcNoName,         MK_PE},
     {"INTERNAL",    ProcExpInternal,    MK_NE},
     {"RESident",    ProcExpResident,    MK_NE | MK_OS2_FLAT},
     {"NODATA",      ProcExpNoData,      MK_NE},

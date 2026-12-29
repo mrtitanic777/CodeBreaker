@@ -15,6 +15,7 @@ struct Expression;
 struct Statement;
 struct CompoundStatement;
 struct Initializer;
+struct TextExpression;
 class Scope;
 
 enum class DeclarationKind : std::uint8_t {
@@ -146,6 +147,7 @@ struct FunctionDeclaration : ValueDeclaration {
         bool optimizes = true;
         bool checks_stack = true;
         bool keeps_frame = false;
+        bool moves_stack = false;           // it calls _alloca, in 32 bits
         bool expands_by_itself = true;      // /Ob2 may put it in the place of its calls
         bool expands_recursion = false;     // #pragma inline_recursion, inline_depth: for the calls written in it
         int inline_depth = 8;
@@ -167,6 +169,7 @@ struct FunctionDeclaration : ValueDeclaration {
     std::vector<MemberInitializer> initializers;
     TemplateDeclaration* made_from = nullptr;       // the template it was made from
     std::vector<TemplateArgument*> template_arguments;
+    std::vector<const TextExpression*> texts;       // in the order of the source, when statements with some were left out and the texts stay
     CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
     const FunctionDeclaration* stand_in = nullptr;  // called in its place when no module defines it
 

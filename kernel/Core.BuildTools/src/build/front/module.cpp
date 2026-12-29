@@ -118,6 +118,7 @@ private:
         s.in_group = at(like).in_group;
         s.alignment = alignment;
         s.is_common = true;
+        s.turn = ++turns_;
         out_.sections.push_back(std::move(s));
         return static_cast<int>(out_.sections.size()) - 1;
     }
@@ -263,6 +264,7 @@ private:
     std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
+        if (f.options.moves_stack) return "_alloca";
         if (f.frame != nullptr) return "objects to unwind";
         try {
             Lowered l = lower(unit_, f, may_be_quick);
@@ -270,6 +272,7 @@ private:
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
+            for (const TextExpression* const t : f.texts) placed_texts_.emplace(t, text(*t));
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
             if (has_floats || f.drops_float) has_floats_ = true;
@@ -426,6 +429,7 @@ private:
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
         define(&f, in, start);
+        if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
         scope_tables_.clear();
         std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
@@ -511,6 +515,7 @@ private:
     }
 
     Placed text(const TextExpression& t) {
+        if (const auto known = placed_texts_.find(&t); known != placed_texts_.end()) return known->second;
         if (unit_.target.pools_texts)
             if (const auto known = pool_.find(t.bytes); known != pool_.end()) return known->second;
         std::vector<std::uint8_t>& bytes = at(data_).bytes;
@@ -716,7 +721,9 @@ private:
     std::map<std::pair<int, int>, int> tables_;                 // section_of_tables
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
+    int turns_ = 0;                                             // Section::turn
     std::map<std::string, Placed> pool_;                        // /Gf
+    std::unordered_map<const TextExpression*, Placed> placed_texts_;   // before the function that has them (FunctionDeclaration::texts)
     std::map<const ValueDeclaration*, bool> failed_;
     std::optional<CodeView> debug_;                             // /Z7, /Zi
     std::map<const Scope*, std::vector<const VariableDeclaration*>> statics_;

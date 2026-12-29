@@ -272,7 +272,11 @@ private:
     }
     bool is_huge( op_flags flags ) const { return( ( flags & OPFLAG_HUGEPTR ) != 0 || ( IsHugeData( front_ ) && ( flags & ( OPFLAG_NEARPTR | OPFLAG_FARPTR ) ) == 0 ) ); }
     // The number a segment's distance of 64 KB is shifted left by: a name of Microsoft C's library whose address it is.
-    Node* moved_huge( Node* pointer, Node* by ) { return( trees_.moved_huge( cast( pointer, Type::Far ), cast( by, Type::I32 ), library_routine( "_AHSHIFT" ) ) ); }
+    Node* moved_huge( Node* pointer, Node* by )
+    {
+        if( const auto step = trees_.small_step( *by ) ) return( trees_.stepped_huge( cast( pointer, Type::Far ), *step, library_routine( "_AHINCR" ) ) );
+        return( trees_.moved_huge( cast( pointer, Type::Far ), cast( by, Type::I32 ), library_routine( "_AHSHIFT" ) ) );
+    }
 
     // How many bytes lie between two of them: a routine of Microsoft C's library tells.
     Node* huge_distance( Node* a, Node* b, Type type )
@@ -1433,6 +1437,8 @@ private:
             if( is_huge( op.u2.result_type ) ) {
                 b = cast( b, Type::I32 );
                 if( binary == Op::Sub ) b = b->op == Op::Constant ? f_.constant( Type::I32, -b->value ) : make( Op::Negate, Type::I32, b );
+                const auto step = trees_.small_step( *b );
+                if( step && !( op.flags & OPFLAG_VOLATILE ) ) return( trees_.step_huge_at( a, type_of( op.u2.result_type ), *step, library_routine( "_AHINCR" ), old_value ) );
                 return( changed( op, a, old_value, [&]( Node* now ) { return( moved_huge( now, b ) ); } ) );
             }
             if( a->op == Op::Comma ) {

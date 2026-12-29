@@ -562,3 +562,10 @@ CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_firs
     for (const char* value : {"(void _far *)(char _based(_segname(\"PARTS\")) *)4", "(void _far *)(char _based(b) *)&x"})
         CB_CHECK(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code != 0);
 });
+
+CB_TEST("front_compile.a_name_for_void_says_that_there_are_no_parameters", [] {
+    const std::string text = "typedef void V; V f(V); V g(V) { f(); }\nint h(int (*p)(V)) { return p(); }\n";
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", text}}).exit_code, 0);
+    CB_CHECK_EQ(run({"/c", "a.cpp"}, {{"a.cpp", text}}).exit_code, 0);
+    for (const char* wrong : {"typedef void V; int f(V a);", "typedef void V; int f(int, V);", "typedef void V; int f(V, int);"}) CB_CHECK(run({"/c", "a.c"}, {{"a.c", wrong}}).exit_code != 0);
+});

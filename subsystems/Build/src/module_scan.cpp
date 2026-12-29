@@ -47,11 +47,11 @@ std::string first_operand(std::string_view op_str) {
 bool leaves_ds(const std::vector<desc::Insn>& ins, const std::set<std::int64_t>& own_data_loads) {
     std::set<std::string> saved;
     bool changed = false;
+    std::optional<bool> at_return;
     bool ax_is_own_data = false;
     for (const desc::Insn& x : ins) {
         const bool copy_of_ds = x.mn == "mov" && x.op_str.size() > 4 && x.op_str.ends_with(", ds") &&
-                                x.op_str.find(',') == x.op_str.size() - 4 &&
-                                text::is_identifier(std::string_view(x.op_str).substr(0, x.op_str.size() - 4));
+                                x.op_str.find(',') == x.op_str.size() - 4;   // (a register, or a place in its frame: NETDI's 27:03EC)
         if (x.mn == "mov" && x.op_str.starts_with("ax,") && own_data_loads.contains(x.address)) {
             ax_is_own_data = true;
             continue;
@@ -68,8 +68,9 @@ bool leaves_ds(const std::vector<desc::Insn>& ins, const std::set<std::int64_t>&
         }
         if (x.mn != "push" && first_operand(x.op_str) == "ax") ax_is_own_data = false;   // (any other write of AX)
         if (x.mn == "call" || x.mn == "lcall") ax_is_own_data = false;
+        if (x.mn == "ret" || x.mn == "retf") at_return = changed;
     }
-    return changed;
+    return at_return.value_or(changed);   // (what lies after its last return -- a table, another's start -- is not its own)
 }
 
 // Whether, before instruction `k`, the function has loaded DS from the module's own data segment (`mov ax, DGROUP / mov ds, ax`): its DS
@@ -255,6 +256,28 @@ static std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t
     return out;
 }
 
+// The first place a function's C names past the end of a byte array of its own frame (`axStackY_96 + 0x90`, 128 bytes), "" for none: a local the decompiler
+// did not tell from another one. WINOA386's sub_2_1695 clears four bytes at [bp-4] and gives them to ToAscii; its C gave an address among its own arguments.
+std::string past_its_array(const std::string& text) {
+    static const Regex array(R"((?:^|\n)\s*(?:BYTE|char|u?int1|xunknown1|undefined1) (\w+) ?\[(\d+)\];)");
+    std::string found;
+    array.for_each_match(text, [&](const RegexMatch& m) {
+        const std::string name(m.group(1));
+        const std::uint64_t size = std::stoull(std::string(m.group(2)));
+        for (std::size_t p = text.find(name + " + 0x"); p != std::string::npos; p = text.find(name + " + 0x", p + 1)) {
+            if (p > 0 && (std::isalnum(static_cast<unsigned char>(text[p - 1])) || text[p - 1] == '_' || text[p - 1] == '.')) continue;   // another name, a member
+            const std::size_t digits = p + name.size() + 5;
+            std::size_t end = digits;
+            while (end < text.size() && end < digits + 8 && std::isxdigit(static_cast<unsigned char>(text[end]))) ++end;
+            if (end == digits || std::stoull(text.substr(digits, end - digits), nullptr, 16) <= size) continue;
+            found = text.substr(p, end - p);
+            return false;
+        }
+        return true;
+    });
+    return found;
+}
+
 // Functions whose C cannot say what the original passes or returns in a register.
 //  - It sets a register just before calling one that reads that register as it comes in (USER's CallMsgFilter, sub_1_80CD: `mov bx, 6` /
 //    `mov bx, -1`, then the hook caller sub_1_800A, which takes the hook type in BX; the C passed no BX, the caller looked up a hook record
@@ -317,6 +340,24 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
         }
         return loads;
     };
+    // (it reads a 32-bit register as it comes in: neither its C nor its callers' says the upper half. WINOA386's sub_2_25C8 handed sub_1_1F90 the low word
+    // of a virtual machine's handle, the upper half of EBX was what the last call left, and a DOS window that opened and closed fast took Windows down)
+    std::map<std::pair<std::uint32_t, std::uint32_t>, bool> wide_in;
+    std::map<std::uint32_t, desc::Code16> codes;
+    const auto takes_wide = [&](std::pair<std::uint32_t, std::uint32_t> to) {
+        const auto known = wide_in.find(to);
+        if (known != wide_in.end()) return known->second;
+        const auto seg = segs.find(to.first);
+        if (seg == segs.end()) return false;
+        auto code = codes.find(to.first);
+        if (code == codes.end()) {
+            const ByteView data = ne.data();
+            const std::size_t from = std::min<std::size_t>(seg->second.file_offset, data.size());
+            const std::size_t end = std::min<std::size_t>(from + seg->second.length, data.size());
+            code = codes.emplace(to.first, desc::Code16(Bytes(data.begin() + static_cast<std::ptrdiff_t>(from), data.begin() + static_cast<std::ptrdiff_t>(end)))).first;
+        }
+        return wide_in[to] = desc::register_argument_bits(code->second, to.second).wide;
+    };
     std::map<std::string, std::set<std::string>> calls_of;   // (and who calls each: a caller of one that leaves DS changed counts on that too)
     const auto setdefault = [&](const std::string& k, std::string v) { out.emplace(k, std::move(v)); };
     for (const auto& [place, n] : at) {
@@ -340,11 +381,13 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
             }
         }
         const std::uint32_t from = std::min<std::uint32_t>(o, static_cast<std::uint32_t>(code.size()));
-        const std::vector<desc::Insn> ins = desc::decode16(ByteView(code).subspan(from, std::min<std::size_t>(stop, code.size()) - std::min<std::size_t>(from, stop)), o, false);
+        // (with their operands: without them no call has a target, and every rule on calls below was silent)
+        const std::vector<desc::Insn> ins = desc::decode16(ByteView(code).subspan(from, std::min<std::size_t>(stop, code.size()) - std::min<std::size_t>(from, stop)), o, true);
         const bool wide = wide_result.test(std::string_view(text->second).substr(0, text->second.find('(')));
         // (it loads DS and never puts it back: it leaves the caller another DS -- sub_1_222B's `mov ds, ax; ret`, KERNEL's sub_2_0170
         // `mov ds, cs:[16Eh]; ret`. Not USER's copy helper sub_1_39E2: `mov dx, ds` ... `mov ds, dx` puts it back)
         const std::set<std::int64_t> own_loads = own_data_loads_of(sg, code, ins);
+        if (takes_wide({sg, o})) setdefault(n, "it takes a 32-bit register");
         if (leaves_ds(ins)) {
             leaving_ds.insert(n);
             setdefault(n, "it leaves DS changed for its caller");
@@ -365,6 +408,7 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                     if (goes == far.end()) continue;   // another module's function
                     target = goes->second;
                 }
+                if (takes_wide(target)) setdefault(n, std::format("it passes a 32-bit register to {}:{:04x} ({:04x})", target.first, target.second, i.address));
                 const auto bo = by_place.find(target);
                 if (bo != by_place.end() && bo->second != n) {
                     const std::string& callee = bo->second;
@@ -379,8 +423,12 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                             const auto w = whole_register().find(first_operand(p.op_str));
                             if (w != whole_register().end() && tk->second.contains(w->second) &&
                                 (p.mn == "mov" || p.mn == "xor" || p.mn == "sub" || p.mn == "lea" || p.mn == "les" || p.mn == "lds" ||
-                                 p.mn == "add" || p.mn == "or"))
+                                 p.mn == "add" || (p.mn == "or" && p.op_str != first_operand(p.op_str) + ", " + first_operand(p.op_str))))   // (`or ax, ax` sets nothing: a test)
                                 last_set = &p;
+                            // (pushed after it was set: an argument on the stack as any other -- NETDI's `lea ax, [bp-4Eh] / push ss / push ax / call 53:064E`)
+                            if (last_set != nullptr && p.mn == "push" && whole_register().contains(p.op_str) &&
+                                whole_register().find(p.op_str)->second == whole_register().find(first_operand(last_set->op_str))->second)
+                                last_set = nullptr;
                         }
                         if (last_set != nullptr) {
                             setdefault(n, std::format("it passes {} to {} in a register ({:04x})", text::upper(first_operand(last_set->op_str)),

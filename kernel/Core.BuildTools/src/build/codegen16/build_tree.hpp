@@ -4,6 +4,8 @@
 
 #include "build/codegen16/tree.hpp"
 
+#include <optional>
+
 namespace cb::build::codegen16 {
 
 // A member of a record that takes some of the bits of a number.
@@ -44,6 +46,12 @@ public:
     // A far pointer moved by a number of 4 bytes, its segment too where the offset runs over: by one more shifted left by `shift`, which is
     // the address of the name that has that number for its value.
     Node* moved_huge(Node* pointer, Node* by, SymbolId shift);
+    // The number of bytes when it is one that Microsoft C 8 has the carry tell for, not the shift: a number that fits an int, in optimized code.
+    std::optional<std::int32_t> small_step(const Node& by) const;
+    // Moved by such a number: the segment by `increment`, the address of the name that has a step of 64 KB for its value.
+    Node* stepped_huge(Node* pointer, std::int32_t by, SymbolId increment);
+    // The huge pointer at the address moved so; what is given is its new value, or the old one.
+    Node* step_huge_at(Node* address, Type type, std::int32_t by, SymbolId increment, bool old_value);
     Node* segment_of(Node* pointer);
     Node* offset_of(Node* pointer);
 

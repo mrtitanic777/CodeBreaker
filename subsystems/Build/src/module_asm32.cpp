@@ -527,6 +527,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     }
     values_read(body, out);
     registers_kept(body, out);
+    registers_taken(body, out);
     out.callers_frame = reads_callers_frame(body);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     // (nor a number in ECX or EDX: USER32's `mov cl, 47h / jmp` into the common part of its calls. DestroyIcon's C had no number, and Explorer crashed)
@@ -609,6 +610,79 @@ bool Pieces32::reads_callers_frame(const std::vector<Assembly32::Line>& body) {
         if (m == "enter" || (m != "push" && m != "cmp" && m != "test" && operands.starts_with("ebp"))) return false;
     }
     return false;
+}
+
+void Pieces32::registers_taken(const std::vector<Assembly32::Line>& body, Uses& out) {
+    const auto named = [](std::string_view text) {   // the registers a text names, as bits
+        unsigned bits = 0;
+        (void)each_word(text, [&](std::string_view w) {
+            if (w == "ecx" || w == "cx" || w == "cl" || w == "ch") bits |= 1;
+            if (w == "edx" || w == "dx" || w == "dl" || w == "dh") bits |= 2;
+            return std::string(w);
+        });
+        return bits;
+    };
+    std::map<std::uint64_t, std::size_t> labels;
+    for (std::size_t i = 0; i < body.size(); ++i)
+        if (body[i].label) labels.try_emplace(body[i].at, i);
+    std::set<std::pair<std::size_t, unsigned>> seen;
+    std::vector<std::pair<std::size_t, unsigned>> ways = {{0, 0}};   // (where a way goes on, the registers it has given a value)
+    while (!ways.empty()) {
+        auto [i, written] = ways.back();
+        ways.pop_back();
+        for (; i < body.size() && written != 3 && seen.emplace(i, written).second; ++i) {
+            if (body[i].label) continue;
+            std::string_view text = body[i].text;
+            if (mnemonic_of(text) == "db") {   // (an instruction written as bytes, which its comment has)
+                const std::size_t comment = text.find("; ");
+                if (comment == std::string_view::npos) break;
+                text.remove_prefix(comment + 2);
+            }
+            std::string_view m = mnemonic_of(text), operands = text::trim(text.substr(text.find(m) + m.size()));
+            unsigned reads = 0, writes = 0;
+            if (m.starts_with("rep") || m == "lock") {
+                if (m != "lock") reads = writes = 1;
+                m = mnemonic_of(operands);
+                operands = text::trim(operands.substr(operands.find(m) + m.size()));
+            }
+            if (m.ends_with("_")) m.remove_suffix(1);
+            if (m == "dd" || m == "dw" || m == "int3" || m.starts_with("ret")) break;
+            const std::size_t comma = operands.find(',');
+            const std::string_view first = text::trim(operands.substr(0, comma)), second = comma == std::string_view::npos ? std::string_view() : text::trim(operands.substr(comma + 1));
+            const bool memory = first.find('[') != std::string_view::npos;
+            if (m == "call" || m == "jmp" || m.starts_with('j') || m.starts_with("loop")) {
+                if (m.starts_with("loop") || m == "jecxz" || m == "jcxz") reads |= 1;
+                if (memory || (m == "call" || m == "jmp")) reads |= named(operands);
+                out.takes |= reads & ~written;
+                std::string_view target = operands;
+                for (const std::string_view distance : {std::string_view("near "), std::string_view("short ")})
+                    if (target.starts_with(distance)) target.remove_prefix(distance.size());
+                if (const auto to = label_address(target)) {
+                    const auto own = labels.find(*to);
+                    if (own != labels.end() && m != "call") ways.emplace_back(own->second, written);
+                    else out.leaves_to[*to] |= ~written & 3U;
+                }
+                if (m == "call" || m == "jmp") break;   // (behind a call both are what it left)
+                continue;
+            }
+            const bool nothing = first == second || (m == "lea" && second.starts_with("[" + std::string(first)) && (second.size() == 5 || second.ends_with("+ 0]")));   // (`mov edx, edx` fills space)
+            if (m == "push" && !memory) continue;   // (kept, or room for a variable)
+            if ((m == "mov" || m == "lea") && nothing) continue;
+            if ((first == second && (m == "xor" || m == "sub" || m == "sbb")) || (m == "and" && second.ends_with(" 0") && !memory) || (m == "or" && !memory && (second.ends_with("-1") || second.ends_with("0xffffffff")))) writes |= named(first);
+            else if (!memory && (m.starts_with("mov") || m == "lea" || m == "pop" || m.starts_with("set") || (m == "imul" && second.find(',') != std::string_view::npos))) {
+                reads |= named(second);
+                writes |= named(first);
+            } else {
+                reads |= named(operands);
+                if (!memory && m != "cmp" && m != "test") writes |= named(first);
+            }
+            if (m == "div" || m == "idiv") reads |= 2;
+            if (m == "cdq" || m == "cwd" || m == "rdtsc" || ((m == "mul" || m == "imul") && comma == std::string_view::npos)) writes |= 2;
+            if (m == "cpuid") writes |= 3;
+            out.takes |= reads & ~written;
+            written |= reads | writes;
+        }
+    }
 }
 
 void Pieces32::registers_kept(const std::vector<Assembly32::Line>& body, Uses& out) {

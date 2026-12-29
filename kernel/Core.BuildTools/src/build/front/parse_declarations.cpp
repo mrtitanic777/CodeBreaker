@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <format>
+#include <string>
 #include <utility>
 
 #include "build/front/layout.hpp"
 #include "build/front/literals.hpp"
 #include "build/front/parser.hpp"
+#include "build/front/placing.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -19,6 +21,12 @@ void add(Attributes& to, const Attributes& more) {
     to.loads_ds |= more.loads_ds;
     to.saves_registers |= more.saves_registers;
     to.is_interrupt |= more.is_interrupt;
+}
+
+std::string upper_case(std::string text) {
+    for (char& c : text)
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    return text;
 }
 
 // The later one wins where only one can hold.
@@ -345,9 +353,14 @@ Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, Decl
         const bool is_named = use != DeclaratorUse::Abstract && ((cpp_ != nullptr && cpp_->declarator_name(*this, d)) || at_name());
         if (is_named && d.name == nullptr && d.special == SpecialMember::None && at_name()) d.name = take().text;
         else if (!is_named && use == DeclaratorUse::Named) syntax_error();
+        if (unit_.target.is_16() && m.attributes.is_export) {       // (what is exported is far, functions and variables)
+            if (m.qualifiers.distance == Distance::Default) m.qualifiers.distance = Distance::Far;
+            else if (m.qualifiers.distance == Distance::Near) unit_.diagnostics.error(d.at, 2217, "'export' must be used with 'far'");
+        }
         d.type = with(parse_suffixes(type, d, true), m);
         d.modifiers = m;
         d.modifiers.attributes = {};
+        d.of_name = m.convention;
     }
     add(d.modifiers.attributes, outer.attributes);
     d.modifiers.has_attributes |= outer.has_attributes;
@@ -453,6 +466,12 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         old_style = true;
         type.has_prototype = false;
         do {
+            if (!out.empty() && accept(Mark::Ellipsis)) {      // f(a, ...) int a;
+                type.variadic = true;
+                if (!unit_.target.extensions) unit_.diagnostics.error(peek().at, 2122, "'...' : prototype parameter in name list illegal");
+                else unit_.diagnostics.warning(peek().at, 4202, 4, "nonstandard extension used : '...': prototype parameter in name list illegal");
+                break;
+            }
             const Token t = take();
             if (t.kind != TokenKind::Name) {
                 unit_.diagnostics.error(t.at, 2055, "expected formal parameter list, not a type list");
@@ -470,6 +489,7 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         }
         const Specifiers s = parse_specifiers();
         const Declarator d = parse_declarator(s, DeclaratorUse::Either);
+        if (d.type->is_void() && d.name == nullptr && out.empty() && d.type.qualifiers == Qualifiers{} && accept(Mark::RightParenthesis)) return out;    // (a type that is void)
         if (d.type->is_void()) unit_.diagnostics.error(d.at, 2182, "illegal use of 'void' type");
         ParameterDeclaration* const p = added(d.name, d.type, d.at);
         p->storage = s.storage;
@@ -723,7 +743,12 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
         changed.is_interrupt |= before->is_interrupt;
         if (now->rules == nullptr) changed.rules = before->rules;
         type.type = unit_.types.function(changed);
-        if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
+        // (measured with 1.52c and 2.0: in C each declaration must mean the same distance and convention, said or not)
+        const auto is_far = [&](const FunctionType& t) { return t.distance == Distance::Far || (t.distance == Distance::Default && unit_.target.far_code()); };
+        const bool is_the_same = unit_.target.is_cpp() || now->is_interrupt || before->is_interrupt ||
+                                 (is_far(*now) == is_far(*before) && convention_of(unit_, *now, d.name) == convention_of(unit_, *before, d.name));
+        if (!is_the_same) unit_.diagnostics.error(d.at, 2373, "'" + *d.name + "' : redefinition; different type modifiers");
+        else if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
         else f->type = type;
         if (s.storage == Storage::Static && f->storage != Storage::Static) f->storage = Storage::Static;
         f->is_implicit = false;
@@ -749,12 +774,17 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
         else known = nullptr;
     }
     const bool defines = s.storage != Storage::Extern;
+    // In 16 bits a C variable that is _pascal, by its own word or by /Gc, has a name like a _pascal function's.
+    const bool has_convention = unit_.target.is_16() && !unit_.target.is_cpp() && (!in_function || s.storage == Storage::Extern);
+    const Convention convention = d.of_name != Convention::Default ? d.of_name : unit_.target.convention;
+    const Name link_name = has_convention && convention == Convention::Pascal ? unit_.arena.name(upper_case(*d.name)) : nullptr;
     if (known != nullptr) {
         auto* v = as<VariableDeclaration>(known);
         const bool may_be_again = v != nullptr && (!in_function || s.storage == Storage::Extern);
         if (!may_be_again) {
             unit_.diagnostics.error(d.at, v != nullptr && v->kind == DeclarationKind::Parameter ? 2082 : 2086, "'" + *d.name + "' : redefinition");
         } else {
+            if (has_convention && v->link_name != link_name) unit_.diagnostics.error(d.at, 2373, "'" + *d.name + "' : redefinition; different type modifiers");
             if (goes_with(v, d.type, d.name, d.at)) v->type = expressions_.merged(v->type, d.type);
             if (s.storage == Storage::Static) v->storage = Storage::Static;
             else if (defines && v->storage == Storage::Extern) v->storage = Storage::None;
@@ -769,6 +799,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     }
     auto* v = make<VariableDeclaration>(d.at);
     v->name = d.name;
+    v->link_name = link_name;
     v->type = d.type;
     v->storage = s.storage;
     // In C++ a constant outside functions is the file's own, unless extern was said.
@@ -862,6 +893,8 @@ void Parser::parse_function_definition(const Specifiers& s, Declarator& d) {
     f->parameters = d.parameters;
     f->old_style = d.old_style;
     f->options = options_;
+    // (each file that has it may bring its own: the linker keeps one. In a rebuild the functions stay in their order.)
+    if (!unit_.target.is_cpp() && f->is_inline && f->storage != Storage::Static && !(unit_.target.in_omf && !unit_.target.is_16())) f->attributes.is_common = true;
     const auto placed = std::ranges::find(placed_, f->name, &Placed::function);
     if (placed != placed_.end()) f->segment = placed->segment;
     else if (f->segment == nullptr) f->segment = code_segment_;

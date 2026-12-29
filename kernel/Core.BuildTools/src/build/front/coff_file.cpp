@@ -1,6 +1,8 @@
 // The object file of 32-bit code: COFF as Visual C++ writes it.
 #include <algorithm>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -287,8 +289,46 @@ private:
     std::vector<std::pair<std::size_t, const FunctionLines*>> line_places_;     // where the table names the place of their lines in the file
 };
 
+// The sections as Visual C++ orders them, since LINK puts those of a program in the order it meets them: directives, what the run-time library looks through,
+// constants, data, data with names of its own (the last one first), then code and what is there once only, as the functions came.
+ObjectFile in_usual_order(ObjectFile file) {
+    using Section = ObjectFile::Section;
+    const auto place = [&](int n) {
+        const Section& s = file.sections[static_cast<std::size_t>(n)];
+        const int last_first = -n, behind_all = std::numeric_limits<int>::max() / 2;
+        if (s.kind == Section::Kind::Directives) return std::pair(0, n);
+        if (s.is_common || s.belongs_to >= 0 || s.kind == Section::Kind::Code) return std::pair(6, s.turn != 0 ? s.turn : behind_all + n);
+        if (s.kind == Section::Kind::Debug) return std::pair(7, n);
+        if (s.kind == Section::Kind::Zero) return std::pair(5, n);
+        if (!s.name.starts_with('.')) return std::pair(4, last_first);
+        if (s.name.starts_with(".data")) return std::pair(3, n);
+        return std::pair(s.name.starts_with(".rdata") ? 2 : 1, n);
+    };
+    std::vector<int> order(file.sections.size()), now(file.sections.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::sort(order, {}, place);
+    std::vector<Section> sections;
+    for (const int n : order) {
+        now[static_cast<std::size_t>(n)] = static_cast<int>(sections.size());
+        sections.push_back(std::move(file.sections[static_cast<std::size_t>(n)]));
+    }
+    const auto follow = [&](int& section) {
+        if (section >= 0) section = now[static_cast<std::size_t>(section)];
+    };
+    for (Section& s : sections) {
+        follow(s.belongs_to);
+        for (ObjectFile::Reference& r : s.references) follow(r.section);
+    }
+    for (ObjectFile::Symbol& s : file.symbols) follow(s.section);
+    file.sections = std::move(sections);
+    return file;
+}
+
 }  // namespace
 
-std::vector<std::uint8_t> ObjectFile::as_coff() const { return Coff(*this).run(); }
+std::vector<std::uint8_t> ObjectFile::as_coff() const {
+    const ObjectFile file = in_usual_order(*this);
+    return Coff(file).run();
+}
 
 }  // namespace cb::build::front
