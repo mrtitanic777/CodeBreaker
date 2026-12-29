@@ -11,13 +11,17 @@
 #include <utility>
 
 #include "build/compare/compiler_compare.hpp"
+#include "build/library_routines32.hpp"
+#include "build/own_compiler.hpp"
 #include "build/tools.hpp"
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 #include "core/unicorn_api.hpp"
 #include "symbols/libraries/coff.hpp"
 #include "toolchain/microsoft_switches.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 
 namespace cb::build::compare {
 
@@ -618,6 +622,36 @@ Bytes code_outside(const Outside& o) {
     return c;
 }
 
+// The routines of the C library that code of 32 bits calls, as they are in memory: a jump to each first, in the order of the names.
+const std::vector<std::string>& library_names() {
+    static const std::vector<std::string> names = {"__allmul", "__alldiv", "__allrem", "__aulldiv", "__aullrem", "__allshl", "__allshr", "__aullshr", "__ftol", "__chkstk", "__alloca_probe", "_memset", "_memcpy", "_strcpy"};
+    return names;
+}
+constexpr std::string_view kStrings =
+    "_memset:\n    push edi\n    mov edi, [esp+8]\n    mov eax, [esp+12]\n    mov ecx, [esp+16]\n    rep stosb\n    mov eax, [esp+8]\n    pop edi\n    ret\n"
+    "_memcpy:\n    push esi\n    push edi\n    mov edi, [esp+12]\n    mov esi, [esp+16]\n    mov ecx, [esp+20]\n    rep movsb\n    mov eax, [esp+12]\n    pop edi\n    pop esi\n    ret\n"
+    "_strcpy:\n    push esi\n    push edi\n    mov edi, [esp+12]\n    mov esi, [esp+16]\n.next:\n    lodsb\n    stosb\n    test al, al\n    jnz .next\n    mov eax, [esp+12]\n    pop edi\n    pop esi\n    ret\n";
+constexpr std::uint32_t kLibraryAt = 0x4F0000, kJump = 5;
+const Bytes& library_code() {
+    static const Bytes code = [] {
+        std::string jumps;
+        std::set<std::string> names = {"codebreaker_divide"};
+        for (const std::string& name : library_names()) {
+            if (kStrings.find(name + ":") == std::string_view::npos) names.insert(name);
+            jumps += "    jmp near " + name + "\n";
+        }
+        const std::string source = std::format("org {}\n", kLibraryAt) + text::replace_all(library_routines32_source(names), "segment _TEXT use32 class=CODE align=16\n", jumps) + std::string(kStrings);
+        x86asm::Request request;
+        request.cwd = "C:/t";
+        request.args = {"-f", "bin", "-w-all", "-o", "t.bin", "t.asm"};
+        request.files["C:/t/t.asm"] = Bytes(source.begin(), source.end());
+        const auto made = x86asm::assemble(request);
+        if (made.files.empty()) throw Error("the library's routines are not assembled: " + made.messages);
+        return made.files.begin()->second;
+    }();
+    return code;
+}
+
 // One side: an object's sections laid out and called into.
 class Side {
 public:
@@ -640,6 +674,16 @@ public:
         Bytes memory;
         std::string failed;
     };
+    // What is at the name.
+    std::vector<std::uint32_t> words(const std::string& name, std::size_t many) {
+        const auto at = symbols_.find(name);
+        if (at == symbols_.end()) throw Error("no " + name);
+        Bytes all(4 * many);
+        emu::unicorn::check(emu::unicorn::api().uc_mem_read(engine_.get(), at->second, all.data(), all.size()), "uc_mem_read");
+        std::vector<std::uint32_t> out;
+        for (std::size_t i = 0; i < many; ++i) out.push_back(get32(all, 4 * i));
+        return out;
+    }
     After call(const RandomFunctions::Function& f, const std::vector<std::uint32_t>& arguments) {
         After out;
         const auto& uc = emu::unicorn::api();
@@ -713,6 +757,9 @@ private:
             others.emplace(o.linked, next);
             next = (next + static_cast<std::uint32_t>(code.size()) + 15) & ~15u;
         }
+        emu::unicorn::check(uc.uc_mem_write(engine_.get(), kLibraryAt, library_code().data(), library_code().size()), "uc_mem_write");
+        for (std::size_t i = 0; i < library_names().size(); ++i) others.emplace(library_names()[i], kLibraryAt + kJump * static_cast<std::uint32_t>(i));
+        others.emplace("__fltused", kLibraryAt);
         for (const auto& s : object.symbols())
             if (s && s->sec > 0 && s->cls == 2) symbols_[s->name] = placed.at(static_cast<std::size_t>(s->sec) - 1) + s->value;
         for (std::size_t i = 0; i < object.sections().size(); ++i) {
@@ -747,6 +794,14 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
         why = microsoft_object(microsoft, folder, "r.c", switches);
         return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
     }
+    if (maker == MadeBy::OwnFront) {
+        std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
+        for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
+        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder);
+        if (made.exit_code == 0) return fs::read_file(folder / "r.obj");
+        why = made.out;
+        return {};
+    }
     std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
     std::map<std::string, std::string> environment;
     if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
@@ -766,33 +821,37 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
 }
 
 // Every call done by both; where they part.
-Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft);
+// `judged_by`: the other one's switches.
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by, std::string_view judged_by);
 
 }  // namespace
 
 RandomFunctions random_functions(std::uint32_t seed, Level level) { return Maker(seed, level).run(); }
 
-Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
-    const Verdict said = beside(program, switches, judge, keep, microsoft);
+Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy ours) {
+    const Verdict said = beside(program, switches, judge, keep, microsoft, ours, switches);
     if (said.differs.empty() || judge != MadeBy::Microsoft) return said;
     // (Visual C++ 2.0 has faults of its own: it shifts a byte whose upper bits it has not made)
-    const Verdict third = beside(program, switches, MadeBy::OpenWatcom, keep, microsoft);
+    Verdict third = beside(program, switches, MadeBy::OpenWatcom, keep, microsoft, ours, switches);
+    // (Open Watcom's object may be one that is not understood here; or it has faults, too)
+    if (!third.differs.empty() || !third.not_judged.empty()) third = beside(program, switches, MadeBy::Microsoft, keep, microsoft, ours, "/Od");
     return third.differs.empty() && third.not_judged.empty() ? Verdict{{}, "Microsoft's is alone: " + said.differs} : said;
 }
 
 namespace {
 
-Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by, std::string_view judged_by) {
     const auto object = [&](MadeBy maker, std::string& why) {
-        if (keep.empty()) return compiled(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, why);
-        const std::filesystem::path folder = keep / (maker == MadeBy::Own ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
+        const std::string_view with = maker == judge ? judged_by : switches;
+        if (keep.empty()) return compiled(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft, why);
+        const std::filesystem::path folder = keep / (maker == made_by ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
         std::filesystem::create_directories(folder);
-        return compiled(program, switches, maker, folder, microsoft, why);
+        return compiled(program, with, maker, folder, microsoft, why);
     };
     std::string why;
     const Bytes theirs = object(judge, why);
     if (!why.empty()) return {{}, "the other one's is not compiled: " + why + "\n"};
-    const Bytes ours = object(MadeBy::Own, why);
+    const Bytes ours = object(made_by, why);
     if (!why.empty()) return {"not compiled: " + why + "\n", {}};
     std::optional<Side> a, b;
     try {
@@ -827,5 +886,24 @@ Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy
 }
 
 }  // namespace
+
+RunResult32 run_program_32(const std::string& source, std::size_t results, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, bool all_to_one_generator) {
+    RandomFunctions program;
+    program.source = source;
+    program.all_to_one_generator = all_to_one_generator;
+    std::string why;
+    const Bytes object = compiled(program, switches, maker, folder, microsoft, why);
+    if (!why.empty()) return {{}, "not compiled: " + why};
+    try {
+        Side side(object, std::uint8_t{0x5A});
+        RandomFunctions::Function start;
+        start.name = "start";
+        start.result = 0;
+        const Side::After after = side.call(start, {});
+        return {after.failed.empty() ? side.words("_results", results) : std::vector<std::uint32_t>{}, after.failed};
+    } catch (const Error& e) {
+        return {{}, e.what()};
+    }
+}
 
 }  // namespace cb::build::compare

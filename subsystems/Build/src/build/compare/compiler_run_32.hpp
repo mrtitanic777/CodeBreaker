@@ -40,6 +40,15 @@ RandomFunctions random_functions(std::uint32_t seed, Level level);
 
 // The functions compiled by both and called one after the other. `judge`: the other one (`microsoft`: the folder of Visual C++ 2.0).
 // `keep`: a folder the files of both are left in (own, watcom, microsoft); empty: nowhere.
-Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {});
+// `ours`: Own, or OwnFront.
+Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {},
+                      MadeBy ours = MadeBy::Own);
+
+// A program with `unsigned results[calls]` and `void start(void)` compiled by one of them, run, and its results.
+struct RunResult32 {
+    std::vector<std::uint32_t> results;
+    std::string failed;   // why there are none
+};
+RunResult32 run_program_32(const std::string& source, std::size_t results, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft = {}, bool all_to_one_generator = false);
 
 }  // namespace cb::build::compare
