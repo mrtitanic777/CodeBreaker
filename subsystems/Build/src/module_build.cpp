@@ -94,7 +94,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
             const std::vector<std::string> c(c_functions.begin(), c_functions.end());
             say(log, std::format("{}: running {} functions rebuilt from C beside the original's", b.name, c.size()));
             std::vector<std::pair<std::string, std::string>> not_run;
-            OrderedMap<std::string, std::string> differ = gate(path, folder, c, *m16, &not_run);
+            OrderedMap<std::string, std::string> differ = gate(path, folder, c, *m16, &not_run, &b.checked);
             std::vector<std::pair<std::string, std::string>> failed;
             for (const auto& nw : not_run) {
                 if (nw.second.starts_with("the checker failed")) failed.push_back(nw);
@@ -124,6 +124,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                     say(log, std::format("{}: the call-contract check FAILED: {}", b.name, *b.contract_error));
                 }
             }
+            for (const auto& [name, why] : differ) b.checked.erase(name);
             if (s.cache != nullptr) {
                 std::set<std::string> all(c.begin(), c.end());
                 if (gated) {

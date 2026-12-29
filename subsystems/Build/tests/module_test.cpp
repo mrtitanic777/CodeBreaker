@@ -413,6 +413,28 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     CB_CHECK(mt_has(report, "resources   the original has none"));
 });
 
+// A function found the same on inputs that never ran a part of it is told apart from one that was run whole, the least run first.
+CB_TEST("build.module.report_tells_how_much_of_each_function_was_run", [] {
+    fs::ScopedTempDir dir("cb-module");
+    mt_write(dir.path() / "orig.dll", Bytes(1000, 1));
+    mt_write(dir.path() / "built.dll", Bytes(500, 1));
+    Built b(dir.path() / "orig.dll", "ne");
+    b.image = dir.path() / "built.dll";
+    CB_CHECK(!mt_has(b.report(), "checked"));   // (no gate ran: nothing is claimed)
+    b.checked = {{"whole", "paths 2 (all), ran 20 of 20 instructions, 2 of 2 calls"}};
+    CB_CHECK(mt_has(b.report(), "1 functions' C did what the original does: 1 with every instruction of the original run"));
+    CB_CHECK(!mt_has(b.report(), "NOT WHOLLY CHECKED"));
+    b.checked["most"] = "paths 9, ran 199 of 200 instructions, 5 of 5 calls";
+    b.checked["little"] = "paths 2 (all), ran 40 of 823 instructions, 2 of 44 calls; not run: 1200";
+    b.checked["silent"] = "";   // (a verdict that does not say how much ran is not one that all did)
+    const std::string report = b.report();
+    CB_CHECK(mt_has(report, "4 functions' C did what the original does: 1 with every instruction of the original run"));
+    CB_CHECK(mt_has(report, "3 NOT WHOLLY CHECKED: part of the original was never run (2 of them less than half of it)"));
+    CB_CHECK(mt_has(report, "silent 0%, little 4%, most 99%"));
+    for (int i = 0; i < 100; ++i) b.checked[std::format("f{}", i)] = "ran 9 of 10 instructions, 0 of 0 calls";
+    CB_CHECK(mt_has(b.report(), "and 43 more: checked.txt in the build's folder"));
+});
+
 CB_TEST("build.module.check_compares_format_exports_and_imports", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "orig.dll", Bytes(64, 1));
@@ -502,7 +524,7 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
         std::vector<GateResult> out;
         for (const std::string& n : names) {
             out.push_back({n, n == "differs" ? GateResult::Verdict::Divergent : n == "unsure" ? GateResult::Verdict::Inconclusive : GateResult::Verdict::Same,
-                           n == "differs" ? "returns 2, the original 1" : n == "unsure" ? "the checker failed: x" : ""});
+                           n == "differs" ? "returns 2, the original 1" : n == "unsure" ? "the checker failed: x" : "ran 1 of 2 instructions"});
         }
         return out;
     };
@@ -518,7 +540,10 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
     CB_CHECK_EQ(not_run[0].first, "unsure");
     // again: the two verdicts are kept (and the divergence comes back with its reason), only the one with none is run
     checked = 0;
-    const auto second = builder.gate(dir.path() / "orig.dll", dir.path(), names, m, &not_run);
+    std::map<std::string, std::string> passed;
+    const auto second = builder.gate(dir.path() / "orig.dll", dir.path(), names, m, &not_run, &passed);
+    CB_CHECK_EQ(passed.size(), 1u);   // (what a kept verdict was given on is kept with it)
+    CB_CHECK_EQ(passed.at("same"), "ran 1 of 2 instructions");
     CB_CHECK_EQ(checked, 1);
     CB_CHECK_EQ(second.at("differs"), "returns 2, the original 1");
     // the build records which functions it ran; with a verdict kept for each of them the module is built once

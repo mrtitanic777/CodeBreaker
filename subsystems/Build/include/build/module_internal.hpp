@@ -357,4 +357,14 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
 // A function's C with its far pointers volatile, loaded where they are used; nothing where it has none.
 std::optional<std::string> late_pointers(const std::string& text);
 
+// How much of the original ran on the inputs a function was found the same on. Not told: none of it.
+struct Checked {
+    std::string name;
+    std::uint64_t ran = 0, instructions = 0;
+    double share() const { return instructions == 0 ? 0.0 : static_cast<double>(ran) / static_cast<double>(instructions); }
+    bool whole() const { return instructions != 0 && ran >= instructions; }
+};
+// Built::checked, the least run first; the same share by name.
+std::vector<Checked> least_run_first(const std::map<std::string, std::string>& checked);
+
 }  // namespace cb::build::module::internal
