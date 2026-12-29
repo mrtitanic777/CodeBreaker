@@ -671,3 +671,25 @@ CB_TEST("front_link.the_address_of_an_import_is_not_that_of_the_programs_own_fun
         CB_CHECK(f.read("t.exe").find("d.dll") != std::string::npos);
     }
 });
+
+// (measured with Visual C++ 1.52c)
+CB_TEST("front_link.far_data_of_more_than_64_kb_takes_several_segments", [] {
+    const Folder f("huge");
+    const auto segments = [&](const char* text) {
+        f.write("a.c", text);
+        f.run({"/c", "/AM", "/G2s", "/Ox", "a.c"}, 0, Bits::Sixteen);
+        const std::string object = f.read("a.obj");
+        int count = 0;
+        while (object.find("\x07" "A" + std::to_string(5 + count) + "_DATA") != std::string::npos) ++count;
+        return count;
+    };
+    CB_CHECK_EQ(segments("char _huge v[70000L] = { 1 };\n"), 2);
+    CB_CHECK_EQ(segments("char _huge v[70000L] = { 1 }; int _far w[5] = { 1 };\n"), 2);         // (behind the first one's rest)
+    CB_CHECK_EQ(segments("char _far a[40000U] = {1}; char _far b[30000] = {2}; char _far c[100] = {3};\n"), 2);
+    CB_CHECK_EQ(segments("int _huge v[65536L] = { 1 }; int _far w = 1;\n"), 3);
+    f.write("a.c", "struct S { char a[3]; } _huge v[50000L] = {{1}};\n");
+    CB_CHECK(f.run({"/c", "/AM", "a.c"}, 2, Bits::Sixteen).find("error C2900: 'v' : huge array cannot be aligned to segment boundary") != std::string::npos);
+    // (1.52c makes a wrong address of it)
+    f.write("a.c", "extern char _huge v[70000L];\nchar _huge *p = &v[66000L];\n");
+    CB_CHECK(f.run({"/c", "/AM", "a.c"}, 2, Bits::Sixteen).find("a.c(2) : error") != std::string::npos);
+});
