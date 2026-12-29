@@ -132,8 +132,21 @@ static void FuncDefn( FrontRun& front, SYMPTR sym )
             front.cvars.TargetSwitches &= ~CGSW_X86_FLOATING_SS;
         }
     }
-    if( (front.cvars.TargetSwitches & CGSW_X86_MSVC) == 0       // (Microsoft's main is as any function)
-      && ( strcmp( front.cvars.CurFunc->name, "main" ) == 0
+#if _CPU == 386
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+        /*
+         * CodeBreaker: /Gz and /Gr leave Microsoft's main as it is, and /Gr makes WinMain stdcall
+         */
+        if( (sym->mods & MASK_LANGUAGES) == 0 ) {
+            if( strcmp( front.cvars.CurFunc->name, "main" ) == 0 || strcmp( front.cvars.CurFunc->name, "wmain" ) == 0 ) {
+                sym->mods |= FLAG_CDECL;
+            } else if( strcmp( front.cvars.CurFunc->name, "WinMain" ) == 0 && front.callinfo.DftCallConv == &FastcallInfo( front ) ) {
+                sym->mods |= FLAG_STDCALL;
+            }
+        }
+    } else
+#endif
+    if( ( strcmp( front.cvars.CurFunc->name, "main" ) == 0
       || strcmp( front.cvars.CurFunc->name, "wmain" ) == 0 ) ) {
         sym->mods &= ~MASK_LANGUAGES;  // Turn off any language flags
         sym->mods |= FLAG_WATCALL;     // Turn on __watcall calling convention for main

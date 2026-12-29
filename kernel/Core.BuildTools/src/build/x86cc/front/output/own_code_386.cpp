@@ -165,8 +165,9 @@ private:
         const aux_info* inf = FindInfo( front_, &sym, handle );
         if( inf->code != NULL ) throw NotTaken( "a call made in place" );
         const bool caller_pops = ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
-        const bool fastcall = inf == &FastcallInfo( front_ );
-        if( !fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
+        const bool of_fastcall = inf == &FastcallInfo( front_ ) || ( inf == &DefaultInfo( front_ ) && front_.callinfo.DftCallConv == &FastcallInfo( front_ ) );
+        const bool fastcall = of_fastcall && !VarFunc( front_, &sym );
+        if( !of_fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
         if( !HW_CSubset( inf->save, HW_EBX ) || !HW_CSubset( inf->save, HW_ESI ) || !HW_CSubset( inf->save, HW_EDI ) || !HW_CSubset( inf->save, HW_EBP ) )
             throw NotTaken( "a function that keeps fewer registers" );
         if( !HW_CSubset( inf->save, HW_ESP ) ) throw NotTaken( "a function that leaves ESP elsewhere" );

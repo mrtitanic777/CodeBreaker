@@ -103,7 +103,7 @@ public:
 private:
     void placed( Record& r, void* symbol )
     {
-        out_.places.push_back( { out_.symbols.size() + 2 + r.bytes.size(), symbol } );
+        out_.places.push_back( { out_.symbols.size() + 2 + r.bytes.size(), own_debug_symbol( *front_.back, symbol ) } );
         r.u32( 0 ).u16( 0 );
     }
     void data( SYM_HANDLE h )
