@@ -259,6 +259,25 @@ static int DoSignedOp( FrontRun& front, TREEPTR op1, TREEPTR tree, TREEPTR op2 )
 }
 
 
+static uint_32 UnsignedOperand( TREEPTR tree, uint_32 value )
+/************************************************************
+ * An operand as the operation on unsigned numbers sees it: with a 16-bit int,
+ * the -16 in -16 / 1000u is 65520, though its leaf still holds 32 bits of -16.
+ */
+{
+    DATA_TYPE       oper_type;
+
+    if( tree->op.opr == OPR_CMP ) {
+        oper_type = tree->op.u2.compare_type->decl_type;
+    } else {
+        oper_type = tree->u.expr_type->decl_type;
+    }
+    if( oper_type == TYP_UINT )
+        return( static_cast<target_uint>(value) );
+    return( value );
+}
+
+
 static int DoUnSignedOp( FrontRun& front, TREEPTR op1, TREEPTR tree, TREEPTR op2 )
 /***************************************************************/
 {
@@ -270,9 +289,12 @@ static int DoUnSignedOp( FrontRun& front, TREEPTR op1, TREEPTR tree, TREEPTR op2
     left = 0;
     const_type = tree->u.expr_type->decl_type;
     if( op1 != NULL ) {
-        left = op1->op.u2.ulong_value;
+        left = UnsignedOperand( tree, op1->op.u2.ulong_value );
     }
     right = op2->op.u2.ulong_value;
+    if( tree->op.opr != OPR_LSHIFT && tree->op.opr != OPR_RSHIFT ) {
+        right = UnsignedOperand( tree, right );
+    }
     if( tree->op.opr == OPR_CMP ) {
         switch( tree->op.u1.cc ) {
         case CC_EQ:

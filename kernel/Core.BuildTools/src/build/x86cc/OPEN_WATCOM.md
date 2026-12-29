@@ -28,6 +28,8 @@ The same in `FoldMod` for numbers with a sign: each constant is taken as a numbe
 so that `int a = -1; unsigned b = 3; return a / b;` divided 0xFFFFFFFF by 3 and stopped with a divide error (seen with 16 bits only).
 `codegen/tree/treefold.cpp` (`FindBase`): `==` and `!=` left out conversions that change the sign also below one that makes the number wider
 (`a == (signed char)b` with two `unsigned char` was `a == b`).
+`front/expr/cfold.cpp` (`UnsignedOperand`): with a 16-bit `int` a negative constant beside an unsigned one was taken with 32 bits (`65520U == -16` was 0,
+`-16 / 1000U` was 35127).
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 

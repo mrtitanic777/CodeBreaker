@@ -274,6 +274,36 @@ CB_TEST("compiler_run.a_comparison_for_equality_keeps_the_sign_that_is_made_wide
     }
 });
 
+// (Open Watcom's front end, which our own generator has its C from too, took -16 with 32 bits)
+CB_TEST("compiler_run.a_negative_constant_beside_an_unsigned_one_has_16_bits", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far equal(void) { return 65520U == -16; }\n"
+        "int _far less(void) { return -16 < 65521U; }\n"
+        "unsigned _far divided(void) { return -16 / 1000U; }\n"
+        "unsigned _far rest(void) { return (signed char)-16 % 7U; }\n"
+        "unsigned _far shifted(void) { return (unsigned)-16 >> 4; }\n"
+        "unsigned long _far of_long(void) { return -16 / 1000UL; }\n"
+        "unsigned results[7] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = equal();\n"
+        "    results[1] = less();\n"
+        "    results[2] = divided();\n"
+        "    results[3] = rest();\n"
+        "    results[4] = shifted();\n"
+        "    r = of_long(); results[5] = (unsigned)r; results[6] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"equal()", "less()", "divided()", "rest()", "shifted()", "of_long() low", "of_long() high"};
+    const std::vector<std::uint16_t> right{1, 1, 65, 0, 0x0FFF, 0x8937, 0x0041};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);
