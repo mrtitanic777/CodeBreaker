@@ -371,8 +371,8 @@ struct Services {
     std::function<ReadableNames(const std::filesystem::path& module)> readable_names;
 
     // ---- the checks
-    // An exported function of a module loaded in the emulator, called with zero arguments.
-    std::function<CallOutcome(const std::filesystem::path& module, std::string_view kind, const definitions::Export&)> call_export;
+    // An exported function of a module loaded in the emulator, called with zero arguments. `beside`: the folder of the original, where the modules it imports from may lie.
+    std::function<CallOutcome(const std::filesystem::path& module, std::string_view kind, const definitions::Export&, const std::filesystem::path& beside)> call_export;
     // The gate: the named functions of a 16-bit build run beside the original's, every call out answered alike on both sides.
     std::function<std::vector<GateResult>(const std::filesystem::path& module, const std::filesystem::path& folder,
                                           const std::vector<std::string>& names)>

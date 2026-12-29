@@ -29,6 +29,8 @@ public:
 
     std::optional<std::uint32_t> stack_bytes(std::string_view dll, std::string_view name);
     std::optional<std::int64_t> argc(std::string_view dll, std::string_view name);
+    // The same of a module that lies in `folder`, read from its code: for one the corpus has not got. `name` may be a number: "#22".
+    std::optional<std::int64_t> argc_in(const std::filesystem::path& folder, std::string_view dll, std::string_view name);
     std::optional<std::uint32_t> header_bytes(std::string_view name);
     // Bytes the function at `rva` of a PE module removes (read from its returns).
     std::optional<std::uint32_t> pe_function_pop(const std::filesystem::path& module, std::uint32_t rva);

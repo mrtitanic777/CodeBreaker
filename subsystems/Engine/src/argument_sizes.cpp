@@ -309,6 +309,27 @@ std::optional<std::int64_t> ArgumentSizes::argc(std::string_view dll, std::strin
     return n ? std::optional<std::int64_t>(*n) : std::nullopt;
 }
 
+std::optional<std::int64_t> ArgumentSizes::argc_in(const stdfs::path& folder, std::string_view dll, std::string_view name) {
+    std::optional<std::uint32_t> bytes;
+    for (const std::string_view ext : aa::module_extensions()) {
+        const std::string wanted = kit_lower(aa::stem(dll)) + std::string(ext);
+        stdfs::path file;
+        std::error_code failed;
+        for (const stdfs::directory_entry& e : stdfs::directory_iterator(folder, failed))
+            if (kit_lower(fs::to_text(e.path().filename())) == wanted) file = e.path();
+        if (file.empty()) continue;
+        try {
+            const formats::pe::ExportTable exports = formats::pe::Image::open(file).export_table();
+            for (const formats::pe::ExportSymbol& x : exports.symbols)
+                if (!x.forward && (name.starts_with('#') ? name.substr(1) == std::to_string(x.ordinal) : x.name == name)) bytes = pe_function_pop(file, x.rva);
+        } catch (const FormatError&) {   // (not a 32-bit module: another may have the name)
+            continue;
+        }
+        break;
+    }
+    return bytes && *bytes % 4 == 0 ? std::optional<std::int64_t>(*bytes / 4) : std::nullopt;
+}
+
 std::optional<std::uint32_t> ArgumentSizes::header_bytes(std::string_view name) {
     std::lock_guard hold(impl_->lock);
     return impl_->m32().header_bytes(name);
