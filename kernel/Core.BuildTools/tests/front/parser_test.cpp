@@ -182,3 +182,23 @@ CB_TEST("front_parser.a_constant_of_cpp_is_its_value", [] {
     CB_CHECK_EQ(Reading("const int n = 5; int f(int x) { switch (x) { case n: return 1; } return *&n; }", cpp).said(), std::string());
     CB_CHECK(Reading("const int n = 5; int a[n];").said().find("error") != std::string::npos);     // (not in C)
 });
+
+CB_TEST("front_parser.interrupt_is_part_of_a_functions_type", [] {
+    const auto is_interrupt = [](const std::string& source, const char* name) {
+        const Reading r(source);
+        for (const Declaration* d : r.unit.file_scope->all()) {
+            const auto* v = as<ValueDeclaration>(d);
+            if (v == nullptr || *v->name != name) continue;
+            const Type* t = v->type.type;
+            if (const auto* p = as<PointerType>(t)) t = p->to.type;
+            const auto* f = as<FunctionType>(t);
+            return f != nullptr && f->is_interrupt && r.said().empty();
+        }
+        return false;
+    };
+    CB_CHECK(is_interrupt("void _far _interrupt h(void);", "h"));
+    CB_CHECK(is_interrupt("void (_far _interrupt *p)(void);", "p"));
+    CB_CHECK(is_interrupt("typedef void _interrupt _far H(void); H *p;", "p"));
+    CB_CHECK(is_interrupt("void _far _interrupt h(void); void _far h(void) { }", "h"));
+    CB_CHECK(!is_interrupt("void (_far *p)(void);", "p"));
+});
