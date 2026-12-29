@@ -146,6 +146,9 @@ struct FunctionDeclaration : ValueDeclaration {
         bool optimizes = true;
         bool checks_stack = true;
         bool keeps_frame = false;
+        bool expands_by_itself = true;      // /Ob2 may put it in the place of its calls
+        bool expands_recursion = false;     // #pragma inline_recursion, inline_depth: for the calls written in it
+        int inline_depth = 8;
     } options;
     Position end;                           // its last }
     bool drops_float = false;               // a statement of it calls for a floating number and does nothing with it
