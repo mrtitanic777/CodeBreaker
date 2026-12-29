@@ -156,6 +156,19 @@ CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
 });
 
+// A double that an innermost loop works on is on the coprocessor's stack there, but with /Op, across a call, and where an exception may want it.
+CB_TEST("front_lower_whole.a_loop_keeps_its_floats_on_the_stack", [] {
+    const auto keeps = [](const std::string& source, const std::vector<std::string>& how) { return made_of(source, how).holds({0xD9, 0xC0, 0xD8, 0xC9}); };      // fld st(0); fmul st,st(1)
+    const std::string square = "double f(double x, int n) { while (n > 0) { x = x * x; n--; } return x; }";
+    CB_CHECK(keeps(square, {"/O2"}) && keeps(square, {"/O1"}) && keeps(square, {"/Ox"}));
+    CB_CHECK(!keeps(square, {"/O2", "/Op"}) && !keeps(square, {"/Od"}));
+    CB_CHECK(!keeps("int g(int); double f(double x, int n) { while (n > 0) { x = x * x; n = g(n); } return x; }", {"/O2"}));
+    CB_CHECK(!keeps("double f(double a, int n) { volatile double x = a; while (n > 0) { x = x * x; n--; } return x; }", {"/O2"}));
+    CB_CHECK(!keeps("double f(double x, int n) { __try { while (n > 0) { x = x * x; n--; } } __except (1) { x = 0; } return x; }", {"/O2"}));
+    // (what is copied to memory is there)
+    CB_CHECK(!keeps("extern double g; double f(double x, int n) { while (n > 0) { x = x * x; g = x; n--; } return x; }", {"/O2"}));
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));

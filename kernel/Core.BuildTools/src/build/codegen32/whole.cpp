@@ -55,6 +55,7 @@ public:
         if (is_shortened_) {
             turn_loops(f_);
             step_addresses(f_);
+            loops_ = floats_to_keep(f_);
         }
         labels_ = f_.labels;
         exit_ = labels_++;
@@ -64,12 +65,16 @@ public:
         label(body);
         std::vector<std::pair<int, int>> lines;      // a label, the line it stands for
         const bool has_lines = !f_.gives_registers || f_.traced;
-        for (const Step& s : f_.body) {
+        for (std::size_t at = 0; at < f_.body.size(); ++at) {
+            const Step& s = f_.body[at];
             if (s.line != 0 && has_lines) {
                 lines.emplace_back(labels_++, s.line);
                 label(lines.back().first);
             }
+            for (const KeptFloats& k : loops_)
+                if (k.begin == at) begin_keeping(k);
             statement(s);
+            if (keeping_ != nullptr && keeping_->end == at) end_keeping(s.kind != Step::Kind::Jump);
         }
         if (f_.cpp_frame) handler_of_cpp();
         const std::size_t behind_handler = code_.size();
@@ -645,6 +650,7 @@ private:
     // --- places ---
     std::int32_t offset_of(const Node* n) const { return static_cast<std::int32_t>(n->value) + (n->local < 0 ? 0 : offsets_[static_cast<std::size_t>(n->local)]); }
     Operand direct(const Node* a) const {
+        if (keeping_ != nullptr && a->op == Op::LocalAddress && std::ranges::find(keeping_->locals, a->local) != keeping_->locals.end()) throw std::logic_error("the place of a value that is on the stack");
         if (a->op == Op::Add) return above(direct(a->a), static_cast<std::int32_t>(a->b->value));
         if (a->op == Op::LocalAddress) {
             Operand o = frame(offset_of(a));
@@ -1152,6 +1158,104 @@ private:
         floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, pops ? 3 : 2);
         if (pops) --depth_;
     }
+    // Where a variable is on the coprocessor's stack, from the top; -1: in memory.
+    int kept_at(const Node* n) const {
+        if (keeping_ == nullptr || n->a == nullptr || n->a->op != Op::LocalAddress || n->a->local < 0) return -1;
+        const auto k = std::ranges::find(keeping_->locals, n->a->local);
+        return k == keeping_->locals.end() ? -1 : depth_ - 1 - static_cast<int>(k - keeping_->locals.begin());
+    }
+    static std::uint8_t of_stack(int code, int at) { return static_cast<std::uint8_t>(0xC0 | code << 3 | at); }
+    // The top of the stack with something in memory or kept: fadd, fmul, fcom, fcomp, fsub, fsubr, fdiv, fdivr by `code`.
+    void with_operand(const Node* n, int code) {
+        if (const int at = n->op == Op::Load ? kept_at(n) : -1; at >= 0) return floating({0xD8, of_stack(code, at)});
+        const Operand o = is_float_leaf(n) ? float_leaf(n) : place(n->a);
+        release(o);
+        floating({static_cast<std::uint8_t>(n->type == Type::F32 ? 0xD8 : 0xDC)}, o, code);
+    }
+    // Whether it can be: its address may be worked out while the top waits.
+    bool is_operand(const Node* n) const { return is_float_leaf(n) || (is_shortened_ && n->op == Op::Load && is_float(n->type) && !loses(n)); }
+    void drop_top() { floating({0xDD, 0xD8}); }
+    void begin_keeping(const KeptFloats& k) {
+        for (std::size_t i = 0; i < k.locals.size(); ++i) {
+            const auto local = static_cast<std::size_t>(k.locals[i]);
+            if (k.is_set[i]) load_float(place_of(k.locals[i]), f_.locals[local].size == 4 ? Type::F32 : Type::F64);
+            else {
+                floating({0xD9, 0xEE});      // fldz
+                ++depth_;
+            }
+        }
+        keeping_ = &k;
+        ways_out_.clear();
+    }
+    Operand place_of(int local) {
+        Node* n = f_.make(Op::LocalAddress, Type::U32);
+        n->local = local;
+        return direct(n);
+    }
+    // All that is kept goes to its place. (The stack is as it was in front of this afterwards, for what follows in the loop.)
+    void store_kept(const KeptFloats& k) {
+        for (std::size_t i = k.locals.size(); i-- > 0;) {
+            const bool four = f_.locals[static_cast<std::size_t>(k.locals[i])].size == 4;
+            if (k.is_wanted[i]) floating({static_cast<std::uint8_t>(four ? 0xD9 : 0xDD)}, place_of(k.locals[i]), 3);
+            else drop_top();
+        }
+    }
+    void end_keeping(bool goes_on) {
+        const KeptFloats& k = *keeping_;
+        const int behind = labels_++;
+        keeping_ = nullptr;
+        depth_ -= static_cast<int>(k.locals.size());
+        // (the way out to what follows is the most frequent: last, it needs no jump)
+        if (goes_on) store_kept(k);
+        if (!ways_out_.empty()) {
+            if (goes_on) jump(behind);
+            for (const auto& [to, way] : ways_out_) {
+                label(way);
+                store_kept(k);
+                jump(to);
+            }
+            label(behind);
+        }
+    }
+    // Where a jump to `to` goes: out of the loop by way of storing what is kept.
+    int way_to(int to) {
+        if (keeping_ == nullptr || keeping_->labels.contains(to)) return to;
+        const auto known = std::ranges::find(ways_out_, to, &std::pair<int, int>::first);
+        if (known != ways_out_.end()) return known->second;
+        ways_out_.emplace_back(to, labels_++);
+        return ways_out_.back().second;
+    }
+    // x = x op b, or b op x, of a variable that is kept: done where it is.
+    bool change_kept(const Node* n) {
+        const Node* sum = bare_float(n->b);
+        if (!is_binary(sum->op) || !is_float(sum->type)) return false;
+        const Node *a = bare_float(sum->a), *b = bare_float(sum->b);
+        const auto is_it = [&](const Node* x) { return x->op == Op::Load && x->a->op == Op::LocalAddress && x->a->local == n->a->local; };
+        const bool first = is_it(a);
+        if (!first && !is_it(b)) return false;
+        const Node* other = first ? b : a;
+        if (is_it(other) || changes(other, n->a->local)) return false;
+        const int by = sum->op == Op::Add ? 0 : sum->op == Op::Mul ? 1 : sum->op == Op::Sub ? 4 : 6;
+        if (kept_at(n) == 0 && is_operand(other)) {
+            with_operand(other, by + (first || by < 2 ? 0 : 1));
+            return true;
+        }
+        floats(other);
+        const int code = by + (first && by > 1 ? 1 : 0);
+        floating({0xDE, of_stack(code, kept_at(n))});      // (faddp, fmulp, fsubrp, fsubp, fdivrp, fdivp)
+        --depth_;
+        return true;
+    }
+    static bool changes(const Node* n, int local) {
+        if (n == nullptr) return false;
+        if ((n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress && n->a->local == local) return true;
+        return changes(n->a, local) || changes(n->b, local) || changes(n->c, local) || std::ranges::any_of(n->arguments, [&](const Node* x) { return changes(x, local); });
+    }
+    // Without conversions that are no instruction: a float keeps all its digits but with /Op.
+    const Node* bare_float(const Node* n) const {
+        while (is_shortened_ && !f_.exact_floats && n->op == Op::Cast && is_float(n->type) && is_float(n->a->type)) n = n->a;
+        return n;
+    }
     void load_whole(const Operand& o, bool eight) {
         floating({static_cast<std::uint8_t>(eight ? 0xDF : 0xDB)}, o, eight ? 5 : 0);
         ++depth_;
@@ -1161,11 +1265,17 @@ private:
         store_float(frame(t), Type::F64, true);
         return t;
     }
-    bool can_wait_on_stack(const Node* b) const { return !loses(b) && depth_ < 6; }
+    // (in a loop that keeps some there it is known to be enough)
+    bool can_wait_on_stack(const Node* b) const { return !loses(b) && depth_ < (keeping_ == nullptr ? 6 : 7); }
     void floats(const Node* n) {
         switch (n->op) {
         case Op::Number: return load_float(float_leaf(n), n->type);
         case Op::Load: {
+            if (const int at = kept_at(n); at >= 0) {
+                floating({0xD9, of_stack(0, at)});
+                ++depth_;
+                return;
+            }
             const Operand o = place(n->a);
             release(o);
             return load_float(o, n->type);
@@ -1192,23 +1302,22 @@ private:
         }
     }
     void arithmetic_of_floats(const Node* n) {
-        const Node *a = n->a, *b = n->b;
-        if (commutes(n->op) && is_float_leaf(a) && !is_float_leaf(b)) std::swap(a, b);
+        const Node *a = bare_float(n->a), *b = bare_float(n->b);
+        if (commutes(n->op) && is_operand(a) && !is_operand(b) && (is_float_leaf(a) || !loses(b))) std::swap(a, b);
         const int code = n->op == Op::Add ? 0 : n->op == Op::Mul ? 1 : n->op == Op::Sub ? 4 : 6;      // (one more: the other way round)
-        const auto with = [&](const Operand& o, Type t, int c) { floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, c); };
-        if (is_float_leaf(b)) {
+        if (is_operand(b)) {
             floats(a);
-            return with(float_leaf(b), b->type, code);
+            return with_operand(b, code);
         }
-        if (is_float_leaf(a)) {
+        if (is_float_leaf(a) || (is_operand(a) && !loses(b))) {
             floats(b);
-            return with(float_leaf(a), a->type, code + 1);
+            return with_operand(a, code + 1);
         }
         floats(a);
         if (!can_wait_on_stack(b)) {
             const int t = float_aside();
             floats(b);
-            return with(frame(t), Type::F64, commutes(n->op) ? code : code + 1);
+            return floating({0xDC}, frame(t), commutes(n->op) ? code : code + 1);
         }
         floats(b);
         floating({0xDE, static_cast<std::uint8_t>(n->op == Op::Add ? 0xC1 : n->op == Op::Mul ? 0xC9 : n->op == Op::Sub ? 0xE9 : 0xF9)});
@@ -1362,6 +1471,13 @@ private:
         if (n->type == Type::Record) return {copy(n, wanted), kNoReg};
         if (n->a->op == Op::BitField) return {assign_bits(n, wanted), kNoReg};
         if (is_float(n->type)) {
+            if (kept_at(n) >= 0) {
+                if (!wanted && change_kept(n)) return {};
+                floats(n->b);
+                floating({0xDD, of_stack(wanted ? 2 : 3, kept_at(n))});
+                if (!wanted) --depth_;
+                return {};
+            }
             const Node* to = settled(n->a, 0);
             floats(n->b);
             const Operand o = place(to);
@@ -1585,18 +1701,18 @@ private:
         jump_if(c, to);
     }
     void compare_floats(const Node* n, int to, bool when) {
-        const Node *a = n->a, *b = n->b;
+        const Node *a = bare_float(n->a), *b = bare_float(n->b);
         Relation r = n->relation;
-        const auto with = [&](const Operand& o, Type t) {
-            floating({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, 3);
+        const auto with = [&](const Node* operand) {
+            with_operand(operand, 3);
             --depth_;
         };
-        if (is_float_leaf(b)) {
+        if (is_operand(b)) {
             floats(a);
-            with(float_leaf(b), b->type);
-        } else if (is_float_leaf(a)) {
+            with(b);
+        } else if (is_float_leaf(a) || (is_operand(a) && !loses(b))) {
             floats(b);
-            with(float_leaf(a), a->type);
+            with(a);
             r = codegen16::swapped(r);
         } else {
             floats(a);
@@ -1607,7 +1723,8 @@ private:
             } else {
                 const int t = float_aside();
                 floats(b);
-                with(frame(t), Type::F64);
+                floating({0xDC}, frame(t), 3);
+                --depth_;
             }
             r = codegen16::swapped(r);
         }
@@ -2123,6 +2240,10 @@ private:
     }
     void return_of(const Step& s) {
         if (s.value != nullptr) result(s.value);
+        if (keeping_ != nullptr)
+            for (std::size_t k = 0; k < keeping_->locals.size(); ++k)
+                if (s.value != nullptr && is_float(f_.result)) floating({0xDD, 0xD9});      // fstp st(1): the result stays
+                else drop_top();
         if (s.unwinds) {
             const bool there = s.value != nullptr && f_.result != Type::Void && !(f_.result == Type::Record && by_pointer());
             const bool eight = is_long(f_.result) || (f_.result == Type::Record && f_.result_size == 8);
@@ -2217,8 +2338,8 @@ private:
         switch (s.kind) {
         case Step::Kind::Evaluate: effects(s.value); break;
         case Step::Kind::Label: label(s.label); break;
-        case Step::Kind::Jump: jump(s.label); break;
-        case Step::Kind::Branch: branch(s.value, s.label, s.when); break;
+        case Step::Kind::Jump: jump(way_to(s.label)); break;
+        case Step::Kind::Branch: branch(s.value, way_to(s.label), s.when); break;
         case Step::Kind::Switch: choose_case(s); break;
         case Step::Kind::Return: return_of(s); break;
         case Step::Kind::SetScope: emit(Mop::Mov, frame(at_.scope), codegen32::number(s.label)); break;
@@ -2278,7 +2399,7 @@ private:
             break;
         }
         nothing_is_live();
-        if (depth_ != 0) throw std::logic_error("a float is left on the stack");
+        if (depth_ != (keeping_ == nullptr ? 0 : static_cast<int>(keeping_->locals.size()))) throw std::logic_error("a float is left on the stack");
         for (Waiting& w : waiting_) w.taken = false;
     }
 
@@ -2308,6 +2429,9 @@ private:
     bool apart_ = false;               // in a cleanup or a handler, which stand behind the function's own code
     RegSet live_ = 0, used_ = 0;
     int depth_ = 0;                    // the floats on the processor's stack
+    std::vector<KeptFloats> loops_;    // those that keep variables there
+    const KeptFloats* keeping_ = nullptr;           // ... the one that it is in
+    std::vector<std::pair<int, int>> ways_out_;     // ... a label outside, and where what is kept is stored for it
     int size_ = 0;                     // of the frame
     std::vector<int> offsets_;         // of each local from EBP
     std::vector<FramedCode::Place> rooms_;      // everything that has a place in the frame

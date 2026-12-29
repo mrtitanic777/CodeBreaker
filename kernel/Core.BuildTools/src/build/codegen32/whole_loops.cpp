@@ -243,6 +243,51 @@ struct Sum {
     }
 };
 
+struct Loop {
+    std::size_t begin = 0, end = 0;      // its label, and what leads back to it
+};
+// The shortest loop whose label is not in `done`.
+std::optional<Loop> shortest(const Function& f, const std::set<int>& done) {
+    std::map<int, std::size_t> labels;
+    std::map<int, Loop> loops;
+    for (std::size_t at = 0; at < f.body.size(); ++at) {
+        const Step& s = f.body[at];
+        if (s.kind == Kind::Label) labels[s.label] = at;
+        if (s.kind != Kind::Jump && s.kind != Kind::Branch) continue;
+        const auto to = labels.find(s.label);
+        if (to != labels.end() && !done.contains(s.label)) loops[s.label] = {to->second, at};
+    }
+    std::optional<Loop> best;
+    for (const auto& [label, loop] : loops)
+        if (!best || loop.end - loop.begin < best->end - best->begin) best = loop;
+    return best;
+}
+std::set<int> labels_in(const Function& f, const Loop& loop) {
+    std::set<int> inside;
+    for (std::size_t at = loop.begin; at <= loop.end; ++at)
+        if (f.body[at].kind == Kind::Label) inside.insert(f.body[at].label);
+    return inside;
+}
+// Whether it is come to at its beginning only, or by the jump in front of that, and nothing in it can go on elsewhere by an exception.
+bool has_one_way_in(const Function& f, const Loop& loop) {
+    const std::set<int> inside = labels_in(f, loop);
+    for (std::size_t at = 0; at < f.body.size(); ++at) {
+        const Step& s = f.body[at];
+        if (at >= loop.begin && at <= loop.end) {
+            if (s.kind != Kind::Evaluate && s.kind != Kind::Label && s.kind != Kind::Jump && s.kind != Kind::Branch && s.kind != Kind::Switch && s.kind != Kind::Return) return false;
+            continue;
+        }
+        if (std::ranges::any_of(s.cases, [&](const Case& c) { return inside.contains(c.label); })) return false;
+        const bool leads = s.kind == Kind::Jump || s.kind == Kind::Branch || s.kind == Kind::Switch || s.kind == Kind::EndCatch;
+        if (leads && inside.contains(s.label) && !(s.kind == Kind::Jump && at + 1 == loop.begin)) return false;
+    }
+    return true;
+}
+// The step in front of which stands what is done once: the loop's label, or the jump to its test.
+std::size_t way_in(const Function& f, const Loop& loop) {
+    return loop.begin > 0 && f.body[loop.begin - 1].kind == Kind::Jump && labels_in(f, loop).contains(f.body[loop.begin - 1].label) ? loop.begin - 1 : loop.begin;
+}
+
 class Stepper {
 public:
     explicit Stepper(Function& f) : f_(f) {}
@@ -251,17 +296,14 @@ public:
         one_by_one();
         // the innermost loops first: what is worked out in front of one is in the next one
         for (std::set<int> done;;) {
-            const std::optional<Loop> loop = shortest(done);
+            const std::optional<Loop> loop = shortest(f_, done);
             if (!loop) return;
             done.insert(f_.body[loop->begin].label);
-            if (can_be_changed(*loop)) step(*loop);
+            if (has_one_way_in(f_, *loop)) step(*loop);
         }
     }
 
 private:
-    struct Loop {
-        std::size_t begin = 0, end = 0;      // its label, and what leads back to it
-    };
     struct Use {
         Node** at;
         Sum sum;
@@ -277,38 +319,6 @@ private:
                 f_.body[at].value = f_.body[at].value->b;
                 f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(at), first);
             }
-    }
-    std::optional<Loop> shortest(const std::set<int>& done) const {
-        std::map<int, std::size_t> labels;
-        std::map<int, Loop> loops;
-        for (std::size_t at = 0; at < f_.body.size(); ++at) {
-            const Step& s = f_.body[at];
-            if (s.kind == Kind::Label) labels[s.label] = at;
-            if (s.kind != Kind::Jump && s.kind != Kind::Branch) continue;
-            const auto to = labels.find(s.label);
-            if (to != labels.end() && !done.contains(s.label)) loops[s.label] = {to->second, at};
-        }
-        std::optional<Loop> best;
-        for (const auto& [label, loop] : loops)
-            if (!best || loop.end - loop.begin < best->end - best->begin) best = loop;
-        return best;
-    }
-    // It is come to at its beginning only, or by the jump in front of that, and nothing in it can go on elsewhere by an exception.
-    bool can_be_changed(const Loop& loop) const {
-        std::set<int> inside;
-        for (std::size_t at = loop.begin; at <= loop.end; ++at) {
-            const Kind k = f_.body[at].kind;
-            if (k == Kind::Label) inside.insert(f_.body[at].label);
-            else if (k != Kind::Evaluate && k != Kind::Jump && k != Kind::Branch && k != Kind::Switch && k != Kind::Return) return false;
-        }
-        for (std::size_t at = 0; at < f_.body.size(); ++at) {
-            if (at >= loop.begin && at <= loop.end) continue;
-            const Step& s = f_.body[at];
-            if (std::ranges::any_of(s.cases, [&](const Case& c) { return inside.contains(c.label); })) return false;
-            const bool leads = s.kind == Kind::Jump || s.kind == Kind::Branch || s.kind == Kind::Switch || s.kind == Kind::EndCatch;
-            if (leads && inside.contains(s.label) && !(s.kind == Kind::Jump && at + 1 == loop.begin)) return false;
-        }
-        return true;
     }
 
     // What the loop does to its variables: 0 of one that it does not name; nothing when it is changed otherwise than by a number.
@@ -391,7 +401,7 @@ private:
         if (groups.size() > kMost) groups.resize(kMost);
         if (groups.empty()) return;
 
-        const std::size_t before = loop.begin > 0 && f_.body[loop.begin - 1].kind == Kind::Jump && goes_inside(loop, f_.body[loop.begin - 1].label) ? loop.begin - 1 : loop.begin;
+        const std::size_t before = way_in(f_, loop);
         const Known known(f_, simple, before);
         std::vector<Step> first, body(f_.body.begin() + static_cast<std::ptrdiff_t>(before), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end) + 1);
         std::vector<int> kept;
@@ -425,9 +435,6 @@ private:
         }
         const auto from = f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(before), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end) + 1);
         f_.body.insert(from, first.begin(), first.end());
-    }
-    bool goes_inside(const Loop& loop, int label) const {
-        return std::any_of(f_.body.begin() + static_cast<std::ptrdiff_t>(loop.begin), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end), [&](const Step& s) { return s.kind == Kind::Label && s.label == label; });
     }
     static Step evaluate(Node* n) {
         Step s;
@@ -466,8 +473,163 @@ private:
     std::set<int> others_;      // the variables that the loop changes otherwise than by adding a number
 };
 
+const Node& without_casts(const Node& n) {
+    const Node* x = &n;
+    while (x->op == Op::Cast && is_float(x->type) && is_float(x->a->type)) x = x->a;
+    return *x;
+}
+
+class Keeper {
+public:
+    explicit Keeper(const Function& f) : f_(f), simple_(f) {
+        for (std::size_t at = 0; at < f.body.size(); ++at)
+            if (f.body[at].kind == Kind::Label) labels_[f.body[at].label] = at;
+    }
+
+    std::vector<KeptFloats> run() {
+        std::vector<KeptFloats> all;
+        std::vector<Loop> seen;
+        for (std::set<int> done;;) {
+            const std::optional<Loop> loop = shortest(f_, done);
+            if (!loop) return all;
+            done.insert(f_.body[loop->begin].label);
+            const bool is_innermost = std::ranges::none_of(seen, [&](const Loop& l) { return l.begin <= loop->end && loop->begin <= l.end; });
+            seen.push_back(*loop);
+            if (is_innermost && has_one_way_in(f_, *loop) && leads_out_simply(*loop)) add(*loop, all);
+        }
+    }
+
+private:
+    static constexpr int kMost = 7;      // values on the coprocessor's stack: one place is left free
+
+    bool leads_out_simply(const Loop& loop) const {
+        const std::set<int> inside = labels_in(f_, loop);
+        for (std::size_t at = loop.begin; at <= loop.end; ++at) {
+            const Step& s = f_.body[at];
+            if (s.kind == Kind::Switch && ((s.label >= 0 && !inside.contains(s.label)) || !std::ranges::all_of(s.cases, [&](const Case& c) { return inside.contains(c.label); }))) return false;
+            if (s.value != nullptr && calls(*s.value)) return false;
+        }
+        return true;
+    }
+    // What another function may be called for. (That for (int)x takes one value off the stack and leaves the others.)
+    static bool calls(const Node& n) {
+        switch (n.op) {
+        case Op::Call: case Op::InPlace: case Op::Alloca: case Op::ExceptionCode: case Op::ExceptionInfo: case Op::State: case Op::RunCleanup: return true;
+        case Op::Math: if (n.math != Math::Fabs && n.math != Math::Sqrt) return true; break;
+        case Op::Mul: case Op::Div: case Op::Mod: case Op::Shl: case Op::Shr: if (is_long(n.type)) return true; break;
+        case Op::Update: if (is_long(n.wide) || is_long(n.type)) return true; break;
+        default: break;
+        }
+        bool any = false;
+        each_below(n, [&](const Node& x) { any = any || calls(x); });
+        return any;
+    }
+    // The most values it has on the stack at once.
+    static int depth_of(const Node& n) {
+        int deepest = 0;
+        if (is_float(n.type) && n.op >= Op::Add && n.op <= Op::Div) deepest = std::max(depth_of(*n.a), 1 + depth_of(*n.b));
+        else if (n.op == Op::Compare && is_float(n.a->type)) deepest = std::max(depth_of(*n.a), 1 + depth_of(*n.b));
+        else each_below(n, [&](const Node& x) { deepest = std::max(deepest, depth_of(x)); });
+        // (a number of the processor's may take another one with it)
+        return std::max(deepest, is_float(n.type) ? n.op == Op::Cast && !is_float(n.a->type) ? 2 : 1 : 0);
+    }
+
+    void add(const Loop& loop, std::vector<KeptFloats>& all) const {
+        std::map<int, int> uses;             // of the variables that the loop works on
+        std::set<int> worked_on, in_memory;
+        std::vector<std::pair<int, int>> copies;      // to a variable from another: -1 is something in memory
+        int depth = 1;
+        for (std::size_t at = loop.begin; at <= loop.end; ++at)
+            if (const Node* n = f_.body[at].value; n != nullptr) {
+                look(*n, uses, worked_on, copies);
+                depth = std::max(depth, depth_of(*n));
+            }
+        // What is copied from memory or to it, a number too, is copied there by the processor: as Visual C++ has it.
+        for (bool again = true; again;) {
+            again = false;
+            for (const auto& [to, from] : copies) {
+                const bool one = to < 0 || in_memory.contains(to) || !worked_on.contains(to), other = from < 0 || in_memory.contains(from) || !worked_on.contains(from);
+                if (one != other) again = in_memory.insert(one ? from : to).second || again;
+            }
+        }
+        std::vector<int> kept;
+        for (const int local : worked_on)
+            if (!in_memory.contains(local)) kept.push_back(local);
+        std::ranges::stable_sort(kept, [&](int a, int b) { return uses[a] > uses[b]; });
+        const int most = kMost - depth;
+        if (most <= 0) return;
+        if (kept.size() > static_cast<std::size_t>(most)) kept.resize(static_cast<std::size_t>(most));
+        if (kept.empty()) return;
+        KeptFloats k{way_in(f_, loop), loop.end, kept, {}, {}, labels_in(f_, loop)};
+        for (const int local : kept) {
+            const std::vector<bool> wanted = wanted_before(local);
+            k.is_set.push_back(wanted[k.begin]);
+            bool later = false;
+            for (std::size_t at = loop.begin; at <= loop.end; ++at)
+                each_next(at, [&](std::size_t to) { later = later || ((to < loop.begin || to > loop.end) && wanted[to]); });
+            k.is_wanted.push_back(later);
+        }
+        all.push_back(std::move(k));
+    }
+    void look(const Node& n, std::map<int, int>& uses, std::set<int>& worked_on, std::vector<std::pair<int, int>>& copies) const {
+        const int local = is_float(n.type) ? simple_.of(n) : -1;
+        if (local >= 0) ++uses[local];
+        if (n.op == Op::Assign && is_float(n.type)) {
+            const Node& from = without_casts(*n.b);
+            const bool is_copy = (from.op == Op::Load && from.type == n.type) || from.op == Op::Number;
+            if (local >= 0) worked_on.insert(local);
+            if (is_copy) copies.emplace_back(local, from.op == Op::Load ? simple_.of(from) : -1);
+        } else if (n.op == Op::Update && local >= 0) worked_on.insert(local);
+        each_below(n, [&](const Node& x) { look(x, uses, worked_on, copies); });
+    }
+
+    template <class F>
+    void each_next(std::size_t at, F&& f) const {
+        const Step& s = f_.body[at];
+        const auto label = [&](int n) {
+            if (const auto to = labels_.find(n); to != labels_.end()) f(to->second);
+        };
+        if (s.kind == Kind::Return) return;
+        if (s.kind == Kind::Jump || s.kind == Kind::Branch || (s.kind == Kind::Switch && s.label >= 0)) label(s.label);
+        for (const Case& c : s.cases) label(c.label);
+        if (s.kind != Kind::Jump && at + 1 < f_.body.size()) f(at + 1);
+    }
+    bool is_read(const Node& n, int local) const {
+        bool any = (n.op == Op::Load || n.op == Op::Update) && simple_.of(n) == local;
+        each_below(n, [&](const Node& x) { any = any || is_read(x, local); });
+        return any;
+    }
+    // Before which steps the variable's value is wanted.
+    std::vector<bool> wanted_before(int local) const {
+        std::vector<bool> wanted(f_.body.size(), false), sets(f_.body.size(), false), reads(f_.body.size(), false);
+        for (std::size_t at = 0; at < f_.body.size(); ++at)
+            if (const Node* n = f_.body[at].value; n != nullptr) {
+                reads[at] = is_read(*n, local);
+                sets[at] = n->op == Op::Assign && simple_.of(*n) == local;
+            }
+        for (bool again = true; again;) {
+            again = false;
+            for (std::size_t at = f_.body.size(); at-- > 0;) {
+                if (wanted[at]) continue;
+                bool now = reads[at];
+                if (!now && !sets[at]) each_next(at, [&](std::size_t to) { now = now || wanted[to]; });
+                if (now) wanted[at] = again = true;
+            }
+        }
+        return wanted;
+    }
+
+    const Function& f_;
+    const Simple simple_;
+    std::map<int, std::size_t> labels_;      // where each stands
+};
+
 }  // namespace
 
+std::vector<KeptFloats> floats_to_keep(const Function& f) {
+    if (f.exact_floats || f.cpp_frame || !f.scopes.empty() || std::ranges::none_of(f.pool, [](const Node& n) { return is_float(n.type); })) return {};
+    return Keeper(f).run();
+}
 void turn_loops(Function& f) { Turner(f).run(); }
 void step_addresses(Function& f) { Stepper(f).run(); }
 
