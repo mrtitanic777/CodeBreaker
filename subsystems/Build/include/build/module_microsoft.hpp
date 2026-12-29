@@ -52,6 +52,9 @@ std::string masm_line(std::string_view line);
 // OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
 
+// The C of a variable all processes share, when a module has others too: in a section of its own (`CBSHARED`). Any other text comes back as it is.
+std::string shared_apart(std::string_view definition);
+
 // The names in each piece the assembly source is cut into for the linker, one source each. A function whose instructions run on into the
 // next one (`mov cl, 10` before the body that several share) is one piece with it: the linker fills up between pieces, and the filling would run.
 std::vector<std::vector<std::string>> assembly_pieces(std::string_view source);

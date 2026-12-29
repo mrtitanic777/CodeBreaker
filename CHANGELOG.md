@@ -21,6 +21,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`build --microsoft` links every 32-bit file of Windows 95 that was tried, 632 of 632** (2026-12-29): `KERNEL32.DLL`, whose first words
   the 16-bit kernel reads, and `IR41_32.AX`, whose MMX the assembler of the time does not know, were among the last. A short jump kept as its
   bytes no longer lands two bytes off, and numbers among the code that read as instructions keep their bytes.
+  Found in Windows 95: a word that is pushed stays a word (a double word was a blue screen in `KERNEL32.DLL`), and what all processes share is
+  a section of its own where a module has other data too (`SHELL32.DLL`, whose own data was shared as well).
+- **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
+  exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
   middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
   in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as

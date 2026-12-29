@@ -1190,8 +1190,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 34829,
-      "publicHeaderLines": 2711,
+      "lines": 34882,
+      "publicHeaderLines": 2715,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16756,
-      "publicHeaderLines": 2834,
+      "lines": 16812,
+      "publicHeaderLines": 2839,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1655215,
+    "lines": 1655324,
     "exports": 114
   }
 }

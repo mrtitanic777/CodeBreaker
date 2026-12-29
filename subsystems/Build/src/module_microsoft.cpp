@@ -17,6 +17,7 @@
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "decompile/data.hpp"
 #include "formats/pe.hpp"
 #include "symbols/libraries/coff.hpp"
 
@@ -26,6 +27,8 @@ namespace {
 
 namespace stdfs = std::filesystem;
 namespace coff = symbols::libraries::coff;
+
+constexpr std::string_view kSharedSection = "CBSHARED";   // what all processes share, where a module has other data too
 
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '@' || c == '?' || c == '$'; }
 bool all_hex(std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](unsigned char c) { return std::isxdigit(c) != 0; }); }
@@ -210,7 +213,8 @@ struct Lines {
     std::map<std::uint64_t, std::string> exports;   // {ordinal: the symbol}
     std::set<std::string> files;                    // the objects, "f0003"
     std::string entry, module, resources;
-    bool shared_data = false, shared_bss = false;
+    bool shared_data = false, shared_bss = false;   // all it writes is every process's
+    bool shared_apart = false;                      // some of it is: that has a segment of its own (SHELL32)
 };
 
 std::string unquoted(std::string_view s) { return std::string(text::trim(s, "' ")); }
@@ -247,7 +251,8 @@ Lines read_lines(std::string_view text) {
         } else if (const auto r = after("option resource=")) {
             out.resources = unquoted(*r);
         } else if (line.starts_with("segment ") && line.ends_with(" shared")) {
-            (line.find("'BSS'") != std::string_view::npos ? out.shared_bss : out.shared_data) = true;
+            if (line.find(decompile::data::kSharedSegment) != std::string_view::npos) out.shared_apart = true;
+            else (line.find("'BSS'") != std::string_view::npos ? out.shared_bss : out.shared_data) = true;
         }
     }
     return out;
@@ -652,9 +657,12 @@ std::string as_said(std::string_view mnemonic, const std::vector<std::string_vie
         const std::string value = expression(s.substr(s.rfind(' ') + 1));
         return !value.empty() && (std::isdigit(static_cast<unsigned char>(value[0])) != 0 || value[0] == '-') ? (word ? "dw " : "dd ") + value : std::string();
     };
-    if (mnemonic == "push" && o.size() == 1 && o[0].starts_with("strict dword ")) {
-        const std::string value = number_behind(o[0], false);
-        return value.empty() ? std::string() : "    db 68h\r\n    " + value;
+    // (a word pushed: MASM would push a double word, and all that stands on the stack behind it be two bytes off. KERNEL32's QT_Thunk)
+    if (mnemonic == "push" && o.size() == 1 && (o[0].starts_with("strict ") || o[0].starts_with("word ")) && o[0].find('[') == std::string_view::npos) {
+        const bool word = o[0].find("word ") != std::string_view::npos && o[0].find("dword ") == std::string_view::npos;
+        if (!word && o[0].find("dword ") == std::string_view::npos) return {};
+        const std::string value = number_behind(o[0], word);
+        return value.empty() ? std::string() : std::format("    db {}68h\r\n    {}", word ? "66h, " : "", value);
     }
     if (o.size() != 2) return {};
     static constexpr std::array<std::string_view, 8> kArithmetic = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"};
@@ -1142,6 +1150,23 @@ std::string c_name(std::string_view symbol) {
     return std::string(at != std::string_view::npos && at > 0 && all_digits(symbol.substr(at + 1)) ? symbol.substr(0, at) : symbol);
 }
 
+}  // namespace
+
+// (Microsoft's compilers name a section for what is initialised between two pragmas, where OpenWatcom's is told of each variable)
+std::string shared_apart(std::string_view definition) {
+    const std::string based = std::format(" __based(__segname(\"{}\"))", decompile::data::kSharedSegment);
+    const std::size_t at = definition.find(based);
+    if (at == std::string_view::npos) return std::string(definition);
+    std::string out = text::replace_all(definition, based, "");
+    const std::size_t line = out.rfind('\n', at) + 1, end = out.find("\n};\n", line);
+    if (end == std::string::npos) throw Error("a shared variable that is not initialised");
+    out.insert(end + 4, "#pragma data_seg()\n");
+    out.insert(line, std::format("#pragma data_seg(\"{}\")\n", kSharedSection));
+    return out;
+}
+
+namespace {
+
 // The data's C: a section's zeros behind what it holds in memory are the file's filling, and an uninitialised one gets no bytes.
 // A section that holds one text and zeros, and that nothing refers to, is the linker's own: the DESCRIPTION of the .DEF.
 struct Data {
@@ -1149,7 +1174,7 @@ struct Data {
 };
 Data data_for(std::string_view source, const formats::pe::Image& original, const std::set<std::string>& used, bool has_int64, std::string_view header) {
     std::string whole = c_text(source, has_int64);
-    whole = text::replace_all(text::replace_all(whole, " __based(__segname(\"CODEBREAKER_SHARED\"))", ""), " __based(__segname(\"_CODE\"))", "");
+    whole = text::replace_all(whole, " __based(__segname(\"_CODE\"))", "");
     whole = text::replace_all(whole, "(void *)sub_", "(void *)&sub_");   // (one whose convention cannot be said is an object of no known type to these compilers)
     constexpr std::string_view kUnsaid = "extern struct codebreaker_unsaid ";
     for (const std::string_view line : text::lines(header))
@@ -1165,6 +1190,9 @@ Data data_for(std::string_view source, const formats::pe::Image& original, const
         from = next == std::string::npos ? whole.size() : next;
     }
     for (std::string& part : parts) {
+        const std::string apart = shared_apart(part);
+        const bool shared = apart != part;
+        if (shared) part = apart;
         if (!part.starts_with("/* section ")) {
             out.text += part;
             continue;
@@ -1175,7 +1203,7 @@ Data data_for(std::string_view source, const formats::pe::Image& original, const
         const auto section = std::ranges::find(original.sections(), name, &formats::pe::Section::name);
         const bool whole_section = part.find(" + 0x0:") != std::string::npos && section != original.sections().end();
         const std::size_t open = part.find(" = {\n");
-        if (whole_section && name == ".bss" && open != std::string::npos && part.find("    { 0 },\n};", open) == open + 5) {
+        if (whole_section && !shared && name == ".bss" && open != std::string::npos && part.find("    { 0 },\n};", open) == open + 5) {
             part = part.substr(0, open) + ";\n\n";
         } else if (whole_section && name == ".rdata" && !used.contains("_" + variable)) {
             const ByteView raw = original.section_data(*section);
@@ -1696,6 +1724,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     else if (original.header().is_dll()) link.emplace_back("-NOENTRY");
     if (lines.shared_data) link.emplace_back("-SECTION:.data,RWS");
     if (lines.shared_bss) link.emplace_back("-SECTION:.bss,RWS");
+    if (lines.shared_apart) link.push_back(std::format("-SECTION:{},RWS", kSharedSection));
     link.insert(link.end(), objects.begin(), objects.end());
     link.emplace_back("data.obj");
     if (!imports.empty()) link.emplace_back("imports.obj");

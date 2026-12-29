@@ -76,6 +76,9 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    cmp word [ebp + 0xc], strict word 0xffff", "    db 066h, 081h, 07Dh, 00Ch\r\n    dw 0FFFFh"},
         {"    add ecx, strict dword 0x1", "    db 081h, 0C1h\r\n    dd 1h"},
         {"    push strict dword 0x1", "    db 68h\r\n    dd 1h"},
+        {"    push strict word 0", "    db 66h, 68h\r\n    dw 0"},
+        {"    push word [ebp + 0x8]", "    push WORD PTR [ebp + 8h]"},
+        {"    push word 0x5", "    db 66h, 68h\r\n    dw 5h"},
         {"    mov eax, strict dword 0x1", "    mov eax, 1h"},
         {"    cmp eax, strict dword _codebreaker_data_3", "    cmp eax, OFFSET _codebreaker_data_3"},
         {"    pand mm0, qword [eax*8 + _codebreaker_data_3]", "    db 00Fh, 0DBh, 004h, 0C5h\r\n    dd OFFSET _codebreaker_data_3"},
@@ -125,6 +128,13 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
     CB_CHECK(without.find("__int64") == std::string::npos);
+});
+
+CB_TEST("build.module_microsoft.what_all_processes_share_is_a_section_of_its_own", [] {
+    const std::string shared = "#pragma pack(push, 1)\nstruct layout_of_d {\n    int a;\n};\n#pragma pack(pop)\nstruct layout_of_d __based(__segname(\"CODEBREAKER_SHARED\")) d = {\n    { 1 },\n};\n\n";
+    CB_CHECK_EQ(microsoft::shared_apart(shared),
+                std::string("#pragma pack(push, 1)\nstruct layout_of_d {\n    int a;\n};\n#pragma pack(pop)\n#pragma data_seg(\"CBSHARED\")\nstruct layout_of_d d = {\n    { 1 },\n};\n#pragma data_seg()\n\n"));
+    CB_CHECK_EQ(microsoft::shared_apart("struct layout_of_e e = {\n    { 1 },\n};\n"), std::string("struct layout_of_e e = {\n    { 1 },\n};\n"));
 });
 
 CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {

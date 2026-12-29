@@ -136,6 +136,7 @@ struct Built {
     OrderedMap<std::string, std::string> rejected;     // {function: why the compiler rejected it} -- stand-ins
     std::vector<std::string> absent;                   // called, but nothing reconstructed: stand-ins too
     OrderedMap<std::string, std::string> assembled;    // {function: why} rejected C, written as its own instructions
+    std::size_t assembled_cleanups = 0;                // of these, the compiler's own: they clean up after a C++ exception, and nobody wrote them
     OrderedMap<std::string, std::string> assembly_refused;   // why a rejected function could not be
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
