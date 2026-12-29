@@ -318,7 +318,8 @@ void join_short_jumps(std::vector<Piece>& pieces) {
     }
 }
 
-// The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none.)
+// The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none, unless it is
+// what the source begins with: SS3DFO.SCR has numbers in front of its first function.)
 std::vector<Piece> pieces_of(std::string_view source) {
     std::vector<Piece> out;
     bool code = false;
@@ -331,7 +332,7 @@ std::vector<Piece> pieces_of(std::string_view source) {
         if (!code) continue;
         if (line.starts_with("global ")) {
             const std::string_view symbol = text::trim(line.substr(7));
-            if (!symbol.starts_with("_codebreaker_at_")) {
+            if (out.empty() || !symbol.starts_with("_codebreaker_at_")) {
                 if (out.empty() || !runs_on(out.back().lines)) {
                     out.push_back({std::string(symbol), {}, std::nullopt, {}});
                     continue;
@@ -569,7 +570,13 @@ namespace {
 // Instructions MASM 6.11 does not know or gives no such operands, by bytes in front of one it does: "" for all others.
 std::string by_another(std::string_view mnemonic, const std::vector<std::string_view>& o) {
     if ((mnemonic == "aam" || mnemonic == "aad") && o.size() == 1) return std::format("    db {}, {}", mnemonic == "aam" ? "0D4h" : "0D5h", expression(o[0]));   // (a base other than ten)
+    if (mnemonic == "salc") return "    db 0D6h";   // (no manual has it; data among the code reads as it)
     if (o.size() != 2) return {};
+    if (mnemonic.starts_with("fcmov") && o[0] == "st0" && o[1].size() == 3 && o[1].starts_with("st") && o[1][2] >= '0' && o[1][2] <= '7') {   // (the Pentium Pro's)
+        static constexpr std::array<std::string_view, 8> kWhen = {"b", "e", "be", "u", "nb", "ne", "nbe", "nu"};
+        const auto when = std::ranges::find(kWhen, mnemonic.substr(5)) - kWhen.begin();
+        if (when < 8) return std::format("    db 0{}h, 0{:X}h", when < 4 ? "DA" : "DB", 0xC0 + 8 * (when % 4) + (o[1][2] - '0'));
+    }
     // A segment register to or from memory: MASM puts the prefix 66h in front of the word's, which changes nothing but the length; the double word's has none.
     constexpr std::array<std::string_view, 6> kSegments = {"es", "cs", "ss", "ds", "fs", "gs"};
     for (const std::size_t n : {0, 1})
@@ -648,7 +655,15 @@ std::string header_for(std::string_view header, const std::set<std::string>& imp
             std::size_t from = open;
             while (from > 0 && name_char(line[from - 1])) --from;
             const std::string name(line.substr(from, open - from));
-            if (const auto c = conventions.find(name); c != conventions.end()) {
+            const auto c = conventions.find(name);
+            // Microsoft's compilers have this one built in and take no other declaration of it, nor a definition: the data may name it, C that calls it does not compile.
+            if (name == "_setjmp" && (c != conventions.end() || line.find("__stdcall ") != std::string_view::npos)) {
+                if (!unsaid) out += "struct codebreaker_unsaid;\n";
+                unsaid = true;
+                out += "int __cdecl _setjmp();\nextern struct codebreaker_unsaid codebreaker_setjmp;\n#define _setjmp(p0) codebreaker_setjmp(p0)\n";
+                continue;
+            }
+            if (c != conventions.end()) {
                 if (!c->second.said) {   // (a call of it is an error: a function that makes one stays its instructions)
                     if (!unsaid) out += "struct codebreaker_unsaid;\n";
                     unsaid = true;

@@ -54,6 +54,9 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    int3", "    int 3"},
         {"    aam 2", "    db 0D4h, 2"},
         {"    aam", "    aam"},
+        {"    salc", "    db 0D6h"},
+        {"    fcmovne st0, st6", "    db 0DBh, 0CEh"},
+        {"    fcmovbe st0, st1", "    db 0DAh, 0D1h"},
         {"    movzx dx, word [ebp - 0x4]", "    db 66h\r\n    movzx edx, WORD PTR [ebp - 4h]"},
         {"    movzx edx, word [ebp - 0x4]", "    movzx edx, WORD PTR [ebp - 4h]"},
         {"    movsx dx, byte [ebp - 0x4]", "    movsx dx, BYTE PTR [ebp - 4h]"},
@@ -89,6 +92,11 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(with.find("int4 __fastcall sub_002000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_002000(p0,p1) (sub_002000)(p0,0,p1)\n") != std::string::npos);
     CB_CHECK(with.find("int4 __fastcall sub_003000(int4 self);\n") != std::string::npos);
     CB_CHECK(with.find("extern struct codebreaker_unsaid sub_004000;\n") != std::string::npos);
+    // (_setjmp is built into the compilers, which take one declaration of it: MSVCRT20.DLL of Windows 95 has its own)
+    const std::string jumps = microsoft::header_for("int4 __cdecl _setjmp(int4 a);\n#pragma aux _setjmp \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n", {}, true);
+    CB_CHECK(jumps.find("extern struct codebreaker_unsaid _setjmp;") == std::string::npos);
+    CB_CHECK(jumps.find("int __cdecl _setjmp();\nextern struct codebreaker_unsaid codebreaker_setjmp;\n#define _setjmp(p0) codebreaker_setjmp(p0)\n") != std::string::npos);
+    CB_CHECK(microsoft::header_for("int __cdecl _setjmp();\n", {"_setjmp"}, true).find("CODEBREAKER_IMPORT int __cdecl _setjmp();") != std::string::npos);
     // (C 8.00 has no 64-bit integers: eight bytes that no arithmetic takes)
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
@@ -164,6 +172,12 @@ CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", []
         "segment _TEXT\nglobal _i\nL1000:\n    ret\nglobal _k\nL1010:\n    jecxz L1030\n    jmp near L1000\nglobal _l\nL1020:\n    ret\nglobal _m\nL1030:\n    ret\nglobal _n\nL1040:\n    ret\n";
     const std::vector<std::vector<std::string>> together = {{"_i"}, {"_k", "_l", "_m"}, {"_n"}};
     CB_CHECK(microsoft::assembly_pieces(near_ones) == together);
+
+    // numbers in front of the first function are a piece of their own, a named place further on is none
+    const std::string numbers =
+        "segment _TEXT\nglobal _codebreaker_at_1000\n_codebreaker_at_1000:\nL1000:\n    db 1,2\n    ret\nglobal _o\nL1010:\n    nop\nglobal _codebreaker_at_1011\n_codebreaker_at_1011:\nL1011:\n    ret\n";
+    const std::vector<std::vector<std::string>> first = {{"_codebreaker_at_1000"}, {"_o"}};
+    CB_CHECK(microsoft::assembly_pieces(numbers) == first);
 });
 
 CB_TEST("build.module_microsoft.exports_by_their_own_names", [] {

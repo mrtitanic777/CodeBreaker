@@ -217,6 +217,7 @@ inline constexpr unsigned kGroupJump = 1, kGroupCall = 2, kGroupRet = 3, kGroupI
 // 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
 struct RegisterArguments {
     std::uint16_t ax = 0, dx = 0, bx = 0;
+    bool wide = false;   // one of them is read as its 32-bit register (WINOA386's 1:1F90: `or ebx, ebx`, a virtual machine's handle), which 16-bit C cannot hand over
     bool any() const { return ax != 0 || dx != 0 || bx != 0; }
 };
 

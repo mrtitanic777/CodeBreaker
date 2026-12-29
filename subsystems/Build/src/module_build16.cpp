@@ -634,6 +634,9 @@ void decide_forced(Ctx16& c) {
         if (unaff_es.test(after_brace(*text))) {
             c.forced.insert(n);
             c.evidence(n, "its C reads ES as the function was entered (not trusted as C)");
+        } else if (const std::string past = past_its_array(*text); !past.empty()) {
+            c.forced.insert(n);
+            c.evidence(n, "its C names a place past the end of its own array (" + past + ", not trusted as C)");
         }
     }
     // ... and C of a function Windows gives its own data segment on the way in (an exported one, whose first three bytes the loader makes `mov ax, DGROUP`)

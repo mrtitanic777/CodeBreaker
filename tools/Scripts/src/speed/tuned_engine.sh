@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tuned_engine.sh <build folder> <program>... -- the decompiler's engine (Core.dll) of a GCC build, optimized by a record of itself at work: 5 to 9%
-# less processor time on a bigger program, with the same output (docs/development/speed.md). The build folder is one Build.cmd or CMake made; the
+# tuned_engine.sh <build folder> <program>... -- the decompiler's engine (Core.dll) of a GCC build, optimized by a record of itself at work,
+# with the same output. What it gains, and why the record is empty today: docs/development/speed.md. The build folder is one Build.cmd or CMake made; the
 # programs are what it learns from, a dozen or more of the kinds that matter (16-bit, 32-bit, drivers, DOS).
 #
 # Three steps: Core.dll is built so that it writes down what runs, the programs are decompiled with it, and it is built again by that record. The
@@ -35,6 +35,11 @@ decompile "$last" "$work/before.c"
 rm -rf "${profile:?}"; mkdir -p "$profile"
 make_core learn
 for p in "${@:1:$#-1}"; do decompile "$p" "$work/learned.c"; echo "learned from $(basename "$p")"; done
+if [ -z "$(find "$profile" -name '*.gcda' -print -quit)" ]; then
+  echo "nothing was written down of what ran: the engine is put back" >&2
+  make_core ""
+  exit 1
+fi
 make_core use
 decompile "$last" "$work/after.c"
 if ! cmp -s "$work/before.c" "$work/after.c"; then

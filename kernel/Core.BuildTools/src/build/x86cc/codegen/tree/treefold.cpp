@@ -925,7 +925,7 @@ tn      FoldDiv( BackRun& back, tn left, tn rite, const type_def *tipe )
                     li = CFConvertByType( lv, tipe );
                     ri = CFConvertByType( rv, tipe );
                     /* with 64 bits: the smallest number by -1 stops the processor with 32 */
-                    fold = IntToType( back, static_cast<int_32>(static_cast<long long>(li) / ri), tipe );
+                    fold = IntToType( back, static_cast<int_32>(static_cast<int_64>(li) / ri), tipe );
                     BurnTree( back, left );
                     BurnTree( back, rite );
                 }
@@ -1015,7 +1015,7 @@ tn      FoldMod( BackRun& back, tn left, tn rite, const type_def *tipe )
 
                         li = CFConvertByType( lv, tipe );
                         ri = CFConvertByType( rv, tipe );
-                        fold = IntToType( back, static_cast<int_32>(static_cast<long long>(li) % ri), tipe );
+                        fold = IntToType( back, static_cast<int_32>(static_cast<int_64>(li) % ri), tipe );
                         BurnTree( back, left );
                         BurnTree( back, rite );
                     }

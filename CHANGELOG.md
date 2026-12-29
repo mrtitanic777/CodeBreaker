@@ -7,6 +7,19 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
+  take a structure or an 8-byte value by value were too small or missing), and a call that fills a structure, such as `GetClientRect` or `GetTextMetrics`, does so in every
+  run, where a function had read what earlier calls left in memory. Of `COMCTL32.DLL`'s 1,119 functions 723 are verified, 692 before. Of 643 functions broken on
+  purpose in three programs it misses one more than before. Programs are judged again the next time they are checked.
+- **A folder of programs stays within 256 MB on an old computer** (2026-12-29): a big program was begun by a process that still held what the ones before it
+  had left. With little memory it starts in a new one: `MSJT3032.DLL`, the heaviest of Windows 95, no longer goes over 300 MB behind others. The C is the same.
+- **C no longer calls a function without the object it takes in a register** (2026-12-29): `MSHTML.DLL` of Windows 95 has a small function that takes its object in ECX
+  and ends in a jump through a table, so nothing said that it takes one. Its caller became C that gave it none, and typing in a form on a page ended Internet Explorer.
+  A 32-bit function that calls such a one stays assembly now. `build --microsoft` links `MSVCRT20.DLL`, which has a `_setjmp` of its own, and `MSHTML.DLL`.
+- **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
+  middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
+  in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as
+  its lower half, and C that names a place past the end of its own array.
 - **WinCompiler, a C compiler of CodeBreaker's own, has its 16-bit start** (2026-12-28): it writes what Microsoft C 8 would for the same C. `score16` uses it;
   rebuilt programs are made as before unless `CB_WINCOMPILER=1` is set. Built with it, Windows 3.1's `SHELL.DLL` gives for each of its 26 exports, called with zeros,
   what the original gives. Of 7961 results of small test functions 6626 are Microsoft's, byte for byte
