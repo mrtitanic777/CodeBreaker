@@ -36,6 +36,10 @@
 #include "roundmac.h"
 #include "frontrun.hpp"
 
+#include <string_view>
+
+#include "build/codegen16/extended.hpp"
+
 
 #define DATA_QUAD_SEG_SIZE_DEF  _32K
 #define DATA_QUAD_MAX_INDEX_DEF 0xFFFFF
@@ -1090,8 +1094,7 @@ void InitSymData( FrontRun& front, TYPEPTR typ, TYPEPTR ctyp, int level )
         break;
     case TYP_LONG_DOUBLE:
     case TYP_LDIMAGINARY:
-//        StoreFloat( typ->decl_type, size );
-        StoreFloat( front, TYP_DOUBLE, size );
+        StoreFloat( front, TYP_LONG_DOUBLE, size );
         break;
     default:
         break;
@@ -1233,12 +1236,23 @@ static void StoreFloat( FrontRun& front, DATA_TYPE dtype, target_size size )
 
     dq.type = static_cast<enum quad_type>(dtype);
     dq.flags = Q_DATA;
+    memset( &dq.u, 0, sizeof( dq.u ) );
     dq.u.double_value = 0.0;
     if( front.cvars.CurToken != T_RIGHT_BRACE ) {
         tree = SingleExpr(front);
         if( IsConstLeaf( tree ) ) {
             CastConstValue( front, tree, dtype );
-            dq.u.double_value = tree->op.u2.float_value->ld.u.value;
+            const FLOATVAL *number = tree->op.u2.float_value;
+            dq.u.double_value = number->ld.u.value;
+            if( dtype == TYP_LONG_DOUBLE ) {
+                const cb::build::codegen16::Extended bytes = number->len != 0 ? cb::build::codegen16::extended_of( std::string_view( number->string ) ) : cb::build::codegen16::extended_of( number->ld.u.value );
+                if( number->len != 0 || number->ld.u.value != 0.0 )
+                    front.cvars.CompFlags.non_zero_data = true;
+                memcpy( dq.u.extended_value, bytes.data(), bytes.size() );
+                FreeExprTree( front, tree );
+                GenDataQuad( front, &dq, size );
+                return;
+            }
         } else {
             CErr1( front, ERR_NOT_A_CONSTANT_EXPR );
         }

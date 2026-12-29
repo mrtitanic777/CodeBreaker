@@ -46,6 +46,8 @@ C source -> front (Open Watcom's) -> the function's typed tree -> codegen16 (our
   its code into the object file.
 - It takes a function whole or not at all. A function that uses something it does not know yet goes to the old generator, so every program
   compiles at every stage and each step can be measured alone.
+- A function that has too few registers for its values is made again in small steps (`small_steps.cpp`): each value waits in the frame. It is longer, and right.
+- Floating point is taken apart before anything else (`floats.cpp`) into steps on the 8087's stack, or calls of the library's routines (/FPa).
 - It is used only with `-zmsc`; without it the compiler is Open Watcom's, unchanged.
 
 **Whose code it is.** Open Watcom's files keep their licence (Sybase Open Watcom Public License 1.0), their notices and their entry in
@@ -70,6 +72,8 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - The functions are in `subsystems/Build/tests/testdata/compiler16`, all our own C. Microsoft's result for each is recorded beside them (`*.expected`), so
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
+- `--programs <folder>` runs the programs of `tests/testdata/programs16`, each with the switches its first line names, both the usual way and in small steps,
+  and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again).
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),
   runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and four sets of switches.
   `--judge <folder of Visual C++ 1.52c>` lets Microsoft's compiler decide where the two differ: Open Watcom's is wrong now and then, or does what
@@ -119,6 +123,12 @@ with Microsoft's code is made without it. In `cb_compiler_compare` the switch is
 - Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
 - At the end a register that only carries something one instruction further goes, and `les` loads what two instructions did (`shorter.cpp`).
 - Any local may have a register when the code gets shorter by it.
+- A chain of tests of one value, `if (x == 1) ... if (x == 2) ...`, is the switch the original had (`rebuilt_switches.cpp`). The function is made with and
+  without each chain, and the shorter code is taken. A switch on a byte tests the byte.
+- Two arguments that are the halves of one long, `f(n + 1, (n >> 15) + (0xFFFE < n))`, are one long argument again (`rebuilt_longs.cpp`).
+- A comparison without sign that is added or taken off, `high + (WORD)(low + n < low)`, is an `adc` or `sbb` of the carry (`lower.cpp`).
+- An address worked out in a register for the next instructions goes into them, and a number that several of them hold comes from one free register
+  (`shorter.cpp`, `shared_numbers.cpp`).
 - The loops the decompiler writes for `rep movs`, `rep stos` and `repne scasb` become those instructions again (`rebuilt_strings.cpp`), a loop on words
   and the one on the odd byte behind it together. Such an instruction does nothing with a count of 0 and copies the lowest first, as the loops do, so
   this holds for places that lie over each other. The pointers and the count get their last values where something still reads them.
@@ -145,9 +155,24 @@ prove it.
 
 Visual C++ 1.52c has a second code generator, `Q23.EXE`, for `/f` and `/Od`. It ends functions with a jump to the next instruction (`E9 00 00`) before
 `pop di; pop si`. `TWAIN.DLL` has that 212 times, `TWUNK_16.EXE` 136 and `CTL3DV2.DLL` 47; the other files with these entries, but for 2 in `STDOLE.TLB`, not once.
-WinCompiler does not follow it yet.
+WinCompiler follows it in `quick.cpp`, see below.
 
 Files CodeBreaker rebuilt itself must not be taken for originals: they hold `mov bp,sp` as `89 E5`, Microsoft's as `8B EC`.
+
+## Code that is not optimized
+
+With `/Od`, and without any `/O` at all, `generate` hands the tree to `quick_code` (`quick.cpp`). It follows `Q23.EXE`, whose rules were measured from what it
+writes; it has not been read. The tree is walked once, statement by statement. Variables are in the frame (words of the `register` class in SI and DI), values in
+registers until something else needs those, and then in new words of the frame, so it never runs out of registers. `quick_order.cpp` puts the test of a loop at its
+bottom; the front end gives each switch a label at its end, where its tests stand, and a jump past each `else`. `quick_frame.cpp` makes the frame, the entry and the
+exit and, for the 80386 alone, goes over the code once more. The machine code is written by the encoder of the other generator.
+
+Not as Microsoft's:
+
+- The order of the variables in the frame is that of their declaration. Microsoft's depends on where in the compiler's memory each name was put when the file was read.
+- The segment of a far variable is a number in the instruction, not a word of `CONST`.
+- `/Od` with `/Oi` or `/f-`, for which Microsoft C uses its other generator without optimization.
+- Which jumps are short with `/G3`: ours are all that can be.
 
 ## Longs with `/G3`
 

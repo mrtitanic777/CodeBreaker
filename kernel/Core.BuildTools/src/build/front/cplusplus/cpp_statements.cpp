@@ -1,0 +1,350 @@
+// First values, the lists of constructors, try and catch (see cplusplus.hpp).
+#include <algorithm>
+#include <format>
+#include <utility>
+
+#include "build/front/cplusplus/class_layout.hpp"
+#include "build/front/cplusplus/cplusplus.hpp"
+
+namespace cb::build::front::cplusplus {
+
+namespace {
+
+bool is_error(const Expression* e) {
+    return e->kind == ExpressionKind::Error || !e->type || e->type->is_error();
+}
+
+QualifiedType innermost(QualifiedType type) {
+    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+    return type;
+}
+
+// One whose members can be given values in { }.
+bool is_aggregate(const ClassDeclaration& c) {
+    return !c.has_constructor && c.bases.empty() && !c.has_virtual_functions;
+}
+
+} // namespace
+
+Initializer* Cplusplus::first_value(Parser& p, Expression* e) {
+    auto* const i = p.make<Initializer>(e->at);
+    i->value = full(p, e);
+    return i;
+}
+
+// What a variable or a member is made of: (a, b), or nothing.
+Expression* Cplusplus::made_of(Parser& p, QualifiedType type, std::vector<Expression*> arguments, bool is_given,
+                               Position at) {
+    Semantics& means = this->means(p);
+    for (Expression* const a : arguments)
+        if (is_error(a)) return a;
+    const bool is_reference = type->kind == TypeKind::Reference;
+    if (type->is_class())
+        return is_given && !arguments.empty() ? means.construct(type.type, std::move(arguments), at)
+                                              : default_made(p, type, at);
+    if (type->kind == TypeKind::Array) {
+        if (!arguments.empty()) return wrong(p, at, 2536, "cannot specify explicit initializer for arrays");
+        return default_made(p, type, at);
+    }
+    if (!is_given) return nullptr;
+    if (arguments.size() > 1 || (arguments.empty() && is_reference))
+        return wrong(p, at, 2440, "'initializing' : cannot make a '" + text_of(type) + "' of these values");
+    if (arguments.empty()) arguments.push_back(p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at));
+    return means.convert(arguments[0], is_reference ? type : QualifiedType(type.type), Expressions::For::Initializer);
+}
+
+void Cplusplus::set_first_value(Parser& p, VariableDeclaration* v, Expression* e) {
+    if (!v->is_defined && !v->is_local) { // extern X x(1); is a definition
+        v->is_defined = true;
+        v->storage = Storage::None;
+        unit_.defined.push_back(v);
+    }
+    if (v->initializer != nullptr) unit_.diagnostics.error(v->at, 2374, "'" + *v->name + "' : multiple initialization");
+    if (is_error(e)) return;
+    // An object a reference is for lives as long as the reference.
+    if (v->type->kind == TypeKind::Reference) {
+        Expression* inner = e;
+        for (;;) {
+            if (auto* const c = as<CastExpression>(inner); c != nullptr && c->is_lvalue)
+                inner = c->operand;
+            else if (auto* const m = as<MemberExpression>(inner); m != nullptr && !m->through_pointer)
+                inner = m->object;
+            else
+                break;
+        }
+        if (auto* const t = as<TemporaryExpression>(inner)) t->kept_by = v;
+    }
+    v->initializer = first_value(p, e);
+}
+
+bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
+    Semantics& means = this->means(p);
+    const bool of_class = v->scope != nullptr && v->scope->kind() == ScopeKind::Class;
+    if (!of_class && seen_.insert(v).second)
+        v->linkage = v->is_local && p.function() != nullptr ? p.function()->linkage : linkage_;
+    const Parser::InScope in(p, of_class ? v->scope : p.scope()); // (names in the first value of A::x are A's)
+    const QualifiedType element = innermost(v->type);
+    const ClassDeclaration* const c = class_of(element);
+    if (c != nullptr) complete(p, *c);
+    if (p.at(Mark::LeftParenthesis)) {
+        const Position at = p.take().at;
+        std::vector<Expression*> arguments = p.parse_arguments();
+        Expression* const e = made_of(p, v->type, std::move(arguments), true, at);
+        if (e != nullptr) set_first_value(p, v, e);
+        if (c != nullptr) uses_destructor(p, element, v->at);
+        return true;
+    }
+    if (p.at(Mark::Assign)) {
+        const bool has_list = p.peek(1).is(Mark::LeftBrace);
+        if (c != nullptr) uses_destructor(p, element, v->at);
+        if (has_list && c != nullptr && !is_aggregate(*c) && v->type->is_class()) {
+            unit_.diagnostics.error(v->at, 2552,
+                                    "'" + *v->name + "' : non-aggregates cannot be initialized with initializer list");
+            p.take();
+            p.skip_brackets();
+            return true;
+        }
+        if (has_list || (v->type->kind != TypeKind::Reference && !v->type->is_class())) return false;
+        p.take();
+        set_first_value(p, v,
+                        means.convert(p.parse_assignment(), v->type->is_class() ? QualifiedType(v->type.type) : v->type,
+                                      Expressions::For::Initializer));
+        return true;
+    }
+    if (!v->is_defined && !v->is_local) return true; // extern
+    if (v->type->kind == TypeKind::Reference) {
+        unit_.diagnostics.error(v->at, 2530, "'" + *v->name + "' : references must be initialized");
+        return true;
+    }
+    if (c != nullptr) {
+        if (!c->is_defined) {
+            unit_.diagnostics.error(v->at, 2079, "'" + *v->name + "' uses undefined class '" + text_of_class(*c) + "'");
+            v->type = unit_.types.basic(TypeKind::Error);
+            return true;
+        }
+        if (Expression* const e = default_made(p, v->type, v->at)) set_first_value(p, v, e);
+        uses_destructor(p, element, v->at);
+        return true;
+    }
+    if (element.qualifiers.is_const && !v->is_implicit && !v->type->is_error())
+        unit_.diagnostics.error(v->at, 2734, "'" + *v->name + "' : const object must be initialized if not extern");
+    return true;
+}
+
+Initializer* Cplusplus::element(Parser& p, QualifiedType type) {
+    const ClassDeclaration* const c = class_of(type);
+    if (p.at(Mark::LeftBrace)) {
+        if (is_aggregate(*c)) return nullptr;
+        unit_.diagnostics.error(p.peek().at, 2552,
+                                "'" + text_of_class(*c) +
+                                    "' : non-aggregates cannot be initialized with initializer list");
+        p.skip_brackets();
+        return p.make<Initializer>(p.peek().at);
+    }
+    if (is_aggregate(*c)) {
+        // An object of the class, or a value for its first member?
+        const std::uint32_t start = p.place();
+        bool is_whole = false;
+        {
+            const Diagnostics::Silence silence(unit_.diagnostics);
+            Expression* const e = p.parse_assignment();
+            is_whole = !is_error(e) && means(p).way(e, type.type).is_possible();
+        }
+        p.rewind(start);
+        if (!is_whole) return nullptr;
+    }
+    uses_destructor(p, type, p.peek().at);
+    return first_value(p, means(p).convert(p.parse_assignment(), type.type, Expressions::For::Initializer));
+}
+
+// ---- constructors
+
+void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
+    if (f->special != SpecialMember::Constructor || f->of == nullptr) {
+        if (p.at(Mark::Colon)) {
+            unit_.diagnostics.error(
+                p.peek().at, 2550,
+                "'" + *f->name + "' : constructor initializer lists are only allowed on constructor definitions");
+            while (!p.at(Mark::LeftBrace) && !p.peek().is_end()) p.take();
+        }
+        return;
+    }
+    const ClassDeclaration& c = *f->of;
+    struct Given {
+        Position at;
+        const ClassDeclaration* base = nullptr;
+        FieldDeclaration* field = nullptr;
+        std::vector<Expression*> arguments;
+        bool is_used = false;
+    };
+    std::vector<Given> given;
+    if (p.accept(Mark::Colon)) {
+        do {
+            Given g;
+            g.at = p.peek().at;
+            if (p.at_name() && !leads_on(p, 0)) {
+                Declaration* d = c.members->find(p.peek().text);
+                if (auto* const u = as<UsingDeclaration>(d)) d = u->target;
+                g.field = as<FieldDeclaration>(d);
+                if (g.field != nullptr) p.take();
+            }
+            if (g.field == nullptr && p.at(Mark::LeftParenthesis) &&
+                c.bases.size() == 1) { // : (1), as it was once written
+                g.base = class_of(c.bases[0].type);
+            } else if (g.field == nullptr) {
+                const Token name = p.peek();
+                const QualifiedType type = named_type(p);
+                g.base = type ? class_of(type) : nullptr;
+                const bool is_one =
+                    g.base != nullptr &&
+                    (std::ranges::any_of(c.bases, [&](const BaseClass& b) { return class_of(b.type) == g.base; }) ||
+                     std::ranges::any_of(c.virtual_bases, [&](const VirtualBasePlace& b) { return b.type == g.base; }));
+                if (!is_one) {
+                    unit_.diagnostics.error(g.at, 2614,
+                                            "'" + text_of_class(c) + "' : illegal member initialization: '" +
+                                                (name.text != nullptr ? *name.text : "") + "' is not a base or member");
+                    if (!type && p.at_name()) p.take();
+                    g.base = nullptr;
+                }
+            }
+            if (p.expect(Mark::LeftParenthesis)) g.arguments = p.parse_arguments();
+            const bool twice = std::ranges::any_of(given, [&](const Given& other) {
+                return (g.base != nullptr && other.base == g.base) || (g.field != nullptr && other.field == g.field);
+            });
+            if (twice)
+                unit_.diagnostics.error(g.at, 2437,
+                                        "'" +
+                                            (g.field != nullptr  ? *g.field->name
+                                             : g.base != nullptr ? text_of_class(*g.base)
+                                                                 : "") +
+                                            "' : already initialized");
+            given.push_back(std::move(g));
+        } while (p.accept(Mark::Comma));
+    }
+    // They are made in the order of the class, whatever the order here.
+    const auto add = [&](const Type* base, FieldDeclaration* field, QualifiedType type) {
+        const auto it = std::ranges::find_if(given, [&](const Given& g) {
+            return field != nullptr ? g.field == field : g.base != nullptr && g.base == class_of(base);
+        });
+        const bool is_given = it != given.end();
+        const Position at = is_given ? it->at : f->at;
+        if (!is_given && field != nullptr &&
+            (type->kind == TypeKind::Reference || innermost(type).qualifiers.is_const) &&
+            class_of(innermost(type)) == nullptr) {
+            unit_.diagnostics.error(f->at, 2758,
+                                    "'" + *field->name +
+                                        "' : must be initialized in constructor base/member initializer list");
+            return;
+        }
+        if (type->is_class()) uses_destructor(p, type, at);
+        // (a base that is abstract is no object of its own)
+        ClassDeclaration* const made = base != nullptr ? class_of(base) : nullptr;
+        const bool was_abstract = made != nullptr && std::exchange(made->is_abstract, false);
+        Expression* const e =
+            made_of(p, type, is_given ? std::move(it->arguments) : std::vector<Expression*>{}, is_given, at);
+        if (made != nullptr) made->is_abstract = was_abstract;
+        if (e == nullptr || is_error(e)) return;
+        MemberInitializer m;
+        m.at = at;
+        m.base = base;
+        m.member = field;
+        m.value = first_value(p, e);
+        f->initializers.push_back(m);
+    };
+    for (const VirtualBasePlace& b : c.virtual_bases) add(b.type->type, nullptr, b.type->type);
+    for (const BaseClass& b : c.bases)
+        if (!b.is_virtual) add(b.type, nullptr, b.type);
+    const std::function<void(const ClassDeclaration&)> add_fields = [&](const ClassDeclaration& of) {
+        for (Declaration* d : of.in_order) {
+            auto* const field = as<FieldDeclaration>(d);
+            if (field == nullptr) continue;
+            if (field->is_unnamed_record) { // (of a union's members only what is given)
+                for (const Given& g : given)
+                    if (g.field != nullptr && g.field->of == class_of(field->type))
+                        add(nullptr, g.field, g.field->type);
+                continue;
+            }
+            const bool in_union = of.key == ClassKey::Union;
+            if (field->name != nullptr &&
+                (!in_union || std::ranges::any_of(given, [&](const Given& g) { return g.field == field; })))
+                add(nullptr, field, field->type);
+        }
+    };
+    add_fields(c);
+}
+
+// ---- statements
+
+bool Cplusplus::is_declaration(Parser& p) {
+    switch (p.word()) {
+    case Word::Auto:
+    case Word::Register:
+    case Word::Static:
+    case Word::Extern:
+    case Word::Typedef:
+    case Word::Const:
+    case Word::Volatile:
+    case Word::Struct:
+    case Word::Class:
+    case Word::Union:
+    case Word::Enum: return true;
+    default: break;
+    }
+    // T(a); declares a, T(a).f(); does not.
+    const std::uint32_t start = p.place();
+    const Diagnostics::Silence silence(unit_.diagnostics);
+    const Specifiers s = p.parse_specifiers();
+    bool is_one = !p.at(Mark::LeftParenthesis);
+    if (!is_one) {
+        const Declarator d = p.parse_declarator(s, DeclaratorUse::Named);
+        is_one = !silence.failed() && d.name != nullptr &&
+                 (p.at(Mark::Semicolon) || p.at(Mark::Assign) || p.at(Mark::Comma) || p.at(Mark::LeftParenthesis));
+    }
+    p.rewind(start);
+    return is_one;
+}
+
+Statement* Cplusplus::statement(Parser& p) {
+    if (!p.at(Word::TryCpp)) return nullptr;
+    auto* const s = p.make<TryCatchStatement>(p.take().at);
+    s->body = p.parse_compound();
+    while (p.at(Word::CatchCpp)) {
+        CatchClause clause;
+        clause.at = p.take().at;
+        if (!s->clauses.empty() && s->clauses.back().catches_all)
+            unit_.diagnostics.error(clause.at, 2311, "catch (...) must be the last handler of its try");
+        p.expect(Mark::LeftParenthesis);
+        Scope* const scope = p.new_scope(ScopeKind::Block);
+        const Parser::InScope in(p, scope);
+        if (p.accept(Mark::Ellipsis)) {
+            clause.catches_all = true;
+        } else {
+            const Specifiers specifiers = p.parse_specifiers();
+            const Declarator d = p.parse_declarator(specifiers, DeclaratorUse::Either);
+            auto* const v = p.make<VariableDeclaration>(clause.at);
+            v->name = d.name;
+            v->type = d.type;
+            if (const auto* const a = as<ArrayType>(d.type.type)) v->type = unit_.types.pointer_to(a->element);
+            if (d.type->is_function()) v->type = unit_.types.pointer_to(d.type.type);
+            v->linkage = Linkage::Cpp;
+            v->is_local = v->is_defined = true;
+            seen_.insert(v);
+            if (v->type->is_class()) {
+                const ClassDeclaration* const c = class_of(v->type);
+                if (!c->is_defined)
+                    unit_.diagnostics.error(clause.at, 2027, "use of undefined type '" + text_of_class(*c) + "'");
+                else
+                    uses_destructor(p, v->type, clause.at);
+            }
+            scope->add(v);
+            clause.variable = v;
+        }
+        p.expect(Mark::RightParenthesis);
+        clause.handler = p.parse_compound();
+        s->clauses.push_back(clause);
+    }
+    if (s->clauses.empty()) unit_.diagnostics.error(s->at, 2317, "'try' block starting here has no catch handlers");
+    return s;
+}
+
+} // namespace cb::build::front::cplusplus

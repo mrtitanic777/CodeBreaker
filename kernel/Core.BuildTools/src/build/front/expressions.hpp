@@ -1,0 +1,76 @@
+// Makes the nodes of expressions: their types are worked out, their operands converted, what is constant is folded, and what is wrong is said.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "build/front/tree.hpp"
+#include "build/front/unit.hpp"
+
+namespace cb::build::front {
+
+class Expressions {
+public:
+    explicit Expressions(Unit& unit) : unit_(unit) {}
+
+    Expression* error(Position at);
+    IntegerExpression* integer(const Type* type, std::uint64_t value, Position at);     // cut to the type
+    FloatingExpression* floating(const Type* type, double value, Position at);
+    Expression* text(std::string bytes, bool is_wide, Position at);                     // (the 0 is added)
+    Expression* reference(Declaration* declaration, Position at);                       // a variable, function or enumerator
+
+    // What an operand is worth: what an lvalue holds, an array's or a function's address.
+    Expression* value(Expression* e);
+    const IntegerExpression* constant_of(const Expression* e) const;
+    Expression* promoted(Expression* e);        // (value, and the integer promotion)
+
+    // As the language converts by itself: for an assignment, an argument, a return. It says what does not fit.
+    enum class For : std::uint8_t { Assignment, Argument, Return, Initializer };
+    Expression* convert(Expression* e, QualifiedType to, For why);
+    Expression* cast(QualifiedType to, Expression* e, Position at);
+    // An argument no parameter is known for: char and short as int, float as double.
+    Expression* unprototyped(Expression* e);
+
+    Expression* unary(UnaryOperator op, Expression* operand, Position at);
+    Expression* binary(BinaryOperator op, Expression* left, Expression* right, Position at);
+    Expression* assign(Expression* to, Expression* value, Position at);
+    Expression* assign_with(BinaryOperator op, Expression* to, Expression* value, Position at);
+    Expression* conditional(Expression* test, Expression* then, Expression* otherwise, Position at);
+    Expression* call(Expression* function, std::vector<Expression*> arguments, Position at);
+    Expression* index(Expression* array, Expression* index, Position at);
+    Expression* member(Expression* object, bool through_pointer, Name name, Position at);
+    Expression* size_of(QualifiedType type, Position at);
+    Expression* segment_offset(Expression* segment, Expression* offset, Position at);
+    // What if, while, for, !, && and || look at: a scalar's value, not made 0 or 1.
+    Expression* test(Expression* e);
+
+    // A node of no more work than putting it round another (C++ makes its conversions with it).
+    CastExpression* cast_node(CastKind kind, QualifiedType to, Expression* operand);
+
+    // An integer's value where the language wants a constant; none: it is none.
+    std::optional<std::int64_t> constant(const Expression* e) const;
+
+    // Whether two types are the same to C: near is what the model says anyway, a list of parameters fits none.
+    bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = true) const;
+    // What is known of both together (an array's count, a function's parameters).
+    QualifiedType merged(QualifiedType a, QualifiedType b);
+
+    // The type of a pointer to what `e` is (the distance: where the variable is).
+    const Type* pointer_to(const Expression* e);
+
+private:
+    Expression* folded(UnaryExpression* e);
+    Expression* folded(BinaryExpression* e);
+    Expression* folded(CastExpression* e);
+    bool is_null(const Expression* e) const;
+    bool is_changeable(const Expression* e, Position at);
+    Expression* wrong_operands(const char* op, Position at);
+    Expression* add(BinaryOperator op, Expression* left, Expression* right, Position at);
+    Expression* compare(BinaryOperator op, Expression* left, Expression* right, Position at);
+    Expression* node(BinaryOperator op, const Type* type, Expression* left, Expression* right, Position at);
+
+    Unit& unit_;
+};
+
+}  // namespace cb::build::front

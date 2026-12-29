@@ -174,7 +174,13 @@ void GenFunctionNode( FrontRun& front, SYM_HANDLE sym_handle )
       || (sym->mods & FLAG_INLINE) ) {
         if( !sym->attribs.naked ) {
             if( strcmp( sym->name, "main" ) != 0 ) {
-                tree->op.u2.func.flags |= FUNC_OK_TO_INLINE;
+#if _CPU == 8086
+                /*
+                 * CodeBreaker: its own code generator calls it
+                 */
+                if( (front.cvars.TargetSwitches & CGSW_X86_MSC8) == 0 )
+#endif
+                    tree->op.u2.func.flags |= FUNC_OK_TO_INLINE;
             }
         }
     }
@@ -313,6 +319,17 @@ static bool JumpFalse( FrontRun& front, TREEPTR expr, LABEL_INDEX label )
         jump_generated = true;
     }
     return( jump_generated );
+}
+
+
+/* the condition of a `while`: code that is not optimized asks even for `while( 1 )` whether it goes on */
+static bool JumpFalseWhile( FrontRun& front, TREEPTR expr, LABEL_INDEX label )
+{
+    if( ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0 && expr->op.opr == OPR_PUSHINT && !CheckZeroConstant( front, expr ) ) {
+        JumpCond( front, expr, label, OPR_JUMPFALSE, OPR_JUMPTRUE );
+        return( true );
+    }
+    return( JumpFalse( front, expr, label ) );
 }
 
 
@@ -516,6 +533,16 @@ static void StartBlock( FrontRun& front, TOKEN type )
         front.csym.names.count( 4 );
 }
 
+/* the block of a `switch`: code that is not optimized has its tests at the end, which then always has a label */
+static void StartSwitch( FrontRun& front, SWITCHPTR sw )
+{
+    StartBlock( front, T_SWITCH );
+    if( ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0 ) {
+        front.cstmt.BlockStack->break_label = NextLabel( front );
+    }
+    sw->end_label = front.cstmt.BlockStack->break_label;
+}
+
 static void StartNewBlock( FrontRun& front )
 {
     StartBlock( front, front.cvars.CurToken );
@@ -673,6 +700,10 @@ static void ElseOf( FrontRun& front )
     front.csym.names.count();
     front.cstmt.BlockStack->block_type = T_ELSE;
     if_label = front.cstmt.BlockStack->break_label;
+    /* (as Microsoft C has it, the code that is not optimized jumps past the `else` even where nothing gets there) */
+    if( ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0 && front.cvars.DeadCode == 1 ) {
+        front.cvars.DeadCode = 0;
+    }
     if( front.cvars.DeadCode == 0 ) {
         front.cstmt.BlockStack->break_label = NextLabel(front);
         Jump( front, front.cstmt.BlockStack->break_label );
@@ -1025,9 +1056,9 @@ static void SwitchStmt( FrontRun& front )
     TREEPTR     tree;
     TYPEPTR     typ;
 
-    StartNewBlock(front);
-    NextToken(front);
     sw = static_cast<SWITCHPTR>(CMemAlloc( front, sizeof( SWITCHDEFN ) ));
+    StartSwitch( front, sw );
+    NextToken(front);
     sw->prev_switch = front.cstmt.SwitchStack;
     Set64Val1m( sw->low_value );
     Set64ValZero( sw->high_value );
@@ -1300,7 +1331,7 @@ void Statement( FrontRun& front )
             NewLoop(front);
             NextToken(front);
             front.cstmt.BlockStack->break_label = NextLabel(front);
-            if( !JumpFalse( front, BracketExpr(front), front.cstmt.BlockStack->break_label ) ) {
+            if( !JumpFalseWhile( front, BracketExpr(front), front.cstmt.BlockStack->break_label ) ) {
                 front.cstmt.BlockStack->break_label = 0;
             }
             if( front.cvars.CurToken == T_SEMI_COLON ) {
@@ -2009,7 +2040,7 @@ public:
 
         front_.cstmt.BlockStack->break_label = NextLabel( front_ );
         FoldExprTree( front_, t );
-        if( !JumpFalse( front_, t, front_.cstmt.BlockStack->break_label ) ) {
+        if( !JumpFalseWhile( front_, t, front_.cstmt.BlockStack->break_label ) ) {
             front_.cstmt.BlockStack->break_label = 0;
         }
     }
@@ -2096,8 +2127,8 @@ public:
         TYPEPTR     typ;
 
         /* as SwitchStmt */
-        StartBlock( front_, T_SWITCH );
         sw = static_cast<SWITCHPTR>(CMemAlloc( front_, sizeof( SWITCHDEFN ) ));
+        StartSwitch( front_, sw );
         sw->prev_switch = front_.cstmt.SwitchStack;
         Set64Val1m( sw->low_value );
         Set64ValZero( sw->high_value );

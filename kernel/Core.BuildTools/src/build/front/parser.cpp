@@ -1,0 +1,218 @@
+#include "build/front/parser.hpp"
+
+#include <algorithm>
+#include <utility>
+
+#include "build/front/literals.hpp"
+#include "build/front/source.hpp"
+
+namespace cb::build::front {
+
+Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
+    : unit_(unit), tokens_(std::move(tokens)), cpp_(cpp), words_(unit.arena, unit.target), expressions_(unit), scope_(unit.file_scope), packing_(unit.target.packing) {
+    end_ = static_cast<std::uint32_t>(tokens_.tokens.size() - 1);
+    end_token_ = tokens_.tokens.back();
+    if (end_ > 0) end_token_.at = tokens_.tokens[end_ - 1].at;
+    options_.favour_size = unit.target.favours_size;
+    options_.optimizes = unit.target.optimizes;
+    options_.checks_stack = unit.target.checks_stack;
+    at_ = UINT32_MAX;
+    next();
+}
+
+void Parser::next() {
+    for (++at_; at_ < end_ && tokens_.tokens[at_].kind == TokenKind::Pragma; ++at_)
+        if (at_ >= furthest_) pragma(tokens_.pragmas[tokens_.tokens[at_].value]);
+    furthest_ = std::max(furthest_, at_);
+}
+
+const Token& Parser::peek(std::size_t ahead) const {
+    std::uint32_t i = at_;
+    for (;; ++i) {
+        if (i >= end_) return end_token_;
+        if (tokens_.tokens[i].kind == TokenKind::Pragma) continue;
+        if (ahead-- == 0) return tokens_.tokens[i];
+    }
+}
+
+Token Parser::take() {
+    const Token t = peek();
+    if (at_ < end_) next();
+    return t;
+}
+
+bool Parser::accept(Mark m) {
+    if (!at(m)) return false;
+    next();
+    return true;
+}
+bool Parser::accept(Word w) {
+    if (!at(w)) return false;
+    next();
+    return true;
+}
+bool Parser::expect(Mark m) {
+    if (accept(m)) return true;
+    const Token& t = peek();
+    unit_.diagnostics.error(t.at, 2143, "syntax error : missing '" + std::string(front::text_of(m)) + "' before '" + (t.is_end() ? "end of file" : *t.text) + "'");
+    return false;
+}
+
+void Parser::syntax_error() {
+    const Token& t = peek();
+    if (t.is_end()) unit_.diagnostics.fatal(t.at, 1004, "unexpected end of file found");
+    if (at_name()) unit_.diagnostics.error(t.at, 2061, "syntax error : identifier '" + *t.text + "'");
+    else unit_.diagnostics.error(t.at, 2059, "syntax error : '" + *t.text + "'");
+}
+
+void Parser::skip_to_end_of_declaration() {
+    while (!peek().is_end()) {
+        if (accept(Mark::Semicolon)) return;
+        if (at(Mark::RightBrace)) return;
+        if (at(Mark::LeftBrace)) {
+            skip_brackets();
+            if (!at(Mark::Semicolon)) return;
+        } else {
+            next();
+        }
+    }
+}
+
+TokenRange Parser::skip_brackets() {
+    const std::uint32_t first = at_;
+    int depth = 0;
+    do {
+        const Token t = take();
+        if (t.is_end()) unit_.diagnostics.fatal(t.at, 1004, "unexpected end of file found");
+        if (t.is(Mark::LeftParenthesis) || t.is(Mark::LeftBracket) || t.is(Mark::LeftBrace)) ++depth;
+        if (t.is(Mark::RightParenthesis) || t.is(Mark::RightBracket) || t.is(Mark::RightBrace)) --depth;
+    } while (depth > 0);
+    // (`at_` may be behind pragmas that follow; they are none of these tokens)
+    std::uint32_t last = at_;
+    while (last > first && tokens_.tokens[last - 1].kind == TokenKind::Pragma) --last;
+    return {first, last};
+}
+
+Parser::Replay::Replay(Parser& parser, TokenRange tokens) : parser_(parser), at_(parser.at_), end_(parser.end_) {
+    parser_.at_ = tokens.first;
+    parser_.end_ = tokens.last;
+    while (parser_.at_ < parser_.end_ && parser_.tokens_.tokens[parser_.at_].kind == TokenKind::Pragma) ++parser_.at_;
+}
+Parser::Replay::~Replay() {
+    parser_.at_ = at_;
+    parser_.end_ = end_;
+}
+
+Declaration* Parser::find(Name name) const {
+    if (cpp_ != nullptr) return cpp_->find(*this, name);
+    for (const Scope* s = scope_; s != nullptr; s = s->outer())
+        if (Declaration* d = s->find(name)) return d;
+    return nullptr;
+}
+Declaration* Parser::find_tag(Name name) const {
+    for (const Scope* s = scope_; s != nullptr; s = s->outer())
+        if (Declaration* d = s->find_tag(name)) return d;
+    return nullptr;
+}
+
+Expression* Parser::converted(Expression* e, QualifiedType to, Expressions::For why) {
+    if (cpp_ != nullptr)
+        if (Expression* made = cpp_->convert(*this, e, to, why)) return made;
+    return expressions_.convert(e, to, why);
+}
+Expression* Parser::whole(Expression* e) { return cpp_ != nullptr ? cpp_->full(*this, e) : e; }
+Expression* Parser::tested(Expression* e) { return expressions_.test(cpp_ != nullptr ? cpp_->test(*this, e) : e); }
+
+int Parser::numbered(int names) {
+    const int first = next_number_;
+    next_number_ += names;
+    return first;
+}
+
+void Parser::parse_unit() {
+    while (!peek().is_end()) parse_external_declaration();
+    end_of_unit();
+}
+
+void Parser::end_of_unit() {
+    if (cpp_ != nullptr) cpp_->end_of_unit(*this);
+    for (ValueDeclaration* d : unit_.defined) {
+        // `int a[];` that nobody finished has one element
+        const auto* a = as<ArrayType>(d->type.type);
+        if (a != nullptr && !a->count && a->bound == nullptr) d->type.type = unit_.types.array_of(a->element, 1);
+    }
+}
+
+void Parser::pragma(const Pragma& p) {
+    const std::string& name = *p.tokens[0].text;
+    std::size_t i = 1;
+    const auto is = [&](Mark m) { return i < p.tokens.size() && p.tokens[i].is(m); };
+    // The words, numbers and texts in the parentheses, without their commas.
+    std::vector<Token> given;
+    if (is(Mark::LeftParenthesis))
+        for (++i; i < p.tokens.size() && !is(Mark::RightParenthesis); ++i)
+            if (!is(Mark::Comma)) given.push_back(p.tokens[i]);
+    const auto text = [&](std::size_t n) -> std::string {
+        if (n >= given.size()) return {};
+        return given[n].kind == TokenKind::Text ? read_characters(unit_, *given[n].text, p.at).bytes : *given[n].text;
+    };
+    const auto segment = [&]() -> Name { return given.empty() ? nullptr : unit_.arena.name(text(0)); };
+    const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
+
+    if (name == "pack") {
+        Name label = nullptr;
+        std::optional<int> size;
+        const bool pushes = text(0) == "push", pops = text(0) == "pop";
+        for (std::size_t n = pushes || pops ? 1 : 0; n < given.size(); ++n) {
+            if (given[n].kind == TokenKind::Number) size = static_cast<int>(read_number(unit_, *given[n].text, p.at).integer);
+            else label = given[n].text;
+        }
+        if (size && *size != 1 && *size != 2 && *size != 4 && *size != 8 && *size != 16) {
+            unit_.diagnostics.warning(p.at, 4086, 1, "expected pragma parameter to be '1', '2', '4', '8', or '16'");
+            return;
+        }
+        if (pushes) packings_.emplace_back(label, packing_);
+        if (pops && !packings_.empty()) {
+            while (label != nullptr && packings_.size() > 1 && packings_.back().first != label) packings_.pop_back();
+            packing_ = packings_.back().second;
+            packings_.pop_back();
+        }
+        if (size) packing_ = *size;
+        else if (!pushes && !pops) packing_ = unit_.target.packing;
+    } else if (name == "alloc_text") {
+        for (std::size_t n = 1; n < given.size(); ++n) placed_.push_back({given[n].text, segment()});
+    } else if (name == "code_seg") {
+        code_segment_ = segment();
+    } else if (name == "data_seg") {
+        data_segment_ = segment();
+    } else if (name == "const_seg") {
+        constant_segment_ = segment();
+    } else if (name == "bss_seg") {
+        zero_segment_ = segment();
+    } else if (name == "intrinsic" || name == "function") {
+        for (const Token& t : given) intrinsics_[t.text] = name == "intrinsic";
+    } else if (name == "check_stack") {
+        // check_stack(on), check_stack(off), check_stack(), and + or - without parentheses
+        options_.checks_stack = p.tokens.size() > 1 && p.tokens[1].is(Mark::Plus) ? true : p.tokens.size() > 1 && p.tokens[1].is(Mark::Minus) ? false : given.empty() ? unit_.target.checks_stack : is_on(0);
+    } else if (name == "optimize") {
+        const std::string letters = text(0);
+        if (letters.empty()) {
+            options_.optimizes = is_on(1);
+        } else {
+            for (const char c : letters) {
+                if (c == 's') options_.favour_size = is_on(1);
+                if (c == 't') options_.favour_size = !is_on(1);
+                if (c == 'y') options_.keeps_frame = !is_on(1);
+            }
+        }
+    } else if (name == "comment") {
+        const std::string what = text(0);
+        using Kind = LinkerComment::Kind;
+        const Kind kind = what == "lib" ? Kind::Library : what == "user" ? Kind::User : what == "compiler" ? Kind::Compiler : what == "exestr" ? Kind::Executable : Kind::Linker;
+        std::string all;
+        for (std::size_t n = 1; n < given.size(); ++n) all += text(n);     // (texts that stand beside each other)
+        unit_.comments.push_back({kind, all});
+    }
+}
+
+}  // namespace cb::build::front

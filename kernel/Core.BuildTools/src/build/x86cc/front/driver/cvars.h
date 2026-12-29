@@ -330,6 +330,7 @@ struct CvarsState {
     dbug_type B_UInt64;
     dbug_type B_Bool;
     int OptSize;   /* 100 => make pgm small as possible */
+    unsigned FunctionEntries;   /* CodeBreaker: how functions begin and end for Windows, a bit for each letter behind -zmsc */
     char __Time[9];   /* "HH:MM:SS" for __TIME__ macro */
     char __Date[12];   /* "MMM DD YYYY" for __DATE__ macro */
     int LoopDepth;   /* current nesting of loop constructs */

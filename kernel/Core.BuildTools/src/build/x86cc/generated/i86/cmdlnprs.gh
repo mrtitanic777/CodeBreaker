@@ -74,6 +74,7 @@ struct opt_storage {
     unsigned     debug_info;
     unsigned     debug_info_timestamp;
     unsigned     arch_i86;
+    unsigned     zmsc_entries;
     bool      zu : 1;
     bool      zt : 1;
     bool      zs : 1;

@@ -207,7 +207,7 @@ static void EmitDQuad( FrontRun& front, DATA_QUAD *dq )
         break;
     case QDT_LONG_DOUBLE:
     case QDT_LDIMAGINARY:
-        DGBytes( *front.back, TARGET_LDOUBLE, reinterpret_cast<char *>(&dq->u.long_double_value) );
+        DGBytes( *front.back, TARGET_LDOUBLE, reinterpret_cast<char *>(dq->u.extended_value) );
         front.cgendata.EmitDQuad_size += TARGET_LDOUBLE;
         break;
     case QDT_STRING:

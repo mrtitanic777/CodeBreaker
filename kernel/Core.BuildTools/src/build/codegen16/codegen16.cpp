@@ -7,15 +7,19 @@
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
 #include "build/codegen16/early_processors.hpp"
+#include "build/codegen16/floats.hpp"
 #include "build/codegen16/in_order.hpp"
 #include "build/codegen16/in_place.hpp"
 #include "build/codegen16/longs_of_386.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/originals.hpp"
+#include "build/codegen16/quick.hpp"
 #include "build/codegen16/ranges.hpp"
 #include "build/codegen16/repeated.hpp"
+#include "build/codegen16/shared_numbers.hpp"
 #include "build/codegen16/shorter.hpp"
 #include "build/codegen16/simplify.hpp"
+#include "build/codegen16/small_steps.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
 
@@ -280,6 +284,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
     tidy(body, facts, f.favour_size, f.processor >= 3);
     for (int round = 0; f.shortest && round < 4 && shorten(body, facts, f.processor); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
+    if (f.shortest) share_numbers(body, f.processor);
     return {std::move(body), std::move(locals)};
 }
 
@@ -339,7 +344,23 @@ MachineCode code_of(Attempt a, const Function& f) {
     return encode(body.code, body.labels, f.processor);
 }
 
+// Nothing in registers but what one step works with.
+MachineCode code_of_small_steps(Function& f) {
+    take_in_small_steps(f);
+    const std::vector<bool> is_private = has_no_address(f);
+    for (std::size_t i = 0; i < f.locals.size(); ++i) f.locals[i].has_address = !is_private[i];
+    const std::vector<Use> uses = uses_of(f);
+    const Kept kept = kept_over_calls(f);
+    const std::vector<Reg> stays(f.locals.size(), kNoReg);
+    Attempt made = attempt(f, {}, stays, false, is_private, uses, kept);
+    if (!made.body) made = attempt(f, {}, stays, true, is_private, uses, kept);
+    if (!made.body) throw NotYet("too few registers");
+    return code_of(std::move(made), f);
+}
+
 MachineCode make_code(Function& f) {
+    if (f.in_small_steps) return code_of_small_steps(f);
+    take_changes_apart(f);
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
     if (f.processor >= 3) store_what_changes(f);
@@ -522,15 +543,19 @@ MachineCode make_code(Function& f) {
 // The shortest code for a function whose C is not the original's own (Function::shortest).
 Result shortest(const Function& function) {
     Result best;
+    std::uint32_t chains = 0;
+    int chains_found = 0;
     bool has_stepped = false;
     const auto attempt_with = [&](bool further, bool originals, bool every_local, bool steps_pointers = true) {
         Function f = copy_of(function);
+        f.chains = chains;
         f.steps_pointers = steps_pointers;
         f.shortest = further;
         f.uses_originals = originals;
         f.tries_every_local = every_local;
         try {
             MachineCode made = make_code(f);
+            chains_found = f.chains_found;
             has_stepped = has_stepped || f.has_stepped;
             if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;
             best = {true, std::move(made), {}};
@@ -541,6 +566,15 @@ Result shortest(const Function& function) {
         }
     };
     attempt_with(true, false, false);
+    // all chains of tests as switches or none, then each the other way
+    chains = ~0U;
+    if (!attempt_with(true, false, false)) chains = 0;
+    constexpr int kMostAlone = 12;
+    const int alone = chains_found > 1 ? std::min(chains_found, kMostAlone) : 0;
+    for (int n = 0; n < alone; ++n) {
+        chains ^= 1U << n;
+        if (!attempt_with(true, false, false)) chains ^= 1U << n;
+    }
     const bool originals = attempt_with(true, true, false);
     if (best.made) {
         attempt_with(true, originals, true);
@@ -553,9 +587,29 @@ Result shortest(const Function& function) {
 }  // namespace
 
 Result generate(Function& function) {
-    if (function.shortest) return shortest(function);
+    take_floats_apart(function);
+    if (function.quick) {
+        try {
+            return {true, quick_code(function), {}};
+        } catch (const std::exception& e) {
+            return {false, {}, e.what()};
+        }
+    }
+    Function f = copy_of(function);
+    if (function.shortest && !function.in_small_steps) {
+        Result made = shortest(function);
+        if (made.made) return made;
+    } else {
+        try {
+            return {true, make_code(function), {}};
+        } catch (const std::exception& e) {
+            if (function.in_small_steps) return {false, {}, e.what()};
+        }
+    }
     try {
-        return {true, make_code(function), {}};
+        f.in_small_steps = true;
+        f.shortest = false;
+        return {true, make_code(f), {}};
     } catch (const std::exception& e) {
         return {false, {}, e.what()};
     }
