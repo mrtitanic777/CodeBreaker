@@ -100,6 +100,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
 | `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators; 16-bit builds also use its own assembler and resource compiler (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT_VC` | text | with CB_OWN_FRONT: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |

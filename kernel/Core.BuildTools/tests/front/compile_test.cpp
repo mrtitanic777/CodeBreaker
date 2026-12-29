@@ -599,6 +599,28 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
     CB_CHECK(run({"/EP", "/u", "/MT", "/D", "Q", "a.cpp"}, {{"a.cpp", "_MT Q __cplusplus"}}).out.find("_MT 1 1") != std::string::npos);
 });
 
+// (measured with Visual C++ 1.10, 2.0, 2.1 and 4.0)
+CB_TEST("front_compile.version_of_visual_c", [] {
+    const auto said = [](std::vector<std::string> switches, const char* text) {
+        switches.insert(switches.end(), {"/EP", "a.cpp"});
+        return run(switches, {{"a.cpp", text}}, Machine::Bits32).out;
+    };
+    const char* const names = "=_MSC_VER _INTEGRAL_MAX_BITS _CPPUNWIND _CPPRTTI=";
+    CB_CHECK(said({}, names).find("=900 64 _CPPUNWIND _CPPRTTI=") != std::string::npos);
+    CB_CHECK(said({"/GX", "/GR", "/vc40"}, names).find("=1000 64 1 1=") != std::string::npos);
+    for (const char* s : {"/vc20", "/vc21"}) {
+        const std::string out = said({s, "/GX", "/GR"}, names);
+        CB_CHECK(out.find("=900 64 1 _CPPRTTI=") != std::string::npos);
+        CB_CHECK(out.find("D4002 : ignoring unknown option '/GR'") != std::string::npos && out.find("'/GX'") == std::string::npos);
+    }
+    const std::string first = said({"/vc11", "/GX"}, names);
+    CB_CHECK(first.find("=800 _INTEGRAL_MAX_BITS _CPPUNWIND _CPPRTTI=") != std::string::npos && first.find("ignoring unknown option '/GX'") != std::string::npos);
+    for (const char* s : {"/vc", "/vc15", "/vc50", "/vc4.0"}) CB_CHECK_EQ(run({"/Zs", s, "a.c"}, {{"a.c", "int a;"}}, Machine::Bits32).exit_code, 2);
+    for (const auto& [s, code] : {std::pair{"/vc11", 2}, {"/vc20", 0}, {"/vc40", 0}}) CB_CHECK_EQ(run({"/Zs", s, "a.c"}, {{"a.c", "__int64 a;"}}, Machine::Bits32).exit_code, code);
+    CB_CHECK_EQ(run({"/Zs", "/vc11", "/NF", "a.c"}, {{"a.c", "__int64 a;"}}, Machine::Bits32).exit_code, 0);
+    CB_CHECK_EQ(run({"/Zs", "/vc20", "a.c"}, {{"a.c", "int a;"}}, Machine::Bits16).exit_code, 2);
+});
+
 CB_TEST("front_compile.what_asks_for_optimization", [] {
     // Which switches give the linker each function by itself; a rebuild keeps them together.
     // /O1 and /O2 make one of equal texts as well.

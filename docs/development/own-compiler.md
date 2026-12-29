@@ -147,6 +147,7 @@ out other than you asked.
 | `/ML`, `/MT`, `/MD`, `/LD` (and with `d`) | Which C library, and whether a DLL is made |
 | `/GX`, `/GR` | C++ exceptions; type information at run time |
 | `/Op` | Floating-point numbers rounded at each step |
+| `/vc11`, `/vc20`, `/vc21`, `/vc40` | Ours: the version of Visual C++, 1.10, 2.0 (the default), 2.1 or 4.0. It decides `_MSC_VER`, the words of the language, how classes lie and are named, and the tables of exceptions. 1.10 has no `/GX` and no `__int64`, and only 4.0 has `/GR` |
 
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
@@ -206,6 +207,7 @@ A DLL gets an import library as well, which Microsoft's LINK can use. An export 
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
 | `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. In a 16-bit build our assembler and our resource compiler do the rest, so no other program is started. |
+| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl` |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
