@@ -42,8 +42,11 @@ CB_TEST("compiler_compare.fastcall_is_refused_where_our_generator_does_not_take_
     cb::fs::write_text(folder.path() / "own.c", "extern float x; int _near _fastcall f(int a) { x = x * 2; return a; }\n");
     cb::fs::write_text(folder.path() / "calls.c", "extern float x; extern int _near _fastcall f(int a); int g(int a) { x = x * 2; return f(a) + 1; }\n");
     cb::fs::write_text(folder.path() / "other.c", "extern float x; extern int f(int a); int g(int a) { x = x * 2; return f(a) + 1; }\n");
+    for (const char* file : {"own.c", "calls.c", "other.c"}) CB_CHECK_EQ(compare::compile_ours(folder.path(), file, "/AM /G2s /Oxs").refused, "");
+    // (numbers of 8 bytes, which Microsoft C 8 does not have, are what ours leaves to Open Watcom's)
+    for (const char* file : {"own.c", "calls.c", "other.c"}) cb::fs::write_text(folder.path() / file, cb::text::replace_all(cb::fs::read_text(folder.path() / file), "float", "long long"));
     for (const char* file : {"own.c", "calls.c"}) CB_CHECK(compare::compile_ours(folder.path(), file, "/AM /G2s /Oxs").refused.find("_fastcall") != std::string::npos);
-    CB_CHECK(compare::compile_ours(folder.path(), "other.c", "/AM /G2s /Oxs").refused.empty());
+    CB_CHECK_EQ(compare::compile_ours(folder.path(), "other.c", "/AM /G2s /Oxs").refused, "");
 });
 
 namespace {

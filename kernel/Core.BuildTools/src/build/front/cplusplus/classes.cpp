@@ -92,7 +92,7 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
     } else if (has_name && (defines || (p.at(Mark::Semicolon) && !specifiers.is_friend))) {
         known = in->find_tag(name.text);
     } else if (has_name) {
-        for (Scope* s = p.scope(); s != nullptr && known == nullptr; s = s->outer()) known = s->find_tag(name.text);
+        known = find_tag(p, name.text);
         if (known == nullptr) {
             const Found f = look_up(p, name.text);
             const auto* const t = as<TypedefDeclaration>(f.declaration);
@@ -498,6 +498,8 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             unit_.diagnostics.error(f->at, 2079, "'" + *f->name + "' uses undefined class '" + text_of(f->type) + "'");
             continue;
         }
+        // (a pointer to a member of this very class: from here on they all have the size it has now)
+        if (has_known_form(f->type, f->at)) (void)unit_.types.size_of(f->type);
         if (!f->type->is_error()) add_field(p, c, f, s, access);
     } while (p.accept(Mark::Comma));
     if (!p.expect(Mark::Semicolon)) p.skip_to_end_of_declaration();
@@ -513,6 +515,7 @@ bool Cplusplus::is_whole(Parser& p, QualifiedType type) {
 // ---- functions and variables
 
 FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s, const Declarator& d) {
+    in_first_value_.reset();
     Semantics& means = this->means(p);
     ClassDeclaration* of = nullptr;
     Scope* scope = nullptr;
@@ -632,15 +635,20 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         if (type.distance == Distance::Default) type.distance = before.distance;
         if (type.of_this.distance == Distance::Default) type.of_this.distance = before.of_this.distance;
         f->type = unit_.types.function(type);
+        // The names in a body that was read are those of its own parameters; a later declaration only adds first
+        // values.
+        const bool has_body = f->body != nullptr || p.function() == f;
         for (std::size_t i = 0; i < std::min(f->parameters.size(), d.parameters.size()); ++i) {
-            if (d.parameters[i]->default_value == nullptr)
-                d.parameters[i]->default_value = f->parameters[i]->default_value;
-            else if (f->parameters[i]->default_value != nullptr)
+            Expression*& before_value = f->parameters[i]->default_value;
+            Expression*& now = d.parameters[i]->default_value;
+            if (now != nullptr && before_value != nullptr)
                 unit_.diagnostics.error(
                     d.at, 2572,
                     std::format("'{}' : redefinition of default parameter : parameter {}", name_of(*f), i + 1));
+            if (now == nullptr) now = before_value;
+            if (has_body) before_value = now;
         }
-        f->parameters = d.parameters;
+        if (!has_body) f->parameters = d.parameters;
         if (of == nullptr && s.storage == Storage::Static) f->storage = Storage::Static;
         if (of == nullptr && p.scope() != scope && p.scope()->kind() != ScopeKind::Class &&
             p.scope()->find(d.name) == nullptr)
@@ -658,6 +666,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
 }
 
 VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s, const Declarator& d) {
+    in_first_value_.reset();
     if (d.of == nullptr) return nullptr;
     Declaration* const known = find_here(d.of, d.name).declaration;
     auto* const v = as<VariableDeclaration>(known);
@@ -699,11 +708,11 @@ bool Cplusplus::read_linkage(Parser& p) {
         unit_.diagnostics.error(text.at, 2537, "'" + which + "' : illegal linkage specification");
     const Linkage before = std::exchange(linkage_, which == "C" ? Linkage::C : Linkage::Cpp);
     if (p.accept(Mark::LeftBrace)) {
-        while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
+        while (!p.at(Mark::RightBrace) && !p.peek().is_end()) read_declaration(p);
         p.expect(Mark::RightBrace);
     } else {
         const bool outer = std::exchange(only_declares_, true);
-        p.parse_external_declaration();
+        read_declaration(p);
         only_declares_ = outer;
     }
     linkage_ = before;
@@ -746,7 +755,7 @@ void Cplusplus::read_namespace(Parser& p) {
     }
     p.expect(Mark::LeftBrace);
     const Parser::InScope in(p, n->members);
-    while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
+    while (!p.at(Mark::RightBrace) && !p.peek().is_end()) read_declaration(p);
     p.expect(Mark::RightBrace);
 }
 
@@ -780,7 +789,13 @@ void Cplusplus::read_using(Parser& p) {
     if (!p.expect(Mark::Semicolon)) p.skip_to_end_of_declaration();
 }
 
+void Cplusplus::read_declaration(Parser& p) {
+    p.parse_external_declaration();
+    in_first_value_.reset();
+}
+
 bool Cplusplus::external_declaration(Parser& p) {
+    in_first_value_.reset();
     declared_in_ = declared_from_ = nullptr;
     means(p);
     if (read_linkage(p)) return true;

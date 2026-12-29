@@ -275,14 +275,14 @@ build::module::Services LaneKit::module_services() {
             const std::optional<store::Verdict> verdict = c.verdict ? store::parse_verdict(*c.verdict) : std::nullopt;
             const bool same = verdict == store::Verdict::Equivalent || verdict == store::Verdict::Consistent;
             if (!same) {
-                out[at] = "its C is not seen to do what it does: " + (c.reason.empty() ? std::string(verdict ? store::word(*verdict) : "not judged") : c.reason);
+                out[at] = std::string(build::module::Services::kNotSeenRight) + (c.reason.empty() ? std::string(verdict ? store::word(*verdict) : "not judged") : c.reason);
                 continue;
             }
             if (c.limits.find(verify::lanes::Win32Lane::kLeaves) != std::string::npos) out.try_emplace(at, std::string(build::module::Services::kLeavesAValue));
             if (c.limits.find(verify::lanes::Win32Lane::kNoHandler) != std::string::npos) out[at] = "it has a __try, and its handler was never seen to run";
             for (const std::string_view limit : {"fault-only", "low-coverage", "truncated"})
                 if (c.limits.find(limit) != std::string::npos) {
-                    out[at] = "too little of it ran to say its C does what it does: " + std::string(limit);
+                    out[at] = std::string(build::module::Services::kTooLittleRan) + std::string(limit);
                     break;
                 }
         }

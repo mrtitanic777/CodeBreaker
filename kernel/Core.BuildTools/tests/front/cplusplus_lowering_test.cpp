@@ -271,3 +271,92 @@ CB_TEST("front_cplusplus_lowering.a_thunk_with_an_ellipsis_leaves_the_arguments_
         std::string::npos);
     for (const int version : {800, 900, 1000}) CB_CHECK_EQ(through_the_generators(source, version), "a.cpp\n");
 });
+
+CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
+    // The segments the addresses of the functions stand in that make a and b, one after the other.
+    const auto segments = [](int version, const std::string& where) {
+        Reading r("struct A { A(); int k; }; A a;\n#pragma init_seg(" + where + ")\nA b;\n", target_of(version), true);
+        std::string all;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (d->kind == DeclarationKind::Variable && d->segment != nullptr) all += *d->segment + " ";
+        return all;
+    };
+    CB_CHECK_EQ(segments(800, "lib"), "XIFL XIFL ");
+    CB_CHECK_EQ(segments(800, "compiler"), "XIFM XIFM ");
+    CB_CHECK_EQ(segments(900, "lib"), ".CRT$XCL .CRT$XCL ");
+    CB_CHECK_EQ(segments(1000, "compiler"), ".CRT$XCU .CRT$XCC ");
+    CB_CHECK_EQ(segments(1000, "\"MINE\""), ".CRT$XCU MINE ");
+    CB_CHECK_EQ(Reading("#pragma init_seg(compiler)\n#pragma init_seg(lib)\n", target_of(900)).numbers(), "4074 2356");
+});
+
+CB_TEST("front_cplusplus.lowering.destroyed_without_constructor", [] {
+    // A class with a destructor and no constructor: its objects are destroyed all the same.
+    const std::string source = "struct D { int n; ~D(); }; void f();\n"
+                               "void none() { D a; f(); }\n"
+                               "void list() { D a = { 5 }; f(); }\n"
+                               "struct H { D d; H(); }; H::H() { f(); }\n";
+    for (const bool exceptions : {false, true}) {
+        Reading r(source, exceptions ? with_exceptions(1000) : target_of(1000), true);
+        CB_CHECK_EQ(r.numbers(), "");
+        CB_CHECK(made(r, "?none@@YAXXZ").find("{destructor}") != std::string::npos);
+        const std::string list = made(r, "?list@@YAXXZ");
+        CB_CHECK(list.find("{destructor}") != std::string::npos);
+        CB_CHECK(list.find('5') != std::string::npos);
+    }
+    const Reading r(source, with_exceptions(900), true);
+    for (const ValueDeclaration* const d : r.unit.defined)
+        if (d->link_name != nullptr && *d->link_name == "??0H@@QAE@XZ")
+            CB_CHECK(static_cast<const FunctionDeclaration*>(d)->frame != nullptr);
+});
+
+CB_TEST("front_cplusplus.lowering.two_kinds_of_exceptions", [] {
+    const auto numbers = [](const std::string& body, int version = 900) {
+        return Reading("void f(); struct A { A(); ~A(); };\n" + body, with_exceptions(version), true).numbers();
+    };
+    CB_CHECK_EQ(numbers("void g() { A a; __try { f(); } __finally { } }"), "2712");
+    CB_CHECK_EQ(numbers("void g() { try { f(); } catch (int) { } __try { f(); } __finally { } }"), "2713 2712");
+    CB_CHECK_EQ(numbers("void g() { __try { f(); } __finally { } try { f(); } catch (int) { } }"), "2713");
+    const std::string made = "A* g() { __try { f(); } __finally { } return new A; }";
+    CB_CHECK_EQ(numbers(made), "");
+    CB_CHECK_EQ(numbers(made, 1000), "2712");
+});
+
+CB_TEST("front_cplusplus.lowering.member_pointer_in_its_class", [] {
+    // The base lies behind the table's pointer, which would make the pointer two words, had none been a member before.
+    for (const int version : {900, 1000}) {
+        const std::string source = "struct A { int a; }; struct B : A { int (B::*h)(); virtual int v(); };\n"
+                                   "int whole = sizeof(B), one = sizeof(int (B::*)());\n";
+        const Reading r(source, target_of(version), true);
+        CB_CHECK_EQ(made(r, "?whole@@3HA"), "12");
+        CB_CHECK_EQ(made(r, "?one@@3HA"), "4");
+    }
+});
+
+CB_TEST("front_cplusplus.lowering.a_template_in_its_own_class", [] {
+    // Its name with the arguments behind it, for a result, a parameter, a member and another of the same template.
+    const Reading r(
+        "template<class I> struct P { I* p; P<I>* next; P(I* q = 0) : p(q) {} P(const P<I>& o) : p(o.p) {}\n"
+        "  P<I>& operator=(I* q) { p = q; return *this; } P<char>* other; int twice(P<I> o); };\n"
+        "template<class I> int P<I>::twice(P<I> o) { return 2; }\n"
+        "P<int> a, b; void f(int* q) { a = q; a.next = &b; a.twice(b); }\n",
+        target_of(1000), true);
+    CB_CHECK_EQ(Reading("template<class I> struct P { P<I>(int k); P<I>(const P<I>& o) {} ~P<I>(); };\n"
+                        "template<class I> P<I>::P(int k) {} P<char> a(1), b = a;\n")
+                    .said(),
+                "");
+    CB_CHECK_EQ(r.said(), "");
+    CB_CHECK(made(r, "?f@@YAXPAH@Z").find("operator =") != std::string::npos);
+});
+
+CB_TEST("front_cplusplus.lowering.run_time_types_by_a_virtual_base", [] {
+    // The only pointer to a table lies in the virtual base: the library gets that one.
+    const Reading r(
+        "struct A { virtual ~A(); }; struct D : virtual A { int d; }; struct E : D { int e; };\n"
+        "E* down(D* d) { return dynamic_cast<E*>(d); } void* whole(D* d) { return dynamic_cast<void*>(d); }\n"
+        "E* plain(A* a) { return dynamic_cast<E*>(a); }\n",
+        target_of(1000), true);
+    CB_CHECK_EQ(r.said(), "");
+    for (const char* const one : {"?down@@YAPAUE@@PAUD@@@Z", "?whole@@YAPAXPAUD@@@Z"})
+        CB_CHECK(made(r, one).find("(? ") != std::string::npos);
+    CB_CHECK(made(r, "?plain@@YAPAUE@@PAUA@@@Z").find("(? ") == std::string::npos);
+});

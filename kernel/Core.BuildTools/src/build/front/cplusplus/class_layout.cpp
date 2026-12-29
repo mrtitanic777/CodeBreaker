@@ -190,7 +190,7 @@ bool only_in_virtual_base(const FunctionDeclaration& f) {
 }
 
 // A class with a constructor or destructor of its own that takes the place of a virtual base's function: while it runs
-// in a larger object, the base is not where the function expects it.
+// in a larger object, the base is not where the function expects it. (Its destructor alone does not count.)
 bool needs_displacement(const ClassDeclaration& c, const ClassDeclaration& virtual_base) {
     for (const BaseClass& b : c.bases)
         if (const VirtualBasePlace* const p = place_of(*class_of(b), &virtual_base);
@@ -201,7 +201,8 @@ bool needs_displacement(const ClassDeclaration& c, const ClassDeclaration& virtu
     // (only what is in its own tables: a virtual base of its own has a word itself)
     visit_part(virtual_base, [&](const ClassDeclaration& part) {
         visit_functions(part, [&](FunctionDeclaration& f) {
-            found |= f.is_virtual && !only_in_virtual_base(f) && own_override(c, f) != nullptr;
+            found |= f.is_virtual && f.special != SpecialMember::Destructor && !only_in_virtual_base(f) &&
+                     own_override(c, f) != nullptr;
         });
     });
     return found;

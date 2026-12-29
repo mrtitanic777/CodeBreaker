@@ -69,12 +69,14 @@ FieldDeclaration* find_field(const ClassDeclaration* record, Name name, std::vec
 
 namespace {
 
-// Microsoft C lets a cast be assigned to when nothing is done by it: ((char *)p)++.
+// To Microsoft C a cast of a variable is a place too, when it is no larger than the variable: ((char *)p)++, (char)i = 5, &(int)l.
 Expression* seen_through_cast(Unit& unit, Expressions& make, Expression* e) {
     auto* c = as<CastExpression>(e);
-    if (c == nullptr || !unit.target.extensions || (c->cast != CastKind::Pointer && c->cast != CastKind::Integer && c->cast != CastKind::PointerToInteger && c->cast != CastKind::IntegerToPointer)) return e;
+    if (c == nullptr || !unit.target.extensions) return e;
+    if (c->cast == CastKind::LvalueToValue) return c->operand;       // (a cast to the type it has)
+    if (c->cast != CastKind::Pointer && c->cast != CastKind::PointerDistance && c->cast != CastKind::Integer && c->cast != CastKind::PointerToInteger && c->cast != CastKind::IntegerToPointer) return e;
     auto* held = as<CastExpression>(c->operand);
-    if (held == nullptr || held->cast != CastKind::LvalueToValue || unit.types.size_of(held->type) != unit.types.size_of(c->type)) return e;
+    if (held == nullptr || held->cast != CastKind::LvalueToValue || unit.types.size_of(held->type) < unit.types.size_of(c->type)) return e;
     Expression* const lvalue = held->operand;
     QualifiedType as_type = c->type;
     as_type.qualifiers.distance = lvalue->type.qualifiers.distance;
@@ -391,6 +393,7 @@ Expression* Expressions::unary(UnaryOperator op, Expression* operand, Position a
         return is_error(e) ? e : folded(made(unit_.types.basic(TypeKind::Int), e));
     }
     case UnaryOperator::AddressOf: {
+        operand = seen_through_cast(unit_, *this, operand);
         if (auto* u = as<UnaryExpression>(operand); u != nullptr && u->op == UnaryOperator::Dereference) return u->operand;
         if (!operand->is_lvalue && !operand->type->is_function()) {
             unit_.diagnostics.error(at, 2102, "'&' requires l-value");
@@ -503,9 +506,10 @@ Expression* Expressions::add(BinaryOperator op, Expression* left, Expression* ri
         return node(op, unit_.types.difference_type(static_cast<const PointerType*>(common)->to), cast(common, left, left->at), cast(common, right, right->at), at);
     }
     if (!right->type->is_integer()) return wrong_operands(text_of(op), at);
-    const bool is_huge = unit_.target.is_16() && to.qualifiers.based == nullptr && unit_.target.of_data(to.qualifiers.distance) == Distance::Huge;
-    const auto wanted = static_cast<std::uint32_t>(is_huge ? 4 : unit_.target.int_size());
-    if (unit_.types.size_of(right->type) != wanted) right = cast(unit_.types.basic(is_huge ? TypeKind::Long : TypeKind::Int), right, right->at);
+    const Distance distance = unit_.target.of_data(to.qualifiers.distance);
+    const bool is_long = unit_.target.is_16() && to.qualifiers.based == nullptr && (distance == Distance::Huge || distance == Distance::Near32);
+    const auto wanted = static_cast<std::uint32_t>(is_long ? 4 : unit_.target.int_size());
+    if (unit_.types.size_of(right->type) != wanted) right = cast(unit_.types.basic(is_long ? TypeKind::Long : TypeKind::Int), right, right->at);
     return node(op, left->type.type, left, right, at);
 }
 

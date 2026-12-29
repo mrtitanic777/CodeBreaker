@@ -262,7 +262,7 @@ void Cplusplus::read_template(Parser& p) {
         if (!p.expect(Mark::Semicolon)) p.skip_to_end_of_declaration();
         return;
     }
-    if (p.accept(Mark::Greater)) return p.parse_external_declaration(); // template<>: one of these arguments' own
+    if (p.accept(Mark::Greater)) return read_declaration(p); // template<>: one of these arguments' own
     Scope* const scope = p.new_scope(ScopeKind::TemplateParameters);
     std::vector<TemplateParameterDeclaration*> parameters = read_template_parameters(p, scope);
     const std::uint32_t first = p.place();

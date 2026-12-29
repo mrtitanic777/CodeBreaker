@@ -55,7 +55,8 @@ int bits(int x) {
     b.d <<= 3; b.b *= 3;
     return n + (int)(b.d >> 4) + b.b + b.c;
 }
-B first_bits(int x) { B b = {5, 9, -2}; b.d = 77777L; b.a = 5 ^ x; return b; }
+/* (by a pointer: written to b itself, Microsoft C 8 leaves b.a = 5 ^ x out with /Oxs) */
+B first_bits(int x) { B b = {5, 9, -2}; B _far *p = &b; b.d = 77777L; p->a = 5 ^ x; return b; }
 void part(int n) {
     S6 a, b; S4 c; S2 d; S7 e; float fa[4]; int i; double x = n * 0.5; B k;
     if (n == 0) {
@@ -90,7 +91,7 @@ void part(int n) {
     case 6: result[n] = truth(x) * 100 + truth(x - x); break;
     case 7: gf += n; gf -= 0.5; gf *= 2; result[n] = (long)gf; gf = 1.25f; break;
     case 8: i = n; i *= 1.5; i += gd; result[n] = i; break;
-    case 9: x++; --x; x -= 1; result[n] = (long)(-x * 10) + (int)(x++); result[n] += (int)++x; break;
+    case 9: x++; --x; x -= 1; result[n] = (long)(-x * 10); result[n] += (int)(x++); result[n] += (int)++x; break;
     case 10: result[n] = (unsigned)(x * 1000) + (unsigned long)(x * 100000.0); break;
     case 11: result[n] = (long)((n > 30 ? x : gd) * 8) + (char)x; break;
     case 12: gl = gl * 2 - 1; result[n] = (long)gl; gl = 3.75L; break;

@@ -136,6 +136,7 @@ struct Built {
     OrderedMap<std::string, std::string> rejected;     // {function: why the compiler rejected it} -- stand-ins
     std::vector<std::string> absent;                   // called, but nothing reconstructed: stand-ins too
     OrderedMap<std::string, std::string> assembled;    // {function: why} rejected C, written as its own instructions
+    OrderedMap<std::string, std::string> refused;      // {function: why} every one whose C the compiler rejected, whatever stands in its place
     OrderedMap<std::string, std::string> assembly_refused;   // why a rejected function could not be
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
@@ -356,6 +357,8 @@ struct Services {
     // The functions of a 32-bit module whose C was not seen to behave as the original does: {start: why}. Each function is run beside the
     // original on the same inputs (the verifier's 32-bit lane), and what was found is kept while the function's C stays the same.
     // kLeavesAValue as the reason: only the value it comes back with was different, which its C does not give; the build looks whether anything reads it.
+    static constexpr std::string_view kNotSeenRight = "its C is not seen to do what it does: ";              // what such a reason begins with,
+    static constexpr std::string_view kTooLittleRan = "too little of it ran to say its C does what it does: ";  // ... and this one
     static constexpr std::string_view kLeavesAValue = "it leaves a value its C does not give, and a caller may read it";
     std::function<std::map<std::uint64_t, std::string>(const std::filesystem::path&)> unproven32;
     // The link lines (import statements) an object file of a 32-bit module needs for the imports its code calls.

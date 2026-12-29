@@ -121,7 +121,7 @@ Specifiers Parser::parse_specifiers() {
             s.type = parse_enum(position, s);
             s.has_type = true;
             break;
-        case Word::Near: case Word::Far: case Word::Huge: case Word::Based: case Word::Cdecl: case Word::Pascal: case Word::Fastcall: case Word::Stdcall: case Word::Interrupt: case Word::Export:
+        case Word::Near: case Word::Far: case Word::Huge: case Word::Near32: case Word::Based: case Word::Cdecl: case Word::Pascal: case Word::Fastcall: case Word::Stdcall: case Word::Interrupt: case Word::Export:
         case Word::LoadDs: case Word::SaveRegs: case Word::Declspec: case Word::Unaligned:
             // (behind the type they belong to the first declarator only)
             if (s.has_type || has_words) more = false;
@@ -196,6 +196,7 @@ Modifiers Parser::parse_modifiers() {
         case Word::Near: m.qualifiers.distance = Distance::Near; next(); break;
         case Word::Far: m.qualifiers.distance = Distance::Far; next(); break;
         case Word::Huge: m.qualifiers.distance = Distance::Huge; next(); break;
+        case Word::Near32: m.qualifiers.distance = Distance::Near32; next(); break;
         case Word::Const: m.qualifiers.is_const = true; next(); break;
         case Word::Volatile: m.qualifiers.is_volatile = true; next(); break;
         case Word::Unaligned: m.qualifiers.is_unaligned = true; next(); break;
@@ -606,6 +607,7 @@ void Parser::parse_members(ClassDeclaration* record) {
 }
 
 QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
+    Scope* const in = cpp_ != nullptr ? cpp_->scope_of_tag(*this) : nullptr;
     const Token name = peek();
     const bool has_name = at_name();
     if (has_name) next();
@@ -614,8 +616,12 @@ QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
         syntax_error();
         return unit_.types.basic(TypeKind::Error);
     }
-    Declaration* const known = !has_name ? nullptr : defines ? scope_->find_tag(name.text) : find_tag(name.text);
+    Declaration* const known = !has_name ? nullptr : in != nullptr ? in->find_tag(name.text) : defines ? scope_->find_tag(name.text) : find_tag(name.text);
     auto* e = as<EnumDeclaration>(known);
+    if (in != nullptr && known == nullptr) {
+        unit_.diagnostics.error(name.at, 2039, "'" + *name.text + "' : is not a member of '" + (in->owner() != nullptr && in->owner()->name != nullptr ? *in->owner()->name : "the namespace") + "'");
+        return unit_.types.basic(TypeKind::Error);
+    }
     if ((known != nullptr && e == nullptr) || (defines && e != nullptr && e->is_defined)) {
         unit_.diagnostics.error(name.at, 2011, "'" + *name.text + "' : 'struct/union/enum' type redefinition");
         if (defines) skip_brackets();

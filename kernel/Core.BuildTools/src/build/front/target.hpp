@@ -11,7 +11,8 @@ enum class Machine : std::uint8_t { Bits16, Bits32 };
 enum class Language : std::uint8_t { C, Cpp };
 
 // Where something is, seen from the code: _near, _far and _huge. Default: what the memory model says.
-enum class Distance : std::uint8_t { Default, Near, Far, Huge };
+// (Near32, 16 bits: a pointer of 4 bytes, an offset in the data segment that may be beyond 64 KB. Not Microsoft's: Windows 95's USER has such)
+enum class Distance : std::uint8_t { Default, Near, Far, Huge, Near32 };
 
 // How a function takes its arguments.
 enum class Convention : std::uint8_t {

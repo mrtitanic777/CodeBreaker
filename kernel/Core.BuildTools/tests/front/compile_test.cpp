@@ -368,6 +368,21 @@ CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     for (const char* name : {".data", "_given", "_at", "_open"}) CB_CHECK(s.find(name) != std::string::npos);
 });
 
+// /NF: 32-bit code in OMF. What a debugger is told has no place in it yet, and that is said.
+CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
+    const std::map<std::string, std::string> files = {{"a.c", "int __based(__segname(\"ELSEWHERE\")) x = 5;\nint *p = &x;\n"}};
+    const Done made = run({"/c", "/NF", "a.c"}, files, Machine::Bits32);
+    CB_CHECK_EQ(made.exit_code, 0);
+    const Bytes& object = made.written.at("a.obj");
+    CB_CHECK_EQ(int(object.at(0)), 0x80);
+    CB_CHECK(std::string(object.begin(), object.end()).find("ELSEWHERE") != std::string::npos);
+    CB_CHECK(run({"/c", "a.c"}, files, Machine::Bits32).exit_code != 0);       // (Visual C++ 2.0 has no __segname)
+    const Done told = run({"/c", "/NF", "/Zi", "a.c"}, files, Machine::Bits32);
+    CB_CHECK_EQ(told.exit_code, 2);
+    CB_CHECK(told.written.empty());
+    CB_CHECK(told.out.find("C1001: /Zi and /Z7 cannot be written with /NF yet") != std::string::npos);
+});
+
 CB_TEST("front_compile.what_is_wrong_is_said", [] {
     const Done bad = run({"/c", "a.c"}, {{"a.c", "int f(void) { return x; }\n"}});
     CB_CHECK_EQ(bad.exit_code, 2);
@@ -476,4 +491,36 @@ CB_TEST("front_compile.unused_static_data", [] {
         return at != made.written.end() && std::string(at->second.begin(), at->second.end()).find(s) != std::string::npos;
     };
     CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
+});
+
+// What a cast makes larger is no place, nor a cast of a cast that is smaller; the others are in programs16/casts_as_places.c.
+CB_TEST("front_compile.a_cast_is_a_place_when_it_is_no_larger", [] {
+    const auto takes = [](const char* text, Machine machine) { return run({"/c", "a.c"}, {{"a.c", "int i; long l; char c; char *p; void f(void) { " + std::string(text) + " }"}}, machine).out.find("error") == std::string::npos; };
+    CB_CHECK(takes("(char)i = 5; (int)l = 1; (int)i = 2; (long *)p += 1; *(&(int)l) = 3;", Machine::Bits16));
+    for (const char* wrong : {"(int)c = 5;", "(long)i = 5;", "(unsigned)(char)i = 7;", "*(&(long)i) = 3;", "(char)(i + 1) = 2;"}) CB_CHECK(!takes(wrong, Machine::Bits16));
+});
+
+CB_TEST("front_compile.what_is_not_taken_behind_a_near32_pointer", [] {
+    const auto made = [](const char* switches, const std::string& text) { return run({"/c", switches, "a.c"}, {{"a.c", "struct s { int a, b, c; unsigned d : 3; } g; " + text}}); };
+    CB_CHECK_EQ(made("/G3", "int f(struct s __near32 *p) { return p->b; }").exit_code, 0);
+    CB_CHECK(made("/G2", "int f(struct s __near32 *p) { return p->b; }").exit_code != 0);          // (its instructions are the 80386's)
+    for (const char* wrong : {"void f(struct s __near32 *p) { g = *p; }", "void f(struct s __near32 *p) { *p = g; }", "int f(struct s __near32 *p) { return p->d; }", "void f(struct s __near32 *p) { p->d = 1; }",
+                              "float f(float __near32 *p) { return *p; }"})
+        CB_CHECK(made("/G3", wrong).exit_code != 0);
+});
+
+CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
+    const auto made = [](const std::string& text) { return run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long U8; unsigned long a, b; U8 w; unsigned long f(void) { return (unsigned long)(" + text + "); }"}}).exit_code == 0; };
+    CB_CHECK(made("((U8)a * b & 0xffffffff) / 10"));
+    CB_CHECK(made("w >> 7"));
+    for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
+});
+
+CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_first_value", [] {
+    const std::string named = "struct s; extern struct s _based(_segname(\"PARTS\")) x; int *b; ";
+    for (const char* value : {"(void _far *)((char _far *)&x + 58)", "(void _far *)&x", "(void _far *)(char _based(_segname(\"PARTS\")) *)&x"})
+        CB_CHECK_EQ(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code, 0);
+    // (an offset alone has no segment, and what a variable gives is known when the program runs)
+    for (const char* value : {"(void _far *)(char _based(_segname(\"PARTS\")) *)4", "(void _far *)(char _based(b) *)&x"})
+        CB_CHECK(run({"/c", "/AMw", "a.c"}, {{"a.c", named + "void _far *p = " + value + ";\n"}}).exit_code != 0);
 });
