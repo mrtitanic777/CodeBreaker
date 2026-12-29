@@ -105,6 +105,7 @@ public:
             if (out_.said.size() != before) error(1141, "failure during build of exports file");
         }
         look_at_objects();
+        find_exports();
         if (objects_.empty()) error(1561, "entry point must be defined");
         names();
 
@@ -336,11 +337,7 @@ private:
             else if (w == "private") is_private = true;
             else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1122, "invalid keyword \"" + words[i] + "\"", definitions_.empty() ? "LINK" : definitions_);
         }
-        std::string d = "export " + in_marks(name) + ordinal;
-        if (!internal.empty()) d += "=" + in_marks(internal);
-        if (!has_name) d += " noname";
-        if (is_private) d += " private";
-        more_.push_back(d);
+        exports_.push_back({name, ordinal, internal, std::string(has_name ? "" : " noname") + (is_private ? " private" : "")});
         has_exports_ = true;
     }
 
@@ -349,6 +346,42 @@ private:
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
         description_ = description_of(*text);
         std::string part;
+    // An export's name is the source's: the objects have it as C or C++ writes it. A function of C goes ahead of C++'s; two of C++ are one too many.
+    void find_exports() {
+        std::map<std::string, std::string> all;         // who defines a name: the first object
+        for (const std::string& o : objects_)
+            for (const std::string& n : defined_names(read_(o).value_or(""))) all.try_emplace(n, o);
+        bool is_clear = true;
+        for (Export& e : exports_) {
+            const std::string& wanted = e.internal.empty() ? e.name : e.internal;
+            if (!wanted.empty() && !all.contains(wanted)) {
+                std::vector<std::string> of_c, of_cpp;
+                for (const auto& [n, object] : all) {
+                    if (is_name_of_c(n, wanted)) of_c.push_back(n);
+                    else if (n.starts_with("?" + wanted + "@")) of_cpp.push_back(n);
+                }
+                if (of_c.size() == 1 && !of_cpp.empty()) {
+                    e.internal = of_c[0];
+                } else if (of_c.empty() && of_cpp.size() > 1) {
+                    const std::string in = definitions_;
+                    warning(4022, "cannot find unique match for symbol \"" + wanted + "\"", in);
+                    for (const std::string& n : of_cpp) warning(4002, n + " defined in " + all[n], in);
+                    is_clear = false;
+                }
+            }
+            more_.push_back("export " + in_marks(e.name) + e.ordinal + (e.internal.empty() ? "" : "=" + in_marks(e.internal)) + e.marks);
+        }
+        if (is_clear) return;
+        error(1152, "cannot resolve one or more undecorated symbols");
+        error(1141, "failure during build of exports file");
+    }
+    // _name, _name@8
+    static bool is_name_of_c(std::string_view full, std::string_view name) {
+        if (!full.starts_with('_') || full.substr(1, name.size()) != name) return false;
+        const std::string_view rest = full.substr(1 + name.size());
+        return rest.empty() || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of("0123456789", 1) == std::string_view::npos);
+    }
+
         for (std::vector<std::string>& l : lines_of_definitions(*text)) {
             if (l.empty()) continue;
             const std::string first = lower_case(l[0]);
@@ -455,8 +488,13 @@ private:
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
     std::string program_, definitions_, resources_, entry_, subsystem_, version_, description_;
+    struct Export {
+        std::string name, ordinal, internal, marks;
+    };
+
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
+    std::vector<Export> exports_;
     std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
     bool is_incremental_ = false;
     bool is_debugged_ = false, takes_two_ = false;

@@ -391,7 +391,24 @@ CB_TEST("front_link.a_function_with__alloca_is_not_put_into_its_caller", [] {
     }
 });
 
-// (measured with 1.52c: it makes far what it stands directly before)
+// (measured with LINK 2.0, which also says the functions' declarations)
+CB_TEST("front_link.an_export_that_fits_two_functions", [] {
+    const Folder f("export-two");
+    f.write("a.cpp", "int f(int a) { return a; }\nint f(char *a) { return *a; }\nint g(int a) { return a; }\nextern \"C\" int k(int a) { return a + 1; }\nint k(char *p) { return *p; }\n");
+    CB_CHECK_EQ(compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "a.cpp"}, f.path).exit_code, 0);
+    const auto link = [&](const std::string& what) { return link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/out:a.dll", what, "a.obj"}, f.path); };
+    const std::string fits = " : warning LNK4022: cannot find unique match for symbol \"f\"\n : warning LNK4002: ?f@@YAHH@Z defined in a.obj\n : warning LNK4002: ?f@@YAHPAD@Z defined in a.obj\n"
+                             "LINK : error LNK1152: cannot resolve one or more undecorated symbols\nLINK : error LNK1141: failure during build of exports file\n";
+    for (const char* const what : {"/export:f", "/export:x=f"}) {
+        const auto run = link(what);
+        CB_CHECK_EQ(run.out, fits);
+        CB_CHECK_EQ(run.exit_code, 38);
+        CB_CHECK(!f.has("a.dll"));
+    }
+    for (const char* const what : {"/export:g", "/export:k", "/export:x=k"}) CB_CHECK_EQ(link(what).exit_code, 0);
+});
+
+// (measured with LINK 2.0)
 CB_TEST("front_link.a_program_without_a_beginning", [] {
     const Folder f("no-entry");
     f.write("a.c", "int k;\n");
