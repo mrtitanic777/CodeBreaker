@@ -44,6 +44,43 @@ CB_TEST("own_front.the_compiler_knows_every_switch_that_is_written", [] {
     }
 });
 
+// (each function's variable is named, or is not, as wcc's W200 does it)
+CB_TEST("own_front.variables_that_nothing_sets_are_named", [] {
+    const fs::ScopedTempDir dir("cb-own-front-never-set");
+    const std::pair<const char*, const char*> functions[] = {
+        {"void f(void) { int x; x++; }", "x"},
+        {"void f(void) { int x; x = x; }", ""},                                     // (a variable alone is read after the other has its value)
+        {"int f(void) { int x; x = x + 1; return x; }", "x"},
+        {"void f(void) { int x; x = (int)(char)x; }", "x"},
+        {"int f(void) { int x, i; for (i = 0; i < 3; i++) if (i) h(x); x = 3; return x; }", ""},      // (after a label: set anywhere is enough)
+        {"int f(int c) { int x; h(x); x = c; return x; }", "x"},                    // (before the first label: where it stands counts)
+        {"int f(int c) { int x; while (c--) h(x); return 0; }", "x"},
+        {"int f(int c) { int x; if (c) c = 1; h(x); x = 1; return x; }", ""},
+        {"int f(int c) { int x; if (c) h(x); x = 1; return x; }", "x"},
+        {"void f(void) { int x; switch (h(1)) { case 2: h(x); } x = 2; }", "x"},    // (a case is no label)
+        {"void f(void) { int x; do { h(x); x = 1; } while (h(1)); }", ""},
+        {"void f(void) { struct S x; gs = x; }", "x"},
+        {"void f(void) { struct S x; h(x.a); }", ""},
+        {"void f(void) { int x[3]; h(x[1]); }", ""},
+        {"void f(void) { int x; g(&x); h(x); }", ""},
+        {"void f(void) { int *x; h(*x); }", "x"},
+        {"void f(void) { static int x; h(x); }", ""},
+        {"void f(int x) { h(x); }", ""},
+        {"void f(int c) { int y, x; y = x; x = y; }", "x"},
+        {"void f(int c) { int b, a; h(b + a); }", "a b"},                           // (sorted)
+        {"void f(void) { int x; h(x) }", ""},                                       // (does not compile)
+    };
+    for (const char* compiler : {"wcc", "wcc386"}) {
+        for (const auto& [text, names] : functions) {
+            fs::write_text(dir.path() / "a.c", "int g(int *); int h(int); struct S { int a, b; }; struct S gs;\n" + std::string(text) + "\n");
+            std::vector<std::string> arguments = {"-zq", "-w0", "-s", "-zl"};
+            if (std::string_view(compiler) == "wcc") arguments.emplace_back("-mm");
+            CB_CHECK_EQ(std::string(text) + ": " + text::join(own_front::never_set(compiler, arguments, "a.c", dir.path(), {}), " "), std::string(text) + ": " + names);
+        }
+    }
+    CB_CHECK(!fs::exists(dir.path() / "a.obj"));
+});
+
 CB_TEST("own_front.a_switch_it_does_not_know_is_refused", [] {
     CB_CHECK_THROWS_AS(Error, as_cl(x86cc::Target::i86, {"-zfh=_helper", "f0001.c"}));
 });

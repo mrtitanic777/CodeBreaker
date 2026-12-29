@@ -57,6 +57,7 @@ struct CommandLine {
     std::vector<std::string> include_folders;   // /I, then those of INCLUDE
     bool no_standard_folders = false;           // /X
     bool no_predefined = false;                 // /u: none of the compiler's own macros
+    bool names_never_set = false;               // /NV, no switch of Microsoft's: only read, and say which variables nothing gives a value (never_set.hpp)
     std::vector<std::string> definitions;       // /D as `NAME=text`, /U as `!NAME`, in their order
     std::vector<std::string> forced_includes;   // /FI
     int warning_level = 1;

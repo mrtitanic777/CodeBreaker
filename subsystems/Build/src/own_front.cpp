@@ -1,6 +1,7 @@
 // own_front.cpp -- see own_front.hpp.
 #include "build/own_front.hpp"
 
+#include <set>
 #include <utility>
 
 #include "core/env.hpp"
@@ -39,6 +40,10 @@ bool wanted() {
 }
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
+
+std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name) {
+    return wanted() ? fs::from_text(std::string(name) + ".exe") : open_watcom.tool(name);
+}
 
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
@@ -99,6 +104,26 @@ x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::s
     });
     if (run.out.find("D4002") != std::string::npos) run.exit_code = 2;   // (a switch it passed over: the code is not what was asked for)
     return run;
+}
+
+std::vector<std::string> never_set(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::string& source,
+                                   const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
+    const x86cc::Target target = target_of(compiler).value();
+    std::vector<std::string> arguments;
+    try {
+        arguments = switches(target, wcc);
+    } catch (const Error&) {   // (the function is refused when it is compiled)
+        return {};
+    }
+    arguments.insert(arguments.end(), {"/NV", "/D__WATCOMC__", source});
+    const x86cc::Run run = tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
+        return tool_calls::calls().compile(target == x86cc::Target::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+    });
+    static const Regex named(R"( : never set: (\w+)$)");
+    std::set<std::string> found;
+    for (const std::string_view line : text::lines(run.out))
+        if (const auto m = named.search(text::rtrim(line))) found.emplace(m->group(1));
+    return {found.begin(), found.end()};
 }
 
 std::optional<Complaint> first_error(std::string_view messages, std::string_view source) {

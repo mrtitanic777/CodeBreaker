@@ -224,7 +224,9 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler and resource compiler.
+Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. 32-bit builds still need the folder, for its assembler, its resource compiler and its libraries.
+
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 

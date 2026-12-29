@@ -7,6 +7,7 @@
 #include <set>
 
 #include "build/module.hpp"
+#include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "decompile/c_text.hpp"
@@ -110,8 +111,8 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     };
     // OpenWatcom's 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
-    tools.wlink = ow.tool("wlink");
+    tools.wcc = {build::own_front::tool(ow, "wcc"), ow.environment(toolchain::watcom::Target::Win16)};
+    tools.wlink = build::own_front::tool(ow, "wlink");
     tools.wasm = ow.tool("wasm");
     tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
     tools.interrupt_routines = [](const std::set<int>& vectors) {
