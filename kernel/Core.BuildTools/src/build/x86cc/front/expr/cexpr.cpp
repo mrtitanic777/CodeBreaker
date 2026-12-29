@@ -2235,7 +2235,8 @@ static TREEPTR GenFuncCall( FrontRun& front, TREEPTR last_parm )
             if( functree->op.opr == OPR_FUNCNAME ) {
                 SymGet( front, &sym, functree->op.u2.sym_handle );
                 sym_name = SymName( front, &sym, functree->op.u2.sym_handle );
-                if( (front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION) == 0
+                // (/Oi asks for them without optimization too)
+                if( ( (front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION) == 0 || front.cvars.CompFlags.inline_functions )
                   && front.cvars.CompFlags.extensions_enabled ) {
                     for( i = 0; MathFuncs[i].name != NULL; ++i ) {
                         if( parm_count == MathFuncs[i].parm_count

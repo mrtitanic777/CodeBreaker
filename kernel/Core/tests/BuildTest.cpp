@@ -133,6 +133,37 @@ void TestCompileAndLink() {
     EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 1 && missing.errors.find("none.obj") != std::string::npos);
 }
 
+// WinCompiler as a whole: cl's switches, its files on the disk alone, its messages where cl has them
+void TestOwnCompiler() {
+    const Folder folder("own");
+    folder.Write("t.c", "#include <t.h>\nint add(int a, int b) { return a + b + MORE; }\n");
+    folder.Write("bad.c", "int f(void) { return x; }\n");
+    std::filesystem::create_directories(folder.path / "headers");
+    folder.Write("headers/t.h", "#define MORE 1\n");
+    const std::string headers = (folder.path / "headers").string();
+    const CbToolVariable include{"INCLUDE", headers.c_str()};
+    for (const uint32_t compiler : {CB_COMPILER_OWN_16, CB_COMPILER_OWN_32}) {
+        const auto compile = [&](CbToolRun& run) {
+            run.variables = &include;
+            run.variableCount = 1;
+            return BdCompileSource(compiler, &run, nullptr);
+        };
+        const Said compiled = Run(folder, {"/c", "/nologo", "/Ox", "/Fot.obj", "t.c"}, compile);
+        EXPECT(compiled.status == CB_STATUS_SUCCESS && compiled.exitCode == 0 && !folder.Read("t.obj").empty());
+        std::filesystem::remove(folder.path / "t.obj");
+        const Said refused = Run(folder, {"/c", "/nologo", "bad.c"}, compile);
+        EXPECT(refused.status == CB_STATUS_SUCCESS && refused.exitCode != 0 && refused.output.find("bad.c(1)") != std::string::npos);
+        const CbToolFile file{"t.c", "", 0};
+        CbToolRun run{};
+        run.size = sizeof run;
+        run.folder = "";
+        run.text = Keep;
+        run.files = &file;
+        run.fileCount = 1;
+        EXPECT(BdCompileSource(compiler, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
+    }
+}
+
 struct Assembled {
     Said said;
     std::vector<std::string> asked;
@@ -312,7 +343,9 @@ int RunBuildTests() {
     EXPECT(BdQueryTools(&info) == CB_STATUS_SUCCESS);
     if (info.isAvailable != 0) {
         EXPECT(std::string(info.compilers).size() == 64);
+        EXPECT(std::string(info.ownCompiler).size() == 64 && std::string(info.ownCompiler) != info.compilers);
         TestCompileAndLink();
+        TestOwnCompiler();
         TestBodies();
         TestAtTheSameTime();
         TestAssembleCrash();

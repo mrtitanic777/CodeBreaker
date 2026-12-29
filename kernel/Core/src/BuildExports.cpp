@@ -3,6 +3,7 @@
 #include "CbBuild.h"
 #include "ExportGate.hpp"
 
+#include "build/own_compiler.hpp"
 #include "build/tool_files.hpp"
 #include "build/tool_folder_scope.hpp"
 #include "build/tools.hpp"
@@ -125,11 +126,43 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
         info->isAvailable = tools::available() ? 1 : 0;
         const std::string_view identity = tools::compilers_identity();
         std::memcpy(info->compilers, identity.data(), std::min(identity.size(), sizeof info->compilers - 1));
+        const std::string_view own = tools::own_compiler_identity();
+        std::memcpy(info->ownCompiler, own.data(), std::min(own.size(), sizeof info->ownCompiler - 1));
         return CB_STATUS_SUCCESS;
     });
 }
 
+namespace {
+
+std::vector<std::string> IncludeFolders(const tools::Environment& variables) {
+    std::vector<std::string> folders;
+    const auto given = variables.find("INCLUDE");
+    std::string_view rest = given == variables.end() ? std::string_view() : std::string_view(given->second);
+    while (!rest.empty()) {
+        const std::size_t end = std::min(rest.find(';'), rest.size());
+        if (end != 0) {
+            folders.emplace_back(rest.substr(0, end));
+        }
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+    return folders;
+}
+
+CbStatus CompileWithOwn(tools::Bits bits, CbToolRun* run, const CbBodySource* bodies) {
+    if (!IsRun(run) || bodies != nullptr || run->fileCount != 0 || run->wrote != nullptr) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
+        return tools::compile_c(bits, arguments, folder, IncludeFolders(variables));
+    });
+}
+
+}  // namespace
+
 extern "C" CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const CbBodySource* bodies) {
+    if (compiler == CB_COMPILER_OWN_16 || compiler == CB_COMPILER_OWN_32) {
+        return CompileWithOwn(compiler == CB_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo, run, bodies);
+    }
     if ((compiler != CB_COMPILER_I86 && compiler != CB_COMPILER_I386) || !IsRun(run) ||
         (bodies != nullptr && (bodies->size != sizeof(CbBodySource) || bodies->gives == nullptr || bodies->build == nullptr))) {
         return CB_STATUS_INVALID_PARAMETER;
