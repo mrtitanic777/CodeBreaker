@@ -10,6 +10,7 @@
 
 #include "build/codegen16/long_routines.hpp"
 #include "build/codegen16/long_shifts.hpp"
+#include "build/codegen16/products.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/switches.hpp"
 
@@ -175,7 +176,7 @@ private:
         case Op::Shl: case Op::Shr:
             if (is_pair(e.type)) return std::max(e.b->op == Op::Constant && (e.b->value == 1 || e.b->value >= 16) ? Work::NeedsAx : Work::Calls, inside(e));
             return std::max(Work::Some, inside(e));
-        case Op::Mul: return std::max(e.b->op == Op::Constant && !is_pair(e.type) ? Work::Some : is_pair(e.type) && !words_multiplied(e) ? Work::Calls : Work::NeedsAx, inside(e));
+        case Op::Mul: return std::max(e.b->op == Op::Constant && !is_pair(e.type) ? Work::Some : is_pair(e.type) && steps_for(e).empty() && !words_multiplied(e) ? Work::Calls : Work::NeedsAx, inside(e));
         case Op::Cast:
             if (e.a->type == Type::I8 || is_pair(e.type)) return std::max(Work::NeedsAx, inside(e));
             if (size_of(e.type) == size_of(e.a->type)) return work(*e.a);
@@ -243,6 +244,7 @@ private:
 
     // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
     Operand place(const Node& address, bool is_volatile = false) {
+        if (held_ == &address) return held_place_;
         Parts p;
         take_apart(address, p);
         Operand m;
@@ -663,6 +665,11 @@ private:
         return in(t);
     }
 
+    // A product of a word by a number the processor multiplies by, or that is worked out from its bits.
+    static bool by_number(const Node& e) {
+        return e.op == Op::Mul && size_of(e.type) == 2 && e.b->op == Op::Constant && !power_of_two(e.b->value) && !power_of_two(-e.b->value);
+    }
+
     Operand sum(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         std::vector<Term> terms;
@@ -678,8 +685,16 @@ private:
             heavy[i]->ready = fresh(*heavy[i]->e);
             heavy[i]->is_ready = true;
         }
+        // (products by a number come before what is only read or shifted, the first of them first)
+        std::vector<Term*> products;
+        if (heavy.empty())
+            for (Term& t : terms)
+                if (by_number(*t.e)) products.push_back(&t);
         Term* start = nullptr;
-        if (!heavy.empty()) {
+        if (!products.empty()) {
+            const auto first = std::ranges::find_if(products, [](const Term* t) { return !t->minus; });
+            start = first == products.end() ? products.front() : *first;
+        } else if (!heavy.empty()) {
             start = heavy.back();
             if (start->minus) {
                 const auto other = std::find_if(heavy.begin(), heavy.end(), [](const Term* t) { return !t->minus; });
@@ -723,8 +738,10 @@ private:
             t = in(temp(allowed, like), start->ready.part);
             emit(Mop::Mov, size, t, start->ready).whole = size == 1;
         } else t = fresh(*start->e, like, allowed);
+        for (const Term* k : products)
+            if (k != start) emit(k->minus != start->minus ? Mop::Sub : Mop::Add, size, t, value(*k->e));
         for (auto k = terms.rbegin(); k != terms.rend(); ++k) {
-            if (&*k == start) continue;
+            if (&*k == start || std::ranges::find(products, &*k) != products.end()) continue;
             const Operand v = k->is_ready ? k->ready : value(*k->e);
             emit(k->minus != start->minus ? Mop::Sub : Mop::Add, size, t, v);
         }
@@ -761,6 +778,7 @@ private:
             return t;
         }
         const Node *first = e.b, *second = e.a;
+        if (by_number(*second)) std::swap(first, second);
         if (work(*first) == Work::None && work(*second) == Work::Some && (second->op != Op::Load || by_pointer(*second->a))) std::swap(first, second);
         if (work(*first) < Work::NeedsAx && work(*second) >= Work::NeedsAx) std::swap(first, second);
         // (`h << 8 | l`: the high byte first)
@@ -784,12 +802,18 @@ private:
         return t;
     }
 
+    // How it is multiplied by a small number for speed; empty when it is not.
+    std::vector<Doubling> steps_for(const Node& e) const {
+        const bool later = f_.processor < 1 && !is_pair(e.type);   // (early_processors.cpp does it)
+        return later || f_.favour_size || e.b->op != Op::Constant ? std::vector<Doubling>{} : doublings_for(e.b->value);
+    }
+
     Operand product(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         if (size != 2) throw NotYet("a product of bytes");
         if (e.b->op == Op::Constant) {
             // (a number below 0: the other sign's product, and that turned over)
-            if (const auto over = static_cast<std::int16_t>(e.b->value); over < 0 && over != INT16_MIN) {
+            if (const auto over = static_cast<std::int16_t>(e.b->value); over < 0 && over != INT16_MIN && (over >= -15 || power_of_two(-over))) {
                 Node number = *e.b, other = e;
                 number.value = -over;
                 other.b = &number;
@@ -807,6 +831,15 @@ private:
                 }
                 const Operand t = fresh(*e.a, like, allowed);
                 if (*n) emit(Mop::Shl, 2, t, immediate(*n));
+                return t;
+            }
+            if (const auto steps = steps_for(e); !steps.empty()) {
+                const Operand t = fresh(*e.a, like, allowed), once = in(temp(kWords));
+                emit(Mop::Mov, 2, once, t);
+                for (const Doubling& step : steps) {
+                    emit(Mop::Shl, 2, t, immediate(step.times));
+                    if (step.adds != 0) emit(step.adds > 0 ? Mop::Add : Mop::Sub, 2, t, once);
+                }
                 return t;
             }
             const Operand from = value(*e.a);
@@ -862,6 +895,22 @@ private:
         }
         Operand by;
         bool ready = false;
+        const Node& of = *e.a;
+        const bool number_first = e.in_place || (of.op == Op::Load && of.a->op == Op::LocalAddress && !register_at(*of.a));
+        if ((value_is_number(*e.b) && !number_first) || (by_number(*e.b) && work(of) == Work::None)) {   // what is divided is there first
+            if (of.op == Op::Load && size_of(of.type) == 2 && !register_at(*of.a) && of.a->op != Op::GlobalAddress && work(*of.a) < Work::NeedsAx) {
+                const Operand m = place(*of.a, of.is_volatile);
+                by = in_a_register(*e.b, CX);
+                emit(Mop::Mov, 2, in(AX), m);
+            } else {
+                put(AX, of);
+                by = in_a_register(*e.b, CX);
+            }
+            if (with_sign) emit(Mop::Cwd, 2);
+            else emit(Mop::Sub, 2, in(DX), in(DX));
+            emit(with_sign ? Mop::Idiv : Mop::Div, 2, by);
+            return taken(wants_rest ? DX : AX, like, allowed);
+        }
         if (work(*e.b) >= Work::Some || value_is_number(*e.b)) {
             by = in_a_register(*e.b, CX);
             ready = true;
@@ -1422,6 +1471,17 @@ private:
             return p;
         }
         case Op::Mul: {
+            if (const auto steps = steps_for(e); !steps.empty()) {
+                const Pair p = fresh_pair(*e.a);
+                const Pair once = {in(temp(kWords, CX)), in(temp(kWords, BX))};
+                emit(Mop::Mov, 2, once.low, p.low);
+                emit(Mop::Mov, 2, once.high, p.high);
+                for (const Doubling& step : steps) {
+                    for (int n = 0; n < step.times; ++n) combine(Op::Add, p, p);
+                    if (step.adds != 0) combine(step.adds > 0 ? Op::Add : Op::Sub, p, once);
+                }
+                return p;
+            }
             if (const auto how = words_multiplied(e)) {   // two words: the processor's own product is 4 bytes
                 Node left = *e.a, right = *e.b;
                 for (Node* n : {&left, &right}) {
@@ -1445,6 +1505,7 @@ private:
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
             out_.code.back().without_sign = !is_signed(e.type);
+            out_.code.back().divides_late = e.divides_late;
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1570,6 +1631,7 @@ private:
         else ins.pops = (shifts ? 2 : 4) + (form == LongForm::Far ? 4 : 2);
         ins.far_call = f_.far_routines;
         ins.takes = takes;
+        ins.keeps_segment = shifts && form == LongForm::Values;
     }
     // Whether the instruction there reads a word of a name or of the frame into a register.
     bool read_plainly(std::size_t at) const {
@@ -1624,10 +1686,49 @@ private:
         return t.op == Op::Load && t.a->op == Op::LocalAddress && !register_at(*t.a);
     }
 
+    // `a = -a`, `a = ~a`: done to the memory itself.
+    std::optional<Operand> turned_in_place(const Node& e) {
+        const Node& by = *e.b;
+        if (e.is_volatile || (by.op != Op::Negate && by.op != Op::Complement) || by.a->op != Op::Load || by.a->is_volatile || by.a->type != e.type || by.type != e.type) return std::nullopt;
+        if (!same_tree(*by.a->a, *e.a) || has_effect(*e.a)) return std::nullopt;
+        const Operand m = place(*e.a);
+        const Mop op = by.op == Op::Negate ? Mop::Neg : Mop::Not;
+        const int size = std::min(size_of(e.type), 2);
+        emit(op, size, m);
+        if (size_of(e.type) == 4) {
+            if (op == Mop::Neg) emit(Mop::Adc, 2, further(m, 2), immediate(0));
+            emit(op, 2, further(m, 2));
+        }
+        return m;
+    }
+
+    // Memory multiplied by a number: the number is put in AX, and that is multiplied by the memory.
+    std::optional<Operand> multiplied_in_place(const Node& e, bool wanted) {
+        const int size = size_of(e.type);
+        const Node* by = e.b;
+        if (size == 1 && by->op == Op::Cast && size_of(by->type) == 1) by = by->a;
+        if (e.is_volatile || by->op != Op::Mul || is_pair(by->type) || by->b->op != Op::Constant || by->b->value < 3 || power_of_two(by->b->value)) return std::nullopt;
+        const Node* now = by->a;
+        if (size == 1 && now->op == Op::Cast) now = now->a;
+        if (now->op != Op::Load || now->is_volatile || size_of(now->type) != size || !same_tree(*now->a, *e.a) || work(*e.a) >= Work::NeedsAx) return std::nullopt;
+        const Operand ax = size == 1 ? in(AX, Operand::Part::Low) : in(AX);
+        emit(Mop::Mov, size, ax, immediate(size == 1 ? static_cast<std::int8_t>(by->b->value) : low_word(by->b->value))).whole = size == 1;
+        const Operand m = place(*e.a);
+        emit(is_signed(now->type) ? Mop::Imul : Mop::Mul, size, m);
+        emit(Mop::Mov, size, m, ax);
+        if (!wanted) return m;
+        return size == 1 ? in(taken(AX, kNoReg, kBytes).reg, Operand::Part::Low) : taken(AX, kNoReg, kWords);
+    }
+
     Operand change(const Node& e, bool wanted) {
         const int size = size_of(e.type);
         const auto reg = register_at(*e.a);
         if (e.op == Op::Assign) {
+            if (!reg) {
+                if (const auto made = multiplied_in_place(e, wanted)) return *made;
+                if (!wanted)
+                    if (const auto made = turned_in_place(e)) return *made;
+            }
             if (reg) {
                 const Operand to = sized(*reg, size);
                 if (!mentions(*e.b, e.a->local)) {
@@ -1710,8 +1811,52 @@ private:
     // What `a = b = c` puts in all of them.
     static const Node& last_value(const Node& e) { return e.op == Op::Assign ? last_value(*e.b) : e; }
 
+    // Memory behind a far pointer that is loaded, worked with and stored: the pointer is loaded once, and ES is kept in a register while a routine is called.
+    std::optional<Pair> changed_where_it_is(const Node& e) {
+        Parts p;
+        take_apart(*e.a, p);
+        if (f_.processor < 3 || !p.far_base || p.far_base->op != Op::Load || !p.terms.empty() || p.local >= 0 || p.symbol != 0 || pair_at(*p.far_base->a) || e.is_volatile) return std::nullopt;
+        const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
+        const Reg r = temp(shifts && f_.favour_size ? static_cast<RegSet>(bit(SI) | bit(DI)) : static_cast<RegSet>(bit(BX) | bit(SI) | bit(DI)), BX);
+        emit(Mop::Les, 2, in(r), place(*p.far_base->a, p.far_base->is_volatile));
+        const std::size_t from = out_.code.size();
+        held_place_ = Operand{};
+        held_place_.kind = Operand::Kind::Memory;
+        held_place_.segment = ES;
+        held_place_.base = r;
+        held_place_.value = p.value;
+        const Operand m = held_place_;
+        held_ = e.a;
+        Node load, made;
+        load.op = Op::Load;
+        load.type = made.type = e.type;
+        load.a = e.a;
+        made.op = e.binary;
+        made.a = &load;
+        made.b = e.b;
+        if (e.binary == Op::Mul && e.b->op != Op::Constant) std::swap(made.a, made.b);   // (what the pointer leads to is loaded last)
+        const Pair v = fresh_pair(made);
+        held_ = nullptr;
+        const bool calls = std::any_of(out_.code.begin() + static_cast<std::ptrdiff_t>(from), out_.code.end(), [](const Ins& ins) { return ins.op == Mop::Call && !ins.keeps_segment; });
+        if (calls) {
+            const Reg segment = temp(kWords);
+            Ins keep;
+            keep.op = Mop::Mov;
+            keep.size = 2;
+            keep.a = in(segment);
+            keep.b = in(ES);
+            out_.code.insert(out_.code.begin() + static_cast<std::ptrdiff_t>(from), keep);
+            emit(Mop::Mov, 2, in(ES), in(segment));
+        }
+        emit(Mop::Mov, 2, m, v.low);
+        emit(Mop::Mov, 2, further(m, 2), v.high);
+        return v;
+    }
+
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
+            if (!wanted && !pair_at(*e.a) && e.type != Type::Far)
+                if (const auto m = turned_in_place(e)) return {*m, further(*m, 2)};
             Pair v;
             const Node* from = e.b;
             while (from->op == Op::Cast && is_pair(from->a->type)) from = from->a;
@@ -1778,6 +1923,7 @@ private:
                 emit(Mop::Mov, 2, further(m, 2), left ? t : immediate(0));
                 return {};
             }
+            if (const auto done = changed_where_it_is(e)) return *done;
             Node load, made, store;
             load.op = Op::Load;
             made.op = e.binary;
@@ -2438,6 +2584,8 @@ private:
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
+    const Node* held_ = nullptr;   // an address that is in registers now
+    Operand held_place_;           // ... the memory there
 };
 
 }  // namespace

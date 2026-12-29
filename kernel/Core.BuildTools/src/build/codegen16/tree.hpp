@@ -89,6 +89,8 @@ struct Node {
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
     bool of_code = false;           // SegmentOf: of a function's
     bool in_place = false;          // it is what `a *= b` gives
+    bool of_address = false;        // Add, Sub: it gives an address
+    bool divides_late = false;      // Div, Mod of longs: the 80386 has the divisor from the stack after what is divided
     Node* a = nullptr;
     Node* b = nullptr;
     Node* c = nullptr;

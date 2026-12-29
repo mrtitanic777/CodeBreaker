@@ -12,6 +12,9 @@ namespace cb::build::codegen16 {
 // `g *= h` of longs is `g = g * h`: Microsoft C does not have the library change memory by its address when the 80386 can do the work.
 void store_what_changes(Function& function);
 
+// With /Ox: finds the quotients of longs that are stored in a word of memory or compared as a word. Microsoft C leaves what those are divided by on the stack.
+void find_late_divisors(Function& function);
+
 // The code has its frame: every memory operand's place is known, and no pass after this one looks at single words.
 void join_words(Body& body, bool favour_size);
 

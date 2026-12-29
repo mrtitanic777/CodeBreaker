@@ -125,7 +125,8 @@ Effects effects_of(const Ins& ins) {
     case Mop::Call:
         for (const Reg r : {AX, CX, DX, BX})
             if (ins.takes & bit(r)) e.reads.push_back(r);
-        for (const Reg r : {AX, CX, DX, BX, ES}) e.writes.push_back(r);
+        for (const Reg r : {AX, CX, DX, BX, ES})
+            if (r != ES || !ins.keeps_segment) e.writes.push_back(r);
         e.writes.push_back(FLAGS);
         e.reads_memory = e.writes_memory = true;
         break;
