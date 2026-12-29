@@ -30,7 +30,9 @@ struct ObjectFile {
         Kind kind = Kind::Data;
         int alignment = 2;
         bool in_group = false;      // DGROUP
-        bool is_common = false;     // the linker keeps one of all sections with this one's first name (COMDAT)
+        // The linker keeps one of all sections that define the same name (COMDAT). It defines one name only, at its start. In OMF it goes into the
+        // segment that has its name here, a far function wherever there is room.
+        bool is_common = false;
         std::vector<std::uint8_t> bytes;
         std::uint32_t zeros = 0;    // Zero: its size
         std::vector<Reference> references;
@@ -47,7 +49,7 @@ struct ObjectFile {
         Kind kind = Kind::External;
         bool is_local = false;      // no other module sees it
         bool is_function = false;
-        bool is_far = false;        // Common: outside DGROUP
+        bool is_far = false;        // Common: outside DGROUP; a function in a section that is common: reached by far calls only
         int section = -1;           // Defined
         std::uint32_t offset = 0;
         std::uint32_t size = 0;     // Common

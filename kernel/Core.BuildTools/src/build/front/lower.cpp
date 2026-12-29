@@ -30,12 +30,13 @@ constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;     // (codegen16/machine.hp
 // others. 4 bytes that are no far pointer are in DX:AX. What gets none is on the stack.
 class Fastcall {
 public:
-    explicit Fastcall(bool is_16) : is_16_(is_16) {}
+    // `most`: of 32 bits; a member function has only its first argument, `this`, in one.
+    Fastcall(bool is_16, int most) : is_16_(is_16), most_(most) {}
 
     std::int8_t take(Type16 type, bool is_pointer) {
         if (!is_16_) {          // (of 32 bits: the first two that are no records)
             static constexpr std::int8_t kECX = 1, kEDX = 2;
-            if (type == Type16::Void || taken_ == 2) return -1;
+            if (type == Type16::Void || taken_ == most_) return -1;
             return taken_++ == 0 ? kECX : kEDX;
         }
         static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
@@ -54,6 +55,7 @@ public:
 
 private:
     bool is_16_;
+    int most_;
     int taken_ = 0;
     std::array<bool, 4> used_{};
 };
@@ -64,6 +66,7 @@ struct Calling {
     bool first_to_last = false;     // the order in which the arguments are pushed
     bool callee_pops = false;
     bool in_registers = false;
+    int most_in_registers = 2;      // (of 32 bits)
 };
 
 bool changes(const Node* n) {
@@ -220,7 +223,12 @@ private:
             c.callee_pops = c.in_registers = true;
             c.first_to_last = target_.is_16();
             break;
-        case Convention::Thiscall: case Convention::Registers: throw NotTaken("arguments in registers of its own");
+        case Convention::Thiscall:
+            if (target_.is_16()) throw NotTaken("a member function with this in a register");
+            c.callee_pops = c.in_registers = true;
+            c.most_in_registers = 1;
+            break;
+        case Convention::Registers: throw NotTaken("arguments in registers of its own");
         default: break;
         }
         return c;
@@ -252,7 +260,7 @@ private:
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
 
-        Fastcall registers(target_.is_16());
+        Fastcall registers(target_.is_16(), c.most_in_registers);
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
             if (function_.old_style && p->written->kind == TypeKind::Float) throw NotTaken("a floating number");
             const int n = local(p);
@@ -844,7 +852,7 @@ private:
         n->callee_pops = how.callee_pops;
         if (how.in_registers) {
             if (has_records) throw NotTaken("arguments in registers and a record");
-            Fastcall registers(target_.is_16());
+            Fastcall registers(target_.is_16(), how.most_in_registers);
             for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
         if (called != nullptr) {

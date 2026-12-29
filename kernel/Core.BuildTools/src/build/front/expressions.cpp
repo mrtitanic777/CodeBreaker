@@ -150,6 +150,15 @@ CastExpression* Expressions::cast_node(CastKind kind, QualifiedType to, Expressi
 
 const Type* Expressions::pointer_to(const Expression* e) { return unit_.types.pointer_to(e->type); }
 
+// In C++ `const int n = 5;` is a name for 5 where its value is read.
+const IntegerExpression* Expressions::constant_of(const Expression* e) const {
+    if (!unit_.target.is_cpp() || !e->type || !e->type.qualifiers.is_const || e->type.qualifiers.is_volatile || !e->type->is_integer()) return nullptr;
+    const auto* r = as<ReferenceExpression>(e);
+    const auto* v = r != nullptr ? as<VariableDeclaration>(r->declaration) : nullptr;
+    if (v == nullptr || v->initializer == nullptr || v->initializer->kind != Initializer::Kind::Value) return nullptr;
+    return as<IntegerExpression>(v->initializer->value);
+}
+
 Expression* Expressions::value(Expression* e) {
     if (is_error(e)) return e;
     if (const auto* a = as<ArrayType>(e->type.type)) {
@@ -163,6 +172,7 @@ Expression* Expressions::value(Expression* e) {
         return cast_node(CastKind::ArrayToPointer, unit_.types.pointer_to(element), e);
     }
     if (e->type->is_function()) return cast_node(CastKind::FunctionToPointer, unit_.types.pointer_to(e->type), e);
+    if (const IntegerExpression* const known = constant_of(e)) return integer(e->type.type, known->value, e->at);
     if (e->is_lvalue) return cast_node(CastKind::LvalueToValue, e->type.type, e);
     return e;
 }
@@ -186,7 +196,8 @@ bool Expressions::is_null(const Expression* e) const {
 }
 
 std::optional<std::int64_t> Expressions::constant(const Expression* e) const {
-    const auto* i = as<IntegerExpression>(e);
+    const IntegerExpression* i = constant_of(e);
+    if (i == nullptr) i = as<IntegerExpression>(e);
     if (i == nullptr || !(i->type->is_integer() || i->type->kind == TypeKind::Segment)) return std::nullopt;
     return static_cast<std::int64_t>(i->value);
 }

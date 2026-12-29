@@ -51,7 +51,7 @@ bool Parser::starts_type(std::size_t ahead) const {
     case Word::Int8: case Word::Int16: case Word::Int32: case Word::Int64: case Word::Bool: case Word::SegmentType:
     case Word::Struct: case Word::Union: case Word::Class: case Word::Enum: case Word::TypeName:
         return true;
-    case Word::None: return is_type_name(peek(ahead));
+    case Word::None: return cpp_ != nullptr ? cpp_->starts_type(*this, ahead) : is_type_name(peek(ahead));
     default: return false;
     }
 }
@@ -130,7 +130,7 @@ Specifiers Parser::parse_specifiers() {
             } else if (const QualifiedType named = cpp_ != nullptr ? cpp_->named_type(*this) : QualifiedType()) {
                 s.type = named;
                 s.has_type = true;
-            } else if (is_type_name(peek())) {
+            } else if (cpp_ == nullptr && is_type_name(peek())) {
                 Declaration* const d = find(take().text);
                 d->is_used = true;
                 if (const auto* t = as<TypedefDeclaration>(d)) s.type = t->type;
@@ -731,6 +731,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     v->attributes = s.modifiers.attributes;
     add(v->attributes, d.modifiers.attributes);
     v->is_local = in_function && s.storage != Storage::Extern;
+    if (v->is_local) v->block = blocks_;
     v->is_defined = defines;
     // (one that is static in a function has a second name in the object file)
     v->order = in_function && s.storage == Storage::Static ? numbered(2) + 1 : numbered();
@@ -831,6 +832,8 @@ bool Parser::is_text_for(QualifiedType type) const {
 }
 
 Initializer* Parser::parse_element(QualifiedType& type) {
+    if (cpp_ != nullptr && type->is_class())
+        if (Initializer* const made = cpp_->element(*this, type)) return made;
     auto* out = make<Initializer>(peek().at);
     if (is_text_for(type)) {
         out->value = parse_primary();

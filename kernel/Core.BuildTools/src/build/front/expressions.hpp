@@ -22,6 +22,7 @@ public:
 
     // What an operand is worth: what an lvalue holds, an array's or a function's address.
     Expression* value(Expression* e);
+    const IntegerExpression* constant_of(const Expression* e) const;
     Expression* promoted(Expression* e);        // (value, and the integer promotion)
 
     // As the language converts by itself: for an assignment, an argument, a return. It says what does not fit.

@@ -33,6 +33,7 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     FunctionDeclaration* const before = std::exchange(function_, f);
     auto switches = std::exchange(switches_, {});
     auto labels = std::exchange(labels_, {});
+    const int blocks = std::exchange(blocks_, 0);
     const int loops = std::exchange(loops_, 0), breaks = std::exchange(breaks_, 0), tries = std::exchange(tries_, 0);
     // The parameters and what is declared outermost are in one scope.
     Scope* const scope = new_scope(ScopeKind::Function, f);
@@ -52,6 +53,7 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     function_ = before;
     switches_ = std::move(switches);
     labels_ = std::move(labels);
+    blocks_ = blocks;
     loops_ = loops;
     breaks_ = breaks;
     tries_ = tries;
@@ -60,6 +62,7 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
 CompoundStatement* Parser::parse_compound(Scope* scope) {
     auto* out = make<CompoundStatement>(peek().at);
     if (!expect(Mark::LeftBrace)) return out;
+    ++blocks_;
     out->scope = scope != nullptr ? scope : new_scope(ScopeKind::Block);
     const InScope in(*this, out->scope);
     while (!at(Mark::RightBrace)) {

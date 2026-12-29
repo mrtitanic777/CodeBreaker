@@ -231,6 +231,7 @@ private:
     int loops_ = 0;                                     // how many `continue` may mean
     int breaks_ = 0;                                    // ... and `break`
     int tries_ = 0;                                     // __leave
+    int blocks_ = 0;                                    // begun in this function (VariableDeclaration::block)
     std::unordered_map<Name, LabelDeclaration*> labels_;
     // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
     int next_number_ = 105;                             // (what cl defines came before)
@@ -257,6 +258,8 @@ public:
     virtual QualifiedType record(Parser& p, ClassKey key, Position at, Specifiers& specifiers) = 0;
     // A type that begins with a name: A::B, List<int>, T, typename T::x. It takes nothing when it is none.
     virtual QualifiedType named_type(Parser& p) = 0;
+    // Whether one begins there, at a word that is no key word.
+    virtual bool starts_type(const Parser& p, std::size_t ahead) const = 0;
     // The name in a declarator, when it is more than one: A::f, operator +, ~A, f<int>. It fills `of`, `special` and so on.
     virtual bool declarator_name(Parser& p, Declarator& d) = 0;
     // Behind a parameter list: const, throw(...).
@@ -268,6 +271,8 @@ public:
     virtual void before_body(Parser& p, FunctionDeclaration* function) = 0;
     // T x(1, 2); and T x; and T x = y; with a class or a reference. At the ( or = or behind the declarator.
     virtual bool initialize(Parser& p, VariableDeclaration* variable) = 0;
+    // The first value of an element or a member that is a class: A a[2] = { A(1), 2 };
+    virtual Initializer* element(Parser& p, QualifiedType type) = 0;
 
     // Whether a statement is a declaration, where both could be.
     virtual bool is_declaration(Parser& p) = 0;

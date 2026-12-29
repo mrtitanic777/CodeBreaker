@@ -190,12 +190,24 @@ TypeTable::QualifiedKey TypeTable::key(QualifiedType t) const {
     return {t.type, bits};
 }
 
+namespace {
+
+// What leads to an object of `class _far C` is far when nothing else is written.
+QualifiedType as_led_to(QualifiedType to) {
+    if (const auto* c = as<ClassType>(to.type); c != nullptr && to.qualifiers.distance == Distance::Default) to.qualifiers.distance = c->declaration->distance;
+    return to;
+}
+
+}  // namespace
+
 const PointerType* TypeTable::pointer_to(QualifiedType to) {
+    to = as_led_to(to);
     const PointerType*& known = pointers_[key(to)];
     if (known == nullptr) known = arena_.make<PointerType>(to);
     return known;
 }
 const ReferenceType* TypeTable::reference_to(QualifiedType to) {
+    to = as_led_to(to);
     const ReferenceType*& known = references_[key(to)];
     if (known == nullptr) known = arena_.make<ReferenceType>(to);
     return known;
@@ -273,9 +285,10 @@ Layout TypeTable::layout_of(QualifiedType t) const {
         const auto* m = static_cast<const MemberPointerType*>(t.type);
         const auto* c = as<ClassType>(m->of);
         const Inheritance how = c != nullptr ? c->declaration->inheritance : Inheritance::Unspecified;
-        const int more = how == Inheritance::Single ? 0 : how == Inheritance::Multiple ? 1 : 2;     // (words beside the address)
+        // The words beside the address of a function; a member's offset is a word itself, and the first of those takes no more.
+        const int more = how == Inheritance::Single ? 0 : how == Inheritance::Multiple ? 1 : how == Inheritance::Virtual ? 2 : 3;
         const int first = m->to->is_function() ? target_.code_pointer_size() : target_.int_size();
-        const int beside = m->to->is_function() ? more : more == 2 ? 1 : 0;
+        const int beside = m->to->is_function() ? more : std::max(more - 1, 0);
         return {static_cast<std::uint32_t>(first + beside * target_.int_size()), static_cast<std::uint32_t>(target_.int_size())};
     }
     case TypeKind::Array: {
