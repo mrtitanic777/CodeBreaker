@@ -178,6 +178,7 @@ public:
     // Whether a variable or function of the name that is there already goes with the new type; it says when not.
     bool goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position at);
     void other_modifiers(Name name, Position at);       // C2373
+    bool is_pascal(const Declarator& declarator) const;          // ... of a variable outside functions, in 16 bits
 
 private:
     friend class Replay;

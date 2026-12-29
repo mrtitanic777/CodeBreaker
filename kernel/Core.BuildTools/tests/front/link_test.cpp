@@ -236,6 +236,22 @@ CB_TEST("front_link.pascal_variables_have_pascal_names", [] {
     CB_CHECK(f.run({"/c", "b.c"}, 2, Bits::Sixteen).find("C2373: 'One' : redefinition; different type modifiers") != std::string::npos);
 });
 
+// (measured with Visual C++ 1.52c: only a name of extern "C" shows it, the others are decorated as without the word)
+CB_TEST("front_link.pascal_variables_in_cplusplus", [] {
+    const Folder f("pascal-cpp");
+    f.write("a.cpp", "int _pascal x = 1; extern \"C\" int _pascal z = 3; extern \"C\" { extern int _pascal w; } struct S { static int _pascal m; }; int _pascal S::m = 3;\nint use() { extern int _pascal loc; return x + z + w + loc + S::m; }\n");
+    const auto has = [&](const std::string& name) { return f.read("a.obj").find(static_cast<char>(name.size()) + name) != std::string::npos; };
+    f.run({"/c", "a.cpp"}, 0, Bits::Sixteen);
+    for (const char* n : {"?x@@3HA", "Z", "W", "?loc@@3HA", "?m@S@@2HA"}) CB_CHECK(has(n));
+    for (const char* text : {"extern int _pascal a; int a;\n", "extern int a; int _pascal a;\n", "extern \"C\" { extern int _pascal a; int a; }\n", "struct S { static int a; }; int _pascal S::a = 1;\n"}) {
+        f.write("b.cpp", text);
+        CB_CHECK(f.run({"/c", "b.cpp"}, 2, Bits::Sixteen).find("C2373: 'a' : redefinition; different type modifiers") != std::string::npos);
+    }
+    f.write("c.cpp", "extern int _pascal a; int a; extern \"C\" int b = 1;\n");
+    f.run({"/c", "/Gc", "c.cpp"}, 0, Bits::Sixteen);
+    CB_CHECK(f.read("c.obj").find("\001B") != std::string::npos);
+});
+
 CB_TEST("front_link.an_inline_function_may_be_in_every_object", [] {
     const Folder f("inline");
     f.write("a.c", "int _acrtused; _inline int common(int a) { return a + 0x1234; }\nint other(int (*)(int));\nint start(void) { return common(1) + other(common); }\n");
