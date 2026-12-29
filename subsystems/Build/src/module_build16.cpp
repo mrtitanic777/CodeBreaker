@@ -1259,8 +1259,9 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const std::string& f : functions::cflags16()) {
         if (f != "-ms") c.cflags.push_back(real_mode && f == "-3" ? "-0" : f);
     }
-    for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"}) c.cflags.push_back(f);
-    b.byte_aligned_code = true;   // (-os: the code segment of each object is byte-aligned)
+    for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"})
+        if (f != std::string_view("-os") || !functions::without_optimization()) c.cflags.emplace_back(f);   // (-os behind -od would optimize again)
+    b.byte_aligned_code = !functions::without_optimization();   // (-os: the code segment of each object is byte-aligned)
 
     compile_functions(c);
     const std::shared_ptr<const decompile::data::Data> d = make_data(c);
