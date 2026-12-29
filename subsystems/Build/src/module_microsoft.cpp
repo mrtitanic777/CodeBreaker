@@ -149,18 +149,41 @@ std::string method_call(std::string_view name, std::size_t parameters) {
     return std::format("#define {}({}) ({})({})\n", name, text::join(names, ","), name, text::join(given, ","));
 }
 
+// A declaration with its bracket right behind the name: some are written `int4 f (int4 self);`, and what is known of f was not found for them.
+std::string closed_up(std::string_view line) {
+    const std::size_t open = line.find('(');
+    if (!line.ends_with(");") || open == std::string_view::npos || open < 2 || line[open - 1] != ' ' || !name_char(line[open - 2]) || line.starts_with("#") || line.starts_with("typedef"))
+        return std::string(line);
+    if (open + 1 < line.size() && line[open + 1] == '*') return std::string(line);   // (a pointer to a function)
+    std::size_t end = open;
+    while (end > 0 && line[end - 1] == ' ') --end;
+    return std::string(line.substr(0, end)) + std::string(line.substr(open));
+}
+
 // The functions of the header a `#pragma aux` speaks of.
 std::map<std::string, Convention> conventions_of(std::string_view header) {
     std::map<std::string, Convention> out;
-    std::string_view before;
+    std::string before;
     for (const std::string_view line : text::lines(header)) {
         if (line.starts_with("#pragma aux ")) {
             const std::string_view name = line.substr(12, line.find(' ', 12) - 12);
             if (before.find(std::string(name) + "(") != std::string_view::npos) out[std::string(name)] = convention_of(line, before);
+            else if (line.find(" parm ") != std::string_view::npos) out.try_emplace(std::string(name));   // (not lost: C that calls it does not compile)
         }
-        before = line;
+        before = closed_up(line);
     }
     return out;
+}
+
+// Where `name` and the bracket of its parameters are in a function's text, what is between them (a space, a line's end) taken out.
+std::size_t close_heading(std::string& text, const std::string& name) {
+    for (std::size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+        const std::size_t end = at + name.size(), open = text.find_first_not_of(" \t\r\n", end);
+        if ((at > 0 && name_char(text[at - 1])) || open == std::string::npos || text[open] != '(') continue;
+        text.erase(end, open - end);
+        return at;
+    }
+    return std::string::npos;
 }
 
 // ---- the original's bytes ---------------------------------------------------------------------------------------------------
@@ -808,13 +831,51 @@ std::string masm_line(std::string_view line) {
     return out;
 }
 
+// The function a C file defines: the name before the first bracket at the start of a line -- or of the next, where the name ends its line.
+std::string function_defined(std::string_view text) {
+    std::string_view before;
+    for (const std::string_view line : text::lines(text)) {
+        const bool goes_on = line.starts_with(" ") && text::trim(line).starts_with("(") && !before.empty();
+        if (!goes_on && (line.empty() || line[0] == '#' || line[0] == '/' || line[0] == ' ' || line[0] == '{')) continue;
+        const std::string_view heading = goes_on ? before : line.substr(0, line.find('('));
+        if (!goes_on && (line.find('(') == std::string_view::npos || line.ends_with(";"))) {
+            before = line.ends_with(";") ? std::string_view() : line;
+            continue;
+        }
+        const std::string_view named = text::trim(heading);
+        std::size_t from = named.size();
+        while (from > 0 && name_char(named[from - 1])) --from;
+        return std::string(named.substr(from));
+    }
+    return {};
+}
+
+// A function's text with its heading as its convention has it. (The heading may take several lines.)
+std::string defined_as(std::string text, const std::string& name, const Convention& c) {
+    const std::size_t at = close_heading(text, name);
+    if (at == std::string::npos) return text;
+    const std::size_t line = text.rfind('\n', at) + 1, end = text.find(')', at);
+    std::string heading = fast_heading(std::string_view(text).substr(line, end + 1 - line), name, c.object);
+    if (c.object) heading = "#undef " + name + "\n" + heading + "\n" + method_call(name, c.parameters);
+    text.replace(line, end + 1 - line, heading);
+    return text;
+}
+
+std::string function_for(std::string_view text, std::string_view header) {
+    const std::string name = function_defined(text);
+    const std::map<std::string, Convention> conventions = conventions_of(header);
+    const auto c = conventions.find(name);
+    return c != conventions.end() && c->second.said ? defined_as(std::string(text), name, c->second) : std::string(text);
+}
+
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64) {
     std::string out;
     if (!has_int64) out += std::string(kEight) + " { unsigned long low, high; };\n";
     out += "#ifdef CODEBREAKER_DATA\n#define CODEBREAKER_IMPORT\n#else\n#define CODEBREAKER_IMPORT __declspec(dllimport)\n#endif\n";
     // (where OpenWatcom is told of a segment, Microsoft's linker is told of a section, or the place does not matter)
     int depth = 0;
-    const std::string text = c_text(header, has_int64);
+    std::string text;
+    for (const std::string& as_c = c_text(header, has_int64); const std::string_view line : text::lines(as_c)) text += closed_up(line) + "\n";
     const std::map<std::string, Convention> conventions = conventions_of(text);
     bool unsaid = false;
     for (const std::string_view line : text::lines(text)) {
@@ -1143,19 +1204,6 @@ Tools tools_for(int linker_major, int linker_minor, const stdfs::path& compilers
 
 namespace {
 
-// The name of the function a C file defines: the word in front of the first `(` of its heading.
-std::string function_defined(std::string_view text) {
-    for (const std::string_view line : text::lines(text)) {
-        if (line.empty() || line[0] == '#' || line[0] == '/' || line[0] == ' ' || line[0] == '{') continue;
-        const std::size_t open = line.find('(');
-        if (open == std::string_view::npos || line.ends_with(";")) continue;
-        std::size_t from = open;
-        while (from > 0 && name_char(line[from - 1])) --from;
-        return std::string(line.substr(from, open - from));
-    }
-    return {};
-}
-
 // The C name in a linker symbol: `_CloseHandle@4`, and `@method@8` of a __fastcall.
 std::string c_name(std::string_view symbol) {
     if (!symbol.starts_with("_") && !symbol.starts_with("@")) return std::string(symbol);
@@ -1425,12 +1473,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         if (stem.size() < 2 || stem[0] != 'f' || !all_digits(std::string_view(stem).substr(1))) continue;
         std::string text = c_text(internal::read_text_lossy(from / (stem + ".c")), tools.has_int64);
         const std::string name = function_defined(text);
-        if (const auto c = conventions.find(name); c != conventions.end() && c->second.said) {   // (its heading may take several lines)
-            const std::size_t at = text.find(name + "("), line = text.rfind('\n', at) + 1, end = text.find(')', at);
-            std::string heading = fast_heading(std::string_view(text).substr(line, end + 1 - line), name, c->second.object);
-            if (c->second.object) heading = "#undef " + name + "\n" + heading + "\n" + method_call(name, c->second.parameters);
-            text.replace(line, end + 1 - line, heading);
-        }
+        if (const auto c = conventions.find(name); c != conventions.end() && c->second.said) text = defined_as(text, name, c->second);
         fs::write_text(folder / (stem + ".c"), text);
         Item i;
         i.stem = stem;

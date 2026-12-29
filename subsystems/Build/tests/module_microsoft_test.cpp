@@ -120,6 +120,16 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(with.find("int4 __fastcall sub_002000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_002000(p0,p1) (sub_002000)(p0,0,p1)\n") != std::string::npos);
     CB_CHECK(with.find("int4 __fastcall sub_003000(int4 self);\n") != std::string::npos);
     CB_CHECK(with.find("extern struct codebreaker_unsaid sub_004000;\n") != std::string::npos);
+    // (a declaration with a space before its bracket: CControlBar::CalcInsideRect of MFC30.DLL lost its object, and Paint did not start; a convention no
+    // declaration is found for is said, not lost)
+    const std::string spaced = microsoft::header_for("int4 sub_005000 (int4 self,int4 a1);\n#pragma aux sub_005000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\nint4 (*table)(int4 a);\n"
+                                                     "int4 sub_006000(int4 a);\nint4 sub_007000(int4 a);\n#pragma aux sub_006000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n", {}, true);
+    CB_CHECK(spaced.find("int4 __fastcall sub_005000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_005000(p0,p1) (sub_005000)(p0,0,p1)\n") != std::string::npos);
+    CB_CHECK(spaced.find("int4 (*table)(int4 a);") != std::string::npos);
+    CB_CHECK_EQ(microsoft::function_for("int4 \nsub_005000\n          (int4 self,\n          int4 a1)\n{\n  return a1;\n}\n",
+                                        "int4 sub_005000 (int4 self,int4 a1);\n#pragma aux sub_005000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"),
+                std::string("int4 \n#undef sub_005000\n__fastcall sub_005000(int4 self,int codebreaker_edx,int4 a1)\n#define sub_005000(p0,p1) (sub_005000)(p0,0,p1)\n\n{\n  return a1;\n}\n"));
+    CB_CHECK(spaced.find("extern struct codebreaker_unsaid sub_006000;\n") != std::string::npos);
     // (_setjmp is built into the compilers, which take one declaration of it: MSVCRT20.DLL of Windows 95 has its own)
     const std::string jumps = microsoft::header_for("int4 __cdecl _setjmp(int4 a);\n#pragma aux _setjmp \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n", {}, true);
     CB_CHECK(jumps.find("extern struct codebreaker_unsaid _setjmp;") == std::string::npos);

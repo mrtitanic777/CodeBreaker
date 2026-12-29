@@ -52,6 +52,8 @@ std::string masm_line(std::string_view line);
 // The build's header (m.h) as Microsoft's compiler takes it: `imports` are the C names of the functions other modules have. A C++ method, which
 // OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
+// The text of a C file that defines a function, its heading as `header` (the build's, with its pragmas) says it takes its arguments.
+std::string function_for(std::string_view text, std::string_view header);
 
 // The module and the function (a name or a number) of an import as the linker's list says them: `'WINSPOOL.DRV'.'ClosePrinter'`, `'KERNEL32'.35`.
 std::pair<std::string, std::string> imported_from(std::string_view s);
