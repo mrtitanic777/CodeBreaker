@@ -110,7 +110,7 @@ private:
             for (const Operand* o : {&i.a, &i.b, &i.c}) {
                 if (!o->is_memory() || o->local < 0) continue;
                 named_in_[static_cast<std::size_t>(o->local)].insert(i.part);
-                if (i.op == Mop::Lea || o->index != kNoReg || o->symbol != 0 || i.op == Mop::Raw) {
+                if (i.op == Mop::Lea || o->index != kNoReg || o->symbol != 0 || i.op == Mop::Raw || i.op == Mop::Float) {
                     has_address_[static_cast<std::size_t>(o->local)] = true;
                     continue;
                 }
@@ -309,7 +309,7 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
     };
     try {
         Freed freed(made);
-        if (freed.has_unknown()) throw NotYet("floats, or an instruction of its own");
+        if (freed.has_unknown()) throw NotYet("an instruction of its own");
         Unit u = freed.run();
         show("freed", u);
         move_to_jumps(u);
