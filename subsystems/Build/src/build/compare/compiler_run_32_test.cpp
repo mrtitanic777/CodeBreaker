@@ -13,3 +13,34 @@ CB_TEST("build.compare.compiler_run_32.random_functions", [] {
             CB_CHECK_EQ(said.differs, std::string());
         }
 });
+
+// A signed char as an unsigned short, and that as an int: the upper half is zeros. (Open Watcom's generator made one conversion of the two, with the
+// sign in the upper half; ours never did, so the two were not alike.)
+CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {
+    RandomFunctions program;
+    program.source =
+        "extern unsigned u0;\n"
+        "void f0(char *p, int a) { *p = (char)a; }\n"
+        "int f1(char *p) { unsigned short v = *p; return v + 128; }\n"
+        "int f2(char *p, int a) { return a - (unsigned short)*p; }\n"
+        "int f3(char *p, int a) { u0 = *p; return (unsigned short)*p + a; }\n"
+        "int f4(short *p, int a) { return a + (int)(unsigned short)*p; }\n"
+        "int f5(unsigned char *p, int a) { return a + (int)(short)*p + (signed char)*p; }\n";
+    for (int f = 0; f <= 5; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.result = f == 0 ? 0 : 4;
+        made.parameters = f == 1 ? 1 : 2;
+    }
+    constexpr std::uint32_t kAt = 0x20060;
+    for (const std::uint32_t c : {0xFDU, 0x7FU, 0x80U}) {
+        program.calls.push_back({0, {kAt, c}});
+        program.calls.push_back({1, {kAt}});
+        for (int f = 2; f <= 5; ++f) program.calls.push_back({f, {kAt, 1000}});
+    }
+    for (const std::string_view switches : {"/O1", "/O2"}) {
+        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        CB_CHECK_EQ(said.differs, std::string());
+        CB_CHECK_EQ(said.not_judged, std::string());
+    }
+});
