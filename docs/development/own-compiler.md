@@ -117,6 +117,12 @@ with Microsoft's code is made without it. In `cb_compiler_compare` the switch is
 - Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
 - At the end a register that only carries something one instruction further goes, and `les` loads what two instructions did (`shorter.cpp`).
 - Any local may have a register when the code gets shorter by it.
+- A chain of tests of one value, `if (x == 1) ... if (x == 2) ...`, is the switch the original had (`rebuilt_switches.cpp`). The function is made with and
+  without each chain, and the shorter code is taken. A switch on a byte tests the byte.
+- Two arguments that are the halves of one long, `f(n + 1, (n >> 15) + (0xFFFE < n))`, are one long argument again (`rebuilt_longs.cpp`).
+- A comparison without sign that is added or taken off, `high + (WORD)(low + n < low)`, is an `adc` or `sbb` of the carry (`lower.cpp`).
+- An address worked out in a register for the next instructions goes into them, and a number that several of them hold comes from one free register
+  (`shorter.cpp`, `shared_numbers.cpp`).
 
 | Module | Functions | The originals | Before | With `-oh` | The same as the original: before, now |
 |---|---|---|---|---|---|

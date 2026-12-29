@@ -2490,10 +2490,19 @@ private:
     }
 
     void choose_case(const Step& s) {
-        if (size_of(s.value->type) != 2) throw NotYet("a switch on 4 bytes");
-        const std::vector<Search> plan = plan_switch(s.cases, s.label, is_signed(s.value->type), f_.favour_size, out_.labels);
+        if (size_of(s.value->type) > 2) throw NotYet("a switch on 4 bytes");
+        std::vector<Search> plan = plan_switch(s.cases, s.label, is_signed(s.value->type), f_.favour_size, out_.labels);
+        const Node* value = s.value;
+        const bool is_byte = size_of(value->type) == 1;   // (a rebuilt one: only a table needs it as a word)
+        if (is_byte && std::ranges::any_of(plan, [](const Search& k) { return k.kind == Search::Kind::Table; })) {
+            Node& word = made_.emplace_back();
+            word.op = Op::Cast;
+            word.type = Type::U16;
+            word.a = s.value;
+            value = &word;
+        } else if (is_byte) std::ranges::for_each(plan, [](Search& k) { k.of_byte = true; });
         const bool of_byte = std::ranges::any_of(plan, [](const Search& k) { return k.of_byte || k.kind == Search::Kind::TestBits; });
-        const Operand t = fresh(*s.value, AX, of_byte ? kBytes : kWords);
+        const Operand t = fresh(*value, AX, of_byte ? kBytes : kWords);
         const Operand low = of_byte ? sized(t.reg, 1) : t;
         bool in_ax = false;   // what is left of the value after a division
         for (const Search& k : plan) {

@@ -492,13 +492,17 @@ Result shortest(const Function& function) {
     Result best;
     const auto attempt_with = [&](bool further, bool originals, bool every_local) {
         Function f = copy_of(function);
+    std::uint32_t chains = 0;
+    int chains_found = 0;
         f.shortest = further;
         f.uses_originals = originals;
+        f.chains = chains;
         f.tries_every_local = every_local;
         try {
             MachineCode made = make_code(f);
             if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;
             best = {true, std::move(made), {}};
+            chains_found = f.chains_found;
             return true;
         } catch (const std::exception& e) {
             if (!best.made) best.why = e.what();
@@ -508,6 +512,15 @@ Result shortest(const Function& function) {
     attempt_with(true, false, false);
     const bool originals = attempt_with(true, true, false);
     if (best.made) attempt_with(true, originals, true);
+    // all chains of tests as switches or none, then each the other way
+    chains = ~0U;
+    if (!attempt_with(true, false, false)) chains = 0;
+    constexpr int kMostAlone = 12;
+    const int alone = chains_found > 1 ? std::min(chains_found, kMostAlone) : 0;
+    for (int n = 0; n < alone; ++n) {
+        chains ^= 1U << n;
+        if (!attempt_with(true, false, false)) chains ^= 1U << n;
+    }
     else attempt_with(false, false, false);
     return best;
 }

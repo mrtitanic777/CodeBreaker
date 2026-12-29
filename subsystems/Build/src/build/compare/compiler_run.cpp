@@ -68,13 +68,14 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_meetings_(seed >= kFirstWithMeetings && seed < kFirstWithStrings), with_strings_(seed >= kFirstWithStrings) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_meetings_(seed >= kFirstWithMeetings && seed < kFirstWithStrings), with_strings_(seed >= kFirstWithStrings && seed < kFirstWithChains), with_chains_(seed >= kFirstWithChains) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
         program_.source = kGlobals;
         if (own_stack_) program_.source += kFarGlobals;
         if (with_strings_) program_.source += kStrings;
+        if (with_chains_) program_.source += "int halves(int low, int high) { return low ^ (high << 3) ^ high; }\nint _far _pascal turned(int high, int low) { return low + high * 5; }\n";
         for (int i = 0; i < functions; ++i) function(i);
         std::string start = "void _far start(void) {\n    gs[0].next = &gs[1]; gs[1].next = &gs[2]; gs[2].next = &gs[3]; gs[3].next = &gs[0];\n";
         std::size_t n = 0;
@@ -357,6 +358,108 @@ private:
         }
     }
 
+    // A long given as its two halves, or something close to it.
+    void halves_statement() {
+        const std::string x = pick(2) ? "l0" : simple();
+        static constexpr int kBy[] = {1, 1, 1, 2, 9, 300, 0x7FFF, 0x8000, 0xFFFF};
+        const int by = one_of(kBy), least = 0xFFFF - by + (pick(5) ? 0 : pick(3) - 1);
+        std::string low = std::format("(int)({})", x), high = std::format("((int)({}) >> 15)", x);
+        if (pick(3) == 0) {
+            low = std::format("(int)({}) + {}", x, by);
+            high = std::format("((int)({}) + {}) >> 15", x, by);
+        } else if (pick(4) != 0) {
+            low = std::format("(int)({}) + {}", x, by);
+            const std::string carry = pick(2) ? std::format("({}U < (unsigned)({}))", least & 0xFFFF, x) : std::format("((unsigned)({}) > {}U)", x, least & 0xFFFF);
+            high = pick(2) ? std::format("{} + (unsigned){}", high, carry) : std::format("(unsigned){} + {}", carry, high);
+        }
+        line(std::format("g0 {} {};", pick(2) ? "=" : "^=", pick(3) ? std::format("halves({}, {})", low, high) : std::format("turned({}, {})", high, low)));
+    }
+
+    // A comparison without sign that is added, taken off or kept: the carry of a sum, the borrow of a difference.
+    void carry_statement() {
+        const std::string x = pick(2) ? "l0" : simple(), y = pick(3) ? simple() : pick(2) ? "1" : "g1";
+        static constexpr std::string_view kThan[] = {"<", "<", "<", ">", "<=", ">="};
+        const std::string carry = pick(2) ? std::format("((unsigned)(({0}) + ({1})) < (unsigned)({0}))", x, y) : std::format("((unsigned)({}) {} (unsigned)({}))", x, one_of(kThan), y);
+        const std::string sign = pick(2) ? "+" : "-";
+        switch (pick(7)) {
+        case 5: case 6: {   // a long difference
+            const std::string borrow = pick(6) == 0 ? carry : pick(3) ? std::format("((unsigned)({}) < (unsigned)({}))", x, y) : std::format("((unsigned)({}) > (unsigned)({}))", y, x);
+            const std::string high = pick(3) ? simple() : std::format("(int)({}) >> 15", x), less = pick(2) ? simple() : std::format("((int)({}) >> 15)", y);
+            line(std::format("{} = ((unsigned long)(unsigned)((({}) - {}) - {}) << 16) | (unsigned)((int)({}) - (int)({}));", pick(2) ? "l0" : "m0", high, less, borrow, x, y));
+            break;
+        }
+        case 0: line(std::format("g0 {}= {};", sign, carry)); break;
+        case 1: line(std::format("l0 {}= {};", sign, carry)); break;
+        case 2: line(std::format("g0 = {};", carry)); break;
+        case 3: line(std::format("g0 = halves(({}) {} ({}), ({}) {} {});", x, sign, y, simple(), sign, carry)); break;
+        default: line(std::format("g0 = ({}) {} {} {} ({});", simple(), sign, carry, pick(2) ? "+" : "-", simple())); break;
+        }
+    }
+
+    // One value compared with one number after the other.
+    void chain(int depth) {
+        const std::string from = simple();
+        std::string x = from, before;
+        if (pick(4) != 0) {   // (mostly a value near the numbers)
+            const std::string n = counter();
+            static constexpr std::string_view kOf[] = {"int", "int", "unsigned", "char", "unsigned char"};
+            before = std::format("{} {} = {};", one_of(kOf), n, pick(4) ? std::format("({} & 7) - {}", from, pick(3)) : from);
+            x = pick(5) ? n : std::format("(char){}", n);
+        }
+        line("{");
+        ++indent_;
+        if (!before.empty()) line(before);
+        static constexpr int kSteps[] = {1, 1, 1, 1, 2, 3, 40, 300};
+        int value_now = pick(3) ? pick(3) : pick(2) ? -2 : 100;
+        const auto next = [&] {
+            const std::string text = std::to_string(value_now);
+            value_now += pick(9) ? one_of(kSteps) : -one_of(kSteps);
+            return text;
+        };
+        const auto equal = [&] {
+            std::string t = std::format("{} == {}", x, next());
+            while (pick(5) == 0) t += std::format(" || {} == {}", x, next());
+            return t;
+        };
+        int open = 0;
+        for (int n = 2 + pick(6); n > 0; --n) {
+            switch (pick(8)) {
+            case 0: case 1: case 2: case 3:   // } else { of the one before, or a test of its own after a way out
+                line(std::format("if ({}) {{", equal()));
+                block(depth - 1);
+                if (pick(2)) {
+                    line("    " + leave());
+                    line("}");
+                } else {
+                    line("} else {");
+                    ++indent_;
+                    ++open;
+                }
+                break;
+            case 4: line(std::format("if ({}) {}", equal(), leave())); break;
+            case 5:
+                line(std::format("if ({} != {}) {{", x, next()));
+                ++indent_;
+                ++open;
+                break;
+            case 6:
+                line(std::format("if ({0} != {1} && {0} != {2}) {{", x, next(), next()));
+                ++indent_;
+                ++open;
+                break;
+            default: line(std::format("if ({}) {{", equal())); block(depth - 1); line("}"); break;   // (what changes the value may stand in it)
+            }
+        }
+        if (pick(3)) block(depth - 1);
+        while (open-- > 0) {
+            --indent_;
+            line("}");
+            if (pick(4) == 0) statement(0);
+        }
+        --indent_;
+        line("}");
+    }
+
     // A way out of what stands around: of a loop, a switch or the function.
     std::string leave() {
         const int n = pick(6);
@@ -420,6 +523,17 @@ private:
     void statement(int depth) {
         if (with_meetings_ && pick(depth > 0 ? 3 : 6) != 0 && (depth > 0 || loops_ > 0)) {
             meeting(depth);
+            return;
+        }
+        if (with_chains_ && pick(8) == 0) {
+            if (pick(2)) halves_statement();
+            else carry_statement();
+            return;
+        }
+        if (with_chains_ && !in_chain_ && depth > 0 && pick(4) == 0) {
+            in_chain_ = true;
+            chain(1);
+            in_chain_ = false;
             return;
         }
         if (with_strings_ && pick(3) == 0) {
@@ -676,12 +790,15 @@ private:
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
     static constexpr std::uint32_t kFirstWithMeetings = 6'000'000;
     static constexpr std::uint32_t kFirstWithStrings = 7'000'000;
+    static constexpr std::uint32_t kFirstWithChains = 10'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
     bool with_meetings_;   // loops and switches stand inside each other, and are left from everywhere in them
     bool with_strings_;    // the library's functions that are done in place
+    bool with_chains_;     // switches written as a chain of tests, as the decompiler writes them
+    bool in_chain_ = false;
     int pointed_ = 0;      // ... the string its two pointers are of
     int loops_ = 0, breakable_ = 0;   // ... how many are around the statement made: loops, and loops and switches
     std::vector<Halves> halves_;

@@ -162,6 +162,8 @@ struct Function {
     bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
     bool tries_every_local = false; // any local may get a register that makes the code shorter
+    std::uint32_t chains = 0;       // which chains of tests of one value become a switch, a bit for each (rebuilt_switches.hpp)
+    int chains_found = 0;           // ... and how many there were
     int processor = 2;              // 80286: 2, 80386: 3
     bool floating_stack = false;    // SS is not DS
     std::deque<Node> pool;          // what the tree is made of
