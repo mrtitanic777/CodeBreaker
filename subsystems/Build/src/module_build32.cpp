@@ -667,6 +667,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         exported.clear();
     }
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
+    b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;
     bool has_front = false;   // (front.obj: a table at the module's very beginning)
     std::map<std::string, std::string> asm_symbols;   // {function: the symbol it is linked under} of those written as instructions
