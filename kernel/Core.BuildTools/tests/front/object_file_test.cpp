@@ -10,9 +10,9 @@ CB_TEST("front_object_file.what_is_kept_once_in_omf", [] {
     using Kind = ObjectFile::Section::Kind;
     ObjectFile f;
     f.source = "a.cpp";
-    f.sections = {{"_TEXT", "CODE", Kind::Code, 2, false, false, {0xE8, 0, 0, 0xC3}, 0, {{1, ObjectFile::Reference::Kind::Relative16, 1, -1}}, {}},
-                  {"_DATA", "DATA", Kind::Data, 2, true, false, {}, 0, {}, {}},
-                  {"_TEXT", "CODE", Kind::Code, 2, false, true, {0x33, 0xC0, 0xC3}, 0, {}, {}}};
+    f.sections = {{"_TEXT", "CODE", Kind::Code, 2, false, false, false, {0xE8, 0, 0, 0xC3}, 0, {{1, ObjectFile::Reference::Kind::Relative16, 1, -1}}, {}},
+                  {"_DATA", "DATA", Kind::Data, 2, true, false, false, {}, 0, {}, {}},
+                  {"_TEXT", "CODE", Kind::Code, 2, false, true, false, {0x33, 0xC0, 0xC3}, 0, {}, {}}};
     ObjectFile::Symbol caller, once;
     caller.name = "caller";
     caller.kind = once.kind = ObjectFile::Symbol::Kind::Defined;
