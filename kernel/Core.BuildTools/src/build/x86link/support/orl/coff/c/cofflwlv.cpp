@@ -65,6 +65,8 @@ orl_return CoffCreateSymbolHandles( coff_file_handle file_hnd )
         file_hnd->symbol_handles = nullptr;
         return ORL_OKAY;
     }
+    if( file_hnd->symbol_table->contents == nullptr )       // (a file that ends too early)
+        return ORL_ERROR;
     file_hnd->symbol_handles = static_cast<coff_symbol_handle>( _ClientAlloc( file_hnd, ORL_STRUCT_SIZEOF( coff_symbol_handle ) * file_hnd->num_symbols ) );
     if( file_hnd->symbol_handles == nullptr )
         return ORL_OUT_OF_MEMORY;
@@ -78,7 +80,10 @@ orl_return CoffCreateSymbolHandles( coff_file_handle file_hnd )
         current->has_bf = false;
         current->symbol = reinterpret_cast<coff_symbol *>( file_hnd->symbol_table->contents + sizeof( coff_symbol ) * i );
         if( current->symbol->name.u.non_name.zeros == 0 ) {
-            current->name = reinterpret_cast<char *>( file_hnd->string_table->contents + current->symbol->name.u.non_name.offset - sizeof( coff_sec_size ) );
+            const coff_sec_offset   place = static_cast<coff_sec_offset>( current->symbol->name.u.non_name.offset - sizeof( coff_sec_size ) );
+
+            current->name = place < file_hnd->string_table->size && file_hnd->string_table->contents != nullptr
+                                ? reinterpret_cast<char *>( file_hnd->string_table->contents + place ) : const_cast<char *>( "" );
             current->name_alloced = false;
         } else {
             // a name of the eight characters the symbol has room for has no terminator there: it is copied to get one
@@ -99,6 +104,9 @@ orl_return CoffCreateSymbolHandles( coff_file_handle file_hnd )
                 file_hnd->symbol_handles[prev].has_bf = true;
             }
         }
+        // (what it says of itself must be there)
+        if( current->symbol->num_aux >= file_hnd->num_symbols - i || current->symbol->sec_num > file_hnd->f_hdr_buffer->num_sections )
+            return ORL_ERROR;
         coff_sec_handle     sechdl = nullptr;
 
         current->type = static_cast<orl_symbol_type>( 0 );

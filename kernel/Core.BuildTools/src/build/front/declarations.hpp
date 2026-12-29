@@ -74,6 +74,7 @@ struct VariableDeclaration : ValueDeclaration {
     Initializer* initializer = nullptr;
     Position end;                       // the , or ; behind its first value
     bool is_defined = false;            // not only `extern int x;`
+    bool leaves_const_out = false;          // defined without the const that an earlier declaration said
     bool is_local = false;              // in a function (a static one has storage Static)
     int block = 1;                      // ... of the blocks begun in it so far, the last one: 1 is the body (part of a static one's name in C++)
     bool has_address_taken = false;

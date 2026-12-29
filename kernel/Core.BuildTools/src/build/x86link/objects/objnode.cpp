@@ -138,6 +138,12 @@ void AllocNewArray(Link& link,  nodearray_handle list )
 
 }
 
+unsigned GetNumNodes( nodearray_handle list )
+/****************************************/
+{
+    return list->num;
+}
+
 void *AllocNode(Link& link,  nodearray_handle list )
 /**************************************/
 {
@@ -234,6 +240,7 @@ void ReleaseNames(Link& link)
 {
     IterateNodelist( link.NameNodes, ReleaseNamelist, nullptr );
     FreeNodes( link.NameNodes );
+    link.LocalNames.clear();
 }
 
 namespace {

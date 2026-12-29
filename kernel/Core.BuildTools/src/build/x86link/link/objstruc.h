@@ -336,6 +336,7 @@ typedef struct file_list {
         MEMBER_LIST         *member;
     } u;
     char                *strtab;    /* for AR format */
+    size_t              strtab_size;
     dbi_flags           flags_dbi;
     file_flags          flags_file;
     lib_priority        priority;   /* for libraries */

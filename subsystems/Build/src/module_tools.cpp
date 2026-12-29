@@ -74,6 +74,86 @@ std::vector<std::string> names_without_place(std::string_view map_text, const st
     return out;
 }
 
+std::vector<NearAcross> near_across_the_end(const stdfs::path& folder, std::string_view link_text, std::string_view map_text) {
+    using At = std::pair<std::uint32_t, std::uint32_t>;
+    static const Regex line_re(R"(^([0-9a-fA-F]{4}):([0-9a-fA-F]{4})[+*]?\s+(\S+)$)");
+    std::map<std::string, At> places;
+    for (const std::string_view raw : text::lines(map_text)) {
+        const auto m = line_re.match(text::trim(raw));
+        if (!m) continue;
+        const std::uint32_t segment = text::parse_int<std::uint32_t>(m->group(1), 16).value_or(0);
+        if (segment != 0) places.try_emplace(std::string(m->group(3)), segment, text::parse_int<std::uint32_t>(m->group(2), 16).value_or(0));
+    }
+    std::vector<NearAcross> out;
+    std::map<std::string, At> ends;   // of each segment, by its name: where the next object's part of it begins
+    for (const std::string_view raw : text::lines(link_text)) {
+        const std::string_view line = text::trim(raw);
+        if (!line.starts_with("file ") || !line.ends_with(".obj")) continue;
+        const std::string stem(line.substr(5, line.size() - 9));
+        const formats::omf::Object object = formats::omf::read(fs::read_file(folder / (stem + ".obj")));
+        for (const formats::omf::SegDef& s : object.segdefs) {
+            std::optional<At> base;
+            for (const formats::omf::Public& p : object.publics) {
+                const auto at = places.find(p.name);
+                if (p.segment != s.name || at == places.end() || at->second.second < p.offset) continue;
+                base = At{at->second.first, at->second.second - static_cast<std::uint32_t>(p.offset)};
+                break;
+            }
+            if (!base) {
+                const auto end = ends.find(s.name);
+                if (end == ends.end()) continue;   // (nothing before it, and no name: a part of a frame has either)
+                base = end->second;
+            }
+            ends[s.name] = At{base->first, base->second + static_cast<std::uint32_t>(s.length)};
+            for (const formats::omf::Fixup& f : object.fixups) {
+                if (f.segment != s.name || f.kind != formats::omf::FixupKind::Relative || f.target.kind != formats::omf::Target::Kind::External || !f.target.name) continue;
+                const auto to = places.find(*f.target.name);
+                if (to == places.end() || to->second.first != base->first) continue;
+                const std::int64_t from = base->second + f.at + 2, distance = static_cast<std::int64_t>(to->second.second) + f.displacement - from;
+                if (distance < -0x8000 || distance > 0x7FFF) out.push_back({stem, base->first, base->second + static_cast<std::uint32_t>(f.at) - 1, *f.target.name});
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> fewest_that_cover(std::vector<std::vector<std::string>> parts, std::size_t& left) {
+    left = static_cast<std::size_t>(std::erase_if(parts, [](const std::vector<std::string>& p) { return p.empty(); }));
+    std::vector<std::string> out;
+    while (!parts.empty()) {
+        std::map<std::string, std::size_t> calls;
+        for (const auto& p : parts)
+            for (const std::string& name : std::set<std::string>(p.begin(), p.end())) ++calls[name];
+        const auto most = std::max_element(calls.begin(), calls.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+        out.push_back(most->first);
+        std::erase_if(parts, [&](const std::vector<std::string>& p) { return std::find(p.begin(), p.end(), most->first) != p.end(); });
+    }
+    return out;
+}
+
+AroundTheEnd around_the_end(const std::vector<NearAcross>& calls, const std::map<std::string, std::string>& stems, const std::map<std::string, std::string>& symbols,
+                            const std::function<bool(const std::string&)>& may_go) {
+    std::map<std::string, std::string> c_of;   // {object: the function whose C it is}
+    for (const auto& [name, stem] : stems)
+        if (!stem.empty() && !stem.starts_with("asm/")) c_of[stem] = name;
+    AroundTheEnd out;
+    std::vector<std::vector<std::string>> parts;
+    for (const NearAcross& call : calls) {
+        std::vector<std::string> both;
+        if (const auto by = c_of.find(call.stem); by != c_of.end()) both.push_back(by->second);
+        if (const auto to = symbols.find(call.symbol); to != symbols.end())
+            if (const auto stem = stems.find(to->second); stem != stems.end() && c_of.contains(stem->second)) both.push_back(to->second);
+        if (both.empty()) continue;   // (the original reaches so too: KRNL386 has such calls of its own)
+        ++out.with_c;
+        std::erase_if(both, [&](const std::string& n) { return !may_go(n); });
+        parts.push_back(std::move(both));
+    }
+    if (env::flag("CB_NEAR_WRAPS")) out.go_back = fewest_that_cover(std::move(parts), out.left);
+    return out;
+}
+
+bool is_without_room(std::string_view why) { return why.starts_with(kAcrossTheEnd) || why.starts_with("its C finds no room") || why.starts_with("too large: "); }
+
 bool reads_code_data(std::string_view text, std::int64_t segment) { return has_identifier(text, "codebreaker_code_" + std::to_string(segment)); }
 
 std::optional<CodeDataInPlace> code_data_in_place(std::string_view header, std::uint32_t segment) {

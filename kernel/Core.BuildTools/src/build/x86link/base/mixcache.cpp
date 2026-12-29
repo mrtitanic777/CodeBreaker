@@ -192,7 +192,7 @@ void *CachePermRead(Link& link,  const file_list *file, unsigned long pos, size_
 /*************************************************************************/
 {
     char *buf = static_cast<char *>( CacheRead(link,  file, pos, len ) );
-    if( file->infile->status & INSTAT_FULL_CACHE )
+    if( buf == nullptr || (file->infile->status & INSTAT_FULL_CACHE) )
         return buf;
     char *result;
     CacheState &st = state();
@@ -209,14 +209,14 @@ void *CachePermRead(Link& link,  const file_list *file, unsigned long pos, size_
 
 void *CacheRead(Link& link,  const file_list *file, unsigned long pos, size_t len )
 /**********************************************************************
- * read len bytes out of the cache.
+ * read len bytes out of the cache; nullptr when the file ends before them.
  */
 {
     infilelist *infile = file->infile;
 
+    if( pos > infile->len || len > infile->len - pos )
+        return nullptr;
     if( infile->status & INSTAT_FULL_CACHE ) {
-        if( pos + len > infile->len )
-            return nullptr;
         return static_cast<char *>( infile->cache ) + pos;
     }
     CacheState &st = state();
@@ -274,6 +274,17 @@ bool CacheIsPerm( void )
 /**********************/
 {
     return !state().Multipage;
+}
+
+void *CacheReadAll(Link& link,  const file_list *file, unsigned long pos, size_t len )
+/*************************************************************************
+ * CodeBreaker: ... for bytes the file cannot do without: a file that ends before them ends the link
+ */
+{
+    void *data = CacheRead(link,  file, pos, len );
+    if( data == nullptr )
+        LnkMsg(link,  FTL+MSG_BAD_OBJECT, "s", file->infile->name.u.ptr );
+    return data;
 }
 
 bool CacheIsEnd( const file_list *file, unsigned long pos )

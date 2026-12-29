@@ -176,6 +176,10 @@ public:
         return made;
     }
 
+    // Whether a variable or function of the name that is there already goes with the new type; it says when not.
+    bool goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position at);
+    void other_modifiers(Name name, Position at);       // C2373
+
 private:
     friend class Replay;
     friend class InScope;
@@ -204,8 +208,6 @@ private:
     void parse_function_definition(const Specifiers& specifiers, Declarator& declarator);
     void parse_initializer_of(VariableDeclaration* variable);
     VariableDeclaration* declare_variable(const Specifiers& specifiers, const Declarator& declarator);
-    // Whether a variable or function of the name that is there already goes with the new type; it says when not.
-    bool goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position at);
     void place_in_segment(ValueDeclaration* d, Name wanted);
     QualifiedType as_parameter(QualifiedType type);     // an array or a function: a pointer
     void parse_aggregate(QualifiedType& type, Initializer& into, bool has_braces);

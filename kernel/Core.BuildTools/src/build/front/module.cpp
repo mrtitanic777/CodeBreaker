@@ -179,10 +179,45 @@ private:
         const bool is_table = name.starts_with(".xdata");     // (of exceptions: nobody writes there)
         return section(name, "", is_code ? Section::Kind::Code : is_table ? Section::Kind::Constants : Section::Kind::Data, is_code ? 16 : 8, false);
     }
-    // The segment of this module's own for far data.
-    int far_data() {
-        if (far_data_ < 0) far_data_ = section(module_name(options_.source) + std::to_string(out_.sections.size() + 1) + "_DATA", "FAR_DATA", Section::Kind::Data, 16, false);
-        return far_data_;
+    // A segment of this module's own for far data: the first with room for so much, else a new one. (Measured with 1.52c.)
+    static constexpr std::size_t kSegment = 0x10000;
+    int far_data(std::size_t size, std::uint32_t alignment) {
+        for (const int s : far_data_)
+            if (!is_16_ || (at(s).bytes.size() + alignment - 1) / alignment * alignment + size <= kSegment) return s;
+        return new_far_data();
+    }
+    int new_far_data() {
+        return far_data_.emplace_back(section(module_name(options_.source) + std::to_string(out_.sections.size() + 1) + "_DATA", "FAR_DATA", Section::Kind::Data, 16, false));
+    }
+
+    // Where a huge array of more than 64 KB begins in its first segment: so that no element lies across the first border. (Measured with 1.52c,
+    // which refuses one that would need the same at a second border.)
+    std::uint32_t start_of_huge(const VariableDeclaration& v, std::uint32_t size) {
+        QualifiedType element = v.type;
+        while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+        const auto start = static_cast<std::uint32_t>(kSegment % types_.size_of(element));
+        if (start != 0 && start + size > 2 * kSegment) unit_.diagnostics.error(v.at, 2900, "'" + *v.name + "' : huge array cannot be aligned to segment boundary");
+        return start;
+    }
+    // It has segments of its own, one behind the other; what is left of the last one is there for other data.
+    void huge_variable(const VariableDeclaration& v) {
+        const std::uint32_t start = start_of_huge(v, static_cast<std::uint32_t>(value_.size()));
+        value_.insert(value_.begin(), start, 0);
+        const std::vector<Reference> references = std::exchange(references_, {});
+        int first = -1;
+        for (std::size_t from = 0; from < value_.size(); from += kSegment) {
+            const int in = new_far_data();
+            if (first < 0) first = in;
+            const std::size_t end = std::min(from + kSegment, value_.size());
+            at(in).bytes.assign(value_.begin() + static_cast<std::ptrdiff_t>(from), value_.begin() + static_cast<std::ptrdiff_t>(end));
+            for (Reference r : references) {
+                r.at += start;
+                if (r.at < from || r.at >= end) continue;
+                r.at -= static_cast<std::uint32_t>(from);
+                at(in).references.push_back(r);
+            }
+        }
+        define(&v, first, start);
     }
 
     // 16 bits: Visual C++ 1.52c has its functions at even places whatever is asked for; with /Oh, no switch of its own, they stand close.
@@ -587,6 +622,7 @@ private:
                 s.is_far = far;
                 const auto* a = as<ArrayType>(v.type.type);
                 s.element = a != nullptr ? types_.size_of(a->element) : size;
+                if (is_16_ && far && size > kSegment) start_of_huge(v, size);
                 return;
             }
             if (!far) {
@@ -600,10 +636,12 @@ private:
         }
         // (a far table of a class stands among the far functions, as with 1.52c: a program with far data segments runs only once at a time)
         const bool is_far_table = is_common && far && v.is_implicit && given == nullptr && is_constant(v.type);
+        const bool is_huge = is_16_ && far && given == nullptr && !is_common && size > kSegment;
         int in = given != nullptr ? (*given == "_CODE" ? among_code(v) : named_section(*given, false))
                        : is_thread ? section(".tls$", "", Section::Kind::Data, 8, false)
                        : is_far_table ? code_
-                       : far ? far_data()
+                       : is_huge ? data_                     // (not used)
+                       : far ? far_data(size, alignment_of(v))
                        : is_constant(v.type) && (is_static || !is_16_) ? constants_
                                                                : data_;
         if (is_common) in = common_section(in, static_cast<int>(alignment_of(v)));
@@ -612,6 +650,7 @@ private:
         value_.assign(size, 0);
         references_.clear();
         if (v.initializer != nullptr) put(v.type, *v.initializer, 0);
+        if (is_huge) return huge_variable(v);
         std::vector<std::uint8_t>& bytes = at(in).bytes;
         align(bytes, alignment_of(v), 0);
         if (v.before != nullptr) {
@@ -661,6 +700,7 @@ private:
         if (v->of == KnownValue::Of::Real) return put_real(type, v->real, offset);
         if (!v->is_address()) return write(value_, offset, static_cast<std::uint64_t>(v->number), std::min(size, 8u));
         // An address.
+        if (is_16_ && size >= 4 && v->number >= static_cast<std::int64_t>(kSegment)) return unit_.diagnostics.error(i.at, 1001, "not compiled: the address of something more than 64 KB behind the start of a variable, as a first value");
         Reference r;
         r.at = offset;
         std::uint64_t plus = static_cast<std::uint64_t>(v->number);
@@ -735,7 +775,8 @@ private:
     const ModuleOptions& options_;
     const Generators& generators_;
     ObjectFile out_;
-    int code_ = 0, data_ = 0, constants_ = 0, zero_ = 0, far_data_ = -1;
+    int code_ = 0, data_ = 0, constants_ = 0, zero_ = 0;
+    std::vector<int> far_data_;
     int code_now_ = -1;                                         // the segment of the function before
     std::map<const ValueDeclaration*, int> symbols_;
     std::vector<std::pair<int, const ValueDeclaration*>> in_order_;     // the same

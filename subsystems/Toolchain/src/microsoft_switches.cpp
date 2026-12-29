@@ -58,6 +58,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             }
         } else if (f == "FPi87" || f == "FPc87") out.push_back("-fpi87");
         else if (f == "FPa" || f == "FPc") out.push_back("-fpc");
+        else if (f.starts_with("Ob")) continue;   // (what is done with inline functions, which Open Watcom's C has not)
         else if (f.starts_with('O')) {
             const std::string_view opts = f.substr(1);
             const bool has_x = opts.find('x') != std::string_view::npos;

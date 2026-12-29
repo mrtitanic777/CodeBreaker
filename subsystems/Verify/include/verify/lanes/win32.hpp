@@ -71,7 +71,8 @@ public:
     // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
     // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
     // 62: a call that fills a structure (GetClientRect, GetTextMetricsA) does so in every run, with other values each time.
-    static constexpr int kRev = 62;
+    // 63: an import that removes no arguments (wsprintfA) removes none where its caller does so a few instructions later.
+    static constexpr int kRev = 63;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

@@ -6,6 +6,7 @@
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <vector>
 
 namespace cb::build::front {
 namespace {
@@ -34,7 +35,7 @@ std::string place(const std::string& given) {
 
 class Translation {
 public:
-    Translation(const std::string& program, bool is_16) : program_(without_folder(program)), is_16_(is_16) {}
+    Translation(const std::string& program, bool is_16, const std::string& library) : program_(without_folder(program)), library_(without_folder(library)), is_16_(is_16) {}
 
     std::string run(const std::string& said) {
         std::istringstream in(said);
@@ -43,12 +44,21 @@ public:
             if (const auto library = between(line, "W1008: cannot open ", " : ")) return missing_library(*library);
             if (const auto object = between(line, "E2008: cannot open ", " : ")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
             if (const auto made = between(line, "E3008: cannot open ", " : "); made && !is_16_) return "LINK : error LNK1104: cannot open file \"" + *made + "\"\n";
-            if (!is_16_ && line.find(": exported symbol ") != std::string::npos && line.ends_with(" not found")) continue;      // (said once more as a missing name)
+            if (const auto name = between(line, ": exported symbol ", " not found"); name && !is_16_) {
+                missing_exports_.push_back(*name);
+                continue;
+            }
             if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
                 has_start_ = false;
                 continue;
             }
             if (!defined_twice(line) && !not_exported(line) && !undefined(line)) out_ += line + "\n";
+        }
+        // LINK makes the import library first and ends when that fails.
+        if (!missing_exports_.empty()) {
+            out_ = before_places_;
+            for (const std::string& name : missing_exports_) say_undefined("LINK", name);
+            return out_ + library_ + " : error LNK1120: " + std::to_string(missing_exports_.size()) + " unresolved externals\nLINK : error LNK1141: failure during build of exports file\n";
         }
         for (const std::string& name : unplaced_)
             if (!placed_.contains(name)) say_undefined("LINK", name);
@@ -101,6 +111,7 @@ private:
     bool undefined(const std::string& line) {
         if (line.starts_with("file "))
             if (const auto name = between(line, "): undefined symbol ", "")) {
+                if (placed_.empty()) before_places_ = out_;
                 if (placed_.insert(*name).second || !is_16_) say_undefined(place(*between(line, "file ", ": undefined symbol ")), *name);
                 return true;
             }
@@ -115,7 +126,8 @@ private:
         ++errors_;
     }
 
-    std::string program_, out_;
+    std::string program_, library_, out_, before_places_;     // (before_places_: what stood before the first missing name)
+    std::vector<std::string> missing_exports_;
     bool is_16_ = false, stops_ = false, has_start_ = true;
     int twice_ = 0, errors_ = 0;
     std::set<std::string> placed_, unplaced_;
@@ -123,7 +135,7 @@ private:
 
 }  // namespace
 
-std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16) { return Translation(program, is_16).run(said); }
+std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16, const std::string& library) { return Translation(program, is_16, library).run(said); }
 
 int exit_code_of_link(const std::string& words) {
     // (measured, each of them: the last error's place among LINK's messages)

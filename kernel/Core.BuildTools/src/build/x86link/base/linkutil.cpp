@@ -619,6 +619,7 @@ file_list *AllocNewFile(Link& link,  member_list *member )
     file->flags_dbi = link.DBIFlag;
     file->flags_file = static_cast<file_flags>( 0 );
     file->strtab = nullptr;
+    file->strtab_size = 0;
     file->u.member = member;
     if( member != nullptr ) {
         file->flags_file |= STAT_HAS_MEMBER;

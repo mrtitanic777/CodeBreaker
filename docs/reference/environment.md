@@ -76,6 +76,7 @@ Set them the same way in the runs you compare.
 | `CB_MIN_FREE_GB` | number | Free memory, in GB, a heavy job waits for before it starts (overrides the setting, which never asks for more than a quarter of the computer's) |
 | `CB_MOUSE_SENSITIVITY` | number | Game runtime: mouse sensitivity for the pad's right stick *(game runtime)* |
 | `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
+| `CB_NEAR_WRAPS` | flag | 16-bit module build: functions that a near call reaches only across the end of 64K go back to their instructions (for QEMU without a hypervisor); without it they are only counted |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
 | `CB_NO_ASM32` | flag | a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |

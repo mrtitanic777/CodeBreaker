@@ -69,6 +69,7 @@ struct Link {
     std::vector<std::pair<segdata *, symbol *>> NamesWanted; /* CodeBreaker: with OPTION UNUSEDCOMDATS, which segment refers to which name */
     std::optional<std::set<const symbol *>> NamesUsed; /* CodeBreaker: ... those of them that a segment of the program refers to */
     std::optional<std::set<const symbol *>> StubsUsed; /* CodeBreaker, OPTION LIKELINK32: the functions of DLLs that are called by their own name and need a jump */
+    std::vector<std::string> LibsLeftOut;   /* CodeBreaker: see OPTION LEAVEOUTLIB */
     std::map<std::string, unsigned_32> SectionFlags; /* CodeBreaker: see OPTION SECTIONFLAGS */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */
@@ -78,6 +79,7 @@ struct Link {
     byte MsgFlags[(MSG_MAX_ERR_MSG_NUM / 8) + 1];   // (msg.cpp: MSG_ARRAY_SIZE)
     size_t NameLen;
     nodearray_handle NameNodes;   // ptr to obj file lname list
+    std::set<unsigned> LocalNames; /* CodeBreaker: ... those that are names of the object itself (LLNAMES) */
     section        * NonSect;   /* non-overlay-class section                */
     unsigned_32 NumExports;
     int NumGroups;

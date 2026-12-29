@@ -320,6 +320,13 @@ static bool ProcSectionFlags(Link& link) {
     return true;
 }
 
+// CodeBreaker: LEAVEOUTLIB='NAME': a library of this name that an object asks for is not taken.
+static bool ProcLeaveOutLib(Link& link) {
+    if (!have_equals(Want::include_dot)) return false;
+    link.LibsLeftOut.push_back(library_name(reader().text()));
+    return true;
+}
+
 // CodeBreaker: the names of the sections, the fields of the header and the numbers of the exports as Microsoft's LINK for 32 bits has them.
 static bool ProcLikeLink32(Link& link) {
     link.LikeLink32 = true;
@@ -367,6 +374,7 @@ constexpr Entry MainOptions[] = {
     {"NOLARGEaddressaware", ProcNoLargeAddressAware,    MK_PE},
     {"RDATA",               ProcRdata,                  MK_PE},
     {"SECTIONFLAGS",        ProcSectionFlags,           MK_PE},
+    {"LEAVEOUTLIB",         ProcLeaveOutLib,            MK_PE},
     {"LIKELINK32",          ProcLikeLink32,             MK_PE},
     {"MIXed1632",           ProcMixed1632,              MK_OS2_FLAT | MK_WIN_VXD},
 };

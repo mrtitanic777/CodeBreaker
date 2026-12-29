@@ -28,9 +28,17 @@ bool touches(const Ins& ins, Reg r) {
     return std::find(e.reads.begin(), e.reads.end(), r) != e.reads.end() || std::find(e.writes.begin(), e.writes.end(), r) != e.writes.end();
 }
 
+bool same_code(const InlineCode* x, const InlineCode* y) {
+    if (x == y) return true;
+    const auto only_bytes = [](const InlineCode* c) { return c != nullptr && c->fixups.empty() && c->in_frame.empty() && c->labels.empty() && c->jumps.empty(); };
+    return only_bytes(x) && only_bytes(y) && x->bytes == y->bytes;
+}
+
+// Whether both do the same: all that has a part in the bytes.
 bool same_ins(const Ins& x, const Ins& y) {
     return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.condition == y.condition && x.symbol == y.symbol && x.far_call == y.far_call &&
-           x.push_cs == y.push_cs && x.pops == y.pops && x.library == y.library && x.crosses == y.crosses;
+           x.push_cs == y.push_cs && x.pops == y.pops && x.library == y.library && x.crosses == y.crosses &&
+           x.x87 == y.x87 && x.emulated == y.emulated && x.label == y.label && x.targets == y.targets && x.counts_down == y.counts_down && same_code(x.code.get(), y.code.get());
 }
 
 // --- values at hand ---
@@ -1580,7 +1588,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
     std::int32_t room = f.spare_words > 0 ? 2 : 0;
-    bool frame = saves_all || keeps_ds || marked || f.keeps_frame || f.loses_sp || f.spare_words > 0;
+    bool frame = saves_all || keeps_ds || marked || f.keeps_frame || f.loses_sp || f.moves_stack || f.spare_words > 0;
     std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
         if (locals[i].passed >= 0) {

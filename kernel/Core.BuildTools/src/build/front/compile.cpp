@@ -49,7 +49,7 @@ private:
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
         const auto [exit_code, said] = host_.link(plan.directives, plan.files);
-        const std::string words = in_words_of_link(said, plan.program, command_.target.is_16());
+        const std::string words = in_words_of_link(said, plan.program, command_.target.is_16(), plan.import_library);
         result_.out += words;
         // (LINK makes nothing without a library that an object asks for)
         const bool has_failed = exit_code != 0 || words.starts_with("LINK : error LNK1104") || words.find("LINK : fatal error L4") != std::string::npos;
@@ -60,7 +60,7 @@ private:
         const std::string list = host_.read(plan.import_list).value_or("");
         if (host_.remove) host_.remove(plan.import_list);
         if (has_failed) return;
-        const std::vector<std::uint8_t> library = import_library(list);
+        const std::vector<std::uint8_t> library = import_library(list, command_.target.version);
         if (!library.empty()) write(plan.import_library, library);
     }
 

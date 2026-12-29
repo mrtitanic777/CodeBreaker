@@ -696,8 +696,28 @@ QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
 
 // ---- What is declared
 
+void Parser::other_modifiers(Name name, Position position) {
+    unit_.diagnostics.error(position, 2373, "'" + *name + "' : redefinition; different type modifiers");
+}
+
 bool Parser::goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position position) {
-    if (expressions_.same(before->type, type)) return true;
+    using Likeness = Expressions::Likeness;
+    Likeness how = expressions_.likeness(before->type, type);
+    if (how == Likeness::Same && !type->is_function()) {
+        // (an array lies where its elements were said to lie)
+        const auto distance_of = [&](QualifiedType t) {
+            while (t.qualifiers.distance == Distance::Default && t->kind == TypeKind::Array) t = static_cast<const ArrayType*>(t.type)->element;
+            return unit_.target.of_data(t.qualifiers.distance);
+        };
+        const auto* const v = as<VariableDeclaration>(before);
+        const bool was_exported = v != nullptr && v->attributes.is_export;       // (far without the word, which may be left out later)
+        if (unit_.target.is_16() && !was_exported && distance_of(before->type) != distance_of(type)) how = Likeness::OtherModifiers;
+    }
+    if (how == Likeness::Same) return true;
+    if (how == Likeness::OtherModifiers) {
+        other_modifiers(name, position);
+        return false;
+    }
     unit_.diagnostics.error(position, 2371, std::format("'{}' : redefinition; '{}' was declared as '{}'", *name, text_of(type, *name), text_of(before->type, *name)));
     return false;
 }
@@ -764,7 +784,7 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
         const auto is_far = [&](const FunctionType& t) { return t.distance == Distance::Far || (t.distance == Distance::Default && unit_.target.far_code()); };
         const bool is_the_same = unit_.target.is_cpp() || now->is_interrupt || before->is_interrupt ||
                                  (is_far(*now) == is_far(*before) && convention_of(unit_, *now, d.name) == convention_of(unit_, *before, d.name));
-        if (!is_the_same) unit_.diagnostics.error(d.at, 2373, "'" + *d.name + "' : redefinition; different type modifiers");
+        if (!is_the_same) other_modifiers(d.name, d.at);
         else if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
         else f->type = type;
         if (s.storage == Storage::Static && f->storage != Storage::Static) f->storage = Storage::Static;
@@ -801,13 +821,18 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
         if (!may_be_again) {
             unit_.diagnostics.error(d.at, v != nullptr && v->kind == DeclarationKind::Parameter ? 2082 : 2086, "'" + *d.name + "' : redefinition");
         } else {
-            if (has_convention && v->link_name != link_name) unit_.diagnostics.error(d.at, 2373, "'" + *d.name + "' : redefinition; different type modifiers");
-            if (goes_with(v, d.type, d.name, d.at)) v->type = expressions_.merged(v->type, d.type);
+            // (measured with 1.52c: _export may be left out later, not added)
+            const bool adds_export = unit_.target.is_16() && !v->attributes.is_export && (s.modifiers.attributes.is_export || d.modifiers.attributes.is_export);
+            if ((has_convention && v->link_name != link_name) || adds_export) other_modifiers(d.name, d.at);
+            else if (goes_with(v, d.type, d.name, d.at)) v->type = expressions_.merged(v->type, d.type);
             if (s.storage == Storage::Static) v->storage = Storage::Static;
             else if (defines && v->storage == Storage::Extern) v->storage = Storage::None;
             add(v->attributes, d.modifiers.attributes);
             place_in_segment(v, d.modifiers.segment);
             if (defines && !v->is_defined) {
+                QualifiedType element = d.type;
+                while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+                v->leaves_const_out = !element.qualifiers.is_const;
                 v->is_defined = true;
                 unit_.defined.push_back(v);
             }

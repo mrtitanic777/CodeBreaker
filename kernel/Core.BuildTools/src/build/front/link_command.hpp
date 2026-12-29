@@ -34,6 +34,6 @@ std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text
 
 // The library a program that uses a DLL is linked with, from the linker's list of its exports (lines ++'_name'.'file.dll'..'name').
 // Empty when there is no export.
-std::vector<std::uint8_t> import_library(std::string_view list);
+std::vector<std::uint8_t> import_library(std::string_view list, int version);
 
 }  // namespace cb::build::front
