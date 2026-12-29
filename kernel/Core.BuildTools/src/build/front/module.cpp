@@ -84,7 +84,8 @@ public:
             if (s.is_local && s.kind == ObjectSymbol::Kind::External && !failed_.contains(d))
                 unit_.diagnostics.error(d->at, 2129, "static function '" + *d->name + "' declared but not defined");
         }
-        if (!is_16_) directives();
+        out_.is_32 = !is_16_;
+        if (!is_16_ && !unit_.target.in_omf) directives();
         return std::move(out_);
     }
 
@@ -123,6 +124,11 @@ private:
             data_ = section("_DATA", "DATA", Section::Kind::Data, 2, true);
             constants_ = section("CONST", "CONST", Section::Kind::Constants, 2, true);
             zero_ = section("_BSS", "BSS", Section::Kind::Zero, 2, true);
+        } else if (unit_.target.in_omf) {
+            code_ = section(options_.code_segment.empty() ? "_TEXT" : options_.code_segment, "CODE", Section::Kind::Code, unit_.target.favours_size ? 1 : 16, false);
+            data_ = section("_DATA", "DATA", Section::Kind::Data, 4, true);
+            constants_ = section("CONST", "DATA", Section::Kind::Constants, 4, true);
+            zero_ = section("_BSS", "BSS", Section::Kind::Zero, 4, true);
         } else {
             code_ = section(options_.code_segment.empty() ? ".text" : options_.code_segment, "", Section::Kind::Code, 16, false);
             data_ = section(".data", "", Section::Kind::Data, 8, false);
@@ -136,6 +142,7 @@ private:
         if (name == "_CONST" || name == "CONST") return constants_;
         if (is_16_ && name == "XIFU") return section(name, "DATA", Section::Kind::Data, 2, true);      // (the start-up code's table of constructors)
         if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
+        if (unit_.target.in_omf) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
         return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
     }
     // The segment of this module's own for far data.
@@ -150,8 +157,8 @@ private:
         while (bytes.size() % to != 0) bytes.push_back(with);
     }
 
-    // (with 32 bits Microsoft gives each variable a place that begins at 4 at least)
-    std::uint32_t alignment_of(const VariableDeclaration& v) const { return std::max<std::uint32_t>(types_.alignment_of(v.type), is_16_ ? 1 : 4); }
+    // (with 32 bits Microsoft gives each variable a place that begins at 4 at least; a rebuilt module's stand as close as the original's)
+    std::uint32_t alignment_of(const VariableDeclaration& v) const { return std::max<std::uint32_t>(types_.alignment_of(v.type), is_16_ || unit_.target.in_omf ? 1 : 4); }
 
     // ---- symbols
     int external(const std::string& name, bool is_function) {
@@ -426,7 +433,7 @@ private:
         const Name given = segment_given(v);
         const bool far = is_far(unit_, v), is_static = v.storage == Storage::Static;
         const bool is_common = v.attributes.is_common && !is_static, is_thread = v.attributes.is_thread;
-        if (is_thread && is_16_) return unit_.diagnostics.error(v.at, 1001, "'" + *v.name + "' : not compiled: a variable of a thread");
+        if (is_thread && (is_16_ || unit_.target.in_omf)) return unit_.diagnostics.error(v.at, 1001, "'" + *v.name + "' : not compiled: a variable of a thread");
         if (v.initializer == nullptr && given == nullptr && !is_common && !is_thread) {
             if (!is_static && !unit_.target.is_cpp()) {
                 ObjectSymbol& s = out_.symbols[static_cast<std::size_t>(symbol_of(&v))];

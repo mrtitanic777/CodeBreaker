@@ -37,3 +37,36 @@ CB_TEST("front_object_file.what_is_kept_once_in_omf", [] {
     f.symbols[1].is_far = true;
     CB_CHECK(has({0xC2, 11, 0, 0, 0x11, 2, 0, 0, 0, 7, 0x33, 0xC0, 0xC3}));
 });
+
+// Offsets of 4 bytes, record types that are odd, and every place reached in the flat model.
+CB_TEST("front_object_file.omf_of_32_bits", [] {
+    using Kind = ObjectFile::Section::Kind;
+    using Place = ObjectFile::Reference::Kind;
+    ObjectFile f;
+    f.is_32 = true;
+    f.source = "a.c";
+    f.sections = {{"_TEXT", "CODE", Kind::Code, 1, false, false, false, {0xE8, 0, 0, 0, 0, 0xA1, 4, 0, 0, 0}, 0, {{1, Place::Relative32, 1, -1}, {6, Place::Offset32, 2, -1}}, {{5, 7}}},
+                  {"_DATA", "DATA", Kind::Data, 4, true, false, false, std::vector<std::uint8_t>(0x12000), 0, {}, {}}};
+    ObjectFile::Symbol start, other, value;
+    start.name = "start";
+    start.kind = value.kind = ObjectFile::Symbol::Kind::Defined;
+    start.section = 0;
+    other.name = "other";
+    value.name = "value";
+    value.section = 1;
+    value.offset = 0x11000;
+    f.symbols = {start, other, value};
+    const std::vector<std::uint8_t> b = f.as_omf();
+    const std::string text(b.begin(), b.end());
+    const auto has = [&](std::initializer_list<int> bytes) {
+        std::string s;
+        for (const int v : bytes) s += static_cast<char>(v);
+        return text.find(s) != std::string::npos;
+    };
+    CB_CHECK(has({0x99, 9, 0, 0x29, 10, 0, 0, 0}));                                 // a segment of 32 bits, of 10 bytes
+    CB_CHECK(has({0x99, 9, 0, 0xA9, 0, 0x20, 1, 0}));                               // more than 64K
+    CB_CHECK(has({0x91, 14, 0, 1, 2, 5, 'v', 'a', 'l', 'u', 'e', 0, 0x10, 1, 0}));  // (5 bytes of a name, 4 of an offset)
+    CB_CHECK(has({0xA1, 16, 0, 1, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xA1, 4, 0x10, 1, 0}));
+    CB_CHECK(has({0x9D, 11, 0, 0xA4, 1, 0x16, 2, 1, 0xE4, 6, 0x14, 2, 2}));         // from the next instruction on, by name; an address, by segment
+    CB_CHECK(has({0x95, 9, 0, 0, 1, 7, 0, 5, 0, 0, 0}));
+});

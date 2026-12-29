@@ -45,6 +45,7 @@ struct Target {
     bool optimizes = true;              // false: /Od, or no switch that asks for it
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
+    bool in_omf = false;                // /NF, no switch of Microsoft's: 32-bit code in OMF with the segments that has, and _segname, as a module's rebuild needs it
     bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
     enum class Floats : std::uint8_t { Emulated, Inline, Calls };
     Floats floats = Floats::Emulated;   // 16 bits: /FPi, /FPi87 and /FPc87, /FPa and /FPc

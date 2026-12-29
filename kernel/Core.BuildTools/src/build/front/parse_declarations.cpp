@@ -199,7 +199,14 @@ Modifiers Parser::parse_modifiers() {
         case Word::Const: m.qualifiers.is_const = true; next(); break;
         case Word::Volatile: m.qualifiers.is_volatile = true; next(); break;
         case Word::Unaligned: m.qualifiers.is_unaligned = true; next(); break;
-        case Word::Based: next(); m.qualifiers.based = parse_based(); break;
+        case Word::Based: {
+            next();
+            const Based* const b = parse_based();
+            // (in 32 bits every segment is reached the same way: a segment's name says only where the thing goes)
+            if (b != nullptr && b->kind == Based::Kind::Segment && !unit_.target.is_16()) m.segment = b->segment;
+            else m.qualifiers.based = b;
+            break;
+        }
         case Word::Cdecl: convention(Convention::Cdecl); break;
         case Word::Pascal: convention(unit_.target.is_16() ? Convention::Pascal : Convention::Stdcall); break;
         case Word::Fastcall: convention(Convention::Fastcall); break;
@@ -708,6 +715,7 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
     add(f->attributes, d.modifiers.attributes);
     f->is_inline |= s.is_inline;
     if (d.modifiers.qualifiers.based != nullptr && d.modifiers.qualifiers.based->kind == Based::Kind::Segment) f->segment = d.modifiers.qualifiers.based->segment;
+    else if (d.modifiers.segment != nullptr) f->segment = d.modifiers.segment;
     if (scope_ != file && scope_->find(d.name) == nullptr) scope_->add(f);
     return f;
 }

@@ -94,6 +94,7 @@ public:
             else if (option.starts_with("Tc") || option.starts_with("Tp")) out_.sources.push_back({text(2), option[1] == 'c' ? Language::C : Language::Cpp});
             else if (option.starts_with("NT")) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && machine_ == Machine::Bits16) out_.module.code_class = text(2);
+            else if (option == "NF" && machine_ == Machine::Bits32) in_omf_ = true;
             else one(option);
         }
         finish();
@@ -167,6 +168,7 @@ private:
 
     void finish() {
         out_.target = Target::of_switches(code_, machine_);
+        out_.target.in_omf = in_omf_;
         if (all_)
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
         if (no_libraries_) return;
@@ -186,6 +188,7 @@ private:
     CommandLine& out_;
     Machine machine_;
     std::string code_;                  // the switches the target reads
+    bool in_omf_ = false;               // /NF
     std::string library_ = "LIBC";
     bool no_libraries_ = false;         // /Zl
     std::optional<Language> all_;       // /TC, /TP

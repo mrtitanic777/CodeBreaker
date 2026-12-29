@@ -94,7 +94,7 @@ private:
         options.line_numbers = command_.line_numbers;
         const ObjectFile made = make_module(unit, options, generators);
         if (unit.diagnostics.errors() != 0) return;
-        write(command_.object_of(source), unit.target.is_16() ? made.as_omf() : made.as_coff());
+        write(command_.object_of(source), unit.target.is_16() || unit.target.in_omf ? made.as_omf() : made.as_coff());
     }
 
     void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
