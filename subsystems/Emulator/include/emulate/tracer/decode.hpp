@@ -36,7 +36,8 @@ void straight_run(const uint8_t *p, size_t n, uint64_t address, Straight &out);
 // take them off itself; 0 when the code does not say.
 // (a register saved at the beginning of the function the call is in is none)
 struct Run;
-int64_t callee_pops(const Run *r, uint64_t ret);
+// `removes_none`: the import is known to remove nothing. Its caller does then, though not always at once.
+int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none = false);
 
 // _decode_branchy's answer for one instruction.
 enum { OP_NONE = 0, OP_REG, OP_IMM, OP_MEM };

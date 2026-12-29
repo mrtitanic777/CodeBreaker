@@ -1464,8 +1464,8 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69201,
-      "publicHeaderLines": 8555,
+      "lines": 69250,
+      "publicHeaderLines": 8556,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2018
     },
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31376,
-      "publicHeaderLines": 5062,
+      "lines": 31377,
+      "publicHeaderLines": 5063,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1681
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1655165,
+    "lines": 1655215,
     "exports": 114
   }
 }

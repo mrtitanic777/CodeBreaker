@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
+  the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
   take a structure or an 8-byte value by value were too small or missing), and a call that fills a structure, such as `GetClientRect` or `GetTextMetrics`, does so in every
   run, where a function had read what earlier calls left in memory. Of `COMCTL32.DLL`'s 1,119 functions 723 are verified, 692 before. Of 643 functions broken on
