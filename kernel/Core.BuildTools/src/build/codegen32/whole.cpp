@@ -62,7 +62,7 @@ public:
         if (f_.cpp_frame) handler_of_cpp();
         label(exit_);
         if (f_.end_line != 0) lines.emplace_back(exit_, f_.end_line);
-        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_ || arrives_in_ebp();
+        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || has_code_ || arrives_in_ebp();
         saved_ = saved();
         std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
         code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
@@ -409,7 +409,7 @@ private:
     static void without_needless_jumps(std::vector<Ins>& code) {
         std::vector<Ins> now;
         for (std::size_t i = 0; i < code.size(); ++i) {
-            if (code[i].op == Mop::Jump) {
+            if (code[i].op == Mop::Jump && !code[i].written) {
                 std::size_t n = i + 1;
                 while (n < code.size() && code[n].op == Mop::Label && code[n].label != code[i].label) ++n;
                 if (n < code.size() && code[n].op == Mop::Label) continue;
@@ -1736,7 +1736,9 @@ private:
 
     int in_place_code(const Node* n, const std::vector<Node*>& given) {
         const InPlaceCode& c = *n->code;
-        saves_all_ = true;
+        has_code_ = true;
+        if (c.writes == 0xFF) saves_all_ = true;
+        else used_ |= static_cast<RegSet>(c.writes & (bit(EBX) | bit(ESI) | bit(EDI)));
         std::vector<Node*> arguments = given;
         const Passing* const p = n->passing;
         const bool keeps_ebp = p == nullptr || (p->keeps & bit(EBP)) != 0;
@@ -1783,20 +1785,61 @@ private:
         return bytes;
     }
     void put_code(const InPlaceCode& c) {
-        std::size_t start = 0;
-        const auto piece = [&](std::size_t end) {
-            if (end == start) return;
-            Ins& i = emit(Mop::Raw);
-            i.bytes.assign(c.bytes.begin() + static_cast<std::ptrdiff_t>(start), c.bytes.begin() + static_cast<std::ptrdiff_t>(end));
-            for (const InPlaceCode::Patch& p : c.patches)
-                if (p.at >= start && p.at < end) i.patches.push_back({p.at - start, p.relative, p.symbol, p.plus + (p.local >= 0 ? offsets_[static_cast<std::size_t>(p.local)] : 0), p.label});
-            start = end;
+        Ins now;
+        now.op = Mop::Raw;
+        const auto done = [&] {
+            if (now.bytes.empty()) return;
+            code_.push_back(std::exchange(now, Ins{}));
+            now.op = Mop::Raw;
         };
-        for (const InPlaceCode::Label& l : c.labels) {
-            piece(l.at);
-            label(l.label);
+        std::size_t at = 0, next_label = 0;
+        const auto copy = [&](std::size_t end) {
+            while (next_label < c.labels.size() && c.labels[next_label].at <= end) {
+                const InPlaceCode::Label& l = c.labels[next_label++];
+                now.bytes.insert(now.bytes.end(), c.bytes.begin() + static_cast<std::ptrdiff_t>(at), c.bytes.begin() + static_cast<std::ptrdiff_t>(l.at));
+                at = l.at;
+                done();
+                label(l.label);
+            }
+            now.bytes.insert(now.bytes.end(), c.bytes.begin() + static_cast<std::ptrdiff_t>(at), c.bytes.begin() + static_cast<std::ptrdiff_t>(end));
+            at = end;
+        };
+        std::vector<InPlaceCode::Patch> patches = c.patches;
+        std::ranges::stable_sort(patches, {}, &InPlaceCode::Patch::at);
+        for (const InPlaceCode::Patch& p : patches) {
+            if (p.label >= 0 && p.shortens && jump_in_code(c, p, copy, done)) {
+                at = p.at + 4;
+                continue;
+            }
+            copy(p.at);
+            const std::int32_t value = p.plus + (p.local >= 0 ? offsets_[static_cast<std::size_t>(p.local)] : 0);
+            if (p.local >= 0 && p.modrm != 0 && value >= -128 && value <= 127) {      // (mod 2 made mod 1)
+                std::uint8_t& modrm = now.bytes[now.bytes.size() - static_cast<std::size_t>(p.modrm)];
+                modrm = static_cast<std::uint8_t>((modrm & 0x3F) | 0x40);
+                now.bytes.push_back(static_cast<std::uint8_t>(value));
+            } else {
+                const int size = p.section ? 2 : p.size;
+                now.patches.push_back({now.bytes.size(), p.relative, p.symbol, value, p.label, size, p.section});
+                now.bytes.resize(now.bytes.size() + static_cast<std::size_t>(size));
+            }
+            at = p.at + static_cast<std::size_t>(p.section ? 2 : p.size);
         }
-        piece(c.bytes.size());
+        copy(c.bytes.size());
+        done();
+    }
+    // A jump of 5 or 6 bytes as one of the generator's, which are as short as they can be.
+    bool jump_in_code(const InPlaceCode& c, const InPlaceCode::Patch& p, const auto& copy, const auto& done) {
+        const bool plain = p.at >= 1 && c.bytes[p.at - 1] == 0xE9;
+        const bool conditional = p.at >= 2 && c.bytes[p.at - 2] == 0x0F && (c.bytes[p.at - 1] & 0xF0) == 0x80;
+        if (!plain && !conditional) return false;
+        copy(p.at - (conditional ? 2 : 1));
+        done();
+        if (conditional) jump_if(static_cast<Condition>(c.bytes[p.at - 1] & 0x0F), p.label);
+        else {
+            jump(p.label);
+            code_.back().written = true;
+        }
+        return true;
     }
 
     // --- statements ---
@@ -2031,7 +2074,7 @@ private:
     int handler_ = 0;
     PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to
-    bool saves_all_ = false, moves_stack_ = false, framed_ = true;
+    bool has_code_ = false, saves_all_ = false, moves_stack_ = false, framed_ = true;
     std::vector<int> filters_, handlers_, codes_, ends_;
 };
 

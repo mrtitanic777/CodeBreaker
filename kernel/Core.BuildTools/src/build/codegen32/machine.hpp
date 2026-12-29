@@ -91,15 +91,18 @@ struct Ins {
     RegSet takes = 0;               // Call: the registers it is given values in; Return: those the result is in
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
     std::vector<std::uint8_t> bytes;    // Raw
-    struct Patch {                  // ... 4 of them: a number, or an address of `symbol`, `relative` to the byte behind it
+    struct Patch {                  // ... `size` of them: a number, or an address of `symbol`, `relative` to the byte behind it
         std::size_t at = 0;
         bool relative = false;
         SymbolId symbol = 0;
         std::int32_t plus = 0;
         int label = -1;             // or the distance to this label; with `symbol`, the function's own, the label's address
+        int size = 4;
+        bool section = false;       // the segment of `symbol`, 2 bytes
     };
     std::vector<Patch> patches;
     int extension = 0;
+    bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
 };
 

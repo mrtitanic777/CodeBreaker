@@ -48,7 +48,8 @@
 /* OWL_RELOC_SECTION_INDEX */   PPC_RELOC( COFF_IMAGE_REL_PPC_SECTION,  R_PPC_NONE,         0x0000ffff ) \
 /* OWL_RELOC_SECTION_OFFSET */  PPC_RELOC( COFF_IMAGE_REL_PPC_SECREL,   R_PPC_NONE,         0xffffffff ) \
 /* OWL_RELOC_TOC_OFFSET */      PPC_RELOC( COFF_IMAGE_REL_PPC_TOCREL16, R_PPC_GOT16,        0x0000ffff ) \
-/* OWL_RELOC_GLUE */            PPC_RELOC( COFF_IMAGE_REL_PPC_IFGLUE,   R_PPC_NONE,         0xffffffff )
+/* OWL_RELOC_GLUE */            PPC_RELOC( COFF_IMAGE_REL_PPC_IFGLUE,   R_PPC_NONE,         0xffffffff ) \
+/* OWL_RELOC_SEGMENT */         PPC_RELOC( 0,                           R_PPC_NONE,         0x0000ffff )
 
 #define MIPS_RELOCS                         /* coff                         elf                 mask */ \
 /* OWL_RELOC_ABSOLUTE */        MIPS_RELOC( COFF_IMAGE_REL_MIPS_ABSOLUTE,   R_MIPS_NONE,    0xffffffff ) \
@@ -64,7 +65,8 @@
 /* OWL_RELOC_SECTION_INDEX */   MIPS_RELOC( COFF_IMAGE_REL_MIPS_SECTION,    R_MIPS_NONE,    0x0000ffff ) \
 /* OWL_RELOC_SECTION_OFFSET */  MIPS_RELOC( COFF_IMAGE_REL_MIPS_SECREL,     R_MIPS_NONE,    0xffffffff ) \
 /* OWL_RELOC_TOC_OFFSET */      MIPS_RELOC( COFF_IMAGE_REL_MIPS_GPREL,      R_MIPS_GOT16,   0x0000ffff ) \
-/* OWL_RELOC_GLUE */            MIPS_RELOC( 0,                              R_MIPS_NONE,    0xffffffff )
+/* OWL_RELOC_GLUE */            MIPS_RELOC( 0,                              R_MIPS_NONE,    0xffffffff ) \
+/* OWL_RELOC_SEGMENT */         MIPS_RELOC( 0,                              R_MIPS_NONE,    0x0000ffff )
 
 #define ALPHA_RELOCS                        /* coff                         elf                 mask */ \
 /* OWL_RELOC_ABSOLUTE */        ALPHA_RELOC( COFF_IMAGE_REL_ALPHA_ABSOLUTE, R_ALPHA_NONE,       0xffffffff ) \
@@ -80,7 +82,8 @@
 /* OWL_RELOC_SECTION_INDEX */   ALPHA_RELOC( COFF_IMAGE_REL_ALPHA_SECTION,  R_ALPHA_NONE,       0x0000ffff ) \
 /* OWL_RELOC_SECTION_OFFSET */  ALPHA_RELOC( COFF_IMAGE_REL_ALPHA_SECREL,   R_ALPHA_NONE,       0xffffffff ) \
 /* OWL_RELOC_TOC_OFFSET */      ALPHA_RELOC( 0,                             R_ALPHA_GPREL16,    0x0000ffff ) \
-/* OWL_RELOC_GLUE */            ALPHA_RELOC( 0,                             R_ALPHA_NONE,       0xffffffff )
+/* OWL_RELOC_GLUE */            ALPHA_RELOC( 0,                             R_ALPHA_NONE,       0xffffffff ) \
+/* OWL_RELOC_SEGMENT */         ALPHA_RELOC( 0,                             R_ALPHA_NONE,       0x0000ffff )
 
 #define I386_RELOCS                         /* coff                         elf */ \
 /* OWL_RELOC_ABSOLUTE */        I386_RELOC( COFF_IMAGE_REL_I386_ABSOLUTE,   R_386_NONE ) \
@@ -96,7 +99,8 @@
 /* OWL_RELOC_SECTION_OFFSET */  I386_RELOC( COFF_IMAGE_REL_I386_SECREL,     R_386_32 ) \
 /* OWL_RELOC_SECTION_INDEX */   I386_RELOC( COFF_IMAGE_REL_I386_SECTION,    R_386_32 ) \
 /* OWL_RELOC_TOC_OFFSET */      I386_RELOC( 0,                              R_386_GOT32 ) \
-/* OWL_RELOC_GLUE */            I386_RELOC( 0,                              R_386_NONE )
+/* OWL_RELOC_GLUE */            I386_RELOC( 0,                              R_386_NONE ) \
+/* OWL_RELOC_SEGMENT */         I386_RELOC( COFF_IMAGE_REL_I386_SEG12,      R_386_NONE )
 
 // These correspond to owl_reloc_type
 
@@ -109,57 +113,57 @@ namespace {
 /* the statics of this file, one set for each run of the compiler */
 }  // namespace
 struct OwrelocState {
-    uint_32 coffRelocTypesPPC[14] = {
+    uint_32 coffRelocTypesPPC[15] = {
     #define PPC_RELOC(coff,elf,mask)    coff,
         PPC_RELOCS
     #undef PPC_RELOC
     };
-    uint_32 coffRelocTypesMIPS[14] = {
+    uint_32 coffRelocTypesMIPS[15] = {
     #define MIPS_RELOC(coff,elf,mask)   coff,
         MIPS_RELOCS
     #undef MIPS_RELOC
     };
-    uint_32 coffRelocTypesAlpha[14] = {
+    uint_32 coffRelocTypesAlpha[15] = {
     #define ALPHA_RELOC(coff,elf,mask)  coff,
         ALPHA_RELOCS
     #undef ALPHA_RELOC
     };
-    uint_32 coffRelocTypes386[14] = {
+    uint_32 coffRelocTypes386[15] = {
     #define I386_RELOC(coff,elf)        coff,
         I386_RELOCS
     #undef I386_RELOC
     };
-    Elf32_Word elfRelocTypesPPC[14] = {
+    Elf32_Word elfRelocTypesPPC[15] = {
     #define PPC_RELOC(coff,elf,mask)    elf,
         PPC_RELOCS
     #undef PPC_RELOC
     };
-    Elf32_Word elfRelocTypesMIPS[14] = {
+    Elf32_Word elfRelocTypesMIPS[15] = {
     #define MIPS_RELOC(coff,elf,mask)    elf,
         MIPS_RELOCS
     #undef MIPS_RELOC
     };
-    Elf32_Word elfRelocTypesAlpha[14] = {
+    Elf32_Word elfRelocTypesAlpha[15] = {
     #define ALPHA_RELOC(coff,elf,mask)  elf,
         ALPHA_RELOCS
     #undef ALPHA_RELOC
     };
-    Elf32_Word elfRelocTypes386[14] = {
+    Elf32_Word elfRelocTypes386[15] = {
     #define I386_RELOC(coff,elf)        elf,
         I386_RELOCS
     #undef I386_RELOC
     };
-    unsigned ppcMasks[14] = {
+    unsigned ppcMasks[15] = {
     #define PPC_RELOC(coff,elf,mask)    mask,
         PPC_RELOCS
     #undef PPC_RELOC
     };
-    unsigned mipsMasks[14] = {
+    unsigned mipsMasks[15] = {
     #define MIPS_RELOC(coff,elf,mask)    mask,
         MIPS_RELOCS
     #undef MIPS_RELOC
     };
-    unsigned alphaMasks[14] = {
+    unsigned alphaMasks[15] = {
     #define ALPHA_RELOC(coff,elf,mask)  mask,
         ALPHA_RELOCS
     #undef ALPHA_RELOC

@@ -81,15 +81,20 @@ struct Passing {
 // Machine code that stands in the C: __asm, and the functions of `#pragma aux` and of the front end that are bytes.
 struct InPlaceCode {
     struct Patch {
-        std::size_t at = 0;         // 4 bytes
+        std::size_t at = 0;         // 4 bytes; 2 with `section`; 1 of a jump that has no longer form (loop, jecxz)
+        int size = 4;
         bool relative = false;      // ... from behind them
         SymbolId symbol = 0;
         int local = -1;             // the place of this local, from EBP
         int label = -1;             // or the distance to this label
         std::int32_t plus = 0;
+        bool section = false;       // the segment of `symbol`, as Visual C++ has it in an object
+        // Made 1 byte where that is enough, a jump's E9 and 0F 8x too. For that, no distance across it may be in the bytes: such a jump is a patch as well.
+        int modrm = 0;              // of a `local`: how many bytes before `at` its ModRM byte stands (1, or 2 with a SIB byte); 0: always 4
+        bool shortens = false;      // of a `label`
     };
     std::vector<std::uint8_t> bytes;
-    std::vector<Patch> patches;
+    std::vector<Patch> patches;     // in order
     struct Label {
         std::size_t at = 0;
         int label = 0;
@@ -98,6 +103,7 @@ struct InPlaceCode {
     std::vector<RegSet> arguments;  // where each has to be; 0: pushed
     RegSet result = 0;              // empty: EAX, EDX:EAX or ST(0) as for any function
     bool caller_pops = false;       // the arguments pushed
+    RegSet writes = 0xFF;           // of EBX, ESI, EDI: the others are not saved for it
 };
 
 struct Node {

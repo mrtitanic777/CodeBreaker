@@ -906,8 +906,7 @@ private:
                 continue;
             }
             if( kind != FIX_SYM_OFFSET && kind != FIX_SYM_RELOFF ) {
-                if( kind == FIX_SYM_SEGMENT ) throw NotTaken( "a segment in an __asm" );
-                continue;      // (of the emulator of a coprocessor)
+                if( kind != FIX_SYM_SEGMENT ) continue;      // (of the emulator of a coprocessor)
             }
             BYTE_SEQ_SYM of = nullptr;
             BYTE_SEQ_OFF plus = 0;
@@ -919,13 +918,14 @@ private:
             p.at = c.bytes.size();
             p.relative = kind == FIX_SYM_RELOFF;
             p.plus = static_cast<std::int32_t>( plus );
+            p.section = kind == FIX_SYM_SEGMENT;
             const SYM_HANDLE handle = static_cast<SYM_HANDLE>( of );
             SYM_ENTRY sym;
             SymGet( front_, &sym, handle );
             const bool in_frame = ( sym.flags & SYM_FUNCTION ) == 0 && ( sym.attribs.stg_class == SC_AUTO || sym.attribs.stg_class == SC_REGISTER || locals_.count( handle ) != 0 );
             if( in_frame ) p.local = local( handle, sym );
             else p.symbol = symbol( handle );
-            c.bytes.insert( c.bytes.end(), 4, 0 );
+            c.bytes.insert( c.bytes.end(), p.section ? 2 : 4, 0 );
         }
         c.caller_pops = ( inf.cclass & FECALL_GEN_CALLER_POPS ) != 0;
         return( c );
