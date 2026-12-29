@@ -282,9 +282,18 @@ private:
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
         else if (is_beyond(option)) error(1002, given + " : not done by this linker");
+        else if (const std::string_view why = what_is_missing(option); !why.empty()) out_.warnings.push_back("LINK : warning: " + given + " : not done by this linker: " + std::string(why));
+    }
+    // Options the program runs without, but whose work is not there afterwards.
+    static std::string_view what_is_missing(std::string_view option) {
+        if (option == "EXEPACK") return "the program is not packed";
+        if (option == "CODEVIEW" || option == "CO") return "the program has no debug information";
+        if (option == "LINENUMBERS") return "the map has no line numbers";
+        if (option == "PMTYPE") return "the program is marked as one for windows";
+        return {};
     }
     static bool is_beyond(std::string_view option) {
-        for (const std::string_view o : {"CPARMAXALLOC", "DOSEXTEND", "DSALLOCATE", "HIGH", "OLDOVERLAY", "OVERLAYINTERRUPT", "PCODE", "QUICKLIBRARY"})
+        for (const std::string_view o : {"CPARMAXALLOC", "DOSEXTEND", "DSALLOCATE", "HELP", "HIGH", "NOGROUPASSOCIATION", "OLDOVERLAY", "OVERLAYINTERRUPT", "PCODE", "QUICKLIBRARY"})
             if (option == o) return true;
         return false;
     }
