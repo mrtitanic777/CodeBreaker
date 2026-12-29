@@ -15,6 +15,7 @@
 #include "build/codegen16/build_tree.hpp"
 #include "build/front/assembler.hpp"
 #include "build/front/call_rules.hpp"
+#include "build/front/library_functions.hpp"
 #include "build/front/placing.hpp"
 
 namespace cb::build::front {
@@ -1498,7 +1499,15 @@ private:
         if (o->near_routine != nullptr) n->symbol = routine(f_.far_routines ? o->far_routine : o->near_routine);
         return cast(n, result);
     }
-    const InPlace* library_function(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) const {
+    // The same of 32 bits. (What works on texts and memory is the other generator's.)
+    Node* operator_in_place_32(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) {
+        const auto f = target_.is_16() ? std::nullopt : library_function(called);
+        if (!f) return nullptr;
+        if (!is_operator(*f)) throw NotTaken("a function of the library in place");
+        if (*f == LibraryFunction::Abs) return cast(make(Op::Absolute, Type16::I32, cast(arguments[0], Type16::I32)), result);
+        return cast(make(*f == LibraryFunction::RotateLeft ? Op::RotateLeft : Op::RotateRight, Type16::U32, cast(arguments[0], Type16::U32), cast(arguments[1], Type16::U32)), result);
+    }
+    const InPlace* library_function_16(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) const {
         static constexpr std::array kFunctions{
             InPlace{"strcpy", Library::Strcpy, 2, 2, 0}, InPlace{"strcat", Library::Strcat, 2, 2, 0}, InPlace{"strlen", Library::Strlen, 1, 1, 2}, InPlace{"strcmp", Library::Strcmp, 2, 2, 2},
             InPlace{"memcpy", Library::Memcpy, 2, 3, 0}, InPlace{"memset", Library::Memset, 1, 3, 0},  InPlace{"memcmp", Library::Memcmp, 2, 3, 2},
@@ -1598,9 +1607,9 @@ private:
         if (called != nullptr && reference->in_place && !has_records && record == nullptr && (!f_.quick || target_.intrinsics)) {
             if (codegen16::is_float(type))
                 if (Node* const m = mathematics(*called, n->arguments)) return m;
-            Node* made = operator_in_place(*called, n->arguments, type);
+            Node* made = target_.is_16() ? operator_in_place(*called, n->arguments, type) : operator_in_place_32(*called, n->arguments, type);
             if (made == nullptr)
-                if (const InPlace* f = library_function(*called, n->arguments, type)) made = call_in_place(*f, n->arguments, type, is_used);
+                if (const InPlace* f = library_function_16(*called, n->arguments, type)) made = call_in_place(*f, n->arguments, type, is_used);
             if (made != nullptr && f_.quick) throw NotTaken("a function of the library in place without optimization");
             if (made != nullptr) return made;
         }

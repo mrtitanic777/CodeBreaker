@@ -660,6 +660,9 @@ public:
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kSharedAt, kSharedSize, UC_PROT_ALL), "uc_mem_map");
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kStackAt, kStackSize, UC_PROT_ALL), "uc_mem_map");
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kImageAt, kImageSize, UC_PROT_ALL), "uc_mem_map");
+        // (as Windows begins a program: 53 bits. Unset it is 0, which the first (int)x would put back as 24 bits)
+        const std::uint16_t control = 0x27F;
+        emu::unicorn::check(uc.uc_reg_write(engine_.get(), UC_X86_REG_FPCW, &control), "uc_reg_write");
         lay_out(object);
         Bytes memory(kSharedSize, 0x55);
         std::mt19937 random(12345);

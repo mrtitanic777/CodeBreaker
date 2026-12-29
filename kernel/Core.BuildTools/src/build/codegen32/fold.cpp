@@ -51,7 +51,7 @@ private:
             if (i.op == Mop::Mov && i.a.is_register() && i.a.reg == ECX && !i.b.is_register()) {
                 for (std::size_t j = k + 1; j < b.end; ++j) {
                     const Ins& s = u_.code[j];
-                    if ((s.op == Mop::Shl || s.op == Mop::Shr || s.op == Mop::Sar) && s.b.is_register()) return true;
+                    if (is_shift(s.op) && s.b.is_register()) return true;
                     const Effects e = effects_of(s);
                     if (std::ranges::find(e.reads, ECX) != e.reads.end() || std::ranges::find(e.writes, ECX) != e.writes.end()) return false;
                 }
@@ -232,7 +232,7 @@ private:
                 }
                 if (k == b.end || !dead_after(b, k, r)) continue;
                 const Ins& use = u_.code[k];
-                const bool counts = (use.op == Mop::Shl || use.op == Mop::Shr || use.op == Mop::Sar) && use.b.is_register() && use.b.reg == r && !(use.a.is_register() && use.a.reg == r)
+                const bool counts = is_shift(use.op) && use.b.is_register() && use.b.reg == r && !(use.a.is_register() && use.a.reg == r)
                                     && use.a.base != r && use.a.index != r;
                 const bool stores = use.op == Mop::Mov && use.b.is_register() && use.b.reg == r && use.a.is_memory() && use.a.base != r && use.a.index != r && load.b.is_memory();
                 if (counts) load.size = 1;

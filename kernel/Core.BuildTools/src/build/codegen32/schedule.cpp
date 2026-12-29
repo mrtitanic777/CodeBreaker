@@ -118,7 +118,7 @@ Pairs pairs_of(const Ins& i) {
         if (i.a.is_memory()) return Pairs::Never;
         break;
     case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::JumpTable: return Pairs::Second;
-    case Mop::Shl: case Mop::Shr: case Mop::Sar: return i.b.is_immediate() ? Pairs::First : Pairs::Never;
+    case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror: return i.b.is_immediate() ? Pairs::First : Pairs::Never;
     case Mop::Adc: case Mop::Sbb: return Pairs::First;
     case Mop::Test:
         if (i.a.is_memory() || (i.b.is_immediate() && i.a.reg != EAX)) return Pairs::Never;
@@ -329,7 +329,7 @@ private:
         const Reg s = copy.b.reg;
         if (s == ESP && r != EBP) return std::nullopt;      // (ESP may have moved since)
         if (to.is_register()) {
-            if (reader.op == Mop::Shl || reader.op == Mop::Shr || reader.op == Mop::Sar || reader.op == Mop::Div || reader.op == Mop::Idiv || reader.op == Mop::MovZero || reader.op == Mop::MovSign
+            if (is_shift(reader.op) || reader.op == Mop::Div || reader.op == Mop::Idiv || reader.op == Mop::MovZero || reader.op == Mop::MovSign
                 || to.high || (reader.size == 1 && (kWithBytes & bit(s)) == 0)) return std::nullopt;
         }
         return change;
