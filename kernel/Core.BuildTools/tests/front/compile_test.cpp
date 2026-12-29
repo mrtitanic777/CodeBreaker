@@ -462,3 +462,26 @@ CB_TEST("front_compile.unused_static_data", [] {
     };
     CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
 });
+
+// What a cast makes larger is no place, nor a cast of a cast that is smaller; the others are in programs16/casts_as_places.c.
+CB_TEST("front_compile.a_cast_is_a_place_when_it_is_no_larger", [] {
+    const auto takes = [](const char* text, Machine machine) { return run({"/c", "a.c"}, {{"a.c", "int i; long l; char c; char *p; void f(void) { " + std::string(text) + " }"}}, machine).out.find("error") == std::string::npos; };
+    CB_CHECK(takes("(char)i = 5; (int)l = 1; (int)i = 2; (long *)p += 1; *(&(int)l) = 3;", Machine::Bits16));
+    for (const char* wrong : {"(int)c = 5;", "(long)i = 5;", "(unsigned)(char)i = 7;", "*(&(long)i) = 3;", "(char)(i + 1) = 2;"}) CB_CHECK(!takes(wrong, Machine::Bits16));
+});
+
+CB_TEST("front_compile.what_is_not_taken_behind_a_near32_pointer", [] {
+    const auto made = [](const char* switches, const std::string& text) { return run({"/c", switches, "a.c"}, {{"a.c", "struct s { int a, b, c; unsigned d : 3; } g; " + text}}); };
+    CB_CHECK_EQ(made("/G3", "int f(struct s __near32 *p) { return p->b; }").exit_code, 0);
+    CB_CHECK(made("/G2", "int f(struct s __near32 *p) { return p->b; }").exit_code != 0);          // (its instructions are the 80386's)
+    for (const char* wrong : {"void f(struct s __near32 *p) { g = *p; }", "void f(struct s __near32 *p) { *p = g; }", "int f(struct s __near32 *p) { return p->d; }", "void f(struct s __near32 *p) { p->d = 1; }",
+                              "float f(float __near32 *p) { return *p; }"})
+        CB_CHECK(made("/G3", wrong).exit_code != 0);
+});
+
+CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
+    const auto made = [](const std::string& text) { return run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long U8; unsigned long a, b; U8 w; unsigned long f(void) { return (unsigned long)(" + text + "); }"}}).exit_code == 0; };
+    CB_CHECK(made("((U8)a * b & 0xffffffff) / 10"));
+    CB_CHECK(made("w >> 7"));
+    for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
+});

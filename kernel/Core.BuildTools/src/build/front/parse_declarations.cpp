@@ -121,7 +121,7 @@ Specifiers Parser::parse_specifiers() {
             s.type = parse_enum(position, s);
             s.has_type = true;
             break;
-        case Word::Near: case Word::Far: case Word::Huge: case Word::Based: case Word::Cdecl: case Word::Pascal: case Word::Fastcall: case Word::Stdcall: case Word::Interrupt: case Word::Export:
+        case Word::Near: case Word::Far: case Word::Huge: case Word::Near32: case Word::Based: case Word::Cdecl: case Word::Pascal: case Word::Fastcall: case Word::Stdcall: case Word::Interrupt: case Word::Export:
         case Word::LoadDs: case Word::SaveRegs: case Word::Declspec: case Word::Unaligned:
             // (behind the type they belong to the first declarator only)
             if (s.has_type || has_words) more = false;
@@ -196,6 +196,7 @@ Modifiers Parser::parse_modifiers() {
         case Word::Near: m.qualifiers.distance = Distance::Near; next(); break;
         case Word::Far: m.qualifiers.distance = Distance::Far; next(); break;
         case Word::Huge: m.qualifiers.distance = Distance::Huge; next(); break;
+        case Word::Near32: m.qualifiers.distance = Distance::Near32; next(); break;
         case Word::Const: m.qualifiers.is_const = true; next(); break;
         case Word::Volatile: m.qualifiers.is_volatile = true; next(); break;
         case Word::Unaligned: m.qualifiers.is_unaligned = true; next(); break;

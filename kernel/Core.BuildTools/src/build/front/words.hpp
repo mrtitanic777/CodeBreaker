@@ -15,7 +15,7 @@ enum class Word : std::uint8_t {
     Auto, Break, Case, Char, Const, Continue, Default, Do, Double, Else, Enum, Extern, Float, For, Goto, If, Int, Long, Register, Return, Short, Signed, Sizeof, Static, Struct,
     Switch, Typedef, Union, Unsigned, Void, Volatile, While,
     // Microsoft's; each with one or two underscores in front, some without
-    Near, Far, Huge, Based, SegmentType, SegmentName, Self, Cdecl, Pascal, Fastcall, Stdcall, Syscall, Interrupt, Export, LoadDs, SaveRegs, Declspec, Asm, Emit, Inline, ForceInline,
+    Near, Far, Huge, Near32, Based, SegmentType, SegmentName, Self, Cdecl, Pascal, Fastcall, Stdcall, Syscall, Interrupt, Export, LoadDs, SaveRegs, Declspec, Asm, Emit, Inline, ForceInline,
     Int8, Int16, Int32, Int64, Unaligned, Try, Except, Finally, Leave, Packed, SingleInheritance, MultipleInheritance, VirtualInheritance,
     // C++
     CatchCpp, Class, Delete, Friend, New, Operator, Private, Protected, Public, Template, This, Throw, TryCpp, Virtual,
