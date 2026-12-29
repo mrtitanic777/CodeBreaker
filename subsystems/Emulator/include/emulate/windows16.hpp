@@ -187,6 +187,7 @@ struct Callee {
     std::uint32_t bytes = 0;                // the words pushed (bit k: the k-th above the return address) it reads the low byte of only: told as that
     bool gives_service = false;             // its result is a virtual device driver's entry, called with a service's number in AX: where it is not 0, kServiceSlot
     std::uint32_t writes_byte = 0;          // ... that are the offset of a pointer it writes one byte through, no more: a local filled for it is filled so
+    bool makes_room = false;                // Microsoft C's stack probe: takes AX bytes (made even) off the stack for its caller, and leaves nothing in AX
 };
 using Callees = std::map<core16::SegOff, Callee>;
 

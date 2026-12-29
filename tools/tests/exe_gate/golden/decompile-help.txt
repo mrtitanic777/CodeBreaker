@@ -1,10 +1,13 @@
 exit: 0
 --- stdout
 codebreaker decompile <module> [--out FILE] [--by-class]
+codebreaker decompile <module|folder>... [--out FOLDER] [--by-class]
 
 Decompile any module the corpus or a path names -- a 32-bit or 16-bit Windows module, a
 virtual device driver, a DOS program, a PowerPC image, a NES cartridge -- and write its functions as C. Nothing is built or judged; `module` does that.
 --out FILE  where the C goes, also -o (without it: the module's own project folder, which the last line names)
+            for several modules or a folder of them, the folder their C goes to, laid out as they are;
+            they are decompiled side by side, as many as there are processors (CB_JOBS)
 --by-class  a C++ program as a header and a source file a class, beside FILE (<name>.h, <Class>.h,
             <Class>.cpp, <name>_data.cpp, <name>.cpp) in place of the one file
 --- files

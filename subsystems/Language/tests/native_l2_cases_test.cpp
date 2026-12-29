@@ -526,6 +526,49 @@ CB_TEST("translate.native_l2.c_backend.fields_of_other_widths_beside_a_passed_sc
     CB_CHECK(written(true).find("codebreaker_frame") == std::string::npos);
 });
 
+// A scalar whose address is passed on and the one against it are one object above a passed record as well, where that record has a field after it and so does not
+// grow over them (COMMCTRL's 8:56D8, the headings of a list: its rectangle's right side was 26 bytes from its left one, and no heading was drawn).
+CB_TEST("translate.native_l2.c_backend.a_passed_rectangle_above_a_record_that_ends_below_it", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}}, words = {{"kind", "array"}, {"elem", word}, {"count", 4}};
+    const auto name = [](const std::string& kind, const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", kind}, {"name", n}}}, {"type", type}};
+    };
+    const auto statement = [](const cb::Json& e) { return cb::Json{{"node", "ExprStmt"}, {"expr", e}}; };
+    const auto set = [&](const cb::Json& to, int value) {
+        const cb::Json number = {{"node", "Lit"}, {"value", value}, {"text", std::to_string(value)}, {"type", word}};
+        return statement({{"node", "Assign"}, {"target", to}, {"value", number}});
+    };
+    const auto call = [&](const cb::Json& x) {
+        const cb::Json at = {{"node", "Unary"}, {"op", "&"}, {"x", x}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", x["type"]}}}};
+        return statement({{"node", "Call"}, {"fn", name("func", "sub_4_5708", {{"kind", "func"}, {"ret", word}})}, {"args", cb::Json::array({at})}, {"type", word}});
+    };
+    const auto written = [&](bool field) {
+        cb::Json args = cb::json::parse(found->second[2].args);
+        cb::Json body = cb::Json::array();
+        body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iStack_a"}}}, {"type", word}});
+        body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iStack_8"}}}, {"type", wide}});
+        body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "aiStack_22"}}}, {"type", words}});
+        if (field) body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iStack_1a"}}}, {"type", word}});
+        if (field) body.push_back(set(name("local", "iStack_1a", word), 3));
+        body.push_back(call({{"node", "Index"}, {"arr", name("local", "aiStack_22", words)}, {"index", {{"node", "Lit"}, {"value", 0}, {"text", "0"}, {"type", word}}}, {"type", word}}));
+        body.push_back(set(name("local", "iStack_a", word), 1));
+        body.push_back(set(name("local", "iStack_8", wide), 2));
+        body.push_back(call(name("local", "iStack_a", word)));
+        body.push_back(statement({{"node", "Assign"}, {"target", name("local", "iStack_a", word)}, {"value", name("local", "iStack_8", wide)}}));
+        args[0]["$v"]["body"] = body;
+        const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : std::string();
+    };
+    const std::string c = written(true);
+    if (c.find("  int2 iStack_a;\n  int4 iStack_8;\n") == std::string::npos || c.find("codebreaker_frame.iStack_8 = 2;") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, c);
+    // (a buffer with no field after it grows up to the frame's top, over them)
+    if (written(false).find("int2 aiStack_22 [16];") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, written(false));
+});
+
 // A local in the room between two parts of the frame's record is a part of it as well (USER's 7:4D34, a menu item's text pointer).
 CB_TEST("translate.native_l2.c_backend.a_local_in_the_room_of_a_record_is_part_of_it", [] {
     const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");

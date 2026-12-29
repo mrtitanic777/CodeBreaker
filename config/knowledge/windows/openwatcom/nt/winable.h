@@ -1,0 +1,23 @@
+/* winable.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+typedef struct tagGUITHREADINFO { DWORD cbSize; DWORD flags; HWND hwndActive; HWND hwndFocus; HWND hwndCapture; HWND hwndMenuOwner; HWND hwndMoveSize; HWND hwndCaret; RECT rcCaret; } GUITHREADINFO;
+typedef GUITHREADINFO *PGUITHREADINFO;
+typedef GUITHREADINFO *LPGUITHREADINFO;
+typedef struct tagMOUSEINPUT { LONG dx; LONG dy; DWORD mouseData; DWORD dwFlags; DWORD time; ULONG_PTR dwExtraInfo; } MOUSEINPUT;
+typedef MOUSEINPUT *PMOUSEINPUT;
+typedef MOUSEINPUT *LPMOUSEINPUT;
+typedef struct tagKEYBDINPUT { WORD wVk; WORD wScan; DWORD dwFlags; DWORD time; ULONG_PTR dwExtraInfo; } KEYBDINPUT;
+typedef KEYBDINPUT *PKEYBDINPUT;
+typedef KEYBDINPUT *LPKEYBDINPUT;
+typedef struct tagHARDWAREINPUT { DWORD uMsg; WORD wParamL; WORD wParamH; } HARDWAREINPUT;
+typedef HARDWAREINPUT *PHARDWAREINPUT;
+typedef HARDWAREINPUT *LPHARDWAREINPUT;
+typedef struct tagINPUT { DWORD type; union { MOUSEINPUT mi; KEYBDINPUT ki; HARDWAREINPUT hi; }; } INPUT;
+typedef INPUT *PINPUT;
+typedef INPUT *LPINPUT;
+WINABLEAPI BOOL WINAPI GetGUIThreadInfo( DWORD, PGUITHREADINFO );
+WINABLEAPI UINT WINAPI GetWindowModuleFileNameA( HWND, LPSTR, UINT );
+WINABLEAPI UINT WINAPI GetWindowModuleFileNameW( HWND, LPWSTR, UINT );
+WINABLEAPI VOID WINAPI NotifyWinEvent( DWORD, HWND, LONG, LONG );
+WINABLEAPI HWINEVENTHOOK WINAPI SetWinEventHook( DWORD, DWORD, HMODULE, WINEVENTPROC, DWORD, DWORD, DWORD );
+WINABLEAPI BOOL WINAPI UnhookWinEvent( HWINEVENTHOOK );
+WINABLEAPI UINT WINAPI SendInput( UINT, LPINPUT, int );

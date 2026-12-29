@@ -88,6 +88,26 @@ extern "C" CbStatus CB_CALL CcWriteResult(CbHandle cache, const char* kind, cons
     });
 }
 
+extern "C" CbStatus CB_CALL CcBeginWrites(CbHandle cache, const char* kind) {
+    if (kind == nullptr) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithCache(cache, [&](ResultCache& opened) {
+        opened.begin_writes(kind);
+        return CB_STATUS_SUCCESS;
+    });
+}
+
+extern "C" CbStatus CB_CALL CcEndWrites(CbHandle cache, const char* kind) {
+    if (kind == nullptr) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithCache(cache, [&](ResultCache& opened) {
+        opened.end_writes(kind);
+        return CB_STATUS_SUCCESS;
+    });
+}
+
 extern "C" CbStatus CB_CALL CcQueryResultPath(CbHandle cache, const char* kind, const char* key, char* path, size_t capacity,
                                               size_t* required) {
     if (kind == nullptr || key == nullptr || required == nullptr || (path == nullptr && capacity != 0)) {

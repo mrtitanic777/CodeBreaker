@@ -410,7 +410,7 @@ CB_TEST("verify.gate16.setup16.make_cd_replaces_a_file_of_a_set_that_names_anoth
     stdfs::copy_file(cd.config.setup_iso, two);
     {
         formats::iso9660::Volume iso(two, formats::iso9660::Access::ReadWrite);
-        const std::vector<formats::cab::SourceFile> c{{"C.EXE", as_bytes("c alone")}}, ab{{"A.EXE", as_bytes("a here")}, {"B.EXE", as_bytes("b here")}};
+        const std::vector<formats::cab::SourceFile> c{{"C.EXE", as_bytes("c alone")}}, ab{{"A.EXE", as_bytes("a here"), formats::cab::DosTimestamp{8472, 22880}}, {"B.EXE", as_bytes("b here"), formats::cab::DosTimestamp{8473, 5}}};
         formats::cab::WriteOptions first, second;
         first.set_id = 77;
         second.set_id = 78;
@@ -424,6 +424,11 @@ CB_TEST("verify.gate16.setup16.make_cd_replaces_a_file_of_a_set_that_names_anoth
     const auto files = Cd::files_of(out, "PRECOPY1.CAB", scratch);
     CB_CHECK_EQ(text_of(files.at("B.EXE")), "OUR B");
     CB_CHECK_EQ(text_of(files.at("A.EXE")), "a here");
+    // (each with the date it has on the CD, ours too: Setup gives it to the installed file)
+    for (const formats::cab::FileEntry& e : formats::cab::parse(formats::iso9660::Volume(out).read("/WIN95/PRECOPY1.CAB")).files) {
+        CB_CHECK_EQ(e.date, e.name == "A.EXE" ? 8472 : 8473);
+        CB_CHECK_EQ(e.time, e.name == "A.EXE" ? 22880 : 5);
+    }
     CB_CHECK_EQ(text_of(Cd::files_of(out, "PRECOPY2.CAB", scratch).at("C.EXE")), "c alone");
 });
 

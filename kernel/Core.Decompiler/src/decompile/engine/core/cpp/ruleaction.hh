@@ -1068,6 +1068,8 @@ public:
   virtual int4 applyOp(PcodeOp *op,Funcdata &data);
 };
 class RulePtrArith : public Rule {
+  static const int4 max_conversions;		///< Conversions at one address after which its additions are left as they are
+  map<Address,int4> conversions;		///< Conversions made of the current function, by address
   static bool verifyPreferredPointer(PcodeOp *op,int4 slot);
 public:
   RulePtrArith(const string &g) : Rule(g, 0, "ptrarith") {}	///< Constructor
@@ -1075,6 +1077,7 @@ public:
     if (!grouplist.contains(getGroup())) return (Rule *)0;
     return new RulePtrArith(getGroup());
   }
+  virtual void reset(Funcdata &data) { Rule::reset(data); conversions.clear(); }
   virtual void getOpList(vector<uint4> &oplist) const;
   virtual int4 applyOp(PcodeOp *op,Funcdata &data);
   static int4 evaluatePointerExpression(PcodeOp *op,int4 slot);

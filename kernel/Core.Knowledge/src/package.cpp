@@ -93,9 +93,10 @@ Knowledge::~Knowledge() = default;
 
 const HeaderFolders& Knowledge::header_folders() const { return impl_->folders; }
 
-std::shared_ptr<void> Knowledge::cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make) {
+std::shared_ptr<void> Knowledge::cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make, bool keep) {
     const std::lock_guard lock(impl_->mutex);
     auto it = impl_->made.find(key);
+    if (it == impl_->made.end() && !keep) return make();
     if (it == impl_->made.end()) it = impl_->made.emplace(std::string(key), make()).first;
     return it->second;
 }
@@ -110,7 +111,7 @@ std::optional<Value> Knowledge::known(std::string_view platform_name, std::strin
         const std::lock_guard lock(impl_->mutex);
         first = impl_->authored_loaded.insert(p + ":" + std::string(kind)).second;
     }
-    if (first && store_.sources().lookup({p, std::string(kind)})) (void)store_.authored_table({p, std::string(kind)});
+    if (first) store_.ensure_authored({p, std::string(kind)});   // (its rows are not read: one is wanted)
     return store_.get(p, kind, key);
 }
 

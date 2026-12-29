@@ -127,7 +127,36 @@ std::vector<Insn> Code16::decode(std::int64_t a, std::int64_t b, bool detail, st
     const std::int64_t n = size();
     a = std::clamp<std::int64_t>(a, 0, n);
     b = std::clamp<std::int64_t>(b, a, n);
+    if (detail) return decode_kept(a, b, count);
     return decode16(ByteView(bytes_).subspan(static_cast<std::size_t>(a), static_cast<std::size_t>(b - a)), a, detail, count);
+}
+
+std::vector<Insn> Code16::decode_kept(std::int64_t a, std::int64_t b, std::size_t count) const {
+    const platforms::Decoder& md = detail_decoder16(true);
+    if (place_.empty()) place_.resize(bytes_.size());
+    std::vector<Insn> out;
+    const auto full = [&] { return count != 0 && out.size() >= count; };
+    for (std::int64_t at = a; at < b && !full();) {
+        if (const std::uint32_t place = place_[static_cast<std::size_t>(at)]; place != 0) {
+            const Insn& known = kept_[place - 1];
+            if (known.end() > b) break;   // (cut off by the end of what was asked for: no instruction there)
+            out.push_back(known);
+            at = known.end();
+            continue;
+        }
+        const std::int64_t from = at;
+        md.each(ByteView(bytes_).subspan(static_cast<std::size_t>(at), static_cast<std::size_t>(b - at)), static_cast<std::uint64_t>(at), 0, [&](const cs_insn& c) {
+            std::uint32_t& place = place_[static_cast<std::size_t>(c.address)];
+            if (place != 0) return false;   // (known from here on)
+            kept_.push_back(insn_of(md, c, true));
+            place = static_cast<std::uint32_t>(kept_.size());
+            out.push_back(kept_.back());
+            at = kept_.back().end();
+            return !full();
+        });
+        if (at == from) break;   // no instruction there
+    }
+    return out;
 }
 
 // ---- Description --------------------------------------------------------------------------------------------------------

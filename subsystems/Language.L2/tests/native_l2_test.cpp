@@ -227,6 +227,13 @@ CB_TEST("translate.native_l2.a_signed_number_read_by_place_stays_signed", [] {
     };
     CB_CHECK(halved("i16").find("*(int2 *)((char *)&") != std::string::npos);   // (COMMCTRL's 8:0804)
     CB_CHECK(halved("u16").find("*(uint2 *)((char *)&") != std::string::npos);
+    const auto compared = [&](const Json& type) {
+        const Json x = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "xStack_6"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+        const Json half = Json{{"node", "Select"}, {"obj", x}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", type}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("<", lit(4), half)}}}), {}, {"xStack_6"});
+    };
+    CB_CHECK(compared(Json{{"kind", "class"}, {"name", "xunknown2"}}).find("*(uint2 *)((char *)&") != std::string::npos);   // (WINFILE's 8:093A)
+    CB_CHECK(compared(Json{{"kind", "i16"}}).find("*(int2 *)((char *)&") != std::string::npos);
 });
 
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {

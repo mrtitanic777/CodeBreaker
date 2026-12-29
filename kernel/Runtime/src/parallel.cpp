@@ -21,6 +21,17 @@ int fitting_workers(int processors, double total_gb) {
     return std::max(1, n);
 }
 
+int fitting_engines(int processors, double total_gb) {
+    int n = processors > 4 ? processors - 2 : processors;
+    if (total_gb >= 0) n = std::min(n, static_cast<int>(total_gb * 3 / 4 / 0.125));
+    return std::max(1, n);
+}
+
+WorkerPolicy for_engines(WorkerPolicy policy) {
+    if (policy.workers <= 0) policy.workers = fitting_engines(cpu_count(), sys::total_memory_gb().value_or(-1));
+    return policy;
+}
+
 bool is_little_memory(double total_gb) { return total_gb >= 0 && total_gb < kLittleMemoryGb; }
 
 bool little_memory() {

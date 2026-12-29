@@ -115,6 +115,7 @@
 {"XEDK", P, W, "The Xbox 360 SDK folder (read when a game's SDK headers are needed)"},
 
 // ===== speed, and the game runtime (its rows carry their own effect) =====================================================
+{"CB_NAMES_NOT_FROM", P, S, "A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first"},
 {"CB_JOBS", N, S, "How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each)"},
 {"CB_LITTLE_MEMORY", F, S, "Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same"},
 {"CB_LOW_LOAD", F, S, "Keep the machine usable: cap parallel jobs and lower their priority"},
@@ -250,7 +251,8 @@
 {"CFG_NOCAP", F, R, "Early C: no cap on the size of recovered structures"},
 {"CB_FILL", F, R, "Win16 probe: fill structures a Windows call writes through a far pointer with a fixed pattern (under test)"},
 {"CB_ASM_KEEP_C", T, R, "Module build experiment: only these functions are C, the rest are rebuilt from their instructions (the regress command sets codebreaker_none)"},
-{"CB_INSTALL_DISK", P, R, "Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault during the copy"},
+{"CB_INSTALL_DISK", P, R, "Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault box"},
+{"CB_MACHINE_WINDOW", F, R, "The machines QEMU runs for a test (Setup, a virtual device's start) show their screen in a window on the desktop"},
 {"CB_NO_ASM32", F, R, "a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions"},
 {"CB_NO_GATE", F, R, "Gate: skip the Win16 gate (the regress command sets it for its child runs)"},
 

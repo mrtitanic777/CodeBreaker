@@ -1,6 +1,6 @@
 // symbols/prototypes.hpp -- how the Windows headers declare a function: result, convention, parameters.
 //
-//     PrototypeTable table(read_headers(HeaderFolders::standard(openwatcom, reference)));
+//     PrototypeTable table(read_headers(HeaderFolders::standard(openwatcom, reference, checkout)));
 //     table.of("GetDlgItem")             {returns "HWND", convention "stdcall", marker "WINAPI",
 //                                         parameters [{"HWND","hDlg"}, {"int","nIDDlgItem"}], header "winuser.h"}
 //     table.of("GETDLGITEM", Bits::W16)  the 16-bit declaration (found whatever the capitals)
@@ -11,8 +11,8 @@
 // exporting module's code. This is the rest of the declaration, for reading: what the function returns and what each
 // parameter is.
 //
-// Read from the headers reconstructions are compiled against (OpenWatcom's h/nt and h/win), so a declaration given
-// here is one the compiler accepts. Those headers leave parameters unnamed; where Microsoft's own headers of the time
+// Read from the headers reconstructions are compiled against (OpenWatcom's h/nt and h/win, or what CodeBreaker carries of
+// them where it is not installed), so a declaration given here is one the compiler accepts. Those headers leave parameters unnamed; where Microsoft's own headers of the time
 // are at hand (the corpus's reference folder) and declare the same number of parameters, their parameter names are
 // added, and functions only they declare are taken from them.
 //

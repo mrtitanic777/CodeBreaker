@@ -34,7 +34,7 @@ public:
         void* p = allocate(sizeof(T), alignof(T));
         T* obj = new (p) T(std::forward<Args>(args)...);
         if constexpr (!std::is_trivially_destructible_v<T>) {
-            finalizers_.push_back({obj, [](void* o) { static_cast<T*>(o)->~T(); }});
+            finalize_later(obj, sizeof(T), [](void* o) { static_cast<T*>(o)->~T(); });
         }
         ++objects_;
         return obj;
@@ -50,15 +50,20 @@ public:
     std::size_t bytes_used() const { return used_; }
 
 private:
+    // Objects of one type that lie one after another: a tree's nodes nearly always do, and a record for each was 8 to 16 MB of a big program's million.
     struct Finalizer {
-        void* object;
+        std::byte* first;
         void (*destroy)(void*);
+        std::size_t size;    // of one object: the distance to the next
+        std::size_t count;
     };
     struct Block {
         std::unique_ptr<std::byte[]> data;
         std::size_t size = 0;
         std::size_t used = 0;
     };
+    void finalize_later(void* object, std::size_t size, void (*destroy)(void*));
+
     std::size_t block_size_;
     std::vector<Block> blocks_;
     std::size_t current_ = 0;   // index of the block being filled

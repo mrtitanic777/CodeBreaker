@@ -659,13 +659,16 @@ private:
     }
 
     Reg alloca_of(const Node* n) {
-        if (f_.cpp_frame) throw std::logic_error("_alloca with a frame of C++");
+        // (a handler returns by the address on the stack; Microsoft's compiler makes code for it that goes astray)
+        if (apart_) throw std::logic_error("_alloca in a catch handler");
         move_to(EAX, ints(n->a));
         emit(Mop::Add, in(EAX), codegen32::number(3));
         emit(Mop::And, in(EAX), codegen32::number(-4));
         call("_alloca_probe");
         moves_stack_ = true;
+        // (where the function goes on after a handler; Visual C++ 4.0 leaves it out for C++, and the memory is lost there)
         if (!f_.scopes.empty()) emit(Mop::Mov, frame(at_.stack), in(ESP));
+        else if (f_.cpp_frame && f_.cpp_catches) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
         emit(Mop::Mov, in(EAX), in(ESP));
         return EAX;
     }
@@ -1771,6 +1774,7 @@ private:
             break;
         case Step::Kind::Cleanup:
             // (it is called in the midst of a statement too: its values wait in places of their own)
+            apart_ = true;
             std::swap(waiting_, waiting_of_cleanups_);
             label(numbered(cleanups_, s.label));
             break;
@@ -1779,6 +1783,7 @@ private:
             std::swap(waiting_, waiting_of_cleanups_);
             break;
         case Step::Kind::Catch:
+            apart_ = true;
             label(numbered(catches_, s.label));
             if (s.has_try) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
             break;
@@ -1802,6 +1807,7 @@ private:
     int labels_;
     int exit_ = 0;
     int tables_ = 0;
+    bool apart_ = false;               // in a cleanup or a handler, which stand behind the function's own code
     RegSet live_ = 0, used_ = 0;
     int depth_ = 0;                    // the floats on the processor's stack
     int size_ = 0;                     // of the frame

@@ -189,6 +189,7 @@ struct Decompiled {
     std::map<Va, std::string> by_va;
     std::map<std::string, FunctionNotes> notes;
     std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
+    std::map<std::string, std::int64_t> renamed;                // the bytes removed by imports whose C name is not their own (describe::PeDescription)
     std::shared_ptr<Arena> arena;
     std::map<Va, tries::Frame> tries;      // the functions whose `__try` the decompiler was shown (try_frames.hpp)
     std::map<Va, std::string> described;   // x64: every function the description names, the runtime library's (not decompiled) too
@@ -276,6 +277,9 @@ struct Compilable32 {
 };
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
                           const std::filesystem::path& outdir);
+// A 32-bit function's C without the upper halves of what its caller had in EBX, ESI and EDI: `mov si, ax / push esi` pushes a short, and what is above it
+// is nobody's. They are written as 0; the name they came from goes when nothing else reads it.
+std::string without_leftover_halves(std::string text);
 // The same from what the decompiler already made of them.
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled made);
 

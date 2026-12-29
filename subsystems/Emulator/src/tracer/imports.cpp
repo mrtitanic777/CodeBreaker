@@ -137,6 +137,24 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
                 sh_given(r->shadow, p, value, place);
         }
     }
+    if (r->fills && !callback && turn >= 0) {
+        for (int64_t i = 0; i < cleanup / 4 && i < native_trace::GivenBack::kArguments; i++) {
+            const int64_t words = std::min(r->fills(hit, i), native_trace::Options::kFilled);
+            uint32_t p;
+            if (words <= 0 || !read32(uc, esp_now + 4 + 4 * uint64_t(i), p) || !p)
+                continue;
+            uint8_t b[4 * native_trace::Options::kFilled];
+            for (int64_t w = 0; w < words; w++)
+                for (int k = 0; k < 4; k++)
+                    b[4 * w + k] = uint8_t(native_trace::Options::fill_of(turn, w) >> (8 * k));
+            if (r->saving) {
+                r->save_page(p & ~(PAGE - 1));
+                r->save_page((uint64_t(p) + 4 * uint64_t(words) - 1) & ~(PAGE - 1));
+            }
+            if (ucl().mem_write(uc, p, b, size_t(4 * words)) == UC_ERR_OK && r->shadow)
+                sh_written(r->shadow, p, 4 * words);
+        }
+    }
     if (r->shadow)                             // (its result: an input of the run)
         sh_after_call(r->shadow, uc, !r->unique && block < 0, uint64_t(rv), false, 0, 0, nullptr, 2, 0, turn);
     if (r->pending >= 0) {                     // annotate the call record, if via CALL

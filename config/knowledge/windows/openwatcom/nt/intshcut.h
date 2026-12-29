@@ -1,0 +1,16 @@
+/* intshcut.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+typedef struct urlinvokecommandinfoA { DWORD dwcbSize; DWORD dwFlags; HWND hwndParent; LPCSTR pcszVerb; } URLINVOKECOMMANDINFOA;
+typedef URLINVOKECOMMANDINFOA *PURLINVOKECOMMANDINFOA;
+typedef const URLINVOKECOMMANDINFOA *PCURLINVOKECOMMANDINFOA;
+typedef struct urlinvokecommandinfoW { DWORD dwcbSize; DWORD dwFlags; HWND hwndParent; LPCWSTR pcszVerb; } URLINVOKECOMMANDINFOW;
+typedef URLINVOKECOMMANDINFOW *PURLINVOKECOMMANDINFOW;
+typedef const URLINVOKECOMMANDINFOW *PCURLINVOKECOMMANDINFOW;
+typedef IUniformResourceLocator *PIUniformResourceLocator;
+typedef const IUniformResourceLocator *PCIUniformResourceLocator;
+INTSHCUTAPI BOOL WINAPI InetIsOffline( DWORD );
+INTSHCUTAPI HRESULT WINAPI MIMEAssociationDialogA( HWND, DWORD, PCSTR, PCSTR, PSTR, UINT );
+INTSHCUTAPI HRESULT WINAPI MIMEAssociationDialogW( HWND, DWORD, PCWSTR, PCWSTR, PWSTR, UINT );
+INTSHCUTAPI HRESULT WINAPI TranslateURLA( PCSTR, DWORD, PSTR * );
+INTSHCUTAPI HRESULT WINAPI TranslateURLW( PCWSTR, DWORD, PWSTR UNALIGNED * );
+INTSHCUTAPI HRESULT WINAPI URLAssociationDialogA( HWND, DWORD, PCSTR, PCSTR, PSTR, UINT );
+INTSHCUTAPI HRESULT WINAPI URLAssociationDialogW( HWND, DWORD, PCWSTR, PCWSTR, PWSTR, UINT );

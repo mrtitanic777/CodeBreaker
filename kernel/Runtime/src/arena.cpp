@@ -30,6 +30,18 @@ void* Arena::allocate(std::size_t size, std::size_t align) {
     }
 }
 
+void Arena::finalize_later(void* object, std::size_t size, void (*destroy)(void*)) {
+    std::byte* const at = static_cast<std::byte*>(object);
+    if (!finalizers_.empty()) {
+        Finalizer& last = finalizers_.back();
+        if (last.destroy == destroy && last.size == size && last.first + last.count * size == at) {
+            ++last.count;
+            return;
+        }
+    }
+    finalizers_.push_back({at, destroy, size, 1});
+}
+
 std::string_view Arena::intern(std::string_view s) {
     char* p = static_cast<char*>(allocate(s.size() + 1, 1));
     std::memcpy(p, s.data(), s.size());
@@ -38,7 +50,8 @@ std::string_view Arena::intern(std::string_view s) {
 }
 
 void Arena::reset() {
-    for (auto it = finalizers_.rbegin(); it != finalizers_.rend(); ++it) it->destroy(it->object);
+    for (auto it = finalizers_.rbegin(); it != finalizers_.rend(); ++it)
+        for (std::size_t n = it->count; n-- > 0;) it->destroy(it->first + n * it->size);
     finalizers_.clear();
     for (Block& b : blocks_) b.used = 0;
     current_ = 0;

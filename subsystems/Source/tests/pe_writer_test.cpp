@@ -328,6 +328,27 @@ CB_TEST("source.pe_writer.a_table_read_from_its_second_entry_on_is_named_by_the_
     CB_CHECK(text.find("L401011+2") == std::string::npos);
 });
 
+CB_TEST("source.pe_writer.the_numbers_behind_a_drivers_call_of_another_are_no_instructions", [] {
+    const Bytes code = {0xE8, 0x07, 0x00, 0x00, 0x00,               // 401000: call 40100Ch
+                        0xCD, 0x20, 0x02, 0x00, 0xA2, 0x04,         // 401005: a call of service 2 of the driver 4A2h
+                        0xC3,                                       // 40100B: ret
+                        0xCD, 0x20, 0x03, 0x80, 0xA2, 0x04,         // 40100C: a jump to service 3
+                        0x04, 0x20};                                // 401012: no instruction goes on here
+    Bytes file = pe_with_code(code);
+    const auto starts = [](const Image& image) {
+        std::vector<Va> out;
+        for (const auto& [at, insn] : image.instructions()) out.push_back(at);
+        return out;
+    };
+    file[0x9C] = 1;   // (a driver)
+    Image driver(formats::pe::Image::parse(file, "drv.sys"), "drv.sys");
+    CB_CHECK(starts(driver) == std::vector<Va>({0x401000, 0x401005, 0x40100B, 0x40100C}));
+    const std::string text = driver.source({}, true).text;
+    CB_CHECK_EQ(text.find("db 0xcd,0x20,0x02,0x00,0xa2,0x04") != std::string::npos ? std::string() : text, std::string());
+    file[0x9C] = 2;   // (a program has no such calls: `int 20h` alone)
+    CB_CHECK(starts(Image(formats::pe::Image::parse(file, "drv.exe"), "drv.exe")).at(2) == 0x401007);
+});
+
 CB_TEST("source.pe_writer.a_table_whose_first_index_puts_it_in_front_of_the_module_is_named_by_the_table", [] {
     const Bytes code = {0x8B, 0x54, 0x24, 0x04,                     // 401000: mov edx, [esp + 4]
                         0x81, 0xFA, 0x00, 0x14, 0x00, 0x00,         // 401004: cmp edx, 1400h

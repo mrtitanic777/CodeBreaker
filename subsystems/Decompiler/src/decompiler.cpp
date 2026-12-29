@@ -87,6 +87,10 @@ Policy Policy::from_environment() {
 
 // ---- the native program's output ------------------------------------------------------------------------------------------
 
+int process_megabytes(double total_gb) {
+    return total_gb < 0 ? kProcessMegabytes : std::clamp(static_cast<int>(total_gb * 1024 / 8), 64, kProcessMegabytes);
+}
+
 namespace {
 
 // `/*@@ <name> <hex address> */` as the whole of a line: the name and the address; nullopt for any other line.
@@ -636,7 +640,10 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         chunks.emplace_back(wanted.begin() + static_cast<std::ptrdiff_t>(i),
                             wanted.begin() + static_cast<std::ptrdiff_t>(std::min(wanted.size(), i + kChunk)));
     // A job started on a busy machine gets few slots: while chunks are waiting it takes another whenever a processor has come free.
-    base::budget::Slots slots(context_.limits, static_cast<int>(chunks.size()), kProcessMegabytes, "decompile");
+    base::budget::Limits limits = context_.limits;
+    limits.workers = parallel::for_engines(limits.workers);
+    base::budget::Slots slots(limits, static_cast<int>(chunks.size()), process_megabytes(base::budget::total_gb().value_or(-1)), "decompile");
+    const double idle_needed = std::min(1.5, parallel::cpu_count() * 0.375);   // (one busy processor of two leaves one, never one and a half)
     std::vector<NativeOutput> parts(chunks.size());
     std::vector<std::exception_ptr> failed(chunks.size());
     std::atomic<std::size_t> next{0};
@@ -649,7 +656,9 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             try {
                 std::map<std::string, std::string> chunk_env = env;
                 chunk_env["CB_PROGRESS_FILE"] = fs::to_text(notes / std::format("chunk-{}.txt", i));
-                parts[i] = run_chunk(chunks[i], true, chunk_env);
+                NativeOutput made = run_chunk(chunks[i], true, chunk_env);
+                made.parts.emplace_back(std::exchange(made.out, std::string()));   // (held small until every chunk is there)
+                parts[i] = std::move(made);
             } catch (...) {   // (handed to the caller below, once every process has ended)
                 failed[i] = std::current_exception();
             }
@@ -693,7 +702,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
                 hold.lock();
             }
             hold.unlock();
-            if (next.load() < chunks.size() && (static_cast<std::size_t>(slots.count()) > workers.threads.size() || slots.grow()))
+            if (next.load() < chunks.size() && (static_cast<std::size_t>(slots.count()) > workers.threads.size() || slots.grow(idle_needed)))
                 workers.threads.emplace_back(work);
             hold.lock();
         }
@@ -723,21 +732,21 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
     std::optional<Va> last;
     bool apart = true;
     for (NativeOutput& p : parts) {
-        std::vector<Placed> blocks = placed_in(p.out);
-        std::string().swap(p.out);
+        std::vector<Placed> blocks;
+        for (HeldText& held : p.parts) blocks = placed_in(held.take());   // (one, or none)
         if (!blocks.empty()) {
             apart = apart && (!last || *last < blocks.front().first);
             last = std::max(last.value_or(0), blocks.back().first);
         }
-        result.parts.push_back(together(blocks));
+        result.parts.emplace_back(together(blocks));
         errs.push_back(std::move(p.err));
         result.whole = result.whole && p.whole;
     }
     if (!apart) {
         std::vector<Placed> blocks;
-        for (const std::string& text : result.parts) std::ranges::move(placed_in(text), std::back_inserter(blocks));
+        for (HeldText& held : result.parts) std::ranges::move(placed_in(held.take()), std::back_inserter(blocks));
         std::sort(blocks.begin(), blocks.end());
-        result.parts.assign(1, together(blocks));
+        result.parts.assign(1, HeldText(together(blocks)));
     }
     result.err = internal::tail_bytes(joined(errs), 2000);
     return result;
@@ -841,7 +850,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     base::cache::Cache* cache = context_.cache;
     std::string key;
     std::string err;
-    std::vector<std::string> pieces;   // (what the program wrote, in address order)
+    std::vector<HeldText> pieces;   // (what the program wrote, in address order)
     bool had = false;
     if (cache != nullptr) {
         std::vector<base::cache::KeyPart> parts{kRevision, program_named(), language_stamp(), keyed_text(description_text), only_hex,
@@ -852,7 +861,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
             const std::string all = text::sanitize_utf8(as_text(*kept));
             const std::size_t cut = all.find('\0');
             if (cut != std::string::npos) {
-                pieces.push_back(all.substr(0, cut));
+                pieces.emplace_back(all.substr(0, cut));
                 err = all.substr(cut + 1);
                 had = true;
             }
@@ -862,14 +871,14 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
         NativeOutput made = run_native(description, only, max_instructions, l2);
         if (!made.whole) cut_short_ = true;
         pieces = std::move(made.parts);
-        if (!made.out.empty()) pieces.push_back(std::move(made.out));
+        if (!made.out.empty()) pieces.emplace_back(std::move(made.out));
         err = std::move(made.err);
         std::size_t bytes = 0;
-        for (const std::string& piece : pieces) bytes += piece.size();
+        for (const HeldText& piece : pieces) bytes += piece.size();
         // (a large one is not kept as a whole: run_functions keeps each function of it, and the whole again would be as much memory and disk once more)
         if (cache != nullptr && made.whole && bytes != 0 && bytes <= kKeptWhole) {
             std::string all;
-            for (const std::string& piece : pieces) all += piece;
+            for (const HeldText& piece : pieces) all += piece.text();
             all += '\0';
             all += err;
             cache->put("decompiled", key, as_bytes(all));
@@ -878,8 +887,8 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     Texts result;
     std::vector<Va> large;
     const bool retried = !(max_instructions && *max_instructions);   // (one too long is tried again with room, below)
-    for (std::string& held : pieces) {
-      const std::string piece = std::exchange(held, std::string());   // (let go once its functions are taken out)
+    for (HeldText& held : pieces) {
+      const std::string piece = held.take();   // (let go once its functions are taken out)
       for (const Block& b : scan_blocks(piece)) {
         const std::string_view t = text::trim(std::string_view(piece).substr(b.body, b.end - b.body));
         if (t.starts_with(kTooLong)) large.push_back(b.va);
@@ -890,7 +899,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
             continue;
         }
         if (!result.texts.contains(b.name)) {
-            result.texts.insert_or_assign(b.name, std::string(t));
+            result.texts.insert_or_assign(b.name, HeldText(std::string(t)));
             result.order.push_back(b.name);
             result.by_va[b.va] = b.name;
         }
@@ -1025,7 +1034,8 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         return ok && data_holds(e[1]);
     };
     struct Reused {
-        std::string name, text;
+        std::string name;
+        HeldText text;
     };
     std::map<Va, Reused> reused;
     std::map<Va, std::vector<FnEntry>> kept_entries;   // (each miss's entries as they were: the new one goes beside them)
@@ -1041,7 +1051,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         std::vector<FnEntry> entries = had ? fn_entries(*had) : std::vector<FnEntry>();
         const auto hit = std::find_if(entries.begin(), entries.end(), entry_holds);
         if (hit != entries.end()) {
-            reused[va] = Reused{(*hit)[0], (*hit)[1]};
+            reused[va] = Reused{(*hit)[0], HeldText(std::move((*hit)[1]))};
         } else {
             misses.push_back(va);
             kept_entries[va] = std::move(entries);
@@ -1062,11 +1072,12 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         cache->keep("decompiled_fn", entry_key(va), fn_packed(entries));
     };
     if (cache != nullptr) {
+        const base::cache::Cache::Together one_go(*cache, "decompiled_fn");
         for (const auto& [va, name] : out.failed)   // (it fails each time: not tried again on these lines)
             if (fn_line.contains(va) && !out.by_va.contains(va)) keep(va, FnEntry{name, "", "1", std::string(kEveryLine), all_lines()});
         for (const auto& [va, name] : out.by_va) {   // (kept for the next time, with their lines)
             if (!fn_line.contains(va)) continue;
-            const std::string& text = out.texts.at(name);
+            const std::string text = out.texts.at(name).text();
             std::vector<std::string> entry{name, text, ""};
             std::set<std::string> seen;
             for (std::size_t i = 0; i < text.size();) {
@@ -1126,6 +1137,9 @@ Run Decompiler::run(const std::filesystem::path& description, std::span<const Va
     declare_kinds();
     const bool l2 = options.l2.value_or(context_.policy.c_from_l2);
     Texts made = run_functions(description, only, options.max_instructions, l2);
+    // (what follows is this process's fullest moment, and after so many functions the workers hold 50 to 100 MB each: another starts in a moment)
+    constexpr std::size_t kManyFunctions = 200;
+    if (parallel::little_memory() && made.texts.size() >= kManyFunctions) kernel_workers::end_idle();
     std::optional<c_text::SegmentImages> images;
     if (l2 && context_.policy.tree_images()) images = images_in_description(description);
     Run out;
@@ -1134,7 +1148,7 @@ Run Decompiler::run(const std::filesystem::path& description, std::span<const Va
     out.by_va = std::move(made.by_va);
     out.stderr_text = std::move(made.err);
     for (auto& [name, printed] : made.texts) {
-        const std::string whole = std::exchange(printed, std::string());   // (its document as text is let go once it is a tree)
+        const std::string whole = printed.take();   // (its document as text is let go once it is a tree)
         ParsedNotes parsed = parse_notes(whole);
         FunctionNotes notes = std::move(parsed.notes);
         Arena passing;   // (of a document that is not kept)

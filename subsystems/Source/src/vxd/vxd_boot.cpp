@@ -9,6 +9,7 @@
 
 #include "base/runs.hpp"
 #include "core/cli.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -225,7 +226,7 @@ Outcome run_machine(const Environment& env, const stdfs::path& disk, const std::
         const gate::setup16::Monitor monitor(gate::setup16::free_port());
         process::ProcessSpec spec;
         spec.argv = {fs::to_text(env.qemu), "-M", "pc", "-m", "64", "-drive", std::format("file={},format=raw,if=ide,index=0", boot_option_path(hd)), "-boot", "c",
-                     "-display", "none", "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", monitor.port())};
+                     "-display", env::flag("CB_MACHINE_WINDOW") ? "sdl,window-close=off" : "none", "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", monitor.port())};
         spec.out = process::Capture::Discard;
         spec.err = process::Capture::Discard;
         spec.priority = process::Priority::BelowNormal;

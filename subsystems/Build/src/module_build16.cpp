@@ -821,6 +821,24 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, "its offset is given as a number, and nothing else reaches it -- kept as its instructions, at its place");
         }
     }
+    // (... and one of another segment, by an offset beside that segment's selector, where the C that names it still has the number)
+    for (const auto& [user, named] : decompile::describe::named_by_halves(c.ne, places)) {
+        const std::string& by = c.at.at(Place{static_cast<std::uint32_t>(user.seg), static_cast<std::uint32_t>(user.off)});
+        const auto t = c.texts.find(by);
+        if (!c.stems.contains(by) || c.forced.contains(by) || t == c.texts.end()) continue;
+        for (const core16::SegOff& place : named) {
+            const std::string& n = c.at.at(Place{static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
+            const std::string digits = std::format("0x{:x}", place.off);
+            bool still = false;
+            for (std::size_t at = t->second.find(digits); at != std::string::npos && !still; at = t->second.find(digits, at + 1))
+                still = at + digits.size() == t->second.size() || !text::is_word(t->second[at + digits.size()]);
+            if (!still) continue;
+            if (c.stems.contains(n) && !c.forced.contains(n)) {
+                c.forced.insert(n);
+                c.evidence(n, std::format("{} gives its offset as a number beside its segment -- kept as its instructions, at its place", by));
+            }
+        }
+    }
     // (one that takes its own faults: USER's 4:4EA6 looks at es:[56h] of what may be no selector, and where that faults KERNEL goes on at 4EBF, which gives 0
     // back. Its C, at a place no row of the table names, was the end of the program: Windows died with a blue screen as it started)
     for (const decompile::describe::FaultRange& r : decompile::describe::fault_ranges(c.ne)) {
@@ -984,7 +1002,10 @@ void decide_resident(Ctx16& c, bool self_loading) {
         // Not for Windows 1.x and 2.x (LINK 4), which run in real mode: there every segment is below 640 KB, fixed or moveable, and a fixed one
         // grown costs the memory a moveable one grown would -- Windows 1.01 USER's segment 1 grows 88ECh to 8E1Eh with 58 more functions from C.
         const bool real_mode = c.ne.header().linker_version < 5;
-        if (!s.is_data() && !(s.flags & 0x0010) && !real_mode && !env::flag("CB_FIXED_GROWS")) {
+        // (nor for a program: its segments are there while it runs, not all along. DEFRAG's four, fixed, kept 281 functions from being C; grown, it
+        // defragments a whole disk with every file as it was)
+        const bool library = (c.ne.header().flags & 0x8000) != 0;
+        if (!s.is_data() && !(s.flags & 0x0010) && !real_mode && library && !env::flag("CB_FIXED_GROWS")) {
             const std::int64_t current = b.resident_limit.contains(n) ? b.resident_limit.at(n) : static_cast<std::int64_t>(s.length);
             b.resident_limit[n] = std::min<std::int64_t>(current, s.length);
         }

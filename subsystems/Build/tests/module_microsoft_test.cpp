@@ -50,6 +50,19 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    faddp st1", "    faddp st(1), st"},
         {"    fstp st0", "    fstp st(0)"},
         {"    fld qword [ebp - 0x8]", "    fld QWORD PTR [ebp - 8h]"},
+        {"    imul esi, dword [bp + di + 0x74], 0x10", "    db 67h\r\n    imul esi, DWORD PTR [ebx + 74h], 10h"},
+        {"    int3", "    int 3"},
+        {"    aam 2", "    db 0D4h, 2"},
+        {"    aam", "    aam"},
+        {"    movzx dx, word [ebp - 0x4]", "    db 66h\r\n    movzx edx, WORD PTR [ebp - 4h]"},
+        {"    movzx edx, word [ebp - 0x4]", "    movzx edx, WORD PTR [ebp - 4h]"},
+        {"    movsx dx, byte [ebp - 0x4]", "    movsx dx, BYTE PTR [ebp - 4h]"},
+        {"    mov word [ebp - 0x4], cs", "    mov DWORD PTR [ebp - 4h], cs"},
+        {"    mov ds, word [ebp - 0x4]", "    mov ds, DWORD PTR [ebp - 4h]"},
+        {"    mov word [ebp - 0x4], cx", "    mov WORD PTR [ebp - 4h], cx"},
+        {"    movups xmm2, oword [ecx]", "    db 0Fh\r\n    adc BYTE PTR [ecx], dl"},
+        {"    movups oword [ecx], xmm2", "    db 0Fh\r\n    adc DWORD PTR [ecx], edx"},
+        {"    org $-0x2", "    org $-2h"},
         {"L7eca1588:", "L7eca1588:"},
     };
     for (const auto& [nasm, masm] : lines) CB_CHECK_EQ(microsoft::masm_line(nasm), std::string(masm));
@@ -113,13 +126,44 @@ CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {
     }
 });
 
+// Microsoft's old linkers break at some 355 objects.
+CB_TEST("build.module_microsoft.two_objects_as_one", [] {
+    const cb::Bytes first = microsoft::import_object({{"KERNEL32.dll", {{"CloseHandle", 12, {"_CloseHandle@4"}}}}}, {"_CloseHandle@4"});
+    const cb::Bytes second = microsoft::import_object({{"USER32.dll", {{"GetClientRect", 7, {"_GetClientRect@8"}}}}}, {"_GetClientRect@8"});
+    const cb::Bytes both = microsoft::join_objects({first, second});
+    const coff::Object o = coff::Object::parse(both), a = coff::Object::parse(first), b = coff::Object::parse(second);
+    CB_CHECK_EQ(o.sections().size(), a.sections().size() + b.sections().size());
+    CB_CHECK_EQ(o.symbols().size(), a.symbols().size() + b.symbols().size());
+    if (o.sections().size() != a.sections().size() + b.sections().size() || o.symbols().size() != a.symbols().size() + b.symbols().size()) return;
+    for (std::size_t n = 0; n < o.sections().size(); ++n) {
+        const bool later = n >= a.sections().size();
+        const coff::Object& from = later ? b : a;
+        const coff::Section& was = from.sections()[later ? n - a.sections().size() : n];
+        CB_CHECK(std::ranges::equal(o.raw_data(o.sections()[n]), from.raw_data(was)));
+        const auto now = o.relocations(o.sections()[n]), before = from.relocations(was);
+        CB_CHECK_EQ(now.size(), before.size());
+        for (std::size_t k = 0; k < std::min(now.size(), before.size()); ++k) {
+            const auto& there = o.symbols()[now[k].symbol];
+            const auto& here = from.symbols()[before[k].symbol];
+            CB_CHECK(there && here && there->name == here->name && there->value == here->value && now[k].offset == before[k].offset && now[k].type == before[k].type);
+            if (there && here && here->sec > 0) CB_CHECK_EQ(there->sec, here->sec + (later ? static_cast<int>(a.sections().size()) : 0));
+        }
+    }
+});
+
 CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", [] {
     const std::string source =
         "segment _TEXT\nglobal _a\nL1000:\n    mov cl, 0xa\n    int3\n    db 0xcc,0xcc\nglobal _b\nL1010:\n    ret 0x4\n    db 0xcc\n"
         "global _c\nL1020:\n    jmp near L1000\nglobal _d\nL1030:\n    db 0EBh,00Ah\nglobal _e\nL1040:\n    ret\nglobal _f\nL1050:\n    dd L1040\n"
-        "global _g\nL1060:\n    ret\n";
-    const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}};
+        "global _g\nL1060:\n    ret\nD5000 equ $+0x8e4\nglobal _h\nL1070:\n    ret\n";
+    const std::vector<std::vector<std::string>> pieces = {{"_a", "_b"}, {"_c"}, {"_d", "_e"}, {"_f"}, {"_g"}, {"_h"}};
     CB_CHECK(microsoft::assembly_pieces(source) == pieces);
+
+    // jecxz reaches no other file: _k is one with the piece that has the label, and what stands between (USER32's EnumChildWindows)
+    const std::string near_ones =
+        "segment _TEXT\nglobal _i\nL1000:\n    ret\nglobal _k\nL1010:\n    jecxz L1030\n    jmp near L1000\nglobal _l\nL1020:\n    ret\nglobal _m\nL1030:\n    ret\nglobal _n\nL1040:\n    ret\n";
+    const std::vector<std::vector<std::string>> together = {{"_i"}, {"_k", "_l", "_m"}, {"_n"}};
+    CB_CHECK(microsoft::assembly_pieces(near_ones) == together);
 });
 
 CB_TEST("build.module_microsoft.exports_by_their_own_names", [] {

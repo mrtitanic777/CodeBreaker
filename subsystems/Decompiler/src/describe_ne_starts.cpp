@@ -2,6 +2,7 @@
 // describe.hpp).
 // cb-unity: alone
 
+#include <algorithm>
 #include <deque>
 
 #include "decompile/data.hpp"
@@ -279,6 +280,29 @@ std::vector<std::int64_t> frame_helper_calls(ByteView code) {
         }
     }
     return out;
+}
+
+bool is_stack_probe(ByteView code, std::int64_t at) {
+    static constexpr std::uint8_t kHead[] = {0x5B, 0x5A, 0x40, 0x24, 0xFE, 0x2B, 0xC4, 0x73};   // pop bx / pop dx / inc ax / and al, FEh / sub ax, sp / jae
+    static constexpr std::uint8_t kEnd[] = {0x8B, 0xE0, 0x52, 0x53, 0xCB};                      // mov sp, ax / push dx / push bx / retf
+    constexpr std::size_t kLongest = 48;
+    if (at < 0 || static_cast<std::size_t>(at) + sizeof kHead > code.size()) return false;
+    const ByteView probe = code.subspan(static_cast<std::size_t>(at), std::min(kLongest, code.size() - static_cast<std::size_t>(at)));
+    return std::equal(std::begin(kHead), std::end(kHead), probe.begin()) &&
+           std::search(probe.begin(), probe.end(), std::begin(kEnd), std::end(kEnd)) != probe.end();
+}
+
+void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uint16_t)>& segment) {
+    constexpr std::size_t kLength = 8;   // mov ax, imm16 / call far
+    for (std::size_t p = 0; p + kLength <= code.size(); ++p) {
+        if (code[p] != 0xB8 || code[p + 3] != 0x9A) continue;
+        const auto word = [&](std::size_t k) { return static_cast<std::uint16_t>(code[k] | (code[k + 1] << 8)); };
+        if (!is_stack_probe(segment(word(p + 6)), word(p + 4))) continue;
+        const std::uint32_t room = (word(p + 1) + 1u) & 0xFFFEu;
+        const std::uint8_t sub_sp[kLength] = {0x81, 0xEC, static_cast<std::uint8_t>(room & 0xFF), static_cast<std::uint8_t>(room >> 8), 0x33, 0xC0, 0x90, 0x90};
+        std::copy(std::begin(sub_sp), std::end(sub_sp), code.begin() + static_cast<std::ptrdiff_t>(p));
+        p += kLength - 1;
+    }
 }
 
 bool framed_by_windows_prologue(ByteView original, std::int64_t off) {

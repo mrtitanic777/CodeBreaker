@@ -68,7 +68,9 @@ public:
     // local variables; what is called in place of a function found different gets nothing in EAX, ECX and EDX but its arguments; the coverage is that of the
     // runs that returned; an input the original itself does not settle (it reads what nothing gave) is no observation.
     // 56: a function that hands its call on to a driver (KERNEL32's gate) is entered as an import, with the arguments each call has.
-    static constexpr int kRev = 57;
+    // 58: a function with a `__try` is also run with exceptions raised in it, its handlers with it (emulate/exception_run).
+    // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
+    static constexpr int kRev = 61;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -90,6 +92,8 @@ public:
     static constexpr std::int64_t kBlockCount = 7;
     // Does the import return memory it gives out ("GlobalAlloc", in any case)?
     static bool gives_memory(std::string_view import);
+    // How many dwords of a structure the import fills through its argument of that number ("USER32.GetClientRect", 1: 4), 0 for none.
+    static std::int64_t fills(std::string_view import, std::int64_t argument);
     // The oracle's stack (and the RET landing pad just under it): writes there are the function's own frame, laid out differently by every
     // compiler.
     static constexpr std::uint32_t kStackLow = emulate::emulator::kStackBase;
@@ -105,6 +109,7 @@ public:
     // whoever puts that C in place of the original looks whether a caller reads it.
     enum class Result : std::uint8_t { Word, Pair, Float, Nothing };
     static constexpr std::string_view kLeaves = "leaves-a-value";
+    static constexpr std::string_view kNoHandler = "handler-not-run";   // it has a `__try`, and no run came to what is behind its `__except`
     // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
     static Result result_of(std::string_view declaration);
     // Whether a function's C gives no value: it has a `return;` or none at all.
@@ -116,6 +121,7 @@ public:
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
         std::optional<std::map<std::int64_t, std::uint32_t>> given_back;   // calls give kSafe back through pointers to locals, or these (native_trace::GivenBack's places)
+        bool structures = false;                 // imports that fill a structure do, each call with other values (fills)
         bool memory = false;                     // imports that give out memory do (kBlocks), whatever the others return
         std::optional<std::array<std::uint32_t, 4>> sentinels;
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
@@ -150,6 +156,8 @@ public:
     // was, often a copy of a register the caller owns. 0, 0xFFFF0000, 0xFFFFFF00 or 0xFFFFFFFF.
     using RunOriginal = std::function<compare::Fingerprint(const Vector&)>;
     static std::uint32_t undefined_ret_bits(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a);
+    // The input with other values in the saved registers and on the stack nothing has written.
+    static Vector with_leftovers(const Vector& v);
     // Whether the original itself (whose run on `v` was `a`) comes out different in `d`, or in something before it, when the saved registers and the stack it
     // has not written hold something else: what it does on `v` is then no more a rebuild's business than its own.
     static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d);

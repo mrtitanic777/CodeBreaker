@@ -58,13 +58,14 @@ Set them the same way in the runs you compare.
 | `CB_INPUT_SCRIPT` | text | Game runtime: a script of pad input to play (frame:button lines) *(game runtime)* |
 | `CB_INPUT_SCRIPT_GAME` | text | Game runtime: the pad script for the game started from the dashboard *(game runtime)* |
 | `CB_INPUT_SCRIPT_RELAUNCH` | text | Game runtime: the pad script for the relaunched dashboard *(game runtime)* |
-| `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault during the copy |
+| `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault box |
 | `CB_INVERT_MSC6_NATIVE` | flag | Invert: compile with Microsoft C 6 on CodeBreaker's DOS executive |
 | `CB_INVERT_MSC6_PROFILE` | path | Invert: a toolchain profile file for the Microsoft C 6 route |
 | `CB_JOIN_HOLES` | text | Module build: the places functions rebuilt from C leave side by side are one room in these segments (numbers, comma-separated, or on); without it only in a segment that would pass 64K |
 | `CB_KIT_<NAME>` | path | CB_KIT_<NAME>: the folder of the old compiler kit <NAME> (CB_KIT_MSC300, CB_KIT_MSPASCAL, ...); overrides the settings' kits |
 | `CB_L2` | flag | Decompile through L2, the typed intermediate form (also read by the decompiler engine) |
 | `CB_LANGUAGES` | text | Decompiler engine: the processor descriptions to load (spec list the program passes) *(decompiler engine)* |
+| `CB_MACHINE_WINDOW` | flag | The machines QEMU runs for a test (Setup, a virtual device's start) show their screen in a window on the desktop |
 | `CB_MALLOC` | flag | The allocator test program: use the debug allocator *(helper program)* |
 | `CB_MAX_INSTRUCTIONS` | number | Decompiler engine: most instructions it reads in one function (a large function is tried again with more) *(decompiler engine)* |
 | `CB_MAX_STEPS` | number | Decompiler engine: most analysis steps for one function (default 400000000) *(decompiler engine)* |
@@ -206,6 +207,7 @@ The output is the same.
 | `CB_LITTLE_MEMORY` | flag | Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same |
 | `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
+| `CB_NAMES_NOT_FROM` | path | A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
 | `CB_NO_BACKDROP` | flag | The window: no translucent backdrop (Windows), no clear corners or shadow (Linux) |
 | `CB_NO_KEPT_MACHINES` | flag | Win16 runs: open a machine for every run, not keep them from one to the next (the same results, slower) |

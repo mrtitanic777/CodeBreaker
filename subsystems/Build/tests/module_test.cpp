@@ -155,6 +155,11 @@ CB_TEST("build.module.name_function_numbers_names_a_place_set_passed_or_compared
     CB_CHECK_EQ(name_function_numbers("USER_136(a,-4,CONCAT22(" + segment + ",0xdeb));\n  f(CONCAT22(codebreaker_cs(),0x2293),CONCAT22(" + segment + ",0xdec));", lookup),
                 "USER_136(a,-4,CONCAT22(" + segment + ",((WORD)(DWORD)(void __far *)&CURSOR)));\n  f(CONCAT22(codebreaker_cs(),((uint2)(uint4)(void __far *)&OWN)),CONCAT22(" + segment +
                     ",0xdec));");
+    // stored beside the segment, set in the branches before: DEFRAG's sub_3_48DE. What the variable was set to for another use is left
+    CB_CHECK_EQ(name_function_numbers("  x = 0xdeb;\n  f(x);\n  if (a) {\n    x = 0xdeb;\n  }\n  else {\n    x = 0x100d;\n  }\n  *(WORD *)0x826 = x;\n  g_0828 = " + segment + ";\n", lookup),
+                "  x = 0xdeb;\n  f(x);\n  if (a) {\n    x = (WORD)(DWORD)(void __far *)&CURSOR;\n  }\n  else {\n    x = (WORD)(DWORD)(void __far *)&ICON;\n  }\n  *(WORD *)0x826 = x;\n  g_0828 = " + segment + ";\n");
+    CB_CHECK_EQ(name_function_numbers("  x = 0xdeb;\n  g_0828 = " + segment + ";\n  g_0826 = x;\n", lookup),
+                "  x = (WORD)(DWORD)(void __far *)&CURSOR;\n  g_0828 = " + segment + ";\n  g_0826 = x;\n");
     // no function there, or another variable's segment: unchanged
     for (const std::string same : {"iVar2 = 0xdec; f(iVar2," + segment + ");", std::string("iVar2 = 0xdeb; f(iVar2,codebreaker_ss());"), std::string("a == 0x100d || b == 3")})
         CB_CHECK_EQ(name_function_numbers(same, lookup), same);
@@ -535,6 +540,7 @@ CB_TEST("build.module.run_calls_each_code_export_in_the_build_and_in_the_origina
     CB_CHECK_EQ(called.size(), 6u);
     CB_CHECK_EQ(called[0], "built.dll:ne:1");
     CB_CHECK_EQ(called[1], "orig.dll:ne:1");
+    CB_CHECK(b.report().find("NOT as the original: Differs (another result)") != std::string::npos);   // (the report says which)
     // the limit
     Built c(dir.path() / "orig.dll", "ne");
     c.image = dir.path() / "built.dll";

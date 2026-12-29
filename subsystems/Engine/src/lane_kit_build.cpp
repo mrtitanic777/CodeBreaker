@@ -141,7 +141,8 @@ verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& 
                 const std::string_view pop = p[3];
                 const std::string_view digits = !pop.empty() && pop[0] == '-' ? pop.substr(1) : pop;
                 const bool numeric = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
-                out.funcs.insert_or_assign(std::string(p[2]), verify::gate16::IsolatedTables::Function{numeric ? std::stoll(std::string(pop)) : -1, p[4].find("far") != std::string_view::npos});
+                out.funcs.insert_or_assign(std::string(p[2]), verify::gate16::IsolatedTables::Function{numeric ? std::stoll(std::string(pop)) : -1, p[4].find("far") != std::string_view::npos,
+                                                                                                        p.size() > 5 && p[5] == "1"});
             }
         }
     }
@@ -278,6 +279,7 @@ build::module::Services LaneKit::module_services() {
                 continue;
             }
             if (c.limits.find(verify::lanes::Win32Lane::kLeaves) != std::string::npos) out.try_emplace(at, std::string(build::module::Services::kLeavesAValue));
+            if (c.limits.find(verify::lanes::Win32Lane::kNoHandler) != std::string::npos) out[at] = "it has a __try, and its handler was never seen to run";
             for (const std::string_view limit : {"fault-only", "low-coverage", "truncated"})
                 if (c.limits.find(limit) != std::string::npos) {
                     out[at] = "too little of it ran to say its C does what it does: " + std::string(limit);
@@ -384,7 +386,7 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 55, emulators 16, explorers; compiler ";
+        std::string text = "gate16 checker 56, emulators 16, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
         // never changes -- verdicts on objects the edited compiler no longer makes were served)

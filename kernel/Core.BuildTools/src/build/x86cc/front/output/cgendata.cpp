@@ -51,6 +51,13 @@ void EmitZeros( FrontRun& front, target_size amount )
 
 void AlignIt( FrontRun& front, TYPEPTR typ )
 {
+#if _CPU == 386
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {      /* CodeBreaker: 32-bit Microsoft C aligns every variable to 4 at least, also for size */
+        const auto align = GetTypeAlignment( front, typ );
+        DGAlign( *front.back, align < TARGET_INT ? TARGET_INT : align );
+        return;
+    }
+#endif
     if( front.cvars.OptSize == 0 ) {        /* optimize for time */
         DGAlign( *front.back, GetTypeAlignment( front, typ ) );
     }

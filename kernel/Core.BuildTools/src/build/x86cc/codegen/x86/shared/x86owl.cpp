@@ -88,6 +88,7 @@ namespace {
 struct X86owlState {
     owl_handle OwlHandle;
     owl_file_handle OwlFile;
+    unsigned LabelNames;
     owl_x86_section *Sections;
     owl_x86_section *CurrSection;
     owl_x86_abs_patch *AbsPatches;
@@ -164,7 +165,7 @@ static owl_symbol_handle labelSymbol( BackRun& back, label_handle label )
     if( label->owl_symbol == NULL ) {
         name = labelName( back, label );
         if( name == NULL ) {
-            sprintf( generated, "$L%p", label );
+            sprintf( generated, "$L%u", ++back.x86owl->LabelNames );
             name = generated;
         }
         label->owl_symbol = OWLSymbolInit( back, back.x86owl->OwlFile, name );
@@ -336,10 +337,10 @@ static segment_id owlChangeOP( BackRun& back, segment_id segid )
 }
 
 /* CodeBreaker: the sections as Microsoft's 32-bit compiler names them: text in the data, what never changes apart */
-static const char *microsoftSection( const char *name, uint& align )
+static const char *microsoftSection( const char *name, uint& align, bool code )
 {
     static const struct { const char *is; const char *becomes; uint align; } names[] = {
-        { "_TEXT", ".text", 16 }, { "_DATA", ".data", 8 }, { "_BSS", ".bss", 8 }, { "CONST", ".data", 8 }, { "CONST2", ".rdata", 8 }, { ".tls", ".tls$", 8 },
+        { "_TEXT", ".text", 16 }, { "_DATA", ".data", 4 }, { "_BSS", ".bss", 8 }, { "CONST", ".data", 4 }, { "CONST2", ".rdata", 4 }, { ".tls", ".tls$", 8 },
     };
 
     for( const auto& n : names ) {
@@ -348,6 +349,8 @@ static const char *microsoftSection( const char *name, uint& align )
             return( n.becomes );
         }
     }
+    if( code )
+        align = 16;
     return( name );
 }
 
@@ -376,7 +379,7 @@ static void owlDefSegment( BackRun& back, segment_id segid, seg_attr attr, const
         type = (attr & (COMDAT | COMMON)) ? OWL_SECTION_COMDAT_BSS : OWL_SECTION_BSS;
     }
     if( IsTargetModel( back, CGSW_X86_MSVC ) )
-        name = microsoftSection( name, align );
+        name = microsoftSection( name, align, ( attr & EXEC ) != 0 );
     if( strcmp( name, ".rdata" ) == 0 )
         type = OWL_SECTION_PDATA;           // (read only)
     section->handle = OWLSectionInit( back, back.x86owl->OwlFile, name, type, align == 0 ? 1 : align );
@@ -529,6 +532,8 @@ static void owlEmitDependencyInfo( BackRun& back )
     char               *name;
     DepInfo            info;
 
+    if( IsTargetModel( back, CGSW_X86_MSVC ) )
+        return;
     section = NULL;
     depend = NULL;
     for( ;; ) {
@@ -792,6 +797,11 @@ void write_own_lines( BackRun& back, void* function, unsigned start, std::size_t
     OWLFunctionLines( back, section, symbolHandle( back, static_cast<cg_sym_handle>( function ) ), start + static_cast<unsigned>( size ), lines.first, lines.last, at );
 }
 
+void* own_debug_symbol( BackRun& back, void* symbol )
+{
+    return( symbolHandle( back, static_cast<cg_sym_handle>( symbol ) ) );
+}
+
 void write_own_debug( BackRun& back, const own_debug& debug )
 {
     const owl_section_handle symbols = OWLSectionInit( back, back.x86owl->OwlFile, ".debug$S", OWL_SECTION_DEBUG, 1 );
@@ -799,7 +809,7 @@ void write_own_debug( BackRun& back, const own_debug& debug )
     const char nothing[6] = {};
 
     for( const own_debug::place& p : debug.places ) {
-        const owl_symbol_handle symbol = symbolHandle( back, static_cast<cg_sym_handle>( p.symbol ) );
+        const owl_symbol_handle symbol = static_cast<owl_symbol_handle>( p.symbol );
         OWLEmitData( back, symbols, debug.symbols.data() + done, p.at - done );
         OWLEmitReloc( back, symbols, static_cast<owl_offset>( p.at ), symbol, OWL_RELOC_SECTION_OFFSET );
         OWLEmitReloc( back, symbols, static_cast<owl_offset>( p.at + 4 ), symbol, OWL_RELOC_SECTION_INDEX );
