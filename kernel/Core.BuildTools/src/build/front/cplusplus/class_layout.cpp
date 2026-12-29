@@ -230,10 +230,11 @@ void lay_out(ClassDeclaration& c, const TypeTable& types) {
     std::uint32_t bases_end = 0; // where a pointer to the virtual bases goes
     for (BaseClass* b : plain) {
         const Class base = class_of(*b);
-        if (needs_gap(before, *base)) placer.place(Layout{1, 1});
+        const bool gap = needs_gap(before, *base);
+        if (gap) placer.place(Layout{1, 1});
         b->offset = placer.place(base->without_virtual_bases);
-        // (behind the one that is written last, wherever that is, and that has something in it)
-        if (base->without_virtual_bases.size != 0 && b >= last_filled) {
+        // (behind the one that is written last, wherever that is, and that has something in it or a gap before it)
+        if ((gap || base->without_virtual_bases.size != 0) && b >= last_filled) {
             last_filled = b;
             bases_end = placer.so_far().size;
         }

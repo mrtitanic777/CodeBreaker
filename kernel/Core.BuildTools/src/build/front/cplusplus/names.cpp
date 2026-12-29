@@ -31,7 +31,8 @@ bool same_function(const FunctionType& a, const FunctionType& b) {
 
 bool same(const TypeRef& a, const TypeRef& b) {
     if (a == b) return true;
-    if (!a || !b || a->kind != b->kind || a->qualifiers != b->qualifiers || a->reach != b->reach) return false;
+    if (!a || !b || a->kind != b->kind || a->qualifiers != b->qualifiers || a->reach != b->reach || a->base != b->base)
+        return false;
     switch (a->kind) {
     case Type::Kind::Basic: return a->basic == b->basic;
     case Type::Kind::Named: return a->tag == b->tag && a->name == b->name;
@@ -62,6 +63,11 @@ TypeRef named(Tag tag, Name name, Qualifiers qualifiers, Reach reach) {
 TypeRef pointer(TypeRef to, Qualifiers qualifiers, Reach reach) {
     return keep(
         {.kind = Type::Kind::Pointer, .qualifiers = qualifiers, .reach = reach, .name = {}, .to = std::move(to)});
+}
+TypeRef based(TypeRef type, Base base) {
+    Type t = *type;
+    t.base = std::move(base);
+    return keep(std::move(t));
 }
 TypeRef reference(TypeRef to) {
     return keep({.kind = Type::Kind::Reference, .name = {}, .to = std::move(to)});
@@ -127,6 +133,8 @@ std::string basic_code(Basic basic) {
     case Basic::Float: return "M";
     case Basic::Double: return "N";
     case Basic::LongDouble: return "O";
+    case Basic::Segment: return "L";
+    case Basic::Bool: return "_N";
     }
     return {};
 }
@@ -187,6 +195,10 @@ std::string_view special_code(Special special) {
     case Special::ScalarDeletingDestructor: return "_G";
     case Special::VectorConstructorIterator: return "_H";
     case Special::VectorDestructorIterator: return "_I";
+    case Special::CopyConstructorClosure: return "_O";
+    case Special::DefaultConstructorClosure: return "_F";
+    case Special::SafeVectorConstructorIterator: return "_L";
+    case Special::SafeVectorDestructorIterator: return "_M";
     }
     return {};
 }
@@ -242,8 +254,10 @@ public:
     // What a function gives back, or a type kept by name: a class, an enum and anything qualified says so.
     void result(const Type& t) {
         const bool pointer_like = t.kind != Type::Kind::Basic && t.kind != Type::Kind::Named;
-        if (!pointer_like && (t.kind == Type::Kind::Named || t.qualifiers.any()))
-            out += std::string("?") + place_letter(t.qualifiers, t.reach);
+        if (!pointer_like && (t.kind == Type::Kind::Named || t.qualifiers.any())) {
+            out += "?";
+            place(t);
+        }
         type(t);
     }
 
@@ -268,7 +282,7 @@ public:
         case Type::Kind::Pointer:
         case Type::Kind::Reference:
             type(t);
-            out += pointed_letter(*t.to);
+            pointed(*t.to);
             return;
         case Type::Kind::MemberPointer: {
             type(t);
@@ -280,21 +294,45 @@ public:
         case Type::Kind::Array: {
             const Type element = array_element(t);
             out += compiler_ == Compiler::Visual40 ? "P" : "Q";
-            out += pointed_letter(element);
+            pointed(element);
             type(element);
-            out += pointed_letter(element);
+            pointed(element);
             return;
         }
-        default: type(t); out += place_letter(t.qualifiers, t.reach);
+        default: type(t); place(t);
         }
     }
 
 private:
     static constexpr std::size_t kKept = 10;
 
-    static char pointed_letter(const Type& to) {
-        if (to.kind == Type::Kind::Function) return to.function.reach == Reach::Near ? 'A' : 'E';
-        return place_letter(to.qualifiers, to.reach);
+    // Where a thing lies. A based one has letters of its own, and says what it is counted from: 2.0 does not name the
+    // pointer, and in 16-bit code there is another digit for it.
+    void place(const Type& t) {
+        if (!t.base) {
+            out += place_letter(t.qualifiers, t.reach);
+            return;
+        }
+        out += later('M', qualified(t.qualifiers));
+        switch (t.base->kind) {
+        case Base::Kind::Void: out += "0"; return;
+        case Base::Kind::Self: out += "1"; return;
+        case Base::Kind::SegmentOf: out += "6"; return;
+        case Base::Kind::Segment:
+            out += "7";
+            for (const Part& p : t.base->name) part(p);
+            return;
+        case Base::Kind::Pointer:
+            out += compiler_ == Compiler::Visual152 ? "3" : "2";
+            if (compiler_ == Compiler::Visual40) name(t.base->name);
+            return;
+        }
+    }
+    void pointed(const Type& to) {
+        if (to.kind == Type::Kind::Function)
+            out += to.function.reach == Reach::Near ? "A" : "E";
+        else
+            place(to);
     }
 
     // An array that is a variable is written as a pointer to its elements. (1.52c forgets that pointers in one are
@@ -323,7 +361,7 @@ private:
             function(t.to->function, false);
             return;
         }
-        out += place_letter(t.to->qualifiers, t.to->reach);
+        place(*t.to);
         type(*t.to);
     }
 
@@ -364,7 +402,7 @@ private:
         }
         if (p->kind == Type::Kind::Array) {
             out += "Q";
-            out += pointed_letter(*p->to);
+            pointed(*p->to);
             type(*p->to);
         } else if (p->kind == Type::Kind::Function) {
             type(*make::pointer(p));
@@ -463,9 +501,14 @@ std::string data_name(const Data& data, Compiler compiler) {
     Writer w(compiler);
     w.out = "?";
     w.name(data.name);
+    if (data.kind == Data::Kind::LocalOfC) return w.out + "9";
     w.out += later('0', static_cast<int>(data.kind));
     w.data(*data.type);
     return w.out;
+}
+
+std::string c_function_part(std::string_view name) {
+    return "?" + std::string(name) + "@@9";
 }
 
 std::string c_name(std::string_view name, Compiler compiler, Convention convention, std::uint32_t bytes) {
@@ -517,11 +560,12 @@ std::string object_locator_name(const Name& owner, const std::vector<Name>& path
     return table_name("R4", '6', owner, path, Compiler::Visual40, Reach::Near);
 }
 
-std::string catchable_type_name(const TypeRef& type, std::uint32_t size, const BasePlace& place,
-                                bool has_copy_constructor, Compiler compiler) {
+std::string catchable_type_name(const TypeRef& type, std::uint32_t size, const BasePlace& place, Copying copying,
+                                Compiler compiler) {
     std::string out = "__CT" + (compiler == Compiler::Visual40 ? type_descriptor_name(type, compiler)
                                                                : kept_type_name(type, compiler));
-    if (has_copy_constructor) out += written(type->name) + "::" + type->name.back().text;
+    if (copying == Copying::Closure) out += "__copy_ctor_closure";
+    if (copying == Copying::Constructor) out += written(type->name) + "::" + type->name.back().text;
     out += std::to_string(size);
     if (place.table >= 0)
         out += std::to_string(place.member) + std::to_string(place.table) + std::to_string(place.entry);

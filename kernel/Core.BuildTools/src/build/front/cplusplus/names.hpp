@@ -46,7 +46,9 @@ enum class Basic : std::uint8_t {
     UnsignedInt64,
     Float,
     Double,
-    LongDouble
+    LongDouble,
+    Segment, // _segment
+    Bool     // (none of the three has it yet)
 };
 enum class Tag : std::uint8_t { Class, Struct, Union, Enum };
 enum class Convention : std::uint8_t { Cdecl, Pascal, Thiscall, Stdcall, Fastcall }; // (__fortran is Pascal)
@@ -95,11 +97,20 @@ struct FunctionType {
     Reach self_reach = Reach::Near; // and where that lies
 };
 
+// What an address is counted from: _based(...).
+struct Base {
+    enum class Kind : std::uint8_t { Void, Self, Segment, SegmentOf, Pointer };
+    Kind kind = Kind::Void;
+    Name name = {}; // of the segment or the pointer
+    bool operator==(const Base&) const = default;
+};
+
 struct Type {
     enum class Kind : std::uint8_t { Basic, Named, Pointer, Reference, Array, Function, MemberPointer };
     Kind kind = Kind::Basic;
-    Qualifiers qualifiers = {}; // of the thing itself (an array's: those of a typedef of it, not its elements')
-    Reach reach = Reach::Near;  // where the thing itself lies
+    Qualifiers qualifiers = {};    // of the thing itself (an array's: those of a typedef of it, not its elements')
+    Reach reach = Reach::Near;     // where the thing itself lies
+    std::optional<Base> base = {}; // ... counted from there
     Basic basic = Basic::Int;
     Tag tag = Tag::Class;       // Named
     Name name = {};             // Named; MemberPointer: the class
@@ -114,6 +125,7 @@ namespace make {
 TypeRef basic(Basic of, Qualifiers qualifiers = {}, Reach reach = Reach::Near);
 TypeRef named(Tag tag, Name name, Qualifiers qualifiers = {}, Reach reach = Reach::Near);
 TypeRef pointer(TypeRef to, Qualifiers qualifiers = {}, Reach reach = Reach::Near);
+TypeRef based(TypeRef type, Base base);
 TypeRef reference(TypeRef to);
 TypeRef array(TypeRef of, std::int64_t count, Qualifiers qualifiers = {});
 TypeRef function(FunctionType type);
@@ -174,6 +186,10 @@ enum class Special : std::uint8_t {
     ScalarDeletingDestructor,
     VectorConstructorIterator,
     VectorDestructorIterator,
+    CopyConstructorClosure,    // calls a copy constructor that has more arguments than one,
+    DefaultConstructorClosure, // or any constructor whose arguments all have a value of their own
+    SafeVectorConstructorIterator, // (4.0: when a constructor throws, what was made already is destroyed)
+    SafeVectorDestructorIterator,
 };
 
 struct Member {
@@ -198,12 +214,14 @@ struct Function {
 std::string function_name(const Function& function, Compiler compiler);
 
 struct Data {
-    enum class Kind : std::uint8_t { PrivateMember, ProtectedMember, PublicMember, Global, LocalStatic };
+    // (LocalOfC: a static of an extern "C" function, whose own name is c_function_part's; the type is not said)
+    enum class Kind : std::uint8_t { PrivateMember, ProtectedMember, PublicMember, Global, LocalStatic, LocalOfC };
     Name name = {};
     TypeRef type = {};
     Kind kind = Kind::Global;
 };
 std::string data_name(const Data& data, Compiler compiler);
+std::string c_function_part(std::string_view name); // (Local::function)
 
 // `extern "C"`: `bytes` is what the arguments take on the stack (a __stdcall or __fastcall function's name says it).
 std::string c_name(std::string_view name, Compiler compiler, Convention convention = Convention::Cdecl,
@@ -239,8 +257,9 @@ std::string class_hierarchy_name(const Name& owner);
 std::string object_locator_name(const Name& owner, const std::vector<Name>& path);
 
 // What may be caught of a thrown object: one type of them, all of them, and the record `throw` hands over.
-std::string catchable_type_name(const TypeRef& type, std::uint32_t size, const BasePlace& place,
-                                bool has_copy_constructor, Compiler compiler);
+enum class Copying : std::uint8_t { Bytes, Constructor, Closure };
+std::string catchable_type_name(const TypeRef& type, std::uint32_t size, const BasePlace& place, Copying copying,
+                                Compiler compiler);
 std::string catchable_types_name(const TypeRef& thrown, std::size_t count, Compiler compiler);
 std::string throw_record_name(const TypeRef& thrown, std::size_t count, Qualifiers pointed_to, Compiler compiler);
 

@@ -394,11 +394,13 @@ CB_TEST("front.cplusplus.names.types_kept_for_exceptions_and_typeid", [] {
     CB_CHECK_EQ(type_descriptor_name(t, Visual20), "_.?AUT@@");
     CB_CHECK_EQ(type_descriptor_name(integer(), Visual40), "??_R0H@8");
     CB_CHECK_EQ(kept_type_name(t, Visual40), ".?AUT@@");
-    CB_CHECK_EQ(catchable_type_name(t, 16, {}, true, Visual40), "__CT??_R0?AUT@@@8T::T16");
-    CB_CHECK_EQ(catchable_type_name(t, 16, {}, true, Visual20), "__CT.?AUT@@T::T16");
-    CB_CHECK_EQ(catchable_type_name(s2, 8, {.member = 0, .table = 12, .entry = 4}, true, Visual40),
+    CB_CHECK_EQ(catchable_type_name(t, 16, {}, Copying::Constructor, Visual40), "__CT??_R0?AUT@@@8T::T16");
+    CB_CHECK_EQ(catchable_type_name(t, 16, {}, Copying::Constructor, Visual20), "__CT.?AUT@@T::T16");
+    CB_CHECK_EQ(catchable_type_name(s2, 8, {.member = 0, .table = 12, .entry = 4}, Copying::Constructor, Visual40),
                 "__CT??_R0?AUS2@@@8S2::S280124");
-    CB_CHECK_EQ(catchable_type_name(text, 4, {}, false, Visual40), "__CT??_R0PAD@84");
+    CB_CHECK_EQ(catchable_type_name(text, 4, {}, Copying::Bytes, Visual40), "__CT??_R0PAD@84");
+    CB_CHECK_EQ(catchable_type_name(structure("Cd"), 4, {}, Copying::Closure, Visual40),
+                "__CT??_R0?AUCd@@@8__copy_ctor_closure4");
     CB_CHECK_EQ(catchable_types_name(mi, 5, Visual40), "__CTA5?AUMI@@");
     CB_CHECK_EQ(catchable_types_name(text, 2, Visual20), "__CTA2.PAD");
     CB_CHECK_EQ(throw_record_name(text, 2, kConst, Visual40), "__TI2CPAD");
@@ -408,6 +410,32 @@ CB_TEST("front.cplusplus.names.types_kept_for_exceptions_and_typeid", [] {
     CB_CHECK_EQ(base_class_array_name({"MI"}), "??_R2MI@@8");
     CB_CHECK_EQ(class_hierarchy_name({"MI"}), "??_R3MI@@8");
     CB_CHECK_EQ(object_locator_name({"MI"}, {{"VB"}}), "??_R4MI@@6BVB@@@");
+});
+
+CB_TEST("front.cplusplus.names.based_addresses", [] {
+    const auto based = [](Base::Kind kind, Name name = {}, Qualifiers q = {}) {
+        return to(make::based(character(q), {.kind = kind, .name = std::move(name)}));
+    };
+    const auto taking = [](std::vector<TypeRef> parameters, Compiler compiler) {
+        return function_name({.name = {"f"}, .type = {.result = nothing(), .parameters = std::move(parameters)}},
+                             compiler);
+    };
+    using enum Base::Kind;
+    CB_CHECK_EQ(taking({based(SegmentOf), based(Void), based(Self)}, Visual152), "?f@@YAXPM6DPM0DPM1D@Z");
+    CB_CHECK_EQ(taking({based(Pointer, {"fp"}, kConst)}, Visual152), "?f@@YAXPN3D@Z");
+    CB_CHECK_EQ(taking({based(Segment, {"_DATA"}), based(Segment, {"_CODE"})}, Visual152),
+                "?f@@YAXPM7_DATA@DPM7_CODE@D@Z");
+    CB_CHECK_EQ(taking({based(Pointer, {"fp"}), based(Pointer, {"fp"}, kConst)}, Visual40), "?f@@YAXPM2fp@@DPN21@D@Z");
+    CB_CHECK_EQ(taking({based(Pointer, {"fp"})}, Visual20), "?f@@YAXPM2D@Z");
+    CB_CHECK_EQ(taking({make::basic(Basic::Segment)}, Visual152), "?f@@YAXL@Z");
+    CB_CHECK_EQ(data_name({.name = {"b5"}, .type = based(Pointer, {"fp"})}, Visual40), "?b5@@3PM2fp@@DM21@");
+    CB_CHECK_EQ(data_name({.name = {"b3"}, .type = based(Segment, {"_CODE"})}, Visual152), "?b3@@3PM7_CODE@DM71");
+});
+
+CB_TEST("front.cplusplus.names.statics_of_a_c_function", [] {
+    CB_CHECK_EQ(
+        data_name({.name = {Part(Local{c_function_part("cf"), 1}), "cs"}, .kind = Data::Kind::LocalOfC}, Visual40),
+        "?cs@?1??cf@@9@9");
 });
 
 CB_TEST("front.cplusplus.names.extern_c", [] {
