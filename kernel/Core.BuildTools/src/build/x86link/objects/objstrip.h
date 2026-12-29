@@ -35,6 +35,7 @@
 extern void     RefSeg( segdata * );
 extern bool     MayBeLeftOut( const Link& link, const segdata * );
 extern void     AddSegEdge(Link& link,  segdata *, segdata * );
+extern void     PassOnReferences(Link& link,  symbol *, symbol * );
 extern void     DataRef(Link& link,  symbol * );
 extern void     AddEdge(Link& link,  segdata *, symbol * );
 extern void     AddSymEdge(Link& link,  symbol *, symbol * );

@@ -60,6 +60,17 @@ bool Cplusplus::bring(Parser& p, FunctionDeclaration& f) {
     return f.is_defined;
 }
 
+std::vector<const FunctionDeclaration*> Cplusplus::unused_members() const {
+    std::vector<const FunctionDeclaration*> out;
+    const auto add = [&](const FunctionDeclaration* f) {
+        if (f->is_inline && !f->is_used && !f->is_virtual && !f->is_implicit && f->name != nullptr) out.push_back(f);
+    };
+    for (const FunctionDeclaration* const f : in_classes_) add(f);
+    for (const Waiting& w : when_used_)
+        if (!w.function->is_defined) add(w.function);
+    return out;
+}
+
 void Cplusplus::end_of_unit(Parser& p) {
     read_used_bodies(p);
     check_jumps();

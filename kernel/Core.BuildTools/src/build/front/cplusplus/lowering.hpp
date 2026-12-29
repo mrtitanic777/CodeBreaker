@@ -62,7 +62,18 @@ private:
                                       std::vector<Expression*> arguments);
     bool is_by_hidden_pointer(QualifiedType result, bool is_member) const;
     // The declaration as others may name it: with its name for the linker, and brought here when nobody else has it.
-    void need(FunctionDeclaration& f);
+    void unwound(QualifiedType type); // an object of the type is destroyed when something is thrown
+    void keep_what_makes(const CallExpression& e, bool is_argument); // the object that is the result of a call
+    void know(FunctionDeclaration& f);                               // it gets its name, and its body is asked for
+    void need(FunctionDeclaration& f);                               // the same for one that is called
+    // An inline or implicit function of a class that is imported: the other module has it, and its body is here only to
+    // go into the place of calls.
+    bool is_elsewhere(const FunctionDeclaration& f) const {
+        return f.attributes.is_import && (f.is_inline || f.is_implicit) && !unit_.target.is_16();
+    }
+    void export_classes(const Scope& scope); // all there are in it
+    void export_class(ClassDeclaration& c);
+    VariableDeclaration* imported_table(const std::string& name, const Type* element, std::size_t count);
     void need(VariableDeclaration& v);
 
     // ---- functions
@@ -199,12 +210,13 @@ private:
 
     // ---- what the compiler makes
     enum class Iterator : std::uint8_t { Construct, Destroy, SafeConstruct, SafeDestroy };
-    FunctionDeclaration* iterator(Iterator which);
+    FunctionDeclaration* iterator(Iterator which, Distance objects);
     Expression* all_elements(Iterator which, Expression* first, QualifiedType element, Expression* count,
                              FunctionDeclaration* f, FunctionDeclaration* destructor);
     FunctionDeclaration* deleting_destructor(const ClassDeclaration& c, bool of_vectors);
-    FunctionDeclaration* virtual_deleting_destructor(const ClassDeclaration& c); // for the tables of a class
-    FunctionDeclaration* whole_destructor(const ClassDeclaration& c);            // the virtual bases as well
+    FunctionDeclaration& for_memory_of(QualifiedType type, FunctionDeclaration& f); // operator new or delete
+    FunctionDeclaration* virtual_deleting_destructor(const ClassDeclaration& c);    // for the tables of a class
+    FunctionDeclaration* whole_destructor(const ClassDeclaration& c);               // the virtual bases as well
     FunctionDeclaration* destructor_of_whole(const ClassDeclaration& c);
     FunctionDeclaration* closure(FunctionDeclaration& constructor, bool of_copies);
     FunctionDeclaration* thunk(const VirtualEntry& entry, FunctionDeclaration& to);

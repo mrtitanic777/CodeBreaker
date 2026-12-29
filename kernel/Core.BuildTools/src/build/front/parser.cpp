@@ -7,6 +7,7 @@
 
 #include "build/front/literals.hpp"
 #include "build/front/source.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front {
 
@@ -73,7 +74,13 @@ bool Parser::expect(Mark m) {
 
 void Parser::syntax_error() {
     const Token& t = peek();
-    if (t.is_end()) unit_.diagnostics.fatal(t.at, 1004, "unexpected end of file found");
+    if (t.is_end()) {
+        // (or only the end of what stands in parentheses, when that is read again)
+        const bool is_of_file = end_ + 1 >= tokens_.tokens.size() || !tokens_.tokens[end_].text;
+        if (is_of_file) unit_.diagnostics.fatal(t.at, 1004, "unexpected end of file found");
+        unit_.diagnostics.error(tokens_.tokens[end_].at, 2059, "syntax error : '" + *tokens_.tokens[end_].text + "'");
+        return;
+    }
     if (at_name()) unit_.diagnostics.error(t.at, 2061, "syntax error : identifier '" + *t.text + "'");
     else unit_.diagnostics.error(t.at, 2059, "syntax error : '" + *t.text + "'");
 }
@@ -151,14 +158,18 @@ void Parser::parse_unit() {
 // A static or inline function nobody named is left out. Measured with 1.52c, 2.0 and 4.0: a name in a function that is itself left out counts,
 // and so does its own name in its own body.
 void Parser::leave_out_unused_functions(std::span<ValueDeclaration* const> written) {
+    std::vector<const FunctionDeclaration*> left_out = cpp_ != nullptr ? cpp_->unused_members() : std::vector<const FunctionDeclaration*>();
     for (ValueDeclaration* const d : written) {
         const auto* const f = as<FunctionDeclaration>(d);
-        if (f == nullptr || f->is_used || f->of != nullptr || f->name == nullptr || f->attributes.is_export || (f->storage != Storage::Static && !f->is_inline)) continue;
+        if (f == nullptr || f->is_used || (f->of != nullptr && (!f->is_inline || f->is_virtual || f->of->attributes.is_export)) || f->name == nullptr || f->attributes.is_export || (f->storage != Storage::Static && !f->is_inline)) continue;
         std::erase(unit_.defined, d);
-        const Position at = tokens_.tokens.empty() ? Position{} : tokens_.tokens.back().at;
-        if (f->is_inline) unit_.diagnostics.warning(at, 4514, 4, "'" + *f->name + "' : unreferenced inline function has been removed");
-        else unit_.diagnostics.warning(at, 4505, 4, "'" + *f->name + "' : unreferenced local function has been removed");
+        if (std::ranges::find(left_out, f) == left_out.end()) left_out.push_back(f);
     }
+    std::ranges::stable_sort(left_out, {}, &FunctionDeclaration::order);
+    const Position at = tokens_.tokens.empty() ? Position{} : tokens_.tokens.back().at;
+    const Warnings warn_of(unit_);
+    for (const FunctionDeclaration* const f : left_out) warn_of.of_unused_function(*f, at);
+    warn_of.say_held();
 }
 
 void Parser::end_of_unit() {

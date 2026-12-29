@@ -62,6 +62,7 @@ public:
     Expression* test(Parser& p, Expression* e) override;
     Expression* full(Parser& p, Expression* e) override;
     void end_of_unit(Parser& p) override;
+    std::vector<const FunctionDeclaration*> unused_members() const override;
 
 private:
     // A::B:: before a name.
