@@ -1,4 +1,5 @@
 #include "build/functions.hpp"
+#include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "build/long_routines16.hpp"
@@ -172,6 +173,16 @@ Complaint complaint_wcc(std::string_view log, std::string_view text) {
     return c;
 }
 
+// The same of WinCompiler's own compiler. The line is that of the text, as above.
+Complaint complaint_own(std::string_view log, std::string_view file, std::string_view text) {
+    const auto error = own_front::first_error(log, file);
+    if (!error) return complaint_wcc(log, text);
+    Complaint c{head_of(error->text, kMaxReason), true};
+    const std::vector<std::string_view> lines = text::lines(text);
+    if (error->line > 2 && error->line - 3 < lines.size()) c.why += " -- " + head_of(text::trim(lines[error->line - 3]), kMaxSourceLine);
+    return c;
+}
+
 // ---- OMF objects ------------------------------------------------------------------------------------------------------
 
 struct OmfRecord {
@@ -226,7 +237,7 @@ bool starts_with_bytes(const Bytes& b, const Bytes& prefix, std::size_t from = 0
 // ---- constants ------------------------------------------------------------------------------------------------------
 
 bool with_wincompiler() {
-    static const bool wanted = env::flag("CB_WINCOMPILER");
+    static const bool wanted = env::flag("CB_WINCOMPILER") || own_front::wanted();
     return wanted;
 }
 
@@ -556,8 +567,14 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
     remove_quietly(outdir / (std::string(stem) + ".err"));
     std::vector<std::string> args(cflags.begin(), cflags.end());
     args.push_back(source);
-    const process::ProcessResult r = run_tool(cc.exe, args, outdir, cc.env, timeout);
     std::error_code ec;
+    if (own_front::takes(cc.exe)) {
+        const x86cc::Run r = own_front::compile(cc.exe, args, outdir, cc.env);
+        if (r.exit_code == 0 && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
+        const Complaint c = complaint_own(text::sanitize_utf8(r.out), source, text);
+        return {c.why, c.with_line};
+    }
+    const process::ProcessResult r = run_tool(cc.exe, args, outdir, cc.env, timeout);
     if (r.exit_code == 0 && !r.timed_out && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
     std::string log = log_of(r);
     try {
@@ -724,7 +741,7 @@ bool FunctionBuilder::keep_in_memory(const Compiler& cc, const stdfs::path& fold
     const std::string name = text::lower(fs::to_text(cc.exe.filename()));
     const bool i86 = name == "wcc" || name == "wcc.exe", i386 = name == "wcc386" || name == "wcc386.exe";
     release_memory(folder);
-    if ((!i86 && !i386) || !x86cc::available() || !x86link::available() || env::get("CB_WCC").value_or("") == "exe" || env::get("CB_WLINK").value_or("") == "exe" ||
+    if ((!i86 && !i386) || own_front::takes(cc.exe) || !x86cc::available() || !x86link::available() || env::get("CB_WCC").value_or("") == "exe" || env::get("CB_WLINK").value_or("") == "exe" ||
         asked("CB_WCC_CAPTURE") || asked("CB_WLINK_CAPTURE") || env::flag("CB_BUILD_FILES"))
         return false;
     // (a file left by a build that wrote them would be taken for this one's)
@@ -848,8 +865,9 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
                                              std::string_view stem, std::string_view text, const std::optional<std::string>& header) {
     BuildCache* cache = impl_->options.cache;
     std::optional<std::string> key;
+    const bool is_own = own_front::takes(cc.exe);
     if (cache && header && !header->empty())
-        key = KeyBuilder().add("wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
+        key = KeyBuilder().add(is_own ? "own-object " + std::string(own_front::identity()) : "wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
     const std::string object_name = std::string(stem) + ".obj";
     const std::shared_ptr<Impl::MemoryFolder> in_memory = impl_->memory(outdir);
@@ -859,8 +877,9 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
             if (had->size() >= 2 && (*had)[0] == 'E' && (*had)[1] == 'R')
                 return {message_here(ByteView(had->data() + 2, had->size() - 2), outdir), true};
             if (had->size() >= 2) {
-                // (as wcc writes it here, now)
-                if (auto here = omf_here(ByteView(had->data() + 2, had->size() - 2), outdir, in_memory != nullptr)) {
+                // (as wcc writes it here, now; the own compiler's names no folder and no time)
+                const ByteView kept(had->data() + 2, had->size() - 2);
+                if (auto here = is_own ? std::optional(Bytes(kept.begin(), kept.end())) : omf_here(kept, outdir, in_memory != nullptr)) {
                     if (in_memory) in_memory->put(object_name, std::move(*here));
                     else fs::write_file(object, *here);
                     return {"", true};

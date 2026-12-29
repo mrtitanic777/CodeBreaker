@@ -279,6 +279,8 @@ static owl_reloc_type relocType( BackRun& back, fix_class class_, bool relative 
     case F_OFFSET:
     case F_BIG_OFFSET:
         return( relative ? OWL_RELOC_BRANCH_REL : OWL_RELOC_WORD );
+    case F_BASE:
+        return( OWL_RELOC_SEGMENT );            // (__asm seg)
     default:
         owlUnsupported( back, "OWL x86 MVP supports only flat 32-bit offset relocations" );
         return( OWL_RELOC_ABSOLUTE );

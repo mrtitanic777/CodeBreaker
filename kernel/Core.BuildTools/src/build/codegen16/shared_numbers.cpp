@@ -1,6 +1,8 @@
 #include "build/codegen16/shared_numbers.hpp"
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -79,11 +81,14 @@ public:
     Sharer(Body& body, int processor) : code_(body.code), labels_(body.labels), processor_(processor) {}
 
     void run() {
+        std::optional<Liveness> known;   // (worked out anew when the code has changed: a function may have hundreds of numbers)
+        std::array<std::optional<UpperHalves>, 4> upper;
         for (std::size_t i = 0; i < code_.size(); ++i) {
             const Operand* const n = code_[i].size >= 2 ? number_of(code_[i]) : nullptr;
             if (!n) continue;
             const Operand number = *n;
-            const Liveness live(code_, labels_, kFirstVirtual);
+            if (!known) known.emplace(code_, labels_, kFirstVirtual);
+            const Liveness& live = *known;
             const bool flags_free = !live.after(i, FLAGS) || among(effects_of(code_[i]).writes, FLAGS);
             const bool clears = number.is_constant() && number.value == 0 && flags_free;
             Shared best;
@@ -91,10 +96,16 @@ public:
                 if (live.after(i, r)) continue;
                 for (const int size : {2, 4}) {
                     if (size < code_[i].size) continue;
-                    if (size == 4 && (processor_ < 3 || !number.is_constant() || UpperHalves(code_, labels_, r).after(i))) continue;
+                    if (size == 4 && (processor_ < 3 || !number.is_constant())) continue;
                     Shared s = from(i, r, size, number);
                     s.saved -= size == 4 ? (clears ? 3 : 6) : clears ? 2 : 3;
-                    if (s.saved > best.saved) best = std::move(s);
+                    if (s.saved <= best.saved) continue;
+                    if (size == 4) {
+                        std::optional<UpperHalves>& half = upper[r];
+                        if (!half) half.emplace(code_, labels_, r);
+                        if (half->after(i)) continue;
+                    }
+                    best = std::move(s);
                 }
             }
             if (best.saved <= 0) continue;
@@ -106,6 +117,8 @@ public:
             load.b = clears ? in(best.reg) : best.size == 2 ? as_word(number) : number;
             code_.insert(code_.begin() + static_cast<std::ptrdiff_t>(i), std::move(load));
             ++i;
+            known.reset();
+            upper = {};
         }
     }
 
