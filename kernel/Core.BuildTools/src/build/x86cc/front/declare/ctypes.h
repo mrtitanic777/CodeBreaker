@@ -148,6 +148,7 @@ typedef enum sym_flags {
     SYM_TYPE_GIVEN          = 0x00010000,   /* a ret type was specified for this func */
     SYM_OLD_STYLE_FUNC      = 0x00020000,   /* function defined with old-style defn */
     SYM_CHECK_STACK         = 0x00040000,   /* function requires stack checking code */
+    SYM_ALWAYS_CALLED       = 0x00080000,   /* #pragma function(name) */
 } sym_flags;
 
 typedef enum stg_classes {  // used in sym.stg_class

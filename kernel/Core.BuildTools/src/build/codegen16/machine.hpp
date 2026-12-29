@@ -40,6 +40,8 @@ enum class Mop : std::uint8_t {
     Label, Return,
     Enter, Leave,
     Movs, RepMovs,    // `size` bytes from DS:SI to ES:DI, once or CX times; SI and DI move past them
+    Lds,
+    InPlace,          // one of the library's functions (`library`): all it takes is in the registers (library_reads), and no instruction may come between its own
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
 };
 
@@ -102,6 +104,8 @@ struct Ins {
     RegSet gives = 0;               // Return: the registers the result is in
     bool without_sign = false;      // Call: of the routine that multiplies, both values have no sign
     RegSet takes = 0;               // Call: the registers it is given values in
+    Library library = Library::None;   // InPlace. Memset: a is the number of bytes, or none when CX has it
+    bool crosses = false;           // InPlace: ES and DS change places with DI and SI
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
 };
 

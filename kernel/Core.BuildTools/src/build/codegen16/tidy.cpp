@@ -28,7 +28,7 @@ bool touches(const Ins& ins, Reg r) {
 
 bool same_ins(const Ins& x, const Ins& y) {
     return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.condition == y.condition && x.symbol == y.symbol && x.far_call == y.far_call &&
-           x.push_cs == y.push_cs && x.pops == y.pops;
+           x.push_cs == y.push_cs && x.pops == y.pops && x.library == y.library && x.crosses == y.crosses;
 }
 
 // --- values at hand ---
@@ -343,7 +343,11 @@ private:
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;
         }
-        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs) {   // where it writes is not known
+        if (ins.op == Mop::InPlace && !effects_of(ins).writes_memory) {
+            fresh_registers();
+            return;
+        }
+        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::InPlace) {   // where it writes is not known
             fresh_registers();
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;

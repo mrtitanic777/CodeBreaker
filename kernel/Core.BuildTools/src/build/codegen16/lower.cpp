@@ -488,6 +488,7 @@ private:
         case Op::Comma: evaluate(*e.a); return fresh(*e.b, like, allowed);
         case Op::Call: {
             call(e);
+            if (e.library == Library::Strlen) return copy(in(CX));
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
         case Op::MakeFar: case Op::Copy: case Op::Record: break;
@@ -1972,6 +1973,10 @@ private:
     }
 
     void call(const Node& e) {
+        if (e.library != Library::None) {
+            library_in_place(e);
+            return;
+        }
         int bytes = 0;
         for (std::size_t n = 0; n < e.arguments.size(); ++n) {
             const std::size_t i = e.pascal ? n : e.arguments.size() - 1 - n;
@@ -2243,6 +2248,150 @@ private:
         if (late && !d.far) move_word(DI, value(*d.parts.terms[0]));
         move_string(size);
         if (other_segment) emit(Mop::Pop, 2, in(DS));
+    }
+
+    // --- the library's functions in place ---
+    // One of the two addresses such a function is given.
+    struct Side {
+        End end;
+        const Node* address = nullptr;
+        bool declared_far = false;
+        Reg known = kNoReg;       // the segment register that has its segment anyway
+        bool late = false;        // a pointer that is read from the frame at the end, whatever DS is by then
+        Operand offset, segment, worked;
+    };
+    Side side_of(const Node& address) const {
+        Side s;
+        s.address = &address;
+        s.declared_far = address.type == Type::Far;
+        if (address.op == Op::MakeFar && address.a->op == Op::SegmentRegister && (address.a->value == SS || address.a->value == DS)) {
+            s.address = address.b;
+            s.end = end_of(*address.b);
+            s.known = static_cast<Reg>(address.a->value);
+        } else {
+            s.end = end_of(address);
+            if (!s.end.far) s.known = s.end.in_stack ? SS : DS;
+        }
+        s.late = s.end.kind == End::Kind::Argument;
+        return s;
+    }
+    void work_out(Side& s, Reg like = BX) {
+        if (s.late) return;
+        if (s.known == kNoReg) {
+            Pair p;
+            if (const auto name = far_name(s.end)) p = {kept_word(name->low, BX), kept_word(name->high, CX)};
+            else {
+                p = fresh_pair(*s.address);
+                for (const Operand& half : {p.low, p.high}) of(half.reg).allowed &= kBytes;
+                of(p.low.reg).like = like;
+                if (like == BX) of(p.high.reg).like = CX;
+            }
+            s.offset = p.low;
+            s.segment = p.high;
+        } else if (s.end.kind == End::Kind::Number) s.offset = address_of(s.end.parts.symbol, s.end.parts.value);
+        else if (s.end.kind == End::Kind::Pointer || s.end.kind == End::Kind::Argument) {
+            s.offset = value(*s.end.parts.terms[0]);
+            if (!s.offset.is_register()) s.offset = kept_word(s.offset, like);
+        }
+        else if (s.end.parts.terms.size() + (s.end.parts.local >= 0 ? 1 : 0) <= 1 && !s.end.parts.far_base) s.worked = place(*s.address);
+        else s.offset = fresh(*s.address, BX, kBytes);
+    }
+    void load_offset(Reg to, const Side& s) {
+        if (s.worked.is_memory()) {
+            Operand at = s.worked;
+            at.segment = kNoReg;
+            emit(Mop::Lea, 2, in(to), at);
+        } else move_word(to, s.late ? value(*s.end.parts.terms[0]) : s.offset);
+    }
+    // `to_es` in ES:DI and `to_ds` in DS:SI, as Microsoft C 8 puts them there. True when DS was pushed before.
+    bool load_sides(Side& to_es, Side* to_ds, bool keeps_ds) {
+        const auto same = [&](Reg a, Reg b) { return a == b || (!f_.floating_stack && a != kNoReg && b != kNoReg); };
+        const bool changes = to_ds && !same(to_ds->known, DS);
+        const bool pushes = changes || keeps_ds;
+        bool pushed = false;
+        const auto push_ds = [&] {
+            if (pushes && !pushed) emit(Mop::Push, 2, in(DS));
+            pushed = pushes;
+        };
+        const auto set_ds = [&] {
+            if (!changes) return;
+            if (to_ds->known != kNoReg) push_pop(to_ds->known, DS);
+            else move_word(DS, to_ds->segment);
+        };
+        if (to_ds && !to_ds->late && changes) push_ds();
+        if (!to_es.late) load_offset(DI, to_es);
+        if (to_ds && !to_ds->late) load_offset(SI, *to_ds);
+        if (to_es.known != kNoReg) {
+            if (!es_holds(to_es.known)) push_pop(to_es.known, ES);
+        } else if (!to_es.late) move_word(ES, to_es.segment);
+        if (to_ds && !to_ds->late) set_ds();
+        if (to_ds && !to_ds->late) push_ds();
+        if (to_es.late) {
+            if (to_es.known == kNoReg) emit(Mop::Les, 2, in(DI), place(*to_es.address->a));
+            else load_offset(DI, to_es);
+        }
+        push_ds();
+        if (to_ds && to_ds->late) {
+            if (to_ds->known == kNoReg) emit(Mop::Lds, 2, in(SI), place(*to_ds->address->a));
+            else {
+                load_offset(SI, *to_ds);
+                set_ds();
+            }
+        }
+        return pushes;
+    }
+    void library_in_place(const Node& e) {
+        const bool copies = e.library == Library::Memcpy, fills = e.library == Library::Memset, counts = copies || fills || e.library == Library::Memcmp;
+        const bool one = fills || e.library == Library::Strlen;
+        Side first = side_of(*e.arguments[0]), second = one ? Side{} : side_of(*e.arguments[1]);
+        Ins what;
+        what.op = Mop::InPlace;
+        what.library = e.library;
+        Operand filler, count;
+        const bool zero = fills && is_zero(*e.arguments[1]);
+        if (counts && !f_.shortest) (one ? first : second).late = false;   // (Microsoft C 8 has it in a register on its way)
+        if (fills) {
+            const Node &with = *e.arguments[1], &bytes = *e.arguments[2];
+            const bool number = bytes.op == Op::Constant;
+            if (number) what.a = immediate(bytes.value & 0xFFFF);
+            if (zero) {
+                filler = in(temp(kBytes, AX));
+                emit(Mop::Xor, 2, filler, filler);
+            } else if (with.op == Op::Constant) filler = kept_word(immediate((with.value & 0xFF) * 0x101), AX);
+            else filler = fresh(with, AX, kBytes);
+        }
+        if (!one) work_out(second, counts ? AX : BX);
+        if (fills && first.known != kNoReg) work_out(first);
+        if (counts) {
+            const Node& bytes = *e.arguments[2];
+            if (bytes.op != Op::Constant) count = fresh(bytes, CX, kBytes);
+            else {
+                count = what.a.is_immediate() ? immediate(what.a.value / 2) : value(bytes);
+                if (count.value == 0 && count.is_immediate()) {
+                    count = in(temp(kBytes, CX));
+                    emit(Mop::Xor, 2, count, count);
+                } else if (!f_.shortest) count = kept_word(count, CX);
+            }
+        }
+        if (!fills || first.known == kNoReg) work_out(first);
+        // (one more pair of push and pop gives both strings the right segments where these are not the same)
+        const auto stands_for = [&](const Side& s) { return !f_.floating_stack && s.known != kNoReg ? DS : s.known; };
+        if (e.library == Library::Strcpy || e.library == Library::Strcat) {
+            const bool same = stands_for(first) == stands_for(second) && first.known != kNoReg;
+            what.crosses = !same || (!f_.shortest && (first.declared_far || second.declared_far));
+        }
+        const bool pushed = one ? load_sides(first, nullptr, false)
+                            : copies ? load_sides(first, &second, false) : load_sides(second, &first, what.crosses);
+        if (counts) {
+            if (count.kind != Operand::Kind::None) move_word(CX, count);
+        } else move_word(CX, immediate(0xFFFF));
+        if (fills) {
+            if (e.arguments[1]->op == Op::Constant) move_word(AX, filler);
+            else emit(Mop::Mov, 1, in(AX, Operand::Part::Low), filler).whole = true;
+            if (e.arguments[1]->op != Op::Constant) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));   // (both halves of the word)
+        } else if (!counts) emit(Mop::Xor, 2, in(AX), in(AX));
+        out_.code.push_back(what);
+        if (pushed) emit(Mop::Pop, 2, in(DS));
     }
 
     // --- statements ---
