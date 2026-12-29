@@ -15,8 +15,10 @@ bool has_own_stack_segment(std::string_view microsoft_switches) {
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW; no __WATCOMC__: headers ask it for what Microsoft C has a word for, such as _fastcall)
     std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
+    bool says_how_to_optimize = false;
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
+        says_how_to_optimize = says_how_to_optimize || f.starts_with('O');
         if (f.starts_with('A')) {
             const std::string_view model = f.substr(0, 2);
             out.push_back(model == "AS" ? "-ms" : model == "AM" ? "-mm" : model == "AC" ? "-mc" : model == "AL" ? "-ml" : "-mm");
@@ -38,6 +40,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
     }
+    if (!says_how_to_optimize) out.emplace_back("-od");   // (without any /O Visual C++ 1.52c does not optimize)
     return out;
 }
 

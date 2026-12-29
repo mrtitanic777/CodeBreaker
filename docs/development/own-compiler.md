@@ -151,9 +151,24 @@ prove it.
 
 Visual C++ 1.52c has a second code generator, `Q23.EXE`, for `/f` and `/Od`. It ends functions with a jump to the next instruction (`E9 00 00`) before
 `pop di; pop si`. `TWAIN.DLL` has that 212 times, `TWUNK_16.EXE` 136 and `CTL3DV2.DLL` 47; the other files with these entries, but for 2 in `STDOLE.TLB`, not once.
-WinCompiler does not follow it yet.
+WinCompiler follows it in `quick.cpp`, see below.
 
 Files CodeBreaker rebuilt itself must not be taken for originals: they hold `mov bp,sp` as `89 E5`, Microsoft's as `8B EC`.
+
+## Code that is not optimized
+
+With `/Od`, and without any `/O` at all, `generate` hands the tree to `quick_code` (`quick.cpp`). It follows `Q23.EXE`, whose rules were measured from what it
+writes; it has not been read. The tree is walked once, statement by statement. Variables are in the frame (words of the `register` class in SI and DI), values in
+registers until something else needs those, and then in new words of the frame, so it never runs out of registers. `quick_order.cpp` puts the test of a loop at its
+bottom; the front end gives each switch a label at its end, where its tests stand, and a jump past each `else`. `quick_frame.cpp` makes the frame, the entry and the
+exit and, for the 80386 alone, goes over the code once more. The machine code is written by the encoder of the other generator.
+
+Not as Microsoft's:
+
+- The order of the variables in the frame is that of their declaration. Microsoft's depends on where in the compiler's memory each name was put when the file was read.
+- The segment of a far variable is a number in the instruction, not a word of `CONST`.
+- `/Od` with `/Oi` or `/f-`, for which Microsoft C uses its other generator without optimization.
+- Which jumps are short with `/G3`: ours are all that can be.
 
 ## Longs with `/G3`
 
