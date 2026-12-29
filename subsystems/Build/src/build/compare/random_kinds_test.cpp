@@ -66,3 +66,9 @@ CB_TEST("random_kinds.ends_that_are_nearly_the_same", [] {
         CB_CHECK_EQ(run::wrong_in(run::random_kind(seed, run::Kind::Endings, 4), 4, "/O1", run::MadeBy::OwnFront, folder.path()), std::string());
     }
 });
+
+// A goto past the test of a switch that nothing comes back to: its cases are left out, and the generator looked for them.
+CB_TEST("random_kinds.a_switch_whose_test_is_not_come_to", [] {
+    const cb::fs::ScopedTempDir folder("cbkind");
+    CB_CHECK_EQ(run::wrong_in(run::random_kind(2080, run::Kind::Jumps, 4), 4, "/O2", run::MadeBy::OwnFront, folder.path()), std::string());
+});

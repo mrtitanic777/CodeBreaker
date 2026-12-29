@@ -206,7 +206,13 @@ private:
         }
         case StatementKind::While: case StatementKind::DoWhile: strip(static_cast<WhileStatement*>(s)->body); break;
         case StatementKind::For: strip(static_cast<ForStatement*>(s)->body); break;
-        case StatementKind::Switch: strip(static_cast<SwitchStatement*>(s)->body); break;
+        case StatementKind::Switch: {
+            // (a goto may lead past the test, to where no case is come to: the test then leads nowhere)
+            auto* const w = static_cast<SwitchStatement*>(s);
+            std::erase_if(w->cases, [&](const CaseStatement* c) { return !reached_.contains(c); });
+            strip(w->body);
+            break;
+        }
         case StatementKind::Case: case StatementKind::Default: strip(static_cast<CaseStatement*>(s)->body); break;
         case StatementKind::Label: strip(static_cast<LabelStatement*>(s)->body); break;
         case StatementKind::TryExcept: {
