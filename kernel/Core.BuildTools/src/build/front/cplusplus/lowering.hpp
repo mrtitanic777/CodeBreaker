@@ -193,6 +193,8 @@ private:
     FunctionDeclaration* whole_destructor(const ClassDeclaration& c); // the virtual bases as well
     FunctionDeclaration* closure(FunctionDeclaration& constructor, bool of_copies);
     FunctionDeclaration* thunk(const VirtualEntry& entry, FunctionDeclaration& to);
+    CompoundStatement* jump_with_arguments(const VirtualEntry& entry, FunctionDeclaration& to,
+                                           const FunctionType& type);
     Expression* virtual_call(const FunctionDeclaration& f, const Type* as);
     FunctionDeclaration* library_function(const char* name, const Type* result, std::vector<QualifiedType> parameters,
                                           Convention convention, Distance distance = Distance::Default);

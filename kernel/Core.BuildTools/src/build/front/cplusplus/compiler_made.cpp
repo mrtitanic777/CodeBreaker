@@ -429,6 +429,42 @@ FunctionDeclaration* Lowering::closure(FunctionDeclaration& constructor, bool of
     return f;
 }
 
+// The same for a function with `...`: nobody knows how many arguments there are, so `this` is changed where it lies,
+// nearest to the return address, and the function is jumped to.
+CompoundStatement* Lowering::jump_with_arguments(const VirtualEntry& entry, FunctionDeclaration& to,
+                                                 const FunctionType& type) {
+    auto* const code = unit_.arena.make<AssemblyStatement>();
+    const auto add = [&](std::string text) { code->lines.emplace_back().text = std::move(text); };
+    if (unit_.target.is_16()) {
+        const auto* const self = static_cast<const PointerType*>(type.parameters.front().type);
+        const bool is_far = unit_.target.of_data(self->to.qualifiers.distance) != Distance::Near;
+        const std::string place =
+            std::format("ptr ss:[bx+{}]", unit_.target.of_code(type.distance) == Distance::Far ? 4 : 2);
+        add("mov bx, sp");
+        if (entry.displacement) {
+            add((is_far ? "les bx, dword " : "mov bx, word ") + place);
+            add(std::format("mov ax, word ptr {}[bx{:+}]", is_far ? "es:" : "", *entry.displacement));
+            if (entry.adjust != 0) add(std::format("add ax, {}", entry.adjust));
+            add("mov bx, sp");
+            add("sub word " + place + ", ax");
+        } else {
+            add(std::format("sub word {}, {}", place, entry.adjust));
+        }
+    } else if (entry.displacement) {
+        add("mov ecx, dword ptr [esp+4]");
+        add(std::format("sub ecx, dword ptr [ecx{:+}]", *entry.displacement));
+        if (entry.adjust != 0) add(std::format("sub ecx, {}", entry.adjust));
+        add("mov dword ptr [esp+4], ecx");
+    } else {
+        add(std::format("sub dword ptr [esp+4], {}", entry.adjust));
+    }
+    const std::string jump = "jmp ", name = "target";
+    AssemblyLine& last = code->lines.emplace_back();
+    last.text = jump + name;
+    last.uses.push_back({static_cast<std::uint32_t>(jump.size()), static_cast<std::uint32_t>(last.text.size()), &to});
+    return c_.compound({code});
+}
+
 // The way into a virtual function from the table of another base: `this` is brought to what the function expects.
 FunctionDeclaration* Lowering::thunk(const VirtualEntry& entry, FunctionDeclaration& to) {
     std::string name;
@@ -445,10 +481,15 @@ FunctionDeclaration* Lowering::thunk(const VirtualEntry& entry, FunctionDeclarat
     if (known != nullptr) return known;
     const Header h =
         entry.function == &to ? header_of(to) : Header{.type = to.function_type(), .self_last = unit_.target.is_16()};
-    if (h.type->variadic) throw std::runtime_error("a thunk of a function with '...'");
     FunctionType type = *h.type;
     FunctionDeclaration* const f = own_function(name, type, true);
     known = f;
+    if (type.variadic) {
+        f->attributes.is_naked = true;
+        f->options.checks_stack = false;
+        f->body = jump_with_arguments(entry, to, type);
+        return f;
+    }
     std::vector<ParameterDeclaration*> all;
     for (const QualifiedType& p : type.parameters) all.push_back(parameter(c_, *f, "__a", p.type));
     ParameterDeclaration* const it = h.self_last ? all.back() : all.front();

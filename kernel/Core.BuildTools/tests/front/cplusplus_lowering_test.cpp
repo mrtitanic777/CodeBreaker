@@ -256,3 +256,18 @@ CB_TEST("front_cplusplus_lowering.the_new_nobody_declared_is_always_cdecl", [] {
                 names += *f->link_name + " ";
     CB_CHECK_EQ(names, "??2@YAPAXI@Z ??3@YAXPAX@Z ");
 });
+
+CB_TEST("front_cplusplus_lowering.a_thunk_with_an_ellipsis_leaves_the_arguments_where_they_are", [] {
+    const char* const source =
+        "struct A { int a; virtual int f(int n, ...); }; struct B { int b; virtual int f(int n, ...); };\n"
+        "struct C : A, B { int f(int n, ...); }; int C::f(int n, ...) { return n; } C c;\n"
+        "struct D : virtual A { D(); int f(int n, ...); }; D::D() {} int D::f(int n, ...) { return n; }";
+    const Reading r(source, target_of(1000), true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string moved = made(r, "?f@C@@W7AAHHZZ"), found = made(r, "?f@D@@$4PPPPPPPM@A@AAHHZZ");
+    CB_CHECK(moved.find("sub dword ptr [esp+4], 8; jmp target;") != std::string::npos);
+    CB_CHECK(
+        found.find("mov ecx, dword ptr [esp+4]; sub ecx, dword ptr [ecx-4]; mov dword ptr [esp+4], ecx; jmp target;") !=
+        std::string::npos);
+    for (const int version : {800, 900, 1000}) CB_CHECK_EQ(through_the_generators(source, version), "a.cpp\n");
+});
