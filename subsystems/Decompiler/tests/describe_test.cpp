@@ -518,6 +518,8 @@ CB_TEST("decompile.describe.the_argument_words_read_as_bytes", [] {
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8A, 0x4E, 0x08, 0xFF, 0x76, 0x08, 0xC9, 0xCB}), 0, true), 0u);
     // ... lea ax, [bp+6] / mov cl, [bp+8]
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8D, 0x46, 0x06, 0x8A, 0x4E, 0x08, 0xC9, 0xCB}), 0, true), 0u);
+    // ... mov [bp+di-20h], al: an array among the locals reaches no argument
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0x20, 0, 0, 0x8A, 0x46, 0x06, 0x88, 0x43, 0xE0, 0xC9, 0xCB}), 0, true), 1u);
     // no frame
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0x8A, 0x4E, 0x08, 0xCB}), 0, true), 0u);
 });

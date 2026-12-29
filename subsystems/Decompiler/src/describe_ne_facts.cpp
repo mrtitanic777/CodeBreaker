@@ -1975,7 +1975,8 @@ std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far
                     if (o.kind != OperandKind::Memory || register_name16(o.base) != "bp") continue;
                     if (!framed) return 0;
                     const std::int64_t place = static_cast<std::int16_t>(o.disp & 0xFFFF) - first;
-                    if (o.index != 0) return 0;   // (an array in the frame, walked: it may reach them)
+                    if (o.index != 0 && place < -first) continue;   // (an array among its locals: NETDI's 35:1F40, a drive's letter before a path)
+                    if (o.index != 0) return 0;   // (one in the frame above them, walked: it may reach them)
                     const std::int64_t size = eq_any(i->mn, {"les", "lds"}) ? 4 : o.size;
                     if (place + std::max<std::int64_t>(size, 1) <= 0 && i->mn != "lea") continue;
                     if (place < 0 && i->mn == "lea") continue;   // (a local's)
