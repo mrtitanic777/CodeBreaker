@@ -122,6 +122,18 @@ Expression* Cplusplus::without_object(Parser& p, const Found& found, std::uint32
         if (--before == 0) return nullptr;
         p.rewind(before - 1);
         const TokenKind kind = p.peek().kind;
+        if (p.at(Mark::RightParenthesis)) { // (a type) &A::k
+            int open = 0;
+            for (std::uint32_t at_bracket = before - 1;; --at_bracket) {
+                p.rewind(at_bracket);
+                open += p.at(Mark::RightParenthesis) ? 1 : p.at(Mark::LeftParenthesis) ? -1 : 0;
+                if (open == 0 || at_bracket == 0) break;
+            }
+            const bool is_cast = open == 0 && p.starts_type(1);
+            p.rewind(here);
+            if (is_cast) return nullptr;
+            p.rewind(before - 1);
+        }
         const bool is_operand = p.at_name() || p.at(Word::This) || p.at(Mark::RightParenthesis) ||
                                 p.at(Mark::RightBracket) || kind == TokenKind::Number || kind == TokenKind::Character;
         p.rewind(here);

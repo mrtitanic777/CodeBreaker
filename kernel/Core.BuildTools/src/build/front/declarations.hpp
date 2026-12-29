@@ -251,6 +251,8 @@ struct ClassDeclaration : Declaration {
     std::vector<FunctionDeclaration*> vtable;   // of its first base's and its own virtual functions
     Inheritance inheritance = Inheritance::Unspecified;     // in the body: as its bases are listed
     bool inheritance_is_fixed = false;      // it was said, or a pointer to a member of it was made in its body
+    bool inheritance_is_said = false;       // by __single_inheritance and so on, /vmg or #pragma pointers_to_members
+    bool has_displacements = true;          // #pragma vtordisp, where it is defined
     Distance distance = Distance::Default;  // class _far C: what leads to one without a word of its own is far
 
     // What it has, for the members that are made when nobody writes them.

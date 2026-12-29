@@ -148,6 +148,8 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
     bool is_forbidden = false;      // /Od was there
     bool is_for_linker = false;        // /O1 or /O2 was
     std::optional<int> inline_level;    // /Ob was
+    bool is_general = false;            // /vmg was: without it the others say nothing
+    MemberPointers general = MemberPointers::Any;
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
         if (start == std::string_view::npos) break;
@@ -161,6 +163,14 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         case 'G': code_switch(t, rest); break;
         case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker, inline_level); break;
         case 'N': t.is_rebuild |= rest == "F"; break;
+        case 'v':
+            if (rest == "mb") is_general = false;
+            if (rest == "mg") is_general = true;
+            if (rest == "ms") general = MemberPointers::Single;
+            if (rest == "mm") general = MemberPointers::Multiple;
+            if (rest == "mv") general = MemberPointers::Any;
+            if (rest == "d0" || rest == "d1") t.without_displacements = rest == "d0";
+            break;
         case 'F':
             if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
             else if (rest == "Pi") t.floats = Floats::Emulated;
@@ -176,6 +186,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         }
     }
     if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
+    if (is_general) t.member_pointers = general;
     t.joins_texts = t.pools_texts || t.is_rebuild;
     t.gives_registers = !t.is_rebuild || (t.is_shortest && t.favours_size);
     t.inline_level = t.is_rebuild ? 0 : inline_level.value_or(t.inline_level);

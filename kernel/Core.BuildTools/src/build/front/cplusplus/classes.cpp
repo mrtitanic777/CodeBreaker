@@ -127,7 +127,7 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
     }
     if (inheritance != Inheritance::Unspecified && !c->is_defined) {
         c->inheritance = inheritance;
-        c->inheritance_is_fixed = true;
+        c->inheritance_is_fixed = c->inheritance_is_said = true;
     }
     if (m.qualifiers.distance != Distance::Default) c->distance = m.qualifiers.distance;
     add(c->attributes, m.attributes);
@@ -205,6 +205,7 @@ void Cplusplus::take_distance_of_bases(ClassDeclaration& c) {
 void Cplusplus::read_class(Parser& p, ClassDeclaration& c) {
     c.is_being_defined = true;
     c.packing = p.packing();
+    c.has_displacements = unit_.has_displacements;
     ++classes_;
     Scope* const declared_in = std::exchange(declared_in_, nullptr);
     Scope* const declared_from = std::exchange(declared_from_, nullptr);
@@ -254,6 +255,7 @@ void Cplusplus::finish_class(Parser&, ClassDeclaration& c) {
     if (!c.has_destructor)
         if (FunctionDeclaration* const f = destructor_of(c)) c.in_order.push_back(f);
     lay_out(c, unit_.types);
+    check_member_pointers(c, c.at);
     // (Visual C++ 4.0 only says so where an object is made)
     if (unit_.target.version < 1000 && needs_first_values(c)) {
         const char* const key = c.key == ClassKey::Union ? "union" : c.key == ClassKey::Class ? "class" : "struct";
@@ -552,13 +554,15 @@ bool means_the_same_call(const Unit& unit, const FunctionDeclaration& f, const F
     if (before.is_interrupt || now.is_interrupt) return true;
     const bool is_member = f.of != nullptr;
     const bool class_says_it = is_member && f.of->attributes.is_export;
-    if (unit.target.is_16() && !class_says_it && unit.target.of_code(before.distance) != unit.target.of_code(now.distance))
+    if (unit.target.is_16() && !class_says_it &&
+        unit.target.of_code(before.distance) != unit.target.of_code(now.distance))
         return false;
-    if (is_member) return unit.target.is_16() || now.convention == Convention::Default || now.convention == before.convention;
+    if (is_member)
+        return unit.target.is_16() || now.convention == Convention::Default || now.convention == before.convention;
     return convention_of(unit, before, f.name) == convention_of(unit, now, f.name);
 }
 
-}  // namespace
+} // namespace
 
 FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s, const Declarator& d) {
     in_first_value_.reset();
@@ -850,6 +854,7 @@ void Cplusplus::read_declaration(Parser& p) {
 bool Cplusplus::external_declaration(Parser& p) {
     in_first_value_.reset();
     declared_in_ = declared_from_ = nullptr;
+    check_member_pointers(p.peek().at);
     means(p);
     if (read_linkage(p)) return true;
     if (p.at(Word::Namespace)) return read_namespace(p), true;

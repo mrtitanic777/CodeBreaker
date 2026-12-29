@@ -196,7 +196,7 @@ bool needs_displacement(const ClassDeclaration& c, const ClassDeclaration& virtu
         if (const VirtualBasePlace* const p = place_of(*class_of(b), &virtual_base);
             p != nullptr && p->has_displacement)
             return true;
-    if (!c.has_constructor && !c.has_destructor) return false;
+    if (!c.has_displacements || (!c.has_constructor && !c.has_destructor)) return false;
     bool found = false;
     // (only what is in its own tables: a virtual base of its own has a word itself)
     visit_part(virtual_base, [&](const ClassDeclaration& part) {
