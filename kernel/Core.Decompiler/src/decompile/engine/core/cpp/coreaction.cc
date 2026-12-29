@@ -3656,6 +3656,8 @@ bool ActionMarkImplied::checkImpliedCover(Funcdata &data,Varnode *vn)
     if (defvn->isConstant()) continue;
     if (data.getMerge().inflateTest(defvn,vn->getHigh()))	// Test for intersection
       return false;
+    if (data.getMerge().changedWithin(defvn,*vn->getCover()))	// CodeBreaker: ... with what a call does to the variable read, seen by nobody
+      return false;
   }
   return true;
 }

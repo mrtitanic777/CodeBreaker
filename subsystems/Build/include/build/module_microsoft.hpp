@@ -72,6 +72,8 @@ struct ImportedModule {
 // A COFF object that holds the import table: a slot for each import (`__imp__CloseHandle@4`), and for the symbols in `called` a jump
 // through theirs.
 Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<std::string>& called);
+// Several objects as one: every section, symbol and relocation of each, in their order.
+Bytes join_objects(const std::vector<Bytes>& objects);
 
 // Resources as a 32-bit .RES file, each as its own bytes.
 Bytes resource_file(const std::vector<formats::resources::Resource>& all);

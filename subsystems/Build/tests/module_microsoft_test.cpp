@@ -52,6 +52,13 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    fld qword [ebp - 0x8]", "    fld QWORD PTR [ebp - 8h]"},
         {"    imul esi, dword [bp + di + 0x74], 0x10", "    db 67h\r\n    imul esi, DWORD PTR [ebx + 74h], 10h"},
         {"    int3", "    int 3"},
+        {"    aam 2", "    db 0D4h, 2"},
+        {"    aam", "    aam"},
+        {"    movzx dx, word [ebp - 0x4]", "    db 66h\r\n    movzx edx, WORD PTR [ebp - 4h]"},
+        {"    movzx edx, word [ebp - 0x4]", "    movzx edx, WORD PTR [ebp - 4h]"},
+        {"    movsx dx, byte [ebp - 0x4]", "    movsx dx, BYTE PTR [ebp - 4h]"},
+        {"    movups xmm2, oword [ecx]", "    db 0Fh\r\n    adc BYTE PTR [ecx], dl"},
+        {"    movups oword [ecx], xmm2", "    db 0Fh\r\n    adc DWORD PTR [ecx], edx"},
         {"    org $-0x2", "    org $-2h"},
         {"L7eca1588:", "L7eca1588:"},
     };
@@ -113,6 +120,31 @@ CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {
             CB_CHECK(raw[12] == 6 && raw[15] == 0x80);
         }
         if (s.name == ".text") CB_CHECK(raw.size() == 6 && raw[0] == 0xFF && raw[1] == 0x25 && o.relocations(s).size() == 1);
+    }
+});
+
+// Microsoft's old linkers break at some 355 objects.
+CB_TEST("build.module_microsoft.two_objects_as_one", [] {
+    const cb::Bytes first = microsoft::import_object({{"KERNEL32.dll", {{"CloseHandle", 12, {"_CloseHandle@4"}}}}}, {"_CloseHandle@4"});
+    const cb::Bytes second = microsoft::import_object({{"USER32.dll", {{"GetClientRect", 7, {"_GetClientRect@8"}}}}}, {"_GetClientRect@8"});
+    const cb::Bytes both = microsoft::join_objects({first, second});
+    const coff::Object o = coff::Object::parse(both), a = coff::Object::parse(first), b = coff::Object::parse(second);
+    CB_CHECK_EQ(o.sections().size(), a.sections().size() + b.sections().size());
+    CB_CHECK_EQ(o.symbols().size(), a.symbols().size() + b.symbols().size());
+    if (o.sections().size() != a.sections().size() + b.sections().size() || o.symbols().size() != a.symbols().size() + b.symbols().size()) return;
+    for (std::size_t n = 0; n < o.sections().size(); ++n) {
+        const bool later = n >= a.sections().size();
+        const coff::Object& from = later ? b : a;
+        const coff::Section& was = from.sections()[later ? n - a.sections().size() : n];
+        CB_CHECK(std::ranges::equal(o.raw_data(o.sections()[n]), from.raw_data(was)));
+        const auto now = o.relocations(o.sections()[n]), before = from.relocations(was);
+        CB_CHECK_EQ(now.size(), before.size());
+        for (std::size_t k = 0; k < std::min(now.size(), before.size()); ++k) {
+            const auto& there = o.symbols()[now[k].symbol];
+            const auto& here = from.symbols()[before[k].symbol];
+            CB_CHECK(there && here && there->name == here->name && there->value == here->value && now[k].offset == before[k].offset && now[k].type == before[k].type);
+            if (there && here && here->sec > 0) CB_CHECK_EQ(there->sec, here->sec + (later ? static_cast<int>(a.sections().size()) : 0));
+        }
     }
 });
 

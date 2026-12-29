@@ -142,6 +142,18 @@ bool Win32Lane::gives_memory(std::string_view import) {
     return names.contains(text::lower(import));
 }
 
+std::int64_t Win32Lane::fills(std::string_view import, std::int64_t argument) {
+    struct Filled {
+        std::int64_t argument, dwords;
+    };
+    static const std::map<std::string, Filled, std::less<>> structures = {
+        {"getclientrect", {1, 4}},  {"getwindowrect", {1, 4}},  {"getupdaterect", {1, 4}},        {"getclipbox", {1, 4}},           {"getcursorpos", {0, 2}},  {"clienttoscreen", {1, 2}},
+        {"screentoclient", {1, 2}}, {"mapwindowpoints", {2, 2}}, {"gettextextentpointa", {3, 2}}, {"gettextextentpoint32a", {3, 2}}, {"getsystemtime", {0, 4}}, {"getlocaltime", {0, 4}}};
+    const std::size_t dot = import.find_last_of(".!");
+    const auto it = structures.find(text::lower(dot == std::string_view::npos ? import : import.substr(dot + 1)));
+    return it != structures.end() && it->second.argument == argument ? it->second.dwords : 0;
+}
+
 guided::Input Win32Lane::to_guided(const Vector& v) {
     guided::Input g;
     for (const std::int64_t a : v.args) g.args.push_back(static_cast<std::uint64_t>(a));

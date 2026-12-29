@@ -1014,6 +1014,28 @@ CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {
     CB_CHECK_EQ(dt_has(text, "(int2)a2->f_9 == -1") || dt_has(text, "a2->f_9 == 0xffff") ? string() : text, string());
 });
 
+// MPLAYER's 411120: a rectangle's bottom kept in a register while the same rectangle is filled anew. Nothing reads what the second call left there, and the C took
+// the bottom from the rectangle after it: two lines were drawn in another window's place.
+CB_TEST("decompile.decompiler.a_field_kept_over_a_call_that_fills_the_structure_again_is_a_variable", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // int r[4]; f(r); b = r[3] - 1Ah; g(b); f(r); g(b + 1); return r[0];
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x53, 0x8D, 0x45, 0xF0, 0x50, 0xE8, 0xF0, 0x0F, 0, 0, 0x8B, 0x5D, 0xFC, 0x83, 0xEB, 0x1A, 0x53, 0xE8, 0xE4, 0x1F, 0, 0,
+                            0x8D, 0x45, 0xF0, 0x50, 0xE8, 0xDB, 0x0F, 0, 0, 0x43, 0x53, 0xE8, 0xD4, 0x1F, 0, 0, 0x8B, 0x45, 0xF0, 0x5B, 0xC9, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nX\t10001000\tfills\t4\nX\t10002000\tdraws\t4\nbytes\t10000000\t" +
+                                          cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t32\nF\t10000000\tasks\t0\t__cdecl\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const std::size_t again = text.find("fills(", text.find("fills(") + 1), drawn = text.find("draws(", again == string::npos ? 0 : again);
+    CB_CHECK(again != string::npos && drawn != string::npos);
+    CB_CHECK_EQ(text.substr(drawn, text.find(';', drawn) - drawn).find("Stack_") == string::npos ? string() : text, string());
+});
+
 // RICHED32's sub_0140C5: a local compared with its sign, one byte of which is used on its own later. It is declared a word of no known kind, unsigned in C, and
 // without its cast it was never below 0: after Enter the text lost its font.
 CB_TEST("decompile.decompiler.a_local_declared_without_sign_is_compared_with_it", [] {

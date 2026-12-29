@@ -564,6 +564,30 @@ std::optional<std::string> short_address(std::string_view code) {
 
 }  // namespace
 
+namespace {
+
+// Instructions MASM 6.11 does not know or gives no such operands, by bytes in front of one it does: "" for all others.
+std::string by_another(std::string_view mnemonic, const std::vector<std::string_view>& o) {
+    if ((mnemonic == "aam" || mnemonic == "aad") && o.size() == 1) return std::format("    db {}, {}", mnemonic == "aam" ? "0D4h" : "0D5h", expression(o[0]));   // (a base other than ten)
+    if (o.size() != 2) return {};
+    // A word from a word: the longer register's instruction, which has the same bytes, behind the prefix 66h.
+    if ((mnemonic == "movzx" || mnemonic == "movsx") && o[0].size() == 2 && o[0][1] != 'l' && o[0][1] != 'h' && (o[1].starts_with("word ") || (o[1].size() == 2 && o[1][1] != 'l' && o[1][1] != 'h')))
+        return std::format("    db 66h\r\n    {} e{}, {}", mnemonic, o[0], operand(mnemonic, o[1]));
+    // 0F 10 and 0F 11 (data among the code that reads as them): 10 and 11 alone are `adc`, their operands written the same way.
+    if (mnemonic == "movups") {
+        static constexpr std::array<std::string_view, 8> kBytes = {"al", "cl", "dl", "bl", "ah", "ch", "dh", "bh"}, kWords = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
+        const bool load = o[0].starts_with("xmm");
+        const std::string_view reg = load ? o[0] : o[1], memory = load ? o[1] : o[0];
+        const std::size_t open = memory.find('[');
+        if (reg.size() != 4 || !reg.starts_with("xmm") || reg[3] < '0' || reg[3] > '7' || open == std::string_view::npos) return {};
+        const auto n = static_cast<std::size_t>(reg[3] - '0');
+        return "    db 0Fh\r\n    adc " + operand("adc", (load ? "byte " : "dword ") + std::string(memory.substr(open))) + ", " + std::string(load ? kBytes[n] : kWords[n]);
+    }
+    return {};
+}
+
+}  // namespace
+
 std::string masm_line(std::string_view line) {
     const std::string_view code = without_comment(line);
     if (const std::optional<std::string> same = short_address(code); same && !text::trim(code).starts_with("db ")) return "    db 67h\r\n" + masm_line(*same);
@@ -586,6 +610,7 @@ std::string masm_line(std::string_view line) {
     if (mnemonic == "org") return out + "org " + expression(rest);
     if (mnemonic == "int3") return out + "int 3";
     if (mnemonic.ends_with("_")) mnemonic.remove_suffix(1);   // (`mov_ eax, ecx`: the way round Microsoft's tools write it, which is MASM's own)
+    if (const std::string other = by_another(mnemonic, operands_of(rest)); !other.empty()) return other;
     std::vector<std::string> operands;
     for (const std::string_view o : operands_of(rest)) operands.push_back(operand(mnemonic, o));
     // (NASM lets the arithmetic of the floating-point stack leave its top unsaid)
@@ -772,6 +797,62 @@ Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<s
 }
 
 // The build's .rc as Microsoft's resource compiler reads it: there the quotes around a name or a kind are part of it.
+Bytes join_objects(const std::vector<Bytes>& objects) {
+    constexpr std::size_t kHead = 20, kSection = 40, kSymbol = 18, kFix = 10;
+    constexpr std::uint8_t kFile = 103;
+    const auto word16 = [](ByteView b, std::size_t at) { return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8; };
+    const auto set16 = [](Bytes& b, std::size_t at, std::uint32_t v) {
+        b[at] = static_cast<std::uint8_t>(v);
+        b[at + 1] = static_cast<std::uint8_t>(v >> 8);
+    };
+    std::size_t count = 0;
+    for (const Bytes& o : objects) count += word16(o, 2);
+    Bytes heads, contents, symbols, strings(4);
+    const std::size_t first = kHead + kSection * count;   // (where the contents begin)
+    std::uint32_t sections = 0;
+    for (const Bytes& o : objects) {
+        const ByteView all(o);
+        const std::uint32_t own = word16(o, 2), table = word32(o, 8), entries = word32(o, 12);
+        const auto symbols_before = static_cast<std::uint32_t>(symbols.size() / kSymbol), strings_before = static_cast<std::uint32_t>(strings.size() - 4);
+        for (std::uint32_t n = 0; n < own; ++n) {
+            const std::size_t from = kHead + word16(o, 16) + kSection * n;
+            Bytes head(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(from + kSection));
+            const std::uint32_t size = word32(head, 16), raw = word32(head, 20), fixes = word32(head, 24), many = word16(head, 32);
+            if (raw != 0 && size != 0) {
+                set32(head, 20, static_cast<std::uint32_t>(first + contents.size()));
+                append(contents, all.subspan(raw, size));
+            }
+            set32(head, 28, 0), set16(head, 34, 0);   // (line numbers)
+            if (many != 0) {
+                set32(head, 24, static_cast<std::uint32_t>(first + contents.size()));
+                const std::size_t at = contents.size();
+                append(contents, all.subspan(fixes, kFix * many));
+                for (std::uint32_t k = 0; k < many; ++k) set32(contents, at + kFix * k + 4, word32(contents, at + kFix * k + 4) + symbols_before);
+            }
+            append(heads, head);
+        }
+        const std::size_t start = symbols.size();
+        append(symbols, all.subspan(table, kSymbol * entries));
+        for (std::uint32_t n = 0; n < entries; ++n) {
+            const std::size_t at = start + kSymbol * n;
+            if (word32(symbols, at) == 0) set32(symbols, at + 4, word32(symbols, at + 4) + strings_before);
+            if (const std::uint32_t section = word16(symbols, at + 12); section != 0 && section < 0x8000) set16(symbols, at + 12, section + sections);
+            if (symbols[at + 16] == kFile) set32(symbols, at + 8, 0);   // (where the next one is)
+            n += symbols[at + 17];
+        }
+        const std::size_t texts = table + kSymbol * entries;
+        if (texts + 4 <= all.size() && word32(o, texts) > 4) append(strings, all.subspan(texts + 4, word32(o, texts) - 4));
+        sections += own;
+    }
+    set32(strings, 0, static_cast<std::uint32_t>(strings.size()));
+    Bytes out(kHead);
+    set16(out, 0, coff::kI386), set16(out, 2, sections);
+    set32(out, 8, static_cast<std::uint32_t>(first + contents.size()));
+    set32(out, 12, static_cast<std::uint32_t>(symbols.size() / kSymbol));
+    for (const Bytes* part : {&heads, &contents, &symbols, &strings}) append(out, *part);
+    return out;
+}
+
 std::string resource_script(std::string_view text) {
     std::vector<std::string> out;
     int depth = 0;
@@ -900,6 +981,7 @@ struct Data {
 Data data_for(std::string_view source, const formats::pe::Image& original, const std::set<std::string>& used, bool has_int64) {
     std::string whole = c_text(source, has_int64);
     whole = text::replace_all(text::replace_all(whole, " __based(__segname(\"CODEBREAKER_SHARED\"))", ""), " __based(__segname(\"_CODE\"))", "");
+    whole = text::replace_all(whole, "(void *)sub_", "(void *)&sub_");   // (one whose convention cannot be said is an object of no known type to these compilers)
     Data out;
     std::vector<std::string> parts;
     for (std::size_t from = 0; from < whole.size();) {
@@ -1375,7 +1457,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     }
     const formats::pe::OptionalHeader asked = original.optional_header();
     static constexpr std::array<std::string_view, 4> kSubsystems = {"NATIVE", "NATIVE", "WINDOWS", "CONSOLE"};
-    // The old linkers break ("INTERNAL ERROR") at some 355 objects: of a module with more, neighbouring pieces of instructions are assembled as one.
+    // The old linkers break ("INTERNAL ERROR") at some 355 objects: of a module with more, neighbouring pieces of instructions are assembled as one, and what is
+    // still beside each other after that is put into one object (join_objects).
     constexpr std::size_t kObjects = 300, kTogether = 32;
     std::vector<std::string> objects;
     std::vector<std::vector<std::size_t>> joined;
@@ -1399,6 +1482,16 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     if (!made.problems.empty()) return made;
     for (std::size_t n = 0, group = 0; n < objects.size(); ++n)
         if (objects[n].empty()) objects[n] = std::format("j{:04}.obj", group++);
+    if (objects.size() > kObjects) {
+        std::vector<std::string> fewer;
+        for (std::size_t n = 0; n < objects.size(); n += kTogether) {
+            std::vector<Bytes> several;
+            for (std::size_t k = n; k < std::min(n + kTogether, objects.size()); ++k) several.push_back(fs::read_file(folder / objects[k]));
+            fewer.push_back(std::format("k{:04}.obj", fewer.size()));
+            fs::write_file(folder / fewer.back(), join_objects(several));
+        }
+        objects = std::move(fewer);
+    }
 
     std::vector<std::string> link = {"-NOLOGO", "-DEF:m.def", "-NODEFAULTLIB", "-MAP:m.map", std::format("-OUT:{}", b.name), std::format("-BASE:0x{:x}", base)};
     link.push_back(std::format("-SUBSYSTEM:{},{}.{}", kSubsystems[std::min<std::size_t>(asked.subsystem, 3)], asked.subsystem_version.major, asked.subsystem_version.minor));

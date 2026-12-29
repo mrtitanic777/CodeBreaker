@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A value read before a call keeps that value in the C** (2026-12-28): a field of a structure that a later call fills again, such as a window's size asked for
+  twice, was read after the call where the program had read it before. Two lines of the window of Windows 95's `MPLAYER.EXE` were missing for it. The check of 32-bit
+  programs now fills such structures with other values at each call, so C with that fault is not taken. `build --microsoft` links programs of many functions,
+  where Microsoft's old linkers stopped with an internal error.
 - **The machines of a Windows 95 test can be watched** (2026-12-28): with `CB_MACHINE_WINDOW=1` each shows its screen in a window. The install test waits longer
   for a page of Setup, for a computer without Windows' hypervisor, and keeps the machine's memory at a fault box in the wizard as well.
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a

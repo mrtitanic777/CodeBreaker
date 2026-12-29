@@ -194,6 +194,11 @@ struct Options {
     // The stand-ins each call of which takes off its own count of arguments, as a landing pad does: `pad_count` is asked, with -1 for the pad.
     std::function<bool(const ImportName&)> counted_by_call;
     std::optional<GivenBack> given_back;     // none: only what an import's declaration says it gives back
+    // How many dwords an import fills through its pointer argument of that number (GetClientRect's rectangle: 4), 0 for none. Each call writes others
+    // than the one before (fill_of), as one window's rectangle is not another's.
+    std::function<std::int64_t(const ImportName&, std::int64_t argument)> fills;
+    static constexpr std::int64_t kFilled = 8;   // the most dwords of one structure
+    static constexpr std::uint32_t fill_of(std::int64_t turn, std::int64_t word) { return static_cast<std::uint32_t>(0x40 + 0x35 * turn + 0x17 * word); }
     std::int64_t stub_cleanup = 0;           // bytes a stand-in pops
     AddressRange func;                       // the function: calls into it, and the branch log's range
     AddressRange image;                      // the module image: a call landing outside it is external

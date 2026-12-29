@@ -120,6 +120,7 @@ public:
   void clear(void);
   static void markImplied(Varnode *vn);
   bool inflateTest(Varnode *a,HighVariable *high);
+  bool changedWithin(Varnode *vn,const Cover &cover);	///< May a call within the range change the local variable in memory?
   bool mergeTest(HighVariable *high,vector<HighVariable *> &tmplist);
 
   void mergeOpcode(OpCode opc);

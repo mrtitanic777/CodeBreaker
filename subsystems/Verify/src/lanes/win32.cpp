@@ -432,6 +432,27 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 if (const compare::Difference d = b.err ? compare::Difference::None : compare::first_difference(again, b, no_result); d != compare::Difference::None)
                     return {store::Verdict::Divergent, "reads-what-nothing-gave", limits, std::format("with other values on the stack: {}", compare::reason(d)), false};
             }
+            // ...and a stand-in leaves alone the structure it is asked to fill, or fills it with the same each time: C that takes a field from the structure
+            // after a later call, where the original has kept it from an earlier one, looks right on that. (MPLAYER's two white lines above its buttons.)
+            for (const Vector& v : inputs) {
+                const compare::Fingerprint a = original(v);
+                const bool filled = std::ranges::any_of(a.deps, [](const std::string& call) {
+                    const std::string_view name = std::string_view(call).substr(0, call.find('('));
+                    for (std::int64_t i = 0; i < emulate::native_trace::GivenBack::kArguments; ++i)
+                        if (fills(name, i) > 0) return true;
+                    return false;
+                });
+                if (a.err || !filled) continue;
+                Vector other = v;
+                other.structures = true;
+                const compare::Fingerprint theirs = original(other);
+                if (theirs.err) continue;
+                const compare::Fingerprint ours = rebuilt(other);
+                const std::uint32_t no_result = item.result == Result::Nothing ? 0xFFFFFFFFu : undefined_ret_bits(original, other, theirs);
+                if (const compare::Difference d = ours.err ? compare::Difference::None : compare::first_difference(theirs, ours, no_result);
+                    d != compare::Difference::None)
+                    return {store::Verdict::Divergent, "structure-read-late", limits, std::format("with structures filled anew by each call: {}", compare::reason(d)), false};
+            }
         }
         if (outcome.verdict != store::Verdict::Divergent)
             if (const auto handled = win32::handlers(context, item)) {
