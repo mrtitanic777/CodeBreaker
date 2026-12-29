@@ -629,15 +629,20 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         if (type.distance == Distance::Default) type.distance = before.distance;
         if (type.of_this.distance == Distance::Default) type.of_this.distance = before.of_this.distance;
         f->type = unit_.types.function(type);
+        // The names in a body that was read are those of its own parameters; a later declaration only adds first
+        // values.
+        const bool has_body = f->body != nullptr || p.function() == f;
         for (std::size_t i = 0; i < std::min(f->parameters.size(), d.parameters.size()); ++i) {
-            if (d.parameters[i]->default_value == nullptr)
-                d.parameters[i]->default_value = f->parameters[i]->default_value;
-            else if (f->parameters[i]->default_value != nullptr)
+            Expression*& before_value = f->parameters[i]->default_value;
+            Expression*& now = d.parameters[i]->default_value;
+            if (now != nullptr && before_value != nullptr)
                 unit_.diagnostics.error(
                     d.at, 2572,
                     std::format("'{}' : redefinition of default parameter : parameter {}", name_of(*f), i + 1));
+            if (now == nullptr) now = before_value;
+            if (has_body) before_value = now;
         }
-        f->parameters = d.parameters;
+        if (!has_body) f->parameters = d.parameters;
         if (of == nullptr && s.storage == Storage::Static) f->storage = Storage::Static;
         if (of == nullptr && p.scope() != scope && p.scope()->kind() != ScopeKind::Class &&
             p.scope()->find(d.name) == nullptr)

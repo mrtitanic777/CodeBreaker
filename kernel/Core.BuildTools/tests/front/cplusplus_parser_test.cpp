@@ -228,3 +228,14 @@ CB_TEST("front_cplusplus.casts_of_pointers_to_members", [] {
     CB_CHECK_EQ(numbers(c + "H a = &W::o;"), "2563");
     CB_CHECK_EQ(numbers(c + "typedef void (T::*L)(long); L a = (L)&W::o;"), "2563");
 });
+
+CB_TEST("front_cplusplus.a_declaration_behind_the_definition_leaves_its_parameters", [] {
+    Reading r("int g(int n, int m) { return n - m; } int g(int, int other = 7); int h() { return g(9); }");
+    CB_CHECK_EQ(r.said(), "");
+    const auto* const g = as<FunctionDeclaration>(r.find("g"));
+    CB_CHECK(g != nullptr && g->parameters.size() == 2);
+    if (g == nullptr || g->parameters.size() != 2) return;
+    CB_CHECK(g->parameters[0]->name != nullptr && *g->parameters[0]->name == "n");
+    CB_CHECK(g->parameters[1]->name != nullptr && *g->parameters[1]->name == "m");
+    CB_CHECK(g->parameters[1]->default_value != nullptr);
+});
