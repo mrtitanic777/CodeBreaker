@@ -154,6 +154,7 @@ private:
         f_.framed = function_.options.keeps_frame;
         f_.exact_floats = target_.exact_floats;
         f_.favour_size = function_.options.favour_size;
+        f_.shortest = f_.favour_size && target_.is_shortest;
         LoweredWhole* const kept = out_.get();
         f_.routine = [kept, &unit = unit_](const char* name) { return symbol_in(*kept, {Symbol::Kind::Routine, nullptr, nullptr, unit.arena.name("_" + std::string(name))}); };
         f_.number = [kept](double value, bool is_single) {

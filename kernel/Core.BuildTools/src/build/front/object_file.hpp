@@ -58,6 +58,7 @@ struct ObjectFile {
     };
 
     std::string source;             // the name of the source file
+    bool is_32 = false;             // as_omf: segments of 32 bits, reached in the flat model
     std::vector<Section> sections;
     std::vector<Symbol> symbols;
     std::vector<std::string> libraries;     // searched without being named to the linker

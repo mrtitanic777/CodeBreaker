@@ -44,6 +44,7 @@ std::string_view identity() { return tool_calls::calls().own_compiler; }
 
 std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {
     std::vector<std::string> out = {"/c"};
+    if (target == x86cc::Target::i386) out.emplace_back("/NF");     // (the rebuild links and reads OMF, wcc386's own format)
     bool has_signed_characters = false, has_other_stack = false;
     for (const std::string& s : wcc) {
         if (!s.starts_with('-')) {

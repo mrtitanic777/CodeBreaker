@@ -62,6 +62,7 @@ Words::Words(Arena& arena, const Target& target) {
         if (target.extensions) add({"cdecl", Word::Cdecl});
     } else {
         for (const Spelled& s : kMicrosoft32) microsoft(s);
+        if (target.in_omf) microsoft({"segname", Word::SegmentName});
     }
     if (!target.is_cpp()) return;
     for (const Spelled& s : kCpp) add(s);
