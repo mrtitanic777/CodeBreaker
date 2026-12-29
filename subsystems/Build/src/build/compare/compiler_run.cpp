@@ -38,17 +38,43 @@ constexpr std::string_view kFarGlobals =
     "struct R { int a; long d; int b[5]; int (_far *f)(int); };\nstruct O { char t[7]; };\ntypedef int (_far *FN)(int);\n"
     "int _far h0(int a) { return a + 3; }\nint _far h1(int a) { return g0 ^ a; }\nint _far h2(struct R r, int k) { return r.a + r.b[k & 3] + (int)r.d; }\n"
     "struct R gr = { 5, 70000L, { 1, 2, 3, 4, 5 }, h0 };\nstruct O go = { \"seven.\" };\nFN gf = h1;\n";
+// (what a program with strings has; each array ends with a 0 that nothing is written over)
+constexpr std::string_view kStrings =
+    "unsigned strlen(const char *);\nchar *strcpy(char *, const char *);\nchar *strcat(char *, const char *);\nint strcmp(const char *, const char *);\n"
+    "void *memcpy(void *, const void *, unsigned);\nvoid *memset(void *, int, unsigned);\nint memcmp(const void *, const void *, unsigned);\n"
+    "unsigned _far _fstrlen(const char _far *);\nchar _far * _far _fstrcpy(char _far *, const char _far *);\nchar _far * _far _fstrcat(char _far *, const char _far *);\n"
+    "int _far _fstrcmp(const char _far *, const char _far *);\nvoid _far * _far _fmemcpy(void _far *, const void _far *, unsigned);\n"
+    "void _far * _far _fmemset(void _far *, int, unsigned);\nint _far _fmemcmp(const void _far *, const void _far *, unsigned);\n"
+    "#pragma intrinsic(strlen, strcpy, strcat, strcmp, memcpy, memset, memcmp, _fstrlen, _fstrcpy, _fstrcat, _fstrcmp, _fmemcpy, _fmemset, _fmemcmp)\n"
+    "char st0[64] = \"\", st1[64] = \"one\", st2[64] = \"a longer \\377 text\";\n";
+// The same functions in C, for a compiler that calls them: no library is linked.
+std::string string_functions() {
+    std::string out;
+    for (const auto& [prefix, reach] : {std::pair<std::string_view, std::string_view>{"", ""}, {"_f", "_far "}}) {
+        for (const std::string_view name : {"strlen", "strcpy", "strcat", "strcmp", "memcpy", "memset", "memcmp"}) out += std::format("#define {0}{1} own_{0}{1}\n", prefix, name);
+        out += std::format("unsigned {1}{0}strlen(const char {1}*s) {{ unsigned n = 0; while (s[n]) n++; return n; }}\n"
+                           "char {1}* {1}{0}strcpy(char {1}*d, const char {1}*s) {{ unsigned n = 0; while ((d[n] = s[n]) != 0) n++; return d; }}\n"
+                           "char {1}* {1}{0}strcat(char {1}*d, const char {1}*s) {{ {0}strcpy(d + {0}strlen(d), s); return d; }}\n"
+                           "void {1}* {1}{0}memcpy(void {1}*d, const void {1}*s, unsigned n) {{ char {1}*t = d; const char {1}*f = s; while (n--) *t++ = *f++; return d; }}\n"
+                           "void {1}* {1}{0}memset(void {1}*d, int c, unsigned n) {{ char {1}*t = d; while (n--) *t++ = (char)c; return d; }}\n"
+                           "int {1}{0}memcmp(const void {1}*p, const void {1}*q, unsigned n) {{ const unsigned char {1}*a = p, {1}*b = q; for (; n--; a++, b++) if (*a != *b) return *a < *b ? -1 : 1; return 0; }}\n"
+                           "int {1}{0}strcmp(const char {1}*a, const char {1}*b) {{ return {0}memcmp(a, b, {0}strlen(a) + 1); }}\n",
+                           prefix, reach);
+    }
+    return out;
+}
 constexpr int kTimes = 4;
 constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_meetings_(seed >= kFirstWithMeetings) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(drawn_by(seed)), own_stack_(own_stack), with_fastcall_(drawn_by(seed) % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_array_loops_(seed >= kFirstWithArrayLoops && seed < kFirstWithStrings), with_string_loops_(seed >= kFirstWithStringLoops && seed < kFirstWithStrings), with_meetings_(seed >= kFirstWithMeetings && seed < kFirstWithStrings), with_strings_(seed >= kFirstWithStrings) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
         program_.source = kGlobals;
         if (own_stack_) program_.source += kFarGlobals;
+        if (with_strings_) program_.source += kStrings;
         for (int i = 0; i < functions; ++i) function(i);
         std::string start = "void _far start(void) {\n    gs[0].next = &gs[1]; gs[1].next = &gs[2]; gs[2].next = &gs[3]; gs[3].next = &gs[0];\n";
         std::size_t n = 0;
@@ -78,6 +104,9 @@ public:
             for (int i = 0; i < 5; ++i) keep(std::format("gr.b[{}]", i));
             for (int i = 0; i < 7; ++i) keep(std::format("go.t[{}]", i));
         }
+        if (with_strings_)
+            for (const std::string_view s : {"st0", "st1", "st2"})
+                for (int i = 0; i < 32; ++i) keep(std::format("((int *){})[{}]", s, i));
         program_.source += std::format("unsigned results[{}] = {{ 1 }};\n", n) + start + "}\n";
         return std::move(program_);
     }
@@ -222,6 +251,129 @@ private:
     }
     std::string counter() { return std::format("n{}", counted_++); }
 
+    // What the decompiler writes for `rep movs` and `rep stos`: words, bytes, or words and the odd byte. The two places may lie over each other, the
+    // count may be 0, and what the pointers and the count hold afterwards is asked for.
+    void string_loop() {
+        const std::string n = counter(), i = counter(), f = counter();
+        const bool copies = pick(3) != 0;
+        const int kind = pick(4);   // words, bytes, both, both with one counter
+        struct Place {
+            std::string moves, segment, first, held;
+        };
+        line("{");
+        ++indent_;
+        const auto place = [&](int far_by) {
+            const std::string at = pick(3) ? std::string("gt") : f;
+            const Place p{counter(), counter(), counter(), counter()};
+            line(std::format("char _far *{} = (char _far *)({} + {});", p.held, at, far_by));
+            line(std::format("unsigned {} = (unsigned)((unsigned long){} >> 16), {} = (unsigned)(unsigned long){}, {} = {};", p.segment, p.held, p.first, p.held, p.moves, p.first));
+            return p;
+        };
+        line(std::format("char {}[16];", f));
+        const Place to = place(pick(5)), from = place(pick(5));
+        line(std::format("unsigned {} = {}, {};", n, pick(3) ? std::format("{} & {}", simple(), kind == 0 ? 5 : 11) : std::to_string(pick(6)), i));
+        line(std::format("for ({0} = 0; {0} < 16; {0}++) {1}[{0}] = {0} * 7;", i, f));
+        const int filler = pick(3) ? pick(256) : 0;
+        const auto loop = [&](const std::string& count, int size) {
+            const auto step = [&](const Place& p) {
+                line(std::format("{} = (char _far *)(((unsigned long)(unsigned){} << 16) | (unsigned){});", p.held, p.segment, p.moves));
+                line(std::format("{0} = {0} + {1};", p.moves, size));
+            };
+            const std::string_view of = size == 2 ? "*(unsigned _far *)" : "*";
+            line(std::format("for (; {0} != 0; {0} = {0} - 1) {{", count));
+            ++indent_;
+            step(to);
+            if (copies) step(from);
+            line(std::format("{}{} = {};", of, to.held, copies ? std::format("{}{}", of, from.held) : std::to_string(size == 2 ? filler * 0x101 : filler) + "U"));
+            --indent_;
+            line("}");
+        };
+        if (kind == 1) line(std::format("{} = {};", i, n));
+        else line(std::format("{} = {};", i, kind == 0 ? n : n + " >> 1"));
+        loop(i, kind == 1 ? 1 : 2);
+        if (kind >= 2) {
+            const std::string& odd = kind == 2 ? i : n;
+            line(std::format("{} = (unsigned)(({} & 1) != 0);", odd, n));
+            loop(odd, 1);
+        }
+        if (pick(2)) line(std::format("g1 += {} - {};", to.moves, to.first));
+        if (pick(2)) line(std::format("g0 += {} - {};", from.moves, from.first));
+        if (pick(3) == 0) line(std::format("g1 ^= {} + {};", i, n));
+        if (pick(2)) {   // ... and for `repne scasb`, of what was written there (a count that is not enough ends it, too)
+            const std::string most = pick(3) ? "0xFFFF" : std::to_string(pick(6)), text = pick(2) ? to.held : from.held;
+            line(std::format("{}[15] = 0; gt[15] = 0;", f));
+            line(std::format("{} = {};", i, most));
+            line(std::format("do {{ if ({0} == 0) break; {0} = {0} - 1; {1} = (char _far *)(((unsigned long)(unsigned){2} << 16) | (unsigned){3}); {3} = {3} + 1; }} while (*{1} != '\\0');", i, text,
+                             text == to.held ? to.segment : from.segment, text == to.held ? to.first : from.first));
+            line(std::format("g1 += {}{};", pick(2) ? "~" : "", i));
+            if (pick(3) == 0) line(std::format("{} += {} - {};", local_, text == to.held ? to.first : from.first, text == to.held ? to.moves : from.moves));
+        }
+        line(std::format("{} += {}[{} & 15];", local_, f, simple()));
+        --indent_;
+        line("}");
+    }
+
+    // A loop over arrays, the counter in their index.
+    void array_loop() {
+        struct Array {
+            std::string name;
+            int size;   // how many may be reached
+        };
+        std::vector<Array> all{{"ga", 16}, {"ga", 16}, {"gt", 15}, {"fp", 16}, {"ft", 15}, {"gs[@].a", 4}, {"gs[@].d", 4}, {"gs[@].b", 4}};
+        for (int again = 0; again < 3; ++again)
+            for (const Variable& v : variables_) {
+                if (is_pointer(v.type) && v.type != "struct S *") all.push_back({v.name, 4});   // (it may be one of a function's own arrays)
+            }
+        for (const std::string_view a : arrays_) all.push_back({std::string(a), 4});
+        const Array to = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))], from = pick(3) ? all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))] : to;
+        const int room = std::min(to.size, from.size);
+        const std::string n = counter(), limit = counter(), other = counter();
+        const int step = room > 2 && pick(4) == 0 ? 2 : 1, first = pick(3) ? 0 : 1, most = std::max(first, room - 2 + pick(3));
+        const bool down = pick(5) == 0;
+        const std::string_view of = pick(4) ? "int" : "unsigned";
+        const auto element = [&](const Array& a, bool further) {
+            std::string index = n;
+            if (further && pick(3) == 0) index = pick(2) ? std::format("({} + 1) % {}", n, room) : std::format("{} - {}", n, n);
+            if (further && pick(4) == 0 && first == 1 && !down) index = n + " - 1";
+            const std::size_t at = a.name.find('@');
+            return at == std::string::npos ? std::format("{}[{}]", a.name, index) : a.name.substr(0, at) + index + a.name.substr(at + 1);
+        };
+        line("{");
+        ++indent_;
+        line(std::format("{} {}, {} = {};", of, n, limit, pick(3) == 0 ? std::format("({} & 15) % {} - {}", simple(), most + 1, of == "int" ? pick(2) : 0) : std::format("({} & 15) % {}", simple(), most + 1)));
+        line(std::format("int {} = {};", other, pick(3) ? "0" : simple()));
+        const std::string end = pick(3) ? limit : std::to_string(most);
+        const std::string change = step == 1 ? n + "++" : n + " += 2";
+        bool in_body = false;
+        if (down) line(of == "int" && pick(2) ? std::format("for ({0} = {1}; --{0} >= 0;) {{", n, end) : std::format("for ({0} = {1}; {0}-- > 0;) {{", n, of == "unsigned" && end == limit ? limit : std::to_string(most)));
+        else if (pick(4) == 0) {
+            line(std::format("{0} = {1}; while ({0} {2} {3}) {{", n, first, "<", end));
+            in_body = true;
+        } else line(std::format("for ({0} = {1}; {0} < {2}; {3}) {{", n, first, end, change));
+        ++indent_;
+        for (int i = 1 + pick(3); i > 0; --i) {
+            static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+            switch (pick(13)) {
+            case 0: case 1: line(std::format("{} {} {};", pick(2) ? other : local_, one_of(kChanges), element(from, true))); break;
+            case 2: case 3: line(std::format("{} = {};", element(to, false), number())); break;
+            case 4: case 5: line(std::format("{} = {};", element(to, false), element(from, true))); break;
+            case 6: line(std::format("{} {} {};", element(to, false), one_of(kChanges), pick(2) ? element(from, true) : simple())); break;
+            case 7: line(std::format("{} = {};", element(to, false), n)); break;
+            case 8: line(std::format("{}{};", element(to, false), pick(2) ? "++" : "--")); break;
+            case 9: line(std::format("if ({} {} {}) {}++;", element(from, true), relation(), simple(), other)); break;
+            case 10: line(std::format("if ({} {} {}) break;", element(from, true), relation(), number())); break;
+            case 11: line(std::format("{} = {} * {};", pick(2) ? "g0" : local_, element(from, true), simple())); break;
+            default: line(std::format("{} += (int)({}) + {};", other, element(from, false), pick(2) ? element(to, true) : n)); break;
+            }
+        }
+        if (in_body) line(change + ";");
+        --indent_;
+        line("}");
+        line(std::format("{} += {}{};", pick(2) ? "g1" : local_, other, pick(3) ? "" : " + " + n));
+        --indent_;
+        line("}");
+    }
+
     // What the decompiler writes ahead of everything else: a far pointer's halves, and copies of parameters. One of the copied may change later.
     void copies() {
         const std::vector<Variable> parameters = variables_;
@@ -289,6 +441,45 @@ private:
         }
     }
 
+    // Three of the function's strings that do not overlap. `near`: all of them can be reached by a near pointer.
+    struct Strings {
+        std::string to, from, other;
+    };
+    Strings strings(bool is_near) {
+        const int all = is_near && own_stack_ ? 3 : 4, a = pick(all), b = (a + 1 + pick(all - 1)) % all;
+        int c = 0;
+        while (c == a || c == b) ++c;
+        const auto name = [&](int which) {
+            static constexpr std::string_view kNames[] = {"st0", "st1", "st2", "sx"};
+            if (which == pointed_ && pick(2)) return std::string(is_near ? "sp" : "sf");
+            return std::string(kNames[which]);
+        };
+        return {name(a), name(b), name(c)};
+    }
+    void string_statement() {
+        const bool is_near = pick(2) != 0;
+        const std::string_view f = is_near ? "" : "_f";
+        const auto [to, from, other] = strings(is_near);
+        const std::string into = pick(2) ? "g0" : local_, count = pick(3) ? std::format("({} & 31)", simple()) : std::to_string(pick(20));
+        static constexpr std::string_view kTexts[] = {"\"\"", "\"x\"", "\"four\"", "\"some more text\""};
+        switch (pick(16)) {
+        case 0: case 1: line(std::format("{}strcpy({}, {});", f, to, from)); break;
+        case 2: line(std::format("{}strcpy({}, {});", f, to, one_of(kTexts))); break;
+        case 3: case 4: line(std::format("if ({0}strlen({1}) + {0}strlen({2}) < 60) {0}strcat({1}, {2});", f, to, from)); break;
+        case 5: line(std::format("if ({0}strlen({1}) < 40) {0}strcat({1}, {2});", f, to, one_of(kTexts))); break;
+        case 6: line(std::format("{} = {}strlen({});", into, f, from)); break;
+        case 7: line(std::format("{0} += {1}strlen({2} + ({1}strlen({2}) >> 1));", into, f, from)); break;
+        case 8: line(std::format("{} {} {}strcmp({}, {});", into, pick(2) ? "=" : "^=", f, to, from)); break;
+        case 9: line(std::format("if ({}strcmp({}, {}) {} 0) {} = {};", f, from, pick(2) ? to : std::string(one_of(kTexts)), relation(), place(), value(1))); break;
+        case 10: line(std::format("{}memcpy({}, {}, {});", f, to, from, count)); break;
+        case 11: line(std::format("{}memset({}{}, {}, {});", f, to, pick(2) ? " + 3" : "", pick(2) ? value(1) : pick(2) ? "0" : "'z'", count)); break;
+        case 12: line(std::format("{} = {}memcmp({}, {}, {});", into, f, to, from, count)); break;
+        case 13: line(std::format("if ({0}strlen({2}) + {0}strlen({3}) < 60) {0}strcat({0}strcpy({1}, {2}), {3});", f, to, from, other)); break;
+        case 14: line(std::format("{0} = {1}strlen({1}strcpy({2}, {3}));", into, f, to, from)); break;
+        default: line(std::format("{0} = {1}strcpy({2}, {3} + {1}strlen({3}) - ({1}strlen({3}) & {4}))[{5}];", into, f, to, from, pick(2) ? "3" : "1", pick(2))); break;
+        }
+    }
+
     // A way out of what stands around: of a loop, a switch or the function.
     std::string leave() {
         const int n = pick(6);
@@ -350,8 +541,20 @@ private:
     }
 
     void statement(int depth) {
+        if (with_string_loops_ && pick(4) == 0) {
+            string_loop();
+            return;
+        }
+        if (with_array_loops_ && pick(3) == 0) {
+            array_loop();
+            return;
+        }
         if (with_meetings_ && pick(depth > 0 ? 3 : 6) != 0 && (depth > 0 || loops_ > 0)) {
             meeting(depth);
+            return;
+        }
+        if (with_strings_ && pick(3) == 0) {
+            string_statement();
             return;
         }
         if (own_stack_ && pick(3) == 0) {
@@ -577,12 +780,18 @@ private:
             ++indent_;
             far_locals(far_ones);
         }
+        if (with_strings_) {
+            pointed_ = pick(3);
+            line(std::format("{{ char sx[64]; char *sp = st{0}; char _far *sf = st{0};", pointed_));
+            line(std::format("_fmemset(sx, 0, 64); _fstrcpy(sx, st{});", pick(3)));
+        }
         const int statements = 2 + pick(5);
         for (int i = 0; i < statements; ++i) {
             if (as_decompiled_ && pick(6) == 0) another_pointer();
             statement(with_meetings_ ? 3 : 2);
         }
         line(std::format("return {};", value(2)));
+        if (with_strings_) line("}");
         if (own_stack_) {
             --indent_;
             line("}");
@@ -597,11 +806,20 @@ private:
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
     static constexpr std::uint32_t kFirstWithMeetings = 6'000'000;
+    static constexpr std::uint32_t kFirstWithArrayLoops = 7'000'000;
+    static constexpr std::uint32_t kFirstWithStringLoops = 8'000'000;
+    static constexpr std::uint32_t kFirstWithStrings = 9'000'000;
+    // (the programs with strings were numbered from 7,000,000 on when they were made: they are the same ones)
+    static constexpr std::uint32_t drawn_by(std::uint32_t seed) { return seed >= kFirstWithStrings ? seed - 2'000'000 : seed; }
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
+    bool with_array_loops_;   // more loops over arrays
+    bool with_string_loops_;  // ... and what the decompiler writes for repeated string instructions
     bool with_meetings_;   // loops and switches stand inside each other, and are left from everywhere in them
+    bool with_strings_;    // the library's functions that are done in place
+    int pointed_ = 0;      // ... the string its two pointers are of
     int loops_ = 0, breakable_ = 0;   // ... how many are around the statement made: loops, and loops and switches
     std::vector<Halves> halves_;
     std::vector<std::string> records_, copied_, called_;   // own_stack_: `r0.` and the like, the whole ones, and what can be called
@@ -646,7 +864,7 @@ RandomProgram random_program(std::uint32_t seed, bool own_stack) { return Maker(
 
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
     // (Microsoft's 16-bit compiler has no _stdcall: what the program does is the same without)
-    fs::write_text(folder / "r.c", (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : "") + program.source);
+    fs::write_text(folder / "r.c", (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : maker == MadeBy::OpenWatcom && program.source.find("strlen(") != std::string::npos ? string_functions() : "") + program.source);
     std::vector<std::string> args = toolchain::compiler_arguments(switches);
     if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
         std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });

@@ -111,7 +111,7 @@ private:
     // Whether working `e` out may change what `kept` gives. `inside`: a store that `e` itself is comes too late to matter.
     bool changes(const Node& e, const Node& kept, bool inside) const {
         if ((e.op == Op::Assign || e.op == Op::Update) && !inside && stores_into(e, kept)) return true;
-        if (kept.op == Op::Load && (e.op == Op::Call || e.op == Op::Copy)) return true;
+        if (kept.op == Op::Load && (e.op == Op::Call || e.op == Op::Copy || e.op == Op::Fill || e.op == Op::Move)) return true;
         for (const Node* k : {e.a, e.b, e.c})
             if (k && changes(*k, kept, false)) return true;
         return std::ranges::any_of(e.arguments, [&](const Node* k) { return changes(*k, kept, false); });

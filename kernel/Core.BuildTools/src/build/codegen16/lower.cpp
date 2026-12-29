@@ -10,6 +10,7 @@
 
 #include "build/codegen16/long_routines.hpp"
 #include "build/codegen16/long_shifts.hpp"
+#include "build/codegen16/products.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/switches.hpp"
 
@@ -171,11 +172,12 @@ private:
             return std::max(Work::Some, work(a));
         }
         case Op::Call: return Work::Calls;
+        case Op::Scan: return Work::Calls;
         case Op::Div: case Op::Mod: return std::max(is_pair(e.type) ? Work::Calls : Work::NeedsAx, inside(e));
         case Op::Shl: case Op::Shr:
             if (is_pair(e.type)) return std::max(e.b->op == Op::Constant && (e.b->value == 1 || e.b->value >= 16) ? Work::NeedsAx : Work::Calls, inside(e));
             return std::max(Work::Some, inside(e));
-        case Op::Mul: return std::max(e.b->op == Op::Constant && !is_pair(e.type) ? Work::Some : is_pair(e.type) && !words_multiplied(e) ? Work::Calls : Work::NeedsAx, inside(e));
+        case Op::Mul: return std::max(e.b->op == Op::Constant && !is_pair(e.type) ? Work::Some : is_pair(e.type) && steps_for(e).empty() && !words_multiplied(e) ? Work::Calls : Work::NeedsAx, inside(e));
         case Op::Cast:
             if (e.a->type == Type::I8 || is_pair(e.type)) return std::max(Work::NeedsAx, inside(e));
             if (size_of(e.type) == size_of(e.a->type)) return work(*e.a);
@@ -243,6 +245,7 @@ private:
 
     // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
     Operand place(const Node& address, bool is_volatile = false) {
+        if (held_ == &address) return held_place_;
         Parts p;
         take_apart(address, p);
         Operand m;
@@ -480,6 +483,7 @@ private:
         case Op::And: case Op::Or: case Op::Xor:
             if (const auto made = word_of_bytes(e, like, allowed)) return *made;
             return bits(e, like, allowed);
+        case Op::Scan: scan(e); return copy(in(CX));
         case Op::Mul: return product(e, like, allowed);
         case Op::Div: case Op::Mod: return quotient(e, like, allowed);
         case Op::Shl: case Op::Shr: return shifted(e, like, allowed);
@@ -488,9 +492,10 @@ private:
         case Op::Comma: evaluate(*e.a); return fresh(*e.b, like, allowed);
         case Op::Call: {
             call(e);
+            if (e.library == Library::Strlen) return copy(in(CX));
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: case Op::Record: break;
+        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: break;
         }
         throw NotYet("an operator of 2 bytes");
     }
@@ -663,6 +668,11 @@ private:
         return in(t);
     }
 
+    // A product of a word by a number the processor multiplies by, or that is worked out from its bits.
+    static bool by_number(const Node& e) {
+        return e.op == Op::Mul && size_of(e.type) == 2 && e.b->op == Op::Constant && !power_of_two(e.b->value) && !power_of_two(-e.b->value);
+    }
+
     Operand sum(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         std::vector<Term> terms;
@@ -678,8 +688,16 @@ private:
             heavy[i]->ready = fresh(*heavy[i]->e);
             heavy[i]->is_ready = true;
         }
+        // (products by a number come before what is only read or shifted, the first of them first)
+        std::vector<Term*> products;
+        if (heavy.empty())
+            for (Term& t : terms)
+                if (by_number(*t.e)) products.push_back(&t);
         Term* start = nullptr;
-        if (!heavy.empty()) {
+        if (!products.empty()) {
+            const auto first = std::ranges::find_if(products, [](const Term* t) { return !t->minus; });
+            start = first == products.end() ? products.front() : *first;
+        } else if (!heavy.empty()) {
             start = heavy.back();
             if (start->minus) {
                 const auto other = std::find_if(heavy.begin(), heavy.end(), [](const Term* t) { return !t->minus; });
@@ -723,8 +741,10 @@ private:
             t = in(temp(allowed, like), start->ready.part);
             emit(Mop::Mov, size, t, start->ready).whole = size == 1;
         } else t = fresh(*start->e, like, allowed);
+        for (const Term* k : products)
+            if (k != start) emit(k->minus != start->minus ? Mop::Sub : Mop::Add, size, t, value(*k->e));
         for (auto k = terms.rbegin(); k != terms.rend(); ++k) {
-            if (&*k == start) continue;
+            if (&*k == start || std::ranges::find(products, &*k) != products.end()) continue;
             const Operand v = k->is_ready ? k->ready : value(*k->e);
             emit(k->minus != start->minus ? Mop::Sub : Mop::Add, size, t, v);
         }
@@ -761,6 +781,7 @@ private:
             return t;
         }
         const Node *first = e.b, *second = e.a;
+        if (by_number(*second)) std::swap(first, second);
         if (work(*first) == Work::None && work(*second) == Work::Some && (second->op != Op::Load || by_pointer(*second->a))) std::swap(first, second);
         if (work(*first) < Work::NeedsAx && work(*second) >= Work::NeedsAx) std::swap(first, second);
         // (`h << 8 | l`: the high byte first)
@@ -784,12 +805,18 @@ private:
         return t;
     }
 
+    // How it is multiplied by a small number for speed; empty when it is not.
+    std::vector<Doubling> steps_for(const Node& e) const {
+        const bool later = f_.processor < 1 && !is_pair(e.type);   // (early_processors.cpp does it)
+        return later || f_.favour_size || e.b->op != Op::Constant ? std::vector<Doubling>{} : doublings_for(e.b->value);
+    }
+
     Operand product(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         if (size != 2) throw NotYet("a product of bytes");
         if (e.b->op == Op::Constant) {
             // (a number below 0: the other sign's product, and that turned over)
-            if (const auto over = static_cast<std::int16_t>(e.b->value); over < 0 && over != INT16_MIN) {
+            if (const auto over = static_cast<std::int16_t>(e.b->value); over < 0 && over != INT16_MIN && (over >= -15 || power_of_two(-over))) {
                 Node number = *e.b, other = e;
                 number.value = -over;
                 other.b = &number;
@@ -807,6 +834,15 @@ private:
                 }
                 const Operand t = fresh(*e.a, like, allowed);
                 if (*n) emit(Mop::Shl, 2, t, immediate(*n));
+                return t;
+            }
+            if (const auto steps = steps_for(e); !steps.empty()) {
+                const Operand t = fresh(*e.a, like, allowed), once = in(temp(kWords));
+                emit(Mop::Mov, 2, once, t);
+                for (const Doubling& step : steps) {
+                    emit(Mop::Shl, 2, t, immediate(step.times));
+                    if (step.adds != 0) emit(step.adds > 0 ? Mop::Add : Mop::Sub, 2, t, once);
+                }
                 return t;
             }
             const Operand from = value(*e.a);
@@ -862,6 +898,22 @@ private:
         }
         Operand by;
         bool ready = false;
+        const Node& of = *e.a;
+        const bool number_first = e.in_place || (of.op == Op::Load && of.a->op == Op::LocalAddress && !register_at(*of.a));
+        if ((value_is_number(*e.b) && !number_first) || (by_number(*e.b) && work(of) == Work::None)) {   // what is divided is there first
+            if (of.op == Op::Load && size_of(of.type) == 2 && !register_at(*of.a) && of.a->op != Op::GlobalAddress && work(*of.a) < Work::NeedsAx) {
+                const Operand m = place(*of.a, of.is_volatile);
+                by = in_a_register(*e.b, CX);
+                emit(Mop::Mov, 2, in(AX), m);
+            } else {
+                put(AX, of);
+                by = in_a_register(*e.b, CX);
+            }
+            if (with_sign) emit(Mop::Cwd, 2);
+            else emit(Mop::Sub, 2, in(DX), in(DX));
+            emit(with_sign ? Mop::Idiv : Mop::Div, 2, by);
+            return taken(wants_rest ? DX : AX, like, allowed);
+        }
         if (work(*e.b) >= Work::Some || value_is_number(*e.b)) {
             by = in_a_register(*e.b, CX);
             ready = true;
@@ -1422,6 +1474,17 @@ private:
             return p;
         }
         case Op::Mul: {
+            if (const auto steps = steps_for(e); !steps.empty()) {
+                const Pair p = fresh_pair(*e.a);
+                const Pair once = {in(temp(kWords, CX)), in(temp(kWords, BX))};
+                emit(Mop::Mov, 2, once.low, p.low);
+                emit(Mop::Mov, 2, once.high, p.high);
+                for (const Doubling& step : steps) {
+                    for (int n = 0; n < step.times; ++n) combine(Op::Add, p, p);
+                    if (step.adds != 0) combine(step.adds > 0 ? Op::Add : Op::Sub, p, once);
+                }
+                return p;
+            }
             if (const auto how = words_multiplied(e)) {   // two words: the processor's own product is 4 bytes
                 Node left = *e.a, right = *e.b;
                 for (Node* n : {&left, &right}) {
@@ -1445,6 +1508,7 @@ private:
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
             out_.code.back().without_sign = !is_signed(e.type);
+            out_.code.back().divides_late = e.divides_late;
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1570,6 +1634,7 @@ private:
         else ins.pops = (shifts ? 2 : 4) + (form == LongForm::Far ? 4 : 2);
         ins.far_call = f_.far_routines;
         ins.takes = takes;
+        ins.keeps_segment = shifts && form == LongForm::Values;
     }
     // Whether the instruction there reads a word of a name or of the frame into a register.
     bool read_plainly(std::size_t at) const {
@@ -1624,10 +1689,49 @@ private:
         return t.op == Op::Load && t.a->op == Op::LocalAddress && !register_at(*t.a);
     }
 
+    // `a = -a`, `a = ~a`: done to the memory itself.
+    std::optional<Operand> turned_in_place(const Node& e) {
+        const Node& by = *e.b;
+        if (e.is_volatile || (by.op != Op::Negate && by.op != Op::Complement) || by.a->op != Op::Load || by.a->is_volatile || by.a->type != e.type || by.type != e.type) return std::nullopt;
+        if (!same_tree(*by.a->a, *e.a) || has_effect(*e.a)) return std::nullopt;
+        const Operand m = place(*e.a);
+        const Mop op = by.op == Op::Negate ? Mop::Neg : Mop::Not;
+        const int size = std::min(size_of(e.type), 2);
+        emit(op, size, m);
+        if (size_of(e.type) == 4) {
+            if (op == Mop::Neg) emit(Mop::Adc, 2, further(m, 2), immediate(0));
+            emit(op, 2, further(m, 2));
+        }
+        return m;
+    }
+
+    // Memory multiplied by a number: the number is put in AX, and that is multiplied by the memory.
+    std::optional<Operand> multiplied_in_place(const Node& e, bool wanted) {
+        const int size = size_of(e.type);
+        const Node* by = e.b;
+        if (size == 1 && by->op == Op::Cast && size_of(by->type) == 1) by = by->a;
+        if (e.is_volatile || by->op != Op::Mul || is_pair(by->type) || by->b->op != Op::Constant || by->b->value < 3 || power_of_two(by->b->value)) return std::nullopt;
+        const Node* now = by->a;
+        if (size == 1 && now->op == Op::Cast) now = now->a;
+        if (now->op != Op::Load || now->is_volatile || size_of(now->type) != size || !same_tree(*now->a, *e.a) || work(*e.a) >= Work::NeedsAx) return std::nullopt;
+        const Operand ax = size == 1 ? in(AX, Operand::Part::Low) : in(AX);
+        emit(Mop::Mov, size, ax, immediate(size == 1 ? static_cast<std::int8_t>(by->b->value) : low_word(by->b->value))).whole = size == 1;
+        const Operand m = place(*e.a);
+        emit(is_signed(now->type) ? Mop::Imul : Mop::Mul, size, m);
+        emit(Mop::Mov, size, m, ax);
+        if (!wanted) return m;
+        return size == 1 ? in(taken(AX, kNoReg, kBytes).reg, Operand::Part::Low) : taken(AX, kNoReg, kWords);
+    }
+
     Operand change(const Node& e, bool wanted) {
         const int size = size_of(e.type);
         const auto reg = register_at(*e.a);
         if (e.op == Op::Assign) {
+            if (!reg) {
+                if (const auto made = multiplied_in_place(e, wanted)) return *made;
+                if (!wanted)
+                    if (const auto made = turned_in_place(e)) return *made;
+            }
             if (reg) {
                 const Operand to = sized(*reg, size);
                 if (!mentions(*e.b, e.a->local)) {
@@ -1710,8 +1814,52 @@ private:
     // What `a = b = c` puts in all of them.
     static const Node& last_value(const Node& e) { return e.op == Op::Assign ? last_value(*e.b) : e; }
 
+    // Memory behind a far pointer that is loaded, worked with and stored: the pointer is loaded once, and ES is kept in a register while a routine is called.
+    std::optional<Pair> changed_where_it_is(const Node& e) {
+        Parts p;
+        take_apart(*e.a, p);
+        if (f_.processor < 3 || !p.far_base || p.far_base->op != Op::Load || !p.terms.empty() || p.local >= 0 || p.symbol != 0 || pair_at(*p.far_base->a) || e.is_volatile) return std::nullopt;
+        const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
+        const Reg r = temp(shifts && f_.favour_size ? static_cast<RegSet>(bit(SI) | bit(DI)) : static_cast<RegSet>(bit(BX) | bit(SI) | bit(DI)), BX);
+        emit(Mop::Les, 2, in(r), place(*p.far_base->a, p.far_base->is_volatile));
+        const std::size_t from = out_.code.size();
+        held_place_ = Operand{};
+        held_place_.kind = Operand::Kind::Memory;
+        held_place_.segment = ES;
+        held_place_.base = r;
+        held_place_.value = p.value;
+        const Operand m = held_place_;
+        held_ = e.a;
+        Node load, made;
+        load.op = Op::Load;
+        load.type = made.type = e.type;
+        load.a = e.a;
+        made.op = e.binary;
+        made.a = &load;
+        made.b = e.b;
+        if (e.binary == Op::Mul && e.b->op != Op::Constant) std::swap(made.a, made.b);   // (what the pointer leads to is loaded last)
+        const Pair v = fresh_pair(made);
+        held_ = nullptr;
+        const bool calls = std::any_of(out_.code.begin() + static_cast<std::ptrdiff_t>(from), out_.code.end(), [](const Ins& ins) { return ins.op == Mop::Call && !ins.keeps_segment; });
+        if (calls) {
+            const Reg segment = temp(kWords);
+            Ins keep;
+            keep.op = Mop::Mov;
+            keep.size = 2;
+            keep.a = in(segment);
+            keep.b = in(ES);
+            out_.code.insert(out_.code.begin() + static_cast<std::ptrdiff_t>(from), keep);
+            emit(Mop::Mov, 2, in(ES), in(segment));
+        }
+        emit(Mop::Mov, 2, m, v.low);
+        emit(Mop::Mov, 2, further(m, 2), v.high);
+        return v;
+    }
+
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
+            if (!wanted && !pair_at(*e.a) && e.type != Type::Far)
+                if (const auto m = turned_in_place(e)) return {*m, further(*m, 2)};
             Pair v;
             const Node* from = e.b;
             while (from->op == Op::Cast && is_pair(from->a->type)) from = from->a;
@@ -1778,6 +1926,7 @@ private:
                 emit(Mop::Mov, 2, further(m, 2), left ? t : immediate(0));
                 return {};
             }
+            if (const auto done = changed_where_it_is(e)) return *done;
             Node load, made, store;
             load.op = Op::Load;
             made.op = e.binary;
@@ -1981,6 +2130,10 @@ private:
     }
 
     void call(const Node& e) {
+        if (e.library != Library::None) {
+            library_in_place(e);
+            return;
+        }
         int bytes = 0;
         for (std::size_t n = 0; n < e.arguments.size(); ++n) {
             const std::size_t i = e.pascal ? n : e.arguments.size() - 1 - n;
@@ -2254,6 +2407,313 @@ private:
         if (other_segment) emit(Mop::Pop, 2, in(DS));
     }
 
+    // --- arrays filled and copied ---
+    // CX: how many words. True: the count is one of bytes that is not known, and is halved where the words are written.
+    bool words_in_cx(const Node& count, bool bytes) {
+        if (count.op == Op::Constant) {
+            const std::int32_t words = (count.value & 0xFFFF) / (bytes ? 2 : 1);
+            if (words == 0) emit(Mop::Xor, 2, in(CX), in(CX));
+            else move_word(CX, immediate(low_word(words)));
+            return false;
+        }
+        move_word(CX, work(count) == Work::None ? value(count) : fresh(count, CX));
+        return bytes;
+    }
+    // `rep`, and the odd byte.
+    void repeat(Mop many, Mop one, const Node& count, bool bytes, bool halved) {
+        if (halved) emit(Mop::Shr, 2, in(CX), immediate(1));
+        emit(many, 2);
+        if (halved) {
+            const int even = new_label();
+            jump_if(Condition::AboveEqual, even);
+            emit(one, 1);
+            put_label(even);
+        } else if (bytes && (count.value & 1)) emit(one, 1);
+    }
+    void near_segment(bool in_stack) {
+        if (!es_holds(in_stack ? SS : DS)) push_pop(in_stack ? SS : DS, ES);
+    }
+    // A word of a far address made of two. What is not in a register or the frame is fetched now: DS may change.
+    Operand half(const Node& w, bool is_segment) {
+        if (w.op == Op::Cast && size_of(w.type) == 2 && w.a->op == Op::SegmentRegister) return in(static_cast<Reg>(w.a->value));
+        if (w.op == Op::SegmentRegister) return in(static_cast<Reg>(w.value));
+        const Operand v = work(w) == Work::None ? value(w) : fresh(w);
+        return (v.is_memory() && v.local < 0) || (is_segment && v.is_immediate()) ? kept_word(v, AX) : v;
+    }
+    void load_segment(Reg to, const Operand& from) {
+        const bool of_segment = from.is_register() && is_segment(from.reg);
+        if (from == in(to) || (of_segment && to == ES && es_holds(from.reg))) return;
+        if (of_segment) push_pop(from.reg, to);
+        else move_word(to, from);
+    }
+    // CX: what is left of the count.
+    void scan(const Node& e) {
+        const Operand es = half(*e.a->a, true), di = half(*e.a->b, false);
+        words_in_cx(*e.c, false);
+        emit(Mop::Xor, 2, in(AX), in(AX));
+        move_word(DI, di);
+        load_segment(ES, es);
+        emit(Mop::RepneScas, 1);
+    }
+    // Between far addresses that are two words each: for the shortest code, whatever the order of Microsoft C 8 would be.
+    void far_string(const Node& e) {
+        const bool copies = e.op == Op::Move, bytes = (copies ? e.value : size_of(e.b->type)) == 1;
+        const Operand es = half(*e.a->a, true), di = half(*e.a->b, false);
+        Operand ds = in(DS), si;
+        if (copies) {
+            ds = half(*e.b->a, true);
+            si = half(*e.b->b, false);
+        }
+        const bool changes_ds = !(ds == in(DS));
+        if (!copies) {
+            const bool doubles = bytes && !e.by_bytes;
+            if (e.b->op == Op::Constant) {
+                const std::int32_t n = doubles ? (e.b->value & 0xFF) * 0x101 : bytes ? e.b->value & 0xFF : e.b->value;
+                if ((n & 0xFFFF) == 0) emit(Mop::Xor, 2, in(AX), in(AX));
+                else move_word(AX, immediate(low_word(n)));
+            } else {
+                emit(Mop::Mov, bytes ? 1 : 2, sized(AX, bytes ? 1 : 2), work(*e.b) == Work::None ? value(*e.b) : fresh(*e.b, AX)).whole = bytes;
+                if (doubles) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));
+            }
+        }
+        const bool halved = words_in_cx(*e.c, bytes && !e.by_bytes);
+        if (changes_ds) emit(Mop::Push, 2, in(DS));
+        move_word(DI, di);
+        load_segment(ES, es);
+        if (copies) {
+            move_word(SI, si);
+            load_segment(DS, ds);
+        }
+        const Mop many = copies ? Mop::RepMovs : Mop::RepStos, one = copies ? Mop::Movs : Mop::Stos;
+        if (e.by_bytes) emit(many, 1);
+        else repeat(many, one, *e.c, bytes, halved);
+        if (changes_ds) emit(Mop::Pop, 2, in(DS));
+    }
+    void fill(const Node& e) {
+        if (f_.shortest && e.a->op == Op::MakeFar) {
+            far_string(e);
+            return;
+        }
+        const Node &to = *e.a, &with = *e.b, &count = *e.c;
+        const bool bytes = size_of(with.type) == 1, number = with.op == Op::Constant;
+        const End d = end_of(to);
+        const auto value_in_ax = [&] {
+            if (number) {
+                const std::int32_t n = bytes ? (with.value & 0xFF) * 0x101 : with.value;
+                if ((n & 0xFFFF) == 0) emit(Mop::Xor, 2, in(AX), in(AX));
+                else move_word(AX, immediate(low_word(n)));
+            } else emit(Mop::Mov, bytes ? 1 : 2, sized(AX, bytes ? 1 : 2), work(with) == Work::None ? value(with) : fresh(with, AX)).whole = bytes;
+        };
+        const auto needs_ax = [](const auto& self, const Node& n) -> bool {
+            if (n.op == Op::Mul || n.op == Op::Cast || n.op == Op::Load) return n.op == Op::Mul || size_of(n.a->type) == 1 || (n.op == Op::Load && n.a->op != Op::LocalAddress);
+            return (n.a && self(self, *n.a)) || (n.b && self(self, *n.b));
+        };
+        bool halved = false;
+        if (d.far) {
+            value_in_ax();
+            halved = words_in_cx(count, bytes);
+            const Pair at = pair(to);
+            const Reg low = temp(kWords, BX), high = temp(kWords, DX);
+            move_word(low, at.low);
+            move_word(high, at.high);
+            move_word(DI, in(low));
+            move_word(ES, in(high));
+        } else {
+            const bool late = needs_ax(needs_ax, to);
+            if (!late) value_in_ax();
+            Operand at;
+            if (d.in_stack && d.parts.terms.empty()) at = place(to);
+            else if (d.kind == End::Kind::Number) {
+                const Reg r = temp(kWords, BX);
+                move_word(r, address_of(d.parts.symbol, d.parts.value));
+                at = in(r);
+            } else if (d.kind == End::Kind::Argument || d.kind == End::Kind::Pointer) {
+                at = value(*d.parts.terms[0]);
+                if (!at.is_register()) {
+                    const Reg r = temp(kWords, BX);
+                    move_word(r, at);
+                    at = in(r);
+                }
+            } else at = place(to);
+            if (late) value_in_ax();
+            halved = words_in_cx(count, bytes);
+            if (at.is_memory()) {
+                at.segment = kNoReg;
+                emit(Mop::Lea, 2, in(DI), at);
+            } else move_word(DI, at);
+            near_segment(d.in_stack);
+        }
+        if (bytes && !number) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));
+        repeat(Mop::RepStos, Mop::Stos, count, bytes, halved);
+    }
+    void move(const Node& e) {
+        if (e.a->op == Op::MakeFar) {
+            far_string(e);
+            return;
+        }
+        const Node &to = *e.a, &from = *e.b, &count = *e.c;
+        const bool bytes = e.value == 1;
+        const End d = end_of(to), s = end_of(from);
+        if (s.kind != End::Kind::Number || (d.kind != End::Kind::Number && !d.in_stack)) throw NotYet("arrays copied that are no names");
+        Operand at;
+        if (d.in_stack) at = place(to);
+        else at = kept_word(address_of(d.parts.symbol, d.parts.value), AX);
+        const bool halved = words_in_cx(count, bytes);
+        if (at.is_memory()) emit(Mop::Lea, 2, in(DI), at);
+        else move_word(DI, at);
+        move_word(SI, address_of(s.parts.symbol, s.parts.value));
+        near_segment(d.in_stack);
+        repeat(Mop::RepMovs, Mop::Movs, count, bytes, halved);
+    }
+
+    // --- the library's functions in place ---
+    // One of the two addresses such a function is given.
+    struct Side {
+        End end;
+        const Node* address = nullptr;
+        bool declared_far = false;
+        Reg known = kNoReg;       // the segment register that has its segment anyway
+        bool late = false;        // a pointer that is read from the frame at the end, whatever DS is by then
+        Operand offset, segment, worked;
+    };
+    Side side_of(const Node& address) const {
+        Side s;
+        s.address = &address;
+        s.declared_far = address.type == Type::Far;
+        if (address.op == Op::MakeFar && address.a->op == Op::SegmentRegister && (address.a->value == SS || address.a->value == DS)) {
+            s.address = address.b;
+            s.end = end_of(*address.b);
+            s.known = static_cast<Reg>(address.a->value);
+        } else {
+            s.end = end_of(address);
+            if (!s.end.far) s.known = s.end.in_stack ? SS : DS;
+        }
+        s.late = s.end.kind == End::Kind::Argument;
+        return s;
+    }
+    void work_out(Side& s, Reg like = BX) {
+        if (s.late) return;
+        if (s.known == kNoReg) {
+            Pair p;
+            if (const auto name = far_name(s.end)) p = {kept_word(name->low, BX), kept_word(name->high, CX)};
+            else {
+                p = fresh_pair(*s.address);
+                for (const Operand& half : {p.low, p.high}) of(half.reg).allowed &= kBytes;
+                of(p.low.reg).like = like;
+                if (like == BX) of(p.high.reg).like = CX;
+            }
+            s.offset = p.low;
+            s.segment = p.high;
+        } else if (s.end.kind == End::Kind::Number) s.offset = address_of(s.end.parts.symbol, s.end.parts.value);
+        else if (s.end.kind == End::Kind::Pointer || s.end.kind == End::Kind::Argument) {
+            s.offset = value(*s.end.parts.terms[0]);
+            if (!s.offset.is_register()) s.offset = kept_word(s.offset, like);
+        }
+        else if (s.end.parts.terms.size() + (s.end.parts.local >= 0 ? 1 : 0) <= 1 && !s.end.parts.far_base) s.worked = place(*s.address);
+        else s.offset = fresh(*s.address, BX, kBytes);
+    }
+    void load_offset(Reg to, const Side& s) {
+        if (s.worked.is_memory()) {
+            Operand at = s.worked;
+            at.segment = kNoReg;
+            emit(Mop::Lea, 2, in(to), at);
+        } else move_word(to, s.late ? value(*s.end.parts.terms[0]) : s.offset);
+    }
+    // `to_es` in ES:DI and `to_ds` in DS:SI, as Microsoft C 8 puts them there. True when DS was pushed before.
+    bool load_sides(Side& to_es, Side* to_ds, bool keeps_ds) {
+        const auto same = [&](Reg a, Reg b) { return a == b || (!f_.floating_stack && a != kNoReg && b != kNoReg); };
+        const bool changes = to_ds && !same(to_ds->known, DS);
+        const bool pushes = changes || keeps_ds;
+        bool pushed = false;
+        const auto push_ds = [&] {
+            if (pushes && !pushed) emit(Mop::Push, 2, in(DS));
+            pushed = pushes;
+        };
+        const auto set_ds = [&] {
+            if (!changes) return;
+            if (to_ds->known != kNoReg) push_pop(to_ds->known, DS);
+            else move_word(DS, to_ds->segment);
+        };
+        if (to_ds && !to_ds->late && changes) push_ds();
+        if (!to_es.late) load_offset(DI, to_es);
+        if (to_ds && !to_ds->late) load_offset(SI, *to_ds);
+        if (to_es.known != kNoReg) {
+            if (!es_holds(to_es.known)) push_pop(to_es.known, ES);
+        } else if (!to_es.late) move_word(ES, to_es.segment);
+        if (to_ds && !to_ds->late) set_ds();
+        if (to_ds && !to_ds->late) push_ds();
+        if (to_es.late) {
+            if (to_es.known == kNoReg) emit(Mop::Les, 2, in(DI), place(*to_es.address->a));
+            else load_offset(DI, to_es);
+        }
+        push_ds();
+        if (to_ds && to_ds->late) {
+            if (to_ds->known == kNoReg) emit(Mop::Lds, 2, in(SI), place(*to_ds->address->a));
+            else {
+                load_offset(SI, *to_ds);
+                set_ds();
+            }
+        }
+        return pushes;
+    }
+    void library_in_place(const Node& e) {
+        const bool copies = e.library == Library::Memcpy, fills = e.library == Library::Memset, counts = copies || fills || e.library == Library::Memcmp;
+        const bool one = fills || e.library == Library::Strlen;
+        Side first = side_of(*e.arguments[0]), second = one ? Side{} : side_of(*e.arguments[1]);
+        Ins what;
+        what.op = Mop::InPlace;
+        what.library = e.library;
+        Operand filler, count, even;   // (even: the words of a number of bytes that are filled)
+        const bool zero = fills && is_zero(*e.arguments[1]);
+        if (counts && !f_.shortest) (one ? first : second).late = false;   // (Microsoft C 8 has it in a register on its way)
+        if (fills) {
+            const Node &with = *e.arguments[1], &bytes = *e.arguments[2];
+            if (bytes.op == Op::Constant) even = immediate((bytes.value & 0xFFFF) / 2);
+            if (zero) {
+                filler = in(temp(kBytes, AX));
+                emit(Mop::Xor, 2, filler, filler);
+            } else if (with.op == Op::Constant) filler = kept_word(immediate((with.value & 0xFF) * 0x101), AX);
+            else filler = fresh(with, AX, kBytes);
+        }
+        if (!one) work_out(second, counts ? AX : BX);
+        if (fills && first.known != kNoReg) work_out(first);
+        if (counts) {
+            const Node& bytes = *e.arguments[2];
+            if (bytes.op != Op::Constant) count = fresh(bytes, CX, kBytes);
+            else {
+                count = even.is_immediate() ? even : value(bytes);
+                if (count.value == 0 && count.is_immediate()) {
+                    count = in(temp(kBytes, CX));
+                    emit(Mop::Xor, 2, count, count);
+                } else if (!f_.shortest) count = kept_word(count, CX);
+            }
+        }
+        if (!fills || first.known == kNoReg) work_out(first);
+        // (one more pair of push and pop gives both strings the right segments where these are not the same)
+        const auto stands_for = [&](const Side& s) { return !f_.floating_stack && s.known != kNoReg ? DS : s.known; };
+        if (e.library == Library::Strcpy || e.library == Library::Strcat) {
+            const bool same = stands_for(first) == stands_for(second) && first.known != kNoReg;
+            what.crosses = !same || (!f_.shortest && (first.declared_far || second.declared_far));
+        }
+        const bool pushed = one ? load_sides(first, nullptr, false)
+                            : copies ? load_sides(first, &second, false) : load_sides(second, &first, what.crosses);
+        if (counts) {
+            if (count.kind != Operand::Kind::None) move_word(CX, count);
+        } else move_word(CX, immediate(0xFFFF));
+        if (fills) {
+            if (e.arguments[1]->op == Op::Constant) move_word(AX, filler);
+            else emit(Mop::Mov, 1, in(AX, Operand::Part::Low), filler).whole = true;
+            if (e.arguments[1]->op != Op::Constant) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));   // (both halves of the word)
+        } else if (!counts) emit(Mop::Xor, 2, in(AX), in(AX));
+        if (fills) repeat(Mop::RepStos, Mop::Stos, *e.arguments[2], true, !even.is_immediate());
+        else if (e.library == Library::Strlen) {
+            emit(Mop::RepneScas, 1);
+            emit(Mop::Not, 2, in(CX));
+            emit(Mop::Dec, 2, in(CX));
+        } else out_.code.push_back(what);
+        if (pushed) emit(Mop::Pop, 2, in(DS));
+    }
+
     // --- statements ---
     void evaluate(const Node& e) {
         switch (e.op) {
@@ -2263,6 +2723,8 @@ private:
             return;
         case Op::Call: call(e); return;
         case Op::Copy: copy_record(e); return;
+        case Op::Fill: fill(e); return;
+        case Op::Move: move(e); return;
         case Op::Comma:
             evaluate(*e.a);
             evaluate(*e.b);
@@ -2438,6 +2900,8 @@ private:
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
+    const Node* held_ = nullptr;   // an address that is in registers now
+    Operand held_place_;           // ... the memory there
 };
 
 }  // namespace

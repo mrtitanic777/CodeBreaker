@@ -58,6 +58,7 @@ typedef enum {
     // RISC machines only have one kind of pointer,
     // but can have pointers to unaligned data
     OPFLAG_UNALIGNED   = 0x80,          // pointer points to unaligned data
+    OPFLAG_IN_PLACE    = 0x100,         // called function: one of the library's may be done in place here
     OPFLAG_MEM_MODEL =  OPFLAG_NEARPTR | OPFLAG_FARPTR | OPFLAG_HUGEPTR | OPFLAG_FAR16PTR,
 } op_flags;
 

@@ -79,12 +79,71 @@ CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
     CB_CHECK(wrong.empty());
 });
 
+// What the decompiler writes for repeated string instructions: they are made again, for places that lie over each other and for counts of 0 as well.
+CB_TEST("compiler_run.the_decompilers_string_loops_give_the_same_results", [] {
+    constexpr std::uint32_t kPrograms = 30;
+    const std::vector<std::string> switches{"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AMw /G3s /Oxsh"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const auto seed = static_cast<std::uint32_t>(8'000'000 + i / switches.size());
+        const std::string& used = switches[i % switches.size()];
+        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(used)), used);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(used + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
+// The library's functions that are done where they are called: strlen, strcpy, strcat, strcmp, memcpy, memset and memcmp, near and far, with empty strings too.
+CB_TEST("compiler_run.the_library_in_place_gives_the_same_results", [] {
+    constexpr std::uint32_t kPrograms = 25;
+    const std::vector<std::string> switches{"/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AM /G3s /Oxsh", "/AMw /G3s /Oxs"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const std::string& s = switches[i % switches.size()];
+        const auto seed = static_cast<std::uint32_t>(9'000'000 + i / switches.size());
+        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(s + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
+// ... and one that the program has itself is called, where it stands.
+CB_TEST("compiler_run.a_programs_own_strlen_is_called", [] {
+    run::RandomProgram program;
+    program.source =
+        "unsigned strlen(const char *);\nchar *strcpy(char *, const char *);\nchar text[8] = \"four\", to[8];\n"
+        "int before(void) { return strlen(text); }\n"
+        "#pragma function(strlen, strcpy)\nunsigned strlen(const char *p) { return *p; }\n"
+        "char *strcpy(char *p, const char *q) { *p = *q; return p + 1; }\n"
+        "int behind(void) { return strlen(text); }\nint copied(void) { return strcpy(to, text) - to; }\n"
+        "unsigned results[4] = { 1 };\n"
+        "void _far start(void) {\n    results[0] = before();\n    results[1] = behind();\n    results[2] = copied();\n    results[3] = to[0] + to[1];\n}\n";
+    program.calls = {"before()", "behind()", "copied()", "to[0] + to[1]"};
+    const std::vector<std::uint16_t> right{4, 'f', 1, 'f'};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AS /G3s /Ox", "/AMw /G3s /Oxs"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 // (1486982: a parameter's first value is wanted after its second one was put where it arrived; the others: two values of a variable are the same, and
 // have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then;
 // 3200276: a test was dropped after an instruction that was written in another form later, with other flags;
 // 4300163: a loop at the end of a case, whose way out went with the next case to another place;
 // 5002421: a switch exchanged AX, whose 0 a case used;
-// 6001235: as 4300163, with a loop that is counted down)
+// 6001235, 7000691 and 7000994: as 4300163, with a loop that is counted down;
+// 9000132: the ends of a strcat and of a strcpy were taken for the same instructions)
 CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     struct Program {
         std::uint32_t seed;
@@ -93,7 +152,8 @@ CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"},
                              Program{4300163, "/AMw /G2s /Oxs"},
                              Program{5002421, "/AM /G2s /Oxs"},
-                             Program{6001235, "/AM /G2s /Oxs"}}) {
+                             Program{6001235, "/AM /G2s /Oxs"}, Program{7000691, "/AM /G2s /Oxs"}, Program{7000994, "/AM /G3s /Ox"},
+                             Program{9000132, "/AM /G3s /Oxs"}, Program{5308037, "/AMw /G3s /Oxsh"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
@@ -125,7 +185,7 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     }
 });
 
-// (Open Watcom's generator, which has the functions ours does not take, those with a huge variable too, worked out (unsigned)-1 % 11 with 64 bits)
+// (5308037: Open Watcom's generator, which has the functions ours does not take, those with a huge variable too, worked out (unsigned)-1 % 11 with 64 bits)
 CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [] {
     run::RandomProgram program;
     program.source =
@@ -142,6 +202,26 @@ CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
+});
+
+// C says nothing of an int that is too large, and Microsoft C makes use of that. The C of a rebuilt module (/Oxsh) is what machine code did, which lost the upper bits.
+CB_TEST("compiler_run.an_int_that_is_too_large_loses_its_upper_bits_in_the_shorter_code", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _far twice(int x) { return x * 6 / 3; }\nint _far seventh(int x) { return -x / 7; }\n"
+        "int _far less(int a, int b) { return -a < -b; }\nint _far below(int a) { return -a < 5; }\nint _far sum(int x) { return x * 6 + 6; }\n"
+        "int _far difference(int x, int y) { return y - x * 100; }\nunsigned results[6] = { 1 };\n"
+        "void _far start(void) {\n    results[0] = twice(20000);\n    results[1] = seventh(-32767 - 1);\n    results[2] = less(-32767 - 1, 1);\n"
+        "    results[3] = below(-32767 - 1);\n    results[4] = sum(20000);\n    results[5] = difference(20000, 7);\n}\n";
+    program.calls = {"twice(20000)", "seventh(-32768)", "less(-32768, 1)", "below(-32768)", "sum(20000)", "difference(20000, 7)"};
+    // (sums and products are the same either way: they are right in their lower 16 bits)
+    const std::vector<std::uint16_t> by_c{40000, 4681, 0, 0, 54470, 31623}, by_machine{61846, 60855, 1, 1, 54470, 31623};
+    for (const char* model : {"/AM /G2s", "/AM /G3s", "/AS /G2s"})
+        for (const bool rebuilt : {false, true}) {
+            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+            CB_CHECK_EQ(r.failed, "");
+            CB_CHECK(r.results == (rebuilt ? by_machine : by_c));
+        }
 });
 
 // (Open Watcom's generator made one conversion of the two: 0xFFFFFFC8, not 0x0000FFC8)

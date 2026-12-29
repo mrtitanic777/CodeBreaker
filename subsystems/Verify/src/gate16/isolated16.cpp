@@ -151,7 +151,7 @@ std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
 
 CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::string, core16::SegOff>& built) {
     static const Regex structure(R"(_Packed struct codebreaker_code_(\d+) \{([^}]*)\})");
-    static const Regex member(R"(((?:__far )?\*?)\bat_([0-9a-f]{4})\[(\d+)\])");
+    static const Regex member(R"(((?:__far )?\*?)\b(at|gap)_([0-9a-f]{4})\[(\d+)\])");
     CodeDataPlaces out;
     const stdfs::path header = folder / "m.h";
     if (std::error_code ec; !stdfs::exists(header, ec)) return out;
@@ -162,9 +162,10 @@ CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::s
         if (base == built.end()) return true;   // (no function of the segment is C: nothing holds the data)
         std::uint32_t at = 0;
         member.for_each_match(std::string(s.group(2)), [&](const RegexMatch& m) {
-            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(2), 16).value_or(0);
-            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(3), 10).value_or(0) * (m.group(1).empty() ? 1 : m.group(1).starts_with("__far") ? 4 : 2);
-            for (std::uint32_t k = 0; k < size; ++k) {
+            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(3), 16).value_or(0);
+            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(4), 10).value_or(0) * (m.group(1).empty() ? 1 : m.group(1).starts_with("__far") ? 4 : 2);
+            // (a gap: bytes of the segment that no C reads, where the data is the original's own and not a copy)
+            for (std::uint32_t k = 0; k < size && m.group(2) == "at"; ++k) {
                 const std::string name = std::format("code data {:04x}", was + k);
                 out.original[{segment, was + k}] = name;
                 out.built[{base->second.seg, base->second.off + at + k}] = name;

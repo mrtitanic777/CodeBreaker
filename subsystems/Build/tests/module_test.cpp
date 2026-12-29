@@ -200,6 +200,19 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
     CB_CHECK(!name_of_stem("s02/f1", stems));
 });
 
+CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
+    const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"
+                               "  void __far *at_2252[1];\n};\nextern _Packed struct codebreaker_code_4 x;\n_Packed struct codebreaker_code_5 {\n  BYTE at_0010[4];\n};\n";
+    const auto layout = code_data_in_place(header, 4);
+    CB_REQUIRE(layout.has_value());
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges{{0x10a, 0x112}, {0x2250, 0x2256}};
+    CB_CHECK(layout->ranges == ranges);
+    const std::size_t at = header.find("  BYTE at_2250");
+    CB_CHECK_EQ(layout->header, header.substr(0, at) + "  unsigned char gap_0112[8510];\n" + header.substr(at));
+    CB_CHECK_EQ(code_data_in_place(header, 5)->header, header);   // (one piece: as it was)
+    CB_CHECK(!code_data_in_place(header, 6));
+});
+
 CB_TEST("build.module.pack_holes_puts_each_function_in_its_own_hole_when_it_fits", [] {
     using namespace internal;
     OrderedMap<std::string, std::uint32_t> size;

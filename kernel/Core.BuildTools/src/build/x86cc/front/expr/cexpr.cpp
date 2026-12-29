@@ -2343,9 +2343,12 @@ static TREEPTR StartFuncOf( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr, b
         sym_handle = tree->op.u2.sym_handle;
         SymGet( front, &sym, sym_handle );
         decl_flags = sym.mods;
-        /*
-         * is it OK to inline?
-         */
+        // is it OK to inline? A pragma holds for the calls behind it. (A module's C, made from its code, says itself what stood in place there: -oh)
+        if( (sym.flags & (SYM_ALWAYS_CALLED | SYM_DEFINED)) == 0
+          && ( (sym.flags & SYM_INTRINSIC)
+          || (front.cvars.CompFlags.inline_functions && (front.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL) == 0) ) ) {
+            tree->op.flags = static_cast<op_flags>( tree->op.flags | OPFLAG_IN_PLACE );
+        }
     } else {                                    /* indirect call */
         if( front.cvars.CompFlags.initializing_data ) {
             CErr1( front, ERR_NOT_A_CONSTANT_EXPR );
