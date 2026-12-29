@@ -169,6 +169,18 @@ CB_TEST("front_lower_whole.a_loop_keeps_its_floats_on_the_stack", [] {
     CB_CHECK(!keeps("extern double g; double f(double x, int n) { while (n > 0) { x = x * x; g = x; n--; } return x; }", {"/O2"}));
 });
 
+// x / 3 is x * (1 / 3), but with /Op, and not where 1 / c is no number like others.
+CB_TEST("front_lower_whole.a_division_by_a_number_is_a_product", [] {
+    const auto divides = [](const std::string& by, const char* how) {
+        const Made m = made_of("double f(double x) { return x / " + by + "; }", {"/O2", how});
+        const std::span<const std::uint8_t> code = m.code();
+        const auto at = std::ranges::find(code, 0xDC);
+        return at != code.end() && at + 1 != code.end() && (at[1] >> 3 & 7) == 6;      // fdiv; fmul has 1
+    };
+    CB_CHECK(!divides("3", "/Ob1") && !divides("-0.1", "/Ob1"));
+    CB_CHECK(divides("3", "/Op") && divides("1e-320", "/Ob1") && divides("1e308", "/Ob1"));
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));

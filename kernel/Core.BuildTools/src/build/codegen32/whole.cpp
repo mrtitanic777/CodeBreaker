@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -1227,7 +1228,7 @@ private:
     }
     // x = x op b, or b op x, of a variable that is kept: done where it is.
     bool change_kept(const Node* n) {
-        const Node* sum = bare_float(n->b);
+        const Node* sum = as_product(bare_float(n->b));
         if (!is_binary(sum->op) || !is_float(sum->type)) return false;
         const Node *a = bare_float(sum->a), *b = bare_float(sum->b);
         const auto is_it = [&](const Node* x) { return x->op == Op::Load && x->a->op == Op::LocalAddress && x->a->local == n->a->local; };
@@ -1245,6 +1246,17 @@ private:
         floating({0xDE, of_stack(code, kept_at(n))});      // (faddp, fmulp, fsubrp, fsubp, fdivrp, fdivp)
         --depth_;
         return true;
+    }
+    // x / c is x * (1 / c) without /Op, as Visual C++ has it: where 1 / c is a number like others, for it does so with 1 / 1e-320 too.
+    const Node* as_product(const Node* n) {
+        if (n->op != Op::Div || !is_shortened_ || f_.exact_floats) return n;
+        const Node* by = bare_float(n->b);
+        if (by->op != Op::Number) return n;
+        const double turned = 1 / by->number;
+        if (!(by->type == Type::F32 ? std::isnormal(static_cast<float>(turned)) && std::isnormal(static_cast<float>(by->number)) : std::isnormal(turned) && std::isnormal(by->number))) return n;
+        Node* number = f_.make(Op::Number, by->type);
+        number->number = by->type == Type::F32 ? static_cast<double>(static_cast<float>(turned)) : turned;
+        return f_.make(Op::Mul, n->type, n->a, number);
     }
     static bool changes(const Node* n, int local) {
         if (n == nullptr) return false;
@@ -1302,6 +1314,7 @@ private:
         }
     }
     void arithmetic_of_floats(const Node* n) {
+        n = as_product(n);
         const Node *a = bare_float(n->a), *b = bare_float(n->b);
         if (commutes(n->op) && is_operand(a) && !is_operand(b) && (is_float_leaf(a) || !loses(b))) std::swap(a, b);
         const int code = n->op == Op::Add ? 0 : n->op == Op::Mul ? 1 : n->op == Op::Sub ? 4 : 6;      // (one more: the other way round)
