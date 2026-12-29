@@ -756,6 +756,7 @@ Expression* Expressions::member(Expression* object, bool through_pointer, Name n
 }
 
 Expression* Expressions::size_of(QualifiedType type, Position at) {
+    if (const auto* r = as<ReferenceType>(type.type)) type = r->to;     // (what it refers to)
     const std::uint32_t size = unit_.types.size_of(type);
     if (size == 0 && !type->is_error()) {
         if (type->is_void() || type->is_function()) {

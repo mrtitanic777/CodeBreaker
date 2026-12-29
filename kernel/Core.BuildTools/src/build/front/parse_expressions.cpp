@@ -93,6 +93,13 @@ Expression* Parser::parse_binary(int above) {
             left = expressions_.segment_offset(left, parse_cast(), position);
             continue;
         }
+        if (cpp_ != nullptr && (at(Mark::DotStar) || at(Mark::ArrowStar))) {     // so do these
+            const bool through_pointer = at(Mark::ArrowStar);
+            const Position position = take().at;
+            Expression* const pointer = parse_cast();
+            left = cpp_->member_of_pointer(*this, left, pointer, through_pointer, position);
+            continue;
+        }
         const auto [op, s] = strength(peek().mark);
         if (s <= above) break;
         const Position position = take().at;

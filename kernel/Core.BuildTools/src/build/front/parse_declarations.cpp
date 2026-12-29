@@ -281,6 +281,11 @@ Declarator Parser::parse_declarator(const Specifiers& specifiers, DeclaratorUse 
 Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, DeclaratorUse use) {
     Modifiers outer;        // the attributes of all that is before the name: `void _export * f()`
     for (;;) {
+        if (const Type* of = cpp_ != nullptr ? cpp_->member_pointer_of(*this) : nullptr) {     // T A::*
+            type = of->is_error() ? of : unit_.types.member_pointer(of, with(type, m));
+            m = parse_modifiers();
+            continue;
+        }
         const bool is_reference = unit_.target.is_cpp() && at(Mark::Ampersand);
         if (!at(Mark::Star) && !is_reference) break;
         next();
@@ -697,6 +702,8 @@ FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declara
 }
 
 VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declarator& d) {
+    if (cpp_ != nullptr)
+        if (VariableDeclaration* v = cpp_->declare_variable(*this, s, d)) return v;
     const bool in_function = function_ != nullptr;
     if (d.type->is_void()) unit_.diagnostics.error(d.at, 2182, "'" + *d.name + "' : illegal use of 'void' type");
     Declaration* known = scope_->find(d.name);
