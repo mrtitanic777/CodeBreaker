@@ -1090,6 +1090,9 @@ counted.c	/AM /G2sw /Ox	c19
 counted_beside.c	/AM /G2s /Ox	c1
 counted_beside.c	/AM /G2s /Ox	c6
 counted_beside.c	/AM /G2s /Ox	c12
+counted_in_cases.c	/AM /G2s /Oxs	calls
+counted_in_cases.c	/AM /G2s /Oxs	adds
+counted_in_cases.c	/AM /G2s /Oxs	twice
 counters.c	/AM /G2s /Ox	d1
 counters.c	/AM /G2s /Ox	d2
 counters.c	/AM /G2s /Ox	d6
