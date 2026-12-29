@@ -590,12 +590,13 @@ void Lowering::keep_what_makes(const CallExpression& e, bool is_argument) {
 Expression* Lowering::argument(Expression* e) {
     if (e->is_lvalue) return c_.address(place(e)); // (for a reference)
     if (!e->type->is_class()) return value(e);
-    // An object of the function that is called, which destroys it. It is made in a variable, its bytes then passed.
+    // An object of the function that is called, which destroys it.
     if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)
         return value(e);
     unwound(e->type);
     if (const auto* const call = as<CallExpression>(e)) keep_what_makes(*call, true);
-    if (unit_.target.is_16() && is_more_than_bytes(*class_of(e->type))) return argument_object(e);
+    if (is_more_than_bytes(*class_of(e->type))) return argument_object(e);
+    // (made in a variable, its bytes then passed)
     VariableDeclaration* const v = c_.temporary(e->type.type);
     const Again where = [this, v] { return c_.address(c_.name(v)); };
     Expression* const made = put(where, e->type.type, e);
@@ -603,7 +604,7 @@ Expression* Lowering::argument(Expression* e) {
 }
 
 // An object that may know its own address is made where the function called finds it.
-Expression* Lowering::argument_object(Expression* e) {
+ArgumentObjectExpression* Lowering::argument_object(Expression* e) {
     QualifiedType object = e->type.type;
     if (unit_.target.stack_is_elsewhere || unit_.target.loads_ds) object.qualifiers.distance = Distance::Far;
     QualifiedType pointer = c_.pointer_to(object);
@@ -618,38 +619,57 @@ Expression* Lowering::argument_object(Expression* e) {
     return made;
 }
 
-// All arguments of a call. When one of them is an object to destroy and another may throw, each is worked out before
-// the call, the last one first, and a flag says of each object whether it is there and not the called function's yet.
-// `last`: what is worked out behind them and may throw as well.
-std::vector<Expression*> Lowering::guarded_arguments(const std::vector<Expression*>& given, Expression* last,
-                                                     Expression*& first) {
+// All arguments of a call when one of them is an object to destroy and another may throw. They are worked out from the
+// last one to the first, and a flag says of each object whether it is there and not the called function's yet.
+// `handed_over`: what has to be done when all of them are there.
+std::vector<Expression*> Lowering::guarded_arguments(const std::vector<Expression*>& given, Expression*& handed_over) {
     std::vector<Expression*> out(given.size());
-    Expression* handed_over = nullptr;
     for (std::size_t i = given.size(); i-- > 0;) {
         if (!is_object_argument(given[i])) {
-            out[i] = c_.once(argument(given[i]), first)();
+            out[i] = argument(given[i]);
             continue;
         }
         unwound(given[i]->type);
         if (const auto* const call = as<CallExpression>(given[i])) keep_what_makes(*call, true);
-        VariableDeclaration *const v = c_.temporary(given[i]->type.type), *const flag = c_.temporary(c_.word());
-        const Again where = [this, v] { return c_.address(c_.name(v)); };
+        ArgumentObjectExpression* const object = argument_object(given[i]);
+        VariableDeclaration* const flag = c_.temporary(c_.word());
         if (full_ != nullptr) full_->before = c_.comma(full_->before, c_.assign(c_.name(flag), c_.number(0)));
-        first = c_.comma(first, put(where, given[i]->type.type, given[i]));
-        first = c_.comma(first, c_.assign(c_.name(flag), c_.number(1)));
+        object->make = c_.comma(object->make, c_.assign(c_.name(flag), c_.number(1)));
+        auto* const start =
+            static_cast<ValueDeclaration*>(static_cast<ReferenceExpression*>(object->where)->declaration);
+        const Again where = [this, start] { return c_.load(c_.name(start)); };
         now_.guards.push_back({flag, destroy(where, given[i]->type.type)});
         handed_over = c_.comma(handed_over, c_.assign(c_.name(flag), c_.number(0)));
-        out[i] = c_.load(c_.name(v));
+        out[i] = object;
     }
-    first = c_.comma(c_.comma(first, last), handed_over);
     return out;
+}
+
+// What is done when all arguments of a call are worked out: it hangs on the one whose turn comes last. That is the
+// first one, or, with registers, the first one in a register.
+void Lowering::add_behind(std::vector<Expression*>& arguments, const Header& h, Expression* last) {
+    auto at = arguments.begin();
+    const Convention how = h.type->convention == Convention::Default ? unit_.target.convention : h.type->convention;
+    if (how == Convention::Fastcall && !h.type->variadic) {
+        const auto in_register = std::ranges::find_if(arguments, [&](const Expression* a) {
+            return a->type->is_scalar() && !a->type->is_floating() && unit_.types.size_of(a->type) <= 4;
+        });
+        if (in_register != arguments.end()) at = in_register;
+    }
+    if (auto* const object = as<ArgumentObjectExpression>(*at)) {
+        object->make = c_.comma(object->make, last);
+        return;
+    }
+    Expression* first = nullptr;
+    const Again value = c_.once(*at, first);
+    *at = c_.comma(first, c_.comma(last, value()));
 }
 
 Expression* Lowering::called(CallExpression* e, const Again* where) {
     keep_what_makes(*e, false);
     const bool is_guarded = now_.guards_state && are_arguments_guarded(e->arguments, e->function);
     std::vector<Expression*> arguments;
-    Expression *self = nullptr, *first = nullptr, *target = nullptr;
+    Expression *self = nullptr, *first = nullptr, *target = nullptr, *last = nullptr;
     FunctionDeclaration* f = nullptr;
     Header h;
     bool in_place = false;
@@ -704,17 +724,20 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
         h = header_of(*static_cast<const FunctionType*>(of), nullptr, SpecialMember::None);
         if (target->type->is_function()) target = c_.address(target);
     }
-    if (is_guarded) { // (the object and the function come last, as with Visual C++)
+    if (is_guarded) { // (the object and the function come last, as with Visual C++; before a virtual call, first)
         if (self != nullptr) self = c_.once(self, first)();
         if (target != nullptr) target = c_.once(target, first)();
-        Expression* const last = std::exchange(first, nullptr);
-        arguments = guarded_arguments(e->arguments, last, first);
+        if (!e->is_virtual) last = std::exchange(first, nullptr);
+        Expression* handed_over = nullptr;
+        arguments = guarded_arguments(e->arguments, handed_over);
+        last = c_.comma(last, handed_over);
     } else {
         for (Expression* const a : e->arguments) arguments.push_back(argument(a));
     }
     Expression* hidden = nullptr;
     if (h.hidden) hidden = c_.pointer((*where)(), h.type->result.type);
     arguments = arranged(h, self, hidden, std::move(arguments));
+    if (last != nullptr) add_behind(arguments, h, last);
     const Type* const result = h.type->result.type;
     Expression* made = nullptr;
     if (target != nullptr) {

@@ -184,9 +184,9 @@ private:
 
     Expression* called(CallExpression* e, const Again* where);
     Expression* argument(Expression* e);
-    Expression* argument_object(Expression* e);
-    std::vector<Expression*> guarded_arguments(const std::vector<Expression*>& given, Expression* last,
-                                               Expression*& first);
+    ArgumentObjectExpression* argument_object(Expression* e);
+    std::vector<Expression*> guarded_arguments(const std::vector<Expression*>& given, Expression*& handed_over);
+    void add_behind(std::vector<Expression*>& arguments, const Header& h, Expression* last);
     Expression* temporary_place(TemporaryExpression* e);
     Expression* as_temporary(Expression* e); // a value that is an object, in one
     Expression* assigned(AssignExpression* e, bool is_used);

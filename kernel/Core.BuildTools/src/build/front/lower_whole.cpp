@@ -361,6 +361,13 @@ private:
             return n;
         }
         case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e));
+        case ExpressionKind::ArgumentObject: {
+            const auto* o = static_cast<const ArgumentObjectExpression*>(e);
+            Node* const n = make(Op::MakeArgument, WholeType::Record, address(o->where), value(o->make, false));
+            if (has_alloca(n->b)) throw NotTaken("_alloca in an argument that is an object");
+            n->size = bytes_of(o->type);
+            return n;
+        }
         case ExpressionKind::State: {
             const auto* s = static_cast<const StateExpression*>(e);
             return numbered(Op::State, s->state, s->is_whole ? 4 : 1);
@@ -539,6 +546,10 @@ private:
         return cast(n, type);
     }
 
+    static bool has_alloca(const Node* n) {
+        if (n == nullptr) return false;
+        return n->op == Op::Alloca || has_alloca(n->a) || has_alloca(n->b) || has_alloca(n->c) || std::ranges::any_of(n->arguments, [](const Node* a) { return has_alloca(a); });
+    }
     Node* call(const CallExpression* c) {
         if (c->is_virtual) throw NotTaken("a virtual call");
         if (Node* const known = known_function(c)) return known;
@@ -561,6 +572,7 @@ private:
         n->fastcall = how.fastcall;
         n->this_in_ecx = how.this_in_ecx;
         n->passing = how.passing;
+        if (n->passing != nullptr && std::ranges::any_of(n->arguments, [](const Node* a) { return a->op == Op::MakeArgument; })) throw NotTaken("an object as an argument of a function with a convention of its own");
         n->a = c->function->type->is_function() ? address(c->function) : value(c->function);
         return n;
     }

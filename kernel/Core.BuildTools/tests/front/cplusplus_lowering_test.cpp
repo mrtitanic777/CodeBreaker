@@ -132,8 +132,8 @@ CB_TEST("front_cplusplus_lowering.calls", [] {
         "{ (call {constructor} (& b)); (= $T1 (call f (& b) 1)); (call {destructor} (& b)); return (value $T1); }");
     CB_CHECK_EQ(made(r, "?give@@YA?AUA@@H@Z"),
                 "{ (call {constructor} (value $result) (value k)); return (value $result); }");
-    CB_CHECK_EQ(made(r, "?call@@YAXXZ"), "{ (call put (value (* (, (call give (& $T2) 5) (& $T2)))) (as 'const int *' "
-                                         "(, (= $T3 7) (& $T3)))); }");
+    CB_CHECK_EQ(made(r, "?call@@YAXXZ"),
+                "{ (call put (argument $T2 (call give (value $T2) 5)) (as 'const int *' (, (= $T3 7) (& $T3)))); }");
     CB_CHECK_EQ(made(r, "?pm@@3PQA@@HQ1@"), "4");
 });
 
@@ -602,8 +602,18 @@ CB_TEST("front_cplusplus.lowering.arguments_that_are_destroyed_when_another_thro
                     with_exceptions(900), true);
     CB_CHECK_EQ(r.said(), "");
     CB_CHECK_EQ(made(r, "?f@@YAXXZ"),
-                "{ (= $T3 0); (state 0); (, (= $T3 0) (, (, (, (, (= $T1 (call may)) (call {constructor} (& $T2) 1)) "
-                "(= $T3 1)) (= $T3 0)) (call take (value $T2) (value $T1)))); (state -1); }");
+                "{ (= $T2 0); (state 0); (, (= $T2 0) (call take (argument $T1 (, (, (call {constructor} (value $T1) "
+                "1) (= $T2 1)) (= $T2 0))) (call may))); (state -1); }");
+    // (with registers the number is worked out behind the object: only then is that the called function's)
+    Target registers = with_exceptions(900);
+    registers.convention = Convention::Fastcall;
+    const Reading fast(
+        "struct T { int n; T(int); ~T(); }; int may(); void take(T, int);\nvoid f() { take(T(1), may()); }", registers,
+        true);
+    CB_CHECK_EQ(fast.said(), "");
+    CB_CHECK(made(fast, "?f@@YIXXZ")
+                 .find("(argument $T1 (, (call {constructor} (value $T1) 1) (= $T2 1))) (, (= $T3 "
+                       "(call may)) (, (= $T2 0) (value $T3)))") != std::string::npos);
     const Reading base("struct T { int n; T(int); ~T(); }; int may(const T&); struct B { B(int); ~B(); };\n"
                        "struct D : B { int k; D(); }; D::D() : B(1), k(may(T(2))) { }",
                        with_exceptions(900), true);
@@ -621,8 +631,10 @@ CB_TEST("front_cplusplus.lowering.the_object_comes_after_guarded_arguments", [] 
         with_exceptions(900), true);
     CB_CHECK_EQ(r.said(), "");
     const std::string body = made(r, "?f@@YAXXZ");
-    CB_CHECK(body.find("{constructor}") != std::string::npos);
-    CB_CHECK(body.find("{constructor}") < body.find("call self"));
+    // (the object is the first argument, whose turn comes last; behind it the flag says the called function has the
+    // other)
+    CB_CHECK_EQ(body, "{ (= $T3 0); (state 0); (, (= $T3 0) (call m (, (, (= $T1 (call self)) (= $T3 0)) (value $T1)) "
+                      "(argument $T2 (, (call {constructor} (value $T2) 1) (= $T3 1))))); (state -1); }");
 });
 
 CB_TEST("front_cplusplus.lowering.a_destructor_called_by_hand_and_virtual_bases", [] {
