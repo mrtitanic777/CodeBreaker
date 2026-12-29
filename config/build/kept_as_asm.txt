@@ -2,3 +2,7 @@
 # C that passes the gate but that a run of the whole module showed wrong. One per line --
 #   <module>  <function>  <what its C did wrong, and where it showed>
 # A line goes when the decompiler writes that function right (the module run again to show it).
+netdi.dll  sub_2_0688  its C ends at an int 3 the original goes on after: the key it opened is not closed (seen by comparing the calls)
+netdi.dll  sub_3_03F0  its C ends at an int 3 the original goes on after: it returns 00CDh there
+netdi.dll  sub_3_0576  its C ends at an int 3 the original goes on after: it returns its error there
+netdi.dll  sub_6_0A74  its C ends at an int 3 the original goes on after: the whole rest of the function

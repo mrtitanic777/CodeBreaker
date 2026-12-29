@@ -71,6 +71,7 @@
 
 #include "decompile/origin.hpp"
 #include "decompile/data.hpp"
+#include "build/calls_compared.hpp"
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
 #include "build/resources.hpp"
@@ -165,6 +166,7 @@ struct Built {
     std::vector<CodeDataSegment> code_data;
     std::vector<Dispute> disputes;
     std::optional<std::string> contract_error;         // the call-contract check failed
+    calls_compared::Compared calls;                    // 16-bit: what its functions from C can call, read beside the original's
     std::optional<std::string> gate_error;             // the gate could not run some functions
     std::vector<core16::SegOff> hidden;                // functions the description does not have
     std::vector<std::string> lead_ins;                 // 16-bit: object stems linked first into their segment, in order

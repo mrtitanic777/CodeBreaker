@@ -250,6 +250,12 @@ static void CVAddLines(Link& link,  lineinfo *info )
     link.CurrMod->u3.cv->numlines += DBICalcLineQty( info );
 }
 
+// The file of the module's lines, as long as the table can say it.
+static std::string_view SourceName( const mod_entry *mod )
+{
+    return std::string_view( mod->source_name != nullptr ? mod->source_name : mod->name.u.ptr ).substr( 0, 255 );
+}
+
 void CVP1ModuleFinished( Link& link, mod_entry *obj )
 /***************************************/
 // calculate size of the sstModule
@@ -283,7 +289,7 @@ void CVP1ModuleFinished( Link& link, mod_entry *obj )
     if( obj->u3.cv->numlines > 0 ) {
         AddSubSection( false );
         temp = sizeof( cheesy_module_header );
-        temp += __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + namelen );
+        temp += __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + SourceName( obj ).size() );
         temp += sizeof( cheesy_mapping_table );
         temp += __ROUND_UP_SIZE_DWORD( obj->u3.cv->numlines * ( sizeof( unsigned_32 ) + sizeof( unsigned_16 ) ) );
         st.at( CvSect::misc ).vm_offs += temp;
@@ -391,11 +397,11 @@ static void GenSrcModHeader(Link& link)
     file_tbl.cSeg = 1;
     file_tbl.pad = 0;
     file_tbl.range[0] = line_info.range;
-    file_tbl.name[0] = static_cast<unsigned_8>( std::string_view( link.CurrMod->name.u.ptr ).size() );
+    file_tbl.name[0] = static_cast<unsigned_8>( SourceName( link.CurrMod ).size() );
     file_tbl.baseSrcLn[0] = sizeof( mod_hdr ) + __ROUND_UP_SIZE_DWORD( sizeof( file_tbl ) + file_tbl.name[0] );
     PutInfo( line_info.linestart, &file_tbl, sizeof( file_tbl ) );
     line_info.linestart += sizeof( file_tbl );
-    PutInfo( line_info.linestart, link.CurrMod->name.u.ptr, file_tbl.name[0] );
+    PutInfo( line_info.linestart, SourceName( link.CurrMod ).data(), file_tbl.name[0] );
     line_info.linestart += file_tbl.name[0];
     adjust = file_tbl.baseSrcLn[0] - sizeof( mod_hdr ) - sizeof( file_tbl ) - file_tbl.name[0];
     if( adjust != 0 ) {
@@ -525,7 +531,7 @@ void CVGenLines(Link& link,  lineinfo *info )
         line_info.seg = GetCVSegment(link,  seg->u.leader );
         line_info.linestart = misc.vm_ptr;
         cvsize = sizeof( cheesy_module_header ) + sizeof( cheesy_mapping_table )
-            + __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + std::string_view( link.CurrMod->name.u.ptr ).size() );
+            + __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + SourceName( link.CurrMod ).size() );
         line_info.offbase = misc.vm_ptr + cvsize;
         line_info.numbase = line_info.offbase + link.CurrMod->u3.cv->numlines * sizeof( unsigned_32 );
         cvsize += link.CurrMod->u3.cv->numlines * sizeof( unsigned_32 );
@@ -746,7 +752,14 @@ void CVFini(Link& link,  section *sect )
     desc.u.b.fRead = true;
     desc.iSegName = 0xFFFF;
     desc.iClassName = 0xFFFF;
+    // (in some formats a group with nothing in it is no segment, and is not counted)
+    int all = 0;
     for( group = link.Groups; group != nullptr; group = group->next ) {
+        all++;
+    }
+    for( group = link.Groups; group != nullptr; group = group->next ) {
+        if( group->totalsize == 0 && all != link.NumGroups )
+            continue;
         desc.frame = group->addr.seg;
         desc.offset = group->addr.off;
         desc.cbseg = group->totalsize;

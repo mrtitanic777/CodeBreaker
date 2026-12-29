@@ -29,6 +29,26 @@ void say(const std::function<void(std::string_view)>& log, std::string_view line
     else cb::out("{}\n", line);
 }
 
+// The calls of the image's functions from C beside those of the original's. A comparison that fails is told, and is no reason to be without the image.
+calls_compared::Compared calls_beside(const Built& b, const decompile::c_text::Module16& m16) {
+    calls_compared::Compared failed;
+    try {
+        const std::map<std::string, core16::SegOff> places = calls_compared::places_in_map(read_text_lossy(*b.folder / "m.map"));
+        std::vector<calls_compared::Function> functions;
+        for (const auto& [va, name] : m16.made.by_va()) {
+            const auto original = m16.where.find(static_cast<core16::Va>(va));
+            const auto published = b.publics.find(name);
+            const auto ours = published == b.publics.end() ? places.end() : places.find(published->second.symbol);
+            if (original == m16.where.end() || ours == places.end()) continue;
+            functions.push_back({name, original->second, ours->second, b.placed_c.contains(name) || b.moved_c.contains(name)});
+        }
+        return calls_compared::compare(formats::ne::Module::open_file(b.original), formats::ne::Module::open_file(*b.image), functions);
+    } catch (const std::exception& e) {
+        failed.error = e.what();
+    }
+    return failed;
+}
+
 }  // namespace
 
 Built ModuleBuilder::build(std::string_view module, const BuildOptions& options) const {
@@ -164,6 +184,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         say(log, std::format("{}: making its source form with wmake", b.name));
         b.source_check = source_form::check(form, s.open_watcom, folder / "source_check", folder / "m.dll");
     }
+    if (m16) b.calls = calls_beside(b, *m16);
     check(b);
     if (options.outdir) {
         stdfs::create_directories(*options.outdir, ec);
