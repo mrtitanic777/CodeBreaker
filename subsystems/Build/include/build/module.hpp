@@ -176,6 +176,12 @@ struct Built {
     std::map<std::uint32_t, std::string> code_data_in_place;   // ... the segments whose C reads them in the frame itself: the header for that
     std::set<std::uint32_t> code_data_placed;                // ... the segments whose frame has them in a hole
     std::set<std::string> fixed_c;   // functions rebuilt from C in a hole of a frame whose places are numbers in its assembly: none leaves its place
+    // 16-bit: a far address kept as a number, "2:0040 to 6:0000" -> the symbol of the function that began there, and that place
+    struct KeptNumber {
+        std::string text, symbol;
+        std::uint32_t segment = 0, offset = 0;
+    };
+    std::vector<KeptNumber> kept_numbers;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room: below where a segment is cut, or in its 64K}
     std::vector<FrameFit> frame_fit;

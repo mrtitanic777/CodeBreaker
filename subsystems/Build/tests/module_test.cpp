@@ -277,6 +277,9 @@ CB_TEST("build.module.calls_across_the_end_are_only_counted_unless_asked_for", [
 CB_TEST("build.module.a_name_without_a_place_is_told", [] {
     const std::string map = "Address        Symbol\r\n0000:0000      _sub_2_6801\r\n0000:0000      _codebreaker_code_6\r\n0000:0113      __AHINCR\r\n"
                             "0000:0000      FIDRQQ\r\n0005:a275*     _codebreaker_code_5\r\n0002:0000      _sub_2_0000\r\n";
+    // a far address kept as a number is right only while its function is there
+    const std::vector<Built::KeptNumber> kept{{"1:0004 to 6:0000", "_sub_6_0000", 6, 0}, {"1:0014 to 6:0010", "_sub_6_0010", 6, 0x10}};
+    CB_CHECK(internal::numbers_of_moved(kept, "0006:70ec*      _sub_6_0000\n0006:0010       _sub_6_0010\n") == std::vector<std::string>{"1:0004 to 6:0000"});
     const std::vector<std::string> names = internal::names_without_place(map, {"_sub_2_6801", "_sub_2_0000"});
     const std::vector<std::string> expected{"_sub_2_6801", "_codebreaker_code_6"};
     CB_CHECK(names == expected);

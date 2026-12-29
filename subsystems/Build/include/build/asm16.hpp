@@ -116,6 +116,14 @@ struct Insn {
     std::optional<std::uint32_t> target;   // where a jump inside the run goes
 };
 
+// A selector's fix-up to one of the module's code segments whose offset is a number that a function began at in the original, and that is still that number.
+struct StaysNumber {
+    std::uint32_t at = 0;          // the fix-up
+    std::uint16_t segment = 0;     // of the function
+    std::uint32_t offset = 0;
+    std::string symbol;            // the function's
+};
+
 // A far or near call or jump in a not-followed place that goes into a function rebuilt from C: its symbol and its opcode.
 struct HoleCall {
     std::string symbol;
@@ -143,6 +151,8 @@ public:
     const std::vector<Hole>& holes() const { return holes_; }              // sorted
     const std::map<std::uint32_t, HoleCall>& raw_hole_calls() const { return raw_hole_calls_; }   // offset -> the call (see raw_calls_into_holes)
     const std::set<std::pair<std::uint16_t, std::uint32_t>>& raw_far_entries() const { return raw_far_entries_; }   // (segment, offset) a raw far call or pushed pointer goes to
+    // far addresses that would go to where a function was: the image would call whatever stands there now
+    const std::vector<StaysNumber>& numbers_left() const { return numbers_left_; }
     const std::vector<PublicSymbol>& publics() const { return publics_; }   // sorted
     // instruction -> a place it reads through CS that is written as its number: right only while that place is where it was
     const std::map<std::uint32_t, std::uint32_t>& cs_numbers() const { return cs_numbers_; }
@@ -199,6 +209,8 @@ private:
     std::optional<std::string> near_entry_target(std::uint32_t at, ByteView bytes, const SymbolFor& symbol_for, std::uint16_t seg) const;
     std::optional<std::uint16_t> pointer_selector(const platforms::Decoder& md, std::uint32_t at, const Insn& ins,
                                                   const std::map<std::uint32_t, std::uint16_t>& selectors) const;
+    std::optional<std::uint32_t> partner_of(std::uint32_t selector) const;
+    void find_numbers_left(const SymbolFor& symbol_for, const std::map<std::uint32_t, std::uint16_t>& selectors);
     bool stays_inside(std::uint32_t at, std::uint32_t lo, std::uint32_t hi) const;
     bool used(std::uint32_t label, std::uint32_t lo, std::uint32_t hi);
     std::uint16_t blob_u16(std::uint32_t at) const;
@@ -222,7 +234,8 @@ private:
     std::map<std::uint16_t, std::uint32_t> code_segments_;
     std::map<std::uint32_t, Directive> sites_, symbolic_, calls_;
     std::map<std::uint32_t, Insn> ins_;
-    std::set<std::uint32_t> labels_;
+    std::set<std::uint32_t> labels_, begins_;   // begins_: where the instructions followed begin, those with a fix-up too
+    std::vector<StaysNumber> numbers_left_;
     std::string module_, public_;
     std::uint16_t seg_ = 0;
     bool raw_scanned_ = false;
