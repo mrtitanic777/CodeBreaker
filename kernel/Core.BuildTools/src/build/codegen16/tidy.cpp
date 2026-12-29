@@ -28,19 +28,6 @@ bool touches(const Ins& ins, Reg r) {
     return std::find(e.reads.begin(), e.reads.end(), r) != e.reads.end() || std::find(e.writes.begin(), e.writes.end(), r) != e.writes.end();
 }
 
-bool same_code(const InlineCode* x, const InlineCode* y) {
-    if (x == y) return true;
-    const auto only_bytes = [](const InlineCode* c) { return c != nullptr && c->fixups.empty() && c->in_frame.empty() && c->labels.empty() && c->jumps.empty(); };
-    return only_bytes(x) && only_bytes(y) && x->bytes == y->bytes;
-}
-
-// Whether both do the same: all that has a part in the bytes.
-bool same_ins(const Ins& x, const Ins& y) {
-    return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.condition == y.condition && x.symbol == y.symbol && x.far_call == y.far_call &&
-           x.push_cs == y.push_cs && x.pops == y.pops && x.library == y.library && x.crosses == y.crosses &&
-           x.x87 == y.x87 && x.emulated == y.emulated && x.label == y.label && x.targets == y.targets && x.counts_down == y.counts_down && same_code(x.code.get(), y.code.get());
-}
-
 // --- values at hand ---
 
 // What each register and each place in memory holds, as numbers: the same number, the same value.
@@ -977,7 +964,7 @@ void drop_tests(Body& body) {
     // (asked again straight after the jump that asked it, as when one loop follows another)
     for (std::size_t i = 2; i < body.code.size(); ++i) {
         const Ins& before = body.code[i - 2];
-        if (before.op == Mop::Cmp && body.code[i - 1].op == Mop::JumpIf && same_ins(before, body.code[i]) && !before.a.is_volatile && !before.b.is_volatile) body.code[i].op = Mop::Nothing;
+        if (before.op == Mop::Cmp && body.code[i - 1].op == Mop::JumpIf && same_instruction(before, body.code[i]) && !before.a.is_volatile && !before.b.is_volatile) body.code[i].op = Mop::Nothing;
     }
     std::erase_if(body.code, [](const Ins& ins) { return ins.op == Mop::Nothing; });
     const Liveness live(body.code, body.labels, kFirstVirtual);
@@ -1267,7 +1254,7 @@ bool all_alike(const std::vector<Ins>& code, int label) {
         if ((code[i].op != Mop::Jump && code[i].op != Mop::Label) || code[i].label != label) continue;
         if (i == 0) return false;
         if (code[i].op == Mop::Label && (code[i - 1].op == Mop::Jump || code[i - 1].op == Mop::Return)) continue;
-        if (first && !same_ins(*first, code[i - 1])) return false;
+        if (first && !same_instruction(*first, code[i - 1])) return false;
         first = &code[i - 1];
     }
     return true;
@@ -1293,7 +1280,7 @@ void skip_to_end(Body& body) {
         if (code[test].op != Mop::JumpIf || code[test].label != code[i + 1].label) continue;
         std::size_t end = i + 1;
         while (end < code.size() && code[end].op != Mop::Return && code[end].op != Mop::Jump && code[end].op != Mop::JumpIf && code[end].op != Mop::JumpTable) ++end;
-        if (end == code.size() || !same_ins(code[i], code[end]) || code[i].gives != code[end].gives) continue;
+        if (end == code.size() || !same_instruction(code[i], code[end])) continue;
         Ins here = make(Mop::Label);
         here.label = body.labels++;
         code[test].condition = opposite(code[test].condition);
@@ -1355,7 +1342,7 @@ void share_tails(Body& body) {
         if (to == code.size()) continue;
         while (code[to - 1].op == Mop::Label) --to;
         std::size_t n = 0;
-        while (n < from && to - n > from + 1 && !stops(code[from - 1 - n]) && same_ins(code[from - 1 - n], code[to - 1 - n])) ++n;
+        while (n < from && to - n > from + 1 && !stops(code[from - 1 - n]) && same_instruction(code[from - 1 - n], code[to - 1 - n])) ++n;
         if (n == 0) continue;
         Ins here = make(Mop::Label);
         here.label = code[from].label = body.labels++;
@@ -1392,7 +1379,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
         std::size_t n = 0;
         while (n < a && n < b && a - n > 0 && b - n > a) {
             const Ins &x = code[a - 1 - n], &y = code[b - 1 - n];
-            if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Return || !same_ins(x, y)) break;
+            if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Return || !same_instruction(x, y)) break;
             ++n;
         }
         return n;
@@ -1401,7 +1388,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
     for (std::size_t i = 0; i + 1 < code.size(); ++i) {
         if (code[i].op != Mop::Return || code[i + 1].op != Mop::Label) continue;
         const auto end = std::find_if(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.end(), [](const Ins& ins) { return ins.op == Mop::Return; });
-        if (end == code.end() || end->gives != code[i].gives) continue;
+        if (end == code.end() || !same_instruction(*end, code[i])) continue;
         const auto b = static_cast<std::size_t>(end - code.begin());
         const std::size_t n = same(i, b);
         if (code[b - n - 1].op != Mop::Label || !std::all_of(code.begin() + static_cast<std::ptrdiff_t>(i) + 1, code.begin() + static_cast<std::ptrdiff_t>(b - n), [](const Ins& ins) { return ins.op == Mop::Label; })) continue;
@@ -1416,7 +1403,7 @@ void share_ends(Body& body, const Function& f, std::size_t way_out) {
         for (std::size_t one = 0; one < ends.size() && !again; ++one)
             for (std::size_t two = ends.size(); two-- > one + 1 && !again;) {
                 const std::size_t a = ends[one], b = ends[two], n = same(a, b);
-                if (n == 0 || code[a].gives != code[b].gives) continue;
+                if (n == 0 || !same_instruction(code[a], code[b])) continue;
                 const auto length = length_of(std::span(code).subspan(b - n, n), f.processor);
                 const bool last = b + 1 == code.size();
                 // (a short one that the function's last end does too stays everywhere)

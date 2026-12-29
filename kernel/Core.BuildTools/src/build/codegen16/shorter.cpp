@@ -301,7 +301,7 @@ private:
     bool taken_twice(std::size_t i) {
         if (i + 1 >= code_.size() || (code_[i].op != Mop::Neg && code_[i].op != Mop::Not) || !code_[i].a.is_register()) return false;
         const Ins &one = code_[i], &two = code_[i + 1];
-        if (two.op != one.op || two.size != one.size || !(two.a == one.a) || wanted(i + 1, FLAGS)) return false;
+        if (!same_instruction(two, one) || wanted(i + 1, FLAGS)) return false;
         code_.erase(i);
         ++removed_;
         drop(i, i);
