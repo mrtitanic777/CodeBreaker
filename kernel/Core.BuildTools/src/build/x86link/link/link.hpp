@@ -4,6 +4,13 @@
 // member is a global it was, with the global's name, type and initial value.
 #pragma once
 
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/base/carve.h"
 #include "build/x86link/formats/output.h"
@@ -58,6 +65,10 @@ struct Link {
     bool LikeLink = false;   /* CodeBreaker: see OPTION LIKELINK */
     bool OnlyComdats = false;   /* CodeBreaker: see OPTION UNUSEDCOMDATS */
     bool OneDefinition = false; /* CodeBreaker: see OPTION ONEDEFINITION */
+    bool LikeLink32 = false; /* CodeBreaker: see OPTION LIKELINK32 */
+    std::vector<std::pair<segdata *, symbol *>> NamesWanted; /* CodeBreaker: with OPTION UNUSEDCOMDATS, which segment refers to which name */
+    std::optional<std::set<const symbol *>> NamesUsed; /* CodeBreaker: ... those of them that a segment of the program refers to */
+    std::map<std::string, unsigned_32> SectionFlags; /* CodeBreaker: see OPTION SECTIONFLAGS */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */
     FILE           * MapFile;   /* handle of map file                       */

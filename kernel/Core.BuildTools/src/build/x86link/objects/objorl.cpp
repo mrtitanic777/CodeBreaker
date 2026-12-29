@@ -450,8 +450,15 @@ void AllocSeg(Link& link,  void *_snode, void * )
             sdata->isreldata = true;
         }
     }
+    const auto apart = isdbi || !( link.FmtData.type & MK_PE ) ? link.SectionFlags.end() : link.SectionFlags.find( sname );
+    const bool is_apart = apart != link.SectionFlags.end() && !sdata->iscode && strcmp( sname, ".data" ) != 0 && strcmp( sname, ".bss" ) != 0 && strcmp( sname, CoffRdataSegName ) != 0;
+    if( is_apart ) {
+        clname = apart->first.c_str();
+    }
     AllocateSegment(link,  snode, clname );
-    if( clname == CoffRdataSegName ) {
+    if( is_apart ) {
+        AddToGroup(link,  GetGroup(link,  apart->first.c_str() ), snode->entry->u.leader );
+    } else if( clname == CoffRdataSegName ) {
         snode->entry->u.leader->class_->flags |= CLASS_READ_ONLY;
         group = GetGroup(link,  CoffRdataSegName );
         AddToGroup(link,  group, snode->entry->u.leader );

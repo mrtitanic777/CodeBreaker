@@ -142,7 +142,38 @@ PEState &state()
 #define WALK_IMPORT_SYMBOLS(sym) \
     for( (sym) = link.HeadSym; (sym) != nullptr; (sym) = (sym)->next ) \
         if( IS_SYM_IMPORTED(sym) && (sym)->p.import_dll != nullptr \
-            /*&& ((sym)->info & SYM_DEAD) == 0 */)
+            && ( !link.NamesUsed || link.NamesUsed->contains( sym ) ) )
+
+/* CodeBreaker: a function of a DLL that only code that was left out calls is not taken from it */
+static void FindNamesUsed(Link& link)
+{
+    if( !link.OnlyComdats )
+        return;
+    std::set<const symbol *> &used = link.NamesUsed.emplace();
+    const auto use = [&](symbol *sym) {
+        used.insert( sym );
+        if( IS_SYM_ALIAS( sym ) ) {
+            used.insert( UnaliasSym(link,  ST_FIND, sym ) );
+        }
+    };
+    for( const auto& [seg, sym] : link.NamesWanted ) {
+        if( !seg->isdead ) {
+            use( sym );
+        }
+    }
+    for( const entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        use( exp->sym );
+    }
+    if( link.StartInfo.type == START_IS_SYM ) {
+        use( link.StartInfo.targ.sym );
+    }
+    for( symbol *sym = link.HeadSym; sym != nullptr; sym = sym->next ) {
+        /* (its address in the table is a name of its own) */
+        if( IS_SYM_IMPORTED( sym ) && sym->p.import_dll != nullptr && sym->p.import_dll->iatsym != nullptr && used.contains( sym->p.import_dll->iatsym ) ) {
+            used.insert( sym );
+        }
+    }
+}
 
 static offset CalcIDataSize(Link& link)
 /*********************************/
@@ -405,6 +436,9 @@ static unsigned WriteDataPages(Link& link,  pe_exe_header *pehdr, pe_object *obj
                 name = const_cast<char *>( "" );
             }
         }
+        if( link.LikeLink32 && ( group == link.DataGroup || strcmp( name, AutoGrpName ) == 0 ) ) {
+            name = const_cast<char *>( group == link.DataGroup ? ".data" : ".text" );
+        }
         strncpy( object->name, name, PE_OBJ_NAME_LEN );
         size_ph = CalcGroupSize(link,  group );
         if( group == link.DataGroup
@@ -455,6 +489,13 @@ static unsigned WriteDataPages(Link& link,  pe_exe_header *pehdr, pe_object *obj
         }
         if( group->segflags & SEG_PURE ) {
             object->flags |= PE_OBJ_SHARED;
+        }
+        if( const auto said = link.SectionFlags.find( name ); said != link.SectionFlags.end() ) {
+            constexpr unsigned_32 access = PE_OBJ_READABLE | PE_OBJ_WRITABLE | PE_OBJ_EXECUTABLE;
+            if( said->second & access ) {
+                object->flags &= ~access;
+            }
+            object->flags |= said->second;
         }
         if( size_ph != 0 ) {
             object->physical_offset = NullAlign(link,  file_align );
@@ -645,7 +686,9 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
         high_ord = exp->ordinal;
         ++num_entries;
         if( !exp->isprivate ) {
-            if( exp->impname != nullptr ) {
+            if( link.LikeLink32 && !exp->isresident ) {
+                AddImpLibEntry(link,  exp->impname != nullptr ? exp->impname : exp->sym->name.u.ptr, nullptr, exp->ordinal, false );
+            } else if( exp->impname != nullptr ) {
                 AddImpLibEntry(link,  exp->impname, exp->name.u.ptr, 0, true );
             } else {
                 AddImpLibEntry(link,  exp->sym->name.u.ptr, exp->name.u.ptr, 0, true );
@@ -653,6 +696,12 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
         }
     }
     dir.num_eat_entries = high_ord - dir.ordinal_base + 1;
+    if( link.LikeLink32 ) {     /* (CodeBreaker: one without a name has a number only) */
+        num_entries = 0;
+        for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+            num_entries += !exp->isanonymous;
+        }
+    }
     dir.num_name_ptrs = num_entries;
     dir.name_ptr_table_rva = dir.address_table_rva + dir.num_eat_entries * sizeof( pe_va );
     dir.ordinal_table_rva = dir.name_ptr_table_rva + num_entries * sizeof( pe_va );
@@ -666,7 +715,9 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
     i = 0;
     next_ord = dir.ordinal_base;
     for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
-        sort[i++] = exp;
+        if( !link.LikeLink32 || !exp->isanonymous ) {
+            sort[i++] = exp;
+        }
         eat = exp->addr.off;
         if( next_ord < exp->ordinal ) {
             PadLoad(link,  ( exp->ordinal - next_ord ) * sizeof( pe_va ) );
@@ -1284,6 +1335,12 @@ void FiniPELoadFile(Link& link)
         pehdr.fheader.time_stamp = static_cast<unsigned_32>( std::time( nullptr ) );
         pehdr.fheader.opt_hdr_size = PE32_OPT_SIZE;
         pehdr.fheader.flags = PE_FLG_REVERSE_BYTE_LO | PE_FLG_32BIT_MACHINE;
+        if( link.LikeLink32 ) {
+            pehdr.fheader.flags = PE_FLG_32BIT_MACHINE;
+            if( (link.LinkFlags & LF_ANY_DBI_FLAG) == 0 ) {
+                pehdr.fheader.flags |= PE_FLG_LINNUM_STRIPPED | PE_FLG_LOCALS_STRIPPED;
+            }
+        }
         if( link.FmtData.u.pe.largeaddressaware ) {
             pehdr.fheader.flags |= PE_FLG_LARGE_ADDRESS_AWARE;
         }
@@ -1714,6 +1771,7 @@ static void CreateTransferSegment(Link& link,  class_entry *class_ )
     symbol          *sym;
     segdata         *sdata;
 
+    FindNamesUsed(link);
     size = 0;
     glue_size = GetTransferGlueSize(link);
     WALK_IMPORT_SYMBOLS( sym ) {
