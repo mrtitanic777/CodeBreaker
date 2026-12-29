@@ -2005,7 +2005,7 @@ private:
         }
         if (passed.size() == 2) {      // (the second is worked out first, as those on the stack are from last to first)
             const Node *first = arguments[passed[0]], *second = arguments[passed[1]];
-            if (loses(first)) {
+            if (!can_wait(first, 1)) {
                 if (second->op != Op::Constant) second = kept(second);
                 move_to(ECX, ints(first));
                 move_to(EDX, ints(second));

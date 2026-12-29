@@ -743,7 +743,7 @@ private:
 };
 
 // Whether what the flags say at `at` is still asked for after it.
-bool flags_wanted_after(const std::vector<Ins>& code, std::size_t at) {
+bool flags_wanted_in_region(const std::vector<Ins>& code, std::size_t at) {
     for (std::size_t i = at + 1; i < code.size(); ++i) {
         const Effects e = effects_of(code[i]);
         if (e.reads_flags) return true;
@@ -773,7 +773,7 @@ void schedule(Unit& u) {
         // (what the run-time library is told of the state holds for all that comes after it and for nothing before)
         const Operand& to = next.ins.a;
         const bool is_state = to.is_memory() && to.local >= 0 && u.slots[static_cast<std::size_t>(to.local)].is_fixed;
-        next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_after(u.code, i));
+        next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_in_region(u.code, i));
         items.push_back(next);
         if (next.last) finish();
     }

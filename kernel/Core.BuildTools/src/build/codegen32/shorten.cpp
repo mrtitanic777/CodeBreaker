@@ -249,7 +249,7 @@ private:
 void test_in_memory(Unit& u) {
     for (const Block& b : blocks_of(u.code, u.values.size() + kFirstVirtual, u.labels)) {
         if (b.end - b.begin < 3 || u.code[b.end - 1].op != Mop::JumpIf) continue;
-        if (b.end < u.code.size() && u.code[b.end].op == Mop::JumpIf) continue;      // (it looks at the same flags)
+        if (flags_wanted_after(u.code, b.end - 1)) continue;      // (another jump looks at the same comparison)
         Ins &load = u.code[b.end - 3], &look = u.code[b.end - 2], &jump = u.code[b.end - 1];
         if (load.op != Mop::MovZero || !load.b.is_memory() || load.b.is_volatile || !look.a.is_register() || look.a != load.a || b.live_out.has(load.a.reg)) continue;
         const bool with_itself = look.op == Mop::Test && look.b == look.a, with_number = look.b.is_number() && look.b.value >= 0 && look.b.value < (load.size == 1 ? 0x100 : 0x10000);
