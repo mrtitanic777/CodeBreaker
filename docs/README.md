@@ -62,7 +62,8 @@ New here? The [main README](../README.md) shows what CodeBreaker does, how to ge
 | [Contributing](../CONTRIBUTING.md) | Start here |
 | [Rules](../RULES.md) and [index](../INDEX.md) | The rules the build enforces, and every component |
 | [C++ guide](development/cpp-guide.md) | How the code is written, tested and built |
-| [WinCompiler](development/own-compiler.md) | CodeBreaker's own C compiler, being made for programs of the 1990s: the plan, and how it is measured |
+| [WinCompiler](development/own-compiler.md) | CodeBreaker's own compiler for C and C++ of the 1990s: how to call it, its switches, what is missing |
+| [Microsoft's code, as measured](development/own-compiler-rules.md) | The rules WinCompiler follows to make the same instructions |
 | [Adding a platform](development/adding-a-platform.md) | What a platform needs, and the shared source writer |
 | [Format readers](development/format-readers.md) | File readers made from descriptions |
 | [Speed](development/speed.md) | How speed is measured, and the latest numbers |

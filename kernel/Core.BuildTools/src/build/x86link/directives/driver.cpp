@@ -1,6 +1,8 @@
 // build/x86link/directives/driver.cpp -- reading a link's directives from start to end, and what is decided after them:
 // the command line and wlink.lnk read, the format narrowed to one and set up, the output files named, the library paths,
 // the system blocks (a port of wlink's cmdline.c).
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #include "build/x86link/directives/common.hpp"
@@ -387,8 +389,17 @@ void FreeFormatStuff(Link& link) {
     if (const dx::PossibleFormat* f = dx::decided_format(link); f != nullptr && f->free != nullptr) f->free(link);
 }
 
+// CodeBreaker: a library's name as two of them are compared: without folder and .lib, in small letters
+std::string library_name(std::string_view path) {
+    std::string name(path.substr(path.find_last_of("/\\:") + 1));
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (name.ends_with(".lib")) name.resize(name.size() - 4);
+    return name;
+}
+
 void AddCommentLib(Link& link, const char* comment, size_t len, lib_priority priority) {
     if (dx::any(dx::cmd_flags() & dx::Flag::no_default_libs)) return;
+    if (!link.LibsLeftOut.empty() && std::ranges::find(link.LibsLeftOut, library_name({comment, len})) != link.LibsLeftOut.end()) return;
     char* ptr = FileName(link, comment, len, E_LIBRARY, false);
     file_list* file = AddObjLib(link, ptr, priority);
     CheckLibTrace(file);

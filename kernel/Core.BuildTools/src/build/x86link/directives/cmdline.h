@@ -43,6 +43,7 @@ extern void             AddFmtLibPaths(Link& link);
 extern bool             HintFormat(Link& link,  exe_format );
 extern void             DecideFormat(Link& link);
 extern void             FreeFormatStuff(Link& link);
+extern std::string      library_name( std::string_view path );
 extern void             AddCommentLib(Link& link,  const char *, size_t, lib_priority );
 extern void             ExecSystem(Link& link,  const char * );
 extern void             PruneSystemList( void );

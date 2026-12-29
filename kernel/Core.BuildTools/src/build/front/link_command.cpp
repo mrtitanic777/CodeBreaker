@@ -221,7 +221,7 @@ private:
         else if (name == "export") export_of(value);
         else if (name == "implib") out_.import_library = value;
         else if (name == "nodefaultlib" && value.empty()) option("nodefaultlibs");
-        else if (name == "nodefaultlib") more_.push_back("disable library " + in_marks(value));
+        else if (name == "nodefaultlib") option("leaveoutlib=" + in_marks(value));
         else if (name == "defaultlib") {
             for (std::size_t at = 0; at <= value.size();) {
                 const std::size_t end = std::min(value.find(',', at), value.size());
@@ -325,8 +325,9 @@ private:
         for (std::size_t i = 1; i < words.size(); ++i) {
             const std::string w = lower_case(words[i]);
             if (w.starts_with('@')) {
-                const auto n = number_of(std::string_view(w).substr(1));
-                if (!n) error(1119, "invalid ordinal number \"" + words[i].substr(1) + "\"", definitions_.empty() ? "LINK" : definitions_);
+                const std::string number = w == "@" && i + 1 < words.size() ? words[++i] : words[i].substr(1);      // (a space may stand between)
+                const auto n = number_of(number);
+                if (!n) error(1119, "invalid ordinal number \"" + number + "\"", definitions_.empty() ? "LINK" : definitions_);
                 ordinal = "." + std::to_string(n.value_or(0));
             }
             else if (w == "noname") has_name = false;
@@ -468,7 +469,7 @@ class SmallObject {
 public:
     static constexpr std::uint32_t kData = 0xC0000040, kCode = 0x60000020, kAlign2 = 0x00200000, kAlign4 = 0x00300000;
     static constexpr int kAddress = 6, kWithoutBase = 7;        // kinds of relocation
-    static constexpr int kExternal = 2, kStatic = 3;
+    static constexpr int kExternal = 2, kStatic = 3, kSection = 104;      // (the last: the section wherever it begins)
 
     int section(std::string name, Bytes bytes, std::uint32_t kind) {
         sections_.push_back({std::move(name), std::move(bytes), kind, {}});
@@ -574,14 +575,25 @@ Bytes text_bytes(std::string_view s) {
 
 // The table of what is taken from one DLL is put together from the parts of the library's members: .idata$2 its entry, $3 the end of
 // the entries, $4 and $5 the two lists, $6 the names, $7 what ties a function to the entry.
-SmallObject descriptor(const std::string& dll, const std::string& stem) {
+// LINK 2.50's libraries and those of Visual C++ 4.0 name the entries differently, and both kinds in one program would make
+// two ends of the table. LINK 2.50 also keeps parts of one name apart when their kinds differ: an entry of another kind than those of its
+// own libraries comes behind the end, where Windows does not look.
+struct TableNames {
+    bool is_first = true;       // LINK 2.50's
+    std::string of(const std::string& stem) const { return is_first ? stem + "_IMPORT_DESCRIPTOR" : "__IMPORT_DESCRIPTOR_" + stem; }
+    std::string end() const { return is_first ? "NULL_IMPORT_DESCRIPTOR" : "__NULL_IMPORT_DESCRIPTOR"; }
+    std::uint32_t kind() const { return SmallObject::kData | (is_first ? 8 : SmallObject::kAlign4); }        // (8: nothing is put between them)
+};
+
+SmallObject descriptor(const std::string& dll, const std::string& stem, TableNames names) {
     using O = SmallObject;
     O o;
-    const int entry = o.section(".idata$2", Bytes(20), O::kData | O::kAlign4), name = o.section(".idata$6", text_bytes(dll), O::kData | O::kAlign2);
-    o.symbol("__IMPORT_DESCRIPTOR_" + stem, entry);
+    const int entry = o.section(".idata$2", Bytes(20), names.kind()), name = o.section(".idata$6", text_bytes(dll), O::kData | O::kAlign2);
+    o.symbol(names.of(stem), entry);
+    if (names.is_first) o.symbol(".idata$2", entry, O::kSection);        // (where LINK 2.50 lets the table begin)
     const int its_name = o.symbol(".idata$6", name, O::kStatic);
-    const int lookup = o.symbol(".idata$4", 0, 104), addresses = o.symbol(".idata$5", 0, 104);     // (104: the section wherever it begins)
-    o.symbol("__NULL_IMPORT_DESCRIPTOR", 0);
+    const int lookup = o.symbol(".idata$4", 0, O::kSection), addresses = o.symbol(".idata$5", 0, O::kSection);
+    o.symbol(names.end(), 0);
     o.symbol("\x7F" + stem + "_NULL_THUNK_DATA", 0);
     o.relocate(entry, 12, its_name, O::kWithoutBase);
     o.relocate(entry, 0, lookup, O::kWithoutBase);
@@ -595,9 +607,9 @@ std::vector<std::uint8_t> object_of_constants(std::string_view text) {
     return o.bytes();
 }
 
-SmallObject last_descriptor() {
+SmallObject last_descriptor(TableNames names) {
     SmallObject o;
-    o.symbol("__NULL_IMPORT_DESCRIPTOR", o.section(".idata$3", Bytes(20), SmallObject::kData | SmallObject::kAlign4));
+    o.symbol(names.end(), o.section(".idata$3", Bytes(20), names.kind()));
     return o;
 }
 SmallObject end_of_lists(const std::string& stem) {
@@ -607,17 +619,17 @@ SmallObject end_of_lists(const std::string& stem) {
     return o;
 }
 // By its name, or by its number when `external` is empty.
-SmallObject imported(const std::string& symbol, const std::string& external, std::uint32_t number, const std::string& stem) {
+SmallObject imported(const std::string& symbol, const std::string& external, std::uint32_t number, const std::string& stem, TableNames names) {
     using O = SmallObject;
     O o;
     const int code = o.section(".text", {0xFF, 0x25, 0, 0, 0, 0}, O::kCode | O::kAlign2);
     Bytes entry_bytes;
     put(entry_bytes, external.empty() ? 0x80000000u | number : 0, 4);
-    const int tie = o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), addresses = o.section(".idata$5", entry_bytes, O::kData | O::kAlign4), lookup = o.section(".idata$4", entry_bytes, O::kData | O::kAlign4);
+    const int addresses = o.section(".idata$5", entry_bytes, O::kData | O::kAlign4), lookup = o.section(".idata$4", entry_bytes, O::kData | O::kAlign4);
     o.symbol(symbol, code);
-    const int address = o.symbol("__imp_" + symbol, addresses), entry = o.symbol("__IMPORT_DESCRIPTOR_" + stem, 0);
+    const int address = o.symbol("__imp_" + symbol, addresses), entry = o.symbol(names.of(stem), 0);
     o.relocate(code, 2, address, O::kAddress);
-    o.relocate(tie, 0, entry, O::kWithoutBase);
+    if (!names.is_first) o.relocate(o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), 0, entry, O::kWithoutBase);
     if (external.empty()) return o;
     Bytes hint(2);
     const Bytes text = text_bytes(external);
@@ -692,7 +704,8 @@ std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text
 
 LinkPlan plan_link(const CommandLine& command, const std::vector<std::string>& objects, const std::vector<std::string>& folders, const ReadFile& read) { return Planning(command, read).run(objects, folders); }
 
-std::vector<std::uint8_t> import_library(std::string_view list) {
+std::vector<std::uint8_t> import_library(std::string_view list, int version) {
+    const TableNames table{version < 1000};
     std::vector<SmallObject> members;
     std::string dll;
     while (!list.empty()) {
@@ -710,10 +723,10 @@ std::vector<std::uint8_t> import_library(std::string_view list) {
         const std::string stem = base_name(parts[1]);
         if (dll.empty()) {
             dll = parts[1];
-            members = {descriptor(dll, stem), last_descriptor(), end_of_lists(stem)};
+            members = {descriptor(dll, stem, table), last_descriptor(table), end_of_lists(stem)};
         }
         const std::string_view number = line.substr(std::min(line.rfind('.'), line.size() - 1) + 1);
-        members.push_back(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem));
+        members.push_back(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem, table));
     }
     if (members.empty()) return {};
 

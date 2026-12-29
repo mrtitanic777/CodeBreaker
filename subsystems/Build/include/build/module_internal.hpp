@@ -50,6 +50,26 @@ std::string read_text_lossy(const stdfs::path& file);
 bool has_identifier(std::string_view text, std::string_view word);
 // The names that the linker's map has in no segment (0000:...): those of `symbols` and the build's own. A constant has no segment either, and is not told.
 std::vector<std::string> names_without_place(std::string_view map_text, const std::set<std::string>& symbols);
+// The near calls and jumps of a linked 16-bit module that reach what they name only across the end of its 64K. A processor carries such a call out; QEMU without
+// a hypervisor pushes a wrong return address. `link_text`: what the linker was told, for the objects and their order.
+struct NearAcross {
+    std::string stem;     // the object that has the call
+    std::uint32_t segment = 0, at = 0;
+    std::string symbol;   // what it reaches
+};
+std::vector<NearAcross> near_across_the_end(const stdfs::path& folder, std::string_view link_text, std::string_view map_text);
+// The fewest functions that take part in all of them, the one with the most first. `parts`: for each such call the functions that may go back to their
+// instructions; one that has none is counted in `left`.
+std::vector<std::string> fewest_that_cover(std::vector<std::vector<std::string>> parts, std::size_t& left);
+// What is done about them. Nothing, unless CB_NEAR_WRAPS=1: then the fewest functions go back to their instructions.
+struct AroundTheEnd {
+    std::size_t with_c = 0;              // calls that a function's C makes, or that reach one (the others are the original's instructions on both sides)
+    std::vector<std::string> go_back;
+    std::size_t left = 0;                // asked for, and nothing can be done about them
+};
+// `stems`: {function: its object}, `symbols`: {symbol: its function}. `may_go`: whether a function that is C may go back to its instructions.
+AroundTheEnd around_the_end(const std::vector<NearAcross>& calls, const std::map<std::string, std::string>& stems, const std::map<std::string, std::string>& symbols,
+                            const std::function<bool(const std::string&)>& may_go);
 
 // `codebreaker_code_<segment>` as a whole identifier in `text`: the C reads its segment's own bytes through CS.
 bool reads_code_data(std::string_view text, std::int64_t segment);
@@ -384,6 +404,9 @@ std::optional<std::string> late_pointers(const std::string& text);
 
 // What Built::gated says of a function whose C the check gave no verdict for: it is rebuilt from its instructions as one that differs is.
 inline constexpr std::string_view kNotJudged = "its C could not be judged: ";
+inline constexpr std::string_view kAcrossTheEnd = "a near call to it or in it would reach only across the end of its segment's 64K";
+// Whether that is why a function is not C: there is no place for it, whatever its C does.
+bool is_without_room(std::string_view why);
 
 // How much of the original ran on the inputs a function was found the same on. Not told: none of it.
 struct Checked {

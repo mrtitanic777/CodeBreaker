@@ -59,6 +59,7 @@ extern void             AddToExportList(Link& link,  entry_export * );
 extern void             MatchExports(Link& link);
 extern std::vector<entry_export *> ExportsAsLink(Link& link);
 extern void             MSExportKeyword(Link& link,  const length_name *, const length_name *, unsigned, ordinal_t );
+extern void             MSImportAddress(Link& link,  symbol *, const length_name *, const length_name *, ordinal_t );
 extern void             MSImportKeyword(Link& link,  symbol *, const length_name *, const length_name *, ordinal_t );
 extern dll_sym_info     *AllocDLLInfo(Link& link);
 extern void             FreeImport(Link& link,  dll_sym_info * );

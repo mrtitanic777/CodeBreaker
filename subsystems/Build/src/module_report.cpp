@@ -28,7 +28,7 @@ std::string origins_of_code(const Built& b) {
         const bool is_refused = b.refused.contains(name), is_judged = why.starts_with(Services::kNotSeenRight) || why.starts_with(Services::kTooLittleRan);
         // (the judge says of C that is refused that it is not seen to be right)
         if (is_refused && (is_judged || why.ends_with(b.refused.at(name)))) ++refused;
-        else if (is_judged || b.gated.contains(name)) ++not_right;
+        else if (is_judged || (b.gated.contains(name) && !internal::is_without_room(b.gated.at(name)))) ++not_right;
         else if (is_refused) ++refused_as_well;
     }
     const std::size_t kept = b.assembled.size() + b.rejected.size();
@@ -78,6 +78,10 @@ std::string Built::report() const {
         for (const CodeDataSegment& s : code_data) parts.push_back(std::format("{} (for {})", s.segment, first_of(s.readers, 4)));
         out.push_back("  code data   the original's bytes the C reads through CS, in its segment: " + text::join(parts, ", "));
     }
+    if (near_across != 0) {
+        out.push_back(std::format("  near calls  {} reach what they name only across the end of their segment's 64K, {} of them from C or to it: right on a processor, wrong in QEMU without "
+                                  "a hypervisor{}", near_across, near_across_with_c, near_across_with_c != 0 ? " (CB_NEAR_WRAPS=1 keeps such C out)" : ""));
+    }
     if (!disputes.empty()) {
         std::vector<std::string> parts;
         for (std::size_t i = 0; i < std::min<std::size_t>(12, disputes.size()); ++i) parts.push_back(std::format("{} (callers: {})", disputes[i].function, disputes[i].who));
@@ -90,7 +94,8 @@ std::string Built::report() const {
         std::vector<std::pair<std::string, std::string>> items(gated.begin(), gated.end());
         std::sort(items.begin(), items.end());
         // (one whose C could not be judged is no C either, but nobody saw it differ)
-        const auto unjudged = std::stable_partition(items.begin(), items.end(), [](const auto& item) { return !item.second.starts_with(internal::kNotJudged); });
+        const auto roomless = std::stable_partition(items.begin(), items.end(), [](const auto& item) { return !internal::is_without_room(item.second); });
+        const auto unjudged = std::stable_partition(items.begin(), roomless, [](const auto& item) { return !item.second.starts_with(internal::kNotJudged); });
         const auto told = [&](auto from, auto to, std::string_view what) {
             if (from == to) return;
             std::string lines;
@@ -98,7 +103,8 @@ std::string Built::report() const {
             out.push_back(std::format("{} (rebuilt from their instructions){}", what, lines));
         };
         told(items.begin(), unjudged, std::format("  gated       {} functions' C differs from the original", unjudged - items.begin()));
-        told(unjudged, items.end(), std::format("  not judged  {} functions' C could not be judged", items.end() - unjudged));
+        told(unjudged, roomless, std::format("  not judged  {} functions' C could not be judged", roomless - unjudged));
+        told(roomless, items.end(), std::format("  no place    {} functions' C has no place in its segment", items.end() - roomless));
     }
     if (!checked.empty()) {
         // (a function that agrees on what was run may still be wrong in what was not: counted apart, the least run named first)

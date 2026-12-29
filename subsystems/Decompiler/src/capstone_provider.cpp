@@ -148,7 +148,9 @@ bool decode(cs_arch arch, cs_mode mode, bool detail, const std::uint8_t* code, s
     if (!lane_found) return false;
     const Lane lane = *lane_found;
     const std::size_t longest = is_x86(lane) ? 15 : 4;
-    const std::size_t window = size < 16 ? size : 16;
+    // (`wait` is an instruction of its own, as Capstone has it. The descriptions have it as one with the floating-point instruction behind it too: which of
+    // the two was given depended on whether a `wait` had been read before, and the assembler makes emulator fix-ups of `fdisi` and the like)
+    const std::size_t window = is_x86(lane) && size != 0 && code[0] == 0x9B ? 1 : size < 16 ? size : 16;
     auto& cache = kept(lane);
     for (std::size_t n = is_x86(lane) ? 1 : 2; n <= window && n <= longest; n += is_x86(lane) ? 1 : 2) {
         const auto hit = cache.find(std::string(reinterpret_cast<const char*>(code), n));

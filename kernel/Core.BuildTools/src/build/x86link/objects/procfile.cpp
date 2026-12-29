@@ -376,7 +376,7 @@ static bool EndOfLib(Link& link,  file_list *file, unsigned long loc )
     unsigned_8 *id;
 
     if( file->flags_file & STAT_OMF_LIB ) {
-        id = static_cast<unsigned_8 *>( CacheRead(link,  file, loc, sizeof( unsigned_8 ) ) );
+        id = static_cast<unsigned_8 *>( CacheReadAll(link,  file, loc, sizeof( unsigned_8 ) ) );
         return( *id == LIB_TRAILER_REC );
     } else {
         return( false );
@@ -610,7 +610,7 @@ char *IdentifyObject(Link& link,  const file_list *file, unsigned long *loc, uns
     ar_loc = 0;
     if( file->flags_file & STAT_AR_LIB ) {
         ar_loc = __ROUND_UP_SIZE_EVEN( *loc );     /* AR headers are word aligned. */
-        ar_hdr = static_cast<ar_header *>( CacheRead(link,  file, ar_loc, sizeof( ar_header ) ) );
+        ar_hdr = static_cast<ar_header *>( CacheReadAll(link,  file, ar_loc, sizeof( ar_header ) ) );
         ar_loc += sizeof( ar_header );
         name = GetARName(link,  ar_hdr, file, &ar_loc );
         *size = GetARValue( ar_hdr->size, AR_SIZE_LEN );
@@ -718,6 +718,14 @@ void ResolveUndefined(Link& link)
         }
         keepgoing = ResolveVFExtdefs(link);
     } while( keepgoing || (link.LinkState & LS_LIBRARIES_ADDED) );
+    if( link.LikeLink32 ) {     /* CodeBreaker: Microsoft's linker misses a library that is not there though nothing is looked for in it */
+        for( file = link.ObjLibFiles; file != nullptr; file = file->next ) {
+            if( file->infile->cache == nullptr && CacheOpen(link,  file ) ) {
+                CacheClose(link,  file, 1 );
+                FreeObjCache( file );       /* (what it holds is gone after the first pass) */
+            }
+        }
+    }
 
     BurnLibs(link);
     PrintBadTraces(link);
