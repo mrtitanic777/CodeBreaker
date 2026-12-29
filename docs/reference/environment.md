@@ -110,6 +110,13 @@ Set them the same way in the runs you compare.
 | `CB_WLINK` | text | Set to exe: run the real wlink.exe instead of CodeBreaker's own linker |
 | `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER` | flag | 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
+| `CB_OWN_CODE_ALONE` | flag | WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests) |
+| `CB_OWN_CODE_OFF` | flag | WinCompiler: every function goes to Open Watcom's generator |
+| `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
+| `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
+| `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why |
+| `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
+| `CB_OWN_CODE_NAMES` | flag | WinCompiler: print the numbers of the names in 32-bit code |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |
 | `CB_XAM_OVERLAY_LINEAR` | flag | Game runtime: the XAM overlay texture is linear, not tiled *(game runtime)* |

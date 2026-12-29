@@ -10,3 +10,5 @@ TREEPTR generate_own_code( FrontRun& front, TREEPTR function );
 int microsoft_version( FrontRun& front );
 // (386) By the generator that takes every function of Microsoft's 32-bit C (build/codegen32/whole.hpp); throws what it does not take.
 TREEPTR generate_whole_code( FrontRun& front, SYM_HANDLE function, TREEPTR tree );
+// Whether one of the CB_OWN_CODE_ variables is on: set, and not to 0 (docs/reference/environment.md).
+bool own_code_flag( FrontRun& front, const char* name );

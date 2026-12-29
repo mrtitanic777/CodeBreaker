@@ -69,7 +69,7 @@ public:
         }
         if( tree == NULL ) throw NotTaken( "no end" );
         if( !f_.scopes.empty() ) unwind_jumps();
-        static const bool shows = std::getenv( "CB_OWN_CODE_SHOW" ) != nullptr;
+        const bool shows = own_code_flag( front_, "CB_OWN_CODE_SHOW" );
         std::string steps;
         if( !f_.scopes.empty() ) f_.scope_table = text_name( new_label(), SEG_CONST2 );
         whole::Result made = whole::generate( f_, shows ? &steps : nullptr );

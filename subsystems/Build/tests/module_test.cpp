@@ -540,7 +540,7 @@ CB_TEST("build.module.run_calls_each_code_export_in_the_build_and_in_the_origina
     CB_CHECK_EQ(called.size(), 6u);
     CB_CHECK_EQ(called[0], "built.dll:ne:1");
     CB_CHECK_EQ(called[1], "orig.dll:ne:1");
-    CB_CHECK(b.report().find("NOT as the original: Differs (another result)") != std::string::npos);   // (the report says which)
+    CB_CHECK(b.report().find("Differs: gives ") != std::string::npos);   // (the report says which)
     // the limit
     Built c(dir.path() / "orig.dll", "ne");
     c.image = dir.path() / "built.dll";
