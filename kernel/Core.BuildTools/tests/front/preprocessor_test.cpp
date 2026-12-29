@@ -84,6 +84,58 @@ CB_TEST("front_preprocessor.conditions", [] {
     CB_CHECK_EQ(read("#ifdef _WIN32\nyes\n#endif", {}, Target::bits32()).text, "yes");
 });
 
+CB_TEST("front_preprocessor.numbers_in_conditions", [] {
+    const auto holds = [](const std::string& condition, Target target) { return read("#if " + condition + "\n1\n#else\n0\n#endif", {}, target).text; };
+    // 32-bit code counts in 64 bits
+    for (const char* const yes : {"-1 > 2147483648", "0xFFFFFFFF + 1 == 0x100000000", "1 << 40 > 0", "0xFFFFFFFFFFFFFFFF > 0", "(1 << 64) == 0", "(-8 >> 70) == -1", "-1 / 2 == 0"}) CB_CHECK_EQ(holds(yes, Target::bits32()), "1");
+    for (const char* const no : {"-1 > 0x7FFFFFFF", "-1 > 0x8000", "-1 > 4294967296"}) CB_CHECK_EQ(holds(no, Target::bits32()), "0");
+    // 16-bit code in 32
+    for (const char* const yes : {"-1 > 0x8000", "2147483648 > 0", "(1 << 32) == 1"}) CB_CHECK_EQ(holds(yes, Target::bits16()), "1");
+    CB_CHECK_EQ(holds("-1 > 0x7FFFFFFF", Target::bits16()), "0");
+});
+
+CB_TEST("front_preprocessor.what_stands_behind_a_condition", [] {
+    const Read r = read("#if FOO(1)\na\n#else\nb\n#endif\n#if !FOO(1)\nc\n#endif");
+    CB_CHECK_EQ(r.text, "b c");
+    CB_CHECK_EQ(r.said.at(0), "a.c(1) : warning C4067: unexpected characters following '#if/#elif' directive - newline expected");
+    CB_CHECK_EQ(read("#if 1)\na\n#endif").said.at(0), "a.c(1) : fatal error C1012: unmatched parenthesis : missing '('");
+    CB_CHECK_EQ(read("#if (1\na\n#endif").said.at(0), "a.c(1) : fatal error C1012: unmatched parenthesis : missing ')'");
+});
+
+CB_TEST("front_preprocessor.defined_out_of_a_macro", [] {
+    const std::string start = "#define ONE 1\n#define A defined ONE\n#define B defined(ONE)\n#define C defined NONE\n#define D defined\n#define ID(x) x\n";
+    const auto holds = [&](const std::string& condition) { return read(start + "#if " + condition + "\n1\n#else\n0\n#endif").text; };
+    for (const char* const yes : {"A", "!C", "D(ONE)", "!B", "ID(defined ONE)", "defined(ONE)", "defined ONE && ONE"}) CB_CHECK_EQ(holds(yes), "1");
+    for (const char* const no : {"B", "C", "ID(defined(ONE))"}) CB_CHECK_EQ(holds(no), "0");
+    CB_CHECK_EQ(read("#if defined(3)\n#endif").said.at(0), "a.c(1) : error C2004: expected 'defined(id)'");
+});
+
+CB_TEST("front_preprocessor.groups_left_out_know_comments", [] {
+    CB_CHECK_EQ(read("#if 0\nx /* y\n#else\n*/\na\n#endif\nz").text, "z");
+    CB_CHECK_EQ(read("#if 0\ndon't /* y\n#else\na\n#endif\nz").text, "a z");
+    CB_CHECK_EQ(read("#if 0\n// it /* b\n#else\na\n#endif\nz").text, "a z");
+    CB_CHECK_EQ(read("#if 0\n\"q\" /* x\n#else\n*/\n#else\na\n#endif\nz").text, "a z");
+    CB_CHECK_EQ(read("#if 0\n/* x */ #else\na\n#endif\nz").text, "a z");
+});
+
+CB_TEST("front_preprocessor.a_comment_put_together", [] {
+    CB_CHECK_EQ(read("#define REM /##/\na REM b c\nd").text, "a d");
+    CB_CHECK_EQ(read("#define REM /##/\n#define T(x) REM x\nT(a) b\nd").text, "d");
+});
+
+CB_TEST("front_preprocessor.assembly_of_one_line_in_braces", [] { CB_CHECK_EQ(read("{ __asm nop }; a; // b\nc").text, "{ __asm nop } ; a ; c"); });
+
+CB_TEST("front_preprocessor.messages_and_time_stamps", [] {
+    const Read r = read("#define S(x) #x\n#define V(x) S(x)\n#pragma message(__FILE__ \"(\" V(__LINE__) \")\")\n#pragma message \"no\"\n#pragma message(foo)");
+    CB_CHECK_EQ(r.said.at(0), "a.c(3)");
+    CB_CHECK_EQ(r.said.at(1), "a.c(4) : warning C4083: expected '('; found '\"no\"'");
+    CB_CHECK_EQ(r.said.at(3), "a.c(5) : warning C4109: unexpected identifier 'foo'");
+    CB_CHECK_EQ(read("#ifdef __TIMESTAMP__\nyes\n#endif").text, "yes");
+    const std::string stamp = read("__TIMESTAMP__").text;
+    CB_CHECK_EQ(stamp.size(), std::size_t{26});
+    CB_CHECK_EQ(stamp[4], ' ');
+});
+
 CB_TEST("front_preprocessor.files", [] {
     const std::map<std::string, std::string> files{{"b.h", "b"}, {"inc/c.h", "#pragma once\nc"}, {"inc/sub/d.h", "#include \"e.h\"\n"}, {"inc/sub/e.h", "e __FILE__ __LINE__"}};
     CB_CHECK_EQ(read("#include \"b.h\"\n#include <c.h>\n#include <c.h>\nx", files).text, "b c x");

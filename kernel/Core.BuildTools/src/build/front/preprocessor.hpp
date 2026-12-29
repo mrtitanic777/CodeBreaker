@@ -1,6 +1,7 @@
 // #include, #define, #if and what else starts with a #; the result is one list of tokens.
 #pragma once
 
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -18,6 +19,8 @@ namespace cb::build::front {
 
 // A file's text by its path; nothing when there is none.
 using ReadFile = std::function<std::optional<std::string>(const std::string& path)>;
+// When the file was last changed; nothing when that is not known.
+using ChangedAt = std::function<std::optional<std::time_t>(const std::string& path)>;
 
 class Preprocessor {
 public:
@@ -26,13 +29,14 @@ public:
     // /D: `NAME`, `NAME=text`; /U.
     void define(std::string_view definition);
     void undefine(std::string_view name);
-    void undefine_predefined();     // /u: all but __LINE__, __FILE__, __DATE__, __TIME__ and __cplusplus
+    void undefine_predefined();     // /u: all but __LINE__, __FILE__, __DATE__, __TIME__, __TIMESTAMP__ and __cplusplus
+    void ask_for_times(ChangedAt changed) { changed_ = std::move(changed); }     // for __TIMESTAMP__
 
     TokenList run(std::string_view text, const std::string& path);
 
 private:
     struct Macro {
-        enum class Kind : std::uint8_t { Written, Line, File, Date, Time };
+        enum class Kind : std::uint8_t { Written, Line, File, Date, Time, TimeStamp };
         Kind kind = Kind::Written;
         bool takes_arguments = false;
         bool is_busy = false;                   // it is being replaced
@@ -68,6 +72,9 @@ private:
     std::optional<std::vector<std::vector<Token>>> arguments(const Token& name, const Macro& macro);
     std::vector<Token> with_arguments(const Token& name, const Macro& macro, const std::vector<std::vector<Token>>& arguments);
     std::vector<Token> expand(std::vector<Token> tokens);
+    Token is_defined(Token word);               // what `defined` in a condition gives
+    Token behind_comment();                     // the end of the line that a pasted // stands in
+    std::string time_stamp() const;
     Token text_of_tokens(const std::vector<Token>& tokens, char quote, Position at);
 
     std::vector<Token> line();                  // the rest of the directive's line
@@ -77,6 +84,7 @@ private:
     void include_directive(Position at);
     void line_directive(std::vector<Token> tokens, Position at);
     void pragma_directive(Position at);
+    void message_pragma(const std::vector<Token>& tokens, Position at);
     void warning_pragma(const std::vector<Token>& tokens, Position at);
     void conditional(std::string_view name, Position at);
     bool condition(std::vector<Token> tokens, Position at);
@@ -84,6 +92,7 @@ private:
 
     Unit& unit_;
     ReadFile read_;
+    ChangedAt changed_;
     std::vector<std::string> folders_;
     std::unordered_map<Name, std::shared_ptr<Macro>> macros_;
     std::vector<Frame> frames_;
@@ -93,6 +102,7 @@ private:
     std::unordered_set<std::string> once_;
     TokenList out_;
     std::string date_, time_;
+    std::optional<std::size_t> condition_;      // the frame of the #if that is worked out: `defined` is a word of its own
 };
 
 // The tokens written as a source again: cl's /E, or /EP without the #line lines.

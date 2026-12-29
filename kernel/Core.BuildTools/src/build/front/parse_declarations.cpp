@@ -24,12 +24,6 @@ void add(Attributes& to, const Attributes& more) {
     to.is_interrupt |= more.is_interrupt;
 }
 
-std::string upper_case(std::string text) {
-    for (char& c : text)
-        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-    return text;
-}
-
 // The later one wins where only one can hold.
 void add(Modifiers& to, const Modifiers& more) {
     Qualifiers& q = to.qualifiers;
@@ -799,6 +793,10 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
     return f;
 }
 
+bool Parser::is_pascal(const Declarator& d) const {
+    return unit_.target.is_16() && (d.of_name != Convention::Default ? d.of_name : unit_.target.convention) == Convention::Pascal;
+}
+
 VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declarator& d) {
     if (cpp_ != nullptr)
         if (VariableDeclaration* v = cpp_->declare_variable(*this, s, d)) return v;
@@ -811,10 +809,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
         else known = nullptr;
     }
     const bool defines = s.storage != Storage::Extern;
-    // In 16 bits a C variable that is _pascal, by its own word or by /Gc, has a name like a _pascal function's.
-    const bool has_convention = unit_.target.is_16() && !unit_.target.is_cpp() && (!in_function || s.storage == Storage::Extern);
-    const Convention convention = d.of_name != Convention::Default ? d.of_name : unit_.target.convention;
-    const Name link_name = has_convention && convention == Convention::Pascal ? unit_.arena.name(upper_case(*d.name)) : nullptr;
+    const bool is_pascal = (!in_function || s.storage == Storage::Extern) && this->is_pascal(d);
     if (known != nullptr) {
         auto* v = as<VariableDeclaration>(known);
         const bool may_be_again = v != nullptr && (!in_function || s.storage == Storage::Extern);
@@ -823,7 +818,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
         } else {
             // (measured with 1.52c: _export may be left out later, not added)
             const bool adds_export = unit_.target.is_16() && !v->attributes.is_export && (s.modifiers.attributes.is_export || d.modifiers.attributes.is_export);
-            if ((has_convention && v->link_name != link_name) || adds_export) other_modifiers(d.name, d.at);
+            if (v->is_pascal != is_pascal || adds_export) other_modifiers(d.name, d.at);
             else if (goes_with(v, d.type, d.name, d.at)) v->type = expressions_.merged(v->type, d.type);
             if (s.storage == Storage::Static) v->storage = Storage::Static;
             else if (defines && v->storage == Storage::Extern) v->storage = Storage::None;
@@ -841,7 +836,7 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     }
     auto* v = make<VariableDeclaration>(d.at);
     v->name = d.name;
-    v->link_name = link_name;
+    v->is_pascal = is_pascal;
     v->type = d.type;
     v->storage = s.storage;
     // In C++ a constant outside functions is the file's own, unless extern was said.
@@ -966,7 +961,11 @@ Initializer* Parser::parse_element(QualifiedType& type) {
         if (t == nullptr) return out;
         const auto count = static_cast<std::uint32_t>(t->bytes.size() / (t->is_wide ? 2 : 1));
         if (!a->count) type.type = unit_.types.array_of(a->element, count);
-        else if (count > *a->count + 1) unit_.diagnostics.error(out->at, 2117, "array bounds overflow");      // (the 0 may be left out)
+        else if (count > *a->count + (unit_.target.is_cpp() ? 0 : 1)) {      // (in C the 0 may be left out)
+            const std::string cut = "'" + t->bytes.substr(0, t->bytes.size() - (t->is_wide ? 2 : 1)) + "' : array bounds overflow";
+            if (unit_.target.is_cpp()) unit_.diagnostics.error(out->at, 2117, cut);
+            else unit_.diagnostics.warning(out->at, 4045, 1, cut);      // (and what does not fit is left out)
+        }
         return out;
     }
     const bool is_aggregate = type->kind == TypeKind::Array || type->is_class();

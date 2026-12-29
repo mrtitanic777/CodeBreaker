@@ -85,7 +85,10 @@ private:
             say(source.path + " : fatal error C1001: internal compiler error: " + e.what());
             result_.exit_code = 2;
         }
-        for (const Diagnostic& d : unit.diagnostics.all()) say(unit.diagnostics.text_of(d));
+        // (/E writes the pragmas of messages and says none)
+        const bool is_compiled = command_.action != CommandLine::Action::Preprocess && command_.action != CommandLine::Action::PreprocessToFile;
+        for (const Diagnostic& d : unit.diagnostics.all())
+            if (is_compiled || d.severity != Severity::Message) say(unit.diagnostics.text_of(d));
         if (unit.diagnostics.errors() != 0) result_.exit_code = 2;
     }
 
@@ -93,6 +96,7 @@ private:
         std::vector<std::string> folders = command_.include_folders;
         if (!command_.no_standard_folders) folders.insert(folders.end(), host_.standard_folders.begin(), host_.standard_folders.end());
         Preprocessor preprocessor(unit, host_.read, std::move(folders));
+        preprocessor.ask_for_times(host_.changed);
         if (command_.no_predefined) preprocessor.undefine_predefined();
         for (const std::string& d : command_.definitions) {
             if (d.starts_with('!')) preprocessor.undefine(d.substr(1));

@@ -176,6 +176,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         }
     }
     if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
+    t.joins_texts = t.pools_texts || t.is_rebuild;
     t.gives_registers = !t.is_rebuild || (t.is_shortest && t.favours_size);
     t.inline_level = t.is_rebuild ? 0 : inline_level.value_or(t.inline_level);
     return t;

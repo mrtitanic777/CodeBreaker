@@ -267,7 +267,7 @@
 {"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
-{"CB_OWN_FRONT", F, R, "16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md)"},
+{"CB_OWN_FRONT", F, R, "16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators; 16-bit builds also use its own assembler and resource compiler (docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER", F, R, "16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER_OD", F, R, "with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od"},
 {"CB_OWN_CODE_ALONE", F, R, "WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests)"},

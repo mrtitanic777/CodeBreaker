@@ -1,4 +1,5 @@
 #include "build/front/expressions.hpp"
+#include "build/front/known_value.hpp"
 #include "build/front/warnings.hpp"
 
 #include <algorithm>
@@ -345,7 +346,13 @@ Expression* Expressions::cast(QualifiedType to, Expression* e, Position at) {
     if (from->is_floating() && to_number) return made(CastKind::FloatingToInteger);
     if (from->is_floating() && type->is_floating()) return made(CastKind::Floating);
     if (type->is_pointer() && from_number) return made(is_null(e) ? CastKind::NullPointer : CastKind::IntegerToPointer);
-    if (from->is_pointer() && to_number) return made(type->kind == TypeKind::Bool ? CastKind::ToBoolean : CastKind::PointerToInteger);
+    if (from->is_pointer() && to_number) {
+        Expression* const number = made(type->kind == TypeKind::Bool ? CastKind::ToBoolean : CastKind::PointerToInteger);
+        if (type->kind == TypeKind::Segment || as<IntegerExpression>(number) != nullptr) return number;
+        // (where a member is in a record at 0: offsetof)
+        const auto known = known_value(unit_, number);
+        return known && known->of == KnownValue::Of::Number ? integer(type, static_cast<std::uint64_t>(known->number), at) : number;
+    }
     if (from->is_pointer() && type->is_pointer()) {
         if (is_null(e)) return made(CastKind::NullPointer);
         const QualifiedType a = static_cast<const PointerType*>(type)->to, b = pointed_to(e);
@@ -546,9 +553,26 @@ Expression* Expressions::add(BinaryOperator op, Expression* left, Expression* ri
         return error(at);
     }
     if (is_pointer(right)) {
-        if (op == BinaryOperator::Add || !same(to, pointed_to(right), false)) return wrong_operands(text_of(op), at);
-        // (the farther of the two, as they are compared)
-        const Type* const common = unit_.types.size_of(right->type) > unit_.types.size_of(left->type) ? right->type.type : left->type.type;
+        if (op == BinaryOperator::Add) return wrong_operands(text_of(op), at);
+        const QualifiedType other = pointed_to(right);
+        const bool is_alike = same(to, other, false);
+        if (!is_alike && !other->is_void()) {
+            const std::string different = std::format("'{}' : indirection to different types", text_of(op));
+            if (unit_.target.is_cpp()) {
+                unit_.diagnostics.error(at, 2230, different);
+                return error(at);
+            }
+            if (unit_.target.is_16()) unit_.diagnostics.warning(at, 4049, 1, different);
+            else unit_.diagnostics.warning(at, 4133, 1, std::format("'{}' : incompatible types - from '{}' to '{}'", text_of(op), front::text_of(right->type), front::text_of(left->type)));
+        }
+        // (the farther of the two, as they are compared; what the left one leads to is counted)
+        const Type* common = left->type.type;
+        if (unit_.types.size_of(right->type) > unit_.types.size_of(left->type)) {
+            QualifiedType far_one = to;
+            far_one.qualifiers.distance = other.qualifiers.distance;
+            far_one.qualifiers.based = other.qualifiers.based;
+            common = is_alike ? right->type.type : unit_.types.pointer_to(far_one);
+        }
         return node(op, unit_.types.difference_type(static_cast<const PointerType*>(common)->to), cast(common, left, left->at), cast(common, right, right->at), at);
     }
     if (!right->type->is_integer()) return wrong_operands(text_of(op), at);
@@ -816,6 +840,12 @@ Expression* Expressions::size_of(QualifiedType type, Position at) {
     const std::uint32_t size = unit_.types.size_of(type);
     if (size == 0 && !type->is_error()) {
         if (type->is_void() || type->is_function()) {
+            unit_.diagnostics.warning(at, 4034, 1, "sizeof returns 0");
+        } else if (const auto* a = as<ArrayType>(type.type); a != nullptr && !a->count) {
+            if (unit_.target.is_cpp()) {
+                unit_.diagnostics.error(at, 2070, "illegal sizeof operand");
+                return error(at);
+            }
             unit_.diagnostics.warning(at, 4034, 1, "sizeof returns 0");
         } else {
             unit_.diagnostics.error(at, 2027, "use of undefined type '" + front::text_of(type) + "'");

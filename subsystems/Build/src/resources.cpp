@@ -1,4 +1,6 @@
 #include "build/resources.hpp"
+#include "build/own_front.hpp"
+#include "build/own_resources.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -849,8 +851,22 @@ RcFiles write_rc(const Module& module, const stdfs::path& outdir, const std::set
 
 // ---- compiling, and reading what the compiler wrote --------------------------------------------------------------------
 
+Compiled compile_own(const stdfs::path& rc, const stdfs::path& res) {
+    const Bytes script = fs::read_file(rc);
+    const own_resources::Compiled made = own_resources::compile(as_text(script), [&](const std::string& name) -> std::optional<Bytes> {
+        const stdfs::path file = rc.parent_path() / fs::from_text(name);
+        std::error_code ec;
+        return stdfs::is_regular_file(file, ec) ? std::optional<Bytes>(fs::read_file(file)) : std::nullopt;
+    });
+    if (!made.res) return {std::nullopt, fs::to_text(rc.filename()) + made.log};
+    fs::write_file(res, *made.res);
+    return {res, {}};
+}
+
 Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& rc, Text text, bool microsoft) {
     const bool wide = text != Text::Narrow;   // (the resource compiler and the environment of the class it is for)
+    // (with CB_OWN_FRONT a 16-bit module's by our own; Microsoft's layout for the linker as well: a 16-bit module's resources have no language to lose)
+    if (!wide && own_front::wanted()) return compile_own(rc, rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res")));
     const stdfs::path wrc = open_watcom.tool("wrc");
     if (wrc.empty()) throw ToolError("wrc", 0, "", "OpenWatcom's resource compiler is not set up (settings.json: openwatcom)");
     const stdfs::path res = rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res"));
@@ -1149,9 +1165,20 @@ cli::Command command(const Environment& environment) {
         "write a module's resources as an .rc script and files, compile them back and compare",
         {cli::Positional{"module", "a corpus name or a file", true, true},
          cli::Option{"--out", "", "where the resources go (default: the module's project folder, assets/resources)",
-                     cli::Arg::Value, "DIR"}},
+                     cli::Arg::Value, "DIR"},
+         cli::Option{"--compile", "", "compile the .rc script of a 16-bit module instead (--out: the .res)"}},
         [environment](const cli::Args& args) {
             const std::optional<std::string> out = args.value("out");
+            if (args.flag("compile")) {
+                if (args.values("module").size() != 1) throw UsageError("resources --compile SCRIPT.rc [--out FILE.res]");
+                const stdfs::path rc = fs::from_text(args.values("module").front());
+                stdfs::path res = rc;
+                res.replace_extension(".res");
+                const Compiled made = compile_own(rc, out ? fs::from_text(*out) : res);
+                if (made.res) return 0;
+                cb::out("{}{}", made.log, kEol);
+                return 1;
+            }
             int bad = 0;
             for (const std::string& name : args.values("module")) {
                 const std::optional<stdfs::path> path = environment.retail ? environment.retail(name) : std::nullopt;

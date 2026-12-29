@@ -65,6 +65,7 @@ struct Input {
     std::vector<std::filesystem::path> carried;          // other files linked as they are (stub.exe), relative to the build folder
     std::vector<std::filesystem::path> documents;        // written beside the sources, not made (the .def, the public header)
     std::string libpath = "lib286\\win";                // the libraries under %WATCOM%
+    bool own_front = false;                             // the build used CodeBreaker's own compiler, assembler and resource compiler
 };
 
 struct SourceForm {

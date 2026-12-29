@@ -23,6 +23,9 @@ public:
     Token next_header();
     // What is left of the line, as it is written (for #error and #pragma message).
     std::string rest_of_line();
+    // On to the end of a line that #if leaves out: a comment that begins in it may end lines later.
+    void leave_line();
+    void skip_to_line_end();
     // In a group that #if leaves out nothing is said about quotes that do not end.
     void set_skipping(bool on) { skipping_ = on; }
 
@@ -34,7 +37,6 @@ private:
     char peek(std::size_t ahead = 0) const { return at_ + ahead < text_.size() ? text_[at_ + ahead] : '\0'; }
     void go(std::size_t count);
     bool skip_space();              // true: there was some
-    void skip_to_line_end();
     Token quoted(Token t, std::size_t start);
     Token made(Token t, std::size_t start);
     Mark mark();
