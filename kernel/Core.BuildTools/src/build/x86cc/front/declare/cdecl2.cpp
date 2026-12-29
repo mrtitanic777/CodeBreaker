@@ -1524,6 +1524,7 @@ static TYPEPTR *GetProtoType( FrontRun& front, decl_info *first )
     type_modifiers      mod;
     TYPEPTR             typ;
     decl_info           info;
+    std::vector<std::pair<std::string, int>> names;
 
     parm_count = 0;
     parmlist = NULL;
@@ -1553,6 +1554,9 @@ static TYPEPTR *GetProtoType( FrontRun& front, decl_info *first )
         memset( sym, 0, sizeof( SYM_ENTRY ) );
         sym->name = const_cast<char *>("");
         Declarator( front, sym, mod, typ, state );
+        if( sym->name[0] != '\0' ) {
+            names.emplace_back( sym->name, front.csym.names.count() );
+        }
         typ = sym->sym_type;
         SkipTypedefs( typ );
         if( typ->decl_type == TYP_VOID ) {
@@ -1602,6 +1606,7 @@ static TYPEPTR *GetProtoType( FrontRun& front, decl_info *first )
         FullDeclSpecifier( front, &info );
     }
     front.cvars.ParmList = parm_namelist;
+    front.csym.names.parameters = std::move( names );
     /*
      * if void is specified as a parm, it is the only parm allowed
      */
@@ -1737,6 +1742,7 @@ static void GetFuncParmList( FrontRun& front )
     PARMPTR     parm_namelist;
 
     parm_namelist = NULL;
+    front.csym.names.parameters.clear();
     /*
      * scan off func parm list
      */
@@ -1752,6 +1758,7 @@ static void GetFuncParmList( FrontRun& front )
             parm->next_parm = newparm;
             parm = newparm;
         }
+        front.csym.names.parameters.emplace_back( front.cvars.Buffer, front.csym.names.count() );
         parm->sym.u1.hash = CalcHashID( front.cvars.Buffer );
         if( !Toggles( front ).tog_unreferenced ) {
             parm->sym.flags |= SYM_REFERENCED;

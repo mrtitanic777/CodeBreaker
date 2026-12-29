@@ -127,6 +127,7 @@ static ENUMPTR EnumLkAdd( FrontRun& front, TAGPTR tag )
     esym->src_loc = front.cvars.TokenLoc;
     esym->next_enum = front.cvars.EnumTable[hash];
     ++front.cvars.EnumCount;
+    front.csym.names.count();
     if( tag->u.enum_list == NULL ) {
         tag->u.enum_list = esym;
     }

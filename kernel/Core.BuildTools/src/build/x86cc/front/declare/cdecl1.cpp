@@ -352,12 +352,15 @@ static void ParmDeclList( FrontRun& front )     /* process old style function de
         }
     }
     ReverseParms(front);
+    front.csym.names.declares_parameters = true;
     if( front.cvars.CurFunc->sym_type->u.fn.parms == NULL ) {
         front.cvars.CurFunc->flags |= SYM_OLD_STYLE_FUNC;
         AddParms(front);
     } else {
         CheckParms(front);
     }
+    front.csym.names.declares_parameters = false;
+    front.csym.names.function_begins();
     front.cvars.ParmList = NULL;
     if( VarParm( front.cvars.CurFunc ) ) {
         front.cvars.CurFunc->flags &= ~ SYM_OK_TO_RECURSE;

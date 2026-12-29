@@ -298,6 +298,7 @@ void SpcSymInit( FrontRun& front )
     SymGet( front, &sym, CurrSymHandle( front ) );
     sym.attribs.stg_class = SC_STATIC;
     SymReplace( front, &sym, CurrSymHandle( front ) );
+    front.csym.names = {};
 }
 
 
@@ -449,6 +450,7 @@ SYM_HANDLE SymAdd( FrontRun& front, id_hash_idx hash, SYMPTR sym )
         ++front.cvars.LclSymCount;
     }
     NewSym(front);
+    front.csym.names.declared( front.csym.NextSymHandle, sym->name, front.cvars.SymLevel > 0 && sym->attribs.stg_class == SC_STATIC );
     sym->level = static_cast<id_level_type>(front.cvars.SymLevel);
     hsym = SymHash( front, sym, CurrSymHandle( front ) );
     sym->u1.hash = hash;
@@ -478,6 +480,7 @@ SYM_HANDLE SymAddL0( FrontRun& front, id_hash_idx hash, SYMPTR new_sym )
         return( SYM_NULL );
     ++front.cvars.GblSymCount;
     NewSym(front);
+    front.csym.names.declared( front.csym.NextSymHandle, new_sym->name, false );
     new_sym->level = 0;
     new_hsym = SymHash( front, new_sym, CurrSymHandle( front ) );
     new_hsym->next_sym = NULL;
@@ -940,6 +943,7 @@ LABELPTR LkLabel( FrontRun& front, const char *name )
         label->defined = false;
         label->referenced = false;
         label->ref_list = NextLabel(front);
+        front.csym.names.count();
     }
     return( label );
 }
