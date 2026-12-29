@@ -44,6 +44,7 @@
 #include "cfeinfo.h"
 #include "pathlist.h"
 #include "cmacadd.h"
+#include "own_code.h"
 #include "pathgrp2.h"
 #include "cscanbuf.h"
 
@@ -990,6 +991,9 @@ static void Parse( FrontRun& front )
      */
     front.cvars.CompFlags.ok_to_use_precompiled_hdr = false;
     ParsePgm(front);
+#if _CPU == 386
+    front.cgen.OwnVersion = microsoft_version( front );
+#endif
     if( front.cvars.DefFile != NULL ) {
         front.held->fclose( front.cvars.DefFile );
         front.cvars.DefFile = NULL;

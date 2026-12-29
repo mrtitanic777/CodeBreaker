@@ -152,6 +152,7 @@ struct Function {
     std::vector<Step> body;
     std::vector<Scope> scopes;      // of __try
     int labels = 0;
+    int end_line = 0;               // of the source, for the way out; 0: not told
     Type result = Type::Void;
     int result_size = 0;            // a record's
     bool result_by_pointer = false; // C++: whatever its size, the caller says where a record goes
@@ -162,6 +163,7 @@ struct Function {
     bool naked = false;
     bool optimize = false;          // not /Od
     bool favour_size = false;
+    bool old_handler = false;       // Visual C++ 1.10: the scopes are for _except_handler2, not _except_handler3
     bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory
     bool cpp_catches = false;       // ... and try blocks
     SymbolId cpp_table = 0;         // ... what ___CxxFrameHandler is given: the caller of generate() makes it of Result::cleanups, catches and places
