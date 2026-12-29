@@ -468,6 +468,21 @@ calls_through.c	/AM /G2s /Oxs	b1
 calls_through.c	/AM /G2s /Oxs	b2
 calls_through.c	/AM /G2s /Oxs	b3
 calls_through.c	/AM /G2s /Oxs	b4
+calls_within.c	/AM /G2s /Oxs	a5
+calls_within.c	/AM /G2s /Oxs	one
+calls_within.c	/AM /G2s /Oxs	a6
+calls_within.c	/AM /G2s /Oxs	a7
+calls_within.c	/AM /G2s /Oxs	last
+calls_within.c	/AM /G2s /Ox	a5
+calls_within.c	/AM /G2s /Ox	one
+calls_within.c	/AM /G2s /Ox	a6
+calls_within.c	/AM /G2s /Ox	a7
+calls_within.c	/AM /G2s /Ox	last
+calls_within.c	/AL /G2s /Oxs	a5
+calls_within.c	/AL /G2s /Oxs	one
+calls_within.c	/AL /G2s /Oxs	a6
+calls_within.c	/AL /G2s /Oxs	a7
+calls_within.c	/AL /G2s /Oxs	last
 changed_and_crowded.c	/AM /G2s /Oxs	s10
 changed_and_crowded.c	/AM /G2s /Oxs	t10
 changed_and_crowded.c	/AM /G2s /Oxs	f10
@@ -2357,8 +2372,6 @@ high_byte_changes.c	/AM /G2s /Ox	b9
 high_byte_changes.c	/AM /G2s /Ox	c1
 high_byte_changes.c	/AM /G2s /Ox	c2
 high_byte_changes.c	/AM /G2s /Ox	c4
-huge_steps.c	/AM /G2s /Oxs	more
-huge_steps.c	/AM /G2s /Oxs	less
 huge_steps.c	/AM /G2s /Oxs	by_most
 huge_steps.c	/AM /G2s /Oxs	given_new
 huge_steps.c	/AM /G2s /Oxs	given_old
@@ -2367,8 +2380,6 @@ huge_steps.c	/AM /G2s /Oxs	nearer
 huge_steps.c	/AM /G2s /Oxs	of_records
 huge_steps.c	/AM /G2s /Oxs	member
 huge_steps.c	/AM /G2s /Oxs	through
-huge_steps.c	/AM /G2s /Ox	more
-huge_steps.c	/AM /G2s /Ox	less
 huge_steps.c	/AM /G2s /Ox	by_most
 huge_steps.c	/AM /G2s /Ox	given_new
 huge_steps.c	/AM /G2s /Ox	given_old
@@ -2377,8 +2388,6 @@ huge_steps.c	/AM /G2s /Ox	nearer
 huge_steps.c	/AM /G2s /Ox	of_records
 huge_steps.c	/AM /G2s /Ox	member
 huge_steps.c	/AM /G2s /Ox	through
-huge_steps.c	/AS /G2s /Oxs	more
-huge_steps.c	/AS /G2s /Oxs	less
 huge_steps.c	/AS /G2s /Oxs	by_most
 huge_steps.c	/AS /G2s /Oxs	given_new
 huge_steps.c	/AS /G2s /Oxs	given_old
@@ -2387,8 +2396,6 @@ huge_steps.c	/AS /G2s /Oxs	nearer
 huge_steps.c	/AS /G2s /Oxs	of_records
 huge_steps.c	/AS /G2s /Oxs	member
 huge_steps.c	/AS /G2s /Oxs	through
-huge_steps.c	/AL /G2s /Oxs	more
-huge_steps.c	/AL /G2s /Oxs	less
 huge_steps.c	/AL /G2s /Oxs	by_most
 huge_steps.c	/AL /G2s /Oxs	given_new
 huge_steps.c	/AL /G2s /Oxs	given_old
@@ -2397,8 +2404,6 @@ huge_steps.c	/AL /G2s /Oxs	nearer
 huge_steps.c	/AL /G2s /Oxs	of_records
 huge_steps.c	/AL /G2s /Oxs	member
 huge_steps.c	/AL /G2s /Oxs	through
-huge_steps.c	/AM /G0s /Oxs	more
-huge_steps.c	/AM /G0s /Oxs	less
 huge_steps.c	/AM /G0s /Oxs	by_most
 huge_steps.c	/AM /G0s /Oxs	given_new
 huge_steps.c	/AM /G0s /Oxs	given_old
@@ -2407,8 +2412,6 @@ huge_steps.c	/AM /G0s /Oxs	nearer
 huge_steps.c	/AM /G0s /Oxs	of_records
 huge_steps.c	/AM /G0s /Oxs	member
 huge_steps.c	/AM /G0s /Oxs	through
-huge_steps.c	/AH /G2s /Oxs	more
-huge_steps.c	/AH /G2s /Oxs	less
 huge_steps.c	/AH /G2s /Oxs	by_most
 huge_steps.c	/AH /G2s /Oxs	given_new
 huge_steps.c	/AH /G2s /Oxs	given_old

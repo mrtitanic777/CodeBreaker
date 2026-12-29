@@ -67,7 +67,7 @@ Reg index_of(const Operand& o) { return o.local >= 0 && o.base != kNoReg && o.sc
 const Operand* address_in(const Ins& i) { return i.a.is_memory() ? &i.a : i.b.is_memory() ? &i.b : nullptr; }
 bool moves_stack(const Ins& i) { return i.op == Mop::Push || i.op == Mop::Pop; }
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
-bool ends_region(const Ins& i) { return i.op == Mop::Label || ends_block(i.op); }
+bool ends_region(const Ins& i) { return i.op == Mop::Label || i.op == Mop::Raw || ends_block(i.op); }      // (what bytes do is not told in full)
 
 Footprint footprint_of(const Ins& i, const Unit& u) {
     Footprint f;
@@ -202,6 +202,7 @@ private:
     }
     bool same_memory(const Ins& x, const Footprint& fx, const Ins& y, const Footprint& fy) const {
         if ((fx.call && fy.address != nullptr && y.op != Mop::Lea) || (fy.call && fx.address != nullptr && x.op != Mop::Lea)) return true;
+        if (u_.loads_may_fault && ((fx.stores && may_fault(y)) || (fy.stores && may_fault(x)))) return true;
         if (!fx.memory || !fy.memory) return false;
         if (fx.address->is_volatile && fy.address->is_volatile) return true;
         return (fx.stores || fy.stores) && may_overlap(u_, *fx.address, x.size, *fy.address, y.size);
@@ -769,7 +770,10 @@ void schedule(Unit& u) {
         }
         Item next;
         next.ins = u.code[i];
-        next.last = ends_region(next.ins) || (items.size() >= kLongest && !flags_wanted_after(u.code, i));
+        // (what the run-time library is told of the state holds for all that comes after it and for nothing before)
+        const Operand& to = next.ins.a;
+        const bool is_state = to.is_memory() && to.local >= 0 && u.slots[static_cast<std::size_t>(to.local)].is_fixed;
+        next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_after(u.code, i));
         items.push_back(next);
         if (next.last) finish();
     }

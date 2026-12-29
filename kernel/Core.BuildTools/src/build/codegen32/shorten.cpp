@@ -3,14 +3,18 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "build/codegen32/colour.hpp"
 #include "build/codegen32/flow.hpp"
 #include "build/codegen32/fold.hpp"
+#include "build/codegen32/for_speed.hpp"
 #include "build/codegen32/frame.hpp"
 #include "build/codegen32/layout.hpp"
 #include "build/codegen32/lower.hpp"
+#include "build/codegen32/schedule.hpp"
+#include "build/codegen32/take_turns.hpp"
 #include "build/codegen32/tidy.hpp"
 
 namespace cb::build::codegen32 {
@@ -36,14 +40,29 @@ public:
     }
 
     Unit run() {
-        u_.labels = made_.labels;
-        u_.favour_size = u_.shortest = true;
-        for (const FramedCode::Place& p : made_.places) u_.slots.push_back({.size = p.size, .parameter = p.parameter, .offset = p.parameter ? p.at - 8 : 0});
         name_places();
+        find_parts();
+        do {
+            u_ = {};
+            make();
+        } while (has_more_reached());
+        return std::move(u_);
+    }
+
+private:
+    void make() {
+        u_.labels = made_.labels;
+        u_.favour_size = made_.favour_size;
+        u_.shortest = made_.shortest;
+        u_.keeps_frame = made_.keeps_frame;
+        u_.loads_may_fault = made_.loads_may_fault;
+        u_.ways_in = made_.ways_in;
+        for (const FramedCode::Place& p : made_.places)
+            u_.slots.push_back({.size = p.size, .parameter = p.parameter, .offset = p.parameter ? p.at - 8 : p.is_fixed ? p.at : 0, .is_array = p.is_fixed, .is_fixed = p.is_fixed});
         choose_parts();
         for (Reg& r : now_) r = u_.make();
         entry();
-        for (Ins& i : made_.code) instruction(i);
+        for (const Ins& i : made_.code) instruction(i);
         for (const Reg r : kHolding)
             if (made_.result & bit(r)) copy(r, now_[r]);
         Ins end;
@@ -51,16 +70,17 @@ public:
         end.pops = made_.pops;
         end.takes = made_.result;
         u_.code.push_back(end);
-        return std::move(u_);
     }
 
-private:
     using Part = std::pair<int, int>;       // a place, and which four bytes of it
     struct Known {
         int written = 0, read = 0;          // the most bytes at once
         bool whole = true;                  // always from its first byte, and written in one size
         Reg value = kNoReg;
         bool never_set = false;
+        std::set<int> parts;                // of the function: where it is named
+        bool reached = false;               // from outside, or by more than one of them
+        bool again = false;                 // ... but never changed: loaded again at each way in
     };
 
     // [EBP+n] becomes a place and what is added to where it begins.
@@ -83,17 +103,20 @@ private:
         throw NotYet("a place of the frame that nothing has");
     }
 
-    // Four bytes that are only read and written, and never by an address, are a value.
-    void choose_parts() {
+    void find_parts() {
+        named_in_.resize(made_.places.size());
+        has_address_.resize(made_.places.size());
         for (const Ins& i : made_.code)
             for (const Operand* o : {&i.a, &i.b, &i.c}) {
                 if (!o->is_memory() || o->local < 0) continue;
+                named_in_[static_cast<std::size_t>(o->local)].insert(i.part);
                 if (i.op == Mop::Lea || o->index != kNoReg || o->symbol != 0 || i.op == Mop::Raw) {
-                    u_.slots[static_cast<std::size_t>(o->local)].is_array = true;
+                    has_address_[static_cast<std::size_t>(o->local)] = true;
                     continue;
                 }
                 const int size = i.op == Mop::Push || i.op == Mop::CallThrough ? 4 : i.size, first = o->value & 3;
                 Known& k = parts_[{o->local, o->value - first}];
+                k.parts.insert(i.part);
                 if (first != 0) k.whole = false;
                 if (first + size > 4) parts_[{o->local, o->value - first + 4}].whole = false;
                 if (o == &i.a && writes_first(i)) {
@@ -101,12 +124,44 @@ private:
                     k.written = size;
                 } else k.read = std::max(k.read, size);
             }
+        for (auto& [part, k] : parts_) k.reached = k.parts.size() > 1;
+    }
+
+    // Four bytes that are only read and written, and never by an address, are a value: unless they are reached from outside.
+    void choose_parts() {
+        const auto is_handlers = [&](int part) { return part > 0 && made_.is_handler[static_cast<std::size_t>(part)]; };
+        for (std::size_t p = 0; p < made_.places.size(); ++p) {
+            u_.slots[p].is_array = u_.slots[p].is_array || has_address_[p];
+            u_.slots[p].stays = made_.places[p].may_be_caught && std::ranges::all_of(named_in_[p], is_handlers);
+        }
         for (auto& [part, k] : parts_) {
             const auto place = static_cast<std::size_t>(part.first);
-            if (!k.whole || u_.slots[place].is_array || (k.written != 0 && k.read > k.written)) continue;
+            k.value = kNoReg;
+            k.again = k.reached && k.written == 0 && (u_.slots[place].parameter || made_.places[place].passed != kNoReg) && !has_address_[place];
+            if (!k.whole || u_.slots[place].is_array || u_.slots[place].stays || (k.reached && !k.again) || (k.written != 0 && k.read > k.written)) continue;
             k.value = u_.make({.local = u_.slots[place].parameter ? part.first : -1});
             k.never_set = k.written == 0 && !u_.slots[place].parameter && made_.places[place].passed == kNoReg;
         }
+        // (a call may run one of the parts, which changes what is in memory)
+        if (!made_.ways_in.empty())
+            for (std::size_t p = 0; p < made_.places.size(); ++p) u_.slots[p].is_array = u_.slots[p].is_array || !u_.slots[p].parameter || is_changed(static_cast<int>(p));
+    }
+    bool is_changed(int place) const {
+        return std::ranges::any_of(parts_, [&](const auto& p) { return p.first.first == place && p.second.written != 0; });
+    }
+    // Whether a value is wanted where no register is as it was.
+    bool has_more_reached() {
+        if (made_.ways_in.empty()) return false;
+        bool more = false;
+        const std::set<int> ways(made_.ways_in.begin(), made_.ways_in.end());
+        for (const Block& b : blocks_of(u_.code, u_.values.size() + kFirstVirtual, u_.labels)) {
+            bool is_way = false;
+            for (std::size_t at = b.begin; at < b.end && u_.code[at].op == Mop::Label; ++at) is_way = is_way || ways.contains(u_.code[at].label);
+            if (!is_way) continue;
+            for (auto& [part, k] : parts_)
+                if (k.value != kNoReg && !k.reached && b.live_in.has(k.value)) k.reached = more = true;
+        }
+        return more;
     }
     void put(Mop op, Operand a, Operand b, int size = 4) {
         Ins i;
@@ -131,13 +186,15 @@ private:
             if (passed == kNoReg) continue;
             const auto part = parts_.find({static_cast<int>(p), 0});
             if (part != parts_.end() && part->second.value != kNoReg) copy(part->second.value, passed);
-            else if (part != parts_.end() || u_.slots[p].is_array) put(Mop::Mov, part_of(static_cast<int>(p), 0), in(passed));
+            if (part != parts_.end() && part->second.value != kNoReg && !part->second.again) continue;
+            if (part != parts_.end() || u_.slots[p].is_array) put(Mop::Mov, part_of(static_cast<int>(p), 0), in(passed));
         }
         for (const auto& [part, k] : parts_)
-            if (k.value != kNoReg && u_.slots[static_cast<std::size_t>(part.first)].parameter) put(Mop::Mov, in(k.value), part_of(part.first, part.second), std::max(k.read, k.written));
+            if (k.value != kNoReg && u_.slots[static_cast<std::size_t>(part.first)].parameter) load(part, k);
     }
+    void load(const Part& part, const Known& k) { put(Mop::Mov, in(k.value), part_of(part.first, part.second), std::max(k.read, k.written)); }
 
-    void instruction(Ins& i) {
+    void instruction(Ins i) {
         for (Operand* o : {&i.a, &i.b, &i.c}) {
             if (!o->is_memory() || o->local < 0) continue;
             const auto part = parts_.find({o->local, o->value});
@@ -164,17 +221,25 @@ private:
         } else if (is_shift(i) && i.b.is_register()) {
             given = bit(ECX);
             i.b = in(ECX);
-        }
+        } else if (i.op == Mop::ReturnPart) given = i.takes;
         for (const Reg r : kHolding)
             if (given & bit(r)) copy(r, now_[r]);
+        // (who called the part finds these as they were)
+        if (i.op == Mop::ReturnPart) i.takes |= bit(EBX) | bit(ESI) | bit(EDI);
+        const int label = i.op == Mop::Label ? i.label : -1;
         u_.code.push_back(std::move(i));
         for (const Reg r : kHolding)
             if (made & bit(r)) copy(now_[r], r);
+        if (label >= 0 && std::ranges::find(made_.ways_in, label) != made_.ways_in.end())
+            for (const auto& [part, k] : parts_)
+                if (k.value != kNoReg && k.again) load(part, k);
     }
 
     FramedCode& made_;
     Unit u_;
     std::map<Part, Known> parts_;
+    std::vector<std::set<int>> named_in_;      // of each place: the parts of the function
+    std::vector<bool> has_address_;
     std::array<Reg, 4> now_{};          // the value that stands for each of kHolding
 };
 
@@ -254,14 +319,26 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
         reload_less(u);
         fold(u);
         drop_jumps(u);
-        test_in_memory(u);
-        share_ends(u);
+        if (u.shortest) test_in_memory(u);
+        if (u.favour_size) share_ends(u);
+        else if (!u.keeps_frame) return_in_place(u);
         drop_jumps(u);
-        add_entry_and_exit(u);
+        if (!u.favour_size) {
+            shift_in_copying(u);
+            take_turns(u);
+            widen_in_two_steps(u);
+        }
+        if (u.keeps_frame) u.framed = true;
+        else add_entry_and_exit(u);
         show("folded", u);
-        place_operands(u);
-        jump_to_last_calls(u.code, &Ins::pops);
-        say_shorter(u.code);
+        if (!u.favour_size) schedule(u);
+        if (u.keeps_frame) {
+            made.size = place_from_ebp(u, made.size);
+            for (std::size_t p = 0; p < made.places.size(); ++p)
+                if (!made.places[p].parameter) made.places[p].at = u.slots[p].offset;
+        } else place_operands(u);
+        if (!u.keeps_frame) jump_to_last_calls(u.code, &Ins::pops);     // (else its way out is not there yet)
+        if (u.shortest) say_shorter(u.code);
         made.labels = u.labels;
         return std::move(u.code);
     } catch (const NotYet& e) {

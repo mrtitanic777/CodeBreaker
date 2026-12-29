@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -55,7 +56,7 @@ public:
         const int body = labels_++;
         label(body);
         std::vector<std::pair<int, int>> lines;      // a label, the line it stands for
-        const bool has_lines = !f_.shortest || f_.traced;
+        const bool has_lines = !f_.gives_registers || f_.traced;
         is_shortened_ = why_not_shortened() == nullptr;
         for (const Step& s : f_.body) {
             if (s.line != 0 && has_lines) {
@@ -65,12 +66,14 @@ public:
             statement(s);
         }
         if (f_.cpp_frame) handler_of_cpp();
+        const std::size_t behind_handler = code_.size();
         label(exit_);
         if (f_.end_line != 0 && has_lines) lines.emplace_back(exit_, f_.end_line);
-        if (f_.shortest && !f_.traced)
-            if (std::optional<std::vector<Ins>> code = shortened(steps)) {
+        if (f_.gives_registers && !f_.traced)
+            if (std::optional<std::vector<Ins>> code = shortened(steps, behind_handler)) {
+                if (has_exceptions()) return with_places(around(std::move(*code), behind_handler), steps);
                 Result out;
-                out.code = encode(*code, labels_, false);
+                out.code = encode(*code, labels_, !f_.favour_size);
                 out.end = static_cast<std::uint32_t>(out.code.bytes.size());
                 return out;
             }
@@ -88,32 +91,58 @@ public:
         if (f_.optimize) without_needless_jumps(code);
         if (f_.shortest) jump_to_last_calls(code, &Ins::pushed);
         if (!framed_) from_esp(code);
+        std::vector<std::uint32_t> at;
+        Result out = with_places(code, steps, &at);
+        for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
+        out.body = at[static_cast<std::size_t>(body)];
+        out.end = at[static_cast<std::size_t>(exit_)];
+        return out;
+    }
+
+private:
+    bool has_exceptions() const { return f_.cpp_frame || !f_.scopes.empty(); }
+
+    // The code's bytes, and where the library finds what it is told of.
+    Result with_places(const std::vector<Ins>& code, std::string* steps, std::vector<std::uint32_t>* places = nullptr) {
         if (steps != nullptr) *steps += "-- whole\n" + text_of(code);
         std::vector<std::uint32_t> at;
         Result out;
         out.code = encode(code, labels_, !f_.favour_size, &at);
-        for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
         if (framed_) out.places = offsets_;
-        out.body = at[static_cast<std::size_t>(body)];
-        out.end = at[static_cast<std::size_t>(exit_)];
         for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
             const Scope& s = f_.scopes[i];
             out.scopes.push_back({s.parent, s.is_finally ? 0 : at[static_cast<std::size_t>(filters_[i])], at[static_cast<std::size_t>(handlers_[i])], s.is_finally});
         }
         for (const int l : cleanups_) out.cleanups.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
         for (const int l : catches_) out.catches.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
+        if (places != nullptr) *places = std::move(at);
         return out;
     }
-
-private:
+    // The body that shorten.hpp made of a function with exceptions, with its way in and out and what the exceptions' dispatcher calls.
+    std::vector<Ins> around(std::vector<Ins> body, std::size_t behind_handler) {
+        std::vector<Ins> handler;
+        if (f_.cpp_frame) handler.assign(code_.begin() + static_cast<std::ptrdiff_t>(handler_at_), code_.begin() + static_cast<std::ptrdiff_t>(behind_handler));
+        framed_ = true;
+        saved_ = saved();
+        std::vector<Ins> code = entry(false);
+        for (Ins& i : body)
+            if (i.op == Mop::Return) {
+                code_.clear();
+                leave();
+                std::ranges::move(code_, std::back_inserter(code));
+            } else code.push_back(std::move(i));
+        std::ranges::move(handler, std::back_inserter(code));
+        jump_to_last_calls(code, &Ins::pops);
+        return code;
+    }
     // Why the function's code cannot go by way of shorten.hpp, as far as that is known before there is any; null: nothing is against it.
     const char* why_not_shortened() const {
-        return !f_.shortest || f_.traced ? "not asked for" : f_.returns_twice ? "setjmp" : f_.cpp_frame || !f_.scopes.empty() ? "__try"
+        return !f_.gives_registers || !f_.optimize || f_.traced ? "not asked for" : f_.returns_twice ? "setjmp" : has_exceptions() && (f_.old_handler || f_.passing != nullptr) ? "__try"
                : f_.naked || f_.framed ? "a frame that is asked for" : !arrives_simply() ? "a convention of its own"
                : std::ranges::any_of(f_.pool, [](const Node& n) { return n.is_volatile; }) ? "volatile" : nullptr;
     }
 
-    std::optional<std::vector<Ins>> shortened(std::string* steps) {
+    std::optional<std::vector<Ins>> shortened(std::string* steps, std::size_t behind_handler) {
         const char* const known = why_not_shortened();
         const char* const stays = known != nullptr ? known : has_code_ ? "__asm" : moves_stack_ ? "_alloca" : nullptr;
         if (stays != nullptr) {
@@ -123,6 +152,23 @@ private:
         FramedCode made;
         made.code = code_;
         made.places = rooms_;
+        if (has_exceptions()) {
+            if (f_.cpp_frame) made.code.erase(made.code.begin() + static_cast<std::ptrdiff_t>(handler_at_), made.code.begin() + static_cast<std::ptrdiff_t>(behind_handler));
+            const bool copies = std::ranges::any_of(made.code, [](const Ins& i) { return i.op == Mop::Raw && (i.changes & (bit(ESI) | bit(EDI))) != 0; });
+            for (Ins& i : made.code)
+                if (i.op == Mop::CallLabel) call_of_part(i, copies);
+            made.keeps_frame = true;
+            made.loads_may_fault = !f_.scopes.empty();
+            made.size = first_size();
+            made.places.push_back({.at = -made.size, .size = made.size, .is_fixed = true});
+            made.ways_in = goes_on_;
+            for (const std::vector<int>* labels : {&filters_, &handlers_, &cleanups_, &catches_})
+                std::ranges::copy_if(*labels, std::back_inserter(made.ways_in), [](int l) { return l >= 0; });
+            made.is_handler = is_handler_;
+            if (f_.cpp_catches)
+                for (std::size_t i = 0; i < f_.locals.size(); ++i)
+                    if (!f_.locals[i].parameter) made.places[static_cast<std::size_t>(rooms_of_locals_[i])].may_be_caught = true;
+        }
         for (std::size_t i = 0; i < f_.locals.size(); ++i)
             if (const Local& l = f_.locals[i]; l.parameter && (l.passed >= 0 || !l.parts.empty()))
                 made.places[static_cast<std::size_t>(rooms_of_locals_[i])].passed = l.parts.empty() ? static_cast<Reg>(l.passed) : l.parts[0].reg;
@@ -131,10 +177,26 @@ private:
         if (pointer) made.result = bit(EAX);
         else if (is_long(f_.result) || (f_.result == Type::Record && f_.result_size == 8)) made.result = bit(EAX) | bit(EDX);
         else if (f_.result != Type::Void && !is_float(f_.result)) made.result = bit(EAX);
+        made.favour_size = f_.favour_size;
+        made.shortest = f_.shortest;
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
         std::optional<std::vector<Ins>> code = shorten(made, steps);
         if (code) labels_ = made.labels;
+        if (code && has_exceptions()) {
+            size_ = made.size;
+            for (std::size_t i = 0; i < f_.locals.size(); ++i) offsets_[i] = made.places[static_cast<std::size_t>(rooms_of_locals_[i])].at;
+        }
         return code;
+    }
+    // As bytes: what a part does to the frame and to the registers is what any of them does.
+    static void call_of_part(Ins& i, bool copies) {
+        const int to = i.label;
+        i = {.op = Mop::Raw, .changes = static_cast<RegSet>(kLostInCall | (copies ? bit(ESI) | bit(EDI) : 0)), .bytes = {0xE8, 0, 0, 0, 0}, .part = i.part};
+        Ins::Patch p;
+        p.at = 1;
+        p.relative = true;
+        p.label = to;
+        i.patches.push_back(p);
     }
 
     // Whether its own convention, if it has one, is no more than arguments that are each in one register.
@@ -162,6 +224,7 @@ private:
         i.a = a;
         i.b = b;
         i.size = size;
+        i.part = part_;
         for (const Operand& o : {a, b})
             if (o.is_register() && o.reg < kFirstVirtual) used_ |= bit(o.reg);
         code_.push_back(std::move(i));
@@ -245,7 +308,7 @@ private:
     void places() {
         if (f_.cpp_frame && (!f_.scopes.empty() || f_.naked)) throw std::logic_error("a frame of C++ beside one of __try");
         if (f_.old_handler) at_ = kOld;
-        size_ = f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : -at_.stack;
+        size_ = first_size();
         const bool pointer = f_.result == Type::Record && by_pointer();
         const bool pushed = pointer && !pointer_in_register();
         if (pointer) result_place_ = pushed ? frame(8) : frame(room(4));
@@ -263,6 +326,7 @@ private:
             codes_.push_back(0);
         }
     }
+    int first_size() const { return f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : -at_.stack; }
     bool by_pointer() const { return f_.result_by_pointer || !in_registers(f_.result_size); }
     bool pointer_in_register() const { return f_.passing != nullptr && f_.passing->record != kNoReg; }
     bool arrives_in_ebp() const {
@@ -291,7 +355,8 @@ private:
         return n;
     }
 
-    std::vector<Ins> entry() {
+    // `arriving`: what comes in registers is put where it stays.
+    std::vector<Ins> entry(bool arriving = true) {
         std::vector<Ins> body = std::move(code_);
         code_.clear();
         if (framed_) emit(Mop::MakeFrame);
@@ -339,7 +404,7 @@ private:
             raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(EAX));
         }
         if (f_.cpp_catches) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
-        for (std::size_t i = 0; i < f_.locals.size(); ++i)
+        for (std::size_t i = 0; i < f_.locals.size() && arriving; ++i)
             if (const Local& l = f_.locals[i]; l.parameter && l.passed >= 0) emit(Mop::Mov, frame(offsets_[i]), in(static_cast<Reg>(l.passed)), l.size == 3 ? 4 : std::min(l.size, 4));
         return std::exchange(code_, std::move(body));
     }
@@ -420,7 +485,8 @@ private:
     }
     // What the exception's dispatcher calls: it gives the function's table to the library.
     void handler_of_cpp() {
-        if (code_.empty() || (code_.back().op != Mop::Jump && code_.back().op != Mop::Return)) jump(exit_);
+        if (code_.empty() || (code_.back().op != Mop::Jump && code_.back().op != Mop::ReturnPart)) jump(exit_);
+        handler_at_ = code_.size();
         label(handler_);
         emit(Mop::Mov, in(EAX), address(f_.cpp_table, 0));
         raw({0xE9, 0, 0, 0, 0});
@@ -592,7 +658,7 @@ private:
             release(i);
             return memory(r, static_cast<std::int32_t>(a->value), a->symbol);
         }
-        if (f_.shortest && a->op == Op::Add)
+        if (f_.gives_registers && a->op == Op::Add)
             if (const std::optional<Operand> o = sum_of_two(a)) return *o;
         if (a->op == Op::Add && a->b->op == Op::Constant) return above(place(a->a), static_cast<std::int32_t>(a->b->value));
         if (a->op == Op::Add) {
@@ -778,7 +844,7 @@ private:
     Reg shift(const Node* n, int size) {
         const Mop op = n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
         const int bytes = op == Mop::Shl ? 4 : size;
-        if (const Node* count = f_.shortest ? bare(n->b) : n->b; count->op == Op::Constant) {
+        if (const Node* count = f_.gives_registers ? bare(n->b) : n->b; count->op == Op::Constant) {
             const Reg r = ints(n->a);
             if (const int by = static_cast<int>(count->value & 31); by != 0) emit(op, in(r), codegen32::number(by), bytes);
             return r;
@@ -1462,7 +1528,7 @@ private:
         case Op::Compare:
             if (is_float(n->a->type)) return compare_floats(n, to, when);
             if (is_long(n->a->type)) return compare_pairs(n, to, when);
-            if (f_.shortest && (n->relation == Relation::Equal || n->relation == Relation::NotEqual) && bare(n->b)->op == Op::Constant && bare(n->b)->value == 0) {
+            if (f_.gives_registers && (n->relation == Relation::Equal || n->relation == Relation::NotEqual) && bare(n->b)->op == Op::Constant && bare(n->b)->value == 0) {
                 const Node* a = n->a;
                 while (a->op == Op::Cast && is_truth(a->a)) a = a->a;
                 if (is_truth(a) || a->op == Op::Comma) return branch(a, to, (n->relation == Relation::NotEqual) == when);
@@ -2079,7 +2145,7 @@ private:
         Reg by = r;
         if (!k.places.empty()) {
             by = take();
-            if (f_.shortest) emit(Mop::MovZero, in(by), memory(r, 0, bytes_of_table(table)), 1);
+            if (f_.gives_registers) emit(Mop::MovZero, in(by), memory(r, 0, bytes_of_table(table)), 1);
             else {
                 emit(Mop::Xor, in(by), in(by));
                 emit(Mop::Mov, in(by), memory(r, 0, bytes_of_table(table)), 1);
@@ -2141,6 +2207,7 @@ private:
         case Step::Kind::SetScope: emit(Mop::Mov, frame(at_.scope), codegen32::number(s.label)); break;
         case Step::Kind::Unwind: unwind(s.label); break;
         case Step::Kind::Filter:
+            begin_part();
             label(filters_.at(scope));
             emit(Mop::Mov, in(EAX), frame(at_.pointers));
             emit(Mop::Mov, in(EAX), memory(EAX, 0));
@@ -2149,7 +2216,8 @@ private:
             break;
         case Step::Kind::FilterEnd:
             release(move_to(EAX, ints(s.value)));
-            emit(Mop::Return);
+            emit(Mop::ReturnPart).takes = bit(EAX);
+            end_part();
             label(handlers_.at(scope));
             emit(Mop::Mov, in(ESP), frame(at_.stack));
             break;
@@ -2157,10 +2225,12 @@ private:
             ends_.push_back(labels_++);
             emit(Mop::CallLabel).label = handlers_.at(scope);
             jump(ends_.back());
+            begin_part();
             label(handlers_.at(scope));
             break;
         case Step::Kind::EndFinally:
-            emit(Mop::Return);
+            emit(Mop::ReturnPart);
+            end_part();
             label(ends_.back());
             ends_.pop_back();
             break;
@@ -2168,25 +2238,42 @@ private:
             // (it is called in the midst of a statement too: its values wait in places of their own)
             apart_ = true;
             std::swap(waiting_, waiting_of_cleanups_);
+            begin_part();
             label(numbered(cleanups_, s.label));
             break;
         case Step::Kind::EndCleanup:
-            emit(Mop::Return);
+            emit(Mop::ReturnPart);
+            end_part();
             std::swap(waiting_, waiting_of_cleanups_);
             break;
         case Step::Kind::Catch:
             apart_ = true;
+            begin_part(true);
             label(numbered(catches_, s.label));
             if (s.has_try) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
             break;
         case Step::Kind::EndCatch:
             address_inside({0xB8}, s.label);
-            emit(Mop::Return);
+            code_.back().changes = bit(EAX);
+            goes_on_.push_back(s.label);
+            emit(Mop::ReturnPart).takes = bit(EAX);
+            end_part();
             break;
         }
         nothing_is_live();
         if (depth_ != 0) throw std::logic_error("a float is left on the stack");
         for (Waiting& w : waiting_) w.taken = false;
+    }
+
+    // The parts of the function that are called.
+    void begin_part(bool is_handler = false) {
+        outer_parts_.push_back(part_);
+        part_ = static_cast<int>(is_handler_.size());
+        is_handler_.push_back(is_handler);
+    }
+    void end_part() {
+        part_ = outer_parts_.back();
+        outer_parts_.pop_back();
     }
 
     struct Waiting {
@@ -2211,6 +2298,11 @@ private:
     std::vector<Waiting> waiting_, waiting_of_cleanups_;
     std::vector<int> cleanups_, catches_;      // C++: the label of each
     int handler_ = 0;
+    std::size_t handler_at_ = 0;       // where its code begins in code_
+    int part_ = 0;
+    std::vector<int> outer_parts_;
+    std::vector<bool> is_handler_{false};      // of each part: a handler of C++
+    std::vector<int> goes_on_;         // the labels where the function goes on after a handler
     bool is_shortened_ = false;        // ... unless something against it is met on the way
     PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to

@@ -1,6 +1,7 @@
 // 32-bit code of every kind of C, from the source to the object file (build/front/lower_whole.hpp).
 #include <algorithm>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,21 @@ struct Made {
     std::string said;
     std::vector<std::uint8_t> object;
     bool has(const std::string& text) const { return std::string(object.begin(), object.end()).find(text) != std::string::npos; }
+    // The bytes of its first section of code that has any.
+    std::span<const std::uint8_t> code() const {
+        const auto number = [&](std::size_t at, int size) {
+            std::size_t n = 0;
+            for (int i = size; i-- > 0;) n = n << 8 | object.at(at + static_cast<std::size_t>(i));
+            return n;
+        };
+        for (std::size_t header = 20; header < 20 + 40 * number(2, 2); header += 40)
+            if (object.at(header) == '.' && object.at(header + 1) == 't' && number(header + 16, 4) != 0) return std::span(object).subspan(number(header + 20, 4), number(header + 16, 4));
+        return {};
+    }
+    bool holds(std::initializer_list<std::uint8_t> bytes) const {
+        const std::span<const std::uint8_t> all = code();
+        return std::search(all.begin(), all.end(), bytes.begin(), bytes.end()) != all.end();
+    }
 };
 
 Made made_of(const std::string& source, const std::vector<std::string>& switches) {
@@ -63,6 +79,26 @@ CB_TEST("front_lower_whole.try_has_its_table", [] {
     const Made m = made_of("extern int g(void); int f(int n) { __try { __try { if (n) return 1; g(); } __finally { n = g(); } } __except (g()) { n++; } return n; }", {"/O2"});
     CB_CHECK_EQ(m.said, std::string("a.c\n"));
     CB_CHECK(m.has("__except_handler3") && m.has("__local_unwind2") && m.has(".rdata"));
+});
+
+CB_TEST("front_lower_whole.a_function_with_exceptions_has_variables_in_registers", [] {
+    const std::string loop = "extern int g(int); int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += g(i) * i; __try { g(s); } __except (1) { return n; } return s; }";
+    for (const char* how : {"/O2", "/O1", "/Ox"}) {
+        const Made m = made_of(loop, {how});
+        CB_CHECK(!m.code().empty());
+        CB_CHECK(m.code().size() + 20 < made_of(loop, {"/Od"}).code().size());
+        CB_CHECK(m.holds({0xC9, 0xC3}));
+        // what a handler reads is in memory when the call may raise something
+        CB_CHECK(made_of("extern int g(int); int f(void) { int last = 5; __try { g(1); last = 6; g(2); last = 7; } __except (1) { return last; } return 0; }", {how}).holds({6, 0, 0, 0}));
+        // the last call of a function that has its frame to take down is no jump
+        CB_CHECK(!made_of("extern void g(int); void f(int n) { __try { g(n); } __finally { n = 0; } g(n); }", {how}).holds({0xE9, 0, 0, 0, 0}));
+    }
+});
+
+// *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
+CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
+    CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));
+    CB_CHECK(!made_of("int f(int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));
 });
 
 CB_TEST("front_lower_whole.what_is_not_taken_is_an_error", [] {
