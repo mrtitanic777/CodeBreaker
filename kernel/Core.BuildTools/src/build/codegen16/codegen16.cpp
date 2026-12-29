@@ -236,7 +236,7 @@ struct Attempt {
 
 // `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
 // `by_ranges`: the registers of the locals, when they are known already (ranges.hpp).
-Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept,
+Attempt attempt(Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept,
                 const RangeRegisters* by_ranges = nullptr) {
     std::vector<bool> in_register(f.locals.size(), false);
     for (const int l : wanted) in_register[static_cast<std::size_t>(l)] = true;
@@ -260,6 +260,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     }
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
+    constexpr std::size_t kRest = 12;       // (all else that is done with the code takes as long as so many rounds; measured)
+    f.looked_at += low.code.size() * (kRest + 1);
     Allocated a = allocate(low, wanted, kept);
     for (int n = 0; !a.done && with_frame && !a.for_frame.empty() && n < kMostInFrame; ++n) {
         Local place;
@@ -267,6 +269,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         locals.push_back(place);
         is_private.push_back(true);
         put_in_frame(low, a.for_frame.front(), static_cast<int>(locals.size()) - 1);
+        f.looked_at += low.code.size();
         a = allocate(low, wanted, kept);
     }
     if (!a.done) return {};
@@ -325,7 +328,7 @@ void stores_whole(Function& f) {
 }
 
 // A function with loops that calls nothing: its variables have the registers Microsoft C 8 gives them. Nothing: the other way has to do.
-Attempt with_ranges(const Function& f, const std::vector<bool>& may, const std::vector<bool>& is_private, const std::vector<Use>& uses, const Kept& kept) {
+Attempt with_ranges(Function& f, const std::vector<bool>& may, const std::vector<bool>& is_private, const std::vector<Use>& uses, const Kept& kept) {
     if (std::ranges::any_of(f.locals, [](const Local& l) { return l.passed >= 0 || l.is_given; })) return {};
     if (std::ranges::any_of(f.body, [](const Step& s) { return s.value && has_call(*s.value); })) return {};
     const std::optional<RangeRegisters> registers = registers_by_ranges(f, may);
@@ -502,7 +505,6 @@ std::optional<MachineCode> choose_registers(Function& f, Search& search) {
         }
         if (next < 0) break;
         wanted.push_back(next);
-        f.looked_at += best.body->code.size();
         Attempt now;
         try {
             now = attempt(f, wanted, stays, with_frame, is_private, uses, over_calls);
@@ -549,7 +551,6 @@ void try_every_local(Function& f, Search& search) {
         std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return left[a] > left[b]; });
         for (const std::size_t i : order) {
             effort += best.body->code.size();
-            f.looked_at += best.body->code.size();
             if (effort > kEffort) break;
             if (!may[i] || f.locals[i].stays || (f.locals[i].passed >= 0 && stays[i] == kNoReg)) continue;
             std::vector<int> other = wanted;
@@ -592,7 +593,7 @@ Result shortest(const Function& function) {
         bool had_choice = false;
     };
     std::optional<Chosen> chosen;
-    constexpr std::size_t kMostLookedAt = 1'000'000;   // (a function of thousands of statements is not made in every way)
+    constexpr std::size_t kMostLookedAt = 20'000'000;   // (a function of thousands of statements is not made in every way: some 5 seconds)
     std::size_t looked_at = 0;
     std::uint32_t chains = 0;
     int chains_found = 0;

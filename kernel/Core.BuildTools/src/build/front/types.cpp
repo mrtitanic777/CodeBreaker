@@ -45,7 +45,7 @@ const char* name_of(TypeKind k) {
     }
 }
 
-const char* name_of(Distance d) { return d == Distance::Near ? "_near " : d == Distance::Far ? "_far " : d == Distance::Huge ? "_huge " : ""; }
+const char* name_of(Distance d) { return d == Distance::Near ? "_near " : d == Distance::Far ? "_far " : d == Distance::Huge ? "_huge " : d == Distance::Near32 ? "__near32 " : ""; }
 
 const char* name_of(Convention c) {
     switch (c) {
@@ -337,7 +337,8 @@ bool TypeTable::is_unsigned(const Type* t) const {
 }
 
 const Type* TypeTable::difference_type(QualifiedType to) const {
-    return basic(target_.is_16() && target_.of_data(to.qualifiers.distance) == Distance::Huge ? TypeKind::Long : TypeKind::Int);
+    const Distance d = target_.of_data(to.qualifiers.distance);
+    return basic(target_.is_16() && (d == Distance::Huge || d == Distance::Near32) ? TypeKind::Long : TypeKind::Int);
 }
 
 const Type* TypeTable::promoted(const Type* t) const {
