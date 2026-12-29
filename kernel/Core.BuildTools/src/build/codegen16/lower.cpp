@@ -591,6 +591,55 @@ private:
         else terms.push_back({&e, minus});
     }
 
+    // --- a comparison without sign as the processor's carry, for the shortest code ---
+    // The comparison whose result, 0 or 1, the value is; null when the carry cannot be made to say it easily.
+    const Node* asks_carry(const Node& e) const {
+        if (!f_.shortest) return nullptr;
+        const Node* c = &e;
+        while (c->op == Op::Cast && size_of(c->type) <= 2) c = c->a;
+        if (c->op != Op::Compare || size_of(c->a->type) != 2 || size_of(c->b->type) != 2 || is_signed(c->a->type)) return nullptr;
+        if (c->relation == Relation::Equal || c->relation == Relation::NotEqual || (c->a->op == Op::Constant && c->b->op == Op::Constant)) return nullptr;
+        for (const Node* k : {c->a, c->b})
+            if (work(*k) >= Work::NeedsAx || has_effect(*k)) return nullptr;
+        return c;
+    }
+    // Sets the carry. True: it is set when the comparison holds; false: when it does not.
+    bool set_carry(const Node& c) {
+        // as `less < than`, or as the opposite of that
+        const bool turned = c.relation == Relation::Greater || c.relation == Relation::LessEqual;
+        const bool holds = c.relation == Relation::Less || c.relation == Relation::Greater;
+        const Node &less = turned ? *c.b : *c.a, &than = turned ? *c.a : *c.b;
+        const Node* sum = &less;
+        while (sum->op == Op::Cast && size_of(sum->a->type) == 2) sum = sum->a;
+        const Node* part = &than;
+        while (part->op == Op::Cast && size_of(part->a->type) == 2) part = part->a;
+        if (sum->op == Op::Add) {   // (a + b < a: what the addition itself carries)
+            for (const auto& [same, other] : {std::pair{sum->a, sum->b}, std::pair{sum->b, sum->a}}) {
+                const Node* s = same;
+                while (s->op == Op::Cast && size_of(s->a->type) == 2) s = s->a;
+                if (!same_tree(*s, *part)) continue;
+                const Operand t = fresh(*same);
+                emit(Mop::Add, 2, t, value(*other));
+                return holds;
+            }
+        }
+        if (less.op == Op::Constant && low_word(less.value) != -1) {   // n < x: not x < n + 1
+            const Operand x = value(than);
+            emit(Mop::Cmp, 2, x.is_immediate() ? fresh(than) : x, immediate(low_word(less.value + 1)));
+            return !holds;
+        }
+        const bool ready = than.op == Op::Constant || (than.op == Op::Load && register_at(*than.a));   // (the other may stay in memory)
+        Operand x = ready ? value(less) : in_a_register(less);
+        if (x.is_immediate()) x = fresh(less);
+        emit(Mop::Cmp, 2, x, value(than));
+        return holds;
+    }
+    // Adds the comparison's 0 or 1 to `t`, or takes it off.
+    void add_carry(const Operand& t, const Node& c, bool minus) {
+        const bool holds = set_carry(c);
+        emit(holds == minus ? Mop::Sbb : Mop::Adc, 2, t, immediate(holds ? 0 : -1));
+    }
+
     // A sum: Microsoft C takes its parts from the last to the first, starting with one that is not subtracted.
     // --- a word made of two bytes: `h << 8 | l` with an `l` that is no more than a byte ---
     // One of the bytes: a number, a byte of memory that is reached by name, or what `e` is worked out to.
@@ -669,6 +718,17 @@ private:
         std::vector<Term> terms;
         std::int32_t constant = 0;
         take_sum(e, false, terms, constant);
+        std::vector<Term> carries;
+        if (f_.shortest && size == 2 && !has_effect(e) && std::ranges::any_of(terms, [&](const Term& t) { return !asks_carry(*t.e); })) {
+            std::ranges::copy_if(terms, std::back_inserter(carries), [&](const Term& t) { return asks_carry(*t.e) != nullptr; });
+            std::erase_if(terms, [&](const Term& t) { return asks_carry(*t.e) != nullptr; });
+        }
+        const Operand t = sum_of(e, terms, constant, like, allowed);
+        for (const Term& c : carries) add_carry(t, *asks_carry(*c.e), c.minus);
+        return t;
+    }
+    Operand sum_of(const Node& e, std::vector<Term>& terms, std::int32_t constant, Reg like, RegSet allowed) {
+        const int size = size_of(e.type);
         const bool subtracts = std::any_of(terms.begin(), terms.end(), [](const Term& t) { return t.minus; });
         std::vector<Term*> heavy;
         for (Term& t : terms)
@@ -982,6 +1042,13 @@ private:
             const Reg t = temp(allowed, like);
             emit(Mop::Sbb, 2, in(t), in(t));
             emit(when_zero ? Mop::Neg : Mop::Inc, 2, in(t));
+            return in(t);
+        }
+        if (const Node* c = asks_carry(e)) {
+            const bool holds = set_carry(*c);
+            const Reg t = temp(allowed, like);
+            emit(Mop::Sbb, 2, in(t), in(t));
+            emit(holds ? Mop::Neg : Mop::Inc, 2, in(t));
             return in(t);
         }
         const Reg t = temp(allowed, like);
@@ -1657,6 +1724,12 @@ private:
             return v;
         }
         // Update
+        if (size == 2 && !wanted && (e.binary == Op::Add || e.binary == Op::Sub) && (e.a->op == Op::LocalAddress || (e.a->op == Op::GlobalAddress && e.a->type != Type::Far)))
+            if (const Node* c = asks_carry(*e.b)) {
+                const Operand m = reg ? in(*reg) : place(*e.a, e.is_volatile);
+                add_carry(m, *c, e.binary == Op::Sub);
+                return m;
+            }
         Operand v = {}, reached = {};
         if (!reg && by_pointer(*e.a) && e.b->op == Op::Load && work(*e.b) == Work::None && !register_at(*e.b->a)) reached = place(*e.a, e.is_volatile);
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
