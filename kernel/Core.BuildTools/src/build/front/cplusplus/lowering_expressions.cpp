@@ -546,6 +546,9 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
         if (e->is_virtual) {
             Again it = c_.once(object, first);
             if (at != Place{}) it = c_.once(at_place(it, *f->of, at), first);
+            // (`p->~C()`: the one in the table is told to give no memory back; 2.0 forgets to tell it)
+            if (f->special == SpecialMember::Destructor)
+                return c_.comma(first, c_.comma(destroyed_by_table(*f, it, 0), c_.nothing()));
             const Type* const entry = c_.pointer_to(unit_.types.function(*h.type));
             const Type* const table = c_.pointer_to(entry);
             Expression* const start = c_.load(c_.part(it(), 0, table));
@@ -620,6 +623,13 @@ Expression* Lowering::made_new(NewExpression* e) {
     const Header h = header_of(*e->allocate);
     Expression* const memory = c_.pointer(
         c_.call(e->allocate, arranged(h, nullptr, nullptr, std::move(arguments)), h.type->result.type), pointer);
+    if (before != 0) {
+        // (the table of the class may be another file's, which knows of no arrays: the function is made here)
+        QualifiedType element = e->made;
+        while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+        if (const ClassDeclaration& c = *class_of(element); destructor_of(c)->is_virtual)
+            virtual_deleting_destructor(c);
+    }
     if (e->value == nullptr && before == 0) return c_.comma(first, memory);
 
     VariableDeclaration* const p = c_.temporary(pointer);
@@ -669,6 +679,28 @@ Expression* Lowering::made_new(NewExpression* e) {
     return c_.choose(got, c_.comma(made, where()), c_.pointer(c_.number(0), pointer), pointer);
 }
 
+std::vector<Expression*> Lowering::deleting_arguments(const FunctionType& type, Expression* object, std::int64_t how) {
+    const bool self_last = unit_.target.is_16();
+    const Type* const self = (self_last ? type.parameters.back() : type.parameters.front()).type;
+    std::vector<Expression*> arguments{c_.pointer(object, self)};
+    arguments.insert(self_last ? arguments.begin() : arguments.end(), c_.number(how, c_.basic(TypeKind::UnsignedInt)));
+    return arguments;
+}
+
+Expression* Lowering::destroyed_by_table(const FunctionDeclaration& destructor, const Again& object, std::int64_t how) {
+    const bool self_last = unit_.target.is_16();
+    FunctionType type;
+    type.result = c_.pointer_to(c_.basic(TypeKind::Void));
+    const Type *const self = c_.pointer_to(destructor.of->type), *const number = c_.basic(TypeKind::UnsignedInt);
+    type.parameters = self_last ? std::vector<QualifiedType>{number, self} : std::vector<QualifiedType>{self, number};
+    type.convention = self_last ? Convention::Pascal : Convention::Thiscall;
+    type.distance = destructor.function_type()->distance;
+    const Type* const entry = c_.pointer_to(unit_.types.function(type));
+    Expression* const table = c_.load(c_.part(object(), 0, c_.pointer_to(entry)));
+    const auto slot = static_cast<std::int64_t>(destructor.vtable_slot) * unit_.types.size_of(entry);
+    return c_.call(c_.load(c_.part(table, slot, entry)), deleting_arguments(type, object(), how), type.result.type);
+}
+
 Expression* Lowering::deleted(DeleteExpression* e) {
     const ClassDeclaration* const c = class_of(static_cast<const PointerType*>(e->pointer->type.type)->to);
     Expression* const pointer = value(e->pointer);
@@ -688,30 +720,12 @@ Expression* Lowering::deleted(DeleteExpression* e) {
     FunctionDeclaration& d = *e->destructor;
     const Again object = [this, it, &d, c] { return at_place(it, *c, this_place(d)); };
     Expression* done = nullptr;
-    const auto flags = [&](const FunctionType& type, bool self_last, std::int64_t n) {
-        const Type* const self = (self_last ? type.parameters.back() : type.parameters.front()).type;
-        std::vector<Expression*> arguments{c_.pointer(object(), self)};
-        arguments.insert(self_last ? arguments.begin() : arguments.end(),
-                         c_.number(n, c_.basic(TypeKind::UnsignedInt)));
-        return arguments;
-    };
-    const bool self_last = unit_.target.is_16();
     const std::int64_t how = e->is_array ? 3 : e->is_global ? 0 : 1;
     if (d.is_virtual) {
-        FunctionType type;
-        type.result = c_.pointer_to(nothing);
-        const Type *const self = c_.pointer_to(c->type), *const number = c_.basic(TypeKind::UnsignedInt);
-        type.parameters =
-            self_last ? std::vector<QualifiedType>{number, self} : std::vector<QualifiedType>{self, number};
-        type.convention = self_last ? Convention::Pascal : Convention::Thiscall;
-        type.distance = d.function_type()->distance;
-        const Type* const entry = c_.pointer_to(unit_.types.function(type));
-        Expression* const table = c_.load(c_.part(object(), 0, c_.pointer_to(entry)));
-        const auto slot = static_cast<std::int64_t>(d.vtable_slot) * unit_.types.size_of(entry);
-        done = c_.call(c_.load(c_.part(table, slot, entry)), flags(type, self_last, how), type.result.type);
+        done = destroyed_by_table(d, object, how);
     } else {
         FunctionDeclaration* const f = deleting_destructor(*c, e->is_array);
-        done = c_.call(f, flags(*f->function_type(), self_last, how));
+        done = c_.call(f, deleting_arguments(*f->function_type(), object(), how));
     }
     if (e->is_global && !e->is_array) done = c_.comma(done, give_back(it()));
     return c_.comma(first, c_.when(it(), done));

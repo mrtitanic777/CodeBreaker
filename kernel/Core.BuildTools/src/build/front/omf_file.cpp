@@ -214,6 +214,12 @@ private:
             external_[i] = next++;
         }
         if (common.length() != 0) common.write(out_);
+        for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
+            const ObjectFile::Symbol& s = file_.symbols[i];
+            if (s.kind != ObjectFile::Symbol::Kind::External || s.stand_in < 0) continue;
+            constexpr std::uint8_t kWeak = 0xA8;
+            Record(RecordType::Comment).byte(0).byte(kWeak).index(external_[i]).index(external_.at(static_cast<std::size_t>(s.stand_in))).write(out_);
+        }
     }
 
     void publics() {

@@ -56,6 +56,7 @@ struct ObjectFile {
         std::uint32_t offset = 0;
         std::uint32_t size = 0;     // Common
         std::uint32_t element = 1;  // ... of an array: one element's
+        int stand_in = -1;          // External: the symbol that is taken when no module defines this one (a weak name)
     };
 
     std::string source;             // the name of the source file

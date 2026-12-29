@@ -162,7 +162,8 @@ private:
         if (is_16_ && (name == "XIFU" || name == "XIFL" || name == "XIFM")) return section(name, "DATA", Section::Kind::Data, 2, true);
         if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
         if (unit_.target.in_omf) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
-        return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
+        const bool is_table = name.starts_with(".xdata");     // (of exceptions: nobody writes there)
+        return section(name, "", is_code ? Section::Kind::Code : is_table ? Section::Kind::Constants : Section::Kind::Data, is_code ? 16 : 8, false);
     }
     // The segment of this module's own for far data.
     int far_data() {
@@ -199,6 +200,11 @@ private:
             if (v != nullptr && v->is_local) s.name += "$S" + std::to_string(d->order);
             s.is_local = d->storage == Storage::Static;
             s.is_function = d->kind == DeclarationKind::Function;
+            if (const auto* f = as<FunctionDeclaration>(d); f != nullptr && f->stand_in != nullptr) {
+                const int number = known->second, other = symbol_of(f->stand_in);     // (which may move the symbols and what is known)
+                out_.symbols[static_cast<std::size_t>(number)].stand_in = other;
+                return number;
+            }
         }
         return known->second;
     }

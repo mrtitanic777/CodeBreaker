@@ -137,7 +137,7 @@ VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const Vi
             f = library_function("_purecall", c_.basic(TypeKind::Void), {}, Convention::Cdecl);
         } else {
             if (f->special == SpecialMember::Destructor)
-                f = deleting_destructor(*f->of, true);
+                f = virtual_deleting_destructor(*f->of);
             else
                 need(*f);
             if (!e.is_direct()) f = thunk(e, *f);
@@ -218,6 +218,7 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     type.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
     type.distance = destructor.function_type()->distance;
     FunctionDeclaration* const f = own_function(name, type, true);
+    f->is_inline = !destructor.is_virtual; // (it goes into the place of its calls)
     known = f;
     ParameterDeclaration* const a = parameter(c_, *f, is_16 ? "__flags" : "this", type.parameters[0].type);
     ParameterDeclaration* const b = parameter(c_, *f, is_16 ? "this" : "__flags", type.parameters[1].type);
@@ -263,6 +264,32 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     out.push_back(c_.give_back(c_.pointer(where(), memory)));
     f->body = c_.compound(std::move(out));
     return f;
+}
+
+// In the tables stands the name of the one that destroys arrays too, whoever makes the table: another file may make
+// arrays of the class. The function itself is made only where `new C[n]` is; elsewhere the name is a weak one, for
+// which the one of a single object stands in. (Measured with 1.52c, 2.0 and 4.0, which look at the whole file, inline
+// functions nobody calls included. Of a class that is exported they make both.)
+FunctionDeclaration* Lowering::virtual_deleting_destructor(const ClassDeclaration& c) {
+    if (c.is_made_in_arrays) return deleting_destructor(c, true);
+    FunctionDeclaration* const single = deleting_destructor(c, false);
+    if (c.attributes.is_export) {
+        FunctionDeclaration* const several = deleting_destructor(c, true);
+        single->attributes.is_export = several->attributes.is_export = true;
+        return several;
+    }
+    decorated::FunctionType named = names_.function_type(*destructor_of(c));
+    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+    named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
+    const std::string name = names_.of(c, decorated::Special::VectorDeletingDestructor, named, true);
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known == nullptr) {
+        known = outside_function(name, *single->function_type());
+        known->link_name = known->name;
+        known->linkage = Linkage::Cpp;
+        known->stand_in = single;
+    }
+    return known;
 }
 
 // ---- all elements of an array
