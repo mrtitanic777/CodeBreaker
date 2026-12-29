@@ -79,7 +79,7 @@ CB_TEST("front_lower_whole.jumps_out_of_blocks_and_into_them", [] {
 
 // A function with a cleanup and a handler, as the C++ part leaves it, and the table that says where they are.
 CB_TEST("front_lower_whole.a_frame_of_cpp_and_its_table", [] {
-    Unit unit(Target::of_switches("/O2", Machine::Bits32));
+    Unit unit(Target::of_switches("/Ox", Machine::Bits32));
     Preprocessor before(unit, [](const std::string&) { return std::nullopt; });
     Parser parser(unit, before.run("int f(void) { int x; x = 1; { x = 0x22; } { x = 0x33; } end: return x; }\nint table[3] = { 1, 2, 3 };\n", "a.c"));
     parser.parse_unit();

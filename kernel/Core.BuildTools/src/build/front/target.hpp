@@ -66,7 +66,7 @@ struct Target {
     bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
-    bool functions_apart = false;       // /Gy, 16 bits: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
+    bool functions_apart = false;       // /Gy, for 32 bits /O1 and /O2 too: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
 
     // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.
     static Target of_switches(std::string_view switches, Machine machine);

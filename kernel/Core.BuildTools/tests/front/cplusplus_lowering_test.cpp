@@ -1,6 +1,7 @@
 // C++ made C (build/front/cplusplus/lowering.hpp): the trees the generators get, and whole sources through both.
 //
 // That programs made this way do what Visual C++ 2.0's and 4.0's do was seen on Windows, linked with their libraries.
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -90,7 +91,8 @@ out:
 )";
 
 // cl's exit code and all it wrote.
-std::string through_the_generators(const char* source, int version, std::string* object = nullptr) {
+std::string through_the_generators(const char* source, int version, std::string* object = nullptr,
+                                   const char* optimizing = "/Ox") {
     Host host;
     host.read = [&](const std::string& path) -> std::optional<std::string> {
         return path == "a.cpp" ? std::optional<std::string>(source) : std::nullopt;
@@ -108,7 +110,7 @@ std::string through_the_generators(const char* source, int version, std::string*
     };
     host.cpp = [](Unit& unit, const std::string& path) { return make_cpp_parts(unit, path); };
     const bool is_16 = version < 900;
-    std::vector<std::string> arguments{"/c", "/Ox", "a.cpp"};
+    std::vector<std::string> arguments{"/c", optimizing, "a.cpp"};
     if (!is_16) arguments.insert(arguments.begin(), "/GX");
     CommandLine line = CommandLine::parse(arguments, is_16 ? Machine::Bits16 : Machine::Bits32, host.read);
     line.target.version = version;
@@ -310,6 +312,39 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
                             with_exceptions(version), true);
         CB_CHECK(made(whole, "??_DB@@QAEXXZ") != "(there is none)");
     }
+});
+
+CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
+    // Of a function the linker gets by itself no other object may have one of the same name; of an inline one it takes
+    // any.
+    const auto selections = [](const char* optimizing) {
+        std::string b;
+        CB_CHECK_EQ(
+            through_the_generators("static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * s(3); }\n"
+                                   "inline int i(int a) { return a; }\nint (*g())(int) { return i; }\n",
+                                   900, &b, optimizing),
+            "a.cpp\n");
+        const auto byte = [&](std::size_t at) {
+            return static_cast<std::size_t>(static_cast<unsigned char>(b.at(at)));
+        };
+        const auto dword = [&](std::size_t at) {
+            return byte(at) | byte(at + 1) << 8 | byte(at + 2) << 16 | byte(at + 3) << 24;
+        };
+        constexpr std::size_t kHeader = 20, kSection = 40, kMarks = 36, kComdat = 0x1000;
+        constexpr std::size_t kSymbol = 18, kPlace = 12, kStorage = 16, kMore = 17, kSelection = 14, kStatic = 3;
+        std::string all;
+        for (std::size_t i = 0, table = dword(8); i < dword(12); i += 1 + byte(table + i * kSymbol + kMore)) {
+            const std::size_t at = table + i * kSymbol, section = byte(at + kPlace);
+            if (byte(at + kStorage) != kStatic || byte(at + kMore) != 1 || section == 0 || section > byte(2)) continue;
+            if ((dword(kHeader + (section - 1) * kSection + kMarks) & kComdat) != 0)
+                all += std::to_string(byte(at + kSymbol + kSelection));
+        }
+        std::ranges::sort(all);
+        return all;
+    };
+    CB_CHECK_EQ(selections("/O1"), "1112");
+    CB_CHECK_EQ(selections("/Gy"), "1112");
+    CB_CHECK_EQ(selections("/Ox"), "2");
 });
 
 CB_TEST("front_cplusplus.lowering.segment_names_in_two_texts", [] {

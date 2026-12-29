@@ -293,7 +293,7 @@ private:
         for (const auto& [is_on, name] : {std::pair{is_debug_, "_DEBUG=1"}, {is_shared_, "_DLL=1"}, {is_threaded_, "_MT=1"}})
             if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
         if (is_16()) entries_for_windows();
-        out_.target = Target::of_switches(code_, machine_);
+        out_.target = Target::of_switches(for_rebuild_ ? code_ + " /NF" : code_, machine_);
         out_.target.in_omf = for_rebuild_ && !is_16();
         out_.target.asks_for_floats = !for_rebuild_;
         const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;

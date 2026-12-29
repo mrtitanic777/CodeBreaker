@@ -427,6 +427,10 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
 });
 
 CB_TEST("front_compile.what_asks_for_optimization", [] {
+    // Which switches give the linker each function by itself; a rebuild keeps them together.
+    const auto apart = [](const char* o) { return Target::of_switches(o, Machine::Bits32).functions_apart; };
+    for (const char* o : {"/Gy", "/O1", "/O2", "/Od /O1", "/O2 /Gy /Od", "/NF /Gy"}) CB_CHECK(apart(o));
+    for (const char* o : {"/Ox", "/Og", "/Od", "/O1 /Od", "/NF /O1", "/O2 /NF"}) CB_CHECK(!apart(o));
     const auto optimizes = [](const char* o, Machine m) { return Target::of_switches(o, m).optimizes; };
     for (const char* o : {"", "/G2", "/Op", "/Od /Os", "/Os /Od", "/Ox /Od", "/Od /Oe"}) CB_CHECK(!optimizes(o, Machine::Bits16));
     for (const char* o : {"/Os", "/Ot", "/Oi", "/Oe", "/Ox", "/Oxs", "/Od /Ox"}) CB_CHECK(optimizes(o, Machine::Bits16));
