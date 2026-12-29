@@ -189,7 +189,7 @@ CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_on
     fs::write_text(folder / "u.c", "extern int __far two(int);\nextern int __far three(int);\nint __far f(int a) { return two(1) + three(2) + two(a) + two(3); }\n");
     for (const char* name : {"t", "u"})
         CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", std::format("-nt={}_text", name), std::format("-fo={}.obj", name), std::format("{}.c", name)}, folder).exit_code, 0);
-    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_\nsegment type code moveable\nfile t.obj\nfile u.obj\n");
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_, packcode=1\nsegment type code moveable\nfile t.obj\nfile u.obj\n");
     CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
     std::map<std::uint32_t, std::size_t> calls;   // {the function's offset in the first segment: the places that call it}
