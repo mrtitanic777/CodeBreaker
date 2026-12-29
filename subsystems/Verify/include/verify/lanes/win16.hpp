@@ -184,9 +184,11 @@ Win16Print win16_fingerprint(emulate::windows16::Runner& runner, const emulate::
 
 // Inputs that take the original where none of `from` did: its arguments, its memory and what each single call answers changed, aimed at the jumps that went
 // one way only (verify/guided), over many more runs than the explorer has. For a function whose inputs left parts of it unrun. With `outputs` also
-// runs whose calls fill the locals they are handed; what they are filled with is in the answers of the inputs found.
+// runs whose calls fill the locals they are handed; what they are filled with is in the answers of the inputs found. `Plain` is the search without any of
+// that: what one finds in its share of runs the other may not, so a function is given both.
+enum class ReachKind : std::uint8_t { Plain, Wide };
 std::vector<Vector16> win16_reach(emulate::windows16::Runner& runner, const emulate::windows16::ProbeOptions& base, const Win16Target& target,
-                                  std::span<const Vector16> from, const JumpTable::Outputs& outputs = {});
+                                  std::span<const Vector16> from, const JumpTable::Outputs& outputs = {}, ReachKind kind = ReachKind::Wide);
 
 // `v` with the words its arguments end in handed over in registers as well: AX the last one pushed, DX the one before, BX the one before that -- those of
 // them `takes` names. A far pointer pushed is then one in DX:AX.

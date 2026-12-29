@@ -125,6 +125,9 @@ struct Options {
     int patience = 0;
     // Inputs to run before any made here, and kept as those are: where they take the function somewhere new.
     std::span<const Input> first = {};
+    // Whether a value that was worked out on the way is looked for as what it came from: the number a chain of subtractions began with, two answers that make
+    // one number, one byte of an answer. (What is tried first is another then, and so is what is found in the same number of runs.)
+    bool origins = true;
 };
 
 // Inputs (beyond `seeds`) that take branch directions, or run instructions, the seeds did not.
@@ -170,7 +173,7 @@ struct Place {
 // from (an argument's stack slot -- also one past those given -- or any other memory the input can set), then
 // every place in the input that holds the value it had, at most six; then the last calls answered with it.
 std::vector<Place> places(const Input& v, const Observation& obs, const Compare& cmp, int operand, std::uint64_t value,
-                          unsigned size, const Machine& machine);
+                          unsigned size, const Machine& machine, bool origins = true, std::size_t answers = 4);
 
 // The input with `value` (of `size` bytes) put at `place`.
 Input put(const Input& v, const Place& place, std::uint64_t value, unsigned size, const Machine& machine);

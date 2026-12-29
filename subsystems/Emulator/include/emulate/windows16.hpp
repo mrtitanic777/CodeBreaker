@@ -261,6 +261,7 @@ struct Setup {
     const RecordedCall* context = nullptr;         // a call to replay (the arguments are then not pushed); not owned
     std::vector<MemoryInit> mem_init;
     std::optional<OffsetRange> branches;           // offsets in the function's segment: also log each conditional jump there
+    bool late_compares = true;                     // of those also a compare that is the first to touch its place, told once the place is mapped
     std::optional<std::uint16_t> bp;               // BP as the function is entered (else 0): a helper that works in its caller's frame
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned

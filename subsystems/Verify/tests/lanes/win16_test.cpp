@@ -172,6 +172,10 @@ CB_TEST("verify.win16.the_locals_a_function_hands_out_are_read_from_its_code", [
     CB_CHECK((got.at(0x10) == std::vector<Output>{Output::Number, Output::Number, Output::Number}));
     CB_CHECK((got.at(0x20) == std::vector<Output>{Output::Number, Output::Offset, Output::Selector}));
     CB_CHECK((got.at(0x58) == std::vector<Output>{Output::Letters, Output::Letters}));
+    // enter 20h, 0 / mov word [bp-0Ah], 1 / lea ax, [bp-14h] / push ax / mov al, [bp+si-14h] / leave / ret: an array, as far as the next local
+    const Bytes walked{0xC8, 0x20, 0, 0, 0xC7, 0x46, 0xF6, 1, 0, 0x8D, 0x46, 0xEC, 0x50, 0x8A, 0x42, 0xEC, 0xC9, 0xC3};
+    const JumpTable::Outputs array = JumpTable(walked, 1).outputs({0, static_cast<std::uint32_t>(walked.size())}, {});
+    CB_CHECK((array.at(0x14) == std::vector<Output>(5, Output::Number)));
 });
 
 CB_TEST("verify.win16.the_inputs_aimed_at_what_the_code_tests_are_the_recorded_ones", [] {

@@ -948,11 +948,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // (and one that takes arguments in registers is entered with them there, too: with what those hold else -- the same three numbers on every run -- a far
         // pointer in DX:AX ended each at its first use, and a switch on AX went one way. NETDI's 14:00CE ran 9 of its 149 instructions)
         const auto takes = register_arguments.find(name);
-        std::vector<Vector16> varied = varied_runs;
+        std::vector<Vector16> in_registers, varied_in_registers;
         if (takes != register_arguments.end()) {
-            const std::size_t count = seeds.size();
-            for (std::size_t i = 0; i < count; ++i) seeds.push_back(lanes::win16_in_registers(seeds[i], takes->second));
-            for (Vector16& v : varied) v = lanes::win16_in_registers(std::move(v), takes->second);
+            for (const Vector16& v : seeds) in_registers.push_back(lanes::win16_in_registers(v, takes->second));
+            for (const Vector16& v : varied_runs) varied_in_registers.push_back(lanes::win16_in_registers(v, takes->second));
         }
         Bytes code;
         if (oseg >= 1 && oseg <= segments.size() && segments[oseg - 1].file_offset < nef.data().size()) {
@@ -976,6 +975,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
+        std::size_t plain_runs = 0;   // (of them, the first: those from inputs without arguments in registers)
 
         // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
         const bool diverging = diverge_asked(name);
@@ -998,12 +998,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
         // (a local of one byte that a callee is handed the address of: what the callee is taken to leave there is a byte in the build too, whose next local is
         // another -- NETDI's 42:05C0 has the last byte of its frame filled, and its C has a pointer beside it. The original's run says which: ours is told)
-        for (const auto& [below, words] : jumps.outputs(span, {}))
+        const lanes::JumpTable::Outputs outputs = jumps.outputs(span, {});
+        for (const auto& [below, words] : outputs)
             if (words.size() == 1 && words[0] == w16::Setup::Output::Byte) byte_locals.insert(below);
-        const auto with_bytes = [&](Vector16 v) {
-            if (!byte_locals.empty() && orig_trace != nullptr)
+        // (and an input that names what calls leave in locals names what they left in the run it was found by: over other data the original goes another way, and
+        // what it meets there is made up by the same rule and told as well. NETDI's 36:29D2 read a local nobody had filled, and was refused for what lay there)
+        const auto names_locals = [](const Vector16& v) {
+            return std::any_of(v.answers.begin(), v.answers.end(), [](const auto& a) { return a.first.find('>') != std::string::npos; });
+        };
+        const auto with_told = [&](Vector16 v) {
+            const bool all = names_locals(v);
+            if ((all || !byte_locals.empty()) && orig_trace != nullptr)
                 for (const auto& [call, left] : orig_trace->answered)
-                    if (call.ends_with("+0b")) v.answers.try_emplace(call, left);
+                    if (all ? call.find('>') != std::string::npos : call.ends_with("+0b")) v.answers.try_emplace(call, left);
             return v;
         };
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
@@ -1017,6 +1024,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 w16::ProbeOptions options = fill_locals != 0 ? filling(base_orig) : base_orig;
                 options.insn_cap *= longer;
                 options.byte_locals = byte_locals;
+                if (names_locals(v)) {
+                    options.outputs = outputs;
+                    options.output_kind = w16::Setup::OutputKind::Numbers;
+                }
                 r = runner.recorded(s.original, lanes::win16_run_options(options, original_target, v, side));
             }
             if (diverging) last_orig = r;
@@ -1044,7 +1055,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
         std::optional<GatePrint> by_original_names;   // the last run over the original's data, with the original's names for what it holds
         const auto ours_run = [&](const Vector16& input, const Bytes& dimg) -> GatePrint {
-            Vector16 v = with_bytes(input);
+            Vector16 v = with_told(input);
             v.context = side_context(input.context, false);
             lanes::Win16Side side;
             side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
@@ -1604,19 +1615,28 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         } else {
             for (std::size_t i = 0; i < seeds.size() && !verdict; ++i) verdict = judge_input(seeds[i], true, i);
             for (std::size_t i = 0; i < noisy_runs.size() && !verdict; ++i) verdict = judge_input(noisy_runs[i], false, 0);
-            for (std::size_t i = 0; i < varied.size() && !verdict; ++i) verdict = judge_input(varied[i], false, 0);
+            for (std::size_t i = 0; i < varied_runs.size() && !verdict; ++i) verdict = judge_input(varied_runs[i], false, 0);
+            for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers})
+                for (std::size_t i = 0; i < some->size() && !verdict; ++i) verdict = judge_input((*some)[i], false, 0);
             // (and the guided ones the judge runs: a branch no fixed or aimed input takes -- a global tested before anything is done, a Windows call's result --
             // hid the path behind it. Looked for only once the others all agree: a function found to differ needs no more)
             if (!verdict && lane_common::guided_on()) {
                 try {
                     w16::ProbeOptions explored = base_orig;
                     explored.byte_locals = byte_locals;
-                    lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, explored, original_target, seeds, trails);
-                    exploration = got.exploration;
-                    explored_runs = std::move(got.made);
-                    for (Vector16& g : got.inputs) {
-                        g.guided = true;
-                        if (!verdict) verdict = judge_input(g, false, 0);
+                    // (from the inputs with arguments in registers as well, on their own: a jump only they take the other way may have nothing behind it that
+                    // no other input ran, and is not looked for below)
+                    for (const std::vector<Vector16>* some : {&seeds, &in_registers}) {
+                        if (some->empty() || verdict) continue;
+                        const bool plain = some == &seeds;
+                        lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, explored, original_target, *some, plain ? trails : std::map<std::size_t, concolic::Trail>{});
+                        exploration = got.exploration;
+                        explored_runs.insert(explored_runs.end(), std::make_move_iterator(got.made.begin()), std::make_move_iterator(got.made.end()));
+                        if (plain) plain_runs = explored_runs.size();
+                        for (Vector16& g : got.inputs) {
+                            g.guided = true;
+                            if (!verdict) verdict = judge_input(g, false, 0);
+                        }
                     }
                 } catch (const NotFoundError&) {
                     throw;
@@ -1627,14 +1647,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         }
         // (and, where what agreed left parts of the original unrun, inputs aimed at them: USER's 7:6F80 passed with 26 of its 307 instructions run, and its C
         // used the low word of SendMessage's answer as a far pointer in the rest)
-        if (!verdict && !s.given && lane_common::guided_on())
-            if (const lanes::JumpTable::Reach now = jumps.reach(span, agreed); now.ran < now.instructions) {
+        // (the plain search first, and the wide one for what it leaves: with the wide one alone 15 functions of NETDI and SHELL were run less than before)
+        for (const lanes::ReachKind kind : {lanes::ReachKind::Plain, lanes::ReachKind::Wide})
+            if (const lanes::JumpTable::Reach now = jumps.reach(span, agreed); !verdict && !s.given && lane_common::guided_on() && now.ran < now.instructions) {
                 std::vector<Vector16> from = seeds;
-                for (const Vector16& v : varied)
+                for (const Vector16& v : varied_runs)
                     if (!v.noisy) from.push_back(v);
-                for (const auto& [v, record] : explored_runs) from.push_back(v);
+                if (kind == lanes::ReachKind::Wide)
+                    for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers})
+                        for (const Vector16& v : *some)
+                            if (!v.noisy) from.push_back(v);
+                for (std::size_t i = 0; i < (kind == lanes::ReachKind::Wide ? explored_runs.size() : plain_runs); ++i) from.push_back(explored_runs[i].first);
                 try {
-                    for (const Vector16& v : lanes::win16_reach(runner, [&] { w16::ProbeOptions o = base_orig; o.byte_locals = byte_locals; return o; }(), original_target, from, jumps.outputs(span, agreed)))
+                    for (const Vector16& v : lanes::win16_reach(runner, [&] { w16::ProbeOptions o = base_orig; o.byte_locals = byte_locals; return o; }(), original_target, from, jumps.outputs(span, agreed), kind))
                         if ((verdict = judge_input(v, false, 0))) break;
                 } catch (const NotFoundError&) {
                     throw;

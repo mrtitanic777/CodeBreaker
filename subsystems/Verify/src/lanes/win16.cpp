@@ -101,7 +101,7 @@ guided::CompareOp w16_compare_op(emulate::native_trace::CompareOp op) {
 }
 
 // The original's run as the explorer reads it: its branches (and what each compared), every address that ran, where the arguments are.
-guided::Observation w16_observed(const w16::Trace16& r, const Vector16& v) {
+guided::Observation w16_observed(const w16::Trace16& r, const Vector16& v, bool origins = true) {
     guided::Observation o;
     if (r.branches) {
         // (a compare of a register: where the word it holds was read last, if it was -- a notification's code in the structure its message points at)
@@ -119,7 +119,7 @@ guided::Observation w16_observed(const w16::Trace16& r, const Vector16& v) {
                 c.a = b.compare->a;
                 c.b = b.compare->b;
                 c.a_at = b.compare->at_a;
-                if (!c.a_at)
+                if (!c.a_at && origins)
                     if (const auto read = read_at.find({b.compare->size, b.compare->a}); read != read_at.end()) c.a_at = read->second;
                 c.b_at = b.compare->at_b;
                 branch.compare = c;
@@ -403,6 +403,7 @@ JumpTable::Outputs JumpTable::outputs(CodeSpan span, const std::set<std::uint64_
     using Output = w16::Setup::Output;
     struct Local {
         bool taken = false, set = false, pointer = false, selector = false;
+        bool walked = false;      // read by an index: an array, however little of it is read at once
         std::uint32_t read = 0;   // bytes, the most at once
         std::uint32_t read_from = 0xFFFFFFFF, taken_from = 0xFFFFFFFF;   // the first instruction that does
     };
@@ -430,6 +431,7 @@ JumpTable::Outputs JumpTable::outputs(CodeSpan span, const std::set<std::uint64_
             local.set = !at->has(1) || local.set;   // (an element of an array, set by its index, is not all of it)
         } else {
             local.read = std::max(local.read, ins.op_str.find("dword ptr") != std::string::npos ? 4u : ins.op_str.find("byte ptr") != std::string::npos ? 1u : 2u);
+            local.walked |= at->has(1);
         }
         if (local.read != 0 && m != "lea") local.read_from = std::min(local.read_from, off);
     });
@@ -446,8 +448,11 @@ JumpTable::Outputs JumpTable::outputs(CodeSpan span, const std::set<std::uint64_
         if (stop) last = std::max(last, *stop);
         constexpr std::uint32_t kText = 4, kMost = 128;
         const std::uint32_t room = stop ? below - *stop : std::min(below, 2u);
-        const bool text = below - last <= 1 && room >= kText;   // (none of it read, or its first byte alone)
-        const std::uint32_t bytes = std::min(kMost, text ? kText : last == below ? std::min(2u, room) : below - last);
+        // (an array walked is filled whole: LZEXPAND's 11:05A8 has eight bytes of a file read there and compares each with its mark's)
+        constexpr std::uint32_t kWalked = 16, kUnbounded = 8;
+        const std::uint32_t array = !local.walked ? 0 : std::min(kWalked, stop ? below - *stop : std::min(below, kUnbounded));
+        const bool text = array == 0 && below - last <= 1 && room >= kText;   // (none of it read, or its first byte alone)
+        const std::uint32_t bytes = std::max(array, std::min(kMost, text ? kText : last == below ? std::min(2u, room) : below - last));
         std::vector<Output> words((bytes + 1) / 2, text ? Output::Letters : Output::Number);
         if (bytes % 2 == 1) words.back() = Output::Byte;   // (what is beside it may be another local, in a build)
         for (std::size_t w = 0; w < words.size() && !text; ++w) {
@@ -673,7 +678,7 @@ bool win16_concolic_ready(emulate::pcode::LifterSet* lifters) {
 }
 
 std::vector<Vector16> win16_reach(w16::Runner& runner, const w16::ProbeOptions& base, const Win16Target& target, std::span<const Vector16> from,
-                                  const JumpTable::Outputs& outputs) {
+                                  const JumpTable::Outputs& outputs, ReachKind kind) {
     const CodeSpan span = target.span.value_or(CodeSpan{target.offset, target.offset});
     std::optional<std::uint32_t> ds = w16_data_base(target.module);
     if (ds && base.data_place != w16::DataPlace::Window) ds = base.data_place == w16::DataPlace::Stack ? w16::kStackBase : w16::kApartBase;
@@ -691,16 +696,18 @@ std::vector<Vector16> win16_reach(w16::Runner& runner, const w16::ProbeOptions& 
         const Vector16 v = w16_from_explorer(g, ds);
         w16::ProbeOptions o = win16_run_options(base, target, v, Win16Side{});
         o.branches = w16::OffsetRange{span.start, span.end};
-        o.insn_cap = std::min(o.insn_cap, kReachSteps);
-        if (const auto kind = g.extra.find(kFilled); kind != g.extra.end()) {
+        o.late_compares = kind == ReachKind::Wide;
+        if (kind == ReachKind::Plain) o.byte_locals.clear();   // (with them a call leaves a byte where it left a word: NETDI's 36:1978 went another way)
+        if (kind == ReachKind::Wide) o.insn_cap = std::min(o.insn_cap, kReachSteps);
+        if (const auto fill = g.extra.find(kFilled); fill != g.extra.end()) {
             o.outputs = outputs;
-            o.output_kind = static_cast<w16::Setup::OutputKind>(std::get<std::int64_t>(kind->second));
+            o.output_kind = static_cast<w16::Setup::OutputKind>(std::get<std::int64_t>(fill->second));
         }
         try {
             const w16::Trace16 trace = runner.probe(target.module, o);
             if (!o.outputs.empty()) handed[g] = trace.answered;
             work += static_cast<std::int64_t>(trace.observed.path.size());
-            return w16_observed(trace, v);
+            return w16_observed(trace, v, kind == ReachKind::Wide);
         } catch (const NotFoundError&) {
             throw;
         } catch (const Error&) {   // isolation boundary: a run that cannot be made is no observation
@@ -709,19 +716,20 @@ std::vector<Vector16> win16_reach(w16::Runner& runner, const w16::ProbeOptions& 
     };
     std::vector<guided::Input> seeds;
     for (const Vector16& v : from) seeds.push_back(w16_to_explorer(v, ds));
-    if (!outputs.empty())
+    if (kind == ReachKind::Wide && !outputs.empty())
         for (const Vector16& v : from) {
             constexpr std::uint32_t kVariedToo = 6;   // (of the varied ones the first few: each is three runs)
             if (v.vary > kVariedToo) continue;
-            for (const auto kind : {w16::Setup::OutputKind::Zeros, w16::Setup::OutputKind::Numbers, w16::Setup::OutputKind::Pointers}) {
+            for (const auto fill : {w16::Setup::OutputKind::Zeros, w16::Setup::OutputKind::Numbers, w16::Setup::OutputKind::Pointers}) {
                 first.push_back(w16_to_explorer(v, ds));
-                first.back().extra[kFilled] = static_cast<std::int64_t>(kind);
+                first.back().extra[kFilled] = static_cast<std::int64_t>(fill);
                 filled.insert(first.back());
             }
         }
     guided::Options options;
     options.budget = lane_common::kReachBudget + static_cast<int>(first.size());
     options.first = first;
+    options.origins = kind == ReachKind::Wide;
     options.keep = lane_common::kReachKept;
     options.seed = target.offset;
     options.machine = {guided::ByteOrder::Little, 2};

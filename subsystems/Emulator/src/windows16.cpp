@@ -650,8 +650,8 @@ std::shared_ptr<const Decoded16> decode_branchy(ByteView code, std::uint32_t off
 // A code hook for the offsets [lo, hi) of the segment at `cs_base`: appends (jump, taken, compare) to `log`, every address a linear one.
 class BranchLog {
 public:
-    BranchLog(std::vector<native_trace::BranchEntry>& log, std::uint32_t cs_base, OffsetRange range)
-        : log_(log), cs_base_(cs_base), range_(range) {}
+    BranchLog(std::vector<native_trace::BranchEntry>& log, std::uint32_t cs_base, OffsetRange range, bool late_compares)
+        : log_(log), cs_base_(cs_base), range_(range), late_(late_compares) {}
 
     void step(Uc& machine, std::uint64_t addr) {
         if (pending_) {
@@ -674,7 +674,7 @@ public:
         }
         const std::shared_ptr<const Decoded16> d = decoded(raw, static_cast<std::uint32_t>(addr - cs_base_));
         if (d->kind == Decoded16::Kind::Cmp) {
-            if (!compare(machine, *d) && (d->op == native_trace::CompareOp::Cmp || d->op == native_trace::CompareOp::Test)) unread_ = d;
+            if (!compare(machine, *d) && late_ && (d->op == native_trace::CompareOp::Cmp || d->op == native_trace::CompareOp::Test)) unread_ = d;
         } else if (d->kind == Decoded16::Kind::Jcc) {
             if (range_.lo <= d->target && d->target < range_.hi && d->target != d->next)
                 pending_ = Pending{addr, cs_base_ + d->target, cs_base_ + d->next, compare_};
@@ -746,6 +746,7 @@ private:
     OffsetRange range_;
     std::optional<Pending> pending_;                 // a conditional jump just run, its two landing places
     std::optional<native_trace::BranchCompare> compare_;   // the comparison in force
+    bool late_ = true;                               // Setup::late_compares
     std::shared_ptr<const Decoded16> unread_;        // ... one whose operand was not mapped yet
     std::map<std::string, std::pair<std::uint64_t, unsigned>> loaded_;   // register -> (address, size) it was loaded from; lookup only
     std::map<std::uint32_t, std::uint64_t> bases_;   // a selector's base, read once
@@ -1167,7 +1168,7 @@ public:
         std::unique_ptr<BranchLog> branch_log;
         if (setup_.branches) {
             rec_.branches.emplace();
-            branch_log = std::make_unique<BranchLog>(*rec_.branches, cs_base_, *setup_.branches);
+            branch_log = std::make_unique<BranchLog>(*rec_.branches, cs_base_, *setup_.branches, setup_.late_compares);
             BranchLog* log = branch_log.get();
             o.on_step = [this, log](std::uint64_t address) { log->step(uc_, address); };
             o.step_lo = static_cast<std::uint64_t>(cs_base_) + setup_.branches->lo;
@@ -1488,7 +1489,7 @@ private:
             if (words[i + 1] == ss_now && !counts[i + 1]) {
                 const std::uint32_t made = ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF;
                 const std::string told = hands_out_ ? std::format("{}#{}>{}+0b", callee.name, asked_[callee.name], i) : std::string();
-                const bool room = setup_.byte_locals.contains((entry_sp_ - 2 - words[i]) & 0xFFFF);
+                const bool room = setup_.byte_locals.contains(below_bp(words[i]));
                 const std::size_t size = (i < 32 && (callee.writes_byte >> i & 1)) || room || (hands_out_ && setup_.answers.contains(told)) ? 1 : 2;
                 if (room) rec_.answered.emplace_back(told, made & 0xFF);
                 const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(made), static_cast<std::uint8_t>(made >> 8)};
@@ -1502,7 +1503,7 @@ private:
         const std::uint32_t nth = asked_[callee.name]++;
         for (std::size_t i = 0; i + 1 < pushed; ++i)
             if (words[i + 1] == ss_now && !counts[i + 1]) hand_out(callee.name, nth, i, words[i],
-                                                                                 (i < 32 && (callee.writes_byte >> i & 1)) || setup_.byte_locals.contains((entry_sp_ - 2 - words[i]) & 0xFFFF));
+                                                                                 (i < 32 && (callee.writes_byte >> i & 1)) || setup_.byte_locals.contains(below_bp(words[i])));
         std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, nth, setup_.vary) : h;
         std::string asked = std::format("{}#{}", callee.name, nth);
         if (const auto told = setup_.answers.find(asked); told != setup_.answers.end()) result = told->second;
@@ -1515,12 +1516,15 @@ private:
         uc_.reg_write(r.eip, ip);
     }
 
+    // How far below BP a place in the stack is. (BP as it is at the call: a function that calls itself has a frame each time. NETDI's 36:29D2)
+    std::uint32_t below_bp(std::int64_t place) { return (static_cast<std::uint32_t>(uc_.reg_read(regs().ebp)) - static_cast<std::uint32_t>(place)) & 0xFFFF; }
+
     // What the `nth` call of `name` leaves at `place` in the stack, which its argument `k` names (Setup::outputs).
     void hand_out(const std::string& name, std::uint32_t nth, std::size_t k, std::uint16_t place, bool a_byte) {
         if (!hands_out_) return;
         using Output = Setup::Output;
         using Kind = Setup::OutputKind;
-        const auto local = setup_.outputs.find((entry_sp_ - 2 - place) & 0xFFFF);
+        const auto local = setup_.outputs.find(below_bp(place));
         const std::size_t known = local == setup_.outputs.end() ? 0 : local->second.size();
         constexpr std::size_t kMostWords = 64;
         for (std::size_t w = 0; w < kMostWords && place + 2 * w + 2 <= 0xFFF0; ++w) {

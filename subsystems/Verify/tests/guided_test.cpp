@@ -327,7 +327,7 @@ CB_TEST("verify.guided.a_chain_of_subtractions_asks_about_the_number_it_began_wi
     options.budget = 200;
     options.machine = {ByteOrder::Little, 2};
     options.patience = 4;
-    guided_inputs([&](const Input& in) -> std::optional<Observation> {
+    const Run run = [&](const Input& in) -> std::optional<Observation> {
         Observation o = base_observation();
         const auto told = in.answers.find("=AX");
         const std::uint64_t ax = told == in.answers.end() ? 0x7E57 : told->second & 0xFFFF;
@@ -340,8 +340,27 @@ CB_TEST("verify.guided.a_chain_of_subtractions_asks_about_the_number_it_began_wi
             }
         }
         return o;
-    }, std::vector<Input>{args({1})}, options);
+    };
+    guided_inputs(run, std::vector<Input>{args({1})}, options);
     CB_CHECK_EQ(taken.size(), std::size_t{3});
+    // (without `origins` each compare is taken as it stands: the search as it was before there were any, whose inputs are kept beside the others)
+    taken.clear();
+    options.origins = false;
+    guided_inputs(run, std::vector<Input>{args({1})}, options);
+    CB_CHECK(taken.contains(0x10) && !taken.contains(0x30));
+});
+
+// A 0 that a call answered is in the answers of those after it as well: as many of them are tried as asked for.
+CB_TEST("verify.guided.a_value_many_calls_answered_is_changed_in_each", [] {
+    Observation o = base_observation();
+    for (const char* call : {"asked", "b", "c", "d", "e"}) o.answered.emplace_back(std::string(call) + "#0", 0);
+    const Machine word{ByteOrder::Little, 2};
+    const auto asked = [&](std::size_t answers) {
+        const std::vector<Place> got = places(args({1}), o, cmp(CompareOp::Other, 2, 0, 0), 0, 0, 2, word, true, answers);
+        return std::any_of(got.begin(), got.end(), [](const Place& p) { return p.kind == PlaceKind::Answer && p.name == "asked#0"; });
+    };
+    CB_CHECK(asked(12));
+    CB_CHECK(!asked(4));
 });
 
 // Inputs given to be run first are kept where they go somewhere new, and gone on from where they do not. A number two answers make is made of both.

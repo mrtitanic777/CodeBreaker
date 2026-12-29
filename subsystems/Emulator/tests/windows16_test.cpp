@@ -707,6 +707,32 @@ CB_TEST("emulate.windows16.what_a_call_leaves_in_a_local_and_the_entry_registers
     CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax, 0x70640u);
 });
 
+// The same in a function that calls itself: each of its frames has the local.
+CB_TEST("emulate.windows16.a_local_that_calls_fill_is_found_in_each_frame", [] {
+    World w;
+    fs::ScopedTempDir dir("frames");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t sentinel = selector(kStackSlot + 1);
+    // enter 4 / dec bx / jz last / push cs / call itself / leave / retf / last: lea ax, [bp-4] / push ss / push ax / lcall sentinel:10h / mov ax, [bp-4] /
+    // mov dx, [bp-2] / leave / retf
+    const Bytes code{0xC8, 4, 0, 0, 0x4B, 0x74, 0x06, 0x0E, 0xE8, 0xF5, 0xFF, 0xC9, 0xCB, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0x9A, 0x10, 0, static_cast<std::uint8_t>(sentinel),
+                     static_cast<std::uint8_t>(sentinel >> 8), 0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    o.import_stub = [](ImportHit&, core16::Uc&) -> std::optional<StubResult> { return StubResult{0, 0, 4}; };
+    o.outputs[4] = {Setup::Output::Offset, Setup::Output::Selector};
+    for (const std::uint32_t frames : {1u, 2u, 3u}) {
+        o.answers = {{"=BX", frames}};
+        const Trace16 t = w.runner.trace(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        CB_CHECK_EQ(t.dx_ax >> 16, std::uint32_t{kSafeSelector});
+    }
+});
+
 // A compare that is the first to touch a place: what it read is in the branch log, though the place was mapped only by it.
 CB_TEST("emulate.windows16.the_first_compare_of_a_place_is_in_the_branch_log", [] {
     World w;

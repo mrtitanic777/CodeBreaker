@@ -255,6 +255,41 @@ CB_TEST("verify.isolated16.a_byte_handed_out_is_a_byte_and_a_record_over_a_segme
         CB_CHECK_EQ(got.name + " " + std::string(word(got.verdict)), got.name + " " + std::string(word(store::Verdict::Equivalent)));
 });
 
+// An input that names what one call left in a local, on which the original makes another call too: what that one leaves is made up and told to the build, whose
+// locals are elsewhere and hold other bytes (NETDI's 36:29D2).
+CB_TEST("verify.isolated16.a_local_an_input_does_not_name_is_filled_on_both_sides", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    // enter N, 0 / lea ax, [bp-4] / push ss / push ax / call gives / lea ax, [bp-M] / push ss / push ax / call gives / mov ax, [bp-M] / add ax, [bp-4] / leave / ret
+    const auto module_of = [&](const std::string& label, std::uint8_t size, std::uint8_t second) {
+        const Bytes code{0xC8, size, 0, 0, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0xE8, 0x24, 0, 0x8D, 0x46, second, 0x16, 0x50, 0xE8, 0x1C, 0, 0x8B, 0x46, second, 0x03, 0x46, 0xFC, 0xC9, 0xC3};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const Bytes gives{0xC2, 4, 0};
+        std::copy(gives.begin(), gives.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _adds\n0004:0000016a  _gives\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 8, 0xF8), ours = module_of("ours", 0x20, 0xE0);
+    Isolated16Options options;
+    options.workers = 1;
+    options.image = ours;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("adds", IsolatedTables::Function{0, false});
+    options.tables->funcs.insert_or_assign("gives", IsolatedTables::Function{4, false});
+    options.tables->place["adds"] = {4, 0x13A};
+    options.tables->place["gives"] = {4, 0x16A};
+    lanes::Vector16 v;
+    v.args = {0, 0, 0, 0};
+    v.answers["gives#0>0+0"] = 0x1234;
+    options.inputs = std::vector<lanes::Vector16>{v};
+    CB_CHECK(gate.check(original, ours.parent_path(), {"adds"}, options).at(0).verdict == store::Verdict::Equivalent);
+});
+
 CB_TEST("verify.isolated16.the_work_is_shared_over_threads_and_the_answers_come_in_the_order_asked", [] {
     IsoWorld w;
     const Isolated16 gate(w.spec());
