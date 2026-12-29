@@ -57,6 +57,15 @@ CB_TEST("rc.a_text_keeps_what_c_would_change", [] {
     CB_CHECK(after("\"\\200\"", for_32()).text().characters(1252) == u"\x20AC");
 });
 
+// (measured: the preprocessor of Microsoft's RC reads the first line of a text as a text, the others as code)
+CB_TEST("rc.macros_count_in_the_later_lines_of_a_text", [] {
+    CB_CHECK_EQ(after("\"a X\nX  X /* c */ b\"").text().narrow, "a X \n7  7  b");
+    CB_CHECK_EQ(after("\"\nXX X1 1X X.X don't X isn't X\"").text().narrow, " \nXX X1 17 7.7 don't X isn't 7");
+    CB_CHECK_EQ(after("#define F(a) <a>\n\"\nF(1) F (2) F (c)  1995 G(a  b) F\"").text().narrow, " \n<1> <2> <c>  1995 G(a  b) F");
+    CB_CHECK_EQ(after("\"\nb \"\"X\"\" // c\nX\"").text().narrow, " \nb \"7\"  \n7");
+    CB_CHECK_EQ(after("#define n 5\n\"\n\\n\\\\X\"").text().narrow, " \n\n\\7");
+});
+
 CB_TEST("rc.numbers_go_from_left_to_right", [] {
     CB_CHECK_EQ(number("1 | 2 + 1 & 6"), 4u);
     CB_CHECK_EQ(number("~0x0F"), 0xFFFFFFF0u);
