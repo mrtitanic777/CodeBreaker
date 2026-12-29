@@ -1039,13 +1039,22 @@ Bytes numbers_of_the_library() {
     return out;
 }
 
+// Microsoft's library for the memory model of the switches.
+std::filesystem::path library_of(const std::filesystem::path& microsoft, std::string_view switches) {
+    const std::size_t at = switches.find("/A");
+    const char model = at == std::string_view::npos || at + 2 >= switches.size() ? 'S' : switches[at + 2];
+    return microsoft / "LIB" / (std::string(1, model == 'T' ? 'S' : model == 'H' ? 'L' : model) + "LIBCE.LIB");
+}
+
 }  // namespace
 
 RandomProgram random_program(std::uint32_t seed, bool own_stack) { return Maker(seed, own_stack).run(); }
 
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
     // (Microsoft's 16-bit compiler has no _stdcall: what the program does is the same without)
-    fs::write_text(folder / "r.c", (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : maker == MadeBy::OpenWatcom && program.source.find("strlen(") != std::string::npos ? string_functions() : "") + program.source);
+    const std::string source_name = program.is_cpp ? "r.cpp" : "r.c";
+    if (program.is_cpp && maker != MadeBy::Microsoft && maker != MadeBy::OwnFront) return {{}, "not compiled: it is C++"};
+    fs::write_text(folder / source_name, (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : maker == MadeBy::OpenWatcom && program.source.find("strlen(") != std::string::npos ? string_functions() : "") + program.source);
     std::vector<std::string> args = toolchain::compiler_arguments(switches);
     if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
         std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
@@ -1053,12 +1062,12 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
         args.emplace_back("-s");   // (no stack checks, whose routine is not here, when the switches leave /Gs out)
     }
     args.emplace_back("-fo=r.obj");
-    args.emplace_back("r.c");
+    args.emplace_back(source_name);
     if (maker == MadeBy::Microsoft) {
-        if (const std::string why = microsoft_object(microsoft, folder, "r.c", switches); !why.empty()) return {{}, "not compiled: " + why};
+        if (const std::string why = microsoft_object(microsoft, folder, source_name, switches); !why.empty()) return {{}, "not compiled: " + why};
         std::filesystem::rename(folder / "O.OBJ", folder / "r.obj");
     } else if (maker == MadeBy::OwnFront) {
-        std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
+        std::vector<std::string> own{"/c", "/Zl", "/For.obj", source_name};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
         const tools::Run compiled = tools::compile_c(tools::Bits::Sixteen, own, folder);
         if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out};
@@ -1073,10 +1082,10 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const Bytes object = fs::read_file(folder / "r.obj");
     const std::set<std::string> missing = long_routines_missing({&object, 1});
     const std::string floats = float_routines(formats::omf::names_of(object).second);
-    if (!missing.empty() || !floats.empty() || maker == MadeBy::Microsoft) {
+    if (!missing.empty() || !floats.empty() || maker == MadeBy::Microsoft || program.is_cpp) {
         const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
-        // (every object of Microsoft's compiler asks for _acrtused, which is its library's)
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats + (maker == MadeBy::Microsoft ? "int _acrtused;\n" : ""));
+        // (every object of Microsoft's compiler asks for _acrtused, which is its library's; ours asks where main is)
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats + (maker == MadeBy::Microsoft || program.is_cpp ? "int _acrtused;\n" : ""));
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
         args.insert(args.end() - 2, "-fp3");
@@ -1085,6 +1094,8 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
         if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
         link.insert(link.end(), {"file", "longs.obj"});
     }
+    if (const std::filesystem::path library = library_of(microsoft, switches); program.is_cpp && maker == MadeBy::Microsoft && std::filesystem::is_regular_file(library))
+        link.insert(link.end(), {"library", fs::to_text(library)});
     fs::write_file(folder / "numbers.obj", numbers_of_the_library());
     link.insert(link.end(), {"file", "numbers.obj"});
     const tools::Run linked = tools::link(link, folder);
@@ -1204,7 +1215,7 @@ std::optional<std::vector<std::uint16_t>> results_in(std::string_view record, st
 ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder))
-        if (entry.path().extension() == ".c") files.push_back(entry.path());
+        if (entry.path().extension() == ".c" || entry.path().extension() == ".cpp") files.push_back(entry.path());
     std::ranges::sort(files);
     std::vector<std::vector<std::string>> said(files.size());
     std::vector<std::size_t> programs(files.size());
@@ -1214,6 +1225,7 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         RandomProgram program;
         program.source = fs::read_text(files[n]);
         program.ours_alone = true;
+        program.is_cpp = files[n].extension() == ".cpp";
         constexpr std::string_view kResults = "unsigned results[";
         const std::size_t at = program.source.find(kResults);
         const std::string_view rest = at == std::string::npos ? std::string_view{} : std::string_view(program.source).substr(at + kResults.size());
@@ -1240,9 +1252,10 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
         for (const std::string& switches : all)
             for (const bool in_small_steps : {false, true}) {
+                if (program.is_cpp && in_small_steps) continue;
                 ++programs[n];
                 const std::string which = name + " " + switches + (in_small_steps ? " in small steps: " : ": ");
-                const RunResult ours = run(switches, MadeBy::Own, in_small_steps);
+                const RunResult ours = run(switches, program.is_cpp ? MadeBy::OwnFront : MadeBy::Own, in_small_steps);
                 if (!ours.failed.empty()) {
                     said[n].push_back(which + ours.failed);
                     continue;
