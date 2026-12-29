@@ -17,6 +17,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **CodeBreaker keeps a log of its runs, `codebreaker.log`** (2026-12-29), in the state folder (`work/state`, or the work folder's `codebreaker`): each start of the
   window or a command, the files converted, warnings and errors, how the run ended and how long it took, and a crash with where it was. At 4 MB it becomes
   `codebreaker.old.log`, in place of the one before. `CB_LOG_FILE`, or the setting `log_file`, puts it elsewhere; `0` keeps none.
+- **Checking a big 32-bit file no longer stops now and then with "the judge stopped before it answered"** (2026-12-29): `SHDOCVW.DLL`, `MSJAVA.DLL` and
+  `DECPSMW4.DLL` of Windows 95 did. A function that jumps back past address 0 made the emulator library read through what was left of a table. Such a run ends there now.
 - **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
   the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that

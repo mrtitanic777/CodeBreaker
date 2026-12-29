@@ -72,7 +72,8 @@ public:
     // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
     // 62: a call that fills a structure (GetClientRect, GetTextMetricsA) does so in every run, with other values each time.
     // 63: an import that removes no arguments (wsprintfA) removes none where its caller does so a few instructions later.
-    static constexpr int kRev = 63;
+    // 64: a run ends where it goes to the last page of the addresses (a jump back past address 0 ended it or not, by the time of day).
+    static constexpr int kRev = 64;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

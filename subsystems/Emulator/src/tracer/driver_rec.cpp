@@ -47,6 +47,7 @@ struct DrvRun {
     // the record
     int64_t exit_code = 0, exit_int = 0;
     int64_t insns = 0;
+    uint64_t ran_to = 0;                                  // the end of the instruction that ran last
     bool truncated = false, governed = false;
     int64_t outside = 0, memops = -1, writes_seen = -1, stuck = -1;
     int64_t hook_error = 0, uc_err = 0;
@@ -119,8 +120,9 @@ static void push_call(DrvRun *r, bool none_first, uint64_t first, uint64_t secon
     r->ncalls++;
 }
 
-static void on_code(uc_engine *, uint64_t address, uint32_t, void *user) {
+static void on_code(uc_engine *, uint64_t address, uint32_t size, void *user) {
     DrvRun *r = static_cast<DrvRun *>(user);
+    r->ran_to = address + size;
     if (r->insns >= r->cap) {
         r->truncated = true;
         r->stop();
@@ -253,6 +255,8 @@ static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, 
 
 static bool on_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {
     DrvRun *r = static_cast<DrvRun *>(user);
+    if (jumped_past_0(uc, type, address, r->ran_to))
+        return false;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     uint64_t lo = address & ~(D_PAGE - 1), hi = (address + span - 1) & ~(D_PAGE - 1);
     int newly = 0;
