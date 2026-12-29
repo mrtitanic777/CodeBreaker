@@ -164,6 +164,12 @@ CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", []
         "segment _TEXT\nglobal _i\nL1000:\n    ret\nglobal _k\nL1010:\n    jecxz L1030\n    jmp near L1000\nglobal _l\nL1020:\n    ret\nglobal _m\nL1030:\n    ret\nglobal _n\nL1040:\n    ret\n";
     const std::vector<std::vector<std::string>> together = {{"_i"}, {"_k", "_l", "_m"}, {"_n"}};
     CB_CHECK(microsoft::assembly_pieces(near_ones) == together);
+
+    // numbers in front of the first function are a piece of their own, a named place further on is none
+    const std::string numbers =
+        "segment _TEXT\nglobal _codebreaker_at_1000\n_codebreaker_at_1000:\nL1000:\n    db 1,2\n    ret\nglobal _o\nL1010:\n    nop\nglobal _codebreaker_at_1011\n_codebreaker_at_1011:\nL1011:\n    ret\n";
+    const std::vector<std::vector<std::string>> first = {{"_codebreaker_at_1000"}, {"_o"}};
+    CB_CHECK(microsoft::assembly_pieces(numbers) == first);
 });
 
 CB_TEST("build.module_microsoft.exports_by_their_own_names", [] {

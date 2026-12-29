@@ -318,7 +318,8 @@ void join_short_jumps(std::vector<Piece>& pieces) {
     }
 }
 
-// The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none.)
+// The assembly source cut into its pieces. (A place inside a function that others name, `global _codebreaker_at_...`, begins none, unless it is
+// what the source begins with: SS3DFO.SCR has numbers in front of its first function.)
 std::vector<Piece> pieces_of(std::string_view source) {
     std::vector<Piece> out;
     bool code = false;
@@ -331,7 +332,7 @@ std::vector<Piece> pieces_of(std::string_view source) {
         if (!code) continue;
         if (line.starts_with("global ")) {
             const std::string_view symbol = text::trim(line.substr(7));
-            if (!symbol.starts_with("_codebreaker_at_")) {
+            if (out.empty() || !symbol.starts_with("_codebreaker_at_")) {
                 if (out.empty() || !runs_on(out.back().lines)) {
                     out.push_back({std::string(symbol), {}, std::nullopt, {}});
                     continue;

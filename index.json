@@ -649,7 +649,7 @@
       "exports": [],
       "linked": true,
       "files": 1268,
-      "lines": 282090,
+      "lines": 282179,
       "publicHeaderLines": 393,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1190,8 +1190,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 34094,
-      "publicHeaderLines": 2700,
+      "lines": 34250,
+      "publicHeaderLines": 2701,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 43793,
-      "publicHeaderLines": 4044,
+      "lines": 43886,
+      "publicHeaderLines": 4046,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
     },
@@ -1464,10 +1464,10 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69107,
+      "lines": 69201,
       "publicHeaderLines": 8555,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 1996
+      "largestFileLines": 2018
     },
     {
       "binary": "Engine.lib",
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31569,
+      "lines": 31573,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31160,
-      "publicHeaderLines": 5060,
+      "lines": 31396,
+      "publicHeaderLines": 5062,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1533
+      "largestFileLines": 1681
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1653885,
+    "lines": 1654557,
     "exports": 114
   }
 }
