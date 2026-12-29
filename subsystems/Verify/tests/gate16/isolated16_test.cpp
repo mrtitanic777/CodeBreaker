@@ -173,6 +173,123 @@ CB_TEST("verify.isolated16.a_text_that_overruns_the_frame_excuses_nothing", [] {
     CB_CHECK_EQ(std::string(word(once.verdict)) + " " + once.why.substr(0, 31), "inconclusive not judged: overruns its frame:");
 });
 
+// What is behind a test of a word another function leaves in a local, and behind a far pointer in DX:AX, is run: a build wrong there does not pass, though
+// it is right in all that the plain inputs reach. (NETDI's 35:111C ran 40 of its 823 instructions, its 14:00CE 9 of 149, and both passed.)
+CB_TEST("verify.isolated16.what_a_call_leaves_in_a_local_and_what_comes_in_registers_is_tried", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    // enter 14h, 0 / lea ax, [bp-14h] / push ss / push ax / call flags / test byte [bp-10h], 20h / jz no / cmp word [bp-0Eh], 1234h / jnz no / mov ax, 5 / jmp out /
+    // no: xor ax, ax / out: leave / ret; then flags: ret 4; then mov es, dx / mov bx, ax / cmp word es:[bx+4], 77h / mov ax, 1 / jz out / dec ax / out: ret
+    const auto module_of = [&](const std::string& label, std::uint8_t five, std::uint8_t one) {
+        const Bytes code{0xC8, 0x14, 0, 0, 0x8D, 0x46, 0xEC, 0x16, 0x50, 0xE8, 0x18, 0, 0xF6, 0x46, 0xF0, 0x20, 0x74, 0x0C, 0x81, 0x7E, 0xF2, 0x34, 0x12, 0x75, 0x05,
+                         0xB8, five, 0, 0xEB, 0x02, 0x33, 0xC0, 0xC9, 0xC3, 0x90, 0x90, 0xC2, 0x04, 0, 0x90,
+                         0x8E, 0xC2, 0x8B, 0xD8, 0x26, 0x83, 0x7F, 0x04, 0x77, 0xB8, one, 0, 0x74, 0x03, 0xB8, 0, 0, 0xC3};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _asks\n0004:0000015e  _flags\n0004:00000162  _pointed\n");
+        return file;
+    };
+    const auto judge = [&](const sfs::path& original, const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("asks", IsolatedTables::Function{0, false});
+        options.tables->funcs.insert_or_assign("flags", IsolatedTables::Function{4, false});
+        options.tables->funcs.insert_or_assign("pointed", IsolatedTables::Function{0, false});
+        options.tables->place["asks"] = {4, 0x13A};
+        options.tables->place["flags"] = {4, 0x15E};
+        options.tables->place["pointed"] = {4, 0x162};
+        return gate.check(original, ours.parent_path(), {"asks", "pointed"}, options);
+    };
+    const sfs::path original = module_of("original", 5, 1);
+    for (const Isolated16Answer& same : judge(original, original)) {
+        CB_CHECK(same.verdict == store::Verdict::Equivalent);
+        CB_CHECK(same.ran.find("ran 14 of 14 ") != std::string::npos || same.ran.find("ran 7 of 7 ") != std::string::npos);
+    }
+    for (const Isolated16Answer& other : judge(original, module_of("other", 6, 2))) CB_CHECK(other.verdict == store::Verdict::Divergent);
+});
+
+// A local of one byte that a callee is handed is given one byte in the build too, whatever its C has beside it (NETDI's 42:05C0); and two words read one on each
+// side of a segment's end are no reason to tell a build apart that reads both at once (its 53:1ABC).
+CB_TEST("verify.isolated16.a_byte_handed_out_is_a_byte_and_a_record_over_a_segments_end_is_no_input", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& letter, const Bytes& sum) {
+        Bytes bytes = module;
+        const auto put = [&](std::size_t where, const Bytes& code) { std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + where)); };
+        put(0, letter);
+        put(0x30, {0xC2, 0x04, 0});   // letter's callee: ret 4
+        put(0x34, sum);
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _letter\n0004:0000016a  _gives\n0004:0000016e  _sum\n");
+        return file;
+    };
+    // enter 2, 0 / lea ax, [bp-1] / push ss / push ax / call gives / mov al, [bp-1] / sub ah, ah / leave / ret
+    // enter 0, 0 / push si / mov si, [bp+4] / mov ax, [si+2] / add ax, [si+4] / pop si / leave / ret 2
+    const sfs::path original = module_of("original", {0xC8, 2, 0, 0, 0x8D, 0x46, 0xFF, 0x16, 0x50, 0xE8, 0x24, 0, 0x8A, 0x46, 0xFF, 0x2A, 0xE4, 0xC9, 0xC3},
+                                         {0xC8, 0, 0, 0, 0x56, 0x8B, 0x76, 0x04, 0x8B, 0x44, 0x02, 0x03, 0x44, 0x04, 0x5E, 0xC9, 0xC2, 2, 0});
+    // enter 4, 0 / mov byte [bp-2], 55h / lea ax, [bp-3] ... mov al, [bp-3] / sub ah, ah / cmp byte [bp-2], 55h / jz out / mov al, 99h / out: leave / ret
+    // ... mov eax, [si+2] / mov edx, eax / shr edx, 16 / add ax, dx ...
+    const sfs::path ours = module_of("ours", {0xC8, 4, 0, 0, 0xC6, 0x46, 0xFE, 0x55, 0x8D, 0x46, 0xFD, 0x16, 0x50, 0xE8, 0x20, 0, 0x8A, 0x46, 0xFD, 0x2A, 0xE4,
+                                              0x80, 0x7E, 0xFE, 0x55, 0x74, 0x02, 0xB0, 0x99, 0xC9, 0xC3},
+                                     {0xC8, 0, 0, 0, 0x56, 0x8B, 0x76, 0x04, 0x66, 0x8B, 0x44, 0x02, 0x66, 0x8B, 0xD0, 0x66, 0xC1, 0xEA, 0x10, 0x03, 0xC2, 0x5E, 0xC9, 0xC2, 2, 0});
+    Isolated16Options options;
+    options.workers = 1;
+    options.image = ours;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("letter", IsolatedTables::Function{0, false});
+    options.tables->funcs.insert_or_assign("gives", IsolatedTables::Function{4, false});
+    options.tables->funcs.insert_or_assign("sum", IsolatedTables::Function{2, false});
+    options.tables->place["letter"] = {4, 0x13A};
+    options.tables->place["gives"] = {4, 0x16A};
+    options.tables->place["sum"] = {4, 0x16E};
+    for (const Isolated16Answer& got : gate.check(original, ours.parent_path(), {"letter", "sum"}, options))
+        CB_CHECK_EQ(got.name + " " + std::string(word(got.verdict)), got.name + " " + std::string(word(store::Verdict::Equivalent)));
+});
+
+// An input that names what one call left in a local, on which the original makes another call too: what that one leaves is made up and told to the build, whose
+// locals are elsewhere and hold other bytes (NETDI's 36:29D2).
+CB_TEST("verify.isolated16.a_local_an_input_does_not_name_is_filled_on_both_sides", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    // enter N, 0 / lea ax, [bp-4] / push ss / push ax / call gives / lea ax, [bp-M] / push ss / push ax / call gives / mov ax, [bp-M] / add ax, [bp-4] / leave / ret
+    const auto module_of = [&](const std::string& label, std::uint8_t size, std::uint8_t second) {
+        const Bytes code{0xC8, size, 0, 0, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0xE8, 0x24, 0, 0x8D, 0x46, second, 0x16, 0x50, 0xE8, 0x1C, 0, 0x8B, 0x46, second, 0x03, 0x46, 0xFC, 0xC9, 0xC3};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const Bytes gives{0xC2, 4, 0};
+        std::copy(gives.begin(), gives.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _adds\n0004:0000016a  _gives\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 8, 0xF8), ours = module_of("ours", 0x20, 0xE0);
+    Isolated16Options options;
+    options.workers = 1;
+    options.image = ours;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("adds", IsolatedTables::Function{0, false});
+    options.tables->funcs.insert_or_assign("gives", IsolatedTables::Function{4, false});
+    options.tables->place["adds"] = {4, 0x13A};
+    options.tables->place["gives"] = {4, 0x16A};
+    lanes::Vector16 v;
+    v.args = {0, 0, 0, 0};
+    v.answers["gives#0>0+0"] = 0x1234;
+    options.inputs = std::vector<lanes::Vector16>{v};
+    CB_CHECK(gate.check(original, ours.parent_path(), {"adds"}, options).at(0).verdict == store::Verdict::Equivalent);
+});
+
 CB_TEST("verify.isolated16.the_work_is_shared_over_threads_and_the_answers_come_in_the_order_asked", [] {
     IsoWorld w;
     const Isolated16 gate(w.spec());
@@ -247,6 +364,10 @@ CB_TEST("verify.isolated16.data_beside_the_code_has_one_name_in_the_original_and
     CB_CHECK_EQ(places.original.at({2, 0x78d}), places.built.at({2, 0x5000}));
     CB_CHECK_EQ(places.original.at({2, 0x8e6f}), places.built.at({2, 0x5000 + 21 + 4 + 1}));
     CB_CHECK(places.original.at({2, 0x8e6e}) != places.original.at({2, 0x78d}));
+    fs::write_text(dir.path() / "m.h", "_Packed struct codebreaker_code_2 {\n  uint1 at_0010[4];\n  unsigned char gap_0014[12];\n  uint1 at_0020[2];\n};\n");
+    const auto in_place = code_data_places(dir.path(), {{"codebreaker_code_2", {2, 0x10}}});   // (the original's own bytes)
+    CB_CHECK_EQ(in_place.original.size(), std::size_t(6));
+    CB_CHECK(in_place.original == in_place.built);
     CB_CHECK(code_data_places(dir.path() / "none", {}).original.empty());
 });
 

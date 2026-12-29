@@ -155,6 +155,7 @@ struct Built {
 
     // What the builders add while they work.
     OrderedMap<std::string, std::string> gated;        // {function: how its C differs from the original}: rebuilt from instructions
+    std::map<std::string, std::string> checked;        // {function that passed the gate: what it was judged on, as the checker says it}
     std::vector<CodeDataSegment> code_data;
     std::vector<Dispute> disputes;
     std::optional<std::string> contract_error;         // the call-contract check failed
@@ -166,6 +167,7 @@ struct Built {
     std::set<std::string> bound_names;   // 16-bit: far functions whose C only works in their own segment (it calls near ones, or reads the segment's bytes)
     std::map<std::uint32_t, std::uint32_t> code_data_size;   // 16-bit: a code segment -> how many bytes of its own its C reads (codebreaker_code_<n>)
     std::map<std::uint32_t, std::set<std::string>> code_data_readers;   // ... the functions whose C reads them
+    std::map<std::uint32_t, std::string> code_data_in_place;   // ... the segments whose C reads them in the frame itself: the header for that
     std::set<std::uint32_t> code_data_placed;                // ... the segments whose frame has them in a hole
     std::set<std::string> fixed_c;   // functions rebuilt from C in a hole of a frame whose places are numbers in its assembly: none leaves its place
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
@@ -436,10 +438,12 @@ public:
                                                                    const decompile::c_text::Module16& m) const;
     // {function: how it differs} for the named functions rebuilt from C, each run beside the original's. A function's verdict is kept
     // by what makes it: the original module, the function's C and the header it compiles with, the compiler and its options, and the
-    // checker; a function the same as in an earlier build is not run again. `not_run` takes the ones the gate gave no verdict for.
+    // checker; a function the same as in an earlier build is not run again. `not_run` takes the ones the gate gave no verdict for,
+    // `passed` what each that agrees was judged on (Built::checked; also in the folder's checked.txt).
     OrderedMap<std::string, std::string> gate(const std::filesystem::path& module, const std::filesystem::path& folder,
                                               const std::vector<std::string>& names, const decompile::c_text::Module16& m,
-                                              std::vector<std::pair<std::string, std::string>>* not_run = nullptr) const;
+                                              std::vector<std::pair<std::string, std::string>>* not_run = nullptr,
+                                              std::map<std::string, std::string>* passed = nullptr) const;
     // Of the functions that differ, the ones OpenWatcom may only have made fault, by loading a far pointer into ES before the original does: written with their
     // far pointers volatile (late_pointers, module_gate.cpp), which the cache keeps, to be built and run once more. They are taken from `differ`.
     std::vector<std::string> load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ) const;

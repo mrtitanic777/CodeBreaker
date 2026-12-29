@@ -82,6 +82,7 @@ private:
         if (user + 2 < code_.size() && code_[user + 2].op == Mop::Cwd) {   // (a number of 4 bytes: they no longer stand together)
             const bool nothing = next.op == Mop::Xor && next.a == next.b, number = next.op == Mop::Mov && next.b.is_constant();
             if (next.a.reg == AX && !nothing && !number) return false;
+            if (next.a.reg == AX && Liveness(code_, labels_, kFirstVirtual).after(user + 2, FLAGS)) return false;   // (`cwd` leaves the flags as they are)
             if (next.a.reg == AX) {
                 const Operand dx{.kind = Operand::Kind::Register, .reg = DX};
                 Ins& high = code_[user + 2];

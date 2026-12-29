@@ -1297,10 +1297,21 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
     return lines;
 }
 
+// Whether the push at `at` keeps SI or DI for the function's caller: after `enter`, `mov bp, sp` or `sub sp, n`, or another such push.
+static bool saves_register(const std::vector<Insn>& ins, std::size_t at) {
+    while (at > 0 && ins[at].mn == "push" && eq_any(ins[at].op_str, {"si", "di"})) {
+        const Insn& before = ins[--at];
+        if (before.mn == "enter" || (before.mn == "mov" && before.op_str == "bp, sp") || (before.mn == "sub" && before.op_str.starts_with("sp, "))) return true;
+    }
+    return false;
+}
+
 // {(seg, off): who removes a function's arguments}, as the original's own calls to it show: every call that pushed
 // something before it and is followed by `add sp, n` says the caller does; every one that is not says the callee does.
 // Only a function whose calls (two at least) all say the same is in it. The callers are the original program's own word on
-// how each callee is called -- the callee's instructions can hide it (arguments taken off by hand, a shared epilogue).
+// how each callee is called -- the callee's instructions can hide it (arguments taken off by hand, a shared epilogue). No argument is the CS pushed for a near
+// call to a far function, nor a register a function saves as it begins; and one argument is taken off with `pop bx` or `pop cx` too. (All 40 functions
+// NETDI's report named were these.)
 std::map<SegOff, Remover> callers_say(const NeDescription& d) {
     std::map<SegOff, std::vector<Remover>> votes;
     for (const auto& [seg, image] : d.images) {
@@ -1309,9 +1320,11 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d) {
             const Insn& i = ins[k];
             if (!is_direct_call(i)) continue;
             const std::optional<SegOff> target = direct_call_target(i, seg);
-            if (!target || k == 0 || ins[k - 1].mn != "push") continue;   // (nothing pushed just before: says nothing)
+            const std::size_t end = k > 0 && ins[k - 1].mn == "push" && ins[k - 1].op_str == "cs" ? k - 1 : k;
+            if (!target || end == 0 || ins[end - 1].mn != "push" || saves_register(ins, end - 1)) continue;   // (nothing pushed just before: says nothing)
             const Insn& nxt = ins[k + 1];
-            votes[*target].push_back(nxt.mn == "add" && nxt.op_str.starts_with("sp, ") ? Remover::Caller : Remover::Callee);
+            const bool taken_off = (nxt.mn == "add" && nxt.op_str.starts_with("sp, ")) || (nxt.mn == "pop" && eq_any(nxt.op_str, {"bx", "cx"}));
+            votes[*target].push_back(taken_off ? Remover::Caller : Remover::Callee);
         }
     }
     std::map<SegOff, Remover> out;
@@ -1975,7 +1988,8 @@ std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far
                     if (o.kind != OperandKind::Memory || register_name16(o.base) != "bp") continue;
                     if (!framed) return 0;
                     const std::int64_t place = static_cast<std::int16_t>(o.disp & 0xFFFF) - first;
-                    if (o.index != 0) return 0;   // (an array in the frame, walked: it may reach them)
+                    if (o.index != 0 && place < -first) continue;   // (an array among its locals: NETDI's 35:1F40, a drive's letter before a path)
+                    if (o.index != 0) return 0;   // (one in the frame above them, walked: it may reach them)
                     const std::int64_t size = eq_any(i->mn, {"les", "lds"}) ? 4 : o.size;
                     if (place + std::max<std::int64_t>(size, 1) <= 0 && i->mn != "lea") continue;
                     if (place < 0 && i->mn == "lea") continue;   // (a local's)

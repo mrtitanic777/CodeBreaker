@@ -42,6 +42,7 @@
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
 #include "decompile/c_text.hpp"
+#include "decompile/describe.hpp"
 #include "emulate/pcode.hpp"
 #include "emulate/windows16.hpp"
 #include "formats/ne.hpp"
@@ -115,7 +116,14 @@ public:
     };
     Reach reach(CodeSpan span, const std::set<std::uint64_t>& ran);
 
+    // The function's locals whose address it takes and that it reads, or hands on, without setting them: what a call it gives the address to fills
+    // (Setup::outputs). As far as it reads past the address before the next local it sets itself; one it never looks into is a short text.
+    using Outputs = std::map<std::uint32_t, std::vector<emulate::windows16::Setup::Output>>;
+    Outputs outputs(CodeSpan span, const std::set<std::uint64_t>& ran);
+
 private:
+    // Each instruction of the function its own jumps lead to, and those that ran.
+    void walk(CodeSpan span, const std::set<std::uint64_t>& ran, const std::function<void(const platforms::Insn&, std::uint32_t)>& each);
     struct Jump {
         std::uint32_t target = 0, next = 0;
     };
@@ -175,9 +183,16 @@ Win16Print win16_fingerprint(emulate::windows16::Runner& runner, const emulate::
 // ---- the path explorer --------------------------------------------------------------------------------------------------------------------------
 
 // Inputs that take the original where none of `from` did: its arguments, its memory and what each single call answers changed, aimed at the jumps that went
-// one way only (verify/guided), over many more runs than the explorer has. For a function whose inputs left parts of it unrun.
+// one way only (verify/guided), over many more runs than the explorer has. For a function whose inputs left parts of it unrun. With `outputs` also
+// runs whose calls fill the locals they are handed; what they are filled with is in the answers of the inputs found. `Plain` is the search without any of
+// that: what one finds in its share of runs the other may not, so a function is given both.
+enum class ReachKind : std::uint8_t { Plain, Wide };
 std::vector<Vector16> win16_reach(emulate::windows16::Runner& runner, const emulate::windows16::ProbeOptions& base, const Win16Target& target,
-                                  std::span<const Vector16> from);
+                                  std::span<const Vector16> from, const JumpTable::Outputs& outputs = {}, ReachKind kind = ReachKind::Wide);
+
+// `v` with the words its arguments end in handed over in registers as well: AX the last one pushed, DX the one before, BX the one before that -- those of
+// them `takes` names. A far pointer pushed is then one in DX:AX.
+Vector16 win16_in_registers(Vector16 v, const decompile::describe::RegisterArguments& takes);
 
 struct Win16Explored {
     std::vector<Vector16> inputs;                                        // inputs taking paths of the original no seed took

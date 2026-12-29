@@ -200,6 +200,19 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
     CB_CHECK(!name_of_stem("s02/f1", stems));
 });
 
+CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
+    const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"
+                               "  void __far *at_2252[1];\n};\nextern _Packed struct codebreaker_code_4 x;\n_Packed struct codebreaker_code_5 {\n  BYTE at_0010[4];\n};\n";
+    const auto layout = code_data_in_place(header, 4);
+    CB_REQUIRE(layout.has_value());
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges{{0x10a, 0x112}, {0x2250, 0x2256}};
+    CB_CHECK(layout->ranges == ranges);
+    const std::size_t at = header.find("  BYTE at_2250");
+    CB_CHECK_EQ(layout->header, header.substr(0, at) + "  unsigned char gap_0112[8510];\n" + header.substr(at));
+    CB_CHECK_EQ(code_data_in_place(header, 5)->header, header);   // (one piece: as it was)
+    CB_CHECK(!code_data_in_place(header, 6));
+});
+
 CB_TEST("build.module.pack_holes_puts_each_function_in_its_own_hole_when_it_fits", [] {
     using namespace internal;
     OrderedMap<std::string, std::uint32_t> size;
@@ -418,6 +431,43 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     CB_CHECK(mt_has(report, "resources   the original has none"));
 });
 
+// A function found the same on inputs that never ran a part of it is told apart from one that was run whole, the least run first.
+CB_TEST("build.module.report_tells_how_much_of_each_function_was_run", [] {
+    fs::ScopedTempDir dir("cb-module");
+    mt_write(dir.path() / "orig.dll", Bytes(1000, 1));
+    mt_write(dir.path() / "built.dll", Bytes(500, 1));
+    Built b(dir.path() / "orig.dll", "ne");
+    b.image = dir.path() / "built.dll";
+    CB_CHECK(!mt_has(b.report(), "checked"));   // (no gate ran: nothing is claimed)
+    b.checked = {{"whole", "paths 2 (all), ran 20 of 20 instructions, 2 of 2 calls"}};
+    CB_CHECK(mt_has(b.report(), "1 functions' C did what the original does: 1 with every instruction of the original run"));
+    CB_CHECK(!mt_has(b.report(), "NOT WHOLLY CHECKED"));
+    b.checked["most"] = "paths 9, ran 199 of 200 instructions, 5 of 5 calls";
+    b.checked["little"] = "paths 2 (all), ran 40 of 823 instructions, 2 of 44 calls; not run: 1200";
+    b.checked["silent"] = "";   // (a verdict that does not say how much ran is not one that all did)
+    const std::string report = b.report();
+    CB_CHECK(mt_has(report, "4 functions' C did what the original does: 1 with every instruction of the original run"));
+    CB_CHECK(mt_has(report, "3 NOT WHOLLY CHECKED: part of the original was never run (2 of them less than half of it)"));
+    CB_CHECK(mt_has(report, "silent 0%, little 4%, most 99%"));
+    for (int i = 0; i < 100; ++i) b.checked[std::format("f{}", i)] = "ran 9 of 10 instructions, 0 of 0 calls";
+    CB_CHECK(mt_has(b.report(), "and 43 more: checked.txt in the build's folder"));
+});
+
+// One whose C could not be judged is not said to differ.
+CB_TEST("build.module.report_tells_the_functions_not_judged_from_those_that_differ", [] {
+    fs::ScopedTempDir dir("cb-module");
+    mt_write(dir.path() / "orig.dll", Bytes(1000, 1));
+    mt_write(dir.path() / "built.dll", Bytes(500, 1));
+    Built b(dir.path() / "orig.dll", "ne");
+    b.image = dir.path() / "built.dll";
+    b.gated.insert_or_assign("a", std::string(cb::build::module::internal::kNotJudged) + "not judged: overruns its frame");
+    CB_CHECK(!mt_has(b.report(), "C differs from the original"));
+    b.gated.insert_or_assign("b", "returns: original 1, ours 2");
+    const std::string report = b.report();
+    CB_CHECK(mt_has(report, "gated       1 functions' C differs from the original (rebuilt from their instructions)\n              b: returns"));
+    CB_CHECK(mt_has(report, "not judged  1 functions' C could not be judged (rebuilt from their instructions)\n              a: its C could not be judged"));
+});
+
 CB_TEST("build.module.check_compares_format_exports_and_imports", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "orig.dll", Bytes(64, 1));
@@ -507,7 +557,7 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
         std::vector<GateResult> out;
         for (const std::string& n : names) {
             out.push_back({n, n == "differs" ? GateResult::Verdict::Divergent : n == "unsure" ? GateResult::Verdict::Inconclusive : GateResult::Verdict::Same,
-                           n == "differs" ? "returns 2, the original 1" : n == "unsure" ? "the checker failed: x" : ""});
+                           n == "differs" ? "returns 2, the original 1" : n == "unsure" ? "the checker failed: x" : "ran 1 of 2 instructions"});
         }
         return out;
     };
@@ -523,7 +573,10 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
     CB_CHECK_EQ(not_run[0].first, "unsure");
     // again: the two verdicts are kept (and the divergence comes back with its reason), only the one with none is run
     checked = 0;
-    const auto second = builder.gate(dir.path() / "orig.dll", dir.path(), names, m, &not_run);
+    std::map<std::string, std::string> passed;
+    const auto second = builder.gate(dir.path() / "orig.dll", dir.path(), names, m, &not_run, &passed);
+    CB_CHECK_EQ(passed.size(), 1u);   // (what a kept verdict was given on is kept with it)
+    CB_CHECK_EQ(passed.at("same"), "ran 1 of 2 instructions");
     CB_CHECK_EQ(checked, 1);
     CB_CHECK_EQ(second.at("differs"), "returns 2, the original 1");
     // the build records which functions it ran; with a verdict kept for each of them the module is built once

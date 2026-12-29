@@ -81,6 +81,22 @@ std::string iso_result_text(GatePrint::ResultKind kind, std::int64_t value) {
 }
 
 // The same fingerprints of an input the original and the rebuild made: equal where they agree.
+// Whether a run reached what lies at the very end of a segment and what lies at its start: a record there goes on at the segment's first byte, piece by
+// piece, each within the segment.
+bool iso_goes_round(const w16::Trace16& t) {
+    std::set<std::uint64_t> ends, starts;
+    const auto look = [&](const auto& accesses) {
+        for (const auto& a : accesses) {
+            const std::uint64_t at = a.addr;
+            if ((at & 0xFFFF) + a.size == 0x10000) ends.insert(at >> 16);
+            if ((at & 0xFFFF) == 0) starts.insert(at >> 16);
+        }
+    };
+    look(t.observed.mem_reads);
+    look(t.observed.mem_writes);
+    return std::any_of(ends.begin(), ends.end(), [&](std::uint64_t segment) { return starts.contains(segment); });
+}
+
 bool iso_same_input(const Vector16& a, const Vector16& b) {
     if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.answers != b.answers || a.mem.size() != b.mem.size()) return false;
     for (std::size_t i = 0; i < a.mem.size(); ++i) {
@@ -151,7 +167,7 @@ std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
 
 CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::string, core16::SegOff>& built) {
     static const Regex structure(R"(_Packed struct codebreaker_code_(\d+) \{([^}]*)\})");
-    static const Regex member(R"(((?:__far )?\*?)\bat_([0-9a-f]{4})\[(\d+)\])");
+    static const Regex member(R"(((?:__far )?\*?)\b(at|gap)_([0-9a-f]{4})\[(\d+)\])");
     CodeDataPlaces out;
     const stdfs::path header = folder / "m.h";
     if (std::error_code ec; !stdfs::exists(header, ec)) return out;
@@ -162,9 +178,10 @@ CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::s
         if (base == built.end()) return true;   // (no function of the segment is C: nothing holds the data)
         std::uint32_t at = 0;
         member.for_each_match(std::string(s.group(2)), [&](const RegexMatch& m) {
-            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(2), 16).value_or(0);
-            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(3), 10).value_or(0) * (m.group(1).empty() ? 1 : m.group(1).starts_with("__far") ? 4 : 2);
-            for (std::uint32_t k = 0; k < size; ++k) {
+            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(3), 16).value_or(0);
+            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(4), 10).value_or(0) * (m.group(1).empty() ? 1 : m.group(1).starts_with("__far") ? 4 : 2);
+            // (a gap: bytes of the segment that no C reads, where the data is the original's own and not a copy)
+            for (std::uint32_t k = 0; k < size && m.group(2) == "at"; ++k) {
                 const std::string name = std::format("code data {:04x}", was + k);
                 out.original[{segment, was + k}] = name;
                 out.built[{base->second.seg, base->second.off + at + k}] = name;
@@ -418,18 +435,18 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     out.result_kind = GatePrint::ResultKind::Number;
     out.result = result;
     if (t.unsure) return out;   // a callee removing it is not known how many bytes: the stack after it says nothing
-    if (wide && result == ((static_cast<std::int64_t>(entry.dx) << 16) | w16::kEntryAx)) {
+    if (wide && result == ((static_cast<std::int64_t>(entry.dx) << 16) | entry.ax)) {
         out.result_kind = GatePrint::ResultKind::NoResult;   // (DX:AX as they came in)
     } else if (wide) {
         out.low_word_only = entry.dx == w16::kEntryDx && (result >> 16) == w16::kEntryDx;
         out.result_place = iso_place(result & 0xFFFF, (result >> 16) & 0xFFFF, places);   // (the function sits elsewhere in a rebuild: SYSDETMG's 5:37FA looks one up)
     } else if ((result & 0xFFFF) == entry.ds && !wide) {
         out.result_kind = GatePrint::ResultKind::DataSelector;
-    } else if ((result & 0xFFFF) == w16::kEntryAx && !wide) {
+    } else if ((result & 0xFFFF) == entry.ax && !wide) {
         out.result_kind = GatePrint::ResultKind::NoResult;   // (AX as it came in: no result set)
     } else if (!wide && (((result & 0xFFFF) == w16::kEntryBx && entry.bx == w16::kEntryBx) || ((result & 0xFFFF) == w16::kEntryCx && entry.cx == w16::kEntryCx))) {
         out.result_kind = GatePrint::ResultKind::NoResult;   // (BX as it came in: SETUPX's 22:231C goes into its table with `xchg bx, ax`)
-    } else if ((result & 0xFF00) == (w16::kEntryAx & 0xFF00) && !wide) {
+    } else if ((result & 0xFF00) == (entry.ax & 0xFF00) && !wide) {
         out.result_kind = GatePrint::ResultKind::Byte;       // (AL set, AH the caller's: a byte result)
         out.result = result & 0xFF;
     }
@@ -793,6 +810,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             (*image)[site + 1] = static_cast<std::uint8_t>(off >> 8);
         }
     w16::ProbeOptions base_orig, base_ours;
+    std::map<std::string, decompile::describe::RegisterArguments> register_arguments;   // (what each function takes in registers)
     const auto callees_of = [&](const std::map<std::string, core16::SegOff>& where) {
         w16::Callees out;
         for (const auto& [n, fn] : s.tables.funcs) {
@@ -836,7 +854,6 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // (and what one takes in registers, from its own start in the original: SUWIN's 7:0056 hands 7:0000 each character in AL. Its C passed none, the
         // two "agreed", no name had a dot, and Setup lost MSDOS.SYS)
         std::map<std::uint32_t, decompile::describe::Code16> code_of;
-        std::map<std::string, decompile::describe::RegisterArguments> in_registers;
         std::map<std::string, std::uint32_t> in_bytes;   // (a char argument's upper half is what the caller's register held: no C gives it)
         for (const formats::ne::Segment& cs : segments)
             if (!cs.is_data() && cs.file_offset != 0 && cs.file_offset + cs.length <= nef.data().size()) {
@@ -861,14 +878,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             if (const std::uint32_t bytes = decompile::describe::byte_argument_words(code->second, o->second.off, fn.far)) in_bytes.emplace(n, bytes);
             if ((fn.far && decompile::describe::windows_far_prologue(code->second.bytes(), o->second.off))) continue;
             const auto taken = decompile::describe::register_argument_bits(code->second, o->second.off);
-            if (taken.any()) in_registers.emplace(n, taken);
+            if (taken.any()) register_arguments.emplace(n, taken);
         }
         for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
             for (auto& [at, callee] : *callees) {
                 if (const auto it = in_bytes.find(callee.name); it != in_bytes.end()) callee.bytes = it->second;
                 if (const auto it = byte_out.find(callee.name); it != byte_out.end()) callee.writes_byte = it->second;
                 callee.gives_service = gives_service.contains(callee.name);
-                if (const auto it = in_registers.find(callee.name); it != in_registers.end()) {
+                if (const auto it = register_arguments.find(callee.name); it != register_arguments.end()) {
                     callee.ax = it->second.ax;
                     callee.dx = it->second.dx;
                     callee.bx = it->second.bx;
@@ -929,6 +946,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const std::vector<Vector16> aimed = lanes::win16_directed(nef, oseg, span, 12);
         std::vector<Vector16> seeds = lanes::win16_vectors();
         seeds.insert(seeds.end(), aimed.begin(), aimed.end());
+        // (and one that takes arguments in registers is entered with them there, too: with what those hold else -- the same three numbers on every run -- a far
+        // pointer in DX:AX ended each at its first use, and a switch on AX went one way. NETDI's 14:00CE ran 9 of its 149 instructions)
+        const auto takes = register_arguments.find(name);
+        std::vector<Vector16> in_registers, varied_in_registers;
+        if (takes != register_arguments.end()) {
+            for (const Vector16& v : seeds) in_registers.push_back(lanes::win16_in_registers(v, takes->second));
+            for (const Vector16& v : varied_runs) varied_in_registers.push_back(lanes::win16_in_registers(v, takes->second));
+        }
         Bytes code;
         if (oseg >= 1 && oseg <= segments.size() && segments[oseg - 1].file_offset < nef.data().size()) {
             const formats::ne::Segment& sg = segments[oseg - 1];
@@ -951,6 +976,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
+        std::size_t plain_runs = 0;   // (of them, the first: those from inputs without arguments in registers)
 
         // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
         const bool diverging = diverge_asked(name);
@@ -958,6 +984,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::shared_ptr<const w16::Trace16> orig_trace, ours_trace;   // the record of each side's last run
         std::optional<std::tuple<std::string, GatePrint, GatePrint>> last_same;   // (the input it did the most on, of those judged the same)
         std::uint32_t fill_salt = 0;     // (Setup::fill_salt)
+        std::set<std::uint32_t> byte_locals;   // (Setup::byte_locals of the original's runs)
         std::uint32_t longer = 1;        // how many times as many instructions the original's runs may take now
         bool unmoved = false;            // (our C over the original's data to the byte: its function pointers too)
         std::string ours_fault;          // the instruction our C's last run faulted on, if it did
@@ -970,6 +997,23 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             o.fill_with = fill_with;
             return o;
         };
+        // (a local of one byte that a callee is handed the address of: what the callee is taken to leave there is a byte in the build too, whose next local is
+        // another -- NETDI's 42:05C0 has the last byte of its frame filled, and its C has a pointer beside it. The original's run says which: ours is told)
+        const lanes::JumpTable::Outputs outputs = jumps.outputs(span, {});
+        for (const auto& [below, words] : outputs)
+            if (words.size() == 1 && words[0] == w16::Setup::Output::Byte) byte_locals.insert(below);
+        // (and an input that names what calls leave in locals names what they left in the run it was found by: over other data the original goes another way, and
+        // what it meets there is made up by the same rule and told as well. NETDI's 36:29D2 read a local nobody had filled, and was refused for what lay there)
+        const auto names_locals = [](const Vector16& v) {
+            return std::any_of(v.answers.begin(), v.answers.end(), [](const auto& a) { return a.first.find('>') != std::string::npos; });
+        };
+        const auto with_told = [&](Vector16 v) {
+            const bool all = names_locals(v);
+            if ((all || !byte_locals.empty()) && orig_trace != nullptr)
+                for (const auto& [call, left] : orig_trace->answered)
+                    if (all ? call.find('>') != std::string::npos : call.ends_with("+0b")) v.answers.try_emplace(call, left);
+            return v;
+        };
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
             Vector16 v = input;
             v.context = side_context(input.context, true);
@@ -980,6 +1024,11 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             else {
                 w16::ProbeOptions options = fill_locals != 0 ? filling(base_orig) : base_orig;
                 options.insn_cap *= longer;
+                options.byte_locals = byte_locals;
+                if (names_locals(v)) {
+                    options.outputs = outputs;
+                    options.output_kind = w16::Setup::OutputKind::Numbers;
+                }
                 r = runner.recorded(s.original, lanes::win16_run_options(options, original_target, v, side));
             }
             if (diverging) last_orig = r;
@@ -1007,7 +1056,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
         std::optional<GatePrint> by_original_names;   // the last run over the original's data, with the original's names for what it holds
         const auto ours_run = [&](const Vector16& input, const Bytes& dimg) -> GatePrint {
-            Vector16 v = input;
+            Vector16 v = with_told(input);
             v.context = side_context(input.context, false);
             lanes::Win16Side side;
             side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
@@ -1124,7 +1173,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
 
         bool original_returned = false;
         bool original_pops = false;    // the original has been seen to remove the bytes it is known to take
-        // The inputs not judged, for the original writes over its own return address on them and the two differ: where it went, and the difference. What ours does
+        // The inputs not judged, for the original writes over its own return address on them, or has a record over a segment's end, and the two differ: where it went, and the difference. What ours does
         // there may be a fault of its own, so the function passes only where a run on which both came to their ends went the same way.
         std::vector<std::pair<std::set<std::uint64_t>, std::string>> overruns;
         std::set<std::set<std::uint64_t>> ended;
@@ -1179,8 +1228,15 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             if (fa.overran && fa.print.exit != "ret") {
                 if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
                     if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
-                    overruns.emplace_back(in_function(went), gate_input_text(v) + ": " + *d);
+                    overruns.emplace_back(in_function(went), "overruns its frame: " + gate_input_text(v) + ": " + *d);
                 }
+                return std::nullopt;
+            }
+            // (nor one that has a record over the end of a segment, FFFCh to 0007h: the original takes two words of it, one on each side, and goes on; the build
+            // moves both at once, as Microsoft's compiler does too, and that faults. No caller has a record there. NETDI's 53:1ABC)
+            if (fa.print.exit == "ret" && fb.exit == "fault" && !v.context && ours_trace != nullptr && ours_trace->observed.limit_fault && orig_trace != nullptr &&
+                iso_goes_round(*orig_trace) && fb.calls.size() <= fa.print.calls.size() && std::equal(fb.calls.begin(), fb.calls.end(), fa.print.calls.begin())) {
+                overruns.emplace_back(in_function(went), "a record over the end of a segment: " + gate_input_text(v) + ": ends: original ret, ours fault");
                 return std::nullopt;
             }
             // (nor one on which it would, given the time: ours has written over its own already, and the original was cut off on the way there. NETDI's 5:12A8
@@ -1202,7 +1258,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     last_orig = kept;
                     orig_trace = kept_trace;
                     if (overran) {
-                        overruns.emplace_back(in_function(went), gate_input_text(v) + ": " + *d);
+                        overruns.emplace_back(in_function(went), "overruns its frame: " + gate_input_text(v) + ": " + *d);
                         if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
                         return std::nullopt;
                     }
@@ -1342,6 +1398,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             Vector16 near = v;
                             for (auto& [call, answer] : near.answers) {
                                 const std::uint32_t low = answer & 0xFFFF, high = answer >> 16;
+                                if (answer == w16::kSafeSelector || answer == w16::kOtherSelector) continue;   // (a segment's: a word a call hands back, or a register)
                                 answer = (low >= 0x100 ? (low + off) & 0xFFFF : low) | (high >= 0x100 ? (high + off) & 0xFFFF : high) << 16;
                             }
                             const GatePrint there = original_run(near, v.noisy ? noisy : Bytes(), nullptr).print;
@@ -1560,16 +1617,27 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             for (std::size_t i = 0; i < seeds.size() && !verdict; ++i) verdict = judge_input(seeds[i], true, i);
             for (std::size_t i = 0; i < noisy_runs.size() && !verdict; ++i) verdict = judge_input(noisy_runs[i], false, 0);
             for (std::size_t i = 0; i < varied_runs.size() && !verdict; ++i) verdict = judge_input(varied_runs[i], false, 0);
+            for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers})
+                for (std::size_t i = 0; i < some->size() && !verdict; ++i) verdict = judge_input((*some)[i], false, 0);
             // (and the guided ones the judge runs: a branch no fixed or aimed input takes -- a global tested before anything is done, a Windows call's result --
             // hid the path behind it. Looked for only once the others all agree: a function found to differ needs no more)
             if (!verdict && lane_common::guided_on()) {
                 try {
-                    lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, base_orig, original_target, seeds, trails);
-                    exploration = got.exploration;
-                    explored_runs = std::move(got.made);
-                    for (Vector16& g : got.inputs) {
-                        g.guided = true;
-                        if (!verdict) verdict = judge_input(g, false, 0);
+                    w16::ProbeOptions explored = base_orig;
+                    explored.byte_locals = byte_locals;
+                    // (from the inputs with arguments in registers as well, on their own: a jump only they take the other way may have nothing behind it that
+                    // no other input ran, and is not looked for below)
+                    for (const std::vector<Vector16>* some : {&seeds, &in_registers}) {
+                        if (some->empty() || verdict) continue;
+                        const bool plain = some == &seeds;
+                        lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, explored, original_target, *some, plain ? trails : std::map<std::size_t, concolic::Trail>{});
+                        exploration = got.exploration;
+                        explored_runs.insert(explored_runs.end(), std::make_move_iterator(got.made.begin()), std::make_move_iterator(got.made.end()));
+                        if (plain) plain_runs = explored_runs.size();
+                        for (Vector16& g : got.inputs) {
+                            g.guided = true;
+                            if (!verdict) verdict = judge_input(g, false, 0);
+                        }
                     }
                 } catch (const NotFoundError&) {
                     throw;
@@ -1580,14 +1648,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         }
         // (and, where what agreed left parts of the original unrun, inputs aimed at them: USER's 7:6F80 passed with 26 of its 307 instructions run, and its C
         // used the low word of SendMessage's answer as a far pointer in the rest)
-        if (!verdict && !s.given && lane_common::guided_on())
-            if (const lanes::JumpTable::Reach now = jumps.reach(span, agreed); now.ran < now.instructions) {
+        // (the plain search first, and the wide one for what it leaves: with the wide one alone 15 functions of NETDI and SHELL were run less than before)
+        for (const lanes::ReachKind kind : {lanes::ReachKind::Plain, lanes::ReachKind::Wide})
+            if (const lanes::JumpTable::Reach now = jumps.reach(span, agreed); !verdict && !s.given && lane_common::guided_on() && now.ran < now.instructions) {
                 std::vector<Vector16> from = seeds;
                 for (const Vector16& v : varied_runs)
                     if (!v.noisy) from.push_back(v);
-                for (const auto& [v, record] : explored_runs) from.push_back(v);
+                if (kind == lanes::ReachKind::Wide)
+                    for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers})
+                        for (const Vector16& v : *some)
+                            if (!v.noisy) from.push_back(v);
+                for (std::size_t i = 0; i < (kind == lanes::ReachKind::Wide ? explored_runs.size() : plain_runs); ++i) from.push_back(explored_runs[i].first);
                 try {
-                    for (const Vector16& v : lanes::win16_reach(runner, base_orig, original_target, from))
+                    for (const Vector16& v : lanes::win16_reach(runner, [&] { w16::ProbeOptions o = base_orig; o.byte_locals = byte_locals; return o; }(), original_target, from, jumps.outputs(span, agreed), kind))
                         if ((verdict = judge_input(v, false, 0))) break;
                 } catch (const NotFoundError&) {
                     throw;
@@ -1605,7 +1678,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return std::none_of(ended.begin(), ended.end(), [&](const auto& path) { return std::includes(path.begin(), path.end(), input.first.begin(), input.first.end()); });
         });
         if (unjudged != overruns.end()) {
-            answers.push_back({name, store::Verdict::Inconclusive, "not judged: overruns its frame: " + unjudged->second});
+            answers.push_back({name, store::Verdict::Inconclusive, "not judged: " + unjudged->second});
             continue;
         }
         // (a function asked for by name that passes shows what it was judged on: a pass can mean the calls that matter were never made)

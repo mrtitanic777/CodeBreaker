@@ -15,12 +15,13 @@ bool among(const std::vector<Reg>& some, Reg r) { return std::ranges::find(some,
 bool is_word_register(const Operand& o) { return o.is_register() && o.part == Operand::Part::Word && !is_segment(o.reg); }
 bool ends_block(const Ins& ins) {
     return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call ||
-           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs;
+           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::RepneScas ||
+           ins.op == Mop::InPlace;
 }
 
 class Shortener {
 public:
-    Shortener(Body& body, const LocalFacts& locals) : code_(body.code), labels_(body.labels), locals_(locals) {}
+    Shortener(Body& body, const LocalFacts& locals, int processor) : code_(body.code), labels_(body.labels), locals_(locals), processor_(processor) {}
 
     bool run() {
         bool changed = false;
@@ -90,11 +91,12 @@ private:
         return false;
     }
     // Puts `x` in the place of the register, when the instruction can have it there and is not longer with it than both were.
-    static bool takes(Ins& use, Reg r, const Operand& x) {
+    bool takes(Ins& use, Reg r, const Operand& x) const {
         const Operand whole = in(r);
         const auto reaches = [&](const Operand& m) { return m.is_memory() && (m.base == r || m.index == r || m.segment == r); };
         if (reaches(use.a) || reaches(use.b) || use.size != 2) return false;
         if (use.op == Mop::Push && use.a == whole) {
+            if (processor_ < 1 && x.is_immediate()) return false;   // (the 8086 pushes no numbers)
             use.a = x;
             return true;
         }
@@ -196,12 +198,13 @@ private:
     std::vector<Ins>& code_;
     int labels_;
     const LocalFacts& locals_;
+    int processor_;
     std::unique_ptr<Liveness> live_;
     std::size_t removed_ = 0, next_ = 0;
 };
 
 }  // namespace
 
-bool shorten(Body& body, const LocalFacts& locals) { return Shortener(body, locals).run(); }
+bool shorten(Body& body, const LocalFacts& locals, int processor) { return Shortener(body, locals, processor).run(); }
 
 }  // namespace cb::build::codegen16

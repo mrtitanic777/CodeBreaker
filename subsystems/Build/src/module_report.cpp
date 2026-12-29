@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <format>
 
-#include "build/module.hpp"
+#include "build/module_internal.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -55,9 +55,31 @@ std::string Built::report() const {
     if (!gated.empty()) {
         std::vector<std::pair<std::string, std::string>> items(gated.begin(), gated.end());
         std::sort(items.begin(), items.end());
-        std::string lines;
-        for (std::size_t i = 0; i < items.size(); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
-        out.push_back(std::format("  gated       {} functions' C differs from the original (rebuilt from their instructions){}", gated.size(), lines));
+        // (one whose C could not be judged is no C either, but nobody saw it differ)
+        const auto unjudged = std::stable_partition(items.begin(), items.end(), [](const auto& item) { return !item.second.starts_with(internal::kNotJudged); });
+        const auto told = [&](auto from, auto to, std::string_view what) {
+            if (from == to) return;
+            std::string lines;
+            for (auto i = from; i != to; ++i) lines += std::format("\n              {}: {}", i->first, i->second.substr(0, 140));
+            out.push_back(std::format("{} (rebuilt from their instructions){}", what, lines));
+        };
+        told(items.begin(), unjudged, std::format("  gated       {} functions' C differs from the original", unjudged - items.begin()));
+        told(unjudged, items.end(), std::format("  not judged  {} functions' C could not be judged", items.end() - unjudged));
+    }
+    if (!checked.empty()) {
+        // (a function that agrees on what was run may still be wrong in what was not: counted apart, the least run named first)
+        std::vector<internal::Checked> part = internal::least_run_first(checked);
+        std::erase_if(part, [](const internal::Checked& c) { return c.whole(); });
+        const auto under_half = std::count_if(part.begin(), part.end(), [](const internal::Checked& c) { return c.share() < 0.5; });
+        out.push_back(std::format("  checked     {} functions' C did what the original does: {} with every instruction of the original run", checked.size(), checked.size() - part.size()));
+        if (!part.empty()) {
+            constexpr std::size_t kNamed = 60, kOnLine = 6;
+            std::string lines;
+            for (std::size_t i = 0; i < std::min(kNamed, part.size()); ++i)
+                lines += std::format("{}{} {}%", i % kOnLine == 0 ? "\n              " : ", ", part[i].name, static_cast<int>(100 * part[i].share()));
+            if (part.size() > kNamed) lines += std::format("\n              and {} more: checked.txt in the build's folder", part.size() - kNamed);
+            out.push_back(std::format("              {} NOT WHOLLY CHECKED: part of the original was never run ({} of them less than half of it){}", part.size(), under_half, lines));
+        }
     }
     if (!assembly_refused.empty()) {
         // (a function asked to be its instructions that stays C: why, once per reason -- a frame refused takes its whole segment with it)

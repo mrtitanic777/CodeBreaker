@@ -1297,8 +1297,33 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
     }
     const Assembler assembler(s, c.wasm, env, folder);
-    AssemblyJob job{s, b, c.ne, c.at, c.segs, c.stems, c.publics, folder, assembler, c.carried, c.forced, elsewhere};
+    const ReadInPlaceFn read_in_place = [&](std::uint32_t seg, const CodeDataInPlace& layout) -> std::optional<std::map<std::string, std::string>> {
+        for (const auto& [name, text] : c.texts) {   // (C of another segment has the other layout)
+            const auto own = c.segment_of.find(name);
+            if (reads_code_data(text, seg) && (own == c.segment_of.end() || own->second != seg)) return std::nullopt;
+        }
+        const stdfs::path sub = folder / std::format("s{:02d}d", seg);
+        std::error_code ec;
+        stdfs::create_directories(sub, ec);
+        c.builder().write_header(sub, layout.header);
+        std::map<std::string, std::string> out;
+        for (const std::string& name : b.code_data_readers[seg]) {
+            const auto stem = c.stems.find(name);
+            if (stem == c.stems.end() || stem->second.empty() || stem->second.starts_with("asm/")) continue;
+            const std::string file = stdfs::path(stem->second).filename().string();
+            if (!c.builder().compile(c.cc, c.flags_for(seg), sub, file, c.texts.at(name)).empty()) return std::nullopt;
+            out[name] = std::format("s{:02d}d/{}", seg, file);
+        }
+        return out;
+    };
+    AssemblyJob job{s, b, c.ne, c.at, c.segs, c.stems, c.publics, folder, assembler, c.carried, c.forced, elsewhere, read_in_place};
     const std::map<std::string, asm16::Import> asm_imports = assemble16(job);
+    if (!b.code_data_in_place.empty()) {   // (for the gate, which takes the places of the data from the header)
+        std::string header = c.mheader;
+        for (const auto& [seg, unused] : b.code_data_in_place)
+            if (auto layout = code_data_in_place(header, seg)) header = std::move(layout->header);
+        fs::write_text(folder / "m.h", header);
+    }
     for (const auto& [name, why] : m.failed) {   // no C, and not rebuilt from its instructions
         if (!b.assembled.contains(name) && !b.rejected.contains(name)) b.rejected.insert_or_assign(name, why);
     }
@@ -1415,6 +1440,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             }
         }
         if (readers.empty()) continue;
+        if (b.code_data_in_place.contains(static_cast<std::uint32_t>(seg))) {
+            b.code_data.push_back({seg, readers});
+            continue;
+        }
         const std::string why = c.builder().compile(c.cc, c.flags_for(static_cast<std::uint32_t>(seg)), folder, std::format("code{:02d}", seg), c_text);
         if (!why.empty()) {
             if (b.error.empty()) b.error = std::format("the data code segment {}'s C reads through CS: {}", seg, why);

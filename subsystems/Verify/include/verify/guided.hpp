@@ -123,6 +123,11 @@ struct Options {
     // Values to try as the answer of single calls when nothing aimed opens a branch; and rounds of that which may open nothing before it is given up.
     std::vector<std::uint64_t> answer_values = {};
     int patience = 0;
+    // Inputs to run before any made here, and kept as those are: where they take the function somewhere new.
+    std::span<const Input> first = {};
+    // Whether a value that was worked out on the way is looked for as what it came from: the number a chain of subtractions began with, two answers that make
+    // one number, one byte of an answer. (What is tried first is another then, and so is what is found in the same number of runs.)
+    bool origins = true;
 };
 
 // Inputs (beyond `seeds`) that take branch directions, or run instructions, the seeds did not.
@@ -142,6 +147,10 @@ struct Flip {
 };
 std::vector<Flip> flips(const Compare& cmp);
 
+// The compare of branch `at` as one of the value its chain of subtractions began with: `sub ax, 2BFh / jz / dec ax / jz` tests AX less 2C0h the second time,
+// and AX itself is what an input holds. nullopt where nothing was compared; the compare as it is where nothing was taken off before it.
+std::optional<Compare> first_compared(std::span<const Branch> branches, std::size_t at);
+
 // Where in an input a value can be put.
 enum class PlaceKind : std::uint8_t {
     Arg,     // `index` = the argument, `offset` = the byte within its word
@@ -156,6 +165,7 @@ struct Place {
     std::uint64_t offset = 0;
     std::string name = {};
     std::uint64_t whole = 0;
+    std::string second = {}; // Answer: the call after it whose answer is the value's upper half (two words a call leaves in a local)
     friend bool operator==(const Place&, const Place&) = default;
 };
 
@@ -163,7 +173,7 @@ struct Place {
 // from (an argument's stack slot -- also one past those given -- or any other memory the input can set), then
 // every place in the input that holds the value it had, at most six; then the last calls answered with it.
 std::vector<Place> places(const Input& v, const Observation& obs, const Compare& cmp, int operand, std::uint64_t value,
-                          unsigned size, const Machine& machine);
+                          unsigned size, const Machine& machine, bool origins = true, std::size_t answers = 4);
 
 // The input with `value` (of `size` bytes) put at `place`.
 Input put(const Input& v, const Place& place, std::uint64_t value, unsigned size, const Machine& machine);
