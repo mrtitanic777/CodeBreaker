@@ -57,7 +57,7 @@ bool waits(const Ins& giver, const Ins& user) {
 
 class Gaps {
 public:
-    Gaps(std::vector<Ins>& code, int labels) : code_(code), labels_(labels) {}
+    explicit Gaps(std::vector<Ins>& code) : code_(code) {}
 
     void run() {
         constexpr int kRounds = 8;
@@ -82,7 +82,7 @@ private:
         if (user + 2 < code_.size() && code_[user + 2].op == Mop::Cwd) {   // (a number of 4 bytes: they no longer stand together)
             const bool nothing = next.op == Mop::Xor && next.a == next.b, number = next.op == Mop::Mov && next.b.is_constant();
             if (next.a.reg == AX && !nothing && !number) return false;
-            if (next.a.reg == AX && Liveness(code_, labels_, kFirstVirtual).after(user + 2, FLAGS)) return false;   // (`cwd` leaves the flags as they are)
+            if (next.a.reg == AX && is_wanted_after(code_, user + 2, FLAGS)) return false;   // (`cwd` leaves the flags as they are)
             if (next.a.reg == AX) {
                 const Operand dx{.kind = Operand::Kind::Register, .reg = DX};
                 Ins& high = code_[user + 2];
@@ -101,11 +101,10 @@ private:
     // The flags after the two instructions from `first` on are not wanted, or only one of the two sets them.
     bool flags_allow(std::size_t first) const {
         if (!sets_flags(code_[first]) || !sets_flags(code_[first + 1])) return true;
-        return !Liveness(code_, labels_, kFirstVirtual).after(first + 1, FLAGS);
+        return !is_wanted_after(code_, first + 1, FLAGS);
     }
 
     std::vector<Ins>& code_;
-    int labels_;
 };
 
 // AX is made 0 just before that is needed.
@@ -130,9 +129,9 @@ void clear_late(std::vector<Ins>& code) {
 
 }  // namespace
 
-void fill_gaps(std::vector<Ins>& code, int labels) {
+void fill_gaps(std::vector<Ins>& code) {
     clear_late(code);
-    Gaps(code, labels).run();
+    Gaps(code).run();
 }
 
 }  // namespace cb::build::codegen16

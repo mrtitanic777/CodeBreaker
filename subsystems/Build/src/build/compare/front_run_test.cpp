@@ -1,4 +1,5 @@
 // Programs through our own compiler from the source on (build/own_compiler.hpp), run in the emulator. What they give is what Microsoft C 8's gave.
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,16 @@ CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
             CB_CHECK_EQ(r.failed, "");
             CB_CHECK(r.results == right);
         }
+    }
+});
+
+// The programs of the usual front end, and those with what only ours takes (front/programs16).
+CB_TEST("front_run.the_recorded_programs_do_what_microsofts_did", [] {
+    for (const char* folder : {"build/testdata/programs16", "build/testdata/front/programs16"}) {
+        const run::ProgramsRun done = run::run_folder(cb::testing::data_path(folder), {}, 4, run::MadeBy::OwnFront);
+        for (const std::string& w : done.wrong) std::cout << "  " << w << "\n";
+        CB_CHECK(done.wrong.empty());
+        CB_CHECK(done.programs > 0);
     }
 });
 

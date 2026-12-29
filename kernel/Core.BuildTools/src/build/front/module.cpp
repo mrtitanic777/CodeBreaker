@@ -109,7 +109,7 @@ private:
         if (is_16_) {
             std::string code = options_.code_segment;
             if (code.empty()) code = unit_.target.far_code() ? module_name(options_.source) + "_TEXT" : "_TEXT";
-            code_ = section(code, options_.code_class, Section::Kind::Code, 2, false);
+            code_ = section(code, options_.code_class, Section::Kind::Code, code_alignment(), false);
             data_ = section("_DATA", "DATA", Section::Kind::Data, 2, true);
             constants_ = section("CONST", "CONST", Section::Kind::Constants, 2, true);
             zero_ = section("_BSS", "BSS", Section::Kind::Zero, 2, true);
@@ -125,7 +125,7 @@ private:
         if (name == "_DATA") return data_;
         if (name == "_CONST" || name == "CONST") return constants_;
         if (is_16_ && name == "XIFU") return section(name, "DATA", Section::Kind::Data, 2, true);      // (the start-up code's table of constructors)
-        if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 2, false);
+        if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
         return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
     }
     // The segment of this module's own for far data.
@@ -134,6 +134,8 @@ private:
         return far_data_;
     }
 
+    // 16 bits: Visual C++ 1.52c has its functions at even places whatever is asked for; with /Oh, no switch of its own, they stand close.
+    int code_alignment() const { return unit_.target.is_shortest ? 1 : 2; }
     static void align(std::vector<std::uint8_t>& bytes, std::size_t to, std::uint8_t with) {
         while (bytes.size() % to != 0) bytes.push_back(with);
     }
@@ -181,27 +183,36 @@ private:
             failed_.emplace(&f, true);
             unit_.diagnostics.error(f.at, 1001, "'" + *f.name + "' : not compiled: " + std::string(why));
         };
-        const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
-        const auto its_section = [&] { return is_common ? common_section(in, at(in).alignment) : in; };
-        std::string why = optimized(f, its_section);
+        const bool is_kept_once = f.attributes.is_common && f.storage != Storage::Static, is_common = is_kept_once || unit_.target.functions_apart;
+        const auto its_section = [&] {
+            if (!is_common) return in;
+            const int made = common_section(in, at(in).alignment);
+            at(made).is_alone = !is_kept_once;
+            return made;
+        };
+        std::string why = optimized(f, its_section, true);
+        if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
-        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
+        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 
     // The function made by one of the generators and put into its section; else why not.
     template <class Where>
-    std::string optimized(const FunctionDeclaration& f, const Where& its_section) {
+    std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
         if (f.frame != nullptr) return "objects to unwind";
         try {
-            Lowered l = lower(unit_, f);
+            Lowered l = lower(unit_, f, may_be_quick);
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
-            place(f, its_section(), made.code, l.symbols);
+            const int in = its_section();
+            const std::uint32_t start = place(f, in, made.code, l.symbols);
+            if (options_.line_numbers)
+                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -263,7 +274,7 @@ private:
     }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
-        align(at(in).bytes, is_16_ ? 2 : f.options.favour_size ? 1 : 16, kNop);
+        align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size ? 1 : 16, kNop);
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
         define(&f, in, start);

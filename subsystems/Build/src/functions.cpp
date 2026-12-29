@@ -263,9 +263,8 @@ const std::vector<std::string>& cflags32() {
     static const std::vector<std::string> flags = [] {
         std::vector<std::string> out;
         for (const std::string_view f : decompile::c_text::cflags()) out.emplace_back(f);
-        // (the own front end reads wcc's switches as cl's, and knows none of these yet)
-        if (with_wincompiler() && !own_front::wanted())
-            for (const char* f : {"-4r", "-oilr", "-zmss"}) out.emplace_back(f);
+        if (with_wincompiler())
+            for (const char* f : {"-4r", "-zmss", "-oilr", "-oh"}) out.emplace_back(f);
         return out;
     }();
     return flags;

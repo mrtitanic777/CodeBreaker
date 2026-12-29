@@ -17,7 +17,7 @@ namespace {
 
 // --- two words as one operand ---
 
-bool has(const std::vector<Reg>& registers, Reg r) { return std::ranges::find(registers, r) != registers.end(); }
+bool has(const Registers& registers, Reg r) { return std::ranges::find(registers, r) != registers.end(); }
 bool is_word(const Operand& o, Reg r) { return o.is_register() && o.reg == r && o.part == Operand::Part::Word; }
 bool is_wide(Reg r) { return r == AX || r == CX || r == DX; }   // (BX, SI and DI are never used with 32 bits)
 

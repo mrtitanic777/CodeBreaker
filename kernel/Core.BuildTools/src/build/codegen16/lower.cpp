@@ -101,6 +101,7 @@ private:
     // --- what is written ---
     Ins& emit(Mop op, int size, Operand a = {}, Operand b = {}, Operand c = {}) {
         Ins& ins = out_.code.emplace_back();
+        ins.line = line_;
         ins.op = op;
         ins.size = size;
         ins.a = a;
@@ -174,6 +175,8 @@ private:
         case Op::Call: return Work::Calls;
         case Op::Scan: return Work::Calls;
         case Op::Div: case Op::Mod: return std::max(is_pair(e.type) ? Work::Calls : Work::NeedsAx, inside(e));
+        case Op::Absolute: return std::max(Work::NeedsAx, inside(e));
+        case Op::RotateLeft: case Op::RotateRight: return std::max(is_pair(e.type) ? Work::Calls : Work::Some, inside(e));
         case Op::Shl: case Op::Shr:
             if (is_pair(e.type)) return std::max(e.b->op == Op::Constant && (e.b->value == 1 || e.b->value >= 16) ? Work::NeedsAx : Work::Calls, inside(e));
             return std::max(Work::Some, inside(e));
@@ -486,7 +489,13 @@ private:
         case Op::Scan: scan(e); return copy(in(CX));
         case Op::Mul: return product(e, like, allowed);
         case Op::Div: case Op::Mod: return quotient(e, like, allowed);
-        case Op::Shl: case Op::Shr: return shifted(e, like, allowed);
+        case Op::Shl: case Op::Shr: case Op::RotateLeft: case Op::RotateRight: return shifted(e, like, allowed);
+        case Op::Absolute:
+            put(AX, *e.a);
+            emit(Mop::Cwd, 2);
+            emit(Mop::Xor, 2, in(AX), in(DX));
+            emit(Mop::Sub, 2, in(AX), in(DX));
+            return taken(AX, like, allowed);
         case Op::Not: case Op::Compare: case Op::AndAnd: case Op::OrOr: return truth(e, like, allowed);
         case Op::Choose: return chosen(e, like, allowed);
         case Op::Comma: evaluate(*e.a); return fresh(*e.b, like, allowed);
@@ -495,7 +504,7 @@ private:
             if (e.library == Library::Strlen) return copy(in(CX));
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::Absolute: case Op::FloatStep: break;
+        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::FloatStep: break;
         case Op::FloatStatus: {
             if (e.symbol != 0) {
                 float_routine(e.symbol, {});
@@ -1022,12 +1031,16 @@ private:
         }
         emit(Mop::Mov, 1, in(CX, Operand::Part::Low), from).whole = true;
     }
-    static Mop shift_of(const Node& e, Op op) { return op == Op::Shl ? Mop::Shl : is_signed(e.type) ? Mop::Sar : Mop::Shr; }
+    static bool rotates(Op op) { return op == Op::RotateLeft || op == Op::RotateRight; }
+    static Mop shift_of(const Node& e, Op op) {
+        if (rotates(op)) return op == Op::RotateLeft ? Mop::Rol : Mop::Ror;
+        return op == Op::Shl ? Mop::Shl : is_signed(e.type) ? Mop::Sar : Mop::Shr;
+    }
 
     Operand shifted(const Node& e, Reg like, RegSet allowed) {
         const int size = size_of(e.type);
         const Mop op = shift_of(e, e.op);
-        if (size == 2 && e.b->op == Op::Constant && (e.b->value & 31) == 8 && (allowed & kBytes)) return shifted_by_byte(e, like, allowed);
+        if (size == 2 && !rotates(e.op) && e.b->op == Op::Constant && (e.b->value & 31) == 8 && (allowed & kBytes)) return shifted_by_byte(e, like, allowed);
         if (e.b->op == Op::Constant) {
             const Operand t = fresh(*e.a, like, allowed);
             emit(op, size, t, immediate(e.b->value & 31));
@@ -1521,6 +1534,32 @@ private:
             emit(Mop::Adc, 2, p.high, immediate(0));
             emit(Mop::Neg, 2, p.high);
             return p;
+        }
+        case Op::Absolute: {
+            const Pair p = fresh_pair(*e.a);
+            const int done = new_label();
+            emit(Mop::Or, 2, p.high, p.high);
+            jump_if(Condition::GreaterEqual, done);
+            emit(Mop::Neg, 2, p.low);
+            emit(Mop::Adc, 2, p.high, immediate(0));
+            emit(Mop::Neg, 2, p.high);
+            put_label(done);
+            return p;
+        }
+        case Op::RotateLeft: case Op::RotateRight: {     // (a routine of the library: the value in DX:AX, the places in CL)
+            const bool ready = work(*e.b) != Work::None;
+            Operand count;
+            if (ready) count = in_a_register(*e.b);
+            const Pair p = ready || work(*e.a) != Work::None ? fresh_pair(*e.a) : pair(*e.a);
+            emit(Mop::Mov, 2, in(AX), p.low);
+            emit(Mop::Mov, 2, in(DX), p.high);
+            if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
+            else count_in_cl(*e.b);
+            Ins& ins = emit(Mop::Call, 0);
+            ins.symbol = e.symbol;
+            ins.far_call = f_.far_routines;
+            ins.takes = static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX));
+            return copy({in(AX), in(DX)});
         }
         case Op::Complement: {
             const Pair p = fresh_pair(*e.a);
@@ -2346,7 +2385,7 @@ private:
     }
     bool writes_es(std::size_t from) const {
         for (std::size_t i = from; i < out_.code.size(); ++i) {
-            const std::vector<Reg> written = effects_of(out_.code[i]).writes;
+            const Registers written = effects_of(out_.code[i]).writes;
             if (std::find(written.begin(), written.end(), ES) != written.end()) return true;
         }
         return false;
@@ -2358,7 +2397,7 @@ private:
         for (std::size_t i = code.size(); i-- > 1;) {
             const Ins& x = code[i];
             if (x.op == Mop::Label || x.op == Mop::Jump || x.op == Mop::JumpIf || x.op == Mop::JumpTable || x.op == Mop::Call || x.op == Mop::CallThrough) return false;
-            const std::vector<Reg> written = effects_of(x).writes;
+            const Registers written = effects_of(x).writes;
             if (segment == DS && std::find(written.begin(), written.end(), DS) != written.end()) return false;
             if (std::find(written.begin(), written.end(), ES) == written.end()) continue;
             const Ins& before = code[i - 1];
@@ -2423,6 +2462,12 @@ private:
 
     // A record pushed as an argument, in whole words: one of odd size takes the byte after it along.
     int push_record(const Node& e) {
+        if (e.a->op == Op::Comma) {
+            evaluate(*e.a->a);
+            Node rest = e;
+            rest.a = e.a->b;
+            return push_record(rest);
+        }
         const Node& from = *e.a;
         const int bytes = (e.value + 1) & ~1;
         if (bytes <= 10) {   // a word at a time, the last one first
@@ -3032,6 +3077,7 @@ private:
     }
 
     void statement(const Step& s) {
+        line_ = static_cast<std::uint16_t>(s.line);
         switch (s.kind) {
         case Step::Kind::Evaluate:
             evaluate(*s.value);
@@ -3057,6 +3103,7 @@ private:
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code
     Lowered out_;
+    std::uint16_t line_ = 0;        // of the step that is being made
     const Node* held_ = nullptr;   // an address that is in registers now
     Operand held_place_;           // ... the memory there
 };

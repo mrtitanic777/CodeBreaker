@@ -33,6 +33,7 @@ struct ObjectFile {
         // The linker keeps one of all sections that define the same name (COMDAT). It defines one name only, at its start. In OMF it goes into the
         // segment that has its name here, a far function wherever there is room.
         bool is_common = false;
+        bool is_alone = false;      // ... and no other module may have one of that name
         std::vector<std::uint8_t> bytes;
         std::uint32_t zeros = 0;    // Zero: its size
         std::vector<Reference> references;

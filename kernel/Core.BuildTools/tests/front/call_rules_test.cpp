@@ -1,6 +1,5 @@
 // What `#pragma aux` says of how a function is called (build/front/call_rules.hpp).
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -46,18 +45,28 @@ Made made_of(const std::string& source) {
 
 CB_TEST("front_call_rules.a_value_finds_its_registers", [] {
     using R = RegisterSet;
-    const auto long_one = place_in_registers(set_of({"dx", "ax"}), 4);
+    const auto alone = [](RegisterSet set, int size, bool is_pointer = false) {
+        RegisterSet used;
+        return place_in_registers(set, size, is_pointer, used);
+    };
+    const auto long_one = alone(set_of({"dx", "ax"}), 4);
     CB_CHECK(long_one && long_one->words == (std::vector<int>{R::kAX, R::kDX}));
-    const auto byte = place_in_registers(set_of({"al"}), 1);
+    const auto byte = alone(set_of({"al"}), 1);
     CB_CHECK(byte && byte->words == std::vector<int>{R::kAX} && !byte->upper_half);
-    CB_CHECK(!place_in_registers(set_of({"ax"}), 4));
-    bool leaves_a_choice = false;
-    try {
-        (void)place_in_registers(set_of({"ax", "bx"}), 2);
-    } catch (const std::invalid_argument&) {
-        leaves_a_choice = true;
-    }
-    CB_CHECK(leaves_a_choice);
+    CB_CHECK(!alone(set_of({"ax"}), 4));
+    CB_CHECK(!alone(set_of({"es", "bx"}), 4));
+    const auto pointer = alone(set_of({"es", "bx"}), 4, true);
+    CB_CHECK(pointer && pointer->words == (std::vector<int>{R::kBX, R::kES}));
+    // One set, given out until nothing is left.
+    const RegisterSet four = set_of({"ax", "bx", "cx", "dx"});
+    RegisterSet used;
+    CB_CHECK(place_in_registers(four, 2, false, used)->words == std::vector<int>{R::kAX});
+    CB_CHECK(place_in_registers(four, 4, false, used)->words == (std::vector<int>{R::kBX, R::kCX}));
+    CB_CHECK(!place_in_registers(four, 8, false, used));
+    CB_CHECK(place_in_registers(four, 1, false, used)->words == std::vector<int>{R::kDX});
+    CB_CHECK(place_in_registers(four, 1, false, used)->upper_half);
+    CB_CHECK(!place_in_registers(four, 1, false, used));
+    CB_CHECK(alone(four, 8)->words == (std::vector<int>{R::kDX, R::kCX, R::kBX, R::kAX}));
     CB_CHECK(!RegisterSet::named("nothing", true));
 });
 
@@ -77,7 +86,7 @@ CB_TEST("front_call_rules.a_name_has_its_pattern", [] {
 });
 
 CB_TEST("front_call_rules.what_is_not_understood_is_refused", [] {
-    for (const char* rule : {"f nonsense [ax]", "f parm [nothing]", "f = \"no_such_instruction ax\"", "f parm [ax", "f value [ax bx]"}) {
+    for (const char* rule : {"f nonsense [ax]", "f parm [nothing]", "f = \"no_such_instruction ax\"", "f parm [ax", "f value [al]"}) {
         const Made m = made_of("int f(int);\n#pragma aux " + std::string(rule) + ";\nint g(int a) { return f(a); }\n");
         CB_CHECK(m.said.find("error") != std::string::npos);
         CB_CHECK(m.object.empty());

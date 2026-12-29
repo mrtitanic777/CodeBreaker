@@ -49,6 +49,7 @@ enum class Mop : std::uint8_t {
     Nothing,
     CallLabel,        // of the function's own code at `label`
     Raw,              // `bytes`, then the operand a with `extension` in the place of its register
+    JumpAway,         // to the function `symbol`, which returns for this one
 };
 
 enum class Condition : std::uint8_t {
@@ -126,6 +127,10 @@ void each_target(I& i, F&& f) {
 
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
 // `even_tables`: its tables of jumps are at addresses in fours. `places`: where each label is.
+// A call that is the last thing done, of a function that takes nothing off the stack, becomes a jump; `taken` says where a call has that number. What the
+// caller of a stub gave is then where the function called looks for it, though the C of the stub does not say so. (Not what Microsoft's compiler makes.)
+void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken);
+
 MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places = nullptr);
 
 // The code as text, a line for each instruction: for finding faults.

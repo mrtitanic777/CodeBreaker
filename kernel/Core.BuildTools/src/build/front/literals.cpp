@@ -78,8 +78,10 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
         value = value * base + d;
     }
     if (is_hex && i == first) return wrong(unit, at, 2153, "hex constants must have at least one hex digit");
-    const Suffix suffix = read_suffix(text.substr(i));
-    if (suffix.is_wrong) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
+    Suffix suffix = read_suffix(text.substr(i));
+    if (suffix.is_wrong || (unit.target.is_16() && text.substr(i).find_first_of("iI") != std::string_view::npos)) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
+    // (32 bits: one that needs more is an __int64, whatever stands behind it: measured with Visual C++ 2.0 and 4.0)
+    if (value > UINT32_MAX && !unit.target.is_16()) suffix.bits = 64;
     if (too_big || (value > UINT32_MAX && suffix.bits != 64)) return wrong(unit, at, 2177, "constant too big");
 
     Number n;

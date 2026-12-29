@@ -182,3 +182,51 @@ CB_TEST("front_parser.a_constant_of_cpp_is_its_value", [] {
     CB_CHECK_EQ(Reading("const int n = 5; int f(int x) { switch (x) { case n: return 1; } return *&n; }", cpp).said(), std::string());
     CB_CHECK(Reading("const int n = 5; int a[n];").said().find("error") != std::string::npos);     // (not in C)
 });
+
+CB_TEST("front_parser.interrupt_is_part_of_a_functions_type", [] {
+    const auto is_interrupt = [](const std::string& source, const char* name) {
+        const Reading r(source);
+        for (const Declaration* d : r.unit.file_scope->all()) {
+            const auto* v = as<ValueDeclaration>(d);
+            if (v == nullptr || *v->name != name) continue;
+            const Type* t = v->type.type;
+            if (const auto* p = as<PointerType>(t)) t = p->to.type;
+            const auto* f = as<FunctionType>(t);
+            return f != nullptr && f->is_interrupt && r.said().empty();
+        }
+        return false;
+    };
+    CB_CHECK(is_interrupt("void _far _interrupt h(void);", "h"));
+    CB_CHECK(is_interrupt("void (_far _interrupt *p)(void);", "p"));
+    CB_CHECK(is_interrupt("typedef void _interrupt _far H(void); H *p;", "p"));
+    CB_CHECK(is_interrupt("void _far _interrupt h(void); void _far h(void) { }", "h"));
+    CB_CHECK(!is_interrupt("void (_far *p)(void);", "p"));
+});
+
+CB_TEST("front_parser.statements_know_where_they_end", [] {
+    const Reading r("int f(int a) {\n  if (a)\n    a =\n      2;\n  else {\n    a++;\n  }\n  return a +\n    1;\n}\n");
+    CB_CHECK_EQ(r.said(), std::string());
+    const auto* f = as<FunctionDeclaration>(r.unit.defined.at(0));
+    const auto& all = f->body->statements;
+    const auto* i = as<IfStatement>(all.at(0));
+    CB_CHECK(i != nullptr && i->at.line == 2 && i->then->at.line == 3 && i->then->end.line == 4 && i->at_else.line == 5 && i->otherwise->end.line == 7 && i->end.line == 7);
+    CB_CHECK(all.at(1)->at.line == 8 && all.at(1)->end.line == 9);
+});
+
+// (measured with Visual C++ 1.52c, 2.0 and 4.0)
+CB_TEST("front_parser.constants_shifted_by_their_width_and_more", [] {
+    const auto value = [](const std::string& e, Target target) { return Reading("enum { V = (" + e + ") + 100 }; char v[V];", target).type("v"); };
+    const Target small = Target::bits16(), flat = Target::bits32();
+    CB_CHECK_EQ(value("3 << 16", small), std::string("char v[100]"));
+    CB_CHECK_EQ(value("3 << 32", small), std::string("char v[103]"));
+    CB_CHECK_EQ(value("-5 >> 17", small), std::string("char v[99]"));
+    CB_CHECK_EQ(value("3 << 33", flat), std::string("char v[100]"));
+    CB_CHECK_EQ(value("-5 >> 33", flat), std::string("char v[99]"));
+});
+
+CB_TEST("front_parser.constants_of_more_than_32_bits", [] {
+    Reading flat("char v[sizeof(864000000000) + (-1 < 5000000000) + 2 * (-1 < 5000000000u)];", Target::bits32());
+    CB_CHECK_EQ(flat.type("v"), std::string("char v[9]"));
+    CB_CHECK(Reading("long v = 5000000000;", Target::bits16()).said().find("C2177") != std::string::npos);
+    CB_CHECK(Reading("int v = 18446744073709551616;", Target::bits32()).said().find("C2177") != std::string::npos);
+});

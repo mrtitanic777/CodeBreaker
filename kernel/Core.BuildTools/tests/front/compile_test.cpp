@@ -1,4 +1,5 @@
 // The whole of the front end: a command line in, object files out (build/front/compile.hpp).
+#include <format>
 #include <map>
 #include <string>
 #include <vector>
@@ -59,6 +60,21 @@ std::vector<Record> records(const Bytes& b) {
     }
     return out;
 }
+// The line numbers of an OMF file, as "line@offset".
+std::string lines_of(const std::vector<Record>& all) {
+    std::string out;
+    const auto word = [](const std::string& s, std::size_t at) { return static_cast<unsigned char>(s[at]) | static_cast<unsigned char>(s[at + 1]) << 8; };
+    for (const Record& r : all)
+        if (r.kind == 0x94)
+            for (std::size_t at = 2; at + 4 <= r.body.size(); at += 4) out += std::format("{}{}@{:x}", out.empty() ? "" : " ", word(r.body, at), word(r.body, at + 2));
+    return out;
+}
+std::vector<std::string> bodies(const std::vector<Record>& all, int kind) {
+    std::vector<std::string> out;
+    for (const Record& r : all)
+        if (r.kind == kind) out.push_back(r.body);
+    return out;
+}
 bool has(const std::vector<Record>& all, int kind, const std::string& text) {
     for (const Record& r : all)
         if (r.kind == kind && r.body.find(text) != std::string::npos) return true;
@@ -107,6 +123,71 @@ CB_TEST("front_compile.an_object_file_of_16_bits", [] {
     CB_CHECK(has(all, 0x88, "MLIBCE"));                 // COMENT
 });
 
+// Microsoft C 8 writes the same numbers for this, and a line 0 at each function's `ret` besides.
+CB_TEST("front_compile.the_lines_of_16_bit_code", [] {
+    const std::string source = R"(int total;
+int f(int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (i == 3)
+            continue;
+        total += i;
+    }
+    switch (n) {
+    case 1:
+        total = 4;
+        break;
+    default:
+        total = 5;
+    }
+    while (n)
+        n--;
+    return total;
+}
+int g(int a)
+{
+    return a + 1;
+}
+)";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/AS", "/G2s", "a.c"});
+        const Done d = run(switches, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return records(d.written.at("a.obj"));
+    };
+    const std::vector<Record> plain = made({"/Od", "/Zd"}), optimized = made({"/Ox", "/Zd"});
+    CB_CHECK_EQ(lines_of(plain), std::string("3@0 5@6 6@e 7@17 8@1a 9@21 10@30 12@36 13@3c 15@3f 16@45 17@53 18@56 19@63 20@69 22@6e 23@74 24@7d"));
+    CB_CHECK(lines_of(optimized).starts_with("3@0 5@3 6@c 8@11 5@15 16@1a"));
+    // (they change no byte of the code)
+    CB_CHECK(bodies(plain, 0xA0) == bodies(made({"/Od"}), 0xA0));
+    CB_CHECK(bodies(optimized, 0xA0) == bodies(made({"/Ox"}), 0xA0));
+    CB_CHECK(lines_of(made({"/Od"})).empty());
+});
+
+// As Microsoft C 8 has them: no two modules may have one of a name, a static one's name is this module's alone, and where a far one goes is the linker's choice.
+CB_TEST("front_compile.functions_by_themselves", [] {
+    const Done d = run({"/c", "/AM", "/G2s", "/Ox", "/Gy", "a.c"}, {{"a.c", "static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * 3; }\nint _near n(int a) { return f(a); }\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    const std::vector<Record> all = records(d.written.at("a.obj"));
+    CB_CHECK(!has(all, 0x90, "_f") && !has(all, 0x96, "_s"));
+    CB_CHECK(has(all, 0xCA, "_s"));                     // LLNAMES
+    const std::vector<std::string> apart = bodies(all, 0xC2);   // COMDAT
+    CB_CHECK_EQ(apart.size(), std::size_t{3});
+    CB_CHECK(apart.at(0).starts_with(std::string("\4\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(1).starts_with(std::string("\0\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(2).starts_with(std::string("\0\0\0\0\0\0\0\1", 8)));
+    // (a far function may be in another segment: it is called as such)
+    CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
+});
+
+CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
+    for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
+        CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);
+    // (types the headers of rebuilt modules declare, which nothing uses)
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long uint8; int f(void) { return 1; }\n"}}).exit_code, 0);
+});
+
 CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     const Done d = run({"/c", "a.c"}, {{"a.c", "int given = 5; int *at = &given; char open[100];\n"}}, Machine::Bits32);
     CB_CHECK_EQ(d.exit_code, 0);
@@ -146,6 +227,15 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);
 });
 
+// (measured with Visual C++ 1.52c, 2.0 and 4.0)
+CB_TEST("front_compile.what_asks_for_optimization", [] {
+    const auto optimizes = [](const char* o, Machine m) { return Target::of_switches(o, m).optimizes; };
+    for (const char* o : {"", "/G2", "/Op", "/Od /Os", "/Os /Od", "/Ox /Od", "/Od /Oe"}) CB_CHECK(!optimizes(o, Machine::Bits16));
+    for (const char* o : {"/Os", "/Ot", "/Oi", "/Oe", "/Ox", "/Oxs", "/Od /Ox"}) CB_CHECK(optimizes(o, Machine::Bits16));
+    for (const char* o : {"", "/Os", "/Ot", "/Oi", "/Oy", "/Ob1", "/Od", "/Od /Ot"}) CB_CHECK(!optimizes(o, Machine::Bits32));
+    for (const char* o : {"/Og", "/O1", "/O2", "/Ox", "/Od /O2", "/Od /Og"}) CB_CHECK(optimizes(o, Machine::Bits32));
+});
+
 CB_TEST("front_compile.memory_models_by_their_letters", [] {
     const auto model = [](const char* o) { return Target::of_switches(o, Machine::Bits16); };
     CB_CHECK(model("/Asnd").model == Model::Small && model("/Alnd").model == Model::Medium && model("/Asfd").model == Model::Compact && model("/Alhd").model == Model::Huge);
@@ -156,4 +246,18 @@ CB_TEST("front_compile.memory_models_by_their_letters", [] {
     CB_CHECK(preprocessed("/GD").find('1') != std::string::npos);
     for (const char* o : {"/GA", "/Gw", "/GW"}) CB_CHECK(preprocessed(o).find('2') != std::string::npos);
     CB_CHECK(preprocessed("/GEf").find('2') == std::string::npos);
+});
+
+// (measured with Visual C++ 1.52c, 2.0 and 4.0; winnt.h asks for _INTEGRAL_MAX_BITS before it uses __int64)
+CB_TEST("front_compile.macros_that_are_there_already", [] {
+    const auto is_defined = [](const char* name, const std::vector<std::string>& switches, Machine m) {
+        std::vector<std::string> all{"/EP"};
+        all.insert(all.end(), switches.begin(), switches.end());
+        all.emplace_back("a.c");
+        return run(all, {{"a.c", "#ifdef " + std::string(name) + "\nyes\n#endif\n"}}, m).out.find("yes") != std::string::npos;
+    };
+    CB_CHECK(is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits32) && !is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits16));
+    CB_CHECK(is_defined("M_I86TM", {"/AT"}, Machine::Bits16) && is_defined("M_I86SM", {"/AT"}, Machine::Bits16));
+    CB_CHECK(is_defined("_M_I86SM", {"/AT", "/Za"}, Machine::Bits16) && !is_defined("M_I86SM", {"/AT", "/Za"}, Machine::Bits16));
+    CB_CHECK(!is_defined("M_I86TM", {}, Machine::Bits16));
 });

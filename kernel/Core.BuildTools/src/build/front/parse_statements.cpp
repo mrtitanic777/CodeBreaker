@@ -167,7 +167,19 @@ Statement* Parser::parse_label_or_case() {
     return l;
 }
 
+Position Parser::last_token() const {
+    std::uint32_t i = at_;
+    while (i > 0 && tokens_.tokens[i - 1].kind == TokenKind::Pragma) --i;
+    return i == 0 ? Position{} : tokens_.tokens[i - 1].at;
+}
+
 Statement* Parser::parse_statement() {
+    Statement* const s = parse_statement_alone();
+    s->end = last_token();
+    return s;
+}
+
+Statement* Parser::parse_statement_alone() {
     if (cpp_ != nullptr)
         if (Statement* s = cpp_->statement(*this)) return s;
     const Token t = peek();
@@ -189,7 +201,9 @@ Statement* Parser::parse_statement() {
         numbered();
         s->test = parse_test();
         s->then = parse_statement();
+        const Position at_else = peek().at;
         if (accept(Word::Else)) {
+            s->at_else = at_else;
             numbered();
             s->otherwise = parse_statement();
         }
@@ -228,6 +242,7 @@ Statement* Parser::parse_statement() {
                 s->first = first;
                 expect(Mark::Semicolon);
             }
+            s->first->end = last_token();
         }
         numbered(3);
         if (!at(Mark::Semicolon)) {

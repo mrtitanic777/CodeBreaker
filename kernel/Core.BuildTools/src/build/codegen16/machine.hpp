@@ -2,6 +2,8 @@
 // the others wait to be given one (allocate.hpp).
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -31,6 +33,7 @@ enum class Mop : std::uint8_t {
     Mov, Add, Or, Adc, Sbb, And, Sub, Xor, Cmp,   // (Add ... Cmp in the processor's own order)
     Test, Inc, Dec, Neg, Not, Mul, Imul, Div, Idiv, ImulBy,   // ImulBy: a = b * c
     Shl, Shr, Sar, Rcl, Rcr,
+    Rol, Ror,         // (they say nothing of the result being 0)
     Cbw, Cwd,
     Movsx, Cdq,       // of the 80386: a word made 4 bytes, and EAX made 8
     Cmc, Push, Pop, Lea, Les, Xchg,
@@ -66,11 +69,10 @@ struct Operand {
     // Memory: segment:[base+index+value+symbol]
     Reg segment = kNoReg;           // (none: what the base implies)
     Reg base = kNoReg, index = kNoReg;
+    bool of_segment = false, is_volatile = false;
     std::int32_t value = 0;         // Immediate too
     SymbolId symbol = 0;            // Immediate too: its offset, or with `of_segment` its segment
-    bool of_segment = false;
     int local = -1;                 // Memory: of this local, `value` from its start (until the frame is laid out)
-    bool is_volatile = false;
 
     bool is_register() const { return kind == Kind::Register; }
     bool is_memory() const { return kind == Kind::Memory; }
@@ -85,6 +87,7 @@ Operand segment_of(SymbolId symbol);
 
 struct Ins {
     Mop op = Mop::Nothing;
+    std::uint16_t line = 0;         // of the source; 0: that of the instruction before
     int size = 2;                   // the operands' bytes (4: by the 80386; AX, CX, DX are EAX, ECX, EDX then)
     Operand a, b, c;
     Condition condition = Condition::Equal;
@@ -121,12 +124,32 @@ struct Ins {
     std::shared_ptr<const InlineCode> code;   // Call: this is there in the place of the call
 };
 
+// A few registers, in the order they were put in. (No instruction has more than kMost: what memory it reads and writes, and registers of its own.)
+class Registers {
+public:
+    void push_back(Reg r) { some_[size_++] = r; }
+    const Reg* begin() const { return some_.data(); }
+    const Reg* end() const { return some_.data() + size_; }
+    std::size_t size() const { return size_; }
+    bool empty() const { return size_ == 0; }
+
+private:
+    static constexpr std::size_t kMost = 16;
+    std::array<Reg, kMost> some_;
+    std::uint8_t size_ = 0;
+};
+
 // The registers an instruction reads and writes.
 struct Effects {
-    std::vector<Reg> reads, writes;
+    Registers reads, writes;
     bool reads_memory = false, writes_memory = false;
 };
 Effects effects_of(const Ins& ins);
+// The same as a bit for each register, for code without any above 63.
+struct RegisterBits {
+    std::uint64_t reads = 0, writes = 0;
+};
+RegisterBits register_bits_of(const Ins& ins);
 
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor);
