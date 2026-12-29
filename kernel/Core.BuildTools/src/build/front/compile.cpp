@@ -3,6 +3,8 @@
 #include <exception>
 #include <utility>
 
+#include "build/front/link_command.hpp"
+
 namespace cb::build::front {
 namespace {
 
@@ -16,16 +18,40 @@ public:
             if (s.starts_with("Command line error")) result_.exit_code = 2;
         }
         if (result_.exit_code != 0) return std::move(result_);
-        if (command_.sources.empty()) {
+        if (command_.sources.empty() && (command_.link.pieces.empty() || command_.only_compiles)) {
             say("Command line error D2003 : missing source filename");
             result_.exit_code = 2;
         }
         for (const CommandLine::Source& s : command_.sources) one(s);
+        if (result_.exit_code == 0 && !command_.only_compiles && command_.action == CommandLine::Action::Compile) link();
         return std::move(result_);
     }
 
 private:
     void say(const std::string& line) { result_.out += line + "\n"; }
+
+    void link() {
+        const auto failed = [&](const std::string& why) {
+            say(why);
+            result_.exit_code = 2;
+        };
+        if (command_.target.is_16()) return failed("LINK : fatal error L1000: a 16-bit program is not linked here: compile with /c");
+        if (!host_.link) return failed("LINK : fatal error LNK1000: the linker is not built into this compiler");
+        std::vector<std::string> objects;
+        for (const CommandLine::Piece& p : command_.link.pieces) objects.push_back(p.source ? command_.object_of(command_.sources[*p.source]) : p.path);
+        const LinkPlan plan = plan_link(command_, objects, host_.library_folders, host_.read);
+        for (const std::string& s : plan.said) failed(s);
+        if (result_.exit_code != 0) return;
+        const auto [exit_code, said] = host_.link(plan.directives);
+        result_.out += said;
+        if (exit_code != 0) result_.exit_code = 2;
+        if (plan.import_list.empty()) return;
+        const std::string list = host_.read(plan.import_list).value_or("");
+        if (host_.remove) host_.remove(plan.import_list);
+        if (exit_code != 0) return;
+        const std::vector<std::uint8_t> library = import_library(list);
+        if (!library.empty()) write(plan.import_library, library);
+    }
 
     void one(const CommandLine::Source& source) {
         say(source.path);
@@ -56,6 +82,7 @@ private:
         std::vector<std::string> folders = command_.include_folders;
         if (!command_.no_standard_folders) folders.insert(folders.end(), host_.standard_folders.begin(), host_.standard_folders.end());
         Preprocessor preprocessor(unit, host_.read, std::move(folders));
+        if (command_.no_predefined) preprocessor.undefine_predefined();
         for (const std::string& d : command_.definitions) {
             if (d.starts_with('!')) preprocessor.undefine(d.substr(1));
             else preprocessor.define(d);

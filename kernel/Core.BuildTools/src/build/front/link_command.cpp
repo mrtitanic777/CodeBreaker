@@ -1,0 +1,578 @@
+#include "build/front/link_command.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <optional>
+#include <set>
+#include <system_error>
+#include <utility>
+
+namespace cb::build::front {
+namespace {
+
+std::uint32_t number_at(std::string_view bytes, std::size_t at, int size) {
+    std::uint32_t v = 0;
+    for (int i = 0; i < size && at + static_cast<std::size_t>(i) < bytes.size(); ++i) v |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + static_cast<std::size_t>(i)])) << (8 * i);
+    return v;
+}
+
+// The names an object file (COFF) defines for others.
+std::set<std::string> defined_names(std::string_view object) {
+    std::set<std::string> out;
+    constexpr std::size_t kSymbol = 18;
+    constexpr std::uint32_t kExternal = 2;
+    if (number_at(object, 0, 2) != 0x14C) return out;
+    const std::size_t symbols = number_at(object, 8, 4), count = number_at(object, 12, 4), names = symbols + count * kSymbol;
+    if (symbols > object.size() || count > object.size() / kSymbol || names > object.size()) return out;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t at = symbols + i * kSymbol;
+        const auto section = static_cast<std::int16_t>(number_at(object, at + 12, 2));
+        if (section > 0 && number_at(object, at + 16, 1) == kExternal) {
+            const bool is_long = number_at(object, at, 4) == 0;
+            std::string_view name = is_long ? object.substr(std::min(object.size(), names + number_at(object, at + 4, 4))) : object.substr(at, 8);
+            name = name.substr(0, name.find('\0'));
+            out.emplace(name);
+        }
+        i += number_at(object, at + 17, 1);
+    }
+    return out;
+}
+
+// 1000, 0x1000
+std::optional<std::uint32_t> number_of(std::string_view s) {
+    const bool is_hex = s.starts_with("0x") || s.starts_with("0X");
+    if (is_hex) s.remove_prefix(2);
+    std::uint32_t v = 0;
+    const auto [end, fault] = std::from_chars(s.data(), s.data() + s.size(), v, is_hex ? 16 : 10);
+    if (s.empty() || fault != std::errc() || end != s.data() + s.size()) return std::nullopt;
+    return v;
+}
+
+std::string in_marks(std::string_view name) { return "'" + std::string(name) + "'"; }
+
+class Planning {
+public:
+    Planning(const CommandLine& command, const ReadFile& read) : command_(command), read_(read) {}
+
+    LinkPlan run(const std::vector<std::string>& objects, const std::vector<std::string>& folders) {
+        objects_ = objects;
+        libraries_ = command_.link.libraries;
+        resources_ = command_.link.resources;
+        is_library_ = command_.link.is_library;
+        if (command_.link.stack != 0) option("stack=" + std::to_string(command_.link.stack));
+        for (const std::string& a : command_.link.arguments) argument(a);
+        if (definitions_.empty()) definitions_ = command_.link.definitions;
+        if (!definitions_.empty()) read_definitions();
+        if (objects_.empty()) error(1561, "entry point must be defined");
+        names();
+
+        std::vector<std::string> d;
+        d.push_back("option quiet, caseexact");
+        d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
+        d.push_back("option rdata");
+        const std::string start = entry();
+        d.push_back("disable 1171");       // (a function of the library that its import library also has)
+        d.push_back("runtime " + subsystem_ + "=" + version_);
+        d.push_back("name " + in_marks(out_.program));
+        d.push_back("option offset=" + std::to_string(base_ ? *base_ : is_library_ ? 0x10000000u : 0x400000u));
+        if (!start.empty()) d.push_back("option start=" + in_marks(start));
+        if (!resources_.empty()) d.push_back("option resource=" + in_marks(resources_));
+        if (command_.link.map || map_) d.push_back("option map=" + in_marks(map_name()));
+        if (!out_.import_list.empty()) d.push_back("option impfile=" + in_marks(out_.import_list));
+        d.insert(d.end(), more_.begin(), more_.end());
+        for (const std::string& o : objects_) d.push_back("file " + in_marks(o));
+        for (const std::string& f : folders) d.push_back("libpath " + in_marks(f));
+        for (const std::string& l : libraries_) d.push_back("library " + in_marks(l));
+        out_.directives = std::move(d);
+        return std::move(out_);
+    }
+
+private:
+    void error(int number, const std::string& text) { out_.said.push_back("LINK : fatal error LNK" + std::to_string(number) + ": " + text); }
+    void option(const std::string& text) { more_.push_back("option " + text); }
+
+    void file(const std::string& name) {
+        const std::string e = lower_case(extension(name));
+        if (e == ".lib") libraries_.push_back(name);
+        else if (e == ".res") resources_ = name;
+        else objects_.push_back(name);
+    }
+
+    // One option of Microsoft's LINK.
+    void argument(const std::string& a) {
+        if (a.empty()) return;
+        if (a[0] != '/' && a[0] != '-') return file(a);
+        const std::size_t colon = std::min(a.find(':'), a.size());
+        const std::string name = lower_case(std::string_view(a).substr(1, colon - 1)), value = colon < a.size() ? a.substr(colon + 1) : "";
+        const auto number = [&](std::string_view s) {
+            const auto n = number_of(s);
+            if (!n) error(1117, "syntax error in option '" + a.substr(1) + "'");
+            return n.value_or(0);
+        };
+        // reserve[,commit]
+        const auto sizes = [&](const std::string& whole, const std::string& part) {
+            const std::size_t comma = std::min(value.find(','), value.size());
+            option(whole + "=" + std::to_string(number(std::string_view(value).substr(0, comma))));
+            if (comma < value.size()) more_.push_back("commit " + part + "=" + std::to_string(number(std::string_view(value).substr(comma + 1))));
+        };
+        if (name == "out") program_ = value;
+        else if (name == "dll") is_library_ = true;
+        else if (name == "entry") entry_ = value;
+        else if (name == "noentry") has_entry_ = false;
+        else if (name == "base") base_ = number(value);
+        else if (name == "stack") sizes("stack", "stack");
+        else if (name == "heap") sizes("heapsize", "heap");
+        else if (name == "def") definitions_ = value;
+        else if (name == "export") export_of(value);
+        else if (name == "implib") out_.import_library = value;
+        else if (name == "nodefaultlib" && value.empty()) option("nodefaultlibs");
+        else if (name == "nodefaultlib") more_.push_back("disable library " + in_marks(value));
+        else if (name == "defaultlib") libraries_.push_back(value);
+        else if (name == "include") more_.push_back("reference " + in_marks(value));
+        else if (name == "map") map_ = value;
+        else if (name == "align") option("objalign=" + std::to_string(number(value)));
+        else if (name == "version") option("version=" + value);
+        else if (name == "force") option("undefsok, redefsok");
+        else if (name == "fixed") option("norelocs");
+        else if (name == "subsystem") subsystem(value);
+        else if (name == "machine") {
+            const std::string m = lower_case(value);
+            if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option '" + a.substr(1) + "'");
+        } else if (name != "nologo" && name != "debug" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "opt" && name != "verbose" && name != "release" && name != "warn") {
+            // (those change how it links or what a debugger is told, not what the program does)
+            error(1117, "option '" + a.substr(1) + "' is not known here");
+        }
+    }
+
+    void subsystem(const std::string& value) {
+        const std::size_t comma = std::min(value.find(','), value.size());
+        subsystem_ = lower_case(std::string_view(value).substr(0, comma));
+        if (comma < value.size()) version_ = value.substr(comma + 1);
+        if (subsystem_ != "console" && subsystem_ != "windows" && subsystem_ != "native") error(1146, "invalid argument '" + value + "' specified with /SUBSYSTEM");
+    }
+
+    // name[=internal][,@ordinal[,NONAME]][,DATA]
+    void export_of(const std::string& text) {
+        std::vector<std::string> words;
+        std::string word;
+        for (const char c : text) {
+            if (c == ',') words.push_back(std::exchange(word, {}));
+            else word += c;
+        }
+        words.push_back(word);
+        put_export(words);
+    }
+
+    // words[0]: name or name=internal; then @ordinal, NONAME, DATA, PRIVATE
+    void put_export(const std::vector<std::string>& words) {
+        const std::size_t equals = std::min(words[0].find('='), words[0].size());
+        const std::string name = words[0].substr(0, equals), internal = equals < words[0].size() ? words[0].substr(equals + 1) : "";
+        std::string ordinal;
+        bool is_private = false, has_name = true;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            const std::string w = lower_case(words[i]);
+            if (w.starts_with('@')) ordinal = "." + std::to_string(number_of(std::string_view(w).substr(1)).value_or(0));
+            else if (w == "noname") has_name = false;
+            else if (w == "private") is_private = true;
+            else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1107, "invalid module-definition statement: '" + words[i] + "'");
+        }
+        std::string d = (has_name ? "export " : "anonymousexport ") + in_marks(name) + ordinal;
+        if (!internal.empty()) d += "=" + in_marks(internal);
+        if (is_private) d += " private";
+        more_.push_back(d);
+        has_exports_ = true;
+    }
+
+    void read_definitions() {
+        const auto text = read_(definitions_);
+        if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
+        // Lines as words; "..." and '...' are one, `=` hangs on what stands beside it, and ; begins a comment.
+        std::vector<std::vector<std::string>> lines(1);
+        std::string word;
+        bool has_word = false, joins = false;
+        char mark = 0;
+        const auto end_word = [&] {
+            if (!has_word) return;
+            if (joins && !lines.back().empty()) lines.back().back() += word;
+            else lines.back().push_back(word);
+            joins = has_word = false;
+            word.clear();
+        };
+        bool is_comment = false;
+        for (const char c : *text + "\n") {
+            if (c == '\n') {
+                end_word();
+                lines.emplace_back();
+                is_comment = joins = false;
+                mark = 0;
+            } else if (is_comment || c == '\r') {
+                continue;
+            } else if (mark != 0) {
+                if (c == mark) mark = 0;
+                else word += c;
+            } else if (c == '"' || c == '\'') {
+                mark = c;
+                has_word = true;
+            } else if (c == ';') {
+                is_comment = true;
+            } else if (c == '=') {
+                end_word();
+                if (lines.back().empty()) continue;
+                lines.back().back() += '=';
+                joins = true;
+            } else if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == ',') {
+                end_word();
+            } else {
+                word += c;
+                has_word = true;
+            }
+        }
+        std::string part;
+        for (std::vector<std::string>& l : lines) {
+            if (l.empty()) continue;
+            const std::string first = lower_case(l[0]);
+            static const std::set<std::string> kParts = {"name", "library", "description", "stacksize", "heapsize", "exports", "sections", "segments", "imports", "version", "exetype", "code", "data", "stub", "subsystem", "protmode"};
+            if (kParts.contains(first)) {
+                part = first;
+                l.erase(l.begin());
+                if (l.empty() && part != "library") continue;
+            }
+            if (part == "exports") {
+                put_export(l);
+            } else if (part == "name" || part == "library") {
+                if (part == "library") is_library_ = true;
+                for (const std::string& w : l) {
+                    if (lower_case(w).starts_with("base=")) base_ = number_of(std::string_view(w).substr(5));
+                    else option("modname=" + in_marks(extension(w).empty() ? w + (part == "library" ? ".dll" : ".exe") : w));
+                }
+            } else if (part == "stacksize" || part == "heapsize") {
+                option((part == "stacksize" ? "stack=" : "heapsize=") + std::to_string(number_of(l[0]).value_or(0)));
+            } else if (part == "version") {
+                option("version=" + l[0]);
+            } else if (part == "description") {
+                option("description " + in_marks(l[0]));
+            } else if (part == "subsystem") {
+                subsystem(l[0]);
+            } else if (part != "exetype" && part != "code" && part != "data" && part != "protmode") {
+                // (those are of 16 bits: LINK passes them over with a warning)
+                error(1107, "module-definition statement not taken: '" + part + "'");
+            }
+        }
+    }
+
+    // The program's name, and those beside it.
+    void names() {
+        std::string name = !program_.empty() ? program_ : command_.link.program;
+        const char* const ending = is_library_ ? ".dll" : ".exe";
+        if (name.empty() || name.ends_with('/') || name.ends_with('\\')) {
+            if (objects_.empty()) return;
+            name += base_name(objects_[0]);
+            name += ending;
+        } else if (extension(name).empty()) {
+            name += ending;
+        }
+        out_.program = name;
+        const std::string stem = name.substr(0, name.size() - extension(name).size());
+        if (out_.import_library.empty() && (is_library_ || has_exports_)) out_.import_library = stem + ".lib";
+        if (!out_.import_library.empty()) out_.import_list = stem + ".imp";
+    }
+
+    std::string map_name() const {
+        const std::string given = map_ && !map_->empty() ? *map_ : command_.link.map.value_or("");
+        if (given.empty()) return out_.program.substr(0, out_.program.size() - extension(out_.program).size()) + ".map";
+        return extension(given).empty() ? given + ".map" : given;
+    }
+
+    // Where it starts: the library's function for the program's kind, which the program's own function tells.
+    std::string entry() {
+        std::string own;
+        for (const std::string& o : objects_) {
+            const auto bytes = read_(o);
+            if (!bytes) continue;           // (the linker says so)
+            const std::set<std::string> names = defined_names(*bytes);
+            for (const auto& [name, start] : {std::pair{"_WinMain@16", "_WinMainCRTStartup"}, {"_wWinMain@16", "_wWinMainCRTStartup"}, {"_main", "_mainCRTStartup"}, {"_wmain", "_wmainCRTStartup"}})
+                if (own.empty() && names.contains(name)) own = start;
+            if (!entry_.empty())
+                for (const std::string& n : names)
+                    if (n == entry_ || n == "_" + entry_ || (n.starts_with("_" + entry_ + "@") && n.find('@', entry_.size() + 2) == std::string::npos)) return with_subsystem(n, own);
+        }
+        if (!has_entry_) return with_subsystem("", own);
+        if (!entry_.empty()) return with_subsystem("_" + entry_, own);
+        if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
+        if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or it is missing, and the linker says so)
+        return with_subsystem(own, own);
+    }
+    std::string with_subsystem(std::string start, const std::string& own) {
+        if (subsystem_.empty()) subsystem_ = is_library_ || own.find("WinMain") != std::string::npos ? "windows" : "console";
+        return start;
+    }
+
+    const CommandLine& command_;
+    const ReadFile& read_;
+    LinkPlan out_;
+    std::vector<std::string> objects_, libraries_, more_;
+    std::string program_, definitions_, resources_, entry_, subsystem_, version_ = "4.0";
+    std::optional<std::string> map_;
+    std::optional<std::uint32_t> base_;
+    bool is_library_ = false, has_entry_ = true, has_exports_ = false;
+};
+
+// ---- an import library
+
+using Bytes = std::vector<std::uint8_t>;
+
+void put(Bytes& to, std::uint32_t v, int size) {
+    for (int i = 0; i < size; ++i) to.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+}
+void put(Bytes& to, std::string_view text) { to.insert(to.end(), text.begin(), text.end()); }
+
+// A small object file: sections with relocations, and symbols.
+class SmallObject {
+public:
+    static constexpr std::uint32_t kData = 0xC0000040, kCode = 0x60000020, kAlign2 = 0x00200000, kAlign4 = 0x00300000;
+    static constexpr int kAddress = 6, kWithoutBase = 7;        // kinds of relocation
+    static constexpr int kExternal = 2, kStatic = 3;
+
+    int section(std::string name, Bytes bytes, std::uint32_t kind) {
+        sections_.push_back({std::move(name), std::move(bytes), kind, {}});
+        return static_cast<int>(sections_.size());
+    }
+    int symbol(std::string name, int section, int storage = kExternal) {
+        symbols_.push_back({std::move(name), section, storage});
+        return static_cast<int>(symbols_.size()) - 1;
+    }
+    void relocate(int section, std::uint32_t at, int symbol, int kind) { sections_[static_cast<std::size_t>(section) - 1].relocations.push_back({at, symbol, kind}); }
+
+    // The names others see, for the library's index.
+    std::vector<std::string> names() const {
+        std::vector<std::string> out;
+        for (const Symbol& s : symbols_)
+            if (s.section > 0 && s.storage == kExternal) out.push_back(s.name);
+        return out;
+    }
+
+    Bytes bytes() const {
+        std::uint32_t at = 20 + 40 * static_cast<std::uint32_t>(sections_.size());
+        std::uint32_t symbols = at;
+        for (const Section& s : sections_) symbols += static_cast<std::uint32_t>(s.bytes.size() + 10 * s.relocations.size());
+        Bytes out, names;
+        put(out, 0x14C, 2);
+        put(out, static_cast<std::uint32_t>(sections_.size()), 2);
+        put(out, 0, 4);
+        put(out, symbols, 4);
+        put(out, static_cast<std::uint32_t>(symbols_.size()), 4);
+        put(out, 0, 2);
+        put(out, 0x100, 2);                 // for 32-bit machines
+        for (const Section& s : sections_) {
+            std::string name = s.name;
+            name.resize(8);
+            put(out, name);
+            put(out, 0, 4);
+            put(out, 0, 4);
+            const auto size = static_cast<std::uint32_t>(s.bytes.size()), count = static_cast<std::uint32_t>(s.relocations.size());
+            put(out, size, 4);
+            put(out, at, 4);
+            put(out, count != 0 ? at + size : 0, 4);
+            put(out, 0, 4);
+            put(out, count, 2);
+            put(out, 0, 2);
+            put(out, s.kind, 4);
+            at += size + 10 * count;
+        }
+        for (const Section& s : sections_) {
+            out.insert(out.end(), s.bytes.begin(), s.bytes.end());
+            for (const Relocation& r : s.relocations) {
+                put(out, r.at, 4);
+                put(out, static_cast<std::uint32_t>(r.symbol), 4);
+                put(out, static_cast<std::uint32_t>(r.kind), 2);
+            }
+        }
+        for (const Symbol& s : symbols_) {
+            if (s.name.size() <= 8) {
+                std::string name = s.name;
+                name.resize(8);
+                put(out, name);
+            } else {
+                put(out, 0, 4);
+                put(out, static_cast<std::uint32_t>(4 + names.size()), 4);
+                put(names, s.name);
+                names.push_back(0);
+            }
+            put(out, 0, 4);
+            put(out, static_cast<std::uint32_t>(s.section), 2);
+            put(out, 0, 2);
+            put(out, static_cast<std::uint32_t>(s.storage), 1);
+            put(out, 0, 1);
+        }
+        put(out, static_cast<std::uint32_t>(4 + names.size()), 4);
+        out.insert(out.end(), names.begin(), names.end());
+        return out;
+    }
+
+private:
+    struct Relocation {
+        std::uint32_t at;
+        int symbol, kind;
+    };
+    struct Section {
+        std::string name;
+        Bytes bytes;
+        std::uint32_t kind;
+        std::vector<Relocation> relocations;
+    };
+    struct Symbol {
+        std::string name;
+        int section, storage;
+    };
+    std::vector<Section> sections_;
+    std::vector<Symbol> symbols_;
+};
+
+Bytes text_bytes(std::string_view s) {
+    Bytes out(s.begin(), s.end());
+    out.push_back(0);
+    if (out.size() % 2 != 0) out.push_back(0);
+    return out;
+}
+
+// The table of what is taken from one DLL is put together from the parts of the library's members: .idata$2 its entry, $3 the end of
+// the entries, $4 and $5 the two lists, $6 the names, $7 what ties a function to the entry.
+SmallObject descriptor(const std::string& dll, const std::string& stem) {
+    using O = SmallObject;
+    O o;
+    const int entry = o.section(".idata$2", Bytes(20), O::kData | O::kAlign4), name = o.section(".idata$6", text_bytes(dll), O::kData | O::kAlign2);
+    o.symbol("__IMPORT_DESCRIPTOR_" + stem, entry);
+    const int its_name = o.symbol(".idata$6", name, O::kStatic);
+    const int lookup = o.symbol(".idata$4", 0, 104), addresses = o.symbol(".idata$5", 0, 104);     // (104: the section wherever it begins)
+    o.symbol("__NULL_IMPORT_DESCRIPTOR", 0);
+    o.symbol("\x7F" + stem + "_NULL_THUNK_DATA", 0);
+    o.relocate(entry, 12, its_name, O::kWithoutBase);
+    o.relocate(entry, 0, lookup, O::kWithoutBase);
+    o.relocate(entry, 16, addresses, O::kWithoutBase);
+    return o;
+}
+SmallObject last_descriptor() {
+    SmallObject o;
+    o.symbol("__NULL_IMPORT_DESCRIPTOR", o.section(".idata$3", Bytes(20), SmallObject::kData | SmallObject::kAlign4));
+    return o;
+}
+SmallObject end_of_lists(const std::string& stem) {
+    SmallObject o;
+    o.symbol("\x7F" + stem + "_NULL_THUNK_DATA", o.section(".idata$5", Bytes(4), SmallObject::kData | SmallObject::kAlign4));
+    o.section(".idata$4", Bytes(4), SmallObject::kData | SmallObject::kAlign4);
+    return o;
+}
+SmallObject imported(const std::string& symbol, const std::string& external, const std::string& stem) {
+    using O = SmallObject;
+    O o;
+    const int code = o.section(".text", {0xFF, 0x25, 0, 0, 0, 0}, O::kCode | O::kAlign2);
+    const int tie = o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), addresses = o.section(".idata$5", Bytes(4), O::kData | O::kAlign4), lookup = o.section(".idata$4", Bytes(4), O::kData | O::kAlign4);
+    Bytes hint(2);
+    const Bytes text = text_bytes(external);
+    hint.insert(hint.end(), text.begin(), text.end());
+    const int name = o.section(".idata$6", hint, O::kData | O::kAlign2);
+    o.symbol(symbol, code);
+    const int address = o.symbol("__imp_" + symbol, addresses), its_name = o.symbol(".idata$6", name, O::kStatic), entry = o.symbol("__IMPORT_DESCRIPTOR_" + stem, 0);
+    o.relocate(code, 2, address, O::kAddress);
+    o.relocate(tie, 0, entry, O::kWithoutBase);
+    o.relocate(addresses, 0, its_name, O::kWithoutBase);
+    o.relocate(lookup, 0, its_name, O::kWithoutBase);
+    return o;
+}
+
+void put_member(Bytes& to, std::string name, const Bytes& bytes) {
+    const auto field = [&](std::string s, std::size_t size) {
+        s.resize(size, ' ');
+        put(to, s);
+    };
+    if (to.size() % 2 != 0) to.push_back('\n');
+    field(std::move(name), 16);
+    field("0", 12);
+    field("", 12);
+    field("0", 8);
+    field(std::to_string(bytes.size()), 10);
+    put(to, "`\n");
+    to.insert(to.end(), bytes.begin(), bytes.end());
+}
+
+}  // namespace
+
+LinkPlan plan_link(const CommandLine& command, const std::vector<std::string>& objects, const std::vector<std::string>& folders, const ReadFile& read) { return Planning(command, read).run(objects, folders); }
+
+std::vector<std::uint8_t> import_library(std::string_view list) {
+    std::vector<SmallObject> members;
+    std::string dll;
+    while (!list.empty()) {
+        const std::size_t end = std::min(list.find('\n'), list.size());
+        const std::string_view line = list.substr(0, end);
+        list.remove_prefix(std::min(end + 1, list.size()));
+        std::vector<std::string> parts;         // those between ' and '
+        for (std::size_t at = line.find('\''); at != std::string_view::npos;) {
+            const std::size_t close = line.find('\'', at + 1);
+            if (close == std::string_view::npos) break;
+            parts.emplace_back(line.substr(at + 1, close - at - 1));
+            at = line.find('\'', close + 1);
+        }
+        if (parts.size() != 3) continue;
+        const std::string stem = base_name(parts[1]);
+        if (dll.empty()) {
+            dll = parts[1];
+            members = {descriptor(dll, stem), last_descriptor(), end_of_lists(stem)};
+        }
+        members.push_back(imported(parts[0], parts[2], stem));
+    }
+    if (members.empty()) return {};
+
+    // Two indexes stand first: by the members' order with the high byte first, and by the names' order with the low byte first.
+    std::vector<std::pair<std::string, std::size_t>> names;
+    std::size_t size_of_names = 0;
+    for (std::size_t i = 0; i < members.size(); ++i)
+        for (const std::string& n : members[i].names()) {
+            names.emplace_back(n, i);
+            size_of_names += n.size() + 1;
+        }
+    const auto even = [](std::size_t n) { return n + n % 2; };
+    constexpr std::size_t kHeader = 60;
+    const bool is_long = dll.size() > 15;
+    const std::size_t first = 4 + 4 * names.size() + size_of_names, second = 8 + 4 * members.size() + 2 * names.size() + size_of_names;
+    std::size_t at = 8 + kHeader + even(first) + kHeader + even(second) + (is_long ? kHeader + even(dll.size() + 1) : 0);
+    std::vector<std::uint32_t> places;
+    for (const SmallObject& m : members) {
+        places.push_back(static_cast<std::uint32_t>(at));
+        at += kHeader + even(m.bytes().size());
+    }
+    const auto high_first = [](Bytes& to, std::uint32_t v) {
+        for (int i = 24; i >= 0; i -= 8) to.push_back(static_cast<std::uint8_t>(v >> i));
+    };
+    Bytes by_member, by_name;
+    high_first(by_member, static_cast<std::uint32_t>(names.size()));
+    for (const auto& [name, member] : names) high_first(by_member, places[member]);
+    const auto put_names = [&](Bytes& to) {
+        for (const auto& [name, member] : names) {
+            put(to, name);
+            to.push_back(0);
+        }
+    };
+    put_names(by_member);
+    std::ranges::sort(names);
+    put(by_name, static_cast<std::uint32_t>(places.size()), 4);
+    for (const std::uint32_t p : places) put(by_name, p, 4);
+    put(by_name, static_cast<std::uint32_t>(names.size()), 4);
+    for (const auto& [name, member] : names) put(by_name, static_cast<std::uint32_t>(member + 1), 2);
+    put_names(by_name);
+
+    Bytes out;
+    put(out, "!<arch>\n");
+    put_member(out, "/", by_member);
+    put_member(out, "/", by_name);
+    if (is_long) {
+        Bytes name(dll.begin(), dll.end());
+        name.push_back(0);
+        put_member(out, "//", name);
+    }
+    for (const SmallObject& m : members) put_member(out, is_long ? "/0" : dll + "/", m.bytes());
+    return out;
+}
+
+}  // namespace cb::build::front
