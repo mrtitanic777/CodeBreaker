@@ -25,6 +25,19 @@ x86cc::Run compiled(const std::string& id, const std::string& text, std::string*
     return run;
 }
 
+std::string compiled32(const std::string& id, const std::string& text) {
+    const stdfs::path folder = cb::testing::work_path("near32-test") / id;
+    std::error_code ec;
+    stdfs::remove_all(folder, ec);
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", text);
+    const x86cc::Run run = x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-s", "-zl", "-ox", "t.c"}, folder);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const std::string object = run.exit_code == 0 ? cb::fs::read_text(folder / "t.obj") : std::string();
+    stdfs::remove_all(folder, ec);
+    return object;
+}
+
 bool holds(const std::string& object, std::initializer_list<int> bytes) {
     std::string s;
     for (int b : bytes) s += static_cast<char>(b);
@@ -119,4 +132,10 @@ CB_TEST("build.x86cc.a_caught_exception_keeps_the_callers_registers_and_leaves_i
     // mov eax, 1 / call __Except / mov byte ptr [ebp - 10h], the number of the __try around the one that is over: 0, and none
     CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0x00}));
     CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0xFF}));
+});
+
+// (the generator of OpenWatcom worked out (unsigned)-1 % 11 with 64 bits: 4)
+CB_TEST("build.x86cc.the_rest_of_an_unsigned_constant_is_that_of_32_bits", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("rest", "unsigned f(void) { int v = -1; return (unsigned)v % 11; }\n"), {0xB8, 3, 0, 0, 0}));   // mov eax,3
 });

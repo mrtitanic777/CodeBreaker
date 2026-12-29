@@ -17,6 +17,8 @@ so wcc, wcc386 and the linker can live in one program; the host (`../tools/compi
 driver does; and the files CodeBreaker added (`x86cc.*`, `l2body.hpp`, `generated/`, the CMake files, and the replay tools in `subsystems/Build/src/build/replay`)
 are CodeBreaker's own. From 2026-12-27 on `front/output/own_code.*` (reads a function's tree) and `codegen/object/own_object.cpp` (writes its code to the object file)
 hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../codegen16`, which holds nothing of Open Watcom's.
+**Faults of the generator itself, corrected here** (each in a commit of its own, with a test; from 2026-12-28 on):
+`codegen/tree/treefold.cpp` (`FoldMod`): the rest of two constants without a sign was worked out with 64 bits, so that `(unsigned)-1 % 11` was that of a longer number.
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 

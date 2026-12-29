@@ -125,6 +125,25 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     }
 });
 
+// (Open Watcom's generator, which has the functions ours does not take, those with a huge variable too, worked out (unsigned)-1 % 11 with 64 bits)
+CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far of_int(void) { int v = -1; x = y; return (unsigned)v % 11; }\n"
+        "unsigned _far of_long(void) { long v = -1; x = y; return (unsigned)((unsigned long)v % 11); }\n"
+        "unsigned _far of_both(void) { int v = -1; x = y; return (unsigned)v % (unsigned)-3; }\n"
+        "int _far with_sign(void) { int v = -20; x = y; return v % 11; }\n"
+        "unsigned results[4] = { 1 };\nvoid _far start(void) {\n    results[0] = of_int();\n    results[1] = of_long();\n    results[2] = of_both();\n    results[3] = with_sign();\n}\n";
+    program.calls = {"of_int()", "of_long()", "of_both()", "with_sign()"};
+    const std::vector<std::uint16_t> right{8, 3, 2, 65527};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);
