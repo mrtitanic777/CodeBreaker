@@ -427,6 +427,20 @@ CB_TEST("verify.isolated16.an_interrupts_offset_is_told_with_the_segment_it_was_
     CB_CHECK_EQ(bx(0x83), "stack");   // (and ES)
 });
 
+// A place of the frame read through DS is another place in a DLL, and the same one in a program.
+CB_TEST("verify.isolated16.a_programs_frame_is_in_its_data_segment", [] {
+    auto t = std::make_shared<w16::Trace16>();
+    t->entry_regs.ds = 0x400;
+    t->entry_regs.ss = 0x330;
+    t->layout.data_base = 0x100000;
+    t->observed.mem_writes.push_back({.addr = w16::kStackBase + 0xFFC0, .size = 2, .n = 1});
+    t->observed.mem_reads.push_back({.addr = 0x100000 + 0xFFDA, .size = 2, .n = 2});
+    emulate::Run run;
+    run.raw = std::shared_ptr<const w16::Trace16>(t);
+    CB_CHECK(gate_print(run, false, 0, {}).frame_through_ds == 0xFFDA);
+    CB_CHECK(!gate_print(run, false, 0, {}, true).frame_through_ds.has_value());
+});
+
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     lanes::Vector16 v;
     v.args = {0x10, 0x20, 0xFFFF, 0x4, 0x99};
