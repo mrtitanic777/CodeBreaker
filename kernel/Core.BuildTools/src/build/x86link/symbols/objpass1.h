@@ -63,6 +63,7 @@ extern void             Set32BitMode(Link& link);
 extern void             Set16BitMode(Link& link);
 extern void             AllocateSegment(Link& link,  segnode *, const char *clname );
 extern void             AddSegment(Link& link,  segdata *, class_entry * );
+extern segdata          *CommonPlace( segdata * );
 extern class_entry      *DuplicateClass(Link& link,  class_entry *class_ );
 extern class_entry      *FindClass(Link& link,  section *, const char *, byte bits, bool iscode );
 extern seg_leader       *InitLeader(Link& link,  const char * );

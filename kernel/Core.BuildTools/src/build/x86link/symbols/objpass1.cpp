@@ -593,12 +593,25 @@ static void AddToLeader(Link& link,  seg_leader *seg, segdata *sdata )
         } else {
             sdata->isdead = true;
             RingAppend( &seg->pieces, sdata );
+            if( link.LikeLink && first->length < length && !first->isdead ) {   // (CodeBreaker: room for its data)
+                const virt_mem grown = AllocStg(link,  length );
+                CopyInfo( grown, first->u1.vm_ptr, first->length );
+                first->u1.vm_ptr = grown;
+            }
             first->length = length;
         }
     } else {    // it must be COMBINE_ADD or COMBINE_STACK
         RingAppend( &seg->pieces, sdata );
     }
     Ring2Append( &link.CurrMod->segs, sdata );
+}
+
+// CodeBreaker: the piece whose data is written out for all that lie over each other
+segdata *CommonPlace( segdata *sdata )
+{
+    segdata     *first = static_cast<segdata *>(RingFirst( sdata->u.leader->pieces ));
+
+    return( first->isdead || first->isuninit ? sdata : first );
 }
 
 static seg_leader *MakeNewLeader(Link& link,  segdata *sdata, class_entry *class_, seg_info_type info )

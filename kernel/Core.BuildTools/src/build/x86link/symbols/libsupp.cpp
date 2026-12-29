@@ -120,6 +120,54 @@ bool LibFind(Link& link,  const char *name, bool old_sym )
     return( false );
 }
 
+// CodeBreaker, OPTION LIKELINK: each library once through from its start for the names that are missing then, and again while something was taken.
+static bool TakeOnce(Link& link,  file_list *file )
+{
+    const symbol    *found;
+    unsigned long   first;
+    unsigned long   pos;
+    unsigned long   after = 0;
+    bool            taken = false;
+
+    for( ;; ) {
+        found = nullptr;
+        first = 0;
+        if( !CacheOpen(link,  file ) )
+            return( taken );
+        for( const symbol *sym = link.HeadSym; sym != nullptr; sym = sym->next ) {
+            if( (sym->info & (SYM_DEFINED | SYM_IS_ALTDEF)) != 0 || IS_SYM_WEAK_REF( sym ) )
+                continue;
+            if( !LibPosition(link,  file, sym->name.u.ptr, &pos ) || pos <= after )
+                continue;
+            if( found == nullptr || pos < first ) {
+                found = sym;
+                first = pos;
+            }
+        }
+        CacheClose(link,  file, 1 );
+        if( found == nullptr )
+            return( taken );
+        if( !SearchAndProcLibFile(link,  file, found->name.u.ptr ) )
+            return( taken );
+        taken = true;
+        after = first;
+    }
+}
+
+void TakeInLibraryOrder(Link& link)
+{
+    bool        taken;
+
+    do {
+        taken = false;
+        for( file_list *file = link.ObjLibFiles; file != nullptr; file = file->next ) {
+            while( (file->infile->status & INSTAT_IOERR) == 0 && TakeOnce(link,  file ) ) {
+                taken = true;
+            }
+        }
+    } while( taken );
+}
+
 bool ModNameCompare( const char *tname, const char *membname )
 /************************************************************/
 // check if a THEADR record name is equal to a library member name

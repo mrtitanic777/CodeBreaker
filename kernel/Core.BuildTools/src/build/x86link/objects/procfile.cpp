@@ -693,6 +693,9 @@ void ResolveUndefined(Link& link)
 #endif
     link.CurrSect = link.Root;
     ResolveVFExtdefs(link);
+    if( link.LikeLink ) {
+        TakeInLibraryOrder(link);
+    }
     do {
         link.LinkState &= ~LS_LIBRARIES_ADDED;
         for( file = link.ObjLibFiles; file != nullptr; file = file->next ) {
