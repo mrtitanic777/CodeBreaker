@@ -745,7 +745,7 @@ if(NOT WIN32)
   endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/front/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"

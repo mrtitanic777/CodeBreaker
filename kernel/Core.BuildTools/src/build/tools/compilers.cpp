@@ -52,6 +52,7 @@ const Program& tool_of(Compiler wanted) {
 bool available() { return true; }
 
 std::string_view compilers_identity() { return CB_X86CC_IDENTITY; }
+std::string_view own_compiler_identity() { return CB_OWN_COMPILER_IDENTITY; }
 
 Run compile(Compiler wanted, const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment,
             BodySource* bodies) {

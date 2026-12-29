@@ -17,6 +17,7 @@ typedef struct CbBuildInfo {
     uint32_t size;         /* the caller sets sizeof(CbBuildInfo) */
     uint32_t isAvailable;  /* 0: this system's kernel has no compilers and no linker */
     char compilers[72];    /* a hash of what the compilers are made of: an object is made again when it changes */
+    char ownCompiler[72];  /* the same of WinCompiler's own (CB_COMPILER_OWN_16 and _32) */
 } CbBuildInfo;
 
 #define CB_TOOL_OUTPUT ((uint32_t)1) /* what the program writes to its standard output */
@@ -63,6 +64,10 @@ typedef struct CbToolRun {
    finished. */
 #define CB_COMPILER_I86 ((uint32_t)16)
 #define CB_COMPILER_I386 ((uint32_t)32)
+/* WinCompiler's own compiler, for 16-bit and for 32-bit code. It takes the switches of Microsoft's cl, finds <...> in the folders
+   of the variable INCLUDE, and reads and writes files on the disk alone: no `files`, no `wrote`, no bodies. */
+#define CB_COMPILER_OWN_16 ((uint32_t)116)
+#define CB_COMPILER_OWN_32 ((uint32_t)132)
 
 /* `next`: what the text has after a statement: 0 another statement, 1 `else`, 2 the block's `}`, 3 a do's `while`. */
 enum {
