@@ -127,7 +127,7 @@ Expression* Expressions::text(std::string bytes, bool is_wide, Position at) {
 }
 
 Expression* Expressions::reference(Declaration* declaration, Position at) {
-    declaration->is_used = true;
+    if (!only_measures_ || !FunctionDeclaration::is(declaration->kind)) declaration->is_used = true;
     if (const auto* e = as<EnumeratorDeclaration>(declaration)) return integer(unit_.target.is_cpp() ? static_cast<const Type*>(e->of->type) : unit_.types.basic(TypeKind::Int), static_cast<std::uint64_t>(e->value), at);
     const auto* v = as<ValueDeclaration>(declaration);
     if (v == nullptr) return error(at);

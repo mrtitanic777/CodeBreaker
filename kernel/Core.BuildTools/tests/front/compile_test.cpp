@@ -237,6 +237,32 @@ int f(int a, spot *p) {
     for (const std::string& part : {std::string(".debug$S"), std::string(".debug$T"), std::string("\x05given", 6), std::string("\x01s", 2)}) CB_CHECK(s.find(part) != std::string::npos);
 });
 
+// What stands alone and has no value anybody wants makes no code.
+CB_TEST("front_compile.a_place_alone_as_a_statement", [] {
+    const std::string source = R"(int arr[4]; int f(void);
+int g(int n) { SOME for (START n; n--;) ; return n; }
+)";
+    const auto code = [&](const std::string& some, const std::string& start) {
+        std::string s = source;
+        s.replace(s.find("SOME"), 4, some);
+        s.replace(s.find("START"), 5, start);
+        const Done d = run({"/c", "/AM", "a.c"}, {{"a.c", s}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return bodies(records(d.written.at("a.obj")), 0xA0).at(0);
+    };
+    CB_CHECK(code("\"text\"; arr; f; (void)\"other\";", "\"start\",") == code("", ""));
+});
+
+// Debug information is no use of a constant that nothing else names.
+CB_TEST("front_compile.unused_constants_and_a_debugger", [] {
+    const auto size = [](const std::string& name) {
+        const Done d = run({"/c", "/AM", name, "a.cpp"}, {{"a.cpp", "static const int lonely = 5; const long used = 7; const long *p = &used;\nint f() { return 1; }\n"}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return bodies(records(d.written.at("a.obj")), 0xA0);
+    };
+    CB_CHECK(size("/Z7") == size("/W3"));
+});
+
 // The linker stops reading a file on its first way at a mark, which may not stand before what it has to see then.
 CB_TEST("front_compile.the_end_of_the_first_pass", [] {
     const std::map<std::string, std::string> files{{"a.c", "int f(int a) { return a; }\n"}};
@@ -340,4 +366,37 @@ CB_TEST("front_compile.macros_that_are_there_already", [] {
     CB_CHECK(is_defined("M_I86TM", {"/AT"}, Machine::Bits16) && is_defined("M_I86SM", {"/AT"}, Machine::Bits16));
     CB_CHECK(is_defined("_M_I86SM", {"/AT", "/Za"}, Machine::Bits16) && !is_defined("M_I86SM", {"/AT", "/Za"}, Machine::Bits16));
     CB_CHECK(!is_defined("M_I86TM", {}, Machine::Bits16));
+});
+
+// A static or inline function nobody names is left out; one named by a function that is left out, or by itself, is not.
+CB_TEST("front_compile.unused_static_functions", [] {
+    const std::string source = "extern int ext(int);\nstatic int alone(int a) { return ext(a); }\nstatic int sized(int a) { return ext(a + 1); }\n"
+                               "static int self(int a) { return a ? self(a - 1) : 2; }\nstatic int leaf(int a) { return ext(a); }\nstatic int over(int a) { return leaf(a); }\n"
+                               "static int never(int a) { return ext(a); }\nstatic int tabled(int a) { return ext(a); }\nint (*table[])(int) = { tabled };\n"
+                               "__inline int in_place(int a) { return ext(a); }\nint main() { if (0) never(1); return sizeof(sized(1)); }\n";
+    const Done made = run({"/c", "/W4", "/Zi", "a.c"}, {{"a.c", source}});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto removed = [&](const std::string& name) { return made.out.find("'" + name + "' : unreferenced") != std::string::npos; };
+    CB_CHECK(removed("alone") && removed("sized") && removed("over") && removed("in_place"));
+    CB_CHECK(made.out.find("a.c(12) : warning C4505: 'alone'") != std::string::npos);
+    CB_CHECK(!removed("self") && !removed("leaf") && !removed("never") && !removed("tabled") && !removed("main"));
+});
+
+// (Microsoft's compilers do not take it either.)
+CB_TEST("front_compile.a_static_function_is_not_exported", [] {
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __export f() { return 1; }"}}).out.find("C2201") != std::string::npos);
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __declspec(dllexport) f() { return 1; }"}}, Machine::Bits32).out.find("C2201") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "int __export f() { return 1; }"}}).exit_code, 0);
+});
+
+// Data stays whether it is used or not; what only a function that is left out names stays, its strings do not.
+CB_TEST("front_compile.unused_static_data", [] {
+    const std::string source = "extern int ext(int);\nstatic int unused = 0x3344;\nstatic int inside = 0x5566;\nstatic char text[] = \"KEPT\";\n"
+                               "static int dead() { static int own = 0x7788; ext((int)\"GONE\"); return own + inside; }\nint main() { return 0; }\n";
+    const auto holds = [&](const char* file, const std::string& s) {
+        const Done made = run({"/c", file}, {{"a.c", source}});
+        const auto at = made.written.find("a.obj");
+        return at != made.written.end() && std::string(at->second.begin(), at->second.end()).find(s) != std::string::npos;
+    };
+    CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
 });

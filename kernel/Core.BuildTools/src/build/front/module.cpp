@@ -70,9 +70,19 @@ public:
             debug_.emplace(unit_, options_.object, [this](const std::string& name) { return named_section(name, false); });
             find_statics();
         }
+        std::vector<const VariableDeclaration*> waiting;    // made when something names them
         for (const ValueDeclaration* d : unit_.defined) {
             if (const auto* f = as<FunctionDeclaration>(d)) function(*f);
-            else if (const auto* v = as<VariableDeclaration>(d)) variable(*v);
+            else if (const auto* v = as<VariableDeclaration>(d); is_left_out_unused(*v)) waiting.push_back(v);
+            else variable(*v);
+        }
+        for (bool more = true; more;) {
+            more = false;
+            for (const VariableDeclaration*& v : waiting) {
+                if (v == nullptr || !symbols_.contains(v)) continue;
+                variable(*std::exchange(v, nullptr));
+                more = true;
+            }
         }
         for (const auto& [number, d] : in_order_) {
             const ObjectSymbol& s = out_.symbols[static_cast<std::size_t>(number)];
@@ -182,6 +192,24 @@ private:
         if (d->attributes.is_export) out_.exports.push_back(number);
     }
 
+    static bool is_constant(QualifiedType type) {
+        bool is_const = type.qualifiers.is_const;
+        while (const auto* const a = as<ArrayType>(type.type)) {
+            type = a->element;
+            is_const |= type.qualifiers.is_const;
+        }
+        return is_const;
+    }
+
+    // Every variable is made, named or not, but for the constants of C++ that are this file's own: those only where one is asked for in
+    // memory, not where its value was put in its place. (Measured with 1.52c, 2.0 and 4.0.)
+    bool is_left_out_unused(const VariableDeclaration& v) const {
+        return unit_.target.is_cpp() && v.storage == Storage::Static && v.initializer != nullptr && !v.is_implicit && !v.attributes.is_export && is_constant(v.type) && segment_given(v) == nullptr;
+    }
+
+    // (to be told of does not count as being named)
+    bool is_there(const VariableDeclaration& v) const { return !is_left_out_unused(v) || symbols_.contains(&v); }
+
     // ---- functions
     void function(const FunctionDeclaration& f) {
         const int in = f.segment != nullptr ? named_section(*f.segment, true) : code_;
@@ -269,7 +297,8 @@ private:
         d.symbol = symbol_of(&f);
         d.size = static_cast<std::uint32_t>(size);
         if (const auto known = statics_.find(f.body->scope); known != statics_.end())
-            for (const VariableDeclaration* v : known->second) d.statics.push_back({v, symbol_of(v)});
+            for (const VariableDeclaration* v : known->second)
+                if (is_there(*v)) d.statics.push_back({v, symbol_of(v)});
         return d;
     }
     // The variables in the order they were met: the parameters first.
@@ -316,7 +345,7 @@ private:
         for (const ValueDeclaration* d : unit_.defined) {
             // (the compiler's own names begin with a mark of theirs)
             const auto* v = as<VariableDeclaration>(d);
-            if (v != nullptr && !v->is_local && v->name != nullptr && !v->name->starts_with('?') && !v->name->starts_with('$')) debug_->variable(*v, symbol_of(v));
+            if (v != nullptr && !v->is_local && v->name != nullptr && !v->name->starts_with('?') && !v->name->starts_with('$') && is_there(*v)) debug_->variable(*v, symbol_of(v));
         }
         CodeView::Parts made = debug_->finish();
         const auto put = [&](std::string_view name, std::string_view class_name, CodeView::Part& part) {
@@ -508,11 +537,10 @@ private:
                 return;
             }
         }
-        const bool is_constant = v.type.qualifiers.is_const || (v.type->kind == TypeKind::Array && static_cast<const ArrayType*>(v.type.type)->element.qualifiers.is_const);
         int in = given != nullptr ? (*given == "_CODE" ? code_now_ < 0 ? code_ : code_now_ : named_section(*given, false))
                        : is_thread ? section(".tls$", "", Section::Kind::Data, 8, false)
                        : far ? far_data()
-                       : is_constant && (is_static || !is_16_) ? constants_
+                       : is_constant(v.type) && (is_static || !is_16_) ? constants_
                                                                : data_;
         if (is_common) in = common_section(in, static_cast<int>(alignment_of(v)));
         // The bytes are made apart: the texts its value names come before it.

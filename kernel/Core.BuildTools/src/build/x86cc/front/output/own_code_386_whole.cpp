@@ -428,6 +428,7 @@ private:
         f_.old_handler = front_.cgen.OwnVersion < 900;
         f_.exact_floats = front_.cvars.CompFlags.op_switch_used;
         f_.favour_size = ( front_.cvars.TargetSwitches & CGSW_X86_MSVC_SIZE ) != 0;
+        f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;      // (-oh)
         f_.routine = [this]( const char* id ) { return( routine( id ) ); };
         f_.number = [this]( double value, bool single ) { return( number( value, single ) ); };
         int at = 0, in_registers = 0;
