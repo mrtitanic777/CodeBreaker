@@ -482,7 +482,9 @@ Statement* Parser::parse_assembly() {
         Declaration* d = find(t.text);
         if (d == nullptr) d = label_of_assembly(t);
         const auto* of = as<ValueDeclaration>(d);
-        record = of != nullptr ? of->type : QualifiedType{};
+        const auto* name = as<TypedefDeclaration>(d);
+        const auto* record_of = as<ClassDeclaration>(d);
+        record = of != nullptr ? of->type : name != nullptr ? name->type : record_of != nullptr ? QualifiedType{record_of->type} : QualifiedType{};
         d->is_used = true;
         if (auto* v = as<VariableDeclaration>(d)) v->has_address_taken = true;
         line.uses.push_back({first, static_cast<std::uint32_t>(line.text.size()), d});

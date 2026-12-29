@@ -99,7 +99,8 @@ CB_TEST("front_preprocessor.lines_comments_and_pragmas", [] {
     CB_CHECK_EQ(read("ab\\\r\ncd __LINE__\n__LINE__").text, "abcd 2 3");
     CB_CHECK_EQ(read("#define N 1\n#pragma pack(N)\nx").text, "#pragma pack ( 1 ) x");
     CB_CHECK_EQ(read("a <<= b->c ... :>").text, "a <<= b -> c ... :>");
-    CB_CHECK_EQ(read("x\n#error no way  \n").said.at(0), "a.c(2) : fatal error C1189: #error :  no way");
+    CB_CHECK_EQ(read("x\n#error no way  \n").said.at(0), "a.c(2) : error C2189: #error :  no way");
+    CB_CHECK_EQ(read("#error one\n#error two\n").said.size(), 2u);
     CB_CHECK_EQ(read("#pragma warning(disable: 4005)\n#define A 1\n#define A 2\n").said.size(), std::size_t{0});
     CB_CHECK_EQ(read("#define A 1\n#define A 2\n").said.size(), std::size_t{1});
 });

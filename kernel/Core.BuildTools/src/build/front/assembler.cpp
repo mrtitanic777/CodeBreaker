@@ -87,7 +87,7 @@ struct Word {
 
 class OperandReader {
 public:
-    OperandReader(const Unit& unit, const std::vector<Word>& words, std::size_t from) : types_(unit.types), is_16_(unit.target.is_16()), words_(words), at_(from) {}
+    OperandReader(const Unit& unit, const std::vector<Word>& words, std::size_t from) : types_(unit.types), is_16_(unit.target.is_16()), target_(unit.target), words_(words), at_(from) {}
 
     bool at_end() const { return peek().kind == Word::Kind::End; }
     bool accept(std::string_view mark) {
@@ -270,16 +270,35 @@ private:
         const std::string what = words_[at_++].text;
         const Word& name = words_[at_];
         QualifiedType t;
-        if (const auto* v = as<VariableDeclaration>(name.declaration)) t = v->type;
-        else if (const auto* f = as<FieldDeclaration>(name.declaration)) t = f->type;
+        Operand o;
+        if (const auto* v = as<ValueDeclaration>(name.declaration)) t = v->type;
         else if (const auto* d = as<TypedefDeclaration>(name.declaration)) t = d->type;
+        else if (const auto* c = as<ClassDeclaration>(name.declaration); c != nullptr && c->is_defined) t.type = c->type;
+        else if (const auto* e = as<EnumDeclaration>(name.declaration)) t.type = e->type;
         else throw Wrong{2400, "inline assembler syntax error; found '" + name.text + "'"};
         ++at_;
-        const std::int64_t whole = types_.size_of(t);
-        while (const auto* a = as<ArrayType>(t.type)) t = a->element;
-        const std::int64_t one = std::max<std::int64_t>(types_.size_of(t), 1);
-        Operand o;
-        o.number = what == "size" ? whole : what == "type" ? one : whole / one;
+        if (t->is_function()) {
+            o.number = what == "size" ? (!is_16_ || target_.of_code(static_cast<const FunctionType*>(t.type)->distance) == Distance::Far ? 4 : 2) : what == "type" ? -1 : 1;
+        } else {
+            const std::int64_t whole = types_.size_of(t);
+            while (const auto* a = as<ArrayType>(t.type)) t = a->element;
+            const std::int64_t one = std::max<std::int64_t>(types_.size_of(t), 1);
+            o.number = what == "size" ? whole : what == "type" ? one : whole / one;
+        }
+        // (Microsoft's adds what stands behind the name: SIZE r.b is the size of r and where b is in it)
+        while (is_mark(".") || is_mark("[")) {
+            if (accept("[")) {
+                const Operand n = within_brackets();
+                if (!n.is_known()) throw Wrong{2425, "'[' : non-constant expression"};
+                o.number += n.number;
+                continue;
+            }
+            ++at_;
+            const auto* f = as<FieldDeclaration>(words_[at_].declaration);
+            if (f == nullptr || f->is_bit_field) throw Wrong{2411, "'" + words_[at_].text + "' : identifier is not a legal struct/union member name"};
+            ++at_;
+            o.number += f->offset;
+        }
         return o;
     }
 
@@ -409,6 +428,7 @@ private:
 
     const TypeTable& types_;
     const bool is_16_;
+    const Target& target_;
     const std::vector<Word>& words_;
     std::size_t at_;
 };
