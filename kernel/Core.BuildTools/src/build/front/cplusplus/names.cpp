@@ -536,8 +536,8 @@ std::string virtual_base_table_name(const Name& owner, const std::vector<Name>& 
     return table_name("8", '7', owner, path, compiler, reach);
 }
 
-std::string virtual_call_name(std::uint32_t offset, bool far_call, bool far_self) {
-    return "??_9@$B" + number(offset) + (far_call && far_self ? "H" : far_call ? "E" : far_self ? "D" : "A");
+std::string virtual_call_name(std::uint32_t offset, bool far_call, bool far_self, bool far_table) {
+    return "??_9@$B" + number(offset) + later('A', (far_call ? 4 : 0) + (far_self ? 2 : 0) + (far_table ? 1 : 0));
 }
 
 std::string kept_type_name(const TypeRef& type, Compiler compiler) {

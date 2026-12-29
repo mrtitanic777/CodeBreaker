@@ -121,6 +121,19 @@ Expression* Lowering::address_in(FunctionDeclaration& f, const Type* as) {
 
 // ---- the tables of a class
 
+// A far one is out of the way of the program's near data.
+void Lowering::place_table(VariableDeclaration& table, Distance distance) const {
+    if (!unit_.target.is_16()) return;
+    const bool is_near = unit_.target.of_data(distance) == Distance::Near;
+    table.type.qualifiers.distance = is_near ? Distance::Near : Distance::Far;
+}
+
+const Type* Lowering::pointer_to_table(const Type* entry, Distance distance) {
+    Qualifiers there;
+    there.distance = distance;
+    return c_.pointer_to({entry, there});
+}
+
 VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const VirtualTable& t) {
     const std::string name = names_.virtual_table(c, t.name);
     if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
@@ -131,6 +144,7 @@ VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const Vi
     v->attributes.is_export = c.attributes.is_export;
     v->type = unit_.types.array_of(static_cast<const ArrayType*>(v->type.type)->element,
                                    static_cast<std::uint32_t>(t.entries.size()));
+    place_table(*v, t.distance);
     own_data_[name] = v;
     std::vector<Expression*> values;
     for (const VirtualEntry& e : t.entries) {
@@ -161,6 +175,7 @@ VariableDeclaration* Lowering::virtual_base_table(const ClassDeclaration& c, con
     std::vector<Expression*> values;
     for (const std::int32_t e : t.entries) values.push_back(c_.number(e));
     VariableDeclaration* const v = table(name, c_.word(), values);
+    place_table(*v, t.distance);
     v->attributes.is_export = c.attributes.is_export;
     own_data_[name] = v;
     made_.push_back(v);
@@ -202,24 +217,31 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
     return f;
 }
 
-// The objects of a far class lie in the far heap when that of the program is near: a pair of functions of its own in
-// the library, which only the pointer tells from the usual ones.
+// What is far lies in the far heap when that of the program is near, and what is near in the near one when that of the
+// program is far: a pair of functions of its own in the library, which only the pointer tells from the usual ones. A
+// word beside the type goes before that of its class.
 FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclaration& f) {
-    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
-    const ClassDeclaration* const c = class_of(type);
-    const bool is_far =
-        unit_.target.is_16() && !unit_.target.far_data() && c != nullptr && c->distance == Distance::Far;
-    if (!is_far || f.of != nullptr || f.function_type()->parameters.size() != 1) return f;
-    FunctionDeclaration*& known = own_functions_[f.op == Operator::New ? "far operator new" : "far operator delete"];
+    if (!unit_.target.is_16() || f.of != nullptr || f.function_type()->parameters.size() != 1) return f;
+    Distance distance = type.qualifiers.distance;
+    while (const auto* const a = as<ArrayType>(type.type)) {
+        type = a->element;
+        if (distance == Distance::Default) distance = type.qualifiers.distance;
+    }
+    if (const ClassDeclaration* const c = class_of(type); c != nullptr && distance == Distance::Default)
+        distance = c->distance;
+    const bool is_near = unit_.target.of_data(distance) == Distance::Near;
+    if (is_near != unit_.target.far_data()) return f;
+    FunctionDeclaration*& known =
+        own_functions_[f.op == Operator::New ? "operator new elsewhere" : "operator delete elsewhere"];
     if (known != nullptr) return *known;
     known = unit_.arena.make<FunctionDeclaration>(f);
     known->is_defined = false;
     known->body = nullptr;
     known->link_name = nullptr;
     known->order = c_.next_order();
-    Qualifiers far_away;
-    far_away.distance = Distance::Far;
-    const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), far_away});
+    Qualifiers elsewhere;
+    elsewhere.distance = is_near ? Distance::Near : Distance::Far;
+    const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), elsewhere});
     FunctionType changed = *f.function_type();
     (f.op == Operator::New ? changed.result : changed.parameters.front()) = memory;
     known->type = unit_.types.function(changed);
@@ -571,8 +593,11 @@ Expression* Lowering::virtual_call(const FunctionDeclaration& function, const Ty
     const std::uint32_t offset = virtual_call_offset(function, unit_.target).value_or(0);
     const bool is_16 = unit_.target.is_16();
     const bool far_call = is_16 && unit_.target.of_code(function.function_type()->distance) == Distance::Far;
-    const bool far_self = is_16 && unit_.target.far_data();
-    const std::string name = decorated::virtual_call_name(offset, far_call, far_self);
+    const auto is_far = [&](Distance d) { return is_16 && unit_.target.of_data(d) != Distance::Near; };
+    const Distance own = function.function_type()->of_this.distance;
+    const bool far_self = is_far(own != Distance::Default ? own : function.of->distance);
+    const bool far_table = is_far(table_distance(function));
+    const std::string name = decorated::virtual_call_name(offset, far_call, far_self, far_table);
     VariableDeclaration*& known = own_data_[name];
     if (known == nullptr) {
         // It jumps with the arguments as they are, which no function in C can do: the instructions themselves.
@@ -586,10 +611,9 @@ Expression* Lowering::virtual_call(const FunctionDeclaration& function, const Ty
             const int self = far_call ? 4 : 2;
             add({0x8B, 0xDC});                               // mov bx, sp
             add({0x36, far_self ? 0xC4 : 0x8B, 0x5F, self}); // les or mov bx, ss:[bx + self]
-            if (far_self)
-                add({0x26, 0xC4, 0x1F, 0x26}); // les bx, es:[bx]; and es: again
-            else
-                add({0x8B, 0x1F});                                            // mov bx, [bx]
+            if (far_self) add({0x26});                       // es:
+            add({far_table ? 0xC4 : 0x8B, 0x1F});            // les or mov bx, [bx]
+            if (far_table) add({0x26});
             add({0xFF, (far_call ? 0x6F : 0x67) + (is_short ? 0x00 : 0x40)}); // jmp [bx + offset]
         }
         for (int n = 0; n < (is_short ? 1 : is_16 ? 2 : 4); ++n) add({static_cast<int>(offset >> 8 * n & 0xFF)});

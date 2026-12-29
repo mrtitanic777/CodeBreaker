@@ -1,6 +1,7 @@
 #include "build/front/module.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cmath>
@@ -89,6 +90,7 @@ public:
             if (s.is_local && s.kind == ObjectSymbol::Kind::External && !failed_.contains(d))
                 unit_.diagnostics.error(d->at, 2129, "static function '" + *d->name + "' declared but not defined");
         }
+        if (unit_.registered_ends != 0) room_for_ends();
         if (has_floats_ && unit_.target.asks_for_floats) external("__fltused", false);      // (the library's printf and the like know floating numbers then)
         out_.is_32 = !is_16_;
         if (debug_) debug_sections();
@@ -155,12 +157,23 @@ private:
             zero_ = section(".bss", "", Section::Kind::Zero, 8, false);
         }
     }
+    // The table _fatexit writes to is put together from all object files: a far address for each call. Without it there is room for 32.
+    // (1.52c takes the other table in the medium and the compact model, and its programs forget what comes after the 32nd)
+    void room_for_ends() {
+        const bool far = unit_.target.far_code();
+        for (const std::string_view name : far ? std::array{"XOB", "XO", "XOE"} : std::array{"XOFB", "XOF", "XOFE"}) section(name, "BSS", Section::Kind::Zero, 2, false);
+        at(section(far ? "XO" : "XOF", "BSS", Section::Kind::Zero, 2, false)).zeros += 4 * unit_.registered_ends;
+    }
     int named_section(std::string_view name, bool is_code) {
         if (name == "_CODE") return code_;
         if (name == "_DATA") return data_;
         if (name == "_CONST" || name == "CONST") return constants_;
-        // (the start-up code's tables of constructors: a program's own, and those of `#pragma init_seg(lib)` and `(compiler)`)
-        if (is_16_ && (name == "XIFU" || name == "XIFL" || name == "XIFM")) return section(name, "DATA", Section::Kind::Data, 2, true);
+        // The start-up code's tables of constructors: a program's own, and those of `#pragma init_seg(lib)` and `(compiler)`. They stand between two
+        // marks, and all five are named in their order: LINK keeps the order it first sees, and the library's marks may come later.
+        if (is_16_ && (name == "XIFU" || name == "XIFL" || name == "XIFM")) {
+            for (const std::string_view each : {"XIFCB", "XIFU", "XIFL", "XIFM", "XIFCE"}) section(each, "DATA", Section::Kind::Data, 2, false);
+            return section(name, "DATA", Section::Kind::Data, 2, false);
+        }
         if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
         if (unit_.target.in_omf) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
         const bool is_table = name.starts_with(".xdata");     // (of exceptions: nobody writes there)
