@@ -426,13 +426,14 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     CB_CHECK_EQ(compile_c(Bits::Sixteen, {"/c", "/nologo", "a.c"}, f.path).exit_code, 0);
     const auto said = [&](const std::string& options) { return link_c(Bits::Sixteen, {"/NOLOGO", options, "/NOD", "a,a.exe,nul,;"}, f.path).out; };
     CB_CHECK(said("/EXEPACK").find("LINK : warning: /EXEPACK : not done by this linker: the program is not packed\n") != std::string::npos);
-    CB_CHECK(said("/CO").find("LINK : warning: /CO : not done by this linker: the program has no debug information\n") != std::string::npos);
+    CB_CHECK(said("/CO").find("not done") == std::string::npos);
     CB_CHECK(said("/BATCH").find("not done") == std::string::npos);
     CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
     // (a .res is an object file to it)
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
 });
 
+// (measured with 1.52c: it makes far what it stands directly before)
 CB_TEST("front_link._export_is_far_in_16_bits", [] {
     const Folder f("export-16");
     const auto returns_far = [&](const std::string& source) {

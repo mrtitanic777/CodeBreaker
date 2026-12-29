@@ -114,6 +114,7 @@ public:
         stack_ = link.stack;
         map_ = link.map;
         is_exact_ = !link.is_called_itself;     // (cl gives it /NOIGNORECASE)
+        out_.has_debug_information = command_.symbols || command_.line_numbers;      // (and /CODEVIEW)
         for (const std::string& a : link.arguments) argument(a);
         definitions_ = !link.definitions.empty() ? link.definitions : definitions_;
         std::ranges::copy(link.system_libraries, std::back_inserter(libraries_));
@@ -176,6 +177,7 @@ public:
             for (const auto& s : segments_)
                 if (upper_case(s.name) != "_DATA") d.push_back("segment " + in_marks(s.name) + " " + (s.is_code ? in_full(s.attributes, code_, "nonshared") : in_full(s.attributes, data_, shared)));
         }
+        if (out_.has_debug_information) d.push_back("debug codeview all");
         if (is_windows && !has_description_) d.push_back("option description " + in_marks(base_name(out_.program) + ".exe"));
         if (!order_.empty()) {
             d.push_back("order clname CODE" + order_);
@@ -279,6 +281,7 @@ private:
             more_.emplace_back("option packcode=0");
         }
         else if (option == "PACKDATA" && !value.empty()) more_.push_back("option packdata=" + std::to_string(number()));
+        else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
         else if (is_beyond(option)) error(1002, given + " : not done by this linker");
@@ -287,7 +290,6 @@ private:
     // Options the program runs without, but whose work is not there afterwards.
     static std::string_view what_is_missing(std::string_view option) {
         if (option == "EXEPACK") return "the program is not packed";
-        if (option == "CODEVIEW" || option == "CO") return "the program has no debug information";
         if (option == "LINENUMBERS") return "the map has no line numbers";
         if (option == "PMTYPE") return "the program is marked as one for windows";
         return {};
