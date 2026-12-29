@@ -11,6 +11,8 @@
 #include <system_error>
 #include <utility>
 
+#include "build/front/archive.hpp"
+
 namespace cb::build::front {
 namespace {
 
@@ -640,21 +642,6 @@ SmallObject imported(const std::string& symbol, const std::string& external, std
     return o;
 }
 
-void put_member(Bytes& to, std::string name, const Bytes& bytes) {
-    const auto field = [&](std::string s, std::size_t size) {
-        s.resize(size, ' ');
-        put(to, s);
-    };
-    if (to.size() % 2 != 0) to.push_back('\n');
-    field(std::move(name), 16);
-    field("0", 12);
-    field("", 12);
-    field("0", 8);
-    field(std::to_string(bytes.size()), 10);
-    put(to, "`\n");
-    to.insert(to.end(), bytes.begin(), bytes.end());
-}
-
 }  // namespace
 
 std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text) {
@@ -706,8 +693,9 @@ LinkPlan plan_link(const CommandLine& command, const std::vector<std::string>& o
 
 std::vector<std::uint8_t> import_library(std::string_view list, int version) {
     const TableNames table{version < 1000};
-    std::vector<SmallObject> members;
+    std::vector<ArchiveMember> members;
     std::string dll;
+    const auto add = [&](const SmallObject& o) { members.push_back({dll, o.bytes(), o.names()}); };
     while (!list.empty()) {
         const std::size_t end = std::min(list.find('\n'), list.size());
         const std::string_view line = list.substr(0, end);
@@ -723,62 +711,14 @@ std::vector<std::uint8_t> import_library(std::string_view list, int version) {
         const std::string stem = base_name(parts[1]);
         if (dll.empty()) {
             dll = parts[1];
-            members = {descriptor(dll, stem, table), last_descriptor(table), end_of_lists(stem)};
+            add(descriptor(dll, stem, table));
+            add(last_descriptor(table));
+            add(end_of_lists(stem));
         }
         const std::string_view number = line.substr(std::min(line.rfind('.'), line.size() - 1) + 1);
-        members.push_back(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem, table));
+        add(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem, table));
     }
-    if (members.empty()) return {};
-
-    // Two indexes stand first: by the members' order with the high byte first, and by the names' order with the low byte first.
-    std::vector<std::pair<std::string, std::size_t>> names;
-    std::size_t size_of_names = 0;
-    for (std::size_t i = 0; i < members.size(); ++i)
-        for (const std::string& n : members[i].names()) {
-            names.emplace_back(n, i);
-            size_of_names += n.size() + 1;
-        }
-    const auto even = [](std::size_t n) { return n + n % 2; };
-    constexpr std::size_t kHeader = 60;
-    const bool is_long = dll.size() > 15;
-    const std::size_t first = 4 + 4 * names.size() + size_of_names, second = 8 + 4 * members.size() + 2 * names.size() + size_of_names;
-    std::size_t at = 8 + kHeader + even(first) + kHeader + even(second) + (is_long ? kHeader + even(dll.size() + 1) : 0);
-    std::vector<std::uint32_t> places;
-    for (const SmallObject& m : members) {
-        places.push_back(static_cast<std::uint32_t>(at));
-        at += kHeader + even(m.bytes().size());
-    }
-    const auto high_first = [](Bytes& to, std::uint32_t v) {
-        for (int i = 24; i >= 0; i -= 8) to.push_back(static_cast<std::uint8_t>(v >> i));
-    };
-    Bytes by_member, by_name;
-    high_first(by_member, static_cast<std::uint32_t>(names.size()));
-    for (const auto& [name, member] : names) high_first(by_member, places[member]);
-    const auto put_names = [&](Bytes& to) {
-        for (const auto& [name, member] : names) {
-            put(to, name);
-            to.push_back(0);
-        }
-    };
-    put_names(by_member);
-    std::ranges::sort(names);
-    put(by_name, static_cast<std::uint32_t>(places.size()), 4);
-    for (const std::uint32_t p : places) put(by_name, p, 4);
-    put(by_name, static_cast<std::uint32_t>(names.size()), 4);
-    for (const auto& [name, member] : names) put(by_name, static_cast<std::uint32_t>(member + 1), 2);
-    put_names(by_name);
-
-    Bytes out;
-    put(out, "!<arch>\n");
-    put_member(out, "/", by_member);
-    put_member(out, "/", by_name);
-    if (is_long) {
-        Bytes name(dll.begin(), dll.end());
-        name.push_back(0);
-        put_member(out, "//", name);
-    }
-    for (const SmallObject& m : members) put_member(out, is_long ? "/0" : dll + "/", m.bytes());
-    return out;
+    return members.empty() ? std::vector<std::uint8_t>() : make_archive(members);
 }
 
 }  // namespace cb::build::front

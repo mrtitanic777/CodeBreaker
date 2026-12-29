@@ -417,6 +417,9 @@ void frame_helper_calls_as_enter(Bytes& code);
 // Microsoft C's far stack probe (_aFchkstk), called with the size of a function's locals in AX: `pop bx / pop dx / inc ax / and al, FEh / sub ax, sp
 // / jae / neg ax / ... / mov sp, ax / push dx / push bx / retf` -- it makes the room itself.
 bool is_stack_probe(ByteView code, std::int64_t at);
+// Is the function at `at` the setjmp of Microsoft C's 16-bit library, of any memory model? By its instructions: BP as it came in, DI, SI and SP
+// are kept one behind the other through its argument.
+bool is_setjmp(ByteView code, std::int64_t at);
 // Each `mov ax, N / call far probe` of a code segment written as what it does, `sub sp, N / xor ax, ax / nop x 2` (`segment`: the bytes behind a selector;
 // empty when there is none; AX holds a piece of the stack's address after it, no value of the program's). A decompiler that does not know that a callee moves SP lays every later push over the locals.
 void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uint16_t)>& segment);

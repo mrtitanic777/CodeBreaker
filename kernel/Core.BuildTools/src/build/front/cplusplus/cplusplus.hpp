@@ -99,6 +99,7 @@ private:
                       std::size_t ahead) const override; // the ( behind a type there: T(5), not T (*)(int)
     void read_operator(Parser& p, Declarator& d);
     void read_bases(Parser& p, ClassDeclaration& c);
+    void take_distance_of_bases(ClassDeclaration& c);
     void read_class(Parser& p, ClassDeclaration& c);
     void read_member(Parser& p, ClassDeclaration& c, Access access);
     void read_friend(Parser& p, ClassDeclaration& c);

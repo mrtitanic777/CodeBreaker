@@ -91,6 +91,13 @@ private:
         return goes_on;
     }
 
+    // The body of a loop. One that is come to only inside, by a goto, a case or a handler, begins again when its end is come to and the test does not end it.
+    bool repeated(const Statement* body, bool live, std::optional<bool> known, Around& loop) {
+        bool again = inside(body, live, loop) || loop.continues;
+        if (again && !live && known != false) again = inside(body, true, loop) || loop.continues;
+        return again;
+    }
+
     bool parts(const Statement* s, bool live) {
         switch (s->kind) {
         case StatementKind::Compound:
@@ -107,21 +114,22 @@ private:
             const auto* w = static_cast<const WhileStatement*>(s);
             const auto known = truth(w->test);
             Around loop{.is_loop = true};
-            const bool again = inside(w->body, live && known != false, loop) || loop.continues;
+            const bool again = repeated(w->body, live && known != false, known, loop);
             return loop.is_left || ((live || again) && known != true);
         }
         case StatementKind::DoWhile: {
             const auto* w = static_cast<const WhileStatement*>(s);
             Around loop{.is_loop = true};
-            const bool again = inside(w->body, live, loop) || loop.continues;
-            return loop.is_left || (again && truth(w->test) != true);
+            const auto known = truth(w->test);
+            const bool again = repeated(w->body, live, known, loop);
+            return loop.is_left || (again && known != true);
         }
         case StatementKind::For: {
             const auto* f = static_cast<const ForStatement*>(s);
             live = flow(f->first, live);
             const auto known = f->test == nullptr ? std::optional(true) : truth(f->test);
             Around loop{.is_loop = true};
-            const bool again = inside(f->body, live && known != false, loop) || loop.continues;
+            const bool again = repeated(f->body, live && known != false, known, loop);
             return loop.is_left || ((live || again) && known != true);
         }
         case StatementKind::Switch: {

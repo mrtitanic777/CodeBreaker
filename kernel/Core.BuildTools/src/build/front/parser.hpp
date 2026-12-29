@@ -65,6 +65,7 @@ struct Declarator {
     SpecialMember special = SpecialMember::None;
     Operator op = Operator::None;
     QualifiedType converts_to;                  // operator int
+    bool converts_to_written = false;           // operator char *, the * or & written here and not in a typedef
     std::vector<TemplateArgument*> template_arguments;
 };
 
@@ -200,6 +201,7 @@ private:
     void parse_declspec(Modifiers& m);
     const Based* parse_based();
     QualifiedType with(QualifiedType type, const Modifiers& m);     // the type of what they stand before
+    QualifiedType with_suffixes(QualifiedType type, Declarator& d, const Modifiers& m);
     Declarator parse_direct_declarator(QualifiedType type, Modifiers m, DeclaratorUse use);
     QualifiedType parse_suffixes(QualifiedType type, Declarator& d, bool is_of_name);
     void parse_old_style_parameters(Declarator& d);

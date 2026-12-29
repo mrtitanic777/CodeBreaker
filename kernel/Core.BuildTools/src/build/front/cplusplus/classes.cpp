@@ -185,6 +185,21 @@ void Cplusplus::read_bases(Parser& p, ClassDeclaration& c) {
             c.bases.push_back(b);
         }
     } while (p.accept(Mark::Comma));
+    if (unit_.target.is_16() && c.distance == Distance::Default) take_distance_of_bases(c);
+}
+
+// A class without a word of its own is near or far as what it is derived from.
+void Cplusplus::take_distance_of_bases(ClassDeclaration& c) {
+    if (c.bases.empty()) return;
+    const auto distance_of = [](const BaseClass& b) { return as<ClassType>(b.type)->declaration->distance; };
+    const Distance first = distance_of(c.bases.front());
+    const auto is_near = [&](Distance d) { return unit_.target.of_data(d) == Distance::Near; };
+    for (const BaseClass& b : c.bases)
+        if (is_near(distance_of(b)) != is_near(first))
+            unit_.diagnostics.error(b.at, 2269,
+                                    "'" + text_of_class(c) + "' : different ambient model than base class '" +
+                                        text_of_class(*as<ClassType>(b.type)->declaration) + "'");
+    c.distance = first;
 }
 
 void Cplusplus::read_class(Parser& p, ClassDeclaration& c) {
@@ -564,6 +579,9 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     if (d.special == SpecialMember::Constructor || d.special == SpecialMember::Destructor)
         type.result = unit_.types.basic(TypeKind::Void);
     if (d.special == SpecialMember::Conversion) type.result = d.converts_to;
+    // (1.52c calls `operator char *()` like a function that is no member)
+    if (d.converts_to_written && unit_.target.is_16() && type.convention == Convention::Default)
+        type.convention = unit_.target.convention;
     const bool is_exported = s.modifiers.attributes.is_export || d.modifiers.attributes.is_export ||
                              (of != nullptr && of->attributes.is_export);
     if (is_exported && unit_.target.is_16() && type.distance == Distance::Default) type.distance = Distance::Far;

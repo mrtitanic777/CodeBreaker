@@ -576,7 +576,7 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
             if (f->special == SpecialMember::Destructor)
                 return c_.comma(first, c_.comma(destroyed_by_table(*f, it, 0), c_.nothing()));
             const Type* const entry = c_.pointer_to(unit_.types.function(*h.type));
-            const Type* const table = c_.pointer_to(entry);
+            const Type* const table = pointer_to_table(entry, table_distance(*f));
             Expression* const start = c_.load(c_.part(it(), 0, table));
             const auto slot = static_cast<std::int64_t>(f->vtable_slot) * unit_.types.size_of(entry);
             target = c_.load(c_.part(start, slot, entry));
@@ -723,16 +723,17 @@ Expression* Lowering::destroyed_by_table(const FunctionDeclaration& destructor, 
     type.convention = self_last ? Convention::Pascal : Convention::Thiscall;
     type.distance = destructor.function_type()->distance;
     const Type* const entry = c_.pointer_to(unit_.types.function(type));
-    Expression* const table = c_.load(c_.part(object(), 0, c_.pointer_to(entry)));
+    Expression* const table = c_.load(c_.part(object(), 0, pointer_to_table(entry, table_distance(destructor))));
     const auto slot = static_cast<std::int64_t>(destructor.vtable_slot) * unit_.types.size_of(entry);
     return c_.call(c_.load(c_.part(table, slot, entry)), deleting_arguments(type, object(), how), type.result.type);
 }
 
 Expression* Lowering::deleted(DeleteExpression* e) {
-    const ClassDeclaration* const c = class_of(static_cast<const PointerType*>(e->pointer->type.type)->to);
+    const QualifiedType thing = static_cast<const PointerType*>(e->pointer->type.type)->to;
+    const ClassDeclaration* const c = class_of(thing);
     Expression* const pointer = value(e->pointer);
     const Type* const nothing = c_.basic(TypeKind::Void);
-    if (e->release != nullptr && c != nullptr) e->release = &for_memory_of(c->type, *e->release);
+    if (e->release != nullptr) e->release = &for_memory_of(thing, *e->release);
     const auto give_back = [&](Expression* p) {
         need(*e->release);
         const FunctionType& type = *header_of(*e->release).type;

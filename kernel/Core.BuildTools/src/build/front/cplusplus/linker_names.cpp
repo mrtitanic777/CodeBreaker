@@ -329,6 +329,14 @@ decorated::FunctionType LinkerNames::function_type(const FunctionDeclaration& f)
     const bool for_object = f.of != nullptr && !f.is_static_member && f.op != Operator::New && f.op != Operator::Delete;
     decorated::FunctionType out = function_type(*f.function_type(), for_object ? f.of : nullptr);
     if (f.special == SpecialMember::Constructor || f.special == SpecialMember::Destructor) out.result = nullptr;
+    // (what it gives back lies nowhere: for a class or an enum 1.52c says there whether the function itself is far, for
+    // a const number nothing)
+    if (target_.is_16() && out.result != nullptr &&
+        (out.result->kind == decorated::Type::Kind::Named || out.result->kind == decorated::Type::Kind::Basic)) {
+        decorated::Type result = *out.result;
+        result.reach = result.kind == decorated::Type::Kind::Named ? out.reach : Reach::Near;
+        out.result = std::make_shared<const decorated::Type>(std::move(result));
+    }
     // (an array or a function that is an argument is named as it is written)
     for (std::size_t i = 0; i < std::min(f.parameters.size(), out.parameters.size()); ++i)
         if (f.parameters[i] != nullptr && f.parameters[i]->written) out.parameters[i] = type(f.parameters[i]->written);

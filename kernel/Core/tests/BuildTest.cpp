@@ -80,6 +80,7 @@ void TestParameters() {
     EXPECT(BdCompileSource(CB_COMPILER_I386, nullptr, nullptr) == CB_STATUS_INVALID_PARAMETER);
     EXPECT(BdCompileSource(CB_COMPILER_I386, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
     EXPECT(BdLinkProgram(&run) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(BdRunOwnTool(CB_LINKER_OWN_32, &run) == CB_STATUS_INVALID_PARAMETER);
     CbBuildInfo info{};
     EXPECT(BdQueryTools(&info) == CB_STATUS_INVALID_PARAMETER);
 }
@@ -162,6 +163,20 @@ void TestOwnCompiler() {
         run.fileCount = 1;
         EXPECT(BdCompileSource(compiler, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
     }
+}
+
+// ... and its linker and librarian: a library, a program that uses it, and the exit code of LINK when an object is not there
+void TestOwnLinkerAndLibrarian() {
+    const Folder folder("own-link");
+    folder.Write("a.c", "int twice(int a) { return a * 2; }\n");
+    folder.Write("b.c", "int twice(int);\nint start(void) { return twice(21); }\n");
+    EXPECT(Run(folder, {"/c", "/Zl", "a.c", "b.c"}, [](CbToolRun& run) { return BdCompileSource(CB_COMPILER_OWN_32, &run, nullptr); }).exitCode == 0);
+    const auto tool = [&](uint32_t which, const std::vector<const char*>& arguments) { return Run(folder, arguments, [which](CbToolRun& run) { return BdRunOwnTool(which, &run); }); };
+    EXPECT(tool(CB_LIBRARIAN_OWN_32, {"/out:a.lib", "a.obj"}).exitCode == 0 && !folder.Read("a.lib").empty());
+    EXPECT(tool(CB_LINKER_OWN_32, {"/entry:start", "/subsystem:console", "/out:b.exe", "b.obj", "a.lib"}).exitCode == 0 && !folder.Read("b.exe").empty());
+    const Said missing = tool(CB_LINKER_OWN_32, {"none.obj"});
+    EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 9 && missing.output.find("LNK1104") != std::string::npos);
+    EXPECT(tool(1, {"none.obj"}).status == CB_STATUS_INVALID_PARAMETER);
 }
 
 struct Assembled {
@@ -346,6 +361,7 @@ int RunBuildTests() {
         EXPECT(std::string(info.ownCompiler).size() == 64 && std::string(info.ownCompiler) != info.compilers);
         TestCompileAndLink();
         TestOwnCompiler();
+        TestOwnLinkerAndLibrarian();
         TestBodies();
         TestAtTheSameTime();
         TestAssembleCrash();
