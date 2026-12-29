@@ -58,6 +58,26 @@ enum class Op : std::uint8_t {
 
 enum class Math : std::uint8_t { Fabs, Sqrt, Sin, Cos, Tan, Atan, Atan2, Log, Log10, Exp, Pow, Fmod, Acos, Asin, Cosh, Sinh, Tanh };
 
+// Where a value is handed over: the registers it is in, its low bytes first. Of the coprocessor's stack: one with `reg` kNoReg.
+struct Part {
+    Reg reg = kNoReg;
+    int size = 4;
+    bool high = false;              // AH, CH, DH, BH
+    bool operator==(const Part&) const = default;
+};
+using Parts = std::vector<Part>;
+
+// A convention that is not one of Microsoft's: `#pragma aux`, __watcall and their like.
+struct Passing {
+    std::vector<Parts> arguments;   // by its number; empty: on the stack
+    Parts result;                   // empty: EAX, EDX:EAX or ST(0) as for any function
+    Reg record = kNoReg;            // the address of a record's place; none: on the stack
+    RegSet keeps = 0;               // the registers it leaves as they were
+    bool first_to_last = false;     // the arguments pushed: the first one first
+    bool reserves = false;          // those in registers have room on the stack too
+    bool loses_ds = false, loses_es = false;
+};
+
 // Machine code that stands in the C: __asm, and the functions of `#pragma aux` and of the front end that are bytes.
 struct InPlaceCode {
     struct Patch {
@@ -102,6 +122,7 @@ struct Node {
     Node* b = nullptr;
     Node* c = nullptr;
     const InPlaceCode* code = nullptr;
+    const Passing* passing = nullptr;       // Call, InPlace: in place of thiscall, fastcall and of what `code` says of registers
     std::vector<Node*> arguments;
 };
 
@@ -140,6 +161,7 @@ struct Local {
     bool parameter = false;
     int offset = 0;                 // a parameter's, from the first one on the stack
     int passed = -1;                // ... or the register it arrives in
+    Parts parts;                    // ... or, with Function::passing, what it arrives in
 };
 
 struct Scope {
@@ -158,6 +180,7 @@ struct Function {
     bool result_by_pointer = false; // C++: whatever its size, the caller says where a record goes
     int pops = 0;                   // the bytes of arguments it takes off the stack, without the pointer to a record's place
     bool pops_pointer = false;      // ... which it takes off too
+    const Passing* passing = nullptr;       // its own convention, when that is not one of Microsoft's
     bool framed = false;            // /Oy-: always with EBP
     bool exact_floats = false;      // /Op: a float that is converted or assigned has no more digits than its type
     bool naked = false;

@@ -62,7 +62,8 @@ public:
         if (f_.cpp_frame) handler_of_cpp();
         label(exit_);
         if (f_.end_line != 0) lines.emplace_back(exit_, f_.end_line);
-        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_;
+        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_ || arrives_in_ebp();
+        saved_ = saved();
         std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
         code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         if (!f_.naked) {
@@ -176,9 +177,11 @@ private:
         if (f_.old_handler) at_ = kOld;
         size_ = f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : -at_.stack;
         const bool pointer = f_.result == Type::Record && by_pointer();
-        if (pointer) result_place_ = frame(8);
+        const bool pushed = pointer && !pointer_in_register();
+        if (pointer) result_place_ = pushed ? frame(8) : frame(room(4));
         for (const Local& l : f_.locals)
-            offsets_.push_back(l.parameter && l.passed < 0 ? 8 + (pointer ? 4 : 0) + l.offset : room(l.size));
+            offsets_.push_back(l.parameter && l.passed < 0 && l.parts.empty() ? 8 + (pushed ? 4 : 0) + l.offset : room(l.size));
+        if (f_.passing != nullptr && !in_usual_place(f_.passing->result, f_.result, result_bytes(f_.result, f_.result_size))) result_waits_ = room(8);
         for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
             filters_.push_back(labels_++);
             handlers_.push_back(labels_++);
@@ -186,6 +189,10 @@ private:
         }
     }
     bool by_pointer() const { return f_.result_by_pointer || !in_registers(f_.result_size); }
+    bool pointer_in_register() const { return f_.passing != nullptr && f_.passing->record != kNoReg; }
+    bool arrives_in_ebp() const {
+        return std::ranges::any_of(f_.locals, [](const Local& l) { return l.parts.size() == 1 && l.parts[0].reg == EBP; });
+    }
     int room(int size) {
         size_ += std::max((size + 3) & ~3, 4);
         return -size_;
@@ -216,32 +223,31 @@ private:
             emit(Mop::Push, codegen32::number(-1));
             emit(Mop::Push, address(f_.scope_table, 0));
             emit(Mop::Push, address(f_.routine("_except_handler3"), 0));
-            raw({0x64});
-            emit(Mop::Mov, in(EAX), memory(kNoReg, 0, f_.routine("_except_list")));
-            emit(Mop::Push, in(EAX));
-            raw({0x64});
-            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ESP));
+            push_handler_before();
             size -= 16;
         }
         if (f_.cpp_frame) {
             emit(Mop::Push, codegen32::number(-1));
             address_inside({0x68}, handler_);
-            raw({0x64});
-            emit(Mop::Mov, in(EAX), memory(kNoReg, 0, f_.routine("_except_list")));
-            emit(Mop::Push, in(EAX));
-            raw({0x64});
-            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ESP));
+            push_handler_before();
             size += kPreviousOfCpp;
             if (f_.cpp_catches && !f_.optimize) {
                 emit(Mop::Sub, in(ESP), codegen32::number(4));
                 size -= 4;
             }
         }
-        if (size >= kPage) {
+        if (size >= kPage && f_.passing != nullptr) {      // (EAX may be an argument, or one of those kept)
+            for (; size >= kPage; size -= kPage) {
+                emit(Mop::Sub, in(ESP), codegen32::number(kPage));
+                raw({0x85, 0x04, 0x24});
+            }
+            if (size != 0) emit(Mop::Sub, in(ESP), codegen32::number(size));
+        } else if (size >= kPage) {
             emit(Mop::Mov, in(EAX), codegen32::number(size));
             call("_chkstk", -size);
         } else if (size != 0) emit(Mop::Sub, in(ESP), codegen32::number(size));
-        for (const Reg r : saved()) emit(Mop::Push, in(r));
+        for (const Reg r : saved_) emit(Mop::Push, in(r));
+        if (f_.passing != nullptr) take_arguments();
         if (!f_.scopes.empty()) emit(Mop::Mov, frame(at_.stack), in(ESP));
         if (!f_.scopes.empty() && f_.old_handler) {
             emit(Mop::Mov, frame(at_.previous + 16), in(EBP));
@@ -260,10 +266,68 @@ private:
             if (const Local& l = f_.locals[i]; l.parameter && l.passed >= 0) emit(Mop::Mov, frame(offsets_[i]), in(static_cast<Reg>(l.passed)), l.size == 3 ? 4 : std::min(l.size, 4));
         return std::exchange(code_, std::move(body));
     }
+    void push_handler_before() {
+        const Operand before = memory(kNoReg, 0, f_.routine("_except_list"));
+        raw({0x64});
+        if (f_.passing != nullptr) emit(Mop::Push, before);
+        else {
+            emit(Mop::Mov, in(EAX), before);
+            emit(Mop::Push, in(EAX));
+        }
+        raw({0x64});
+        raw({0x89}, before, static_cast<int>(ESP));
+    }
+    // What arrives in registers, into the frame.
+    void take_arguments() {
+        for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+            const Local& l = f_.locals[i];
+            if (l.parts.empty()) continue;
+            if (l.parts[0].reg == kNoReg) raw({static_cast<std::uint8_t>(l.size == 4 ? 0xD9 : 0xDD)}, frame(offsets_[i]), 3);
+            else if (l.parts[0].reg == EBP) {      // (what MakeFrame pushed)
+                emit(Mop::Push, frame(0));
+                raw({0x8F}, frame(offsets_[i]));
+            } else store_parts(l.parts, offsets_[i]);
+        }
+        if (f_.result == Type::Record && by_pointer() && pointer_in_register()) emit(Mop::Mov, result_place_, in(f_.passing->record));
+    }
+    // The registers of `parts` at a place of the frame, one after the other; and back.
+    static int byte_register(const Part& p) { return static_cast<int>(p.reg) + (p.high ? 4 : 0); }
+    void store_parts(const Parts& parts, int at) {
+        for (const Part& p : parts) {
+            if (p.high) raw({0x88}, frame(at), byte_register(p));
+            else emit(Mop::Mov, frame(at), in(p.reg), p.size);
+            at += p.size;
+        }
+    }
+    void load_part(const Part& p, const Operand& from, int size, bool with_sign) {
+        used_ |= bit(p.reg);
+        if (p.high) raw({0x8A}, from, byte_register(p));
+        else if (size < 4) emit(with_sign ? Mop::MovSign : Mop::MovZero, in(p.reg), from, size);
+        else emit(Mop::Mov, in(p.reg), from);
+    }
+    void load_parts(const Parts& parts, int at) {
+        for (const bool high : {false, true}) {
+            int from = at;
+            for (const Part& p : parts) {
+                if (p.high == high) load_part(p, frame(from), p.size, false);
+                from += p.size;
+            }
+        }
+    }
+    static bool in_usual_place(const Parts& parts, Type type, int size) {
+        if (parts.empty() || type == Type::Void || parts[0].reg == kNoReg) return true;
+        if (is_float(type)) return false;
+        return parts[0] == Part{EAX} && (parts.size() == 1 || (size == 8 && parts[1] == Part{EDX}));
+    }
     std::vector<Reg> saved() const {
         std::vector<Reg> r;
+        const RegSet keeps = f_.passing != nullptr ? f_.passing->keeps : RegSet{0};
+        for (const Reg x : {EAX, ECX, EDX})
+            if (keeps & bit(x)) r.push_back(x);
+        const auto gives = [this](Reg x) { return f_.passing != nullptr && std::ranges::any_of(f_.passing->result, [x](const Part& p) { return p.reg == x; }); };
         for (const Reg x : {EBX, ESI, EDI})
-            if (!f_.optimize || !f_.scopes.empty() || f_.cpp_frame || saves_all_ || (used_ & bit(x))) r.push_back(x);
+            if (gives(x)) continue;
+            else if (!f_.optimize || !f_.scopes.empty() || f_.cpp_frame || saves_all_ || (used_ & bit(x))) r.push_back(x);
         return r;
     }
     // `bytes`, then the address of `l` in this function.
@@ -295,19 +359,32 @@ private:
         if (labels[i] < 0) labels[i] = labels_++;
         return labels[i];
     }
+    static int result_bytes(Type type, int of_record) { return type == Type::Record ? of_record : type == Type::Void ? 0 : size_of(type); }
     void leave() {
         if (!f_.scopes.empty() || f_.cpp_frame) {
             emit(Mop::Mov, in(ECX), frame(f_.cpp_frame ? kPreviousOfCpp : at_.previous));
             raw({0x64});
             raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ECX));
         }
-        const std::vector<Reg> r = saved();
+        if (f_.passing != nullptr && !in_usual_place(f_.passing->result, f_.result, result_bytes(f_.result, f_.result_size))) {
+            const Parts& to = f_.passing->result;
+            if (is_float(f_.result)) {
+                raw({static_cast<std::uint8_t>(f_.result == Type::F32 ? 0xD9 : 0xDD)}, frame(result_waits_), 3);
+                load_parts(to, result_waits_);
+            } else if (to.size() == 1 && !to[0].high) emit(Mop::Mov, in(to[0].reg), in(EAX));
+            else {
+                emit(Mop::Mov, frame(result_waits_), in(EAX));
+                if (result_bytes(f_.result, f_.result_size) == 8) emit(Mop::Mov, frame(result_waits_ + 4), in(EDX));
+                load_parts(to, result_waits_);
+            }
+        }
+        const std::vector<Reg>& r = saved_;
         if (moves_stack_ && !r.empty()) emit(Mop::Lea, in(ESP), frame(-size_ - 4 * static_cast<int>(r.size())));
         for (std::size_t i = r.size(); i-- > 0;) emit(Mop::Pop, in(r[i]));
         if (framed_) raw({0xC9});
         else if (size_ != 0) emit(Mop::Add, in(ESP), codegen32::number(size_));
         const bool pointer = f_.result == Type::Record && by_pointer();
-        emit(Mop::Return).pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
+        emit(Mop::Return).pops = f_.pops + (f_.pops_pointer && pointer && !pointer_in_register() ? 4 : 0);
     }
     // Without EBP: the places of the frame from ESP, which each push moves.
     static void from_esp(std::vector<Ins>& code) {
@@ -1504,6 +1581,7 @@ private:
         Node* function = n->a;
         const bool named = function->op == Op::GlobalAddress;
         if (!named && !is_place(function)) function = kept(function);
+        if (n->passing != nullptr) return call_by(n, function, std::move(arguments));
         std::vector<std::size_t> passed;      // the first of them in ECX, the second in EDX
         for (std::size_t i = 0; i < arguments.size() && passed.size() < (n->fastcall ? 2U : n->this_in_ecx ? 1U : 0U); ++i) {
             if (in_a_register(arguments[i])) passed.push_back(i);
@@ -1536,6 +1614,118 @@ private:
         store_result(place_of, n->size);
         return place_of;
     }
+    // Called by a convention of its own.
+    int call_by(const Node* n, const Node* function, std::vector<Node*> arguments) {
+        const Passing& p = *n->passing;
+        const bool keeps_ebp = (p.keeps & bit(EBP)) != 0;
+        if (!keeps_ebp) emit(Mop::Push, in(EBP));
+        const int place_of = n->type == Type::Record ? lasting(n->size) : 0;
+        const bool by_place = n->type == Type::Record && (n->value != 0 || !in_registers(n->size));
+        const int bytes = push_arguments(p, arguments, by_place ? place_of : 0);
+        // (with an argument in EBP the frame is gone when the call is made)
+        Reg through = kNoReg;
+        if (function->op != Op::GlobalAddress && has_ebp(p)) {
+            RegSet busy = static_cast<RegSet>(1U << ESP | 1U << EBP);
+            for (const Parts& a : p.arguments)
+                for (const Part& part : a)
+                    if (part.reg != kNoReg) busy |= bit(part.reg);
+            if (by_place && p.record != kNoReg) busy |= bit(p.record);
+            const auto free = static_cast<unsigned>(static_cast<RegSet>(~busy));
+            if (free == 0) throw std::logic_error("no register for the function's address");
+            through = static_cast<Reg>(std::countr_zero(free));
+            emit(Mop::Mov, in(through), direct(function->a));
+        }
+        load_arguments(p, arguments, by_place ? place_of : 0);
+        live_ = 0;
+        const int taken = n->callee_pops ? bytes : 0;
+        if (function->op == Op::GlobalAddress) call(function->symbol, taken);
+        else emit(Mop::CallThrough, through != kNoReg ? in(through) : direct(function->a)).pushed = taken;
+        after_call(p, n->callee_pops ? 0 : bytes);
+        if (by_place) return place_of;
+        take_result(p, n->type, n->size, place_of);
+        return place_of;
+    }
+    static bool has_ebp(const Passing& p) {
+        return std::ranges::any_of(p.arguments, [](const Parts& a) { return a.size() == 1 && a[0].reg == EBP; });
+    }
+    // Those that go on the stack, the others put where nothing has to be worked out any more. The bytes pushed. `place`: of a record that comes back, or 0.
+    int push_arguments(const Passing& p, std::vector<Node*>& arguments, int place) {
+        const auto parts = [&p](std::size_t i) -> const Parts* { return i < p.arguments.size() && !p.arguments[i].empty() ? &p.arguments[i] : nullptr; };
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            const Parts* to = parts(i);
+            if (to == nullptr) continue;
+            const Node* n = bare(arguments[i]);
+            const bool ready = is_float(n->type) ? is_float_leaf(n) && (n->op == Op::Load || (*to)[0].reg == kNoReg)
+                                                 : is_leaf(n) && (!is_address(n) || ((*to).size() == 1 && (*to)[0].size == 4));
+            if (!ready) arguments[i] = kept(arguments[i]);
+        }
+        int bytes = 0;
+        for (std::size_t k = 0; k < arguments.size(); ++k) {
+            const std::size_t i = p.first_to_last ? k : arguments.size() - 1 - k;
+            if (parts(i) == nullptr) bytes += push(arguments[i]);
+            else if (p.reserves) {
+                emit(Mop::Sub, in(ESP), codegen32::number(bytes_of(arguments[i])));
+                bytes += bytes_of(arguments[i]);
+            }
+        }
+        if (place != 0 && p.record == kNoReg) {
+            const Reg r = take();
+            emit(Mop::Lea, in(r), frame(place));
+            emit(Mop::Push, in(r));
+            release(r);
+            bytes += 4;
+        }
+        return bytes;
+    }
+    void load_arguments(const Passing& p, const std::vector<Node*>& arguments, int place) {
+        const std::size_t count = std::min(arguments.size(), p.arguments.size());
+        for (std::size_t i = count; i-- > 0;)      // (the first is on top)
+            if (!p.arguments[i].empty() && p.arguments[i][0].reg == kNoReg) raw({static_cast<std::uint8_t>(arguments[i]->type == Type::F32 ? 0xD9 : 0xDD)}, float_leaf(arguments[i]), 0);
+        if (place != 0 && p.record != kNoReg) emit(Mop::Lea, in(p.record), frame(place));
+        for (const int turn : {0, 1, 2})      // (AH after AL, which is loaded with its whole register; EBP last)
+            for (std::size_t i = 0; i < count; ++i) {
+                int at = 0;
+                for (const Part& part : p.arguments[i]) {
+                    if (part.reg != kNoReg && turn == (part.reg == EBP ? 2 : part.high ? 1 : 0)) load_argument(part, bare(arguments[i]), at);
+                    at += part.size;
+                }
+            }
+    }
+    void load_argument(const Part& p, const Node* n, int at) {
+        used_ |= bit(p.reg);
+        if (n->op == Op::Constant) {
+            const auto v = static_cast<std::uint64_t>(n->value) >> (8 * at);
+            if (p.high) raw({static_cast<std::uint8_t>(0xB0 + byte_register(p)), static_cast<std::uint8_t>(v)});
+            else emit(Mop::Mov, in(p.reg), codegen32::number(static_cast<std::int32_t>(p.size == 4 ? v : p.size == 2 ? v & 0xFFFF : v & 0xFF)));
+        } else if (is_address(n)) {
+            const Operand o = direct(n);
+            if (o.base != kNoReg) emit(Mop::Lea, in(p.reg), o);
+            else emit(Mop::Mov, in(p.reg), leaf(n));
+        } else {
+            const int size = size_of(n->type);
+            if (at >= size) return load_argument(p, f_.constant(Type::I32, 0), 0);
+            load_part(p, above(direct(n->a), at), std::min(p.size, size - at), is_signed(n->type));
+        }
+    }
+    void after_call(const Passing& p, int bytes) {
+        if (p.loses_ds) raw({0x16, 0x1F});      // push ss; pop ds
+        if (p.loses_es) raw({0x16, 0x07});
+        take_off(bytes);
+        if (!(p.keeps & bit(EBP))) emit(Mop::Pop, in(EBP));
+        for (const Reg r : {EBX, ESI, EDI})
+            if (!(p.keeps & bit(r))) used_ |= bit(r);
+    }
+    // The result to where the rest looks for it.
+    void take_result(const Passing& p, Type type, int size, int place) {
+        if (type == Type::Record) return p.result.empty() ? store_result(place, std::min(size, 8)) : store_parts(p.result, place);
+        if (in_usual_place(p.result, type, size_of(type))) return;
+        if (p.result.size() == 1 && !p.result[0].high && !is_float(type)) return static_cast<void>(emit(Mop::Mov, in(EAX), in(p.result[0].reg)));
+        const int t = temporary(8);
+        store_parts(p.result, t);
+        if (is_float(type)) return raw({static_cast<std::uint8_t>(type == Type::F32 ? 0xD9 : 0xDD)}, frame(t), 0);
+        emit(Mop::Mov, in(EAX), frame(t));
+        if (is_long(type)) emit(Mop::Mov, in(EDX), frame(t + 4));
+    }
     // (a record that was returned is there until the function ends: its address may be used later in the statement)
     int lasting(int size) { return room(size); }
     void take_off(int bytes) { if (bytes != 0) emit(Mop::Add, in(ESP), codegen32::number(bytes)); }
@@ -1548,6 +1738,32 @@ private:
         const InPlaceCode& c = *n->code;
         saves_all_ = true;
         std::vector<Node*> arguments = given;
+        const Passing* const p = n->passing;
+        const bool keeps_ebp = p == nullptr || (p->keeps & bit(EBP)) != 0;
+        if (!keeps_ebp) emit(Mop::Push, in(EBP));
+        const int place = p != nullptr && n->type == Type::Record ? lasting(n->size) : 0;
+        const int by_place = n->value != 0 || !in_registers(n->size) ? place : 0;
+        int bytes = 0;
+        if (p != nullptr) {
+            bytes = push_arguments(*p, arguments, by_place);
+            load_arguments(*p, arguments, by_place);
+            live_ = 0;
+        } else bytes = hand_over(c, arguments);
+        put_code(c);
+        if (p != nullptr) {
+            after_call(*p, c.caller_pops ? bytes : 0);
+            if (by_place == 0) take_result(*p, n->type, n->size, place);
+            return place;
+        }
+        if (c.result != 0 && c.result != bit(EAX) && std::popcount(static_cast<unsigned>(c.result)) == 1 && in_a_register(n))
+            emit(Mop::Mov, in(EAX), in(static_cast<Reg>(std::countr_zero(static_cast<unsigned>(c.result)))));
+        if (c.caller_pops) take_off(bytes);
+        if (n->type != Type::Record) return 0;
+        const int t = lasting(n->size);
+        store_result(t, std::min(n->size, 8));
+        return t;
+    }
+    int hand_over(const InPlaceCode& c, std::vector<Node*>& arguments) {
         for (std::size_t i = 0; i < arguments.size(); ++i)
             if (i < c.arguments.size() && c.arguments[i] != 0 && !is_leaf(arguments[i])) arguments[i] = kept(arguments[i]);
         int bytes = 0;
@@ -1564,6 +1780,9 @@ private:
                 high = true;
             }
         }
+        return bytes;
+    }
+    void put_code(const InPlaceCode& c) {
         std::size_t start = 0;
         const auto piece = [&](std::size_t end) {
             if (end == start) return;
@@ -1578,13 +1797,6 @@ private:
             label(l.label);
         }
         piece(c.bytes.size());
-        if (c.result != 0 && c.result != bit(EAX) && std::popcount(static_cast<unsigned>(c.result)) == 1 && in_a_register(n))
-            emit(Mop::Mov, in(EAX), in(static_cast<Reg>(std::countr_zero(static_cast<unsigned>(c.result)))));
-        if (c.caller_pops) take_off(bytes);
-        if (n->type != Type::Record) return 0;
-        const int t = lasting(n->size);
-        store_result(t, std::min(n->size, 8));
-        return t;
     }
 
     // --- statements ---
@@ -1806,6 +2018,8 @@ private:
     std::vector<Ins> code_;
     int labels_;
     int exit_ = 0;
+    std::vector<Reg> saved_;    // what the function pushes on its way in, known when its body is
+    int result_waits_ = 0;      // the place of a result on its way to registers of its own
     int tables_ = 0;
     bool apart_ = false;               // in a cleanup or a handler, which stand behind the function's own code
     RegSet live_ = 0, used_ = 0;

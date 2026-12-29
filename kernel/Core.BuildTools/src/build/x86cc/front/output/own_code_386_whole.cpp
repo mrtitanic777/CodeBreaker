@@ -241,18 +241,156 @@ private:
     struct Convention {
         bool callee_pops = false;
         bool fastcall = false;
+        const whole::Passing* passing = nullptr;      // when it is not one of Microsoft's
+        bool by_place = false;                        // ... a record or a float comes back where the caller says
     };
-    Convention convention_of( SYM_HANDLE handle )
+    struct Register {
+        hw_reg_set set;
+        whole::Part part;
+    };
+    // The registers for arguments and results, in the order they are chosen.
+    static const std::vector<Register>& registers()
     {
-        const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
+        static const std::vector<Register> all = {
+            { HW_D( HW_EAX ), { r32::EAX } }, { HW_D( HW_EDX ), { r32::EDX } }, { HW_D( HW_EBX ), { r32::EBX } }, { HW_D( HW_ECX ), { r32::ECX } },
+            { HW_D( HW_ESI ), { r32::ESI } }, { HW_D( HW_EDI ), { r32::EDI } }, { HW_D( HW_EBP ), { r32::EBP } },
+            { HW_D( HW_AX ), { r32::EAX, 2 } }, { HW_D( HW_DX ), { r32::EDX, 2 } }, { HW_D( HW_BX ), { r32::EBX, 2 } }, { HW_D( HW_CX ), { r32::ECX, 2 } },
+            { HW_D( HW_SI ), { r32::ESI, 2 } }, { HW_D( HW_DI ), { r32::EDI, 2 } },
+            { HW_D( HW_AL ), { r32::EAX, 1 } }, { HW_D( HW_AH ), { r32::EAX, 1, true } }, { HW_D( HW_DL ), { r32::EDX, 1 } }, { HW_D( HW_DH ), { r32::EDX, 1, true } },
+            { HW_D( HW_BL ), { r32::EBX, 1 } }, { HW_D( HW_BH ), { r32::EBX, 1, true } }, { HW_D( HW_CL ), { r32::ECX, 1 } }, { HW_D( HW_CH ), { r32::ECX, 1, true } },
+        };
+        return( all );
+    }
+    // The registers of `set` that are free for a value of `bytes`; none when they do not do.
+    static whole::Parts chosen( const hw_reg_set& set, const hw_reg_set& used, int bytes )
+    {
+        const auto is_free = [&]( const whole::Part& p ) {
+            for( const Register& r : registers() )
+                if( r.part == p ) return( HwSubset( set, r.set ) && !HwOvlap( used, r.set ) );
+            return( false );
+        };
+        const auto pair = [&]( int size ) -> whole::Parts {
+            static constexpr r32::Reg pairs[][2] = {      // (low, high)
+                { r32::EAX, r32::EDX }, { r32::EBX, r32::ECX }, { r32::EAX, r32::ECX }, { r32::ESI, r32::ECX }, { r32::EBX, r32::EDX },
+                { r32::EAX, r32::EDI }, { r32::EDI, r32::ECX }, { r32::ESI, r32::EDX }, { r32::EBX, r32::EDI }, { r32::EAX, r32::ESI },
+                { r32::EDX, r32::ECX }, { r32::EDI, r32::EDX }, { r32::ESI, r32::EDI }, { r32::EBX, r32::ESI }, { r32::EAX, r32::EBX },
+            };
+            for( const auto& p : pairs ) {
+                const whole::Part low{ p[0], size }, high{ p[1], size };
+                if( is_free( low ) && is_free( high ) ) return( whole::Parts{ low, high } );
+            }
+            return( whole::Parts{} );
+        };
+        if( bytes > 4 ) return( pair( 4 ) );
+        for( const Register& r : registers() ) {
+            if( !is_free( r.part ) ) continue;
+            if( bytes == 4 && r.part.size == 2 )
+                if( const whole::Parts two = pair( 2 ); !two.empty() ) return( two );
+            return( whole::Parts{ r.part } );
+        }
+        return( whole::Parts{} );
+    }
+    static void take( hw_reg_set& used, const whole::Parts& parts )
+    {
+        for( const whole::Part& p : parts )
+            for( const Register& r : registers() )
+                if( r.part == p ) HwTurnOn( used, r.set );
+    }
+    static bool same_set( const hw_reg_set& a, const hw_reg_set& b ) { return( HwSubset( a, b ) && HwSubset( b, a ) ); }
+    // A convention that Microsoft C has not: `#pragma aux`, __watcall, __pascal and their like. `given`: the arguments' types; those in registers are chosen as Open Watcom does.
+    const whole::Passing& passing_of( const aux_info& inf, call_class cclass, call_class_target target, bool in_line, const std::vector<Type>& given, Type result, int result_size, bool& by_place )
+    {
+        whole::Passing& p = passings_.emplace_back();
+        p.first_to_last = ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0;
+        p.reserves = ( target & FECALL_X86_PARMS_STACK_RESERVE ) != 0;
+        p.arguments.resize( given.size() );
+        hw_reg_set used, passed;
+        HW_CAsgn( used, HW_EMPTY );
+        HW_CAsgn( passed, HW_EMPTY );
+        int floats = 0;
+        const hw_reg_set* const table = inf.parms;
+        const hw_reg_set* entry = table;
+        const bool starts_again = in_line || table == FastcallInfo( front_ ).parms || ( target & FECALL_X86_PARMS_PREFER_REGS ) != 0;
+        for( std::size_t k = 0; k < given.size() && entry != NULL; ++k ) {
+            const std::size_t i = p.first_to_last ? given.size() - 1 - k : k;
+            const Type type = given[i];
+            if( type == Type::Record ) {
+                if( !starts_again && !HW_CEqual( *entry, HW_EMPTY ) ) ++entry;
+                continue;
+            }
+            if( starts_again ) entry = table;
+            for( ; !HW_CEqual( *entry, HW_EMPTY ) && p.arguments[i].empty(); ++entry ) {
+                if( whole::is_float( type ) && HW_COvlap( *entry, HW_FLTS ) && floats < ( in_line ? 4 : 7 ) ) {
+                    ++floats;
+                    p.arguments[i] = { whole::Part{} };
+                } else if( !whole::is_float( type ) || in_line ) p.arguments[i] = chosen( *entry, used, whole::size_of( type ) );
+                if( !p.arguments[i].empty() ) break;
+            }
+            take( used, p.arguments[i] );
+        }
+        // the result
+        const bool is_record = result == Type::Record;
+        const bool as_microsoft = ( target & FECALL_X86_ROUTINE_RETURN ) != 0
+            || ( ( target & ( FECALL_X86_SPECIAL_STRUCT_RETURN | FECALL_X86_NO_STRUCT_REG_RETURNS ) ) == FECALL_X86_SPECIAL_STRUCT_RETURN && HW_CEqual( inf.streturn, HW_EMPTY ) );
+        by_place = is_record ? !as_microsoft && ( ( target & FECALL_X86_NO_STRUCT_REG_RETURNS ) != 0 || ( result_size != 1 && result_size != 2 && result_size != 4 ) )
+                             : whole::is_float( result ) && !in_line && ( target & FECALL_X86_NO_FLOAT_REG_RETURNS ) != 0;
+        if( by_place ) {
+            hw_reg_set place;
+            HW_CAsgn( place, HW_ESI );
+            if( target & FECALL_X86_SPECIAL_STRUCT_RETURN ) place = inf.streturn;
+            const whole::Parts where = chosen( place, passed, 4 );
+            if( where.size() == 1 && where[0].size == 4 ) p.record = where[0].reg;
+            take( used, where );
+        } else if( result != Type::Void && ( !whole::is_float( result ) || ( target & FECALL_X86_NO_8087_RETURNS ) != 0 ) ) {
+            const int bytes = is_record ? result_size : whole::size_of( result );
+            hw_reg_set none;
+            HW_CAsgn( none, HW_EMPTY );
+            if( target & FECALL_X86_SPECIAL_RETURN ) p.result = chosen( inf.returns, none, bytes );
+            if( p.result.empty() ) {
+                p.result = { { r32::EAX } };
+                if( bytes > 4 ) p.result.push_back( { r32::EDX } );
+            }
+            if( p.result[0].reg == r32::EBP ) throw NotTaken( "a result in EBP" );
+        }
+        // what is left as it was
+        const bool exact = ( target & FECALL_X86_MODIFY_EXACT ) != 0;
+        for( const Register& r : registers() )
+            if( r.part.size == 4 && HwSubset( inf.save, r.set ) && ( exact || !HwOvlap( used, r.set ) ) ) p.keeps = static_cast<RegSet>( p.keeps | r32::bit( r.part.reg ) );
+        const auto changes = [&]( r32::Reg reg ) { p.keeps = static_cast<RegSet>( p.keeps & ~r32::bit( reg ) ); };
+        for( const whole::Part& part : p.result ) changes( part.reg );
+        if( result == Type::Void || by_place ) changes( r32::EAX );
+        const bool tells_segments = HW_CSubset( inf.save, HW_SS );
+        p.loses_ds = tells_segments && !HW_CSubset( inf.save, HW_DS );
+        p.loses_es = tells_segments && !HW_CSubset( inf.save, HW_ES );
+        return( p );
+    }
+    bool is_microsofts( const aux_info& inf, call_class cclass, call_class_target target, Type result )
+    {
+        if( ( cclass & FECALL_GEN_REVERSE_PARMS ) != 0 || !HW_CEqual( inf.returns, HW_EMPTY ) || !same_set( inf.save, CdeclInfo( front_ ).save ) ) return( false );
+        if( inf.parms != NULL && !HW_CEqual( *inf.parms, HW_EMPTY ) ) return( false );
+        if( target & ( FECALL_X86_PARMS_STACK_RESERVE | FECALL_X86_NO_FLOAT_REG_RETURNS | FECALL_X86_NO_8087_RETURNS ) ) return( false );
+        return( result != Type::Record || ( target & FECALL_X86_ROUTINE_RETURN ) != 0
+          || ( HW_CEqual( inf.streturn, HW_EMPTY ) && ( target & ( FECALL_X86_SPECIAL_STRUCT_RETURN | FECALL_X86_NO_STRUCT_REG_RETURNS ) ) == FECALL_X86_SPECIAL_STRUCT_RETURN ) );
+    }
+    Convention convention_of( SYM_HANDLE handle, const std::vector<Type>& given, bool more, Type result, int result_size )
+    {
+        auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_FAR_CALL | FECALL_X86_FAR16_CALL ) ) throw NotTaken( "a far function" );
         SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
         const bool of_fastcall = inf == &FastcallInfo( front_ ) || ( inf == &DefaultInfo( front_ ) && front_.callinfo.DftCallConv == &FastcallInfo( front_ ) );
         const bool fastcall = of_fastcall && !VarFunc( front_, &sym );
-        if( !of_fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
-        return( Convention{ ( cclass & FECALL_GEN_CALLER_POPS ) == 0, fastcall } );
+        Convention c{ ( cclass & FECALL_GEN_CALLER_POPS ) == 0, fastcall };
+        if( of_fastcall || is_microsofts( *inf, cclass, target, result ) ) return( c );
+        more = more || VarFunc( front_, &sym );
+        aux_info own = *inf;
+        if( more ) {
+            own.parms = CdeclInfo( front_ ).parms;
+            cclass = static_cast<call_class>( cclass & ~FECALL_GEN_REVERSE_PARMS );
+        }
+        c.passing = &passing_of( own, cclass, target, false, given, result, result_size, c.by_place );
+        return( c );
     }
 
     void about_the_function()
@@ -263,7 +401,27 @@ private:
         SkipTypedefs( typ );
         f_.result = type_of( typ->object );
         if( f_.result == Type::Record ) f_.result_size = size_of( typ->object );
-        const Convention convention = convention_of( function_ );
+        std::vector<std::pair<int, Type>> parameters;      // its local, its type
+        std::vector<Type> given;
+        for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
+            SYM_ENTRY p;
+            SymGet( front_, &p, h );
+            if( p.sym_type->decl_type == TYP_DOT_DOT_DOT ) break;
+            Type type = type_of( p.sym_type );
+            parameters.emplace_back( local( h, p ), type );
+            if( type != Type::Record && whole::size_of( type ) < 4 ) type = Type::I32;
+            given.push_back( type );
+            h = p.handle;
+        }
+        const Convention convention = convention_of( function_, given, false, f_.result, f_.result_size );
+        f_.passing = convention.passing;
+        if( convention.by_place ) {
+            f_.result_by_pointer = true;
+            if( f_.result != Type::Record ) {      // (a float)
+                float_result_ = std::exchange( f_.result, Type::Record );
+                f_.result_size = whole::size_of( float_result_ );
+            }
+        }
         f_.naked = ( FEAttr( front_, static_cast<cg_sym_handle>( function_ ) ) & FE_NAKED ) != 0;
         f_.optimize = ( front_.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) == 0;
         f_.framed = ( front_.cvars.TargetSwitches & CGSW_X86_NEED_STACK_FRAME ) != 0;
@@ -273,20 +431,21 @@ private:
         f_.routine = [this]( const char* id ) { return( routine( id ) ); };
         f_.number = [this]( double value, bool single ) { return( number( value, single ) ); };
         int at = 0, in_registers = 0;
-        for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
-            SYM_ENTRY p;
-            SymGet( front_, &p, h );
-            if( p.sym_type->decl_type == TYP_DOT_DOT_DOT ) break;
-            whole::Local& l = f_.locals[static_cast<std::size_t>( local( h, p ) )];
+        for( std::size_t k = 0; k < parameters.size(); ++k ) {
+            const std::size_t i = f_.passing != nullptr && f_.passing->first_to_last ? parameters.size() - 1 - k : k;
+            const auto [number, type] = parameters[i];
+            whole::Local& l = f_.locals[static_cast<std::size_t>( number )];
             l.parameter = true;
-            const Type type = type_of( p.sym_type );
-            if( convention.fastcall && in_registers < 2 && type != Type::Record && !whole::is_float( type ) && !whole::is_long( type ) )
+            if( f_.passing != nullptr ) {
+                l.parts = f_.passing->arguments[i];
+                l.offset = at;
+                if( l.parts.empty() || f_.passing->reserves ) at += ( l.size + 3 ) & ~3;
+            } else if( convention.fastcall && in_registers < 2 && type != Type::Record && !whole::is_float( type ) && !whole::is_long( type ) )
                 l.passed = static_cast<int>( in_registers++ == 0 ? r32::ECX : r32::EDX );
             else {
                 l.offset = at;
                 at += ( l.size + 3 ) & ~3;
             }
-            h = p.handle;
         }
         if( convention.callee_pops ) {
             f_.pops = at;
@@ -682,12 +841,20 @@ private:
         const char* id = callee.name;
         if( chain->op.opr == OPR_FUNCNAME && id != NULL && ( std::strcmp( id, "_alloca" ) == 0 || std::strcmp( id, "alloca" ) == 0 ) && n->arguments.size() == 1 )
             return( make( Op::Alloca, Type::U32, cast( n->arguments[0], Type::U32 ) ) );
+        std::vector<Type> given;
+        for( const Node* a : n->arguments ) given.push_back( a->type );
+        const int result_size = n->type == Type::Record ? size_of( result_type ) : 0;
+        bool by_place = false;
         if( inf->code != NULL ) {
             n->op = Op::InPlace;
-            n->code = &in_place( *inf, n->arguments );
+            n->code = &in_place( *inf );
+            if( id == NULL || std::strncmp( id, "F.", 2 ) != 0 ) n->passing =        // (not __asm: what it leaves on the stack is for the next one)
+                &passing_of( *inf, inf->cclass, inf->cclass_target, true, given, n->type, result_size, by_place );
         } else {
-            const Convention convention = convention_of( called );
             const bool more = takes_more( prototype );
+            const Convention convention = convention_of( called, given, more, n->type, result_size );
+            n->passing = convention.passing;
+            by_place = convention.by_place;
             n->callee_pops = convention.callee_pops && !more;
             n->fastcall = convention.fastcall && !more;
             if( chain->op.opr == OPR_CALL_INDIRECT ) n->a = address_of( expr( only( chain ) ) );
@@ -696,27 +863,21 @@ private:
                 n->a = symbol_address( called, is_volatile );
             }
         }
+        if( by_place ) n->value = 1;
+        if( by_place && n->type != Type::Record ) {      // (a float where the caller says)
+            const Type type = std::exchange( n->type, Type::Record );
+            n->size = whole::size_of( type );
+            return( make( Op::Load, type, make( Op::Cast, Type::U32, n ) ) );
+        }
         if( n->type != Type::Record ) return( n );
-        n->size = size_of( result_type );
+        n->size = result_size;
         OPNODE op = t->op;
         op.u2.result_type = result_type;
         return( value_or_address( op, n ) );
     }
 
     // --- machine code in the C ---
-    static bool holds( hw_reg_set set, r32::Reg r )
-    {
-        switch( r ) {
-        case r32::EAX: return( HW_COvlap( set, HW_EAX ) );
-        case r32::EBX: return( HW_COvlap( set, HW_EBX ) );
-        case r32::ECX: return( HW_COvlap( set, HW_ECX ) );
-        case r32::EDX: return( HW_COvlap( set, HW_EDX ) );
-        case r32::ESI: return( HW_COvlap( set, HW_ESI ) );
-        case r32::EDI: return( HW_COvlap( set, HW_EDI ) );
-        default: return( false );
-        }
-    }
-    const whole::InPlaceCode& in_place( const aux_info& inf, const std::vector<Node*>& arguments )
+    const whole::InPlaceCode& in_place( const aux_info& inf )
     {
         whole::InPlaceCode& c = codes_.emplace_back();
         const byte_seq& code = *inf.code;
@@ -766,27 +927,7 @@ private:
             else p.symbol = symbol( handle );
             c.bytes.insert( c.bytes.end(), 4, 0 );
         }
-        // each argument in the first free registers of those named for it
-        RegSet used = 0;
-        for( const Node* a : arguments ) {
-            RegSet where = 0;
-            const int wanted = whole::is_long( a->type ) || a->type == Type::F64 ? 2 : 1;
-            for( const hw_reg_set* set = inf.parms; set != NULL && !HW_CEqual( *set, HW_EMPTY ) && where == 0 && a->type != Type::Record && !whole::is_float( a->type ); ++set ) {
-                RegSet some = 0;
-                int count = 0;
-                for( const r32::Reg r : { r32::EAX, r32::EBX, r32::ECX, r32::EDX, r32::ESI, r32::EDI } )
-                    if( count < wanted && holds( *set, r ) && !( used & r32::bit( r ) ) ) {
-                        some = static_cast<RegSet>( some | r32::bit( r ) );
-                        ++count;
-                    }
-                if( count == wanted ) where = some;
-            }
-            used = static_cast<RegSet>( used | where );
-            c.arguments.push_back( where );
-        }
         c.caller_pops = ( inf.cclass & FECALL_GEN_CALLER_POPS ) != 0;
-        for( const r32::Reg r : { r32::EAX, r32::EBX, r32::ECX, r32::EDX, r32::ESI, r32::EDI } )
-            if( holds( inf.returns, r ) ) c.result = static_cast<RegSet>( c.result | r32::bit( r ) );
         return( c );
     }
 
@@ -864,7 +1005,21 @@ private:
             TYPEPTR typ = SymGetPtr( front_, function_ )->sym_type;
             SkipTypedefs( typ );
             Node* value = expr( only( t ) );
-            Step& s = step( Step::Kind::Return, -1, f_.result == Type::Void ? value : of_type( value, typ->object ) );
+            value = f_.result == Type::Void ? value : of_type( value, typ->object );
+            if( float_result_ != Type::Void ) {
+                whole::Local l;
+                l.size = f_.result_size;
+                f_.locals.push_back( l );
+                Node* at[2];
+                for( Node*& a : at ) {
+                    a = make( Op::LocalAddress, Type::U32 );
+                    a->local = static_cast<int>( f_.locals.size() ) - 1;
+                }
+                Node* record = make( Op::Load, Type::Record, at[1] );
+                record->size = f_.result_size;
+                value = make( Op::Comma, Type::Record, make( Op::Assign, float_result_, at[0], value ), record );
+            }
+            Step& s = step( Step::Kind::Return, -1, value );
             const TREEPTR next = tree->left;
             if( next != NULL && next->right != NULL && next->right->op.opr == OPR_UNWIND ) {
                 s.unwinds = true;
@@ -931,6 +1086,8 @@ private:
     std::map<std::string, SymbolId> numbers_;
     std::vector<ObjectName> names_;
     std::deque<whole::InPlaceCode> codes_;
+    std::deque<whole::Passing> passings_;
+    Type float_result_ = Type::Void;      // of a function that puts it where the caller says
     std::vector<Handler> handlers_;
     int first_line_ = 0, last_line_ = 0;
     int ended_ = -1, before_ended_ = -1, last_jump_ = -1;
