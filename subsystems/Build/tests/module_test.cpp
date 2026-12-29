@@ -434,8 +434,22 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     CB_CHECK(mt_has(report, "8 with reconstructed C, 7 compiled, 1 rejected by the compiler (stand-ins)"));
     CB_CHECK(mt_has(report, "1 called but not reconstructed (stand-ins), 0 left unresolved"));
     CB_CHECK(mt_has(report, "data        NOT CARRIED: the data does not compile: x"));
+    CB_CHECK(mt_has(report, " for other reasons\n  WITHOUT ITS DATA: the data does not compile: x\n"));   // (beside the summary, where it is seen)
+    CB_CHECK(mt_has(report, "  WITHOUT 2 OF ITS FUNCTIONS (stand-ins do nothing in their place): g, f\n"));
     CB_CHECK(mt_has(report, "missing: (no name) @3 -- in the build as None"));
     CB_CHECK(mt_has(report, "resources   the original has none"));
+    b.is_data_misplaced = true;
+    b.data_error = "the data did not land at the start of the automatic data segment";
+    b.resources.emplace().error = "the resource compiler rejected the file: y";
+    b.left_out = {"the interrupt routines: z"};
+    CB_CHECK(mt_has(b.report(), "  ITS DATA IS NOT IN ITS PLACE: the data did not land at the start of the automatic data segment\n"
+                                "  WITHOUT ITS RESOURCES: the resource compiler rejected the file: y\n  WITHOUT the interrupt routines: z\n"));
+    b.rejected = {};
+    b.absent = {};
+    b.data_error.clear();
+    b.resources.reset();
+    b.left_out.clear();
+    CB_CHECK(!mt_has(b.report(), "WITHOUT") && !mt_has(b.report(), "NOT IN ITS PLACE"));     // (nothing lacks: nothing is said)
 });
 
 // The counts of the first lines leave out what the compiler refused and the original's instructions stand in for: a line of its own says it.

@@ -141,6 +141,8 @@ struct Built {
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
     std::string data_error;
+    bool is_data_misplaced = false;                    // the image has its data, but not where the code expects it (data_error says how)
+    std::vector<std::string> left_out;                 // other pieces that could not be made: what, and why; the module is linked without them
     std::size_t lost_addresses = 0;                    // address constants in functions that could not be placed
     std::optional<resources::Rebuilt> resources;       // of writing and compiling them
     std::string entry;

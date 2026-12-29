@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 
 #include "build/module_internal.hpp"
 #include "core/fs.hpp"
@@ -37,6 +38,18 @@ std::string origins_of_code(const Built& b) {
     return out;
 }
 
+// What the image lacks although it was linked, a line for each: a build without its data is no success, whatever its size and exports are.
+std::vector<std::string> lacks_of(const Built& b) {
+    std::vector<std::string> out;
+    if (!b.data_error.empty()) out.push_back(std::string(b.is_data_misplaced ? "  ITS DATA IS NOT IN ITS PLACE: " : "  WITHOUT ITS DATA: ") + b.data_error);
+    if (b.resources && !b.resources->error.empty()) out.push_back("  WITHOUT ITS RESOURCES: " + b.resources->error);
+    for (const std::string& piece : b.left_out) out.push_back("  WITHOUT " + piece);
+    std::vector<std::string> functions(b.absent.begin(), b.absent.end());
+    for (const auto& [name, why] : b.rejected) functions.push_back(name);
+    if (!functions.empty()) out.push_back(std::format("  WITHOUT {} OF ITS FUNCTIONS (stand-ins do nothing in their place): {}", functions.size(), first_of(functions, 6)));
+    return out;
+}
+
 }  // namespace
 
 std::string Built::report() const {
@@ -51,6 +64,7 @@ std::string Built::report() const {
     out.push_back(std::format("              {} called but not reconstructed (stand-ins), {} left unresolved", absent.size(), undefined.size()));
     if (kind == "pe" && !assembled.empty()) out.push_back(std::format("              {} linked as the module's own instructions", assembled.size()));
     out.push_back(origins_of_code(*this));
+    std::ranges::move(lacks_of(*this), std::back_inserter(out));
     if (!undefined.empty()) out.push_back("  undefined   " + text::join(undefined, ", ") + ": in none of the objects, and 0 in the image");
     if (!data_error.empty()) {
         out.push_back("  data        NOT CARRIED: " + data_error);
