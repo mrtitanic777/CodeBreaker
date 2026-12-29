@@ -121,6 +121,7 @@ std::string Built::report() const {
             out.push_back(std::format("              {} NOT WHOLLY CHECKED: part of the original was never run ({} of them less than half of it){}", part.size(), under_half, lines));
         }
     }
+    std::ranges::move(calls_compared::report_lines(calls), std::back_inserter(out));
     if (!assembly_refused.empty()) {
         // (a function asked to be its instructions that stays C: why, once per reason -- a frame refused takes its whole segment with it)
         std::vector<std::pair<std::string, std::vector<std::string>>> reasons;
