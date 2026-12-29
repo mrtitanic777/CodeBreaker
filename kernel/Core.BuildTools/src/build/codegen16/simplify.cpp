@@ -6,6 +6,8 @@
 #include <optional>
 #include <utility>
 
+#include "build/codegen16/step_pointers.hpp"
+#include "build/codegen16/string_loops.hpp"
 #include "build/codegen16/switches.hpp"
 #include "build/codegen16/webs.hpp"
 
@@ -22,7 +24,7 @@ std::int32_t as_type(std::int32_t value, Type type) {
 }
 
 bool has_effect(const Node& e) {
-    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.is_volatile) return true;
+    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.op == Op::Fill || e.op == Op::Move || e.is_volatile) return true;
     for (const Node* k : {e.a, e.b, e.c})
         if (k && has_effect(*k)) return true;
     return false;
@@ -134,12 +136,14 @@ public:
         test_results();
         part_tests();
         choose_numbers();
+        step_pointers(f_);
         count_times();
         over_jumps();
         returns_at_end();
         ends_after_loops();
         tests_at_the_end();
         turn_loops();
+        find_string_loops(f_);
     }
 
 private:
@@ -1112,6 +1116,7 @@ private:
         again.value->a = f_.make(Op::Load, Type::I16);
         again.value->a->a = address();
         again.value->b = f_.constant(Type::I16, 0);
+        give.enters = give.counts = never != nullptr;
         Step in;
         in.kind = Step::Kind::Label;
         in.label = again.label;
@@ -1126,6 +1131,7 @@ private:
             body[top].when = true;
             body[top + 1] = give;
             body.insert(body.begin() + static_cast<std::ptrdiff_t>(top) + 2, in);
+            enter_behind(top);
             for (Enclosing& e : counted)
                 if (e.to > top) ++e.to;
             counted.push_back({top, back + 1});
@@ -1187,6 +1193,14 @@ private:
         }
         return n;
     }
+    // What is done when a loop is entered goes behind the test at `test`.
+    void enter_behind(std::size_t test) {
+        std::size_t from = test;
+        while (from > 0 && f_.body[from - 1].enters) --from;
+        const auto at = [&](std::size_t s) { return f_.body.begin() + static_cast<std::ptrdiff_t>(s); };
+        std::rotate(at(from), at(test), at(test + 1));
+    }
+
     // A test that only leaves out a jump is made the other way round.
     void over_jumps() {
         std::vector<Step>& body = f_.body;
@@ -1488,6 +1502,8 @@ private:
                 body.insert(body.begin() + static_cast<std::ptrdiff_t>(top), label);
             }
             const auto bottom = std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Branch && s.repeats && s.label == inside; });
+            for (std::size_t s = 0; s + 1 < body.size(); ++s)
+                if (body[s].kind == Step::Kind::Branch && body[s + 1].kind == Step::Kind::Label && body[s + 1].label == inside) enter_behind(s);
             count_down(static_cast<std::size_t>(std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == inside; }) - body.begin()) - 1,
                        static_cast<std::size_t>(bottom - body.begin()));
         }

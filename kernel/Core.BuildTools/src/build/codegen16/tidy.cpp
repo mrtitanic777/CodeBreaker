@@ -343,7 +343,7 @@ private:
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;
         }
-        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs) {   // where it writes is not known
+        if (ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos) {   // where it writes is not known
             fresh_registers();
             std::erase_if(places_, [&](const Held& h) { return !is_private(h.place); });
             return;

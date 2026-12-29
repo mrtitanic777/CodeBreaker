@@ -134,6 +134,15 @@ Effects effects_of(const Ins& ins) {
         e.writes.push_back(FLAGS);
         break;
     case Mop::JumpTable: read(ins.a); break;
+    case Mop::RepStos:
+        e.reads.push_back(CX);
+        e.writes.push_back(CX);
+        [[fallthrough]];
+    case Mop::Stos:
+        for (const Reg r : {AX, DI, ES}) e.reads.push_back(r);
+        e.writes.push_back(DI);
+        e.writes_memory = true;
+        break;
     case Mop::RepMovs:
         e.reads.push_back(CX);
         e.writes.push_back(CX);
@@ -497,6 +506,11 @@ private:
             byte(0xF3);
             byte(0xA4 | w);
             break;
+        case Mop::Stos: byte(0xAA | w); break;
+        case Mop::RepStos:
+            byte(0xF3);
+            byte(0xAA | w);
+            break;
         case Mop::Nothing: byte(0x90); break;
         case Mop::Align:
             if (here() & 1) byte(0x90);
@@ -538,10 +552,10 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 45> kNames{
+    static constexpr std::array<std::string_view, 47> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
         "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
-        "label", "return", "enter", "leave", "movs", "repmovs", "nothing", "align"};
+        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {
         out += kNames[static_cast<std::size_t>(ins.op)];

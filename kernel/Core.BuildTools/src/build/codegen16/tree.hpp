@@ -42,6 +42,8 @@ enum class Op : std::uint8_t {
     MakeFar,          // the segment a, the offset b
     Call,             // a: the function's address; arguments in the order of the C
     Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
+    Fill,             // at the address a: the byte or word b, c times one after the other. It has no value
+    Move,             // c times `value` bytes, 1 or 2, from the near address b on to the near address a, the lowest first. It has no value
     Record,           // the `value` bytes of a record at the address a, as an argument
 };
 
@@ -108,6 +110,8 @@ struct Step {
     int label = -1;                 // Label, Jump, Branch; Switch: the default one
     bool when = true;               // Branch: jumps when the value is not 0 (true) or is 0 (false)
     bool repeats = false;           // Branch: at the end of a loop, back to its start
+    bool enters = false;            // Evaluate: done once before the loop that follows, and only when it runs at all
+    bool counts = false;            // Evaluate: it gives how often a loop runs, which has a spare word of the frame
     bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
 };

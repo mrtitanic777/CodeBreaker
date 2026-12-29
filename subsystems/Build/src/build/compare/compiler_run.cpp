@@ -38,7 +38,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma) {}
+    explicit Maker(std::uint32_t seed) : random_(seed), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), with_array_loops_(seed >= kFirstWithArrayLoops) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -190,7 +190,72 @@ private:
     }
     std::string counter() { return std::format("n{}", counted_++); }
 
+    // A loop over arrays, the counter in their index.
+    void array_loop() {
+        struct Array {
+            std::string name;
+            int size;   // how many may be reached
+        };
+        std::vector<Array> all{{"ga", 16}, {"ga", 16}, {"gt", 15}, {"fp", 16}, {"ft", 15}, {"gs[@].a", 4}, {"gs[@].d", 4}, {"gs[@].b", 4}};
+        for (int again = 0; again < 3; ++again)
+            for (const Variable& v : variables_) {
+                if (is_pointer(v.type) && v.type != "struct S *") all.push_back({v.name, 4});   // (it may be one of a function's own arrays)
+            }
+        for (const std::string_view a : arrays_) all.push_back({std::string(a), 4});
+        const Array to = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))], from = pick(3) ? all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))] : to;
+        const int room = std::min(to.size, from.size);
+        const std::string n = counter(), limit = counter(), other = counter();
+        const int step = room > 2 && pick(4) == 0 ? 2 : 1, first = pick(3) ? 0 : 1, most = std::max(first, room - 2 + pick(3));
+        const bool down = pick(5) == 0;
+        const std::string_view of = pick(4) ? "int" : "unsigned";
+        const auto element = [&](const Array& a, bool further) {
+            std::string index = n;
+            if (further && pick(3) == 0) index = pick(2) ? std::format("({} + 1) % {}", n, room) : std::format("{} - {}", n, n);
+            if (further && pick(4) == 0 && first == 1 && !down) index = n + " - 1";
+            const std::size_t at = a.name.find('@');
+            return at == std::string::npos ? std::format("{}[{}]", a.name, index) : a.name.substr(0, at) + index + a.name.substr(at + 1);
+        };
+        line("{");
+        ++indent_;
+        line(std::format("{} {}, {} = {};", of, n, limit, pick(3) == 0 ? std::format("({} & 15) % {} - {}", simple(), most + 1, of == "int" ? pick(2) : 0) : std::format("({} & 15) % {}", simple(), most + 1)));
+        line(std::format("int {} = {};", other, pick(3) ? "0" : simple()));
+        const std::string end = pick(3) ? limit : std::to_string(most);
+        const std::string change = step == 1 ? n + "++" : n + " += 2";
+        bool in_body = false;
+        if (down) line(of == "int" && pick(2) ? std::format("for ({0} = {1}; --{0} >= 0;) {{", n, end) : std::format("for ({0} = {1}; {0}-- > 0;) {{", n, of == "unsigned" && end == limit ? limit : std::to_string(most)));
+        else if (pick(4) == 0) {
+            line(std::format("{0} = {1}; while ({0} {2} {3}) {{", n, first, "<", end));
+            in_body = true;
+        } else line(std::format("for ({0} = {1}; {0} < {2}; {3}) {{", n, first, end, change));
+        ++indent_;
+        for (int i = 1 + pick(3); i > 0; --i) {
+            static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+            switch (pick(13)) {
+            case 0: case 1: line(std::format("{} {} {};", pick(2) ? other : local_, one_of(kChanges), element(from, true))); break;
+            case 2: case 3: line(std::format("{} = {};", element(to, false), number())); break;
+            case 4: case 5: line(std::format("{} = {};", element(to, false), element(from, true))); break;
+            case 6: line(std::format("{} {} {};", element(to, false), one_of(kChanges), pick(2) ? element(from, true) : simple())); break;
+            case 7: line(std::format("{} = {};", element(to, false), n)); break;
+            case 8: line(std::format("{}{};", element(to, false), pick(2) ? "++" : "--")); break;
+            case 9: line(std::format("if ({} {} {}) {}++;", element(from, true), relation(), simple(), other)); break;
+            case 10: line(std::format("if ({} {} {}) break;", element(from, true), relation(), number())); break;
+            case 11: line(std::format("{} = {} * {};", pick(2) ? "g0" : local_, element(from, true), simple())); break;
+            default: line(std::format("{} += (int)({}) + {};", other, element(from, false), pick(2) ? element(to, true) : n)); break;
+            }
+        }
+        if (in_body) line(change + ";");
+        --indent_;
+        line("}");
+        line(std::format("{} += {}{};", pick(2) ? "g1" : local_, other, pick(3) ? "" : " + " + n));
+        --indent_;
+        line("}");
+    }
+
     void statement(int depth) {
+        if (with_array_loops_ && pick(3) == 0) {
+            array_loop();
+            return;
+        }
         static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
         switch (depth > 0 ? pick(18) - 1 : pick(10) - 1) {
         case -1: {
@@ -408,9 +473,11 @@ private:
     std::mt19937 random_;
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
+    static constexpr std::uint32_t kFirstWithArrayLoops = 4'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
+    bool with_array_loops_;   // more loops over arrays
     RandomProgram program_;
     std::vector<Made> made_;
     std::vector<Variable> variables_;

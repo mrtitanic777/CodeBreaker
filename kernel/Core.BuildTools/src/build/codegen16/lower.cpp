@@ -463,7 +463,7 @@ private:
             call(e);
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: case Op::Record: break;
+        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: break;
         }
         throw NotYet("an operator of 2 bytes");
     }
@@ -2274,6 +2274,101 @@ private:
         if (other_segment) emit(Mop::Pop, 2, in(DS));
     }
 
+    // --- arrays filled and copied ---
+    // CX: how many words. True: the count is one of bytes that is not known, and is halved where the words are written.
+    bool words_in_cx(const Node& count, bool bytes) {
+        if (count.op == Op::Constant) {
+            const std::int32_t words = (count.value & 0xFFFF) / (bytes ? 2 : 1);
+            if (words == 0) emit(Mop::Xor, 2, in(CX), in(CX));
+            else move_word(CX, immediate(low_word(words)));
+            return false;
+        }
+        move_word(CX, work(count) == Work::None ? value(count) : fresh(count, CX));
+        return bytes;
+    }
+    // `rep`, and the odd byte.
+    void repeat(Mop many, Mop one, const Node& count, bool bytes, bool halved) {
+        if (halved) emit(Mop::Shr, 2, in(CX), immediate(1));
+        emit(many, 2);
+        if (halved) {
+            const int even = new_label();
+            jump_if(Condition::AboveEqual, even);
+            emit(one, 1);
+            put_label(even);
+        } else if (bytes && (count.value & 1)) emit(one, 1);
+    }
+    void near_segment(bool in_stack) {
+        if (!es_holds(in_stack ? SS : DS)) push_pop(in_stack ? SS : DS, ES);
+    }
+    void fill(const Node& e) {
+        const Node &to = *e.a, &with = *e.b, &count = *e.c;
+        const bool bytes = size_of(with.type) == 1, number = with.op == Op::Constant;
+        const End d = end_of(to);
+        const auto value_in_ax = [&] {
+            if (number) {
+                const std::int32_t n = bytes ? (with.value & 0xFF) * 0x101 : with.value;
+                if ((n & 0xFFFF) == 0) emit(Mop::Xor, 2, in(AX), in(AX));
+                else move_word(AX, immediate(low_word(n)));
+            } else emit(Mop::Mov, bytes ? 1 : 2, sized(AX, bytes ? 1 : 2), work(with) == Work::None ? value(with) : fresh(with, AX)).whole = bytes;
+        };
+        const auto needs_ax = [](const auto& self, const Node& n) -> bool {
+            if (n.op == Op::Mul || n.op == Op::Cast || n.op == Op::Load) return n.op == Op::Mul || size_of(n.a->type) == 1 || (n.op == Op::Load && n.a->op != Op::LocalAddress);
+            return (n.a && self(self, *n.a)) || (n.b && self(self, *n.b));
+        };
+        bool halved = false;
+        if (d.far) {
+            value_in_ax();
+            halved = words_in_cx(count, bytes);
+            const Pair at = pair(to);
+            const Reg low = temp(kWords, BX), high = temp(kWords, DX);
+            move_word(low, at.low);
+            move_word(high, at.high);
+            move_word(DI, in(low));
+            move_word(ES, in(high));
+        } else {
+            const bool late = needs_ax(needs_ax, to);
+            if (!late) value_in_ax();
+            Operand at;
+            if (d.in_stack && d.parts.terms.empty()) at = place(to);
+            else if (d.kind == End::Kind::Number) {
+                const Reg r = temp(kWords, BX);
+                move_word(r, address_of(d.parts.symbol, d.parts.value));
+                at = in(r);
+            } else if (d.kind == End::Kind::Argument || d.kind == End::Kind::Pointer) {
+                at = value(*d.parts.terms[0]);
+                if (!at.is_register()) {
+                    const Reg r = temp(kWords, BX);
+                    move_word(r, at);
+                    at = in(r);
+                }
+            } else at = place(to);
+            if (late) value_in_ax();
+            halved = words_in_cx(count, bytes);
+            if (at.is_memory()) {
+                at.segment = kNoReg;
+                emit(Mop::Lea, 2, in(DI), at);
+            } else move_word(DI, at);
+            near_segment(d.in_stack);
+        }
+        if (bytes && !number) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));
+        repeat(Mop::RepStos, Mop::Stos, count, bytes, halved);
+    }
+    void move(const Node& e) {
+        const Node &to = *e.a, &from = *e.b, &count = *e.c;
+        const bool bytes = e.value == 1;
+        const End d = end_of(to), s = end_of(from);
+        if (s.kind != End::Kind::Number || (d.kind != End::Kind::Number && !d.in_stack)) throw NotYet("arrays copied that are no names");
+        Operand at;
+        if (d.in_stack) at = place(to);
+        else at = kept_word(address_of(d.parts.symbol, d.parts.value), AX);
+        const bool halved = words_in_cx(count, bytes);
+        if (at.is_memory()) emit(Mop::Lea, 2, in(DI), at);
+        else move_word(DI, at);
+        move_word(SI, address_of(s.parts.symbol, s.parts.value));
+        near_segment(d.in_stack);
+        repeat(Mop::RepMovs, Mop::Movs, count, bytes, halved);
+    }
+
     // --- statements ---
     void evaluate(const Node& e) {
         switch (e.op) {
@@ -2283,6 +2378,8 @@ private:
             return;
         case Op::Call: call(e); return;
         case Op::Copy: copy_record(e); return;
+        case Op::Fill: fill(e); return;
+        case Op::Move: move(e); return;
         case Op::Comma:
             evaluate(*e.a);
             evaluate(*e.b);
