@@ -33,3 +33,4 @@
 extern instruction      *FoldIns( BackRun& back, instruction *ins );
 extern bool             ConstFold( BackRun& back, block *root );
 extern bool             IsTrickyPointerConv( BackRun& back, instruction *ins );
+extern name             *ConstOfClass( BackRun& back, name *cons, type_class_def type_class );

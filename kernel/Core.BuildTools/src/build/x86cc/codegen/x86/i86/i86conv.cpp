@@ -348,6 +348,7 @@ instruction     *rDOCVT( BackRun& back, instruction *ins )
     ins->head.state = INS_NEEDS_WORK;
     if( src->n.class_ == N_CONSTANT && src->c.const_type == CONS_ABSOLUTE
       && !IsTrickyPointerConv( back, ins ) ) {
+        src = ConstOfClass( back, src, ins->base_type_class );
         how = OK;
     } else {
         how = AskHow( back, ins->base_type_class, ins->type_class );

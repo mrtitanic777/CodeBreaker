@@ -163,6 +163,17 @@ static  bool    IsMax( name *op, type_class_def type_class )
     return( false );
 }
 
+static  bool    IsUnsignedDiv( instruction *ins )
+/***********************************************
+    CodeBreaker, 2026-12-28: a division by 2, 4, 8.. is made of an arithmetic shift, which is for signed numbers only.
+    An unsigned one is mostly a shift long before; not when its divisor became a constant later (unsigned b = 16; a / b).
+*/
+{
+    if( ins->head.opcode != OP_DIV )
+        return( false );
+    return( ins->type_class == U1 || ins->type_class == U2 || ins->type_class == U4 || ins->type_class == U8 );
+}
+
 static  bool    Op2Pow2( BackRun& back, instruction *ins )
 /*****************************************/
 {
@@ -279,13 +290,14 @@ bool    OtherVerify( BackRun& back, vertype kind, instruction *ins,
             return( true );
         break;
     case V_OP2POW2:
-        if( !CFIsI32( op2->c.u.cfval ) )
+        if( IsUnsignedDiv( ins ) || !CFIsI32( op2->c.u.cfval ) )
             return( false );
         return( Op2Pow2( back, ins ) );
         break;
     case V_OP2TWO:
         if( op2->c.const_type == CONS_ABSOLUTE
-          && op2->c.lo.u.int_value == 2 )
+          && op2->c.lo.u.int_value == 2
+          && !IsUnsignedDiv( ins ) )
             return( true );
         break;
     case V_OP2ZERO:
