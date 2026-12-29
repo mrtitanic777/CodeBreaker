@@ -17,6 +17,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "build/x86cc/x86cc.hpp"
+#include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -168,6 +170,27 @@ CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GETFILEVERSIONINFOSIZE").value_or(99), 8u);
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GetFileVersionInfo").value_or(99), 16u);
     CB_CHECK(!sizes.win16_bytes("VERX.NONESUCH").has_value());
+});
+
+// A module the corpus has not got, by its folder: the size of an export by name and by number, read from its code.
+CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
+    const std::optional<config::Config> config = kit_main_config();
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    fs::ScopedTempDir state("cb-lane-kit");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    fs::write_text(state.path() / "t.c", "int __stdcall three(int a, int b, int c) { return a * b + c; }\nint __stdcall one(int a) { return a + 1; }\n");
+    const auto compiled = build::x86cc::compile(build::x86cc::Target::i386, {"-bt=nt", "-zq", "-s", "-zl", "-ecd", "t.c"}, state.path());
+    CB_CHECK_EQ(compiled.out + compiled.err, "");
+    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
+                                              "export", "Three.21='_three@12'", "export", "One.22='_one@4'"}, state.path());
+    CB_CHECK_EQ(linked.out + linked.err, "");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    ArgumentSizes sizes(kit.corpus(), kit.knowledge());
+    CB_CHECK_EQ(sizes.argc_in(state.path(), "BESIDE1.dll", "Three").value_or(99), 3);
+    CB_CHECK_EQ(sizes.argc_in(state.path(), "beside1", "#22").value_or(99), 1);
+    CB_CHECK(!sizes.argc_in(state.path(), "BESIDE1", "#23").has_value());
+    CB_CHECK(!sizes.argc_in(state.path(), "beside2.dll", "Three").has_value());
+    CB_CHECK(!sizes.argc_in(state.path() / "none", "BESIDE1", "Three").has_value());
 });
 
 CB_TEST("engine.lane_kit.proof", [] {
