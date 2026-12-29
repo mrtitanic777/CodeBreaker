@@ -56,6 +56,7 @@ public:
         label(body);
         std::vector<std::pair<int, int>> lines;      // a label, the line it stands for
         const bool has_lines = !f_.shortest || f_.traced;
+        is_shortened_ = why_not_shortened() == nullptr;
         for (const Step& s : f_.body) {
             if (s.line != 0 && has_lines) {
                 lines.emplace_back(labels_++, s.line);
@@ -105,11 +106,16 @@ public:
     }
 
 private:
-    // The code by way of shorten.hpp, when nothing in it has to stay as it is.
+    // Why the function's code cannot go by way of shorten.hpp, as far as that is known before there is any; null: nothing is against it.
+    const char* why_not_shortened() const {
+        return !f_.shortest || f_.traced ? "not asked for" : f_.returns_twice ? "setjmp" : f_.cpp_frame || !f_.scopes.empty() ? "__try"
+               : f_.naked || f_.framed ? "a frame that is asked for" : !arrives_simply() ? "a convention of its own"
+               : std::ranges::any_of(f_.pool, [](const Node& n) { return n.is_volatile; }) ? "volatile" : nullptr;
+    }
+
     std::optional<std::vector<Ins>> shortened(std::string* steps) {
-        const char* stays = f_.returns_twice ? "setjmp" : f_.cpp_frame || !f_.scopes.empty() ? "__try" : f_.naked || f_.framed ? "a frame that is asked for" : has_code_ ? "__asm"
-                            : !arrives_simply() ? "a convention of its own" : moves_stack_ ? "_alloca"
-                            : std::ranges::any_of(f_.pool, [](const Node& n) { return n.is_volatile; }) ? "volatile" : nullptr;
+        const char* const known = why_not_shortened();
+        const char* const stays = known != nullptr ? known : has_code_ ? "__asm" : moves_stack_ ? "_alloca" : nullptr;
         if (stays != nullptr) {
             if (steps != nullptr) *steps += std::string("-- not shortened: ") + stays + "\n";
             return std::nullopt;
@@ -272,7 +278,7 @@ private:
     int temporary(int size) {
         size = (size + 3) & ~3;
         for (Waiting& w : waiting_)
-            if (!w.taken && w.size == size && !f_.shortest) {      // (else each gets a register for itself)
+            if (!w.taken && w.size == size && !is_shortened_) {      // (else each gets a register for itself)
                 w.taken = true;
                 return w.offset;
             }
@@ -2205,6 +2211,7 @@ private:
     std::vector<Waiting> waiting_, waiting_of_cleanups_;
     std::vector<int> cleanups_, catches_;      // C++: the label of each
     int handler_ = 0;
+    bool is_shortened_ = false;        // ... unless something against it is met on the way
     PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to
     bool has_code_ = false, saves_all_ = false, moves_stack_ = false, framed_ = true;

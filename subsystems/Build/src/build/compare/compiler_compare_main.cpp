@@ -9,6 +9,8 @@
 //
 // --source <file> with --run: that C in place of the C of the first seed, whose functions and calls stay (to make a fault smaller by hand).
 //
+// --whole with --32 and --run: our code of every function by the generator that takes them all, in place of the optimizing one.
+//
 // --front: our compiler with its own front end (build/front) in place of Open Watcom's.
 //
 // --jobs <how many>: compiles or programs at once (4).
@@ -33,7 +35,7 @@
 
 namespace {
 
-int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, const std::string& judge, const cb::build::compare::Level* level, const std::string& source, std::size_t jobs) {
+int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, const std::string& judge, const cb::build::compare::Level* level, const std::string& source, std::size_t jobs, bool whole) {
     namespace compare = cb::build::compare;
     std::vector<compare::Verdict> said(count);
     cb::parallel::ThreadPool pool(jobs);
@@ -44,6 +46,7 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
         try {
             compare::RandomFunctions wide;
             if (level != nullptr) wide = compare::random_functions(seed, *level);
+            wide.all_to_one_generator = whole;
             if (i == 0 && !source.empty()) wide.source = cb::fs::read_text(cb::fs::from_text(source));
             said[i] = level == nullptr ? compare::difference(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, kept, microsoft)
                                        : compare::difference_32(wide, switches, judge.empty() ? compare::MadeBy::OpenWatcom : compare::MadeBy::Microsoft, kept, microsoft);
@@ -178,6 +181,7 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
 int main(int argc, char** argv) {
     namespace compare = cb::build::compare;
     std::string folder, microsoft, keep, judge, programs, source, switches;
+    bool whole = false;
     compare::Level level = compare::kLastLevel;
     compare::Lane lane;
     bool list = false, agree = false, shorten = false, usage = argc < 2;
@@ -193,6 +197,7 @@ int main(int argc, char** argv) {
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
         else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
         else if (word == "--source" && i + 1 < argc) source = argv[++i];
+        else if (word == "--whole") whole = true;
         else if (word == "--level" && i + 1 < argc) level = static_cast<compare::Level>(std::min(std::strtoul(argv[++i], nullptr, 10), static_cast<unsigned long>(compare::kLastLevel)));
         else if (word == "--jobs" && i + 1 < argc) jobs = std::max<std::size_t>(std::strtoul(argv[++i], nullptr, 10), 1);
         else if (word == "--programs" && i + 1 < argc) programs = argv[++i];
@@ -207,7 +212,7 @@ int main(int argc, char** argv) {
     }
     if (switches.empty()) switches = lane.is_32() ? "/O1" : "/AM /G2s /Ox";
     if (!usage && shorten && count == 1 && !judge.empty() && !lane.is_32()) return reduce(first, switches, keep, judge);
-    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs);
+    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs, whole);
     if (!usage && !programs.empty()) {
         const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs, lane.own_front ? compare::MadeBy::OwnFront : compare::MadeBy::Own);
         for (const std::string& line : ran.wrong) std::printf("%s\n", line.c_str());

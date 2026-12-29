@@ -34,6 +34,7 @@ struct RandomFunctions {
     std::string source;
     std::vector<Function> functions;
     std::vector<Call> calls;
+    bool all_to_one_generator = false;                    // our code of every function by the generator that takes them all (codegen32/whole.hpp)
 };
 RandomFunctions random_functions(std::uint32_t seed, Level level);
 
