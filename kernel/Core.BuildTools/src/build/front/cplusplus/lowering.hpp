@@ -69,6 +69,7 @@ private:
     void function(FunctionDeclaration& f);
     void add_prologue(FunctionDeclaration& f, Statements& out);
     void variable(VariableDeclaration& v);
+    bool in_initializers_segment_ = false; // #pragma init_seg holds for the variable that is made
     // What a variable that lives as long as the program begins with, and what is done at its end.
     void dynamic_value(VariableDeclaration& v, Statements& made, Statements& gone);
     void split_constants(const Again& place, QualifiedType type, Initializer& i, Statements& made);
@@ -123,11 +124,20 @@ private:
     void enter(int state, Statements& out);
 
     void finish_frame(FunctionDeclaration& f);
+    void structured_try(Position at);
     Expression* thrown(ThrowExpression* e);
     QualifiedType without_qualifiers(const PointerType& pointer);
     VariableDeclaration* type_descriptor(QualifiedType type);
     VariableDeclaration* throw_information(QualifiedType type);
     VariableDeclaration* object_locator(const ClassDeclaration& c, const VirtualTable& table);
+    // Where an object has its first pointer to virtual functions, by which the library finds out what it is; it can lie
+    // in a virtual base.
+    struct TablePlace {
+        Expression* before = nullptr;   // worked out first
+        Expression* pointer = nullptr;  // null when the object's is
+        Expression* distance = nullptr; // from the object
+    };
+    TablePlace table_place(Expression* object, const ClassDeclaration& c);
     Expression* type_id(TypeIdExpression* e);
     Expression* dynamic_cast_of(CastExpression* e);
 
@@ -231,6 +241,8 @@ private:
         std::unordered_map<const LabelDeclaration*, std::size_t> label_depths; // of those passed already
         // exceptions
         bool has_frame = false;
+        bool has_structured = false; // a __try, which no function with a frame can have
+        bool is_mixed = false;       // a try behind a __try: said already
         int state = -1;
         struct State {
             int to = -1;

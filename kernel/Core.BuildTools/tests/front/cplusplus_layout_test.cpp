@@ -274,5 +274,28 @@ CB_TEST("front.cplusplus.layout.overloads_stand_together_the_last_first", [] {
     CB_CHECK_EQ(b->vtable_slot, 2);
 });
 
+CB_TEST("front.cplusplus.layout.a_destructor_alone_needs_no_word_before_a_virtual_base", [] {
+    for (const bool sixteen : {true, false}) {
+        Classes k(sixteen ? Target::bits16() : Target::bits32());
+        ClassDeclaration* const b = k.begin("B"); // struct B { int a; virtual void f(); virtual ~B(); };
+        k.field(b, Int);
+        k.function(b, "f", true);
+        k.function(b, "~", true)->special = SpecialMember::Destructor;
+        k.end(b);
+        // struct D : virtual B { ~D(); void f(); int c; };
+        const auto size = [&](const char* name, bool has_destructor, bool has_function) {
+            ClassDeclaration* const c = k.begin(name, {{b, true}});
+            if (has_destructor) k.function(c, "~", false)->special = SpecialMember::Destructor;
+            c->has_destructor = has_destructor;
+            if (has_function) k.function(c, "f", false);
+            k.field(c, Int);
+            return k.end(c)->layout.size;
+        };
+        CB_CHECK_EQ(size("D1", false, true), sixteen ? 8u : 16u);
+        CB_CHECK_EQ(size("D3", true, false), sixteen ? 8u : 16u);
+        CB_CHECK_EQ(size("D4", true, true), sixteen ? 10u : 20u);
+    }
+});
+
 } // namespace
 } // namespace cb::build::front::cplusplus

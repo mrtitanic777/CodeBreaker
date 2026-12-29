@@ -607,6 +607,7 @@ void Parser::parse_members(ClassDeclaration* record) {
 }
 
 QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
+    Scope* const in = cpp_ != nullptr ? cpp_->scope_of_tag(*this) : nullptr;
     const Token name = peek();
     const bool has_name = at_name();
     if (has_name) next();
@@ -615,8 +616,12 @@ QualifiedType Parser::parse_enum(Position position, Specifiers& specifiers) {
         syntax_error();
         return unit_.types.basic(TypeKind::Error);
     }
-    Declaration* const known = !has_name ? nullptr : defines ? scope_->find_tag(name.text) : find_tag(name.text);
+    Declaration* const known = !has_name ? nullptr : in != nullptr ? in->find_tag(name.text) : defines ? scope_->find_tag(name.text) : find_tag(name.text);
     auto* e = as<EnumDeclaration>(known);
+    if (in != nullptr && known == nullptr) {
+        unit_.diagnostics.error(name.at, 2039, "'" + *name.text + "' : is not a member of '" + (in->owner() != nullptr && in->owner()->name != nullptr ? *in->owner()->name : "the namespace") + "'");
+        return unit_.types.basic(TypeKind::Error);
+    }
     if ((known != nullptr && e == nullptr) || (defines && e != nullptr && e->is_defined)) {
         unit_.diagnostics.error(name.at, 2011, "'" + *name.text + "' : 'struct/union/enum' type redefinition");
         if (defines) skip_brackets();

@@ -113,6 +113,7 @@ Declaration* Parser::find(Name name) const {
     return nullptr;
 }
 Declaration* Parser::find_tag(Name name) const {
+    if (cpp_ != nullptr) return cpp_->find_tag(*this, name);
     for (const Scope* s = scope_; s != nullptr; s = s->outer())
         if (Declaration* d = s->find_tag(name)) return d;
     return nullptr;
@@ -236,9 +237,25 @@ void Parser::pragma(const Pragma& p) {
         unit_.comments.push_back({kind, all});
     } else if (name == "check_pointer") {
         if (is_on(0)) refused();
-    } else if (name == "init_seg" || name == "vtordisp" || name == "pointers_to_members") {
+    } else if (name == "init_seg") {
+        // Where the addresses of the functions stand that make this file's objects: the library calls them in the order of the segments.
+        const bool is_16 = unit_.target.is_16();
+        const std::string where = text(0);
+        if (!unit_.target.is_cpp()) {
+            unit_.diagnostics.warning(p.at, 4157, 1, "pragma was ignored by C compiler");
+        } else if (unit_.initializers_segment != nullptr) {
+            unit_.diagnostics.error(p.at, 2356, "initialization segment must not change during translation unit");
+        } else if (!where.empty()) {
+            const bool is_name = given[0].kind == TokenKind::Text;
+            const char* const known = is_name ? nullptr : where == "compiler" ? (is_16 ? "XIFM" : ".CRT$XCC") : where == "lib" ? (is_16 ? "XIFL" : ".CRT$XCL") : where == "user" ? (is_16 ? "XIFU" : ".CRT$XCU") : nullptr;
+            unit_.initializers_segment = known != nullptr ? unit_.arena.name(known) : segment();
+            unit_.initializers_from = unit_.defined.size();
+            if (known == nullptr) unit_.diagnostics.warning(p.at, 4075, 1, "initializers put in unrecognized initialization area");
+            else if (where == "compiler") unit_.diagnostics.warning(p.at, 4074, 1, "initializers put in compiler reserved initialization area");
+            else if (where == "lib") unit_.diagnostics.warning(p.at, 4073, 3, "initializers put in library initialization area");
+        }
+    } else if (name == "vtordisp" || name == "pointers_to_members") {
         if (unit_.target.is_cpp()) refused();
-        else if (name == "init_seg") unit_.diagnostics.warning(p.at, 4157, 1, "pragma was ignored by C compiler");
         else unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
     } else if (name == "same_seg") {
         unit_.diagnostics.warning(p.at, 4143, 1, "pragma 'same_seg' not supported; use __based allocation");
