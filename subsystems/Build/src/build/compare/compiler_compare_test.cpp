@@ -48,6 +48,40 @@ CB_TEST("compiler_compare.fastcall_is_refused_where_our_generator_does_not_take_
 
 namespace {
 
+std::string our_code(const char* source, std::string_view switches) {
+    const cb::fs::ScopedTempDir folder("cbcode");
+    cb::fs::write_text(folder.path() / "a.c", source);
+    const compare::Compiled made = compare::compile_ours(folder.path(), "a.c", switches);
+    CB_CHECK_EQ(made.refused, std::string());
+    CB_CHECK_EQ(made.functions.size(), std::size_t{1});
+    return made.functions.empty() ? std::string() : compare::code_text(made.functions.begin()->second);
+}
+
+}  // namespace
+
+// A far pointer whose offset is in a register while its segment is in the frame: the call reads both from the frame, through SS (LZEXPAND's 11:095E called
+// through DS, and the offset in the frame was an old one).
+CB_TEST("compiler_compare.a_call_through_a_far_pointer_half_in_a_register_reads_the_frame", [] {
+    const std::string code = our_code("typedef int __cdecl code(); extern unsigned go, gs; extern int g; extern int _far f(int);\n"
+                                      "int _far _loadds a(code _far *p, int n) {\n"
+                                      "  if ((((unsigned *)&p)[1] == 0 && (unsigned)p == 0) || n < 0) n = 0;\n"
+                                      "  if (n == 0) p = (code _far *)0;\n"
+                                      "  if (f(n)) { if (((unsigned *)&p)[1] != 0 || (unsigned)p != 0) (*p)(n); return 0; }\n"
+                                      "  go = (unsigned)p; gs = ((unsigned *)&p)[1]; if (((unsigned *)&p)[1] != 0 || (unsigned)p != 0) g = n;\n"
+                                      "  return 1; }\n", "/AM /G3s /Oxs");
+    CB_CHECK(code.find("89 76 06 ff 5e 06") != std::string::npos);   // mov [bp+6], si / call far [bp+6]
+    CB_CHECK(code.find("ff 1f") == std::string::npos);               // call far [bx]
+});
+
+// The C of a module may be a library's, whose stack is not in DS, in the functions that do not load DS too.
+CB_TEST("compiler_compare.a_record_in_the_frame_is_copied_from_ss_in_a_modules_c", [] {
+    const char* const source = "struct r { int a[9]; }; extern struct r gr; void a(int i) { struct r x; x.a[i] = i; gr = x; }\n";
+    CB_CHECK(our_code(source, "/AMw /G3s /Oxsh").find("16 1f") != std::string::npos);   // push ss / pop ds
+    CB_CHECK(our_code(source, "/AM /G3s /Oxs").find("16 1f") == std::string::npos);    // (as Microsoft C 8 has it, its SS being DS)
+});
+
+namespace {
+
 // Every function the lane's list of agreements names (file, switches, function: tabs between) is still Microsoft's, byte for byte. A change that makes
 // more of them so adds them there (cb_compiler_compare <folder> --agree).
 void agreements_hold(const std::filesystem::path& folder, const compare::Lane& lane) {

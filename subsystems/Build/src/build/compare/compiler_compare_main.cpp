@@ -18,6 +18,7 @@
 #include "build/compare/compiler_run_32.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
+#include "toolchain/microsoft_switches.hpp"
 
 namespace {
 
@@ -30,7 +31,7 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
         const std::filesystem::path kept = keep.empty() ? std::filesystem::path() : cb::fs::from_text(keep) / std::to_string(seed);
         const std::filesystem::path microsoft = judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge);
         try {
-            said[i] = level == nullptr ? compare::difference(compare::random_program(seed), switches, kept, microsoft)
+            said[i] = level == nullptr ? compare::difference(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, kept, microsoft)
                                        : compare::difference_32(compare::random_functions(seed, *level), switches, judge.empty() ? compare::MadeBy::OpenWatcom : compare::MadeBy::Microsoft, kept, microsoft);
         } catch (const std::exception& e) {
             said[i].differs = std::string(e.what()) + "\n";

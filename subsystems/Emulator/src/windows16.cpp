@@ -1231,6 +1231,17 @@ public:
                 rec_.ending = Ending::Faulted;
                 rec_.fault_text = "past the end of a segment";
             }
+            // (nor is running on to the end of the segment a return: NETDI's 36:3148, its return address written over by a text with no end, went off into
+            // the nothing after its segment's code, zeros that do no harm, and came to where a near return goes by the instruction before it)
+            if (rec_.ending == Ending::Returned && setup_.near_entry && !rec_.observed.path.empty()) {
+                const std::uint64_t last = rec_.observed.path.back(), back = static_cast<std::uint64_t>(cs_base_) + kNearReturn;
+                std::uint16_t zeros = 1;
+                if (last + 2 == back) zeros = word_at(uc_, static_cast<std::uint32_t>(last));
+                if (zeros == 0) {
+                    rec_.ending = Ending::Faulted;
+                    rec_.fault_text = "ran on past the code of its segment";
+                }
+            }
             if (rec_.interrupt) failed = "Unhandled CPU exception (UC_ERR_EXCEPTION)";   // (the hook stopped it as Unicorn says it unhooked)
         }
         if (failed) {
@@ -1417,10 +1428,17 @@ private:
         // selector, legitimately differs (USER's eleven RegisterClass callers kept a result made from their frame's address, and
         // "differed"). The text it is hashed from -- the name and the list of those words -- is fixed, so a recorded run replays.
         const std::uint64_t ss_now = uc_.reg_read(r.ss), ds_now = uc_.reg_read(r.ds);
+        // (a word that was one less in the call before is a count, no selector, though it come to be the stack's: NETDI's 21:1F7C asks for one part of a text
+        // after another, and at the 328th a word was written over the text's address, the caller's own argument)
+        const auto last = last_words_.find(callee.name);
+        const auto counted = [&](std::size_t i) { return last != last_words_.end() && i < last->second.size() && last->second[i] + 1 == words[i]; };
+        std::vector<bool> counts(words.size() + 1);
+        for (std::size_t i = 0; i < words.size(); ++i) counts[i] = counted(i);
+        last_words_.insert_or_assign(callee.name, words);
         std::string same = "[";
         for (std::size_t i = 0; i < words.size(); ++i) {
             const std::uint16_t w = words[i];
-            const std::optional<std::uint16_t> next = i + 1 < words.size() ? std::optional<std::uint16_t>(words[i + 1]) : std::nullopt;
+            const std::optional<std::uint16_t> next = i + 1 < words.size() && !counts[i + 1] ? std::optional<std::uint16_t>(words[i + 1]) : std::nullopt;
             std::string item;
             std::string function;   // a callback: the function, wherever it sits
             if (next) {
@@ -1450,7 +1468,7 @@ private:
             setup_.shadow->after_call(uc_, shadow_call);
         }
         for (std::size_t i = 0; i + 1 < pushed; ++i) {
-            if (words[i + 1] == ss_now) {
+            if (words[i + 1] == ss_now && !counts[i + 1]) {
                 const std::uint32_t made = ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF;
                 const std::size_t size = i < 32 && (callee.writes_byte >> i & 1) ? 1 : 2;
                 const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(made), static_cast<std::uint8_t>(made >> 8)};
@@ -1579,6 +1597,9 @@ private:
         }
         const std::uint32_t ax = res.ax.value_or(0) & 0xFFFF;
         const std::uint32_t dx = res.dx.value_or(0) & 0xFFFF;
+        // (DOS3Call says in the carry how it went: clear, as its `int 21h` is answered. Left alone, code that reads it after the call -- `sbb dx, dx` in VER's
+        // 4:0FCE, whether a file is there -- took what the arithmetic before the call had left, another thing in each build)
+        if (rec_.imports_hit[index].api == "KERNEL.@102") flags(false, false);
         // (a function GetProcAddress gave takes off what was pushed for it, unless its caller does: the words above the stack as GetProcAddress's own
         // return left it. Left there, the code after it read them for its saved registers -- SUWIN's 6:03BA faulted at its `pop ds`)
         if (ImportHit& made = rec_.imports_hit[index]; made.api == "GetProcAddress()" && !res.pop && !made.cleaned && proc_sp_) {
@@ -1790,6 +1811,7 @@ private:
     std::map<core16::SegOff, std::string> places_;                      // callee place -> name
     std::map<std::uint64_t, const Callee*> intercept_;                  // callee linear address -> callee
     std::map<std::string, std::uint32_t> asked_;                        // how often each was called (Setup::vary)
+    std::map<std::string, std::vector<std::uint16_t>, std::less<>> last_words_;   // the arguments of the last call of each callee
     std::optional<std::uint32_t> proc_sp_;                              // the stack as the last GetProcAddress left it
 };
 

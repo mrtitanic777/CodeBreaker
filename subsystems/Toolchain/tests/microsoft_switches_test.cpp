@@ -7,7 +7,7 @@ using cb::toolchain::compiler_arguments_32;
 
 CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     using V = std::vector<std::string>;
-    const V base = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
+    const V base = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
     auto with = [&](V extra) {
         V v = base;
         v.insert(v.end(), extra.begin(), extra.end());
@@ -18,6 +18,7 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
     CB_CHECK((compiler_arguments("-AL /G2 /Ox") == with({"-ml", "-2", "-obmilr", "-s"})));
     CB_CHECK((compiler_arguments("/Oxs") == with({"-obmilr", "-os", "-s"})));
     CB_CHECK((compiler_arguments("/Gs /Ox") == with({"-s", "-obmilr"})));
+    CB_CHECK((compiler_arguments("/AMw /G3") == with({"-mm", "-zu", "-3"})));   // (SS is not DS)
     CB_CHECK((compiler_arguments("/Od") == with({"-od"})));
     CB_CHECK((compiler_arguments("/Ot") == with({"-ot"})));
     CB_CHECK((compiler_arguments("/AX /Zi /c") == with({"-mm"})));   // an unknown model is medium; other switches are not mapped

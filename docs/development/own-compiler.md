@@ -77,7 +77,10 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - A function our generator does not take yet goes to Open Watcom's. With `_fastcall` that is an error: Open Watcom's passes the arguments in other
   registers, and a caller made by another compiler would not agree with it.
   From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
-  of rebuilt modules has them.
+  of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
+  From 6,000,000 on loops and switches stand inside each other and are left from everywhere.
+  With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
+  in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
 
 A step is done when the count went up or a named fault is gone, a test covers it, and the existing tests still pass. Two more checks belong to
@@ -101,6 +104,28 @@ The exports are called with zeros only, so this says little about what they do w
 Far pointers are ordered by their offsets alone, as Microsoft C does it. A variable `_based(_segname("X"))` is read through ES, loaded from `seg X`; Microsoft's
 compiler loads ES from a word in the data segment where the variable is used once, which ours does not do yet.
 
+### Code for C that is not the original's own
+
+The decompiler's C has more variables than the original had, and far pointers taken apart into two words and put together again. Visual C++ 1.52c makes
+longer code of it than ours (measured on 1,006 functions of `NETDI`, `SHELL`, `VER` and `LZEXPAND`), so following it closer does not bring the originals'
+size back. With `-oh` beside `-zmsc -os` our generator goes further than Microsoft's. 16-bit builds have it on; without it nothing changes, and the comparison
+with Microsoft's code is made without it. In `cb_compiler_compare` the switch is an `h` in `/Oxsh`, which is no switch of Microsoft's.
+
+- A variable that only copies a segment register, or a parameter that nothing changes, gives way to it (`originals.cpp`). The function is made with and
+  without the second, and the shorter code is taken.
+- A far pointer made of two halves is reached through both, with numbers in the address; the halves of one pointer in memory are loaded with `les`.
+- Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
+- At the end a register that only carries something one instruction further goes, and `les` loads what two instructions did (`shorter.cpp`).
+- Any local may have a register when the code gets shorter by it.
+
+| Module | Functions | The originals | Before | With `-oh` | The same as the original: before, now |
+|---|---|---|---|---|---|
+| `NETDI.DLL` | 812 | 192,888 | 223,643 | 209,157 | 25, 35 |
+| `VER.DLL` | 49 | 6,923 | 7,869 | 7,422 | 3, 3 |
+| `LZEXPAND.DLL` | 102 | 19,140 | 23,046 | 21,831 | 0, 0 |
+
+(Bytes of code, without the padding after functions.)
+
 ### What made the originals
 
 How a far function loads DS, counted by its bytes in the 16-bit files of an installed Windows 95 (an entry of another shape is not counted):
@@ -118,6 +143,26 @@ Visual C++ 1.52c has a second code generator, `Q23.EXE`, for `/f` and `/Od`. It 
 WinCompiler does not follow it yet.
 
 Files CodeBreaker rebuilt itself must not be taken for originals: they hold `mov bp,sp` as `89 E5`, Microsoft's as `8B EC`.
+
+## Longs with `/G3`
+
+With `/G3` Microsoft C 8 makes the same code on words as with `/G2`, registers and all, and joins instructions as the last thing. `longs_of_386.cpp` does the
+same: `mov ax,[g]; mov dx,[g+2]; add ax,[h]; adc dx,[h+2]` becomes `mov eax,[g]; add eax,[h]`. Every function is right without that pass, and nothing of it
+runs for `/G2`. What was measured:
+
+- A pair of registers begins with two loads that stand together, a word made longer (`movsx`) or a product or quotient of the library. It goes on
+  over every step of two instructions that stand together, and over loads of other registers in between. A shift of an index or a jump ends it, so
+  `arr[i] = g` stays in words.
+- When the high half is not wanted any more, all of it is joined. When it is, only from two steps on, and it is made again: `mov edx,eax; shr edx,16`, or
+  `mov dx,[g+2]` after a store. So `return x + y` stays in words and `return x + y + z` does not.
+- A long that is shifted and used for its low half alone stays in words.
+- The library's products, quotients and shifts are done where they stand (`imul`, `idiv`, `shl`): for size when something more is done with the result, for
+  speed always. Memory is never changed by the library through its address.
+- Comparisons of longs are one `cmp`; two `int` that stand side by side are compared by themselves, though they are stored and pushed together.
+- For speed records are copied with `rep movsd`.
+
+Microsoft's compiler makes a mistake here that ours does not: `*p * *q` of two `long *` in memory loads both pointers into BX and then multiplies
+`*q` by itself. It also stops with an error, for speed, at a function that returns a long shifted by 2 or 3.
 
 ## Which variable is in SI
 
@@ -205,7 +250,11 @@ Whether a parameter gets a register at all, when it is only read (`kept_by_calls
 - Two words stored as one long: a half that is a register variable or a number is stored as it is, also when the long goes through a far pointer type.
 - A difference that is no mistake of either: `-a < 15` is asked as `a > -15`, and Microsoft C 8 works it out ahead when it knows `a`. For -32768 the two
   differ, which C allows.
-- Not done yet: the call of `__chkstk` that Microsoft C 8 makes in every function without `/Gs` and `/Ox`.
+- Without `/Gs` and `/Ox` (and with `/Ge` after them) every function first calls a routine that makes room for its variables: `xor ax,ax` or `mov ax,n`,
+  then `__aFchkstk` or `__aNchkstk`, after BP and DS are set up and before DI and SI are pushed. A `_fastcall` function gives the size in CX
+  (`__aFrchkstk`, `__aNrchkstk`). A `_loadds` function then pushes DS above its variables and leaves as one with `/Gw` does
+  (`stack_checks*.c`). For a link without Microsoft's library ours writes the four routines; they make the room and do not test the stack's end.
+- The way out of a `switch` that ends a loop leads to the loop's test, not back to its start (`returns_and_breaks.c`).
 - A word that arrives in AX is copied to DX (BX, when DX is another parameter's) before a byte of it is taken or it is compared with a number. One that the
   function gives back stays in AX, unless a byte of it meets a byte in memory. With `/Gw` the copy goes by way of the frame: `push ax; mov dx,[bp-2]`.
   A byte that arrives in AX stays in the frame when it is compared with one in memory (`fastcall_bytes.c`, `fastcall_words*.c`).

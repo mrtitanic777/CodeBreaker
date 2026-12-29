@@ -11,7 +11,9 @@
 #include "build/codegen16/in_place.hpp"
 #include "build/codegen16/longs_of_386.hpp"
 #include "build/codegen16/lower.hpp"
+#include "build/codegen16/originals.hpp"
 #include "build/codegen16/repeated.hpp"
+#include "build/codegen16/shorter.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
@@ -271,19 +273,23 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     LocalFacts facts{std::move(is_private), std::vector<bool>(locals.size(), false), {}};
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
-    tidy(body, facts, f.favour_size);
+    tidy(body, facts, f.favour_size, f.processor >= 3);
+    for (int round = 0; f.shortest && round < 4 && shorten(body, facts); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
     return {std::move(body), std::move(locals)};
 }
 
-// The code with its frame, encoded.
-MachineCode finished(Body body, const Function& f, const std::vector<Local>& locals) {
+// The code with its frame.
+Body finished(Body body, const Function& f, const std::vector<Local>& locals) {
     finish(body, f, locals);
-    if (f.processor >= 3) join_pushes(body.code);
-    return encode(body.code, body.labels, f.processor);
+    return body;
 }
 
-// The bytes it takes, frame and all.
-std::size_t length_of(const Attempt& a, const Function& f) { return finished(*a.body, f, a.locals).bytes.size(); }
+// The bytes it takes, frame and all. (Microsoft C chooses by the code on words, before the 80386 joins any; for the shortest code the joined one counts)
+std::size_t length_of(const Attempt& a, const Function& f) {
+    Body body = finished(*a.body, f, a.locals);
+    if (f.shortest && f.processor >= 3) join_words(body, f.favour_size);
+    return encode(body.code, body.labels, f.processor).bytes.size();
+}
 
 // The longs that are read in another block than the one they are given a value in, or after a call.
 void stores_whole(Function& f) {
@@ -307,6 +313,7 @@ void stores_whole(Function& f) {
 MachineCode make_code(Function& f) {
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
+    if (f.processor >= 3) store_what_changes(f);
     put_in_order(f);
     share_repeated(f);
     copy_for_loops(f);
@@ -446,12 +453,69 @@ MachineCode make_code(Function& f) {
             refused[static_cast<std::size_t>(next)] = true;
         }
     }
-    return finished(std::move(*best.body), f, best.locals);
+    // (shorter is all that counts: any other variable, as long as one helps)
+    constexpr std::size_t kEffort = 60'000;   // (instructions looked at again)
+    std::size_t effort = 0;
+    for (bool better = f.tries_every_local; better;) {
+        better = false;
+        const std::vector<int> left = uses_in_memory(*best.body, best.locals.size());
+        std::vector<std::size_t> order;
+        for (std::size_t i = 0; i < f.locals.size(); ++i) order.push_back(i);
+        std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return left[a] > left[b]; });
+        for (const std::size_t i : order) {
+            effort += best.body->code.size();
+            if (effort > kEffort) break;
+            if (!may[i] || f.locals[i].stays || (f.locals[i].passed >= 0 && stays[i] == kNoReg)) continue;
+            std::vector<int> other = wanted;
+            if (const auto at = std::ranges::find(other, static_cast<int>(i)); at == other.end()) other.push_back(static_cast<int>(i));
+            else if (f.locals[i].shared == Local::Shared::No && f.locals[i].passed < 0) other.erase(at);
+            else continue;
+            try {
+                Attempt now = attempt(f, other, stays, with_frame, is_private, uses, over_calls);
+                const std::size_t with = now.body ? length_of(now, f) : length;
+                if (with >= length) continue;
+                best = std::move(now);
+                length = with;
+                wanted = std::move(other);
+                better = true;
+            } catch (const NotYet&) {   // (something needs it in another register)
+            }
+        }
+    }
+    Body body = finished(std::move(*best.body), f, best.locals);
+    if (f.processor >= 3) join_words(body, f.favour_size);
+    return encode(body.code, body.labels, f.processor);
+}
+
+// The shortest code for a function whose C is not the original's own (Function::shortest).
+Result shortest(const Function& function) {
+    Result best;
+    const auto attempt_with = [&](bool further, bool originals, bool every_local) {
+        Function f = copy_of(function);
+        f.shortest = further;
+        f.uses_originals = originals;
+        f.tries_every_local = every_local;
+        try {
+            MachineCode made = make_code(f);
+            if (best.made && made.bytes.size() >= best.code.bytes.size()) return false;
+            best = {true, std::move(made), {}};
+            return true;
+        } catch (const std::exception& e) {
+            if (!best.made) best.why = e.what();
+            return false;
+        }
+    };
+    attempt_with(true, false, false);
+    const bool originals = attempt_with(true, true, false);
+    if (best.made) attempt_with(true, originals, true);
+    else attempt_with(false, false, false);
+    return best;
 }
 
 }  // namespace
 
 Result generate(Function& function) {
+    if (function.shortest) return shortest(function);
     try {
         return {true, make_code(function), {}};
     } catch (const std::exception& e) {

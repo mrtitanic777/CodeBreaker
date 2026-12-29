@@ -1,0 +1,87 @@
+/* switches: /AM /G3s /Oxs; /AM /G3s /Ox; /AL /G3s /Oxs; /AS /G3sw /Ox */
+extern int _far _pascal f1(long, int); extern int _far _cdecl f2(int, long); extern int f0(void); extern long _far _pascal f3(long); extern long g, h, k; extern unsigned long u, w, z; extern long _near arr[8]; extern long _far *fp; extern long *np; extern int i; extern unsigned m; extern char c;
+/* updates */
+void a1(void) { g -= h; }
+void a2(void) { g &= h; }
+void a3(void) { g |= h; }
+void a4(void) { g ^= h; }
+void a5(void) { g -= 5; }
+void a6(void) { g--; }
+void a7(void) { g += 70000L; }
+void a8(void) { g &= 0xFF; }
+void a9(void) { g |= 0x10000L; }
+void b1(void) { g |= 0x10001L; }
+void b2(void) { g &= ~1L; }
+void b3(void) { g ^= 0x80L; }
+void b4(void) { g += i; }
+void b5(void) { u += m; }
+void b6(void) { g = h + k; }
+void b7(void) { g = h - k; }
+void b8(void) { g = h + 5; }
+void b9(void) { g = h - 5; }
+void c1(void) { g = -h; }
+void c2(void) { g = ~h; }
+void c3(void) { g = h & k; }
+void c4(void) { g = (h & k) | u; }
+void c5(void) { g = h + k + u; }
+void c6(void) { g = h & 0xFFFF; }
+void c7(void) { g = h & 0xFF; }
+void c8(void) { g = h & 0xFFFF0000L; }
+void c9(void) { g = h * k; }
+void d1(void) { g = h * 10; }
+void d2(void) { g = h * 8; }
+void d3(void) { g = h << 1; }
+void d4(void) { g = h << 4; }
+void d5(void) { g = h << 16; }
+void d6(void) { g = h << 20; }
+void d7(void) { g = h >> 1; }
+void d8(void) { g = h >> 4; }
+void d9(void) { g = h >> 16; }
+void e1(void) { g = h >> 20; }
+void e2(void) { u = w >> 16; }
+void e3(void) { u = w >> 1; }
+void e4(void) { g = h << i; }
+void e5(void) { g = h / k; }
+void e6(void) { u = w / 8; }
+void e7(void) { u = w % 8; }
+void e8(void) { g = h / 8; }
+void e9(void) { g = h / 10; }
+void h1(void) { g *= h; }
+void h2(void) { g *= 10; }
+void h3(void) { g *= 8; }
+void h4(void) { g <<= 1; }
+void h5(void) { g <<= 4; }
+void h6(void) { g <<= i; }
+void h7(void) { g >>= 1; }
+void h8(void) { g >>= 4; }
+void h9(void) { u /= 8; }
+void k1(void) { u %= 8; }
+void k2(void) { g /= h; }
+void k3(void) { g = -g; }
+void k4(void) { u /= w; }
+void k5(void) { g = u >> 16; }
+void k6(long *q) { *q += 5; }
+void k7(long _far *q) { *q += 5; }
+void k8(long _far *q) { *q += g; }
+void k9(long _far *q) { ++*q; }
+void l1(int n) { arr[n] += g; }
+void l2(int n) { arr[n]++; }
+void l3(long _far *q) { q[1] = q[2] + 5; }
+void l4(long _far *q) { *q <<= 3; }
+void l5(long _far *q) { *q *= 10; }
+void l6(long x) { x += 5; f3(x); }
+void l7(long x) { x += g; f3(x); }
+void l8(void) { g = (long)i * m; }
+void l9(void) { g = h + i; }
+void m1(void) { u = w + m; }
+void m2(void) { g = (long)i * i; }
+void m3(void) { g = (long)i * i + h; }
+void m4(void) { g = h ? k : 5; }
+void m5(void) { h = g++; }
+void m6(void) { h = ++g; }
+void m7(void) { g = h + k - 9; }
+void m8(void) { g = f3(h) + k; }
+void m9(void) { fp += i; }
+void n1(void) { fp++; }
+void n2(void) { u = w - 1; }
+void n3(void) { g = 5 - h; }
