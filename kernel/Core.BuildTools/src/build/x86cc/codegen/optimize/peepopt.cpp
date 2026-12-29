@@ -559,6 +559,22 @@ static bool DoArithmeticOps( BackRun& back, instruction *ins, bool *change, inst
     return( true );
 }
 
+static bool KeepsValue( BackRun& back, type_class_def from, type_class_def by, type_class_def to )
+/***********************************************************************************************
+    Is "from" converted to "to" the same without "by" between them?
+    CodeBreaker, 2026-12-28: a signed number made a wider one without a sign, and that a wider one still
+    (I1 -> U2 -> I4), was taken for the signed one made wider (I1 -> I4): its upper bits are zeros, not signs.
+*/
+{
+    if( from >= CP || by >= CP )
+        return( true );             /* only numbers without a fraction have a sign bit to copy */
+    if( to < CP && back.data.TypeClassSize[to] <= back.data.TypeClassSize[by] )
+        return( true );             /* nothing above "by" is asked for */
+    if( back.data.TypeClassSize[from] == back.data.TypeClassSize[by] )
+        return( from == by );
+    return( from == U1 || from == U2 || from == U4 || from == U8 || by == I1 || by == I2 || by == I4 || by == I8 );
+}
+
 static bool DoConversionOps( BackRun& back, instruction *ins, bool *change, instruction **n )
 /****************************************************************************/
 {
@@ -600,6 +616,8 @@ static bool DoConversionOps( BackRun& back, instruction *ins, bool *change, inst
                  * watch for converting down - bad to fold
                  */
                 if( ins->type_class < ins->base_type_class )
+                    return( false );
+                if( !KeepsValue( back, ins->base_type_class, ins->type_class, next->type_class ) )
                     return( false );
                 next->base_type_class = ins->base_type_class;
                 next->operands[0] = ins->operands[0];

@@ -25,6 +25,19 @@ x86cc::Run compiled(const std::string& id, const std::string& text, std::string*
     return run;
 }
 
+std::string compiled32(const std::string& id, const std::string& text) {
+    const stdfs::path folder = cb::testing::work_path("near32-test") / id;
+    std::error_code ec;
+    stdfs::remove_all(folder, ec);
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", text);
+    const x86cc::Run run = x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-s", "-zl", "-ox", "t.c"}, folder);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const std::string object = run.exit_code == 0 ? cb::fs::read_text(folder / "t.obj") : std::string();
+    stdfs::remove_all(folder, ec);
+    return object;
+}
+
 bool holds(const std::string& object, std::initializer_list<int> bytes) {
     std::string s;
     for (int b : bytes) s += static_cast<char>(b);
@@ -119,4 +132,49 @@ CB_TEST("build.x86cc.a_caught_exception_keeps_the_callers_registers_and_leaves_i
     // mov eax, 1 / call __Except / mov byte ptr [ebp - 10h], the number of the __try around the one that is over: 0, and none
     CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0x00}));
     CB_CHECK(holds(object, {0xB8, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC6, 0x45, 0xF0, 0xFF}));
+});
+
+// (the generator of OpenWatcom worked out (unsigned)-1 % 11 with 64 bits: 4)
+CB_TEST("build.x86cc.the_rest_of_an_unsigned_constant_is_that_of_32_bits", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("rest", "unsigned f(void) { int v = -1; return (unsigned)v % 11; }\n"), {0xB8, 3, 0, 0, 0}));   // mov eax,3
+});
+
+// (two conversions were made one, and the sign went all the way up)
+CB_TEST("build.x86cc.a_signed_char_made_an_unsigned_short_and_then_an_int_has_no_sign_above", [] {
+    if (!x86cc::available()) return;
+    const std::string object = compiled32("widened", "long f(signed char *p) { unsigned short v = *p; return v + 128; }\n");
+    CB_CHECK(holds(object, {0x66, 0x0F, 0xBE, 0x00, 0x0F, 0xB7, 0xC0}));   // movsx ax,byte ptr [eax] / movzx eax,ax
+});
+
+// (sar eax,4 / sar eax,1: right for signed numbers only)
+CB_TEST("build.x86cc.an_unsigned_division_by_a_variable_that_is_a_power_of_two_is_no_arithmetic_shift", [] {
+    if (!x86cc::available()) return;
+    for (const char* by : {"16", "2"}) {
+        const std::string number(by), object = compiled32("divided", "unsigned f(unsigned a) { unsigned b = " + number + "; return a / b; }\n");
+        CB_CHECK(!holds(object, {0xC1, 0xF8}));
+        CB_CHECK(!holds(object, {0xD1, 0xF8}));
+        CB_CHECK(holds(object, {0x31, 0xD2, 0xF7}));   // xor edx,edx / div
+        CB_CHECK(holds(compiled32("signed", "int f(int a) { int b = " + number + "; return a / b; }\n"), {0x99}));   // cdq, and the shift
+    }
+});
+
+// ((int)4294967041u is -255: the rest was that of the longer number, 41)
+CB_TEST("build.x86cc.the_rest_of_a_constant_made_signed_is_that_of_the_signed_number", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("signed-rest", "int f(void) { unsigned a = 4294967041U; int b = -100; return (int)a % b; }\n"), {0xB8, 0xC9, 0xFF, 0xFF, 0xFF}));   // mov eax,-55
+});
+
+// (cmp al,dl: the sign that b gets was left out)
+CB_TEST("build.x86cc.a_comparison_for_equality_keeps_the_sign_that_is_made_wider", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("equal", "int f(unsigned char a, unsigned char b) { return a == (signed char)b; }\n"), {0x0F, 0xBE}));       // movsx
+    CB_CHECK(!holds(compiled32("equal-same", "int f(signed char a, signed char b) { return a == b; }\n"), {0x0F, 0xBE}));   // still bytes
+});
+
+// (the compiler itself stopped with a divide error)
+CB_TEST("build.x86cc.the_smallest_number_divided_by_minus_one_does_not_stop_the_compiler", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("smallest", "int f(void) { return (-2147483647 - 1) / -1; }\n"), {0xB8, 0, 0, 0, 0x80}));
+    CB_CHECK(holds(compiled32("smallest-late", "int f(void) { int a = -2147483647 - 1, b = -1; return a / b; }\n"), {0xB8, 0, 0, 0, 0x80}));
 });

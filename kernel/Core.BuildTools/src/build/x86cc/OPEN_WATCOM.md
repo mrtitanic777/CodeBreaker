@@ -15,7 +15,22 @@ https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in 
 as libraries instead of as separate programs; every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`)
 so wcc, wcc386 and the linker can live in one program; the host (`../tools/compilers.cpp`) drives the compiler the way `wcc.exe`'s
 driver does; and the files CodeBreaker added (`x86cc.*`, `l2body.hpp`, `generated/`, the CMake files, and the replay tools in `subsystems/Build/src/build/replay`)
-are CodeBreaker's own. Every individual change, with its date and author, is in the Git history of this folder
+are CodeBreaker's own.
+**Faults of the generator itself, corrected here** (each in a commit of its own, with a test; from 2026-12-28 on):
+`codegen/tree/treefold.cpp` (`FoldMod`): the rest of two constants without a sign was worked out with 64 bits, so that `(unsigned)-1 % 11` was that of a longer number.
+`codegen/optimize/peepopt.cpp` (`KeepsValue`): a `signed char` or `short` made a wider `unsigned` and then a longer one still was sign-extended all the way, as if the
+step between were not there (`(unsigned long)(unsigned)c` with a negative `c`).
+`codegen/select/verify.cpp` (`IsUnsignedDiv`): an unsigned division whose divisor turned out to be a power of two only after constants were carried on
+(`unsigned b = 16; return a / b;`) was made with an arithmetic shift, wrong for the upper half of the numbers.
+The same in `FoldMod` for numbers with a sign: each constant is taken as a number of the type first (`unsigned a = 65280; return (int)a % b;`).
+`codegen/tree/foldins.cpp` (`ConstOfClass`), `codegen/x86/i86/i86conv.cpp`, `codegen/x86/386/386conv.cpp`: a constant that was made wider late kept the sign of its first type,
+so that `int a = -1; unsigned b = 3; return a / b;` divided 0xFFFFFFFF by 3 and stopped with a divide error (seen with 16 bits only).
+`codegen/tree/treefold.cpp` (`FindBase`): `==` and `!=` left out conversions that change the sign also below one that makes the number wider
+(`a == (signed char)b` with two `unsigned char` was `a == b`).
+`front/expr/cfold.cpp` (`UnsignedOperand`): with a 16-bit `int` a negative constant beside an unsigned one was taken with 32 bits (`65520U == -16` was 0,
+`-16 / 1000U` was 35127).
+`front/expr/cfold.cpp` and `codegen/tree/treefold.cpp`: `(-2147483647L - 1) / -1L` stopped the compiler itself with a divide error.
+Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence
