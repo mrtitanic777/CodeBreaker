@@ -24,7 +24,6 @@ namespace {
 constexpr std::array<Reg, 4> kHolding{EAX, ECX, EDX, EBX};
 
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
-bool is_shift(const Ins& i) { return i.op == Mop::Shl || i.op == Mop::Shr || i.op == Mop::Sar; }
 
 // The code with values in place of registers, but where an instruction asks for one by its number.
 class Freed {
@@ -218,7 +217,7 @@ private:
         } else if (i.op == Mop::Raw) {
             given = i.takes;
             made = i.changes;
-        } else if (is_shift(i) && i.b.is_register()) {
+        } else if (is_shift(i.op) && i.b.is_register()) {
             given = bit(ECX);
             i.b = in(ECX);
         } else if (i.op == Mop::ReturnPart) given = i.takes;
