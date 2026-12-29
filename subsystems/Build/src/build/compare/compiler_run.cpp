@@ -597,7 +597,7 @@ private:
     static constexpr std::uint32_t kFirstWithStdcall = 2'000'000;   // (the programs of lower seeds stay what they were)
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
-    static constexpr std::uint32_t kFirstWithArrayLoops = 5'000'000;
+    static constexpr std::uint32_t kFirstWithArrayLoops = 7'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
