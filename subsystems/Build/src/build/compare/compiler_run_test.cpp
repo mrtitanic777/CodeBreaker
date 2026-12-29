@@ -170,6 +170,36 @@ CB_TEST("compiler_run.a_signed_char_made_unsigned_and_then_long_has_no_sign_abov
     }
 });
 
+// (Open Watcom's generator made an arithmetic shift of it, for an unsigned int; an unsigned long was right, and is looked at too)
+CB_TEST("compiler_run.an_unsigned_division_by_a_variable_that_is_a_power_of_two", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far by_16(void) { unsigned v, by = 16; x = y; v = (unsigned)(y - 4); return v / by; }\n"
+        "unsigned _far by_2(void) { unsigned v, by = 2; x = y; v = (unsigned)(y - 4); return v / by; }\n"
+        "unsigned long _far long_by_16(void) { unsigned long v, by = 16; x = y; v = (unsigned long)(long)(y - 4); return v / by; }\n"
+        "unsigned long _far long_by_2(void) { unsigned long v, by = 2; x = y; v = (unsigned long)(long)(y - 4); return v / by; }\n"
+        "int _far with_sign_by_16(void) { int v, by = 16; x = y; v = y - 40; return v / by; }\n"
+        "int _far with_sign_by_2(void) { int v, by = 2; x = y; v = y - 40; return v / by; }\n"
+        "unsigned results[8] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = by_16();\n"
+        "    results[1] = by_2();\n"
+        "    r = long_by_16(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    r = long_by_2(); results[4] = (unsigned)r; results[5] = (unsigned)(r >> 16);\n"
+        "    results[6] = with_sign_by_16();\n"
+        "    results[7] = with_sign_by_2();\n"
+        "}\n";
+    program.calls = {"by_16()", "by_2()", "long_by_16() low", "long_by_16() high", "long_by_2() low", "long_by_2() high", "with_sign_by_16()", "with_sign_by_2()"};
+    const std::vector<std::uint16_t> right{0x0FFF, 0x7FFF, 0xFFFF, 0x0FFF, 0xFFFF, 0x7FFF, 0xFFFE, 0xFFEE};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

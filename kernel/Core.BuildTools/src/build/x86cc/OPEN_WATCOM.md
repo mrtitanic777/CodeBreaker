@@ -21,6 +21,8 @@ hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../co
 `codegen/tree/treefold.cpp` (`FoldMod`): the rest of two constants without a sign was worked out with 64 bits, so that `(unsigned)-1 % 11` was that of a longer number.
 `codegen/optimize/peepopt.cpp` (`KeepsValue`): a `signed char` or `short` made a wider `unsigned` and then a longer one still was sign-extended all the way, as if the
 step between were not there (`(unsigned long)(unsigned)c` with a negative `c`).
+`codegen/select/verify.cpp` (`IsUnsignedDiv`): an unsigned division whose divisor turned out to be a power of two only after constants were carried on
+(`unsigned b = 16; return a / b;`) was made with an arithmetic shift, wrong for the upper half of the numbers.
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 

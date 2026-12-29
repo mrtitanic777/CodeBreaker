@@ -146,3 +146,15 @@ CB_TEST("build.x86cc.a_signed_char_made_an_unsigned_short_and_then_an_int_has_no
     const std::string object = compiled32("widened", "long f(signed char *p) { unsigned short v = *p; return v + 128; }\n");
     CB_CHECK(holds(object, {0x66, 0x0F, 0xBE, 0x00, 0x0F, 0xB7, 0xC0}));   // movsx ax,byte ptr [eax] / movzx eax,ax
 });
+
+// (sar eax,4 / sar eax,1: right for signed numbers only)
+CB_TEST("build.x86cc.an_unsigned_division_by_a_variable_that_is_a_power_of_two_is_no_arithmetic_shift", [] {
+    if (!x86cc::available()) return;
+    for (const char* by : {"16", "2"}) {
+        const std::string number(by), object = compiled32("divided", "unsigned f(unsigned a) { unsigned b = " + number + "; return a / b; }\n");
+        CB_CHECK(!holds(object, {0xC1, 0xF8}));
+        CB_CHECK(!holds(object, {0xD1, 0xF8}));
+        CB_CHECK(holds(object, {0x31, 0xD2, 0xF7}));   // xor edx,edx / div
+        CB_CHECK(holds(compiled32("signed", "int f(int a) { int b = " + number + "; return a / b; }\n"), {0x99}));   // cdq, and the shift
+    }
+});
