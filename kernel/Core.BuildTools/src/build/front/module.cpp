@@ -467,7 +467,7 @@ private:
         if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
         scope_tables_.clear();
-        std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
+        std::map<const TextExpression*, Placed> texts;
         std::optional<std::uint32_t> storage;
         for (const codegen16::Fixup& x : code.fixups) {
             Reference r;
@@ -524,8 +524,8 @@ private:
                     break;
                 case Symbol::Kind::Segment: r.section = named_section(*s.name, false); break;
                 case Symbol::Kind::Text: {
-                    auto known = texts.find(s.text->bytes);
-                    if (known == texts.end()) known = texts.emplace(s.text->bytes, text(*s.text)).first;
+                    auto known = texts.find(s.text);
+                    if (known == texts.end()) known = texts.emplace(s.text, text(*s.text)).first;
                     r.section = known->second.section;
                     plus += known->second.offset;
                     break;

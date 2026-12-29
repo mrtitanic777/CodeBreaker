@@ -170,6 +170,7 @@ public:
         : unit_(unit), types_(unit.types), target_(unit.target), function_(function), may_be_quick_(may_be_quick), jumps_by_assembly_(jumps_by_assembly), f_(out_.function) {}
 
     Lowered run() {
+        out_.joins_texts = target_.joins_texts;
         about_the_function();
         body();
         for (const auto& [label, number] : named_labels_)
@@ -2300,7 +2301,7 @@ int line_of(const Statement* s) {
 SymbolId Lowered::symbol(const Symbol& s, int order) {
     for (std::size_t i = 0; i < symbols.size(); ++i) {
         const Symbol& known = symbols[i];
-        const bool same_text = s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes;
+        const bool same_text = joins_texts && s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes;
         if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && (known.text == s.text || same_text) && known.size == s.size &&
             known.number == s.number && std::signbit(known.number) == std::signbit(s.number))
             return static_cast<SymbolId>(i + 1);

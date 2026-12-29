@@ -48,7 +48,9 @@ std::optional<Math> math_of(std::string_view name) {
 class WholeLowering {
 public:
     WholeLowering(Unit& unit, const FunctionDeclaration& function)
-        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), out_(std::make_unique<LoweredWhole>()), f_(out_->function) {}
+        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), out_(std::make_unique<LoweredWhole>()), f_(out_->function) {
+        out_->joins_texts = target_.joins_texts;
+    }
 
     std::unique_ptr<LoweredWhole> run() {
         about_the_function();
@@ -96,7 +98,7 @@ private:
         std::vector<Symbol>& all = in.symbols;
         for (std::size_t i = 0; i < all.size(); ++i) {
             const Symbol& known = all[i];
-            const bool same_text = s.text == known.text || (s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
+            const bool same_text = s.text == known.text || (in.joins_texts && s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
             if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.size == s.size &&
                 std::bit_cast<std::uint64_t>(known.number) == std::bit_cast<std::uint64_t>(s.number))
                 return static_cast<SymbolId>(i + 1);

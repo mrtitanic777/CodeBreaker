@@ -327,9 +327,15 @@ Statement* Parser::parse_statement_alone() {
         const QualifiedType result = function_->function_type()->result;
         if (!at(Mark::Semicolon)) {
             Expression* const e = parse_expression();
-            if (result->is_void()) {
-                // (a call of another void function may stand there)
-                if (!e->type->is_void() && !e->type->is_error()) unit_.diagnostics.warning(t.at, 4098, 1, "void function returning a value");
+            const bool gives_nothing = !unit_.target.is_cpp() && e->type->is_void();
+            if (result->is_void() || gives_nothing) {
+                if (!result->is_void()) {
+                    unit_.diagnostics.warning(t.at, 4070, 1, "return of a 'void' expression");
+                } else if (!e->type->is_error()) {
+                    const std::string text = "'" + *function_->name + "' : 'void' function returning a value";
+                    if (unit_.target.is_cpp()) unit_.diagnostics.error(t.at, 2562, text);
+                    else unit_.diagnostics.warning(t.at, 4098, 1, text);
+                }
                 auto* alone = make<ExpressionStatement>(t.at);
                 alone->expression = whole(e);
                 auto* both = make<CompoundStatement>(t.at);

@@ -67,6 +67,7 @@ struct Target {
     bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
+    bool joins_texts = false;           // ... those in one function: with /NF, too
     int inline_level = 0;               // /Ob0 ... /Ob2: 1 puts inline functions in the place of their calls, 2 others that are small too; not with /NF
     bool functions_apart = false;       // /Gy, for 32 bits /O1 and /O2 too: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
 

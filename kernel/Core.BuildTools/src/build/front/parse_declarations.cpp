@@ -946,7 +946,11 @@ Initializer* Parser::parse_element(QualifiedType& type) {
         if (t == nullptr) return out;
         const auto count = static_cast<std::uint32_t>(t->bytes.size() / (t->is_wide ? 2 : 1));
         if (!a->count) type.type = unit_.types.array_of(a->element, count);
-        else if (count > *a->count + 1) unit_.diagnostics.error(out->at, 2117, "array bounds overflow");      // (the 0 may be left out)
+        else if (count > *a->count + (unit_.target.is_cpp() ? 0 : 1)) {      // (in C the 0 may be left out)
+            const std::string cut = "'" + t->bytes.substr(0, t->bytes.size() - (t->is_wide ? 2 : 1)) + "' : array bounds overflow";
+            if (unit_.target.is_cpp()) unit_.diagnostics.error(out->at, 2117, cut);
+            else unit_.diagnostics.warning(out->at, 4045, 1, cut);      // (and what does not fit is left out)
+        }
         return out;
     }
     const bool is_aggregate = type->kind == TypeKind::Array || type->is_class();
