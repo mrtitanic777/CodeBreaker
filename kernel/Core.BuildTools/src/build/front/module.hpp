@@ -27,6 +27,8 @@ struct Generators {
     std::function<codegen16::Result(codegen16::Function&)> optimizing;
     // 32 bits: the one that takes every function, for what the other refuses, /Od and __try.
     std::function<codegen32::whole::Result(codegen32::whole::Function&)> whole;
+    // Whether that one is the better of the two: codegen32::whole::has_string_loop.
+    std::function<bool(codegen32::whole::Function&)> has_string_loop = {};
 };
 
 // What cannot be made is said among the unit's diagnostics.

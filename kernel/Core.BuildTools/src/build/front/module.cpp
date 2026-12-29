@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -305,6 +306,7 @@ private:
             Lowered l = lower(unit_, f, may_be_quick);
             const bool has_floats = std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return codegen16::is_float(n.type); });
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
+            if (has_string_loop(f, l.function)) return "a loop that is a string instruction";
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
             for (const TextExpression* const t : f.texts) placed_texts_.emplace(t, text(*t));
@@ -317,6 +319,20 @@ private:
             return {};
         } catch (const NotTaken& e) {
             return e.what();
+        }
+    }
+    bool has_string_loop(const FunctionDeclaration& f, const codegen16::Function& function) {
+        if (!generators_.has_string_loop || is_16_ || debug_ || options_.line_numbers) return false;
+        std::set<int> met;
+        const bool has_loop = std::ranges::any_of(function.body, [&](const codegen16::Step& s) {
+            if (s.kind == codegen16::Step::Kind::Label) met.insert(s.label);
+            return (s.kind == codegen16::Step::Kind::Jump || s.kind == codegen16::Step::Kind::Branch) && met.contains(s.label);
+        });
+        if (!has_loop) return false;
+        try {
+            return generators_.has_string_loop(lower_whole(unit_, f)->function);
+        } catch (const NotTaken&) {
+            return false;
         }
     }
     template <class Where>
