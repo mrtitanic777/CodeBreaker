@@ -56,6 +56,17 @@ VariableDeclaration* Lowering::own_data(const std::string& name, QualifiedType t
     return v;
 }
 
+FunctionDeclaration* Lowering::outside_function(const std::string& name, const FunctionType& type) {
+    auto* const f = unit_.arena.make<FunctionDeclaration>();
+    f->name = unit_.arena.name(name);
+    f->type = unit_.types.function(type);
+    f->is_implicit = true;
+    f->order = c_.next_order();
+    known_.insert(f);
+    done_.insert(f);
+    return f;
+}
+
 FunctionDeclaration* Lowering::library_function(const char* name, const Type* result,
                                                 std::vector<QualifiedType> parameters, Convention convention,
                                                 Distance distance) {
@@ -66,14 +77,8 @@ FunctionDeclaration* Lowering::library_function(const char* name, const Type* re
     type.parameters = std::move(parameters);
     type.convention = convention;
     type.distance = distance;
-    f = unit_.arena.make<FunctionDeclaration>();
-    f->name = unit_.arena.name(name);
-    f->type = unit_.types.function(type);
+    f = outside_function(name, type);
     f->link_name = unit_.arena.name(object_name(unit_, *f));
-    f->is_implicit = true;
-    f->order = c_.next_order();
-    known_.insert(f);
-    done_.insert(f);
     return f;
 }
 
@@ -264,7 +269,8 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
 
 FunctionDeclaration* Lowering::iterator(Iterator which) {
     const bool is_16 = unit_.target.is_16();
-    const bool makes = which == Iterator::Construct || which == Iterator::SafeConstruct;
+    // The two for exceptions stand in the library, which knows what to do when one of the calls throws.
+    const bool is_library = which == Iterator::SafeConstruct || which == Iterator::SafeDestroy;
     const bool two = which == Iterator::SafeConstruct;
     // Named with plain types: (void *, unsigned, int, void (*)(void *)).
     const auto nothing = decorated::make::basic(decorated::Basic::Void);
@@ -308,6 +314,11 @@ FunctionDeclaration* Lowering::iterator(Iterator which) {
     type.parameters = {object, c_.basic(TypeKind::UnsignedInt), c_.word(), to_each};
     if (two) type.parameters.push_back(to_each);
     type.convention = is_16 ? Convention::Pascal : Convention::Stdcall;
+    if (is_library) {
+        known = outside_function(name, type);
+        known->link_name = known->name;
+        return known;
+    }
     FunctionDeclaration* const f = own_function(name, type, true);
     known = f;
     ParameterDeclaration* const t = parameter(c_, *f, "__t", object);
@@ -345,32 +356,11 @@ FunctionDeclaration* Lowering::iterator(Iterator which) {
     Statements out;
     if (which == Iterator::Construct) {
         out.push_back(loop(one_less(n), {call(each_one), step(true)}));
-    } else if (!makes) {
+    } else {
         Expression* const size =
             c_.binary(BinaryOperator::Multiply, get(s), c_.pointer(get(n), c_.word()), c_.basic(TypeKind::UnsignedInt));
         out.push_back(c_.statement(c_.assign(c_.name(t), c_.pointer(c_.plus(get(t), size), object))));
         out.push_back(loop(one_less(n), {step(false), call(each_one)}));
-    } else {
-        // When a constructor throws, what is there already goes.
-        ParameterDeclaration* const back = parameter(c_, *f, "__d", to_each);
-        VariableDeclaration *const done = c_.temporary(c_.word()), *const is_whole = c_.temporary(c_.word());
-        const Now outer = std::exchange(now_, {});
-        now_.function = f;
-        now_.regions.push_back({});
-        Statements undo{loop(one_less(done), {step(false), call(back)})};
-        out.push_back(c_.statement(c_.assign(c_.name(done), c_.number(0))));
-        out.push_back(c_.statement(c_.assign(c_.name(is_whole), c_.number(0))));
-        enter(new_state(-1, c_.unless(get(is_whole), c_.compound(std::move(undo)))), out);
-        Expression* const more = c_.binary(BinaryOperator::Less, get(done), get(n));
-        out.push_back(loop(
-            more, {call(each_one), step(true),
-                   c_.statement(c_.assign(c_.name(done), c_.binary(BinaryOperator::Add, get(done), c_.number(1))))}));
-        out.push_back(c_.statement(c_.assign(c_.name(is_whole), c_.number(1))));
-        enter(-1, out);
-        f->body = c_.compound(std::move(out));
-        finish_frame(*f);
-        now_ = outer;
-        return f;
     }
     f->body = c_.compound(std::move(out));
     return f;

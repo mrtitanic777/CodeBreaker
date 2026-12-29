@@ -90,7 +90,7 @@ out:
 )";
 
 // cl's exit code and all it wrote.
-std::string through_the_generators(const char* source, int version) {
+std::string through_the_generators(const char* source, int version, std::string* object = nullptr) {
     Host host;
     host.read = [&](const std::string& path) -> std::optional<std::string> {
         return path == "a.cpp" ? std::optional<std::string>(source) : std::nullopt;
@@ -98,6 +98,7 @@ std::string through_the_generators(const char* source, int version) {
     std::size_t bytes = 0;
     host.write = [&](const std::string&, const std::vector<std::uint8_t>& made) {
         bytes = made.size();
+        if (object != nullptr) object->assign(made.begin(), made.end());
         return true;
     };
     host.generators_16.optimizing = [](cb::build::codegen16::Function& f) { return cb::build::codegen16::generate(f); };
@@ -287,6 +288,28 @@ CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
     CB_CHECK_EQ(segments(1000, "compiler"), ".CRT$XCU .CRT$XCC ");
     CB_CHECK_EQ(segments(1000, "\"MINE\""), ".CRT$XCU MINE ");
     CB_CHECK_EQ(Reading("#pragma init_seg(compiler)\n#pragma init_seg(lib)\n", target_of(900)).numbers(), "4074 2356");
+});
+
+CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
+    // With /GX the library makes and destroys all elements: only it can go on when one of the calls throws.
+    const char* const source =
+        "struct A { A(); ~A(); }; A* f() { return new A[3]; } void g(A* a) { delete[] a; } A all[2];\n";
+    for (const int version : {900, 1000}) {
+        std::string object;
+        CB_CHECK_EQ(through_the_generators(source, version, &object), "a.cpp\n");
+        for (const char* const name : {"??_L@YGXPAXIHP6EX0@Z1@Z", "??_M@YGXPAXIHP6EX0@Z@Z", "_atexit"})
+            CB_CHECK(object.find(name) != std::string::npos);
+        const Reading r(source, with_exceptions(version), true);
+        CB_CHECK_EQ(made(r, "??_L@YGXPAXIHP6EX0@Z1@Z"), "(there is none)");
+        CB_CHECK_EQ(made(r, "??_M@YGXPAXIHP6EX0@Z@Z"), "(there is none)");
+        const Reading without(source, target_of(version), true);
+        CB_CHECK(made(without, "??_H@YGXPAXIHP6EX0@Z@Z") != "(there is none)");
+        CB_CHECK(made(without, "??_I@YGXPAXIHP6EX0@Z@Z") != "(there is none)");
+        // What goes when a constructor throws are whole objects, with their virtual bases.
+        const Reading whole("struct V { ~V(); }; struct B : virtual V { B(); ~B(); }; B* f() { return new B[2]; }\n",
+                            with_exceptions(version), true);
+        CB_CHECK(made(whole, "??_DB@@QAEXXZ") != "(there is none)");
+    }
 });
 
 CB_TEST("front_cplusplus.lowering.segment_names_in_two_texts", [] {
