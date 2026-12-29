@@ -392,6 +392,17 @@ CB_TEST("front_link.a_function_with__alloca_is_not_put_into_its_caller", [] {
 });
 
 // (measured with 1.52c: it makes far what it stands directly before)
+CB_TEST("front_link.a_program_without_a_beginning", [] {
+    const Folder f("no-entry");
+    f.write("a.c", "int k;\n");
+    CB_CHECK_EQ(compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "a.c"}, f.path).exit_code, 0);
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "a.obj"}, f.path);
+    CB_CHECK_EQ(run.out, std::string("LINK : error LNK1561: entry point must be defined\n"));
+    CB_CHECK_EQ(run.exit_code, 94);
+    CB_CHECK(link_c(Bits::ThirtyTwo, {"/nologo", "/subsystem:console", "a.obj"}, f.path).out.find("LNK2001: unresolved external symbol \"_mainCRTStartup\"") != std::string::npos);
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "a.obj"}, f.path).exit_code, 0);
+});
+
 CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     const Folder f("not-done-16");
     f.write("a.c", "int main(void) { return 0; }\n");
