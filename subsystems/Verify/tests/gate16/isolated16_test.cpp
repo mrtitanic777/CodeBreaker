@@ -247,6 +247,10 @@ CB_TEST("verify.isolated16.data_beside_the_code_has_one_name_in_the_original_and
     CB_CHECK_EQ(places.original.at({2, 0x78d}), places.built.at({2, 0x5000}));
     CB_CHECK_EQ(places.original.at({2, 0x8e6f}), places.built.at({2, 0x5000 + 21 + 4 + 1}));
     CB_CHECK(places.original.at({2, 0x8e6e}) != places.original.at({2, 0x78d}));
+    fs::write_text(dir.path() / "m.h", "_Packed struct codebreaker_code_2 {\n  uint1 at_0010[4];\n  unsigned char gap_0014[12];\n  uint1 at_0020[2];\n};\n");
+    const auto in_place = code_data_places(dir.path(), {{"codebreaker_code_2", {2, 0x10}}});   // (the original's own bytes)
+    CB_CHECK_EQ(in_place.original.size(), std::size_t(6));
+    CB_CHECK(in_place.original == in_place.built);
     CB_CHECK(code_data_places(dir.path() / "none", {}).original.empty());
 });
 
@@ -425,6 +429,20 @@ CB_TEST("verify.isolated16.an_interrupts_offset_is_told_with_the_segment_it_was_
     };
     CB_CHECK_EQ(bx(0x03), "0");       // (AX and BX)
     CB_CHECK_EQ(bx(0x83), "stack");   // (and ES)
+});
+
+// A place of the frame read through DS is another place in a DLL, and the same one in a program.
+CB_TEST("verify.isolated16.a_programs_frame_is_in_its_data_segment", [] {
+    auto t = std::make_shared<w16::Trace16>();
+    t->entry_regs.ds = 0x400;
+    t->entry_regs.ss = 0x330;
+    t->layout.data_base = 0x100000;
+    t->observed.mem_writes.push_back({.addr = w16::kStackBase + 0xFFC0, .size = 2, .n = 1});
+    t->observed.mem_reads.push_back({.addr = 0x100000 + 0xFFDA, .size = 2, .n = 2});
+    emulate::Run run;
+    run.raw = std::shared_ptr<const w16::Trace16>(t);
+    CB_CHECK(gate_print(run, false, 0, {}).frame_through_ds == 0xFFDA);
+    CB_CHECK(!gate_print(run, false, 0, {}, true).frame_through_ds.has_value());
 });
 
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {

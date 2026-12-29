@@ -2,6 +2,8 @@
 #include "build/codegen16/rebuilt_longs.hpp"
 #include "build/codegen16/rebuilt_switches.hpp"
 
+#include "build/codegen16/factors.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <iterator>
@@ -10,6 +12,9 @@
 #include <utility>
 
 #include "build/codegen16/originals.hpp"
+#include "build/codegen16/rebuilt_strings.hpp"
+#include "build/codegen16/step_pointers.hpp"
+#include "build/codegen16/string_loops.hpp"
 #include "build/codegen16/switches.hpp"
 #include "build/codegen16/webs.hpp"
 
@@ -26,7 +31,7 @@ std::int32_t as_type(std::int32_t value, Type type) {
 }
 
 bool has_effect(const Node& e) {
-    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.is_volatile) return true;
+    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.op == Op::Fill || e.op == Op::Move || e.op == Op::Scan || e.is_volatile) return true;
     for (const Node* k : {e.a, e.b, e.c})
         if (k && has_effect(*k)) return true;
     return false;
@@ -148,12 +153,15 @@ public:
         test_results();
         part_tests();
         choose_numbers();
+        if (f_.steps_pointers) step_pointers(f_);
         count_times();
         over_jumps();
         returns_at_end();
         ends_after_loops();
         tests_at_the_end();
         turn_loops();
+        find_string_loops(f_);
+        if (f_.shortest) find_rebuilt_strings(f_);
     }
 
 private:
@@ -599,6 +607,8 @@ private:
         case Op::Cast: return conversion(e);
         case Op::Negate:
         case Op::Complement:
+            if (e->op == Op::Negate)
+                if (Node* const n = turned_over(f_, *e->a, made())) return with_type(n, type);
             if (is_constant(e->a)) return f_.constant(e->type, as_type(e->op == Op::Negate ? static_cast<std::int32_t>(0u - static_cast<std::uint32_t>(e->a->value)) : ~e->a->value, e->type));
             return e;
         case Op::Not:
@@ -703,7 +713,7 @@ private:
                 return n;
             }
             if (a->op == Op::MakeFar && !has_effect(*a->a)) return convert(a->b, e->type);
-            if (a->op == Op::Mul && !is_constant(a->b)) {
+            if (a->op == Op::Mul) {
                 Node* n = f_.make(Op::Mul, e->type);
                 n->in_place = a->in_place;
                 n->a = convert(a->a, e->type);
@@ -748,6 +758,7 @@ private:
         Node* n = f_.make(Op::Add, address->type);
         n->a = address;
         n->b = f_.constant(Type::U16, by);
+        n->of_address = true;
         return one(n);
     }
 
@@ -761,6 +772,9 @@ private:
         return same_tree(a, b) && !has_effect(a) && !changes(changes, a);
     }
 
+    // Whether C has it that no int is too large for its bits. (The C of a rebuilt module is what machine code did: there -(-32768) is -32768.)
+    bool int_never_overflows() const { return !f_.shortest; }
+
     Node* comparison(Node* e) {
         if (is_constant(e->a) && !is_constant(e->b)) {
             std::swap(e->a, e->b);
@@ -772,7 +786,7 @@ private:
         const bool of_words = is_word(type) && is_word(e->b->type);
         if (of_words && !is_constant(e->b) && is_same_value(*e->a, *e->b))
             return f_.constant(e->type, e->relation == Relation::Equal || e->relation == Relation::LessEqual || e->relation == Relation::GreaterEqual);
-        if (of_words && (equality || is_signed(type)) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
+        if (of_words && (equality || (is_signed(type) && int_never_overflows())) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
             e->a = convert(e->a->a, type);   // (what is negated may be unsigned, the comparison not)
             e->b = convert(e->b->a, e->b->type);
             e->relation = swapped(e->relation);
@@ -780,7 +794,7 @@ private:
         }
         if (!is_constant(e->b)) return e;
         std::int32_t v = e->b->value;
-        if (of_words && (equality || (is_signed(type) && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
+        if (of_words && (equality || (is_signed(type) && int_never_overflows() && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
             e->a = convert(e->a->a, type);
             e->b = f_.constant(e->b->type, as_type(-v, e->b->type));
             e->relation = swapped(e->relation);
@@ -828,10 +842,18 @@ private:
         if (e->is_volatile || !is_binary(b->op) || b->type != e->type || has_effect(*e->a)) return e;
         // (a long that is not a variable of the function's own: a routine is given its address)
         const bool by_routine = size_of(e->type) == 4 && e->type != Type::Far && e->a->op != Op::LocalAddress;
-        if (!by_routine && (b->op == Op::Mul || b->op == Op::Div || b->op == Op::Mod)) return e;
         const auto is_target = [&](const Node* x) { return x->op == Op::Load && x->type == e->type && !x->is_volatile && same_tree(*x->a, *e->a); };
         if (!is_target(b->a) && is_commutative(b->op) && is_target(b->b)) std::swap(b->a, b->b);
         if (!is_target(b->a)) return e;
+        if (!by_routine && (b->op == Op::Mul || b->op == Op::Div || b->op == Op::Mod)) {
+            const bool doubles = b->op == Op::Mul && is_word(e->type) && is_constant(b->b) && b->b->value > 1 && std::has_single_bit(static_cast<std::uint32_t>(b->b->value));
+            if (!doubles) {
+                b->in_place = true;
+                return e;
+            }
+            b->op = Op::Shl;
+            b->b = f_.constant(Type::U16, std::countr_zero(static_cast<std::uint32_t>(b->b->value)));
+        }
         Node* n = f_.make(Op::Update, e->type);
         n->a = e->a;
         n->b = b->b;
@@ -845,12 +867,28 @@ private:
         return turns ? f_.constant(b->type, -b->value) : b;
     }
 
+    // Whether a product of longs by this is the other sign's, turned over.
+    static bool turns_sign(std::int32_t v) { return v < 0 && v != std::numeric_limits<std::int32_t>::min() && (v >= -15 || std::has_single_bit(static_cast<std::uint32_t>(-v))); }
+
     Node* update(Node* e) {
         if (e->binary == Op::Sub && is_constant(e->b) && e->type != Type::Far) {
             e->binary = Op::Add;
             e->b = f_.constant(e->b->type, as_type(-e->b->value, e->b->type));
         }
         if (e->binary == Op::Mod) e->b = positive_divisor(e->b);
+        if (e->binary == Op::Sub && is_word(e->type))
+            if (Node* const less = turned_over(f_, *e->b, made())) {
+                e->binary = Op::Add;
+                e->b = less;
+            }
+        if (e->type == Type::I32 && e->binary == Op::Mul && is_constant(e->b) && !e->old_value && !e->is_volatile && !has_effect(*e->a) && turns_sign(e->b->value)) {
+            Node* now = f_.make(Op::Load, e->type);
+            now->a = e->a;
+            Node* n = f_.make(Op::Assign, e->type);
+            n->a = e->a;
+            n->b = made()(Op::Mul, e->type, now, e->b);
+            return n;
+        }
         if (size_of(e->type) == 4 && e->type != Type::Far && is_constant(e->b) && std::has_single_bit(static_cast<std::uint32_t>(e->b->value))) {
             const auto u = static_cast<std::uint32_t>(e->b->value);
             const Op by = e->binary == Op::Mul ? Op::Shl : e->binary == Op::Div && !is_signed(e->type) ? Op::Shr : e->binary;
@@ -897,12 +935,32 @@ private:
         return e;
     }
 
+    MakeNode made() {
+        return [this](Op op, Type type, Node* a, Node* b) {
+            Node* n = f_.make(op, type);
+            n->a = a;
+            n->b = b;
+            return with_type(one(n), type);
+        };
+    }
+    // An address and what is added to it: the numbers there go to a name's own.
+    void in_an_address(Node* e) {
+        if (is_constant(e->b)) return;
+        e->b = taken_out(f_, e->b, made());
+        if ((e->a->op != Op::LocalAddress && e->a->op != Op::GlobalAddress) || e->b->op != Op::Add || !is_constant(e->b->b)) return;
+        e->a = moved(e->a, as_type(e->b->b->value, Type::I16));
+        e->b = e->b->a;
+    }
+
     Node* binary(Node* e) {
         if (is_constant(e->a) && is_constant(e->b) && e->type != Type::Far) {
             if (const auto v = compute(e->op, e->type, e->a->value, e->b->value)) return f_.constant(e->type, *v);
             return e;
         }
         if (is_constant(e->a) && is_commutative(e->op)) std::swap(e->a, e->b);
+        if (e->of_address || e->type == Type::Far) {
+            if (e->op == Op::Add) in_an_address(e);
+        } else if (Node* const n = put_together(f_, *e, made())) return n;
         if (is_word(e->type) && !is_constant(e->b) && (e->op == Op::Sub || e->op == Op::And || e->op == Op::Or) && is_same_value(*e->a, *e->b)) return e->op == Op::Sub ? f_.constant(e->type, 0) : e->a;
         if (!is_constant(e->b)) return size_of(e->type) == 4 ? joined(e) : e;
         if (size_of(e->type) == 4)
@@ -921,31 +979,34 @@ private:
                 Node* n = f_.make(Op::Add, e->type);
                 n->a = e->a->a;
                 n->b = f_.constant(e->b->type, as_type(static_cast<std::int32_t>(static_cast<std::uint32_t>(v) + static_cast<std::uint32_t>(e->a->b->value)), e->b->type));
+                n->of_address = e->of_address || e->a->of_address;
                 return one(n);
             }
             break;
         case Op::Mul:
             if (v == 1) return e->a;
             if (v == 0 && !has_effect(*e->a)) return f_.constant(e->type, 0);
+            if ((e->type == Type::I32 && turns_sign(v)) || (is_word(e->type) && as_type(v, Type::I16) == -1)) {   // the other sign's product, and that turned over
+                Node* n = f_.make(Op::Negate, e->type);
+                e->b = f_.constant(e->type, as_type(is_word(e->type) ? 1 : -v, e->type));
+                n->a = binary(e);
+                return n;
+            }
             if (size_of(e->type) == 4 && e->type != Type::Far && std::has_single_bit(static_cast<std::uint32_t>(v))) {
                 e->op = Op::Shl;
                 e->b = f_.constant(Type::U16, std::countr_zero(static_cast<std::uint32_t>(v)));
                 return binary(e);
-            }
-            if (e->a->op == Op::Add && is_constant(e->a->b) && e->type != Type::Far) {   // (a + 1) * 2: a * 2 + 2
-                Node* m = f_.make(Op::Mul, e->type);
-                m->a = e->a->a;
-                m->b = e->b;
-                Node* n = f_.make(Op::Add, e->type);
-                n->a = one(m);
-                n->b = f_.constant(e->type, *compute(Op::Mul, e->type, v, e->a->b->value));
-                return one(n);
             }
             break;
         case Op::Div:
         case Op::Mod: {
             if (v == 1 && e->op == Op::Div) return e->a;
             if (e->op == Op::Mod) e->b = positive_divisor(e->b);
+            if (int_never_overflows() && e->op == Op::Div && e->type == Type::I16 && e->a->op == Op::Negate && e->a->type == e->type && v > 2 && !std::has_single_bit(static_cast<std::uint32_t>(v))) {   // -x / 7
+                e->a = e->a->a;
+                e->b = f_.constant(e->type, -v);
+                return e;
+            }
             const auto u = static_cast<std::uint32_t>(v);
             if (is_signed(e->type) || e->type == Type::Far || u == 0 || (u & (u - 1)) != 0) break;
             const bool rest = e->op == Op::Mod;
@@ -1045,7 +1106,7 @@ private:
         if (test.value->op != Op::Compare) return;
         std::size_t back = top + 2;
         while (back < body.size() && !(body[back].kind == Step::Kind::Jump && body[back].label == body[top].label)) ++back;
-        if (back + 1 >= body.size() || body[back + 1].kind != Step::Kind::Label || !goes_on_at(back + 1, test.label)) return;   // (see `turn_loops`)
+        if (back + 1 >= body.size() || body[back + 1].kind != Step::Kind::Label) return;
         // the step: the last thing it does, or the first
         const auto steps = [&](std::size_t s) { return s > top + 1 && body[s].kind == Step::Kind::Evaluate && body[s].value && body[s].value->op == Op::Update; };
         const bool at_the_start = !steps(back - 1) && steps(top + 2);
@@ -1142,6 +1203,16 @@ private:
             never->b = f_.constant(compared, from);
             never->relation = opposite(until || (!with_sign && from == 0) ? Relation::NotEqual : swapped(through ? Relation::LessEqual : Relation::Less));
         }
+        if (!goes_on_at(back + 1, test.label)) {   // (the test that leads out goes: a case's code may have been moved behind the loop)
+            Step out;
+            out.kind = Step::Kind::Jump;
+            out.label = test.label;
+            body.insert(body.begin() + static_cast<std::ptrdiff_t>(back) + 1, out);
+            for (Enclosing& e : counted) {
+                if (e.from > back) ++e.from;
+                if (e.to > back) ++e.to;
+            }
+        }
         Local down;
         down.type = Type::I16;
         const int left = static_cast<int>(f_.locals.size());
@@ -1169,6 +1240,7 @@ private:
         again.value->a = f_.make(Op::Load, Type::I16);
         again.value->a->a = address();
         again.value->b = f_.constant(Type::I16, 0);
+        give.enters = give.counts = never != nullptr;
         Step in;
         in.kind = Step::Kind::Label;
         in.label = again.label;
@@ -1183,6 +1255,7 @@ private:
             body[top].when = true;
             body[top + 1] = give;
             body.insert(body.begin() + static_cast<std::ptrdiff_t>(top) + 2, in);
+            enter_behind(top);
             for (Enclosing& e : counted)
                 if (e.to > top) ++e.to;
             counted.push_back({top, back + 1});
@@ -1244,6 +1317,14 @@ private:
         }
         return n;
     }
+    // What is done when a loop is entered goes behind the test at `test`.
+    void enter_behind(std::size_t test) {
+        std::size_t from = test;
+        while (from > 0 && f_.body[from - 1].enters) --from;
+        const auto at = [&](std::size_t s) { return f_.body.begin() + static_cast<std::ptrdiff_t>(s); };
+        std::rotate(at(from), at(test), at(test + 1));
+    }
+
     // A test that only leaves out a jump is made the other way round.
     void over_jumps() {
         std::vector<Step>& body = f_.body;
@@ -1559,6 +1640,8 @@ private:
                 body.insert(body.begin() + static_cast<std::ptrdiff_t>(top), label);
             }
             const auto bottom = std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Branch && s.repeats && s.label == inside; });
+            for (std::size_t s = 0; s + 1 < body.size(); ++s)
+                if (body[s].kind == Step::Kind::Branch && body[s + 1].kind == Step::Kind::Label && body[s + 1].label == inside) enter_behind(s);
             count_down(static_cast<std::size_t>(std::find_if(body.begin(), body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == inside; }) - body.begin()) - 1,
                        static_cast<std::size_t>(bottom - body.begin()));
         }

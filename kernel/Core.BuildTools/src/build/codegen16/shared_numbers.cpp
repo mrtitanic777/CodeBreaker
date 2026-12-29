@@ -16,7 +16,8 @@ bool among(const std::vector<Reg>& some, Reg r) { return std::ranges::find(some,
 // Where another instruction may come to, or where registers are used that are not told of one by one.
 bool ends_block(const Ins& ins) {
     return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call ||
-           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::InPlace;
+           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::RepneScas ||
+           ins.op == Mop::InPlace;
 }
 bool fits_a_byte(const Operand& n) { return n.is_constant() && n.value == static_cast<std::int8_t>(n.value); }
 

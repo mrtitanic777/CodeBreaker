@@ -40,6 +40,8 @@ enum class Mop : std::uint8_t {
     Label, Return,
     Enter, Leave,
     Movs, RepMovs,    // `size` bytes from DS:SI to ES:DI, once or CX times; SI and DI move past them
+    Stos, RepStos,    // AL or AX to ES:DI, once or CX times; DI moves past them
+    RepneScas,        // AL is looked for from ES:DI on, in at most CX bytes; DI moves past the one found
     Lds,
     InPlace,          // one of the library's functions (`library`): all it takes is in the registers (library_reads), and no instruction may come between its own
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
@@ -91,10 +93,11 @@ struct Ins {
     bool far_call = false;          // Call, CallThrough, Return
     bool push_cs = false;           // Call
     bool whole = false;             // a byte is written and the register's other half holds nothing (its old value is not needed)
+    bool counts_down = false;       // JumpIf not equal: takes 1 off CX first, and asks whether that is 0 (`loop`)
     bool lazy = false;              // a copy that is made as late as it can be
     bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
-    bool of_halves = false;         // Cmp, Or: one of the two comparisons of a long's halves
+    bool of_halves = false;         // Cmp, Or, Mov of a number to memory: one of the two that do a long's halves
     bool stays = false;             // Jump: what it leads to is not put in its place
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
@@ -103,8 +106,10 @@ struct Ins {
     bool of_long = false;           // the low word of a long variable is put into its register: after it is pushed
     RegSet gives = 0;               // Return: the registers the result is in
     bool without_sign = false;      // Call: of the routine that multiplies, both values have no sign
+    bool divides_late = false;      // Call: of a routine that divides: what it divides by is not looked for where it was pushed
+    bool keeps_segment = false;     // Call: ES is the same afterwards
     RegSet takes = 0;               // Call: the registers it is given values in
-    Library library = Library::None;   // InPlace. Memset: a is the number of bytes, or none when CX has it
+    Library library = Library::None;   // InPlace
     bool crosses = false;           // InPlace: ES and DS change places with DI and SI
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
 };

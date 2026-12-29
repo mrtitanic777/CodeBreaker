@@ -79,6 +79,25 @@ CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
     CB_CHECK(wrong.empty());
 });
 
+// What the decompiler writes for repeated string instructions: they are made again, for places that lie over each other and for counts of 0 as well.
+CB_TEST("compiler_run.the_decompilers_string_loops_give_the_same_results", [] {
+    constexpr std::uint32_t kPrograms = 30;
+    const std::vector<std::string> switches{"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AMw /G3s /Oxsh"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const auto seed = static_cast<std::uint32_t>(8'000'000 + i / switches.size());
+        const std::string& used = switches[i % switches.size()];
+        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(used)), used);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(used + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
 // The library's functions that are done where they are called: strlen, strcpy, strcat, strcmp, memcpy, memset and memcmp, near and far, with empty strings too.
 CB_TEST("compiler_run.the_library_in_place_gives_the_same_results", [] {
     constexpr std::uint32_t kPrograms = 25;
@@ -88,7 +107,7 @@ CB_TEST("compiler_run.the_library_in_place_gives_the_same_results", [] {
     cb::parallel::ThreadPool pool(4);
     cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
         const std::string& s = switches[i % switches.size()];
-        const auto seed = static_cast<std::uint32_t>(7'000'000 + i / switches.size());
+        const auto seed = static_cast<std::uint32_t>(9'000'000 + i / switches.size());
         const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
         if (v.differs.empty()) return;
         const std::lock_guard lock(adding);
@@ -141,8 +160,9 @@ CB_TEST("compiler_run.a_programs_own_strlen_is_called", [] {
 // have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then;
 // 3200276: a test was dropped after an instruction that was written in another form later, with other flags;
 // 4300163: a loop at the end of a case, whose way out went with the next case to another place;
-// 6001235: the same with a loop that is counted down;
-// 7000132: the ends of a strcat and of a strcpy were taken for the same instructions)
+// 5002421: a switch exchanged AX, whose 0 a case used;
+// 6001235, 7000691 and 7000994: as 4300163, with a loop that is counted down;
+// 9000132: the ends of a strcat and of a strcpy were taken for the same instructions)
 CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     struct Program {
         std::uint32_t seed;
@@ -150,8 +170,9 @@ CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
     };
     for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"},
                              Program{4300163, "/AMw /G2s /Oxs"},
-                             Program{6001235, "/AM /G2s /Oxs"},
-                             Program{7000132, "/AM /G3s /Oxs"}}) {
+                             Program{5002421, "/AM /G2s /Oxs"},
+                             Program{6001235, "/AM /G2s /Oxs"}, Program{7000691, "/AM /G2s /Oxs"}, Program{7000994, "/AM /G3s /Ox"},
+                             Program{9000132, "/AM /G3s /Oxs"}, Program{5308037, "/AMw /G3s /Oxsh"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
@@ -177,6 +198,231 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     // (not beside Open Watcom's: it pushes SI and DI before BP where /Gw is not asked for, and BP + 2 is then another place)
     const std::vector<std::uint16_t> right{34, 295, 19, 'x', 3, 42, 5, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (5308037: Open Watcom's generator, which has the functions ours does not take, those with a huge variable too, worked out (unsigned)-1 % 11 with 64 bits)
+CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far of_int(void) { int v = -1; x = y; return (unsigned)v % 11; }\n"
+        "unsigned _far of_long(void) { long v = -1; x = y; return (unsigned)((unsigned long)v % 11); }\n"
+        "unsigned _far of_both(void) { int v = -1; x = y; return (unsigned)v % (unsigned)-3; }\n"
+        "int _far with_sign(void) { int v = -20; x = y; return v % 11; }\n"
+        "unsigned results[4] = { 1 };\nvoid _far start(void) {\n    results[0] = of_int();\n    results[1] = of_long();\n    results[2] = of_both();\n    results[3] = with_sign();\n}\n";
+    program.calls = {"of_int()", "of_long()", "of_both()", "with_sign()"};
+    const std::vector<std::uint16_t> right{8, 3, 2, 65527};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// C says nothing of an int that is too large, and Microsoft C makes use of that. The C of a rebuilt module (/Oxsh) is what machine code did, which lost the upper bits.
+CB_TEST("compiler_run.an_int_that_is_too_large_loses_its_upper_bits_in_the_shorter_code", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _far twice(int x) { return x * 6 / 3; }\nint _far seventh(int x) { return -x / 7; }\n"
+        "int _far less(int a, int b) { return -a < -b; }\nint _far below(int a) { return -a < 5; }\nint _far sum(int x) { return x * 6 + 6; }\n"
+        "int _far difference(int x, int y) { return y - x * 100; }\nunsigned results[6] = { 1 };\n"
+        "void _far start(void) {\n    results[0] = twice(20000);\n    results[1] = seventh(-32767 - 1);\n    results[2] = less(-32767 - 1, 1);\n"
+        "    results[3] = below(-32767 - 1);\n    results[4] = sum(20000);\n    results[5] = difference(20000, 7);\n}\n";
+    program.calls = {"twice(20000)", "seventh(-32768)", "less(-32768, 1)", "below(-32768)", "sum(20000)", "difference(20000, 7)"};
+    // (sums and products are the same either way: they are right in their lower 16 bits)
+    const std::vector<std::uint16_t> by_c{40000, 4681, 0, 0, 54470, 31623}, by_machine{61846, 60855, 1, 1, 54470, 31623};
+    for (const char* model : {"/AM /G2s", "/AM /G3s", "/AS /G2s"})
+        for (const bool rebuilt : {false, true}) {
+            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+            CB_CHECK_EQ(r.failed, "");
+            CB_CHECK(r.results == (rebuilt ? by_machine : by_c));
+        }
+});
+
+// (Open Watcom's generator made one conversion of the two: 0xFFFFFFC8, not 0x0000FFC8)
+CB_TEST("compiler_run.a_signed_char_made_unsigned_and_then_long_has_no_sign_above", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned long _far widened(void) { signed char c; x = y; c = (signed char)(y - 59); return (unsigned long)(unsigned)c; }\n"
+        "unsigned long _far masked(void) { signed char c; x = y; c = (signed char)(y - 59); return (unsigned)c & 0xfffffff0UL; }\n"
+        "long _far both_signed(void) { signed char c; x = y; c = (signed char)(y - 59); return (long)(int)c; }\n"
+        "long _far both_unsigned(void) { unsigned char c; x = y; c = (unsigned char)(y - 59); return (long)(int)c; }\n"
+        "unsigned results[8] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    r = widened(); results[0] = (unsigned)r; results[1] = (unsigned)(r >> 16);\n"
+        "    r = masked(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    r = both_signed(); results[4] = (unsigned)r; results[5] = (unsigned)(r >> 16);\n"
+        "    r = both_unsigned(); results[6] = (unsigned)r; results[7] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"widened() low", "widened() high", "masked() low", "masked() high", "both_signed() low", "both_signed() high", "both_unsigned() low", "both_unsigned() high"};
+    const std::vector<std::uint16_t> right{0xFFC8, 0, 0xFFC0, 0, 0xFFC8, 0xFFFF, 0x00C8, 0};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (Open Watcom's generator made an arithmetic shift of it, for an unsigned int; an unsigned long was right, and is looked at too)
+CB_TEST("compiler_run.an_unsigned_division_by_a_variable_that_is_a_power_of_two", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far by_16(void) { unsigned v, by = 16; x = y; v = (unsigned)(y - 4); return v / by; }\n"
+        "unsigned _far by_2(void) { unsigned v, by = 2; x = y; v = (unsigned)(y - 4); return v / by; }\n"
+        "unsigned long _far long_by_16(void) { unsigned long v, by = 16; x = y; v = (unsigned long)(long)(y - 4); return v / by; }\n"
+        "unsigned long _far long_by_2(void) { unsigned long v, by = 2; x = y; v = (unsigned long)(long)(y - 4); return v / by; }\n"
+        "int _far with_sign_by_16(void) { int v, by = 16; x = y; v = y - 40; return v / by; }\n"
+        "int _far with_sign_by_2(void) { int v, by = 2; x = y; v = y - 40; return v / by; }\n"
+        "unsigned results[8] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = by_16();\n"
+        "    results[1] = by_2();\n"
+        "    r = long_by_16(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    r = long_by_2(); results[4] = (unsigned)r; results[5] = (unsigned)(r >> 16);\n"
+        "    results[6] = with_sign_by_16();\n"
+        "    results[7] = with_sign_by_2();\n"
+        "}\n";
+    program.calls = {"by_16()", "by_2()", "long_by_16() low", "long_by_16() high", "long_by_2() low", "long_by_2() high", "with_sign_by_16()", "with_sign_by_2()"};
+    const std::vector<std::uint16_t> right{0x0FFF, 0x7FFF, 0xFFFF, 0x0FFF, 0xFFFF, 0x7FFF, 0xFFFE, 0xFFEE};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// ((int)65280u is -256: Open Watcom's generator took 65280 % -32767)
+CB_TEST("compiler_run.the_rest_of_a_constant_made_signed_is_that_of_the_signed_number", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far of_int(void) { unsigned a = 65280U; int b = -32767; x = y; return (int)a % b; }\n"
+        "long _far of_long(void) { unsigned long a = 4294967041UL; long b = -100; x = y; return (long)a % b; }\n"
+        "int _far quotient(void) { unsigned a = 65280U; int b = -100; x = y; return (int)a / b; }\n"
+        "unsigned results[4] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = of_int();\n"
+        "    r = of_long(); results[1] = (unsigned)r; results[2] = (unsigned)(r >> 16);\n"
+        "    results[3] = quotient();\n"
+        "}\n";
+    program.calls = {"of_int()", "of_long() low", "of_long() high", "quotient()"};
+    const std::vector<std::uint16_t> right{0xFF00, 0xFFC9, 0xFFFF, 2};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (Open Watcom's generator put FFFF:FFFF in DX:AX for them: a divide error)
+CB_TEST("compiler_run.a_constant_made_unsigned_is_divided_without_its_sign", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far by_known(void) { int a = -1; unsigned b = 3; x = y; return a / b; }\n"
+        "unsigned _far by_variable(void) { int a = -1; unsigned b; x = y; b = (unsigned)y; return a / b; }\n"
+        "int _far with_sign(void) { unsigned a = 65407U; int b; x = y; b = y + 28; return (int)a % b; }\n"
+        "unsigned results[3] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = by_known();\n"
+        "    results[1] = by_variable();\n"
+        "    results[2] = with_sign();\n"
+        "}\n";
+    program.calls = {"by_known()", "by_variable()", "with_sign()"};
+    const std::vector<std::uint16_t> right{0x5555, 0x5555, 0xFFFB};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (Open Watcom's generator compared the numbers without their conversions)
+CB_TEST("compiler_run.a_comparison_for_equality_keeps_the_sign_that_is_made_wider", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far a_sign_between(void) { unsigned char a, b; x = y; a = b = (unsigned char)(y - 4); return a == (signed char)b; }\n"
+        "int _far not_equal(void) { unsigned char a, b; x = y; a = b = (unsigned char)(y - 4); return a != (signed char)b; }\n"
+        "int _far of_words(void) { unsigned a, b; x = y; a = b = (unsigned)(y - 4); return (long)a == (long)(int)b; }\n"
+        "int _far same_sign(void) { signed char a, b; x = y; a = b = (signed char)(y - 4); return a == (int)b; }\n"
+        "unsigned results[4] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = a_sign_between();\n"
+        "    results[1] = not_equal();\n"
+        "    results[2] = of_words();\n"
+        "    results[3] = same_sign();\n"
+        "}\n";
+    program.calls = {"a_sign_between()", "not_equal()", "of_words()", "same_sign()"};
+    const std::vector<std::uint16_t> right{0, 1, 0, 1};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (Open Watcom's front end, which our own generator has its C from too, took -16 with 32 bits)
+CB_TEST("compiler_run.a_negative_constant_beside_an_unsigned_one_has_16_bits", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far equal(void) { return 65520U == -16; }\n"
+        "int _far less(void) { return -16 < 65521U; }\n"
+        "unsigned _far divided(void) { return -16 / 1000U; }\n"
+        "unsigned _far rest(void) { return (signed char)-16 % 7U; }\n"
+        "unsigned _far shifted(void) { return (unsigned)-16 >> 4; }\n"
+        "unsigned long _far of_long(void) { return -16 / 1000UL; }\n"
+        "unsigned results[7] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = equal();\n"
+        "    results[1] = less();\n"
+        "    results[2] = divided();\n"
+        "    results[3] = rest();\n"
+        "    results[4] = shifted();\n"
+        "    r = of_long(); results[5] = (unsigned)r; results[6] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"equal()", "less()", "divided()", "rest()", "shifted()", "of_long() low", "of_long() high"};
+    const std::vector<std::uint16_t> right{1, 1, 65, 0, 0x0FFF, 0x8937, 0x0041};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (the division was done by the compiler with 32 bits, which the processor refuses)
+CB_TEST("compiler_run.the_smallest_number_divided_by_minus_one_does_not_stop_the_compiler", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "long _far known(void) { return (-2147483647L - 1) / -1L; }\n"
+        "long _far rest(void) { return (-2147483647L - 1) % -1L; }\n"
+        "int _far of_int(void) { return (-32767 - 1) / -1; }\n"
+        "long _far late(void) { long a = -2147483647L - 1, b = -1; x = y; return a / b; }\n"
+        "unsigned results[7] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    r = known(); results[0] = (unsigned)r; results[1] = (unsigned)(r >> 16);\n"
+        "    r = rest(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    results[4] = of_int();\n"
+        "    r = late(); results[5] = (unsigned)r; results[6] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"known() low", "known() high", "rest() low", "rest() high", "of_int()", "late() low", "late() high"};
+    const std::vector<std::uint16_t> right{0, 0x8000, 0, 0, 0x8000, 0, 0x8000};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
         const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);

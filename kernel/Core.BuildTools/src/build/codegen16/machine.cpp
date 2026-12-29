@@ -1,6 +1,5 @@
 #include "build/codegen16/machine.hpp"
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <stdexcept>
@@ -79,21 +78,17 @@ Effects effects_of(const Ins& ins) {
     case Mop::Les: read(ins.b); write(ins.a); e.writes.push_back(ES); break;
     case Mop::Lds: read(ins.b); write(ins.a); e.writes.push_back(DS); break;
     case Mop::InPlace: {
-        // ES:DI: what is searched for its end, or filled; DS:SI: the other one. AX: 0, or what fills, in both halves
-        const bool fills = ins.library == Library::Memset, one = fills || ins.library == Library::Strlen;
-        const bool stores = ins.library != Library::Strlen && ins.library != Library::Strcmp && ins.library != Library::Memcmp;
-        for (const Reg r : {CX, DI, ES}) e.reads.push_back(r);
-        for (const Reg r : {CX, DI, FLAGS}) e.writes.push_back(r);
+        // ES:DI: what is searched for its end; DS:SI: the other one. AX: 0
+        const bool compares = ins.library == Library::Strcmp || ins.library == Library::Memcmp;
+        for (const Reg r : {CX, SI, DI, ES, DS}) e.reads.push_back(r);
+        for (const Reg r : {CX, SI, DI, FLAGS}) e.writes.push_back(r);
         if (ins.library != Library::Memcpy && ins.library != Library::Memcmp) e.reads.push_back(AX);
-        if (!one)
-            for (const Reg r : {SI, DS}) e.reads.push_back(r);
-        if (!one) e.writes.push_back(SI);
-        if (ins.library == Library::Strcmp || ins.library == Library::Memcmp) e.writes.push_back(AX);
+        if (compares) e.writes.push_back(AX);
         if (ins.library == Library::Strcat) e.writes.push_back(BX);
         if (ins.crosses)
             for (const Reg r : {ES, DS}) e.writes.push_back(r);
-        e.reads_memory = !fills;
-        e.writes_memory = stores || ins.crosses;
+        e.reads_memory = true;
+        e.writes_memory = !compares || ins.crosses;
         break;
     }
     case Mop::Adc: case Mop::Sbb:
@@ -144,7 +139,8 @@ Effects effects_of(const Ins& ins) {
     case Mop::Call:
         for (const Reg r : {AX, CX, DX, BX})
             if (ins.takes & bit(r)) e.reads.push_back(r);
-        for (const Reg r : {AX, CX, DX, BX, ES}) e.writes.push_back(r);
+        for (const Reg r : {AX, CX, DX, BX, ES})
+            if (r != ES || !ins.keeps_segment) e.writes.push_back(r);
         e.writes.push_back(FLAGS);
         e.reads_memory = e.writes_memory = true;
         break;
@@ -154,6 +150,20 @@ Effects effects_of(const Ins& ins) {
         e.writes.push_back(FLAGS);
         break;
     case Mop::JumpTable: read(ins.a); break;
+    case Mop::RepneScas:
+        for (const Reg r : {AX, CX, DI, ES, FLAGS}) e.reads.push_back(r);   // (with a count of 0 it leaves the flags alone)
+        for (const Reg r : {CX, DI, FLAGS}) e.writes.push_back(r);
+        e.reads_memory = true;
+        break;
+    case Mop::RepStos:
+        e.reads.push_back(CX);
+        e.writes.push_back(CX);
+        [[fallthrough]];
+    case Mop::Stos:
+        for (const Reg r : {AX, DI, ES}) e.reads.push_back(r);
+        e.writes.push_back(DI);
+        e.writes_memory = true;
+        break;
     case Mop::RepMovs:
         e.reads.push_back(CX);
         e.writes.push_back(CX);
@@ -201,17 +211,10 @@ public:
             bytes({0xB9, 0xFF, 0xFF, 0xF2, 0xAE, 0x4F, 0x8B, 0xCB});                                     // mov cx,-1; repne scasb; dec di; mov cx,bx
             copy();
             break;
-        case Library::Strlen: find_end(); byte(0x49); break;                                             // dec cx
         case Library::Strcmp: find_end(); back(); compare(); break;
         case Library::Memcpy: copy(); break;
         case Library::Memcmp: bytes({0x33, 0xC0}); compare(); break;                                     // xor ax,ax: no bytes are the same
-        case Library::Memset:
-            if (ins.a.is_immediate()) {
-                bytes({0xF3, 0xAB});                                                                     // rep stosw; stosb
-                if (ins.a.value & 1) byte(0xAA);
-            } else bytes({0xD1, 0xE9, 0xF3, 0xAB, 0x73, 0x01, 0xAA});                                    // shr cx,1; rep stosw; jnc past; stosb
-            break;
-        case Library::None: break;
+        case Library::Strlen: case Library::Memset: case Library::None: break;   // (these are made of instructions of their own)
         }
     }
 
@@ -517,6 +520,12 @@ private:
         }
         case Mop::JumpIf: {
             const int target = at_[static_cast<std::size_t>(ins.label)];
+            if (ins.counts_down && !is_long) {
+                byte(0xE2);
+                byte(target - (here() + 1));
+                break;
+            }
+            if (ins.counts_down) byte(0x49);
             if (!is_long) {
                 byte(0x70 | static_cast<int>(ins.condition));
                 byte(target - (here() + 1));
@@ -564,6 +573,15 @@ private:
             if (ins.size == 4) byte(0x66);
             byte(0xA4 | w);
             break;
+        case Mop::Stos: byte(0xAA | w); break;
+        case Mop::RepStos:
+            byte(0xF3);
+            byte(0xAA | w);
+            break;
+        case Mop::RepneScas:
+            byte(0xF2);
+            byte(0xAE);
+            break;
         case Mop::Nothing: byte(0x90); break;
         case Mop::Align:
             if (here() & 1) byte(0x90);
@@ -605,10 +623,10 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 49> kNames{
+    static constexpr std::array<std::string_view, 52> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
         "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
-        "label", "return", "enter", "leave", "movs", "repmovs", "lds", "inplace", "nothing", "align"};
+        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {
         out += kNames[static_cast<std::size_t>(ins.op)];

@@ -270,6 +270,8 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         const std::optional<Line> a = parse(lines[i]);
         const std::optional<Line> b = a ? parse(lines[i + 1]) : std::nullopt;
         if (!a || !b || a->selector == b->selector) continue;
+        // (a 0 after a selector that has its offset before it is just a 0: the upper half of the lParam in the property page of NETDI's sub_43_0138)
+        if (a->selector && b->value == 0 && i > 0 && out[i - 1].find(")(void __far *)&") != std::string::npos && !out[i - 1].ends_with(kSelectorEnd)) continue;
         const Line& offset = a->selector ? *b : *a;
         const Line& selector = a->selector ? *a : *b;
         const std::optional<std::string> fn = lookup(selector.anchor, offset.value);

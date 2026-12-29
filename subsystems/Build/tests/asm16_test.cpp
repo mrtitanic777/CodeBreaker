@@ -499,6 +499,29 @@ CB_TEST("build.asm16.a_pushed_far_address_is_in_the_segment_pushed_before_it", [
     CB_CHECK(!has(*f.text(), "_f1_10"));
 });
 
+// A function at offset 0 of its segment is named as well where its far pointer is stored, and a 0 beside no selector is a 0.
+CB_TEST("build.asm16.a_stored_far_pointer_to_offset_0_names_its_function", [] {
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 16;
+    r.publics = {{0, "_f1_0"}};
+    // mov word [bp-10h], 0 / mov word [bp-0Eh], seg 2 / mov word [bp-0Ah], 0 / retf; then the selector first
+    const Bytes code{0xC7, 0x46, 0xF0, 0x00, 0x00, 0xC7, 0x46, 0xF2, 0xFF, 0xFF, 0xC7, 0x46, 0xF6, 0x00, 0x00, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {{2, 0, 8, 2, 0}}));
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    const std::string text = *f.text();
+    const std::size_t named = text.find("offset _f2_0");
+    CB_CHECK(named != std::string::npos);
+    CB_CHECK(text.find("offset _f2_0", named + 1) == std::string::npos);
+    const Bytes turned{0xC7, 0x46, 0xF2, 0xFF, 0xFF, 0xC7, 0x46, 0xF0, 0x00, 0x00, 0xC7, 0x46, 0xF6, 0x00, 0x00, 0xCB};
+    const ne::Module n = ne::Module::open(tiny_ne(turned, {{2, 0, 3, 2, 0}}));
+    const asm16::Function g(n, r, answer_symbols, decoders);
+    CB_CHECK(has(*g.text(), "offset _f2_0"));
+});
+
 // A jump into the middle of a call written by name (one read from the middle of another instruction: USER's 28:1200) is its bytes, not a jump to a label
 // nothing defines.
 CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {

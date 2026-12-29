@@ -68,7 +68,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_meetings_(seed >= kFirstWithMeetings && seed < kFirstWithStrings), with_strings_(seed >= kFirstWithStrings && seed < kFirstWithChains), with_chains_(seed >= kFirstWithChains) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(drawn_by(seed)), own_stack_(own_stack), with_fastcall_(drawn_by(seed) % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_array_loops_(seed >= kFirstWithArrayLoops && seed < kFirstWithStrings), with_string_loops_(seed >= kFirstWithStringLoops && seed < kFirstWithStrings), with_meetings_(seed >= kFirstWithMeetings && seed < kFirstWithStrings), with_strings_(seed >= kFirstWithStrings && seed < kFirstWithChains), with_chains_(seed >= kFirstWithChains) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -251,6 +251,129 @@ private:
         --indent_;
     }
     std::string counter() { return std::format("n{}", counted_++); }
+
+    // What the decompiler writes for `rep movs` and `rep stos`: words, bytes, or words and the odd byte. The two places may lie over each other, the
+    // count may be 0, and what the pointers and the count hold afterwards is asked for.
+    void string_loop() {
+        const std::string n = counter(), i = counter(), f = counter();
+        const bool copies = pick(3) != 0;
+        const int kind = pick(4);   // words, bytes, both, both with one counter
+        struct Place {
+            std::string moves, segment, first, held;
+        };
+        line("{");
+        ++indent_;
+        const auto place = [&](int far_by) {
+            const std::string at = pick(3) ? std::string("gt") : f;
+            const Place p{counter(), counter(), counter(), counter()};
+            line(std::format("char _far *{} = (char _far *)({} + {});", p.held, at, far_by));
+            line(std::format("unsigned {} = (unsigned)((unsigned long){} >> 16), {} = (unsigned)(unsigned long){}, {} = {};", p.segment, p.held, p.first, p.held, p.moves, p.first));
+            return p;
+        };
+        line(std::format("char {}[16];", f));
+        const Place to = place(pick(5)), from = place(pick(5));
+        line(std::format("unsigned {} = {}, {};", n, pick(3) ? std::format("{} & {}", simple(), kind == 0 ? 5 : 11) : std::to_string(pick(6)), i));
+        line(std::format("for ({0} = 0; {0} < 16; {0}++) {1}[{0}] = {0} * 7;", i, f));
+        const int filler = pick(3) ? pick(256) : 0;
+        const auto loop = [&](const std::string& count, int size) {
+            const auto step = [&](const Place& p) {
+                line(std::format("{} = (char _far *)(((unsigned long)(unsigned){} << 16) | (unsigned){});", p.held, p.segment, p.moves));
+                line(std::format("{0} = {0} + {1};", p.moves, size));
+            };
+            const std::string_view of = size == 2 ? "*(unsigned _far *)" : "*";
+            line(std::format("for (; {0} != 0; {0} = {0} - 1) {{", count));
+            ++indent_;
+            step(to);
+            if (copies) step(from);
+            line(std::format("{}{} = {};", of, to.held, copies ? std::format("{}{}", of, from.held) : std::to_string(size == 2 ? filler * 0x101 : filler) + "U"));
+            --indent_;
+            line("}");
+        };
+        if (kind == 1) line(std::format("{} = {};", i, n));
+        else line(std::format("{} = {};", i, kind == 0 ? n : n + " >> 1"));
+        loop(i, kind == 1 ? 1 : 2);
+        if (kind >= 2) {
+            const std::string& odd = kind == 2 ? i : n;
+            line(std::format("{} = (unsigned)(({} & 1) != 0);", odd, n));
+            loop(odd, 1);
+        }
+        if (pick(2)) line(std::format("g1 += {} - {};", to.moves, to.first));
+        if (pick(2)) line(std::format("g0 += {} - {};", from.moves, from.first));
+        if (pick(3) == 0) line(std::format("g1 ^= {} + {};", i, n));
+        if (pick(2)) {   // ... and for `repne scasb`, of what was written there (a count that is not enough ends it, too)
+            const std::string most = pick(3) ? "0xFFFF" : std::to_string(pick(6)), text = pick(2) ? to.held : from.held;
+            line(std::format("{}[15] = 0; gt[15] = 0;", f));
+            line(std::format("{} = {};", i, most));
+            line(std::format("do {{ if ({0} == 0) break; {0} = {0} - 1; {1} = (char _far *)(((unsigned long)(unsigned){2} << 16) | (unsigned){3}); {3} = {3} + 1; }} while (*{1} != '\\0');", i, text,
+                             text == to.held ? to.segment : from.segment, text == to.held ? to.first : from.first));
+            line(std::format("g1 += {}{};", pick(2) ? "~" : "", i));
+            if (pick(3) == 0) line(std::format("{} += {} - {};", local_, text == to.held ? to.first : from.first, text == to.held ? to.moves : from.moves));
+        }
+        line(std::format("{} += {}[{} & 15];", local_, f, simple()));
+        --indent_;
+        line("}");
+    }
+
+    // A loop over arrays, the counter in their index.
+    void array_loop() {
+        struct Array {
+            std::string name;
+            int size;   // how many may be reached
+        };
+        std::vector<Array> all{{"ga", 16}, {"ga", 16}, {"gt", 15}, {"fp", 16}, {"ft", 15}, {"gs[@].a", 4}, {"gs[@].d", 4}, {"gs[@].b", 4}};
+        for (int again = 0; again < 3; ++again)
+            for (const Variable& v : variables_) {
+                if (is_pointer(v.type) && v.type != "struct S *") all.push_back({v.name, 4});   // (it may be one of a function's own arrays)
+            }
+        for (const std::string_view a : arrays_) all.push_back({std::string(a), 4});
+        const Array to = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))], from = pick(3) ? all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))] : to;
+        const int room = std::min(to.size, from.size);
+        const std::string n = counter(), limit = counter(), other = counter();
+        const int step = room > 2 && pick(4) == 0 ? 2 : 1, first = pick(3) ? 0 : 1, most = std::max(first, room - 2 + pick(3));
+        const bool down = pick(5) == 0;
+        const std::string_view of = pick(4) ? "int" : "unsigned";
+        const auto element = [&](const Array& a, bool further) {
+            std::string index = n;
+            if (further && pick(3) == 0) index = pick(2) ? std::format("({} + 1) % {}", n, room) : std::format("{} - {}", n, n);
+            if (further && pick(4) == 0 && first == 1 && !down) index = n + " - 1";
+            const std::size_t at = a.name.find('@');
+            return at == std::string::npos ? std::format("{}[{}]", a.name, index) : a.name.substr(0, at) + index + a.name.substr(at + 1);
+        };
+        line("{");
+        ++indent_;
+        line(std::format("{} {}, {} = {};", of, n, limit, pick(3) == 0 ? std::format("({} & 15) % {} - {}", simple(), most + 1, of == "int" ? pick(2) : 0) : std::format("({} & 15) % {}", simple(), most + 1)));
+        line(std::format("int {} = {};", other, pick(3) ? "0" : simple()));
+        const std::string end = pick(3) ? limit : std::to_string(most);
+        const std::string change = step == 1 ? n + "++" : n + " += 2";
+        bool in_body = false;
+        if (down) line(of == "int" && pick(2) ? std::format("for ({0} = {1}; --{0} >= 0;) {{", n, end) : std::format("for ({0} = {1}; {0}-- > 0;) {{", n, of == "unsigned" && end == limit ? limit : std::to_string(most)));
+        else if (pick(4) == 0) {
+            line(std::format("{0} = {1}; while ({0} {2} {3}) {{", n, first, "<", end));
+            in_body = true;
+        } else line(std::format("for ({0} = {1}; {0} < {2}; {3}) {{", n, first, end, change));
+        ++indent_;
+        for (int i = 1 + pick(3); i > 0; --i) {
+            static constexpr std::string_view kChanges[] = {"+=", "-=", "&=", "|=", "^="};
+            switch (pick(13)) {
+            case 0: case 1: line(std::format("{} {} {};", pick(2) ? other : local_, one_of(kChanges), element(from, true))); break;
+            case 2: case 3: line(std::format("{} = {};", element(to, false), number())); break;
+            case 4: case 5: line(std::format("{} = {};", element(to, false), element(from, true))); break;
+            case 6: line(std::format("{} {} {};", element(to, false), one_of(kChanges), pick(2) ? element(from, true) : simple())); break;
+            case 7: line(std::format("{} = {};", element(to, false), n)); break;
+            case 8: line(std::format("{}{};", element(to, false), pick(2) ? "++" : "--")); break;
+            case 9: line(std::format("if ({} {} {}) {}++;", element(from, true), relation(), simple(), other)); break;
+            case 10: line(std::format("if ({} {} {}) break;", element(from, true), relation(), number())); break;
+            case 11: line(std::format("{} = {} * {};", pick(2) ? "g0" : local_, element(from, true), simple())); break;
+            default: line(std::format("{} += (int)({}) + {};", other, element(from, false), pick(2) ? element(to, true) : n)); break;
+            }
+        }
+        if (in_body) line(change + ";");
+        --indent_;
+        line("}");
+        line(std::format("{} += {}{};", pick(2) ? "g1" : local_, other, pick(3) ? "" : " + " + n));
+        --indent_;
+        line("}");
+    }
 
     // What the decompiler writes ahead of everything else: a far pointer's halves, and copies of parameters. One of the copied may change later.
     void copies() {
@@ -521,6 +644,14 @@ private:
     }
 
     void statement(int depth) {
+        if (with_string_loops_ && pick(4) == 0) {
+            string_loop();
+            return;
+        }
+        if (with_array_loops_ && pick(3) == 0) {
+            array_loop();
+            return;
+        }
         if (with_meetings_ && pick(depth > 0 ? 3 : 6) != 0 && (depth > 0 || loops_ > 0)) {
             meeting(depth);
             return;
@@ -789,12 +920,18 @@ private:
     static constexpr std::uint32_t kFirstWithPragma = 3'000'000;
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
     static constexpr std::uint32_t kFirstWithMeetings = 6'000'000;
-    static constexpr std::uint32_t kFirstWithStrings = 7'000'000;
+    static constexpr std::uint32_t kFirstWithArrayLoops = 7'000'000;
+    static constexpr std::uint32_t kFirstWithStringLoops = 8'000'000;
+    static constexpr std::uint32_t kFirstWithStrings = 9'000'000;
     static constexpr std::uint32_t kFirstWithChains = 10'000'000;
+    // (the programs with strings were numbered from 7,000,000 on when they were made: they are the same ones)
+    static constexpr std::uint32_t drawn_by(std::uint32_t seed) { return seed >= kFirstWithStrings && seed < kFirstWithChains ? seed - 2'000'000 : seed; }
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
+    bool with_array_loops_;   // more loops over arrays
+    bool with_string_loops_;  // ... and what the decompiler writes for repeated string instructions
     bool with_meetings_;   // loops and switches stand inside each other, and are left from everywhere in them
     bool with_strings_;    // the library's functions that are done in place
     bool with_chains_;     // switches written as a chain of tests, as the decompiler writes them

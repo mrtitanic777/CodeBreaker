@@ -488,7 +488,9 @@ private:
     Node* add_to_address( Node* address, Node* by )
     {
         if( address->type != Type::Far && own::size_of( address->type ) != 2 ) throw NotTaken( "an address of another kind" );
-        return( make( Op::Add, address->type, address, cast( by, Type::U16 ) ) );
+        Node* const n = make( Op::Add, address->type, address, cast( by, Type::U16 ) );
+        n->of_address = true;
+        return( n );
     }
 
     Node* symbol_address( SYM_HANDLE handle, bool& is_volatile )
@@ -656,7 +658,9 @@ private:
                 }
                 return( make( binary, type, a, cast( b, Type::U16 ) ) );
             }
-            return( make( binary, type, cast( a, type ), cast( b, shifts ? Type::U16 : type ) ) );
+            Node* const n = make( binary, type, cast( a, type ), cast( b, shifts ? Type::U16 : type ) );
+            n->of_address = is_pointer( op.u2.result_type );
+            return( n );
         }
         case OPR_CMP: {
             const Type type = type_of( op.u2.compare_type );

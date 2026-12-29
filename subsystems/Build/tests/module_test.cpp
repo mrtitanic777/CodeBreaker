@@ -93,6 +93,11 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
         if (anchor == "INDEXWNDPROC" && offset == 0) return "INDEXWNDPROC";
         return std::nullopt;
     };
+    // (NETDI's property page: the 0 after the pointer is its own)
+    const std::string page = "  p[11] = 0;\n  p[12] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));\n  p[14] = 0;\n";
+    const std::string named = "  p[11] = (WORD)(DWORD)(void __far *)&INDEXWNDPROC;\n  p[12] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));\n  p[14] = 0;\n";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors(page, at_zero), named);
+    CB_CHECK_EQ(name_function_offsets_beside_selectors(named, at_zero), named);
     // Windows 1.01 GDI: the two as arguments, the offset first (and an offset that is no function there: unchanged)
     CB_CHECK_EQ(name_function_offsets_beside_selectors("  KERNEL_67(0,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);", at_zero),
                 "  KERNEL_67((WORD)(DWORD)(void __far *)&INDEXWNDPROC,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);");
@@ -193,6 +198,19 @@ CB_TEST("build.module.name_of_stem_finds_the_function_that_has_it", [] {
     const std::map<std::string, std::string> stems = {{"alpha", "s01/f1"}, {"beta", "s01/f2"}};
     CB_CHECK_EQ(name_of_stem("s01/f2", stems).value(), "beta");
     CB_CHECK(!name_of_stem("s02/f1", stems));
+});
+
+CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {
+    const std::string header = "int before;\n_Packed struct codebreaker_code_4 {\n  BYTE at_010a[4];\n  BYTE __based(__segname(\"_CODE\")) *at_010e[2];\n  BYTE at_2250[2];\n"
+                               "  void __far *at_2252[1];\n};\nextern _Packed struct codebreaker_code_4 x;\n_Packed struct codebreaker_code_5 {\n  BYTE at_0010[4];\n};\n";
+    const auto layout = code_data_in_place(header, 4);
+    CB_REQUIRE(layout.has_value());
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges{{0x10a, 0x112}, {0x2250, 0x2256}};
+    CB_CHECK(layout->ranges == ranges);
+    const std::size_t at = header.find("  BYTE at_2250");
+    CB_CHECK_EQ(layout->header, header.substr(0, at) + "  unsigned char gap_0112[8510];\n" + header.substr(at));
+    CB_CHECK_EQ(code_data_in_place(header, 5)->header, header);   // (one piece: as it was)
+    CB_CHECK(!code_data_in_place(header, 6));
 });
 
 CB_TEST("build.module.pack_holes_puts_each_function_in_its_own_hole_when_it_fits", [] {

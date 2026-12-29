@@ -205,6 +205,14 @@ private:
                 written_ = i;
                 continue;
             }
+            // the next routine that multiplies or divides puts its own value in the same registers: the pair goes on
+            if (code_[i].op == Mop::Call && !code_[i].divides_late && written_ == 0 && low == AX && high == DX && !lives(i - 1, high)) {
+                Reg l = AX, h = DX;
+                if (auto again = load(i, l, h); again && l == AX && h == DX) {
+                    take(std::move(*again));
+                    continue;
+                }
+            }
             if (stands_between(code_[i], low, high) || changes_memory(i, low, high)) {
                 if (auto other = alone(i); other && other->kind != Move::Kind::Compares) {
                     i += other->count;
@@ -393,20 +401,22 @@ private:
 
     std::size_t nothing_at(std::size_t i) {
         const Ins& x = code_[i];
-        if (x.op != Mop::Sub || x.size != 2 || !x.a.is_register() || x.a != x.b || !is_wide(x.a.reg) || lives(i, FLAGS)) return 0;
+        if (x.size != 2 || !x.a.is_register() || !is_wide(x.a.reg) || !is_word(x.a, x.a.reg) || lives(i, FLAGS)) return 0;
+        const bool nothing = (x.op == Mop::Sub || x.op == Mop::Xor) && x.a == x.b;
+        if (!nothing && (x.op != Mop::Mov || !x.b.is_constant())) return 0;
         const Reg r = x.a.reg;
+        const Operand number = nothing ? immediate(0) : *joined(x.b, x.b);
         const auto stored = [&](std::size_t k) -> std::optional<Operand> {
             const Ins *p = at(k), *q = at(k + 1);
             if (!q || p->op != Mop::Mov || q->op != Mop::Mov || p->size != 2 || q->size != 2 || !is_word(p->b, r) || !is_word(q->b, r)) return std::nullopt;
-            if (follows(p->a, q->a)) return q->a;
-            if (follows(q->a, p->a)) return p->a;
+            if (follows(p->a, q->a)) return q->a;   // (from the high half down only)
             return std::nullopt;
         };
         if (const auto to = stored(i + 1); to && !lives(i + 2, r)) {
-            out_.push_back(make(Mop::Mov, *to, immediate(0)));
+            out_.push_back(make(Mop::Mov, *to, number));
             return 3;
         }
-        std::vector<Ins> all{make(x.op, in(r), in(r))};
+        std::vector<Ins> all{nothing ? make(x.op, in(r), in(r)) : make(Mop::Mov, in(r), number)};
         std::size_t k = i + 1, done = 0, kept = 0;
         int stores = 0;
         bool is_read = false;   // by something else
@@ -419,20 +429,21 @@ private:
                 ++stores;
                 continue;
             }
-            if (stores > 0 && code_[k].op == x.op && code_[k].size == 2 && code_[k].a == x.a && code_[k].b == x.b && !lives(k, FLAGS)) {   // (it is 0 already)
+            if (nothing && stores > 0 && code_[k].op == x.op && code_[k].size == 2 && code_[k].a == x.a && code_[k].b == x.b && !lives(k, FLAGS)) {   // (it is 0 already)
                 ++k;
                 continue;
             }
             const Effects e = effects_of(code_[k]);
             const Mop op = code_[k].op;
             if ((op != Mop::Mov && op != Mop::Les && op != Mop::Lea && op != Mop::Push) || has(e.writes, r)) break;
+            if (op == Mop::Mov && code_[k].a.is_register()) break;
             is_read = is_read || (stores == 0 && has(e.reads, r));
             all.push_back(code_[k++]);
         }
         if (done == 0) return 0;
         all.resize(kept);
         if (stores == 1 && !is_read && !lives(i + done - 1, r)) {   // (the number itself is shorter than a register for one use)
-            all.back().b = immediate(0);
+            all.back().b = number;
             all.erase(all.begin());
         }
         append(all);
@@ -580,30 +591,35 @@ struct Argument {
 std::optional<std::array<Argument, 2>> arguments_of(const std::vector<Ins>& code) {
     std::array<Argument, 2> out;
     std::size_t n = 0;
+    const auto only_first = [&]() -> std::optional<std::array<Argument, 2>> {
+        if (n == 0) return std::nullopt;
+        out[1] = {};
+        return out;
+    };
     int passed = 0;   // bytes that were taken off the stack again
     for (std::size_t i = code.size(); i-- > 0 && n < 2;) {
         const Ins& ins = code[i];
         switch (ins.op) {
-        case Mop::Label: case Mop::Jump: case Mop::JumpIf: case Mop::JumpTable: case Mop::Return: return std::nullopt;
+        case Mop::Label: case Mop::Jump: case Mop::JumpIf: case Mop::JumpTable: case Mop::Return: return only_first();
         case Mop::Pop: passed += ins.size; continue;
         case Mop::Call: case Mop::CallThrough: passed += ins.pops; continue;
         case Mop::Push: break;
         default:
             if (has(effects_of(ins).writes, SP)) {
-                if (ins.op != Mop::Add || !ins.b.is_constant()) return std::nullopt;
+                if (ins.op != Mop::Add || !ins.b.is_constant()) return only_first();
                 passed += ins.b.value;
             }
             continue;
         }
         if (passed > 0) {
             passed -= ins.size;
-            if (passed < 0) return std::nullopt;
+            if (passed < 0) return only_first();
             continue;
         }
         Argument& argument = out[n];
         argument.pushes.push_back(i);
         if (ins.size == 4) {
-            if (argument.pushes.size() > 1) return std::nullopt;
+            if (argument.pushes.size() > 1) return only_first();
             argument.value = ins.a;
             ++n;
         } else if (argument.pushes.size() == 2) {
@@ -612,7 +628,7 @@ std::optional<std::array<Argument, 2>> arguments_of(const std::vector<Ins>& code
             ++n;
         }
     }
-    return n == 2 ? std::optional(std::move(out)) : std::nullopt;
+    return n == 2 ? std::optional(std::move(out)) : only_first();
 }
 
 // Whether what is in this memory may be another value after the instructions from `first` on.
@@ -641,8 +657,9 @@ void work_in_line(std::vector<Ins>& code, const Ins& call) {
         if (!is_word(*first.value, AX)) more.push_back(make(Mop::Mov, in(AX), *first.value));
         const auto& value = second.value;
         // (Microsoft C leaves a number where it is when something else was taken off the stack meanwhile)
-        const bool popped = std::any_of(code.begin() + static_cast<std::ptrdiff_t>(second.pushes.front()), code.end(), [](const Ins& ins) { return ins.op == Mop::Pop; });
-        if (value && value->is_constant() && !popped) {
+        const bool popped = !second.pushes.empty() && std::any_of(code.begin() + static_cast<std::ptrdiff_t>(second.pushes.front()), code.end(), [](const Ins& ins) { return ins.op == Mop::Pop; });
+        if (call.divides_late) more.push_back(make(Mop::Pop, in(CX)));
+        else if (value && value->is_constant() && !popped) {
             dropped.insert(dropped.end(), second.pushes.begin(), second.pushes.end());
             more.push_back(make(Mop::Mov, in(CX), *value));
         } else if (value && value->is_memory() && value->segment == kNoReg && !may_change(*value, code, second.pushes.front() + 1)) {
@@ -653,6 +670,14 @@ void work_in_line(std::vector<Ins>& code, const Ins& call) {
     std::ranges::sort(dropped, std::ranges::greater{});
     for (const std::size_t i : dropped) code.erase(code.begin() + static_cast<std::ptrdiff_t>(i));
     code.insert(code.end(), more.begin(), more.end());
+    // `push [h]; mov eax,[g]; pop ecx`: `mov ecx,[h]; mov eax,[g]`
+    if (call.divides_late && known && more.size() == 2 && code.size() >= 3) {
+        Ins& pushed = code[code.size() - 3];
+        if (pushed.op == Mop::Push && pushed.size == 4) {
+            pushed = make(Mop::Mov, in(CX), pushed.a);
+            code.pop_back();
+        }
+    }
     if (op == LongOperator::Mul) {
         code.push_back(make(call.without_sign ? Mop::Mul : Mop::Imul, other));
         return;
@@ -663,6 +688,47 @@ void work_in_line(std::vector<Ins>& code, const Ins& call) {
     if (op == LongOperator::Rem || op == LongOperator::UnsignedRem) code.push_back(make(Mop::Mov, in(AX), in(DX)));
 }
 
+// The quotients of longs in `e` of which only the low word is used.
+void narrowed_quotients(Node* e, std::vector<Node*>& found) {
+    if (!e || e->op == Op::Call || e->op == Op::Assign) return;
+    if (e->op == Op::Cast && size_of(e->type) == 2 && (e->a->op == Op::Div || e->a->op == Op::Mod) && size_of(e->a->type) == 4) {
+        found.push_back(e->a);
+        return;
+    }
+    for (Node* const k : {e->a, e->b, e->c}) narrowed_quotients(k, found);
+}
+
+void late_divisor_in(Node* e) {
+    std::vector<Node*> found;
+    narrowed_quotients(e, found);
+    if (found.size() == 1) found.front()->divides_late = true;
+}
+
+void late_divisors_of_stores(Node* e) {
+    if (!e) return;
+    for (Node* const k : {e->a, e->b, e->c}) late_divisors_of_stores(k);
+    for (Node* const k : e->arguments) late_divisors_of_stores(k);
+    if (e->op == Op::Compare) {
+        late_divisor_in(e);
+        return;
+    }
+    if ((e->op == Op::Assign || e->op == Op::Update) && size_of(e->type) == 2 && e->a->op != Op::LocalAddress) late_divisor_in(e->b);
+}
+
+// Whether `*p *= n` through a far pointer is done to one place: ES and a register keep where it is.
+bool keeps_its_place(const Function& f, const Node& e) {
+    const Node* address = e.a;
+    if (address->op == Op::Add && address->b->op == Op::Constant) address = address->a;
+    if (address->op != Op::Load || address->type != Type::Far || address->a->op != Op::LocalAddress) return false;   // (a global pointer is loaded twice)
+    const auto uses_segment = [](const auto& self, const Node& n) -> bool {
+        if (n.type == Type::Far || n.op == Op::Call || n.op == Op::Assign || n.op == Op::Update) return true;
+        return std::ranges::any_of(std::array<const Node*, 3>{n.a, n.b, n.c}, [&](const Node* k) { return k && self(self, *k); });
+    };
+    if (uses_segment(uses_segment, *e.b)) return false;
+    const bool by_steps = !f.favour_size && e.b->op == Op::Constant && (e.binary == Op::Shl || e.binary == Op::Shr || (e.binary == Op::Mul && e.b->value <= 15));
+    return !by_steps;
+}
+
 Node* stored(Function& f, Node* e) {
     for (Node** k : {&e->a, &e->b, &e->c})
         if (*k) *k = stored(f, *k);
@@ -671,6 +737,7 @@ Node* stored(Function& f, Node* e) {
     if (e->op != Op::Update || size_of(e->type) != 4 || e->type == Type::Far || e->old_value || e->is_volatile || has_effect(*e->a)) return e;
     if (!shifts && e->binary != Op::Mul && e->binary != Op::Div && e->binary != Op::Mod) return e;
     if (shifts && e->b->op == Op::Constant && e->b->value >= 16) return e;   // (one half is made of the other)
+    if (keeps_its_place(f, *e)) return e;
     Node* load = f.make(Op::Load, e->type);
     load->a = e->a;
     Node* made = f.make(e->binary, e->type);
@@ -691,7 +758,30 @@ void store_what_changes(Function& function) {
         if (s.value) s.value = stored(function, s.value);
 }
 
+void find_late_divisors(Function& function) {
+    for (const codegen16::Step& s : function.body) {
+        late_divisors_of_stores(s.value);
+        if (s.kind == codegen16::Step::Kind::Branch) late_divisor_in(s.value);
+    }
+}
+
+// What is divided by is late only when nothing overwrites DX with another routine's value: from the last call back.
+void put_divisors_in_order(std::vector<Ins>& code) {
+    bool next_is_early = false;
+    for (std::size_t i = code.size(); i-- > 0;) {
+        Ins& ins = code[i];
+        const auto is_dx = [](const Operand& o) { return o.reg == DX; };
+        if (ins.op == Mop::Call && routine_of(ins) && !shift_of(*routine_of(ins))) {
+            if (next_is_early) ins.divides_late = false;
+            next_is_early = !ins.divides_late;
+        } else if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call || ins.op == Mop::CallThrough ||
+                   ins.op == Mop::Cwd || is_dx(ins.a) || is_dx(ins.b))
+            next_is_early = false;
+    }
+}
+
 void join_words(Body& body, bool favour_size) {
+    put_divisors_in_order(body.code);
     std::vector<Ins> out;
     for (const Ins& ins : Joiner(body, favour_size).run()) {
         const bool is_rest = !out.empty() && out.back().op == Mop::Mov && out.back().size == 4 && is_word(out.back().a, AX) && is_word(out.back().b, DX);

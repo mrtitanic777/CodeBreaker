@@ -42,6 +42,9 @@ enum class Op : std::uint8_t {
     MakeFar,          // the segment a, the offset b
     Call,             // a: the function's address; arguments in the order of the C
     Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
+    Fill,             // at the address a: the byte or word b, c times one after the other. It has no value
+    Move,             // c times `value` bytes, 1 or 2, from the address b on to the address a, the lowest first. It has no value
+    Scan,             // the bytes from the far address a on are read up to and with the first 0, at most c: what is left of c then
     Record,           // the `value` bytes of a record at the address a, as an argument
 };
 
@@ -93,6 +96,9 @@ struct Node {
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
     bool of_code = false;           // SegmentOf: of a function's
     bool in_place = false;          // it is what `a *= b` gives
+    bool of_address = false;        // Add, Sub: it gives an address
+    bool divides_late = false;      // Div, Mod of longs: the 80386 has the divisor from the stack after what is divided
+    bool by_bytes = false;          // Fill, Move: of bytes, and they are written one by one, not in words
     Node* a = nullptr;
     Node* b = nullptr;
     Node* c = nullptr;
@@ -113,6 +119,8 @@ struct Step {
     int label = -1;                 // Label, Jump, Branch; Switch: the default one
     bool when = true;               // Branch: jumps when the value is not 0 (true) or is 0 (false)
     bool repeats = false;           // Branch: at the end of a loop, back to its start
+    bool enters = false;            // Evaluate: done once before the loop that follows, and only when it runs at all
+    bool counts = false;            // Evaluate: it gives how often a loop runs, which has a spare word of the frame
     bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
 };
@@ -161,6 +169,8 @@ struct Function {
     bool favour_size = false;
     bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
+    bool steps_pointers = true;     // arrays in loops are reached through pointers that move along (step_pointers.hpp) ...
+    bool has_stepped = false;       // ... and one was
     bool tries_every_local = false; // any local may get a register that makes the code shorter
     std::uint32_t chains = 0;       // which chains of tests of one value become a switch, a bit for each (rebuilt_switches.hpp)
     int chains_found = 0;           // ... and how many there were

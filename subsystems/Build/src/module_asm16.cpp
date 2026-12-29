@@ -503,7 +503,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         const std::uint32_t seg = where.at(run[0]).seg;
         std::optional<std::vector<std::string>> placed;
         if (whole.contains(seg)) {
-            placed = frame_pieces(b, *result.piece, seg, stems, folder, assembler, assemble_piece, job.elsewhere);
+            placed = frame_pieces(b, *result.piece, seg, stems, folder, assembler, assemble_piece, job.elsewhere, job.read_in_place);
             if (!placed) {
                 for (const std::string& name : run) b.assembly_refused.insert_or_assign(name, "its frame's pieces do not assemble back: " + b.frame_why);
                 b.placed_c.clear();

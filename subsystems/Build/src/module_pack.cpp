@@ -128,11 +128,12 @@ static bool tight_frame(std::uint32_t seg) {
     return list.find("," + std::to_string(seg) + ",") != std::string::npos;
 }
 
-// Whether CB_JOIN_HOLES asks for segment `seg`'s holes to be one room where they stand side by side (they are anyway when its functions would not fit).
+// Whether segment `seg`'s holes are one room where they stand side by side: yes, unless CB_JOIN_HOLES is off or names other segments (they are anyway when its
+// functions would not fit). Each in a room of its own, a function one byte too long left its whole place as filler: 10,600 bytes of NETDI, 1,900 with this.
 static bool join_holes(std::uint32_t seg) {
     const std::string v = env::text("CB_JOIN_HOLES");
-    if (v.empty() || env::is_off(v)) return false;
-    return v == "on" || ("," + v + ",").find("," + std::to_string(seg) + ",") != std::string::npos;
+    if (env::is_off(v)) return false;
+    return v.empty() || v == "on" || ("," + v + ",").find("," + std::to_string(seg) + ",") != std::string::npos;
 }
 
 // The bytes of a frame that are an instruction followed as code, or written by a name.
@@ -212,7 +213,7 @@ static bool moves_whole(const asm16::Function& f) {
 // rest. A far one with no room goes to the segment beside (CODE<n>X), a near one after the frame.
 std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std::uint32_t seg, std::map<std::string, std::string>& stems,
                                                      const stdfs::path& folder, const Assembler& assembler,
-                                                     const PieceAssembler& assemble_piece, const ElsewhereFn& elsewhere) {
+                                                     const PieceAssembler& assemble_piece, const ElsewhereFn& elsewhere, const ReadInPlaceFn& read_in_place) {
     const asm16::Function& f = *piece.f;
     std::map<std::string, std::string> name_of;   // {symbol: name}
     for (const auto& [name, published] : b.publics) name_of[published.symbol] = name;
@@ -245,7 +246,37 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
     // 64K by its copy)
     const auto readers = b.code_data_readers.find(seg);
     const bool read = readers != b.code_data_readers.end() && std::any_of(readers->second.begin(), readers->second.end(), [&](const std::string& n) { return size.contains(n); });
-    if (const auto data = b.code_data_size.find(seg); read && !moves && data != b.code_data_size.end() && data->second != 0) {
+    // (the frame has those bytes at their places: SHELL had 7,734 of its segment 4's a second time)
+    std::optional<CodeDataInPlace> in_place;
+    std::map<std::string, std::string> readers_in_place;
+    if (read && !moves) {
+        in_place = code_data_in_place(fs::read_text(folder / "m.h"), seg);
+        const auto kept = [&](const std::pair<std::uint32_t, std::uint32_t>& r) {
+            return r.first >= f.start() && r.second <= f.end() &&
+                   std::none_of(f.holes().begin(), f.holes().end(), [&](const asm16::Hole& h) { return h.start < r.second && r.first < h.end; });
+        };
+        if (in_place && !std::all_of(in_place->ranges.begin(), in_place->ranges.end(), kept)) in_place.reset();
+        if (in_place) {
+            if (const auto made = read_in_place(seg, *in_place)) readers_in_place = *made;
+            else in_place.reset();
+        }
+        // (a place in the segment is a word in every instruction: another size is not the same code)
+        for (const auto& [name, stem] : readers_in_place) {
+            const std::uint32_t* bytes = size.find(name);
+            if (bytes != nullptr && toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != *bytes) in_place.reset();
+        }
+    }
+    const std::string data_label = std::format("asm/data{:02d}", seg);
+    if (in_place) {
+        const Assembler::Result made = assembler.assemble(
+            data_label, std::format("CODE{0} segment byte public 'MCODE'\n        public _codebreaker_code_{0}\n_codebreaker_code_{0} equ $ + 0{1:04X}h\nCODE{0} ends\nend\n", seg,
+                                    in_place->ranges.front().first - f.start()));
+        if (made.code != 0) in_place.reset();
+    }
+    if (in_place) {
+        for (const auto& [name, stem] : readers_in_place)
+            if (size.contains(name)) cstem[name] = stem;
+    } else if (const auto data = b.code_data_size.find(seg); read && !moves && data != b.code_data_size.end() && data->second != 0) {
         size.insert_or_assign(data_name, data->second);
         cstem[data_name] = data_name;
         near.insert(data_name);
@@ -293,7 +324,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             for (const std::string& n : *left) all += size.at(n) + 1;
         return all > 0xFE00;
     };
-    // (each in its own place while there is room: only a segment that has none takes its holes together)
+    // (CB_JOIN_HOLES=off: only a segment that has no room takes its holes together)
     if (!moves && !joined && too_big()) {
         joined = true;
         packed = place(aside);
@@ -390,6 +421,12 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         at = bin.hi;
     }
     out.insert(out.end(), after.begin(), after.end());
+    if (in_place) {
+        out.insert(out.begin(), data_label);
+        for (const auto& [name, stem] : readers_in_place)
+            if (size.contains(name)) stems[name] = stem;
+        b.code_data_in_place[seg] = in_place->header;
+    }
     return out;
 }
 
