@@ -269,6 +269,7 @@ private:
             return 0;
         }
         if (adder.op == Mop::Push || is_reg(adder.a, ESP)) {
+            if (is_reg(reader.b, ESP)) return std::nullopt;      // (the address of an argument that is made in its place)
             if (adder.op != Mop::Push && ((adder.op != Mop::Add && adder.op != Mop::Sub) || !adder.b.is_number())) return std::nullopt;
             if (m->local < 0 || moves_stack(reader) || is_call(reader)) return std::nullopt;
             // (what is below the stack's end is no longer the function's own)
@@ -326,6 +327,7 @@ private:
             return change;
         }
         const Reg s = copy.b.reg;
+        if (s == ESP && r != EBP) return std::nullopt;      // (ESP may have moved since)
         if (to.is_register()) {
             if (reader.op == Mop::Shl || reader.op == Mop::Shr || reader.op == Mop::Sar || reader.op == Mop::Div || reader.op == Mop::Idiv || reader.op == Mop::MovZero || reader.op == Mop::MovSign
                 || to.high || (reader.size == 1 && (kWithBytes & bit(s)) == 0)) return std::nullopt;
