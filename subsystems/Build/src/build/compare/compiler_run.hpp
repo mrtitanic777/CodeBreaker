@@ -26,7 +26,12 @@ struct RunResult {
     std::string failed;   // why there are none
 };
 inline constexpr std::size_t kMostInstructions = 60'000'000;   // a program that takes more is stopped
-enum class MadeBy : std::uint8_t { Own, OpenWatcom, Microsoft };
+enum class MadeBy : std::uint8_t {
+    Own,            // our code generator behind Open Watcom's front end
+    OwnFront,       // ... behind our own (build/front)
+    OpenWatcom,
+    Microsoft,
+};
 // The program compiled in `folder` by one of them (`microsoft`: Visual C++ 1.52c's folder), linked, and run from `start` to its end.
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft = {},
                       std::size_t most = kMostInstructions);

@@ -585,6 +585,8 @@ typedef struct comp_flags {
     bool zu_switch_used                      : 1;
     bool extended_defines                    : 1;
     bool errfile_written                     : 1;
+    bool own_debug_lines                     : 1;    /* 386, Microsoft's shape: line numbers by own_debug_386.cpp */
+    bool own_debug_symbols                   : 1;    /* ... and symbols and types */
     bool main_has_parms                      : 1;    /* on if "main" has parm(s) */
     bool register_conventions                : 1;    /* on for -3r, off for -3s */
     bool pgm_used_8087                       : 1;    /* on => 8087 ins. generated */

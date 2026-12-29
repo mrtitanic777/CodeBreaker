@@ -115,6 +115,40 @@ CB_TEST("build.x86cc.a_stdcall_name_counts_a_hundred_bytes_of_arguments", [] {
     CB_CHECK(object.find("_g@108") != std::string::npos);
 });
 
+// Members of records, enumerations and TYPE in an __asm, and pointers that count from a variable, as Visual C++ takes them.
+CB_TEST("build.x86cc.the_assembler_knows_members_and_a_pointer_counts_from_its_base", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test/members");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "struct in { short a, b; }; struct pt { int x, y; struct in z; }; enum { TWELVE = 12 };\n"
+                                       "void f(void) { __asm { mov eax, [ebx].y\n movsx eax, [ebx].z.b\n inc [edx].x\n add eax, TWELVE\n } }\n"
+                                       "char *base; int __based(base) *g(int *p) { return p; }\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-zl", "-eoc", "-j", "-od", "-ecc", "-zmsc", "t.c"}, folder).exit_code, 0);
+    const std::string object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    CB_CHECK(holds(object, {0x8B, 0x43, 0x04, 0x0F, 0xBF, 0x43, 0x0A, 0xFF, 0x02}));
+    CB_CHECK(holds(object, {0x2B, 0x05}));      // sub eax,[base]
+});
+
+// CodeView 4 in the object: symbols and types of the function, its parameter, its variable and the program's.
+CB_TEST("build.x86cc.debug_information_of_32_bit_code_is_codeview", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test/debug");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "struct pt { int x; };\nstruct pt where;\nint f(struct pt *p)\n{\n    int kept = p->x;\n    return kept;\n}\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-zl", "-eoc", "-j", "-od", "-d1+", "-ecc", "-zmsc", "t.c"}, folder).exit_code, 0);
+    const std::string object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    CB_CHECK(object.find(".debug$S") != std::string::npos);
+    CB_CHECK(object.find(".debug$T") != std::string::npos);
+    CB_CHECK(holds(object, {0x05, 0x02, 0, 0, 0, 0}));                                                          // the function
+    CB_CHECK(holds(object, {0x00, 0x02, 0x08, 0, 0, 0, 0x02, 0x10, 0x01, 'p'}));                                // p: [ebp+8]
+    CB_CHECK(holds(object, {0x00, 0x02, 0xFC, 0xFF, 0xFF, 0xFF, 0x74, 0x00, 0x04, 'k', 'e', 'p', 't'}));        // kept: [ebp-4], an int
+    CB_CHECK(holds(object, {0, 0, 0, 0, 0, 0, 0x04, 0x00, 0x02, 'p', 't'}));                                     // the record: 4 bytes
+});
+
 // (OpenWatcom's own compiler had both wrong: a caller lost what it kept in EBX, ESI and EDI when an exception was caught, and an exception in a handler came
 // back to that handler for ever)
 CB_TEST("build.x86cc.a_caught_exception_keeps_the_callers_registers_and_leaves_its_try", [] {
@@ -177,4 +211,12 @@ CB_TEST("build.x86cc.the_smallest_number_divided_by_minus_one_does_not_stop_the_
     if (!x86cc::available()) return;
     CB_CHECK(holds(compiled32("smallest", "int f(void) { return (-2147483647 - 1) / -1; }\n"), {0xB8, 0, 0, 0, 0x80}));
     CB_CHECK(holds(compiled32("smallest-late", "int f(void) { int a = -2147483647 - 1, b = -1; return a / b; }\n"), {0xB8, 0, 0, 0, 0x80}));
+});
+
+// (the compiler stopped with internal error 30)
+CB_TEST("build.x86cc.an_unread_comparison_of_a_volatile_local_is_compiled", [] {
+    if (!x86cc::available()) return;
+    const std::string object = compiled32("unread", "extern int g; void f(int p) { volatile int v = p; if (g) { p = (v < p); } }\n");
+    CB_CHECK(!object.empty());
+    CB_CHECK(!holds(object, {0x0F, 0x9C}));   // no setl
 });

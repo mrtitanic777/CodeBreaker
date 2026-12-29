@@ -119,6 +119,17 @@ struct MemberInitializer {
     Initializer* value = nullptr;
 };
 
+// What the unwinding for exceptions finds in a function (32 bits). Its bodies stand apart from the function's own: control does not run into them.
+struct CppFrame {
+    struct Handler {
+        CompoundStatement* body = nullptr;      // left by EndCatchStatement
+        bool has_try = false;                   // it holds a try of its own
+    };
+    VariableDeclaration* table = nullptr;       // what the library is given: defined behind the function, its first value of FramePlaceExpression
+    std::vector<CompoundStatement*> cleanups;   // RunCleanupExpression, FramePlaceExpression: by their number here
+    std::vector<Handler> handlers;
+};
+
 struct FunctionDeclaration : ValueDeclaration {
     std::vector<ParameterDeclaration*> parameters;
     CompoundStatement* body = nullptr;
@@ -149,6 +160,7 @@ struct FunctionDeclaration : ValueDeclaration {
     std::vector<MemberInitializer> initializers;
     TemplateDeclaration* made_from = nullptr;       // the template it was made from
     std::vector<TemplateArgument*> template_arguments;
+    CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
 
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}
     static bool is(DeclarationKind k) { return k == DeclarationKind::Function; }

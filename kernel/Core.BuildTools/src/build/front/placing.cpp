@@ -5,6 +5,15 @@
 
 namespace cb::build::front {
 
+Convention convention_of(const Unit& unit, const FunctionType& type, Name name) {
+    // (with `...` the caller alone knows how much there is)
+    if (type.variadic) return Convention::Cdecl;
+    if (type.convention != Convention::Default) return type.convention;
+    // (main is called as C calls, whatever the command line says)
+    if (name != nullptr && (*name == "main" || *name == "wmain")) return Convention::Cdecl;
+    return unit.target.convention;
+}
+
 std::string object_name(const Unit& unit, const ValueDeclaration& d) {
     if (d.link_name != nullptr) return *d.link_name;
     const std::string& name = *d.name;
@@ -16,10 +25,6 @@ std::string object_name(const Unit& unit, const ValueDeclaration& d) {
     const auto* f = as<FunctionDeclaration>(&d);
     if (f == nullptr) return "_" + name;
     const FunctionType& type = *f->function_type();
-    Convention how = type.convention == Convention::Default ? unit.target.convention : type.convention;
-    if (type.variadic) how = Convention::Cdecl;
-    // (main is called as C calls, whatever the command line says)
-    if (type.convention == Convention::Default && (name == "main" || name == "wmain")) how = Convention::Cdecl;
     const auto bytes = [&] {
         std::uint32_t n = 0;
         if (type.has_prototype || f->parameters.empty())
@@ -28,7 +33,7 @@ std::string object_name(const Unit& unit, const ValueDeclaration& d) {
             for (const ParameterDeclaration* p : f->parameters) n += (unit.types.size_of(p->type) + 3) & ~3u;
         return "@" + std::to_string(n);
     };
-    switch (how) {
+    switch (convention_of(unit, type, d.name)) {
     case Convention::Pascal: return upper();
     case Convention::Fastcall: return unit.target.is_16() ? "@" + name : "@" + name + bytes();
     case Convention::Stdcall: return unit.target.is_16() ? "_" + name : "_" + name + bytes();

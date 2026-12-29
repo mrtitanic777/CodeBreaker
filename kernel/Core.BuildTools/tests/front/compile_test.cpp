@@ -30,8 +30,8 @@ Done run(const std::vector<std::string>& arguments, const std::map<std::string, 
         done.written[path] = bytes;
         return true;
     };
-    host.generate_16 = [](cb::build::codegen16::Function& f) { return cb::build::codegen16::generate(f); };
-    host.generate_32 = [](cb::build::codegen16::Function&) {
+    host.generators_16.optimizing = [](cb::build::codegen16::Function& f) { return cb::build::codegen16::generate(f); };
+    host.generators_32.optimizing = [](cb::build::codegen16::Function&) {
         cb::build::codegen16::Result r;
         r.why = "not here";
         return r;

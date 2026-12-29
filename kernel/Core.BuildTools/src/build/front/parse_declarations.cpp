@@ -802,6 +802,8 @@ void Parser::parse_old_style_parameters(Declarator& d) {
             } else {
                 (*p)->written = one.type;
                 (*p)->type = as_parameter(one.type);
+                // (the caller, who knows no prototype, passes a double, and it stays one)
+                if (one.type->kind == TypeKind::Float) (*p)->type.type = unit_.types.basic(TypeKind::Double);
                 (*p)->storage = s.storage;
             }
             if (!accept(Mark::Comma)) break;

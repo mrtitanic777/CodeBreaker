@@ -1,0 +1,42 @@
+// Programs through our own compiler from the source on (build/own_compiler.hpp), run in the emulator. What they give is what Microsoft C 8's gave.
+#include <string>
+#include <vector>
+
+#include "build/compare/compiler_run.hpp"
+#include "build/own_compiler.hpp"
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "core/text.hpp"
+
+namespace run = cb::build::compare;
+
+CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
+    const auto folder = cb::testing::data_path("build/testdata/front");
+    for (const char* name : {"statements", "expressions"}) {
+        run::RandomProgram program;
+        program.source = cb::fs::read_text(folder / (std::string(name) + ".c"));
+        std::vector<std::uint16_t> right;
+        const std::string list = cb::fs::read_text(folder / (std::string(name) + ".results"));
+        for (const std::string_view line : cb::text::lines(list))
+            if (const auto v = cb::text::parse_int<std::uint16_t>(line, 10)) right.push_back(*v);
+        program.calls.resize(right.size());
+        CB_CHECK(right.size() > 30);
+        for (const char* switches : {"/AS /G2s /Ox", "/AM /G2s /Oxs", "/AM /G3s /Oxs", "/AL /G2s /Oxs", "/AC /G0s /Ox", "/AMw /G2sw /Ox"}) {
+            const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+            CB_CHECK_EQ(r.failed, "");
+            CB_CHECK(r.results == right);
+        }
+    }
+});
+
+// (that they do the right thing was seen on Windows, beside today's compiler; here only that all of it is taken)
+CB_TEST("front_run.the_32_bit_compiler_takes_them_too", [] {
+    const auto folder = cb::testing::data_path("build/testdata/front");
+    const cb::fs::ScopedTempDir out("cbfront");
+    for (const char* name : {"statements.c", "expressions.c", "wide.c"})
+        for (const char* how : {"/O2", "/O1", "/Od"}) {
+            const auto r = cb::build::tools::compile_c(cb::build::tools::Bits::ThirtyTwo, {"/c", "/Zl", how, "/D_far=", "/Dfar=", "/D_pascal=__stdcall", "/Fo" + (out.path() / "o.obj").string(), name}, folder);
+            CB_CHECK_EQ(r.out, std::string(name) + "\n");
+            CB_CHECK_EQ(r.exit_code, 0);
+        }
+});

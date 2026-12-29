@@ -57,7 +57,7 @@ const std::vector<std::vector<std::uint8_t>>& fillers_32() {
     return all;
 }
 
-// Takes away what stands behind the function's last return. A function that ends in anything else stays as it is.
+// Takes away what stands behind the function's end: its last return, or its last table of jumps.
 void drop_padding_32(FunctionCode& f) {
     const auto returns_at = [&](std::size_t end) { return f.code[end - 1] == 0xC3 || (end >= 3 && f.code[end - 3] == 0xC2); };
     const auto ends_with = [&](std::size_t end, const std::vector<std::uint8_t>& filler) {
@@ -70,7 +70,7 @@ void drop_padding_32(FunctionCode& f) {
     while (!returns_at(end)) {
         const auto& all = fillers_32();
         const auto filler = std::find_if(all.begin(), all.end(), [&](const auto& one) { return ends_with(end, one); });
-        if (filler == all.end()) return;
+        if (filler == all.end()) break;
         end -= filler->size();
     }
     f.code.resize(end);

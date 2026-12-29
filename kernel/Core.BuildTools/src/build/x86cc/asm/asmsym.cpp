@@ -142,6 +142,9 @@ void FreeASym( AsmRun& assembler, asm_sym_handle sym )
 }
 
 
+/* the first of the names met in the lines since AsmInit */
+asm_sym_handle AsmSymFirst( AsmRun& assembler ) { return( assembler.asmsym->AsmSymHead ); }
+
 void AsmSymInit( void )
 /*********************/
 {

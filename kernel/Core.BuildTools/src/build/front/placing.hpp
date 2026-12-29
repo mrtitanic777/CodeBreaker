@@ -10,6 +10,9 @@ namespace cb::build::front {
 // _name, NAME of _pascal, @name of _fastcall; of 32 bits also _name@8 and @name@8.
 std::string object_name(const Unit& unit, const ValueDeclaration& d);
 
+// How a function of this type is called; `name` is the function's own, when it is known.
+Convention convention_of(const Unit& unit, const FunctionType& type, Name name);
+
 // The segment a variable was given by #pragma data_seg or _based(_segname("X")); null: it is where such variables go.
 // ("_CODE", "_DATA", "_CONST" and "_STACK" are the segments of these kinds.)
 Name segment_given(const VariableDeclaration& v);

@@ -63,6 +63,7 @@ typedef struct asm_sym {
 } asm_sym;
 
 extern asm_sym_handle   AsmLookup( AsmRun& assembler, const char *name );
+extern asm_sym_handle   AsmSymFirst( AsmRun& assembler );
 extern asm_sym_handle   AsmGetSymbol( const char *name );
 extern void             FreeASym( AsmRun& assembler, asm_sym_handle sym );
 

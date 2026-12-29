@@ -81,6 +81,8 @@ struct opt_storage {
     bool      zq : 1;
     bool      zpw : 1;
     bool      zp : 1;
+    bool      zmsc : 1;
+    bool      zmss : 1;
     bool      zm : 1;
     bool      zls : 1;
     bool      zlf : 1;

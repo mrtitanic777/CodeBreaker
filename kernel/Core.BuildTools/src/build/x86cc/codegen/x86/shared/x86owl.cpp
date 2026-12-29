@@ -52,6 +52,7 @@
 #include "feprotos.h"
 #include "depinfo.h"
 #include "backrun.hpp"
+#include "own_debug.h"
 
 #if _TARGET & _TARG_80386
 
@@ -268,8 +269,10 @@ static void freeAbsPatch( BackRun& back, owl_x86_abs_patch *patch )
 
 static owl_reloc_type relocType( BackRun& back, fix_class class_, bool relative )
 {
-    if( class_ & (F_TLS | F_FAR16) ) {
-        owlUnsupported( back, "OWL x86 MVP does not support TLS or far16 relocations" );
+    if( class_ & F_TLS )
+        return( OWL_RELOC_SECTION_OFFSET );     // (its place in the thread's data)
+    if( class_ & F_FAR16 ) {
+        owlUnsupported( back, "OWL x86 MVP does not support far16 relocations" );
     }
     switch( FixClass( class_ ) ) {
     case F_OFFSET:
@@ -332,6 +335,22 @@ static segment_id owlChangeOP( BackRun& back, segment_id segid )
     return( old );
 }
 
+/* CodeBreaker: the sections as Microsoft's 32-bit compiler names them: text in the data, what never changes apart */
+static const char *microsoftSection( const char *name, uint& align )
+{
+    static const struct { const char *is; const char *becomes; uint align; } names[] = {
+        { "_TEXT", ".text", 16 }, { "_DATA", ".data", 8 }, { "_BSS", ".bss", 8 }, { "CONST", ".data", 8 }, { "CONST2", ".rdata", 8 }, { ".tls", ".tls$", 8 },
+    };
+
+    for( const auto& n : names ) {
+        if( strcmp( name, n.is ) == 0 ) {
+            align = n.align;
+            return( n.becomes );
+        }
+    }
+    return( name );
+}
+
 static void owlDefSegment( BackRun& back, segment_id segid, seg_attr attr, const char *name, uint align, bool use_16 )
 {
     owl_x86_section *section;
@@ -356,6 +375,10 @@ static void owlDefSegment( BackRun& back, segment_id segid, seg_attr attr, const
     } else {
         type = (attr & (COMDAT | COMMON)) ? OWL_SECTION_COMDAT_BSS : OWL_SECTION_BSS;
     }
+    if( IsTargetModel( back, CGSW_X86_MSVC ) )
+        name = microsoftSection( name, align );
+    if( strcmp( name, ".rdata" ) == 0 )
+        type = OWL_SECTION_PDATA;           // (read only)
     section->handle = OWLSectionInit( back, back.x86owl->OwlFile, name, type, align == 0 ? 1 : align );
     sprintf( base_name, "$S%d", segid );
     section->base_symbol = OWLSymbolInit( back, back.x86owl->OwlFile, base_name );
@@ -758,6 +781,34 @@ static bool owlNameIsCode( BackRun& back, pointer handle, cg_class class_ )
 }
 
 static bool owlNameIsROM( BackRun& back, pointer handle, cg_class class_ ) { return( owlSegIsROM( back, owlAskSegID( back, handle, class_ ) ) ); }
+
+void write_own_lines( BackRun& back, void* function, unsigned start, std::size_t size, const own_lines& lines )
+{
+    const owl_section_handle section = findSection( back, FESegID( *back.front, static_cast<cg_sym_handle>( function ) ) )->handle;
+    std::vector<std::pair<owl_offset, unsigned>> at;
+
+    for( const auto& [offset, line] : lines.lines )
+        at.emplace_back( start + offset, line );
+    OWLFunctionLines( back, section, symbolHandle( back, static_cast<cg_sym_handle>( function ) ), start + static_cast<unsigned>( size ), lines.first, lines.last, at );
+}
+
+void write_own_debug( BackRun& back, const own_debug& debug )
+{
+    const owl_section_handle symbols = OWLSectionInit( back, back.x86owl->OwlFile, ".debug$S", OWL_SECTION_DEBUG, 1 );
+    std::size_t done = 0;
+    const char nothing[6] = {};
+
+    for( const own_debug::place& p : debug.places ) {
+        const owl_symbol_handle symbol = symbolHandle( back, static_cast<cg_sym_handle>( p.symbol ) );
+        OWLEmitData( back, symbols, debug.symbols.data() + done, p.at - done );
+        OWLEmitReloc( back, symbols, static_cast<owl_offset>( p.at ), symbol, OWL_RELOC_SECTION_OFFSET );
+        OWLEmitReloc( back, symbols, static_cast<owl_offset>( p.at + 4 ), symbol, OWL_RELOC_SECTION_INDEX );
+        OWLEmitData( back, symbols, nothing, sizeof( nothing ) );
+        done = p.at + sizeof( nothing );
+    }
+    OWLEmitData( back, symbols, debug.symbols.data() + done, debug.symbols.size() - done );
+    OWLEmitData( back, OWLSectionInit( back, back.x86owl->OwlFile, ".debug$T", OWL_SECTION_DEBUG, 1 ), debug.types.data(), debug.types.size() );
+}
 
 const x86_obj_emitter X86OwlEmitter = {
     owlInitSegDefs,

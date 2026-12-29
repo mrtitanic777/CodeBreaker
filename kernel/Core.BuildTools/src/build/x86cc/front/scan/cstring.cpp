@@ -303,6 +303,7 @@ TREEPTR StringLeaf( FrontRun& front, string_flags flags )
     if( strlit == NULL ) {
         new_lit->flags = flags;
         ++front.cvars.LitCount;
+        front.csym.names.count();
         front.cvars.LitPoolSize += front.cstring.CLitLength;
         new_lit->next_string = front.cvars.StringHash[hash];
         front.cvars.StringHash[hash] = new_lit;

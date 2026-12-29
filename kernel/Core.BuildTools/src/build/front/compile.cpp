@@ -83,12 +83,12 @@ private:
         }
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
-        const Generator& generate = unit.target.is_16() ? host_.generate_16 : host_.generate_32;
-        if (!generate) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
+        const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
+        if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
         ModuleOptions options = command_.module;
         options.source = source.path;
         options.line_numbers = command_.line_numbers;
-        const ObjectFile made = make_module(unit, options, generate);
+        const ObjectFile made = make_module(unit, options, generators);
         if (unit.diagnostics.errors() != 0) return;
         write(command_.object_of(source), unit.target.is_16() ? made.as_omf() : made.as_coff());
     }

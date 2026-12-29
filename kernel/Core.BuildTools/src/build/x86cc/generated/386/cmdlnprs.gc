@@ -166,6 +166,17 @@ bool OPT_PROCESS( FrontRun& front, OPT_STORAGE *data )
 	    data->zl = true;
 	    return( false );
 	case 'm':
+	    if( OPT_RECOG_LOWER( front, 's' ) ) {
+		if( OPT_RECOG_LOWER( front, 'c' ) ) {
+		    data->zmsc = true;
+		    return( false );
+		}
+		if( OPT_RECOG_LOWER( front, 's' ) ) {
+		    data->zmss = true;
+		    return( false );
+		}
+		return( true );
+	    }
 	    data->zm = true;
 	    return( false );
 	case 'p':
