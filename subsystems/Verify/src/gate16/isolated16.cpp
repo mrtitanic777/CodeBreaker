@@ -220,7 +220,7 @@ static std::size_t dos_low_byte(std::uint16_t ax) {
     }
 }
 
-GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places) {
+GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places, bool stack_in_data) {
     const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
     if (trace == nullptr || !*trace) throw InternalError("a 16-bit run without its record");
     const w16::Trace16& t = **trace;
@@ -312,8 +312,9 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
         out.calls.push_back(std::move(call.second));
     }
     const std::optional<std::uint32_t> ds = t.layout.data_base;
-    // (a DLL's stack is its caller's: a near pointer to a local used through DS is another place, past its data)
-    if (ds && entry.ss != entry.ds) {
+    // (a DLL's stack is its caller's: a near pointer to a local used through DS is another place, past its data. A program's is in its data segment, though the
+    // run gives the two their own selectors: DEFRAG's sub_3_1806, `return 27;`, was refused for the BP it pushes)
+    if (ds && !stack_in_data && entry.ss != entry.ds) {
         std::uint64_t low = 0xFFF0;
         for (const auto& w : t.observed.mem_writes)
             if (w16::kStackBase <= w.addr && w.addr < w16::kStackBase + 0x10000ull) low = std::min<std::uint64_t>(low, w.addr - w16::kStackBase);
@@ -879,6 +880,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     // An application's stack is in its data segment, and its code reads a local through DS as well as SS (SUWIN's 1:24BA copies a RECT with movsw, its 2:7DDE
     // walks a table with lodsw): with a stack apart, the original read what the data segment has at the local's offset. (A library's caller has the stack.)
     constexpr std::uint16_t kLibrary = 0x8000;
+    const bool stack_in_data = auto_seg != 0 && (nef.header().flags & kLibrary) == 0 && nef.header().ss_sp >> 16 == auto_seg;
     const bool shared_stack = auto_seg != 0 && (nef.header().flags & kLibrary) == 0 && data_end && data_end->segment_end <= 0xE000;
     const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
     base_orig.data_place = base_ours.data_place = shared_stack ? w16::DataPlace::Stack : w16::DataPlace::Apart;
@@ -982,7 +984,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             }
             if (diverging) last_orig = r;
             Original out;
-            out.print = gate_print(r, wide, data.size(), places_orig);
+            out.print = gate_print(r, wide, data.size(), places_orig, stack_in_data);
             out.trail = jumps.trail(span, r.path);
             last_path = std::set<std::uint64_t>(r.path.begin(), r.path.end());
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
@@ -1015,8 +1017,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             ours_trace = trace != nullptr ? *trace : nullptr;
             ours_fault = trace != nullptr && *trace && (*trace)->fault && (*trace)->fault->insn ? *(*trace)->fault->insn : std::string();
             by_original_names.reset();
-            if (unmoved) by_original_names = gate_print(r, wide, data.size(), places_orig);
-            return gate_print(r, wide, data.size(), places_ours);
+            if (unmoved) by_original_names = gate_print(r, wide, data.size(), places_orig, stack_in_data);
+            return gate_print(r, wide, data.size(), places_ours, stack_in_data);
         };
 
         // The same input with other bytes in the stack below its arguments and return. (Any two bits beside each other are, over the four salts, each of the four
@@ -1501,7 +1503,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             side.data_image = original_side ? dimg : sc.noisy_data ? noisy_ours : data_ours;
                             const emulate::Run r = runner.recorded(original_side ? s.original : s.image,
                                                                    lanes::win16_run_options(original_side ? seq_orig : seq_ours,original_side ? original_target : ours_target, v, side));
-                            print = gate_print(r, wide, data.size(), original_side ? places_orig : places_ours);
+                            print = gate_print(r, wide, data.size(), original_side ? places_orig : places_ours, stack_in_data);
                             // (through real callees the result may be what a callee left in AX and defines no result -- USER's sub_35_187A returns whatever
                             // sub_35_085C leaves, the near pointer sub_2_0B27 gave it, in the original and 0 in the build: no behaviour to match. The calls and
                             // the data segment are still compared)
