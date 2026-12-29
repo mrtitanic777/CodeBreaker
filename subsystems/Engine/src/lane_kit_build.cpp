@@ -379,6 +379,13 @@ build::module::Services LaneKit::module_services() {
         };
         return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
     };
+    s.checks_lack = [&i](bool is_16) -> std::string {
+        const std::string program = fs::program_file("pcodecheck");
+        emulate::pcode::LifterSet* lifters = i.lifters();
+        if (lifters == nullptr) return program;
+        if (lifters->get(is_16 ? emulate::pcode::Mode::X86Real16 : emulate::pcode::Mode::X86Flat32) == nullptr) return program + " (it is there, but does not start or lacks its specification)";
+        return {};
+    };
     s.gate_stamp = [&i, &kb] {
         ArgumentSizes& sizes = i.sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();

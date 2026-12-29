@@ -54,6 +54,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
     const std::shared_ptr<decompile::c_text::Compilable32>& m32 = prepared.win32;
     if (*b.kind == "ne" ? !m16 : !m32) throw UsageError(std::format("{}: the module was not made ready for a build", b.name));
+    if (s.checks_lack && !env::flag("CB_NO_GATE")) b.checked_without = s.checks_lack(m16 != nullptr);
     if (m16) written_late(*m16);
     if (m16 && !gated && !env::flag("CB_NO_GATE")) {
         // every C function's verdict already known (kept by the gate): the ones that differ go to assembly now, and the module is built once instead of twice

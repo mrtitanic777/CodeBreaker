@@ -449,6 +449,9 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     b.data_error.clear();
     b.resources.reset();
     b.left_out.clear();
+    b.checked_without = "pcodecheck.exe";
+    CB_CHECK(mt_has(b.report(), " for other reasons\n  CHECKED WITHOUT pcodecheck.exe: functions may be kept as C that the full check refuses\n"));
+    b.checked_without.clear();
     CB_CHECK(!mt_has(b.report(), "WITHOUT") && !mt_has(b.report(), "NOT IN ITS PLACE"));     // (nothing lacks: nothing is said)
 });
 
