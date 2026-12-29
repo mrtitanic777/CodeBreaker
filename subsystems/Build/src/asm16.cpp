@@ -1065,6 +1065,15 @@ std::map<std::string, std::uint32_t> Function::raw_calls_into_holes() {
     return out;
 }
 
+void Function::name_place(std::uint32_t offset, std::string symbol) {
+    publics_.push_back({offset, std::move(symbol)});
+    std::sort(publics_.begin(), publics_.end());
+}
+
+void Function::unname_place(const std::string& symbol) {
+    std::erase_if(publics_, [&](const PublicSymbol& p) { return p.symbol == symbol; });
+}
+
 std::string Function::write(const Good& good_in, std::optional<std::pair<std::uint32_t, std::uint32_t>> piece) {
     const std::uint32_t lo = piece ? piece->first : start_;
     const std::uint32_t hi = piece ? piece->second : end_;
@@ -1111,18 +1120,18 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
     for (const auto& [sym, k] : links) {
         if (!mine.contains(sym)) out.push_back(std::format("        extrn {}:{}", sym, linkage_text(k)));
     }
-    std::map<std::uint32_t, std::string> entry;
+    std::map<std::uint32_t, std::vector<std::string>> entry;
     for (const PublicSymbol& p : publics_) {
         if (inside(p.offset)) {
             out.push_back("        public " + p.symbol);
-            entry[p.offset] = p.symbol;
+            entry[p.offset].push_back(p.symbol);
         }
     }
     // an instruction something enters in its middle (hand-written overlapping entries: `cmp ax, 0B1xxh` chains entered
     // one byte in, where they read `mov cl, xx`) is written as its bytes -- the same bytes, and the place inside it gets
     // its label
     std::set<std::uint32_t> targets;
-    for (const auto& [o, name] : entry) targets.insert(o);
+    for (const auto& [o, names] : entry) targets.insert(o);
     for (const std::uint32_t x : labels_) {
         if (inside(x)) targets.insert(x);
     }
@@ -1149,7 +1158,7 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
         }
         if (const auto e = entry.find(at); e != entry.end()) {
             flush();
-            out.push_back(e->second + ":");
+            for (const std::string& name : e->second) out.push_back(name + ":");
         }
         if (labels_.contains(at) && used(at, lo, hi)) {
             flush();
