@@ -47,6 +47,9 @@
 #endif
 #include "frontrun.hpp"
 #include "own_code.h"
+#if _CPU == 386
+#include "own_debug_386.h"
+#endif
 
 
 /* the expression values of the statement being generated are on the run's ValueStack; `index` is the generator's top of it */
@@ -1741,6 +1744,21 @@ void GenInLineFunc( FrontRun& front, SYM_HANDLE sym_handle )
     }
 }
 
+/*
+ * CodeBreaker: its own 32-bit generator takes one function at a time and calls the others
+ */
+static bool PutsInLine( FrontRun& front )
+{
+#if _CPU == 386
+    static const bool off = getenv( "CB_OWN_CODE_OFF" ) != NULL;
+
+    return( off || ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 );
+#else
+    (void)front;
+    return( true );
+#endif
+}
+
 bool IsInLineFunc( FrontRun& front, SYM_HANDLE sym_handle )
 {
     bool        ret;
@@ -1748,7 +1766,7 @@ bool IsInLineFunc( FrontRun& front, SYM_HANDLE sym_handle )
     TREEPTR     right;
 
     ret = false;
-    if( front.cgen.InLineDepth < MAX_INLINE_DEPTH ) {
+    if( PutsInLine( front ) && front.cgen.InLineDepth < MAX_INLINE_DEPTH ) {
         tree = FindFuncStmtTree(front, sym_handle);
         if( tree != NULL ) {
            right = tree->right;
@@ -1784,7 +1802,7 @@ static int ScanFunction( FrontRun& front, TREEPTR tree, int inline_depth )
          */
         inline_depth = 0;
     } else if( (f->flags & FUNC_OK_TO_INLINE) && (f->flags & FUNC_INUSE) == 0 &&
-        inline_depth < MAX_INLINE_DEPTH ) {
+        PutsInLine( front ) && inline_depth < MAX_INLINE_DEPTH ) {
         /*
          * simulate inlining when appropriate
          */
@@ -1943,6 +1961,16 @@ void DoCompile( FrontRun& front )
             if( front.cvars.CompFlags.rent ) {
                 front.cvars.GenSwitches |= CGSW_GEN_POSITION_INDEPENDANT;
             }
+#if _CPU == 386
+            /*
+             * CodeBreaker: debug information of its own 32-bit generators is its own (own_debug_386.cpp)
+             */
+            if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+                front.cvars.CompFlags.own_debug_lines = ( front.cvars.GenSwitches & CGSW_GEN_DBG_NUMBERS ) != 0;
+                front.cvars.CompFlags.own_debug_symbols = ( front.cvars.GenSwitches & CGSW_GEN_DBG_TYPES ) != 0;
+                front.cvars.GenSwitches &= ~( CGSW_GEN_DBG_NUMBERS | CGSW_GEN_DBG_TYPES | CGSW_GEN_DBG_LOCALS );
+            }
+#endif
             cg_info = BEInit( *front.back, front.cvars.GenSwitches, front.cvars.TargetSwitches, front.cvars.OptSize, static_cast<proc_revision>(front.cvars.ProcRevision) );
             if( cg_info.revision != 0 || cg_info.target != 0 ) {
 #if _CPU == 386
@@ -1969,6 +1997,9 @@ void DoCompile( FrontRun& front )
 #endif
                 PruneFunctions(front);
                 GenModuleCode(front);
+#if _CPU == 386
+                write_own_debug_386( front );
+#endif
                 FreeStrings(front);
                 FiniSegLabels(front);
                 if( front.cvars.ErrCount != 0 ) {

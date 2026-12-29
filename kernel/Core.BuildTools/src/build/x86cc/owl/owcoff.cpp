@@ -226,6 +226,13 @@ static void formatSectionName( owl_section_handle section, char *buffer ) {
     char                *curr;
     unsigned            count;
 
+    // (CodeBreaker: a name that fits is written as it is: linkers of 1994 know no other way)
+    const char *const   text = OWLStringText( section->name );
+    const size_t        length = strlen( text );
+    if( length <= 8 ) {
+        memcpy( buffer, text, length );
+        return;
+    }
     // this name stuff is SO hokey....
         name_offset = OWLStringIndexToCOFFStringIndex( OWLStringOffset( section->name ) );
         buffer[ 0 ] = '/';

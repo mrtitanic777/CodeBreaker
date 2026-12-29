@@ -858,6 +858,11 @@ static void addDefaultImports( FrontRun& front )
             control = CM_NULL;
         }
     }
+#if _CPU == 386
+    if( (front.cvars.TargetSwitches & CGSW_X86_MSVC) && front.cvars.CompFlags.float_used ) {
+        AddExtRefN( front, "__fltused" );      // (Microsoft's library: printf writes floats)
+    }
+#endif
     if( front.cvars.CompFlags.emit_library_names ) {
         if( front.cvars.CompFlags.float_used ) {
             if( front.cvars.CompFlags.use_long_double ) {
@@ -892,6 +897,10 @@ static void addDefaultImports( FrontRun& front )
             }
         }
     }
+#if _CPU == 386
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC )
+        front.cvars.CompFlags.main_has_parms = false;       // (Microsoft's library gives main its arguments itself)
+#endif
     if( front.cvars.CompFlags.main_has_parms ) {
   #if _CPU == 8086
         if( front.cvars.CompFlags.has_wchar_entry ) {

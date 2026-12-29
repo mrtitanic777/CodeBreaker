@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "own_code.h"
+#include "own_debug_386.h"
 #include "build/codegen32/codegen32.hpp"
 #include "build/codegen32/names.hpp"
 
@@ -53,7 +55,14 @@ public:
         own::Result made = cb::build::codegen32::generate( f_, shows ? &steps : nullptr );
         if( shows ) std::fprintf( stderr, "== %s\n%s", SymGetPtr( front_, function_ )->name, steps.c_str() );
         if( !made.made ) throw NotTaken( made.why );
-        write_own_code( *front_.back, function_, made.code, names_ );
+        const unsigned start = write_own_code( *front_.back, function_, made.code, names_ );
+        if( front_.cvars.CompFlags.own_debug_lines ) {      // (its lines and the places of its variables are not told yet)
+            own_debug_function d;
+            d.symbol = function_;
+            d.start = start;
+            d.size = d.end = made.code.bytes.size();
+            add_own_debug( front_, d );
+        }
         return( tree );
     }
 
@@ -473,6 +482,7 @@ private:
 
     Node* call( TREEPTR t )
     {
+        if( t->op.u2.result_type == NULL ) throw NotTaken( "a call made in place" );      // (__asm)
         const Type type = type_of( t->op.u2.result_type );
         Node* n = f_.make( Op::Call, type );
         for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
@@ -483,10 +493,12 @@ private:
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
         const SYM_HANDLE called = chain->op.u2.sym_handle;
+        SYM_ENTRY callee;
+        if( FindInfo( front_, &callee, called )->code != NULL ) throw NotTaken( "a call made in place" );
+        const char* id = callee.name;
+        if( chain->op.opr == OPR_FUNCNAME && id != NULL && ( std::strcmp( id, "_alloca" ) == 0 || std::strcmp( id, "alloca" ) == 0 ) ) throw NotTaken( "_alloca" );
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
-        SYM_ENTRY callee;
-        SymGet( front_, &callee, called );
         widen( n->arguments, prototype, ( callee.flags & SYM_OLD_STYLE_FUNC ) != 0 );
         n->callee_pops = convention.callee_pops;
         if( convention.callee_pops && takes_more( prototype ) ) throw NotTaken( "a call with as many arguments as are given" );
@@ -569,13 +581,25 @@ TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
 {
     static const bool tells = std::getenv( "CB_OWN_CODE_WHY" ) != nullptr;     // each function not taken, and why
     static const bool off = std::getenv( "CB_OWN_CODE_OFF" ) != nullptr;
-    if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 || ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0 ) return( NULL );
+    static const bool whole = std::getenv( "CB_OWN_CODE_WHOLE" ) != nullptr;   // every function by the generator that takes them all
+    if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 ) return( NULL );
     const OPNODE& node = function->right->op;
-    if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );
+    const SYM_HANDLE self = node.u2.func.sym_handle;
+    const auto tell = [&]( const char* by, const std::exception& e ) {
+        if( tells ) std::fprintf( stderr, "%s: %s%s\n", SymGetPtr( front, self )->name, by, e.what() );
+    };
+    if( !whole && ( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) == 0 && ( node.u2.func.flags & FUNC_USES_SEH ) == 0
+      && ( front.cvars.TargetSwitches & CGSW_X86_NEED_STACK_FRAME ) == 0 ) {
+        try {
+            return( Adapter( front, self ).run( function ) );
+        } catch( const std::exception& e ) {
+            tell( "", e );
+        }
+    }
     try {
-        return( Adapter( front, node.u2.func.sym_handle ).run( function ) );
+        return( generate_whole_code( front, self, function ) );
     } catch( const std::exception& e ) {
-        if( tells ) std::fprintf( stderr, "%s: %s\n", SymGetPtr( front, node.u2.func.sym_handle )->name, e.what() );
+        tell( "not taken at all: ", e );
         return( NULL );
     }
 }

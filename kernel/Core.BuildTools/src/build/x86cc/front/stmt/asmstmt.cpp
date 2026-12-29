@@ -111,9 +111,10 @@ void AsmStmt( FrontRun& front )
      */
     PPCtlEnableAsm( front );
 
-    NextToken(front);
     AsmSysInit( front, buff );
     too_many_bytes = false;
+  next:
+    NextToken(front);
     if( front.cvars.CurToken == T_LEFT_BRACE ) {
         NextToken(front);
         for( ;; ) {             // grab assembler lines
@@ -139,6 +140,22 @@ void AsmStmt( FrontRun& front )
         GetAsmLine(front);           // grab single assembler instruction
         skip_token = T_NULL;
     }
+#if _CPU == 386
+    /*
+     * __asm lines one after another are one piece to Microsoft C: a jump in one may go to a label of another
+     */
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+        if( front.cvars.CurToken == skip_token ) {
+            front.cvars.PPControl = old_ppctl;
+            NextToken(front);
+            PPCtlEnableAsm( front );
+            skip_token = T_NULL;
+        }
+        if( front.cvars.CurToken == T___ASM ) {
+            goto next;
+        }
+    }
+#endif
     front.cvars.PPControl = old_ppctl;
     if( front.asminlin->AsmCodeAddress > 0 ) {
         CreateAuxInlineFunc( front, too_many_bytes );

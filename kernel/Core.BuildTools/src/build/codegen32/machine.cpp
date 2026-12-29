@@ -35,6 +35,8 @@ public:
         }
     }
 
+    const std::vector<std::uint32_t>& places() const { return places_; }
+
 private:
     void tables(const std::vector<Ins>& code) {
         const auto here = [&] { return static_cast<std::int32_t>(out_.bytes.size()); };
@@ -186,6 +188,21 @@ private:
         dword(to - (static_cast<std::int32_t>(out_.bytes.size()) + 4));
     }
 
+    void raw(const Ins& i) {
+        const std::size_t start = out_.bytes.size();
+        out_.bytes.insert(out_.bytes.end(), i.bytes.begin(), i.bytes.end());
+        for (const Ins::Patch& p : i.patches) {
+            const std::size_t at = start + p.at;
+            if (p.symbol != 0) {
+                out_.fixups.push_back({static_cast<std::uint32_t>(at), p.relative ? Fixup::Kind::NearCall : Fixup::Kind::Offset, p.symbol, p.plus});
+                continue;
+            }
+            const std::uint32_t v = p.label < 0 ? static_cast<std::uint32_t>(p.plus) : places_[static_cast<std::size_t>(p.label)] - static_cast<std::uint32_t>(at + 4);
+            for (std::size_t k = 0; k < 4; ++k) out_.bytes[at + k] = static_cast<std::uint8_t>(v >> (8 * k));
+        }
+        if (i.a.kind != Operand::Kind::None) modrm(i.extension, i.a);
+    }
+
     void one(const Ins& i) {
         if (is_arithmetic(i.op)) return arithmetic(i);
         switch (i.op) {
@@ -285,6 +302,11 @@ private:
             byte(0x5D);
             break;
         case Mop::Nothing: break;
+        case Mop::CallLabel:
+            byte(0xE8);
+            dword(static_cast<std::int32_t>(places_[static_cast<std::size_t>(i.label)]) - (static_cast<std::int32_t>(out_.bytes.size()) + 4));
+            break;
+        case Mop::Raw: raw(i); break;
         default: throw std::logic_error("an instruction without bytes");
         }
     }
@@ -386,11 +408,16 @@ Effects effects_of(const Ins& i) {
     return e;
 }
 
-MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables) { return Encoder(labels, even_tables).run(code); }
+MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places) {
+    Encoder encoder(labels, even_tables);
+    MachineCode made = encoder.run(code);
+    if (places != nullptr) *places = encoder.places();
+    return made;
+}
 
 std::string text_of(const std::vector<Ins>& code) {
     static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar",
-                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing"};
+                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw"};
     static constexpr const char* kRegisters[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     const auto reg = [](Reg r) { return r < kFirstVirtual ? std::string(kRegisters[r]) : std::format("v{}", r); };
     const auto operand = [&](const Operand& o) -> std::string {

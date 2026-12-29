@@ -1,0 +1,1732 @@
+#include "build/codegen32/whole.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+#include "build/codegen32/switches.hpp"
+
+namespace cb::build::codegen32::whole {
+
+namespace {
+
+constexpr int kRecordOfScopes = 24;      // the bytes below EBP that __try has: scope, table, handler, the frame before, the exception's pointers, ESP
+constexpr std::int32_t kScope = -4, kPrevious = -16, kPointers = -20, kStack = -24;
+constexpr int kPage = 4096;
+
+bool commutes(Op op) { return op == Op::Add || op == Op::Mul || op == Op::And || op == Op::Or || op == Op::Xor; }
+bool shifts(Op op) { return op == Op::Shl || op == Op::Shr; }
+bool is_binary(Op op) { return op >= Op::Add && op <= Op::Shr; }
+int log_of(std::int64_t v) { return std::countr_zero(static_cast<std::uint64_t>(v)); }
+bool is_power(std::int64_t v) { return v > 0 && std::has_single_bit(static_cast<std::uint64_t>(v)); }
+Mop simple(Op op) {
+    switch (op) {
+    case Op::Add: return Mop::Add;
+    case Op::Sub: return Mop::Sub;
+    case Op::And: return Mop::And;
+    case Op::Or: return Mop::Or;
+    case Op::Xor: return Mop::Xor;
+    default: throw std::logic_error("no simple operator");
+    }
+}
+bool is_simple(Op op) { return op == Op::Add || op == Op::Sub || op == Op::And || op == Op::Or || op == Op::Xor; }
+
+struct Pair {
+    Reg low = kNoReg, high = kNoReg;
+};
+
+class Generator {
+public:
+    explicit Generator(Function& f) : f_(f), labels_(f.labels) {}
+
+    Result run(std::string* steps) {
+        exit_ = labels_++;
+        places();
+        const int body = labels_++;
+        label(body);
+        std::vector<std::pair<int, int>> lines;      // a label, the line it stands for
+        for (const Step& s : f_.body) {
+            if (s.line != 0) {
+                lines.emplace_back(labels_++, s.line);
+                label(lines.back().first);
+            }
+            statement(s);
+        }
+        label(exit_);
+        framed_ = !f_.optimize || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_;
+        std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
+        code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
+        if (!f_.naked) {
+            code_.clear();
+            leave();
+            code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
+        }
+        if (f_.optimize) without_needless_jumps(code);
+        if (!framed_) from_esp(code);
+        if (steps != nullptr) *steps += "-- whole\n" + text_of(code);
+        std::vector<std::uint32_t> at;
+        Result out;
+        out.code = encode(code, labels_, !f_.favour_size, &at);
+        for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
+        if (framed_) out.places = offsets_;
+        out.body = at[static_cast<std::size_t>(body)];
+        out.end = at[static_cast<std::size_t>(exit_)];
+        for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
+            const Scope& s = f_.scopes[i];
+            out.scopes.push_back({s.parent, s.is_finally ? 0 : at[static_cast<std::size_t>(filters_[i])], at[static_cast<std::size_t>(handlers_[i])], s.is_finally});
+        }
+        return out;
+    }
+
+private:
+    // --- instructions ---
+    Ins& emit(Mop op, Operand a = {}, Operand b = {}, int size = 4) {
+        Ins i;
+        i.op = op;
+        i.a = a;
+        i.b = b;
+        i.size = size;
+        for (const Operand& o : {a, b})
+            if (o.is_register() && o.reg < kFirstVirtual) used_ |= bit(o.reg);
+        code_.push_back(std::move(i));
+        return code_.back();
+    }
+    // Bytes as they are; with an operand, the last of them is an instruction's that takes one, `extension` in its place of a register.
+    void raw(std::vector<std::uint8_t> bytes, Operand a = {}, int extension = 0) {
+        Ins& i = emit(Mop::Raw, a);
+        i.bytes = std::move(bytes);
+        i.extension = extension;
+    }
+    void label(int n) { emit(Mop::Label).label = n; }
+    void jump(int n) { emit(Mop::Jump).label = n; }
+    void jump_if(Condition c, int n) {
+        Ins& i = emit(Mop::JumpIf);
+        i.condition = c;
+        i.label = n;
+    }
+    // `taken`: the bytes of arguments that it takes off the stack.
+    void call(SymbolId s, int taken = 0) {
+        Ins& i = emit(Mop::Call);
+        i.symbol = s;
+        i.pushed = taken;
+    }
+    void call(const char* routine, int taken = 0) { call(f_.routine(routine), taken); }
+    static Operand memory(Reg base, std::int32_t value, SymbolId symbol = 0) {
+        Operand o;
+        o.kind = Operand::Kind::Memory;
+        o.base = base;
+        o.value = value;
+        o.symbol = symbol;
+        return o;
+    }
+    static Operand frame(std::int32_t value) { return memory(EBP, value); }
+    static Operand address(SymbolId symbol, std::int32_t value) {
+        Operand o = codegen32::number(value);
+        o.symbol = symbol;
+        return o;
+    }
+    static Operand above(Operand o, std::int32_t bytes) {
+        o.value += bytes;
+        return o;
+    }
+
+    // --- registers: those with a low byte; ESI and EDI are for copying ---
+    int free_registers() const { return 4 - std::popcount(static_cast<unsigned>(live_ & kWithBytes)); }
+    Reg take(Reg r) {
+        if (live_ & bit(r)) throw std::logic_error("a register taken twice");
+        live_ |= bit(r);
+        used_ |= bit(r);
+        return r;
+    }
+    Reg take() {
+        for (const Reg r : {EAX, ECX, EDX, EBX})
+            if (!(live_ & bit(r))) return take(r);
+        throw std::logic_error("no register is free");
+    }
+    void release(Reg r) { live_ = static_cast<RegSet>(live_ & ~bit(r)); }
+    void release(Pair p) { release(p.low); release(p.high); }
+    void release(const Operand& o) {
+        for (const Reg r : {o.base, o.index})
+            if (r != kNoReg && r != EBP && r != ESP) release(r);
+    }
+    void nothing_is_live() const { if (live_ != 0) throw std::logic_error("a register is lost"); }
+    // The value of `r` in `to`, which is free or is `r`.
+    Reg move_to(Reg to, Reg r) {
+        if (to == r) return to;
+        release(r);
+        take(to);
+        emit(Mop::Mov, in(to), in(r));
+        return to;
+    }
+
+    // --- the frame ---
+    void places() {
+        size_ = f_.scopes.empty() ? 0 : kRecordOfScopes;
+        const bool pointer = f_.result == Type::Record && by_pointer();
+        if (pointer) result_place_ = frame(8);
+        for (const Local& l : f_.locals)
+            offsets_.push_back(l.parameter && l.passed < 0 ? 8 + (pointer ? 4 : 0) + l.offset : room(l.size));
+        for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
+            filters_.push_back(labels_++);
+            handlers_.push_back(labels_++);
+            codes_.push_back(0);
+        }
+    }
+    bool by_pointer() const { return f_.result_by_pointer || !in_registers(f_.result_size); }
+    int room(int size) {
+        size_ += std::max((size + 3) & ~3, 4);
+        return -size_;
+    }
+    // A place for a value that waits; they are free again at the end of the statement.
+    int temporary(int size) {
+        size = (size + 3) & ~3;
+        for (Waiting& w : waiting_)
+            if (!w.taken && w.size == size) {
+                w.taken = true;
+                return w.offset;
+            }
+        waiting_.push_back({size, room(size), true});
+        return waiting_.back().offset;
+    }
+    Node* address_kept_at(int offset) {
+        Node* n = f_.make(Op::Load, Type::U32, f_.make(Op::LocalAddress, Type::U32));
+        n->a->value = offset;       // (without a local: from EBP)
+        return n;
+    }
+
+    std::vector<Ins> entry() {
+        std::vector<Ins> body = std::move(code_);
+        code_.clear();
+        if (framed_) emit(Mop::MakeFrame);
+        int size = size_;
+        if (!f_.scopes.empty()) {
+            emit(Mop::Push, codegen32::number(-1));
+            emit(Mop::Push, address(f_.scope_table, 0));
+            emit(Mop::Push, address(f_.routine("_except_handler3"), 0));
+            raw({0x64});
+            emit(Mop::Mov, in(EAX), memory(kNoReg, 0, f_.routine("_except_list")));
+            emit(Mop::Push, in(EAX));
+            raw({0x64});
+            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ESP));
+            size -= 16;
+        }
+        if (size >= kPage) {
+            emit(Mop::Mov, in(EAX), codegen32::number(size));
+            call("_chkstk", -size);
+        } else if (size != 0) emit(Mop::Sub, in(ESP), codegen32::number(size));
+        for (const Reg r : saved()) emit(Mop::Push, in(r));
+        if (!f_.scopes.empty()) emit(Mop::Mov, frame(kStack), in(ESP));
+        for (std::size_t i = 0; i < f_.locals.size(); ++i)
+            if (const Local& l = f_.locals[i]; l.parameter && l.passed >= 0) emit(Mop::Mov, frame(offsets_[i]), in(static_cast<Reg>(l.passed)), l.size == 3 ? 4 : std::min(l.size, 4));
+        return std::exchange(code_, std::move(body));
+    }
+    std::vector<Reg> saved() const {
+        std::vector<Reg> r;
+        for (const Reg x : {EBX, ESI, EDI})
+            if (!f_.optimize || !f_.scopes.empty() || saves_all_ || (used_ & bit(x))) r.push_back(x);
+        return r;
+    }
+    void leave() {
+        if (!f_.scopes.empty()) {
+            emit(Mop::Mov, in(ECX), frame(kPrevious));
+            raw({0x64});
+            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ECX));
+        }
+        const std::vector<Reg> r = saved();
+        if (moves_stack_ && !r.empty()) emit(Mop::Lea, in(ESP), frame(-size_ - 4 * static_cast<int>(r.size())));
+        for (std::size_t i = r.size(); i-- > 0;) emit(Mop::Pop, in(r[i]));
+        if (framed_) raw({0xC9});
+        else if (size_ != 0) emit(Mop::Add, in(ESP), codegen32::number(size_));
+        const bool pointer = f_.result == Type::Record && by_pointer();
+        emit(Mop::Return).pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
+    }
+    // Without EBP: the places of the frame from ESP, which each push moves.
+    static void from_esp(std::vector<Ins>& code) {
+        int below = 0;      // the bytes from ESP to the return address
+        for (Ins& i : code) {
+            for (Operand* o : {&i.a, &i.b, &i.c})
+                if (o->is_memory() && o->base == EBP) {
+                    o->base = ESP;
+                    o->value += below - (o->value > 0 ? 4 : 0);      // (there is no EBP saved between the locals and the parameters)
+                }
+            const bool of_stack = i.a.is_register() && i.a.reg == ESP && i.b.is_number();
+            switch (i.op) {
+            case Mop::Push: below += 4; break;
+            case Mop::Pop: below -= 4; break;
+            case Mop::Sub: if (of_stack) below += i.b.value; break;
+            case Mop::Add: if (of_stack) below -= i.b.value; break;
+            case Mop::Call: case Mop::CallThrough: below -= std::exchange(i.pushed, 0); break;
+            default: break;
+            }
+        }
+    }
+    static void without_needless_jumps(std::vector<Ins>& code) {
+        std::vector<Ins> now;
+        for (std::size_t i = 0; i < code.size(); ++i) {
+            if (code[i].op == Mop::Jump) {
+                std::size_t n = i + 1;
+                while (n < code.size() && code[n].op == Mop::Label && code[n].label != code[i].label) ++n;
+                if (n < code.size() && code[n].op == Mop::Label) continue;
+            }
+            now.push_back(std::move(code[i]));
+        }
+        code = std::move(now);
+    }
+
+    // --- what a tree needs ---
+    static const Node* bare(const Node* n) {      // without conversions that change nothing
+        while (n->op == Op::Cast && n->a->type != Type::Record && !is_float(n->type) && !is_float(n->a->type) && size_of(n->type) == size_of(n->a->type)) n = n->a;
+        return n;
+    }
+    static bool is_direct(const Node* a) { return a->op == Op::LocalAddress || a->op == Op::GlobalAddress || (a->op == Op::Add && a->b->op == Op::Constant && is_direct(a->a)); }
+    static bool is_place(const Node* n) { return n->op == Op::Load && n->a->op != Op::BitField && is_direct(n->a); }
+    static bool is_address(const Node* n) { return n->op == Op::GlobalAddress || (n->op == Op::Add && n->b->op == Op::Constant && is_address(n->a)); }
+    // An operand of an instruction as it stands: a number, the address of a name, or a variable.
+    static bool is_leaf(const Node* n) {
+        n = bare(n);
+        return n->op == Op::Constant || is_address(n) || (is_place(n) && n->type != Type::Record);
+    }
+    static bool is_float_leaf(const Node* n) { return n->op == Op::Number || (is_place(n) && is_float(n->type)); }
+    static bool is_truth(const Node* n) { return n->op == Op::Compare || n->op == Op::AndAnd || n->op == Op::OrOr || n->op == Op::Not; }
+    static bool in_place(const Node* n) {      // a change done by one instruction
+        if (n->is_volatile || n->a->op == Op::BitField || is_float(n->type) || is_long(n->type) || is_float(n->wide) || is_long(n->wide) || is_float(n->b->type)) return false;
+        return is_simple(n->binary) || (shifts(n->binary) && n->b->op == Op::Constant);
+    }
+
+    // Whether it calls, or needs registers of its own: nothing waits in a register or on the processor's stack of floats while it is worked out.
+    static bool loses(const Node* n) {
+        if (n == nullptr) return false;
+        switch (n->op) {
+        case Op::Call: case Op::InPlace: case Op::Math: case Op::Alloca: return true;
+        case Op::Div: case Op::Mod: if (!is_float(n->type)) return true; break;
+        case Op::Mul: if (is_long(n->type)) return true; break;
+        case Op::Shl: case Op::Shr: if (is_long(n->type) || n->b->op != Op::Constant) return true; break;
+        case Op::Update: if (!in_place(n)) return true; break;
+        case Op::Assign: if (n->type == Type::Record || n->a->op == Op::BitField) return true; break;
+        case Op::Compare: if (is_float(n->a->type)) return true; break;
+        case Op::Cast: if (is_float(n->a->type) != is_float(n->type) && n->type != Type::Void) return true; break;
+        case Op::Not: case Op::AndAnd: case Op::OrOr: case Op::Choose:
+            if (is_float(n->a->type) || (n->op != Op::Choose && n->b != nullptr && is_float(n->b->type))) return true;
+            break;
+        default: break;
+        }
+        return loses(n->a) || loses(n->b) || loses(n->c);
+    }
+    static int registers_of(Type t) { return is_long(t) ? 2 : is_float(t) || t == Type::Void ? 0 : 1; }
+    // How many registers it needs at once, when nothing has to be put aside.
+    static int needs(const Node* n) {
+        if (n == nullptr) return 0;
+        const int own = registers_of(n->type);
+        if (n->op == Op::ThreadAddress) return 2;
+        if (is_binary(n->op) || n->op == Op::Compare) {
+            const int held = registers_of(n->a->type);
+            const int second = is_leaf(n->b) || is_float_leaf(n->b) ? 0 : needs(n->b);
+            return std::min(4, std::max({own, needs(n->a), held + second}));
+        }
+        if (n->op == Op::Assign || n->op == Op::Update) {
+            const int address = is_direct(n->a) ? 0 : needs(n->a);
+            const int kept = n->op == Op::Update && n->old_value ? 1 : 0;
+            return std::min(4, std::max({own, needs(n->b), registers_of(n->b->type) + address + kept}));
+        }
+        if (n->op == Op::Load && is_direct(n->a)) return own;
+        return std::min(4, std::max({own, needs(n->a), needs(n->b), needs(n->c)}));
+    }
+    // Whether b can be worked out while `held` registers wait.
+    bool can_wait(const Node* b, int held) const { return !loses(b) && needs(b) <= free_registers() - held; }
+
+    // --- places ---
+    std::int32_t offset_of(const Node* n) const { return static_cast<std::int32_t>(n->value) + (n->local < 0 ? 0 : offsets_[static_cast<std::size_t>(n->local)]); }
+    Operand direct(const Node* a) const {
+        if (a->op == Op::Add) return above(direct(a->a), static_cast<std::int32_t>(a->b->value));
+        return a->op == Op::LocalAddress ? frame(offset_of(a)) : memory(kNoReg, static_cast<std::int32_t>(a->value), a->symbol);
+    }
+    // A leaf as an operand; `high`: the upper half of 8 bytes.
+    Operand leaf(const Node* n, bool high = false) const {
+        n = bare(n);
+        if (n->op == Op::Constant) return codegen32::number(static_cast<std::int32_t>(high ? n->value >> 32 : n->value));
+        if (n->op == Op::Load) return above(direct(n->a), high ? 4 : 0);
+        const Operand o = direct(n);
+        return address(o.symbol, o.value);
+    }
+    // What is at an address, its registers taken.
+    Operand place(const Node* a) {
+        if (is_direct(a)) return direct(a);
+        if (a->op == Op::ThreadAddress) {
+            const Reg r = take();
+            raw({0x64});
+            emit(Mop::Mov, in(r), memory(kNoReg, 0, f_.routine("_tls_array")));
+            const Reg i = take();
+            emit(Mop::Mov, in(i), memory(kNoReg, 0, f_.routine("_tls_index")));
+            Operand o = memory(r, 0);
+            o.index = i;
+            o.scale = 4;
+            emit(Mop::Mov, in(r), o);
+            release(i);
+            return memory(r, static_cast<std::int32_t>(a->value), a->symbol);
+        }
+        if (a->op == Op::Add && a->b->op == Op::Constant) return above(place(a->a), static_cast<std::int32_t>(a->b->value));
+        if (a->op == Op::Add) {
+            const Node* by = bare(a->b);
+            const int scale = by->op == Op::Mul && by->b->op == Op::Constant && (by->b->value == 2 || by->b->value == 4 || by->b->value == 8) ? static_cast<int>(by->b->value) : 1;
+            if (is_direct(a->a)) {
+                Operand o = direct(a->a);
+                o.index = ints(scale == 1 ? by : by->a);
+                o.scale = scale;
+                return o;
+            }
+        }
+        return memory(ints(a), 0);
+    }
+    // The address with its value put aside when nothing may wait beside it, or less than `held` registers more.
+    const Node* settled(const Node* a, int held) {
+        if (is_direct(a) || (!loses(a) && needs(a) + held <= free_registers())) return a;
+        const Reg r = ints(a);
+        const int t = temporary(4);
+        emit(Mop::Mov, frame(t), in(r));
+        release(r);
+        return address_kept_at(t);
+    }
+
+    // --- whole numbers of 4 bytes and less ---
+    Reg loaded(const Operand& o, int size = 4) {
+        const Reg r = take();
+        if (o.is_number() && o.value == 0) emit(Mop::Xor, in(r), in(r));
+        else emit(Mop::Mov, in(r), o, size);
+        return r;
+    }
+    Reg ints(const Node* n) {
+        const int size = size_of(n->type);
+        switch (n->op) {
+        case Op::Constant: return loaded(codegen32::number(static_cast<std::int32_t>(n->value)));
+        case Op::GlobalAddress: return loaded(address(n->symbol, static_cast<std::int32_t>(n->value)));
+        case Op::LocalAddress: {
+            const Reg r = take();
+            emit(Mop::Lea, in(r), direct(n));
+            return r;
+        }
+        case Op::ThreadAddress: {
+            const Operand o = place(n);
+            emit(Mop::Lea, in(o.base), o);
+            return o.base;
+        }
+        case Op::Load: {
+            if (n->a->op == Op::BitField) return bits(n->a);
+            const Operand o = place(n->a);
+            release(o);
+            return loaded(o, size);
+        }
+        case Op::Assign: return value_of(assign(n, true));
+        case Op::Update: return value_of(update(n, true));
+        case Op::Negate: case Op::Complement: {
+            const Reg r = ints(n->a);
+            emit(n->op == Op::Negate ? Mop::Neg : Mop::Not, in(r));
+            return r;
+        }
+        case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: case Op::Mul: return arithmetic(n->op, n->a, n->b, size);
+        case Op::Shl: case Op::Shr: return shift(n, size);
+        case Op::Div: case Op::Mod: return divide(n);
+        case Op::Compare: case Op::AndAnd: case Op::OrOr: case Op::Not: return truth(n);
+        case Op::Choose: {
+            const int other = labels_++, end = labels_++;
+            branch(n->a, other, false);
+            const Reg r = ints(n->b);
+            release(r);
+            jump(end);
+            label(other);
+            const Reg s = ints(n->c);
+            move_to(r, s);
+            label(end);
+            return r;
+        }
+        case Op::Comma: effects(n->a); return ints(n->b);
+        case Op::Cast: return converted(n);
+        case Op::Call: case Op::InPlace: calls(n); return take(EAX);
+        case Op::Alloca: return alloca_of(n);
+        case Op::ExceptionCode: return loaded(frame(code_of(static_cast<int>(n->value))));
+        case Op::ExceptionInfo: return loaded(frame(kPointers));
+        default: throw std::logic_error("a whole number of another kind");
+        }
+    }
+    int code_of(int scope) {
+        int& at = codes_.at(static_cast<std::size_t>(scope));
+        if (at == 0) at = room(4);
+        return at;
+    }
+
+    Reg arithmetic(Op op, const Node* a, const Node* b, int size) {
+        if (commutes(op) && ((bare(a)->op == Op::Constant && bare(b)->op != Op::Constant) || (is_leaf(a) && !is_leaf(b)))) std::swap(a, b);
+        const Node* number_of = bare(b);
+        if (op == Op::Mul && number_of->op == Op::Constant) {
+            const Reg r = ints(a);
+            const auto by = static_cast<std::int32_t>(number_of->value);
+            if (is_power(by)) {
+                if (by != 1) emit(Mop::Shl, in(r), codegen32::number(log_of(by)));
+            } else emit(Mop::Imul, in(r), in(r)).c = codegen32::number(by);
+            return r;
+        }
+        const auto apply = [&](Reg r, const Operand& o, int bytes) {
+            if (o.is_number() && (op == Op::Add || op == Op::Sub) && (o.value == 1 || o.value == -1)) emit((op == Op::Add) == (o.value == 1) ? Mop::Inc : Mop::Dec, in(r));
+            else emit(op == Op::Mul ? Mop::Imul : simple(op), in(r), o, bytes);
+            return r;
+        };
+        // (a product has no form for bytes)
+        if (is_leaf(b) && (size == 4 || !leaf(b).is_memory() || (op != Op::Mul || size == 2))) {
+            const Operand o = leaf(b);
+            return apply(ints(a), o, o.is_memory() ? size : 4);
+        }
+        if (is_leaf(a) && loses(b)) {
+            const Reg y = ints(b), x = loaded(leaf(a), size);
+            apply(x, in(y), 4);
+            release(y);
+            return x;
+        }
+        const Reg x = ints(a);
+        if (can_wait(b, 0)) {
+            const Reg y = ints(b);
+            apply(x, in(y), 4);
+            release(y);
+            return x;
+        }
+        const int t = temporary(4);
+        emit(Mop::Mov, frame(t), in(x));
+        release(x);
+        const Reg y = ints(b);
+        if (commutes(op)) return apply(y, frame(t), 4);
+        const Reg z = loaded(frame(t));
+        apply(z, in(y), 4);
+        release(y);
+        return z;
+    }
+
+    // The count of a shift in CL; what is shifted is in `r`, which is not ECX.
+    void put_count(const Node* count, int t) {
+        take(ECX);
+        if (t != 0) emit(Mop::Mov, in(ECX), frame(t));
+        else emit(Mop::Mov, in(ECX), leaf(count), leaf(count).is_memory() ? size_of(count->type) : 4);
+    }
+    int count_aside(const Node* count) {
+        if (is_leaf(count)) return 0;
+        const Reg r = ints(count);
+        const int t = temporary(4);
+        emit(Mop::Mov, frame(t), in(r));
+        release(r);
+        return t;
+    }
+    Reg shift(const Node* n, int size) {
+        const Mop op = n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
+        const int bytes = op == Mop::Shl ? 4 : size;
+        if (n->b->op == Op::Constant) {
+            const Reg r = ints(n->a);
+            if (const int by = static_cast<int>(n->b->value & 31); by != 0) emit(op, in(r), codegen32::number(by), bytes);
+            return r;
+        }
+        const int t = count_aside(n->b);
+        Reg r = ints(n->a);
+        if (r == ECX) r = move_to(EAX, r);
+        put_count(n->b, t);
+        emit(op, in(r), in(ECX), bytes);
+        release(ECX);
+        return r;
+    }
+
+    Reg divide(const Node* n) {
+        const Type type = n->type;
+        const bool with_sign = is_signed(type);
+        const Node* b = bare(n->b);
+        if (size_of(type) != 4) {      // (as an int)
+            const Type wide = Type::I32;
+            Node* q = f_.make(n->op, wide, f_.make(Op::Cast, wide, n->a), f_.make(Op::Cast, wide, n->b));
+            return divide(q);
+        }
+        if (!with_sign && b->op == Op::Constant && is_power(static_cast<std::uint32_t>(b->value))) {
+            const auto by = static_cast<std::uint32_t>(b->value);
+            const Reg r = ints(n->a);
+            if (n->op == Op::Mod) emit(Mop::And, in(r), codegen32::number(static_cast<std::int32_t>(by - 1)));
+            else if (by != 1) emit(Mop::Shr, in(r), codegen32::number(log_of(by)));
+            return r;
+        }
+        Operand by;
+        const bool fixed = is_leaf(n->b) && !leaf(n->b).is_immediate();
+        if (fixed) by = leaf(n->b);
+        else if (!is_leaf(n->b)) by = frame(count_aside(n->b));
+        move_to(EAX, ints(n->a));
+        take(EDX);
+        if (by.kind == Operand::Kind::None) by = in(loaded(leaf(n->b)));
+        if (with_sign) emit(Mop::Cdq);
+        else emit(Mop::Xor, in(EDX), in(EDX));
+        emit(with_sign ? Mop::Idiv : Mop::Div, by);
+        if (by.is_register()) release(by.reg);
+        release(n->op == Op::Div ? EDX : EAX);
+        return n->op == Op::Div ? EAX : EDX;
+    }
+
+    Reg bits(const Node* field) {
+        const int size = size_of(field->type);
+        const Operand o = place(field->a);
+        release(o);
+        const Reg r = loaded(o, size);
+        const int all = size * 8, over = all - field->start - field->width;
+        if (is_signed(field->type)) {
+            if (over != 0) emit(Mop::Shl, in(r), codegen32::number(over), size);
+            if (all != field->width) emit(Mop::Sar, in(r), codegen32::number(all - field->width), size);
+        } else {
+            if (field->start != 0) emit(Mop::Shr, in(r), codegen32::number(field->start), size);
+            if (over != 0) emit(Mop::And, in(r), codegen32::number(mask(field->width)), size);
+        }
+        return r;
+    }
+    static std::int32_t mask(int width) { return width >= 32 ? -1 : static_cast<std::int32_t>((1U << width) - 1); }
+
+    Reg truth(const Node* n) {
+        const int no = labels_++, end = labels_++;
+        branch(n, no, false);
+        const Reg r = take();
+        emit(Mop::Mov, in(r), codegen32::number(1));
+        jump(end);
+        label(no);
+        emit(Mop::Xor, in(r), in(r));
+        label(end);
+        return r;
+    }
+
+    Reg alloca_of(const Node* n) {
+        move_to(EAX, ints(n->a));
+        emit(Mop::Add, in(EAX), codegen32::number(3));
+        emit(Mop::And, in(EAX), codegen32::number(-4));
+        call("_alloca_probe");
+        moves_stack_ = true;
+        if (!f_.scopes.empty()) emit(Mop::Mov, frame(kStack), in(ESP));
+        emit(Mop::Mov, in(EAX), in(ESP));
+        return EAX;
+    }
+
+    Reg converted(const Node* n) {
+        const Node* a = n->a;
+        if (a->type == Type::Record) return record(a);
+        if (is_float(a->type)) {
+            floats(a);
+            nothing_is_live();
+            call("_ftol");
+            --depth_;
+            return take(EAX);
+        }
+        if (is_long(a->type)) {
+            if (is_leaf(a)) return loaded(leaf(a));
+            const Pair p = pairs(a);
+            release(p.high);
+            return p.low;
+        }
+        const int from = size_of(a->type), to = size_of(n->type);
+        if (from >= to) return ints(a);
+        if (is_truth(a)) return ints(a);
+        const Mop wider = is_signed(a->type) ? Mop::MovSign : Mop::MovZero;
+        if (a->op == Op::Load && a->a->op != Op::BitField) {
+            const Operand o = place(a->a);
+            release(o);
+            const Reg r = take();
+            emit(wider, in(r), o, from);
+            return r;
+        }
+        const Reg r = ints(a);
+        emit(wider, in(r), in(r), from);
+        return r;
+    }
+
+    // --- 8 bytes ---
+    Pair take_pair() {
+        if (f_.optimize)
+            for (const auto [low, high] : {Pair{EAX, EDX}, Pair{ECX, EBX}})
+                if (!(live_ & (bit(low) | bit(high)))) return {take(low), take(high)};
+        const Reg low = take();
+        return {low, take()};
+    }
+    Pair result_pair() { return {take(EAX), take(EDX)}; }
+    Pair move_to_result(Pair p) {
+        if (p.low == EAX && p.high == EDX) return p;
+        release(p);
+        if (p.high == EAX || p.low == EDX) {
+            emit(Mop::Push, in(p.high));
+            emit(Mop::Push, in(p.low));
+            emit(Mop::Pop, in(EAX));
+            emit(Mop::Pop, in(EDX));
+        } else {
+            if (p.low != EAX) emit(Mop::Mov, in(EAX), in(p.low));
+            if (p.high != EDX) emit(Mop::Mov, in(EDX), in(p.high));
+        }
+        return result_pair();
+    }
+    int aside(Pair p) {
+        const int t = temporary(8);
+        emit(Mop::Mov, frame(t), in(p.low));
+        emit(Mop::Mov, frame(t + 4), in(p.high));
+        release(p);
+        return t;
+    }
+    Pair loaded_pair(const Operand& o) {
+        if (const Reg own = o.index != kNoReg ? o.index : o.base; own != kNoReg && own != EBP) {      // (its own register takes the low half, last)
+            const Reg high = take();
+            emit(Mop::Mov, in(high), above(o, 4));
+            emit(Mop::Mov, in(own), o);
+            return {own, high};
+        }
+        const Pair p = take_pair();
+        emit(Mop::Mov, in(p.low), o);
+        emit(Mop::Mov, in(p.high), above(o, 4));
+        return p;
+    }
+    Pair pairs(const Node* n) {
+        switch (n->op) {
+        case Op::Constant: {
+            const Reg low = loaded(leaf(n));
+            return {low, loaded(leaf(n, true))};
+        }
+        case Op::Load: return loaded_pair(place(n->a));
+        case Op::Assign: return assign(n, true);
+        case Op::Update: return update(n, true);
+        case Op::Negate: case Op::Complement: {
+            const Pair p = pairs(n->a);
+            emit(n->op == Op::Negate ? Mop::Neg : Mop::Not, in(p.low));
+            if (n->op == Op::Negate) emit(Mop::Adc, in(p.high), codegen32::number(0));
+            emit(n->op == Op::Negate ? Mop::Neg : Mop::Not, in(p.high));
+            return p;
+        }
+        case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: return arithmetic_of_pairs(n);
+        case Op::Mul: case Op::Div: case Op::Mod:
+            push(n->b);
+            push(n->a);
+            nothing_is_live();
+            call(n->op == Op::Mul ? "_allmul" : n->op == Op::Div ? (is_signed(n->type) ? "_alldiv" : "_aulldiv") : is_signed(n->type) ? "_allrem" : "_aullrem", 16);
+            return result_pair();
+        case Op::Shl: case Op::Shr: {
+            const int t = count_aside(n->b);
+            const Pair p = move_to_result(pairs(n->a));
+            put_count(n->b, t);
+            call(n->op == Op::Shl ? "_allshl" : is_signed(n->type) ? "_allshr" : "_aullshr");
+            release(ECX);
+            return p;
+        }
+        case Op::Choose: {
+            const int other = labels_++, end = labels_++;
+            branch(n->a, other, false);
+            Pair p = pairs(n->b);
+            const int t = aside(p);
+            jump(end);
+            label(other);
+            p = pairs(n->c);
+            emit(Mop::Mov, frame(t), in(p.low));
+            emit(Mop::Mov, frame(t + 4), in(p.high));
+            release(p);
+            label(end);
+            return loaded_pair(frame(t));
+        }
+        case Op::Comma: effects(n->a); return pairs(n->b);
+        case Op::Cast: {
+            const Node* a = n->a;
+            if (is_float(a->type)) return whole_of_float(n);
+            if (is_long(a->type)) return pairs(a);
+            const Type wide = is_signed(a->type) ? Type::I32 : Type::U32;
+            const Reg low = size_of(a->type) == 4 ? ints(a) : converted(f_.make(Op::Cast, wide, const_cast<Node*>(a)));
+            if (wide == Type::U32 || is_truth(a)) return {low, loaded(codegen32::number(0))};
+            if (low == EAX && !(live_ & bit(EDX))) {
+                emit(Mop::Cdq);
+                return {low, take(EDX)};
+            }
+            const Reg high = take();
+            emit(Mop::Mov, in(high), in(low));
+            emit(Mop::Sar, in(high), codegen32::number(31));
+            return {low, high};
+        }
+        case Op::Call: case Op::InPlace: calls(n); return result_pair();
+        default: throw std::logic_error("a number of 8 bytes of another kind");
+        }
+    }
+    Pair arithmetic_of_pairs(const Node* n) {
+        const Node *a = n->a, *b = n->b;
+        if (commutes(n->op) && is_leaf(a) && !is_leaf(b)) std::swap(a, b);
+        const Mop low = simple(n->op), high = n->op == Op::Add ? Mop::Adc : n->op == Op::Sub ? Mop::Sbb : low;
+        const auto apply = [&](Pair p, const Operand& l, const Operand& h) {
+            emit(low, in(p.low), l);
+            emit(high, in(p.high), h);
+            return p;
+        };
+        if (is_leaf(b)) {
+            const Pair p = pairs(a);
+            return apply(p, leaf(b), leaf(b, true));
+        }
+        const Pair x = pairs(a);
+        if (can_wait(b, 0)) {
+            const Pair y = pairs(b);
+            apply(x, in(y.low), in(y.high));
+            release(y);
+            return x;
+        }
+        const int t = aside(x);
+        const Pair y = pairs(b);
+        if (commutes(n->op)) return apply(y, frame(t), frame(t + 4));
+        const Pair z = loaded_pair(frame(t));
+        apply(z, in(y.low), in(y.high));
+        release(y);
+        return z;
+    }
+    Pair whole_of_float(const Node* n) {
+        floats(n->a);
+        nothing_is_live();
+        if (n->type == Type::U64) {      // (from 2^63 on: less it, and then its bit)
+            const int small = labels_++, end = labels_++;
+            const Operand limit = memory(kNoReg, 0, f_.number(9223372036854775808.0, false));
+            raw({0xDC}, limit, 2);       // fcom
+            raw({0xDF, 0xE0});           // fnstsw ax
+            raw({0xF6, 0xC4, 0x01});     // test ah,1
+            jump_if(Condition::NotEqual, small);
+            raw({0xDC}, limit, 4);       // fsub
+            call("_ftol");
+            emit(Mop::Xor, in(EDX), codegen32::number(std::numeric_limits<std::int32_t>::min()));
+            jump(end);
+            label(small);
+            call("_ftol");
+            label(end);
+        } else call("_ftol");
+        --depth_;
+        return result_pair();
+    }
+
+    // --- floats: the value on the processor's stack ---
+    Operand float_leaf(const Node* n) const { return n->op == Op::Number ? memory(kNoReg, 0, f_.number(n->number, n->type == Type::F32)) : direct(n->a); }
+    void load_float(const Operand& o, Type t) {
+        raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, 0);
+        ++depth_;
+    }
+    void store_float(const Operand& o, Type t, bool pops) {
+        raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD9 : 0xDD)}, o, pops ? 3 : 2);
+        if (pops) --depth_;
+    }
+    void load_whole(const Operand& o, bool eight) {
+        raw({static_cast<std::uint8_t>(eight ? 0xDF : 0xDB)}, o, eight ? 5 : 0);
+        ++depth_;
+    }
+    int float_aside() {
+        const int t = temporary(8);
+        store_float(frame(t), Type::F64, true);
+        return t;
+    }
+    bool can_wait_on_stack(const Node* b) const { return !loses(b) && depth_ < 6; }
+    void floats(const Node* n) {
+        switch (n->op) {
+        case Op::Number: return load_float(float_leaf(n), n->type);
+        case Op::Load: {
+            const Operand o = place(n->a);
+            release(o);
+            return load_float(o, n->type);
+        }
+        case Op::Assign: assign(n, true); return;
+        case Op::Update: update(n, true); return;
+        case Op::Negate: floats(n->a); return raw({0xD9, 0xE0});
+        case Op::Add: case Op::Sub: case Op::Mul: case Op::Div: return arithmetic_of_floats(n);
+        case Op::Choose: {
+            const int other = labels_++, end = labels_++;
+            branch(n->a, other, false);
+            floats(n->b);
+            jump(end);
+            --depth_;
+            label(other);
+            floats(n->c);
+            return label(end);
+        }
+        case Op::Comma: effects(n->a); return floats(n->b);
+        case Op::Cast: return float_of(n);
+        case Op::Call: case Op::InPlace: calls(n); ++depth_; return;
+        case Op::Math: return mathematics(n);
+        default: throw std::logic_error("a float of another kind");
+        }
+    }
+    void arithmetic_of_floats(const Node* n) {
+        const Node *a = n->a, *b = n->b;
+        if (commutes(n->op) && is_float_leaf(a) && !is_float_leaf(b)) std::swap(a, b);
+        const int code = n->op == Op::Add ? 0 : n->op == Op::Mul ? 1 : n->op == Op::Sub ? 4 : 6;      // (one more: the other way round)
+        const auto with = [&](const Operand& o, Type t, int c) { raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, c); };
+        if (is_float_leaf(b)) {
+            floats(a);
+            return with(float_leaf(b), b->type, code);
+        }
+        if (is_float_leaf(a)) {
+            floats(b);
+            return with(float_leaf(a), a->type, code + 1);
+        }
+        floats(a);
+        if (!can_wait_on_stack(b)) {
+            const int t = float_aside();
+            floats(b);
+            return with(frame(t), Type::F64, commutes(n->op) ? code : code + 1);
+        }
+        floats(b);
+        raw({0xDE, static_cast<std::uint8_t>(n->op == Op::Add ? 0xC1 : n->op == Op::Mul ? 0xC9 : n->op == Op::Sub ? 0xE9 : 0xF9)});
+        --depth_;
+    }
+    void float_of(const Node* n) {
+        const Node* a = n->a;
+        if (is_float(a->type)) {
+            floats(a);
+            if (n->type == Type::F32 && a->type == Type::F64 && f_.exact_floats) {      // (Microsoft's compiler does so with /Op only)
+                const int t = temporary(4);
+                store_float(frame(t), Type::F32, true);
+                load_float(frame(t), Type::F32);
+            }
+            return;
+        }
+        if (is_long(a->type)) {
+            const int t = aside(pairs(a));
+            load_whole(frame(t), true);
+            if (a->type == Type::U64) {
+                const int end = labels_++;
+                emit(Mop::Cmp, frame(t + 4), codegen32::number(0));
+                jump_if(Condition::GreaterEqual, end);
+                raw({0xDC}, memory(kNoReg, 0, f_.number(18446744073709551616.0, false)), 0);
+                label(end);
+            }
+            return;
+        }
+        const Reg r = size_of(a->type) == 4 ? ints(a) : converted(f_.make(Op::Cast, Type::I32, const_cast<Node*>(a)));
+        const bool wide = a->type == Type::U32;
+        const int t = temporary(wide ? 8 : 4);
+        emit(Mop::Mov, frame(t), in(r));
+        release(r);
+        if (wide) emit(Mop::Mov, frame(t + 4), codegen32::number(0));
+        load_whole(frame(t), wide);
+    }
+    void mathematics(const Node* n) {
+        const auto one = [&](std::initializer_list<std::uint8_t> after) {
+            floats(n->a);
+            raw(after);
+        };
+        switch (n->math) {
+        case Math::Fabs: return one({0xD9, 0xE1});
+        case Math::Sqrt: return one({0xD9, 0xFA});
+        case Math::Sin: return one({0xD9, 0xFE});
+        case Math::Cos: return one({0xD9, 0xFF});
+        case Math::Tan: return one({0xD9, 0xF2, 0xDD, 0xD8});         // fptan; fstp st(0)
+        case Math::Atan: return one({0xD9, 0xE8, 0xD9, 0xF3});        // fld1; fpatan
+        case Math::Log: return one({0xD9, 0xED, 0xD9, 0xC9, 0xD9, 0xF1});       // fldln2; fxch; fyl2x
+        case Math::Log10: return one({0xD9, 0xEC, 0xD9, 0xC9, 0xD9, 0xF1});     // fldlg2; fxch; fyl2x
+        default: break;
+        }
+        static constexpr const char* kNames[] = {"", "", "", "", "", "", "", "", "", "_CIexp", "_CIpow", "_CIfmod", "_CIacos", "_CIasin", "_CIcosh", "_CIsinh", "_CItanh"};
+        floats(n->a);
+        if (n->b != nullptr) {
+            const int t = float_aside();
+            floats(n->b);
+            load_float(frame(t), Type::F64);
+            raw({0xD9, 0xC9});       // fxch: the first below the second
+            --depth_;
+        }
+        if (n->math == Math::Atan2) return raw({0xD9, 0xF3});
+        nothing_is_live();
+        call(kNames[static_cast<std::size_t>(n->math)]);
+    }
+
+    // --- records: the address of one in a register ---
+    Reg record(const Node* n) {
+        switch (n->op) {
+        case Op::Load: return ints(n->a);
+        case Op::Assign: return copy(n, true);
+        case Op::Comma: effects(n->a); return record(n->b);
+        case Op::Choose: {
+            const int other = labels_++, end = labels_++;
+            branch(n->a, other, false);
+            const Reg r = record(n->b);
+            release(r);
+            jump(end);
+            label(other);
+            move_to(r, record(n->c));
+            label(end);
+            return r;
+        }
+        case Op::Call: case Op::InPlace: {
+            const int t = calls(n);
+            if (t == 0) return take(EAX);
+            const Reg r = take();
+            emit(Mop::Lea, in(r), frame(t));
+            return r;
+        }
+        default: throw std::logic_error("a record of another kind");
+        }
+    }
+    // From the address in `from` to that in `to`; both are free afterwards.
+    void copy_bytes(Reg to, Reg from, int size) {
+        if (size <= 16) {
+            const Reg r = take();
+            int at = 0;
+            for (const int part : {4, 2, 1})
+                for (; at + part <= size; at += part) {
+                    emit(Mop::Mov, in(r), memory(from, at), part);
+                    emit(Mop::Mov, memory(to, at), in(r), part);
+                }
+            release(r);
+            release(from);
+            release(to);
+            return;
+        }
+        emit(Mop::Mov, in(ESI), in(from));
+        emit(Mop::Mov, in(EDI), in(to));
+        release(from);
+        release(to);
+        string_copy(size);
+    }
+    void string_copy(int size) {
+        nothing_is_live();
+        emit(Mop::Mov, in(ECX), codegen32::number(size / 4));
+        raw({0xF3, 0xA5});
+        if (size & 2) raw({0x66, 0xA5});
+        if (size & 1) raw({0xA4});
+    }
+    Reg copy(const Node* n, bool wanted) {
+        const Node* to = settled(n->a, 3);
+        const Reg from = record(n->b);
+        const Reg at = ints(to);
+        if (!wanted) {
+            copy_bytes(at, from, n->size);
+            return kNoReg;
+        }
+        if (n->size > 16) {
+            copy_bytes(at, from, n->size);
+            const Reg r = take();
+            emit(Mop::Lea, in(r), memory(EDI, -n->size));
+            return r;
+        }
+        const int t = temporary(4);
+        emit(Mop::Mov, frame(t), in(at));
+        copy_bytes(at, from, n->size);
+        return loaded(frame(t));
+    }
+
+    // --- assignments ---
+    static Reg value_of(Pair p) { return p.low; }
+
+    // `a` = `b`: the value, when it is wanted, as its type has it; a float's is on the stack.
+    Pair assign(const Node* n, bool wanted) {
+        if (n->type == Type::Record) return {copy(n, wanted), kNoReg};
+        if (n->a->op == Op::BitField) return {assign_bits(n, wanted), kNoReg};
+        if (is_float(n->type)) {
+            const Node* to = settled(n->a, 0);
+            floats(n->b);
+            const Operand o = place(to);
+            release(o);
+            const bool again = wanted && n->type == Type::F32 && f_.exact_floats;
+            if (again) {
+                const int t = temporary(4);
+                store_float(o, n->type, false);
+                store_float(frame(t), Type::F32, true);
+                load_float(frame(t), Type::F32);
+            } else store_float(o, n->type, !wanted);
+            return {};
+        }
+        if (is_long(n->type)) {
+            if (n->b->op == Op::Constant && !wanted) {
+                const Operand o = place(n->a);
+                emit(Mop::Mov, o, leaf(n->b));
+                emit(Mop::Mov, above(o, 4), leaf(n->b, true));
+                release(o);
+                return {};
+            }
+            const Node* to = settled(n->a, 2);
+            const Pair p = pairs(n->b);
+            const Operand o = place(to);
+            emit(Mop::Mov, o, in(p.low));
+            emit(Mop::Mov, above(o, 4), in(p.high));
+            release(o);
+            if (!wanted) release(p);
+            return wanted ? p : Pair{};
+        }
+        const int size = size_of(n->type);
+        if (const Node* b = bare(n->b); !wanted && (b->op == Op::Constant || (is_address(b) && size == 4))) {
+            const Operand o = place(n->a);
+            emit(Mop::Mov, o, leaf(b), size);
+            release(o);
+            return {};
+        }
+        const Node* to = settled(n->a, 1);
+        const Reg r = ints(n->b);
+        const Operand o = place(to);
+        emit(Mop::Mov, o, in(r), size);
+        release(o);
+        if (!wanted) release(r);
+        return {wanted ? r : kNoReg, kNoReg};
+    }
+    // A number put into a field at once: all its bits set, or none. A byte of it does where the code is to be short.
+    bool set_bits(const Node* field, std::int32_t value, std::int32_t all) {
+        if (value != 0 && value != all) return false;
+        int size = size_of(field->type), start = field->start;
+        Operand o = place(field->a);
+        if (f_.favour_size && start / 8 == (start + field->width - 1) / 8) {
+            o = above(o, start / 8);
+            start %= 8;
+            size = 1;
+        }
+        const auto there = static_cast<std::int32_t>(static_cast<std::uint32_t>(all) << start);
+        const std::int32_t with = value == 0 ? ~there : there;
+        emit(value == 0 ? Mop::And : Mop::Or, o, codegen32::number(size == 1 ? static_cast<std::int8_t>(with) : with), size);
+        release(o);
+        return true;
+    }
+    Reg assign_bits(const Node* n, bool wanted) {
+        const Node* field = n->a;
+        const int size = size_of(field->type);
+        const std::int32_t all = mask(field->width);
+        if (const Node* b = bare(n->b); f_.optimize && !wanted && b->op == Op::Constant && set_bits(field, static_cast<std::int32_t>(b->value) & all, all)) return kNoReg;
+        const Node* to = settled(field->a, 3);
+        Reg r = ints(n->b);
+        const int value = wanted ? temporary(4) : 0;
+        if (wanted) emit(Mop::Mov, frame(value), in(r));
+        emit(Mop::And, in(r), codegen32::number(all));
+        if (field->start != 0) emit(Mop::Shl, in(r), codegen32::number(field->start));
+        const Operand o = place(to);
+        const Reg old = take();
+        emit(Mop::Mov, in(old), o, size);
+        emit(Mop::And, in(old), codegen32::number(~static_cast<std::int32_t>(static_cast<std::uint32_t>(all) << field->start)));
+        emit(Mop::Or, in(r), in(old));
+        release(old);
+        emit(Mop::Mov, o, in(r), size);
+        release(o);
+        if (!wanted) {
+            release(r);
+            return kNoReg;
+        }
+        emit(Mop::Mov, in(r), frame(value));      // what the field holds of it now
+        if (field->width < 32) {
+            if (is_signed(field->type)) {
+                emit(Mop::Shl, in(r), codegen32::number(32 - field->width));
+                emit(Mop::Sar, in(r), codegen32::number(32 - field->width));
+            } else emit(Mop::And, in(r), codegen32::number(all));
+        }
+        return r;
+    }
+    Pair update(const Node* n, bool wanted) {
+        if (in_place(n)) return {update_in_place(n, wanted), kNoReg};
+        if (f_.optimize && !wanted && !n->is_volatile && is_long(n->type) && is_long(n->wide) && is_simple(n->binary) && n->a->op != Op::BitField && bare(n->b)->op == Op::Constant) {
+            const Node* b = is_long(n->b->type) ? n->b : f_.constant(n->type, n->b->type == Type::U32 ? static_cast<std::int64_t>(static_cast<std::uint32_t>(n->b->value)) : n->b->value);
+            const Operand o = place(n->a);
+            emit(simple(n->binary), o, leaf(b));
+            emit(n->binary == Op::Add ? Mop::Adc : n->binary == Op::Sub ? Mop::Sbb : simple(n->binary), above(o, 4), leaf(b, true));
+            release(o);
+            return {};
+        }
+        // lvalue = lvalue op value, the address worked out once
+        Node* at = n->a;
+        Node* where = at->op == Op::BitField ? at->a : at;
+        if (!is_direct(where)) {
+            const Reg r = ints(where);
+            const int t = temporary(4);
+            emit(Mop::Mov, frame(t), in(r));
+            release(r);
+            where = address_kept_at(t);
+        }
+        if (at->op == Op::BitField) {
+            Node* field = f_.make(Op::BitField, at->type, where);
+            field->start = at->start;
+            field->width = at->width;
+            at = field;
+        } else at = where;
+        Node* now = f_.make(Op::Load, n->type, at);
+        int old = 0;
+        if (n->old_value && wanted) {
+            old = temporary(8);
+            Node* kept = f_.make(Op::LocalAddress, Type::U32);
+            kept->value = old;
+            assign(f_.make(Op::Assign, n->type, kept, now), false);
+            now = f_.make(Op::Load, n->type, kept);
+        }
+        const bool by_count = shifts(n->binary);
+        Node* sum = f_.make(n->binary, n->wide, f_.make(Op::Cast, n->wide, now), by_count ? n->b : f_.make(Op::Cast, n->wide, n->b));
+        const Pair p = assign(f_.make(Op::Assign, n->type, at, f_.make(Op::Cast, n->type, sum)), wanted && !n->old_value);
+        if (!n->old_value || !wanted) return p;
+        if (is_float(n->type)) {
+            load_float(frame(old), n->type);
+            return {};
+        }
+        if (is_long(n->type)) return loaded_pair(frame(old));
+        return {loaded(frame(old), size_of(n->type)), kNoReg};
+    }
+    Reg update_in_place(const Node* n, bool wanted) {
+        const int size = size_of(n->type);
+        const bool is_shift = shifts(n->binary);
+        const Node* b = bare(n->b);
+        const bool number_of = b->op == Op::Constant || (is_address(b) && size == 4);
+        const Node* to = settled(n->a, number_of ? 1 : 2);
+        const Reg by = number_of ? kNoReg : ints(n->b);
+        const Operand o = place(to);
+        Reg result = kNoReg;
+        if (wanted && n->old_value) result = loaded(o, size);
+        if (is_shift) {
+            const int count = static_cast<int>(b->value & 31);
+            if (count != 0) emit(n->binary == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr, o, codegen32::number(count), size);
+        } else {
+            const Operand v = number_of ? leaf(b) : in(by);
+            const bool counts = (n->binary == Op::Add || n->binary == Op::Sub) && v.is_number() && (v.value == 1 || v.value == -1);
+            if (counts) emit((n->binary == Op::Add) == (v.value == 1) ? Mop::Inc : Mop::Dec, o, {}, size);
+            else emit(simple(n->binary), o, v, size);
+        }
+        if (by != kNoReg) release(by);
+        release(o);
+        if (wanted && !n->old_value) result = loaded(o, size);
+        return result;
+    }
+
+    // --- conditions ---
+    void branch(const Node* n, int to, bool when) {
+        switch (n->op) {
+        case Op::Constant: if ((n->value != 0) == when) jump(to); return;
+        case Op::Not: return branch(n->a, to, !when);
+        case Op::AndAnd: case Op::OrOr: {
+            const bool either = n->op == Op::OrOr;
+            if (either == when) {
+                branch(n->a, to, when);
+                return branch(n->b, to, when);
+            }
+            const int skip = labels_++;
+            branch(n->a, skip, !when);
+            branch(n->b, to, when);
+            return label(skip);
+        }
+        case Op::Comma: effects(n->a); return branch(n->b, to, when);
+        case Op::Compare:
+            if (is_float(n->a->type)) return compare_floats(n, to, when);
+            if (is_long(n->a->type)) return compare_pairs(n, to, when);
+            return compare(n, to, when);
+        default: break;
+        }
+        const Condition c = when ? Condition::NotEqual : Condition::Equal;
+        if (is_float(n->type)) {
+            floats(n);
+            raw({0xD9, 0xE4});             // ftst
+            raw({0xDD, 0xD8});             // fstp st(0)
+            --depth_;
+            return on_flags(0x40, when ? Condition::Equal : Condition::NotEqual, to);
+        }
+        if (is_long(n->type)) {
+            const Pair p = pairs(n);
+            emit(Mop::Or, in(p.low), in(p.high));
+            release(p);
+            return jump_if(c, to);
+        }
+        if (n->op == Op::Cast && !is_float(n->a->type) && n->a->type != Type::Record && !is_long(n->a->type) && size_of(n->a->type) <= size_of(n->type)) return branch(n->a, to, when);
+        const int size = size_of(n->type);
+        if (is_place(n)) emit(Mop::Cmp, direct(n->a), codegen32::number(0), size);
+        else {
+            const Reg r = ints(n);
+            emit(Mop::Test, in(r), in(r), size);
+            release(r);
+        }
+        jump_if(c, to);
+    }
+    // The flags of the last comparison of floats: jumps when those of `mask` are as `c` says.
+    void on_flags(int mask_of, Condition c, int to) {
+        if (live_ & bit(EAX)) throw std::logic_error("EAX is not free for the flags");
+        raw({0xDF, 0xE0});                 // fnstsw ax
+        raw({0xF6, 0xC4, static_cast<std::uint8_t>(mask_of)});      // test ah,...
+        jump_if(c, to);
+    }
+    void compare_floats(const Node* n, int to, bool when) {
+        const Node *a = n->a, *b = n->b;
+        Relation r = n->relation;
+        const auto with = [&](const Operand& o, Type t) {
+            raw({static_cast<std::uint8_t>(t == Type::F32 ? 0xD8 : 0xDC)}, o, 3);
+            --depth_;
+        };
+        if (is_float_leaf(b)) {
+            floats(a);
+            with(float_leaf(b), b->type);
+        } else if (is_float_leaf(a)) {
+            floats(b);
+            with(float_leaf(a), a->type);
+            r = codegen16::swapped(r);
+        } else {
+            floats(a);
+            if (can_wait_on_stack(b)) {
+                floats(b);
+                raw({0xDE, 0xD9});         // fcompp: the second with the first
+                depth_ -= 2;
+            } else {
+                const int t = float_aside();
+                floats(b);
+                with(frame(t), Type::F64);
+            }
+            r = codegen16::swapped(r);
+        }
+        int flags = 0x40;
+        bool set = true;
+        switch (r) {
+        case Relation::Equal: break;
+        case Relation::NotEqual: set = false; break;
+        case Relation::Less: flags = 1; break;
+        case Relation::LessEqual: flags = 0x41; break;
+        case Relation::Greater: flags = 0x41; set = false; break;
+        case Relation::GreaterEqual: flags = 1; set = false; break;
+        }
+        on_flags(flags, set == when ? Condition::NotEqual : Condition::Equal, to);
+    }
+    void compare(const Node* n, int to, bool when) {
+        const Node *a = bare(n->a), *b = bare(n->b);
+        const bool with_sign = is_signed(n->a->type);
+        const int size = size_of(n->a->type);
+        Relation r = n->relation;
+        if (a->op == Op::Constant && b->op != Op::Constant) {
+            std::swap(a, b);
+            r = codegen16::swapped(r);
+        }
+        if (is_leaf(b)) {
+            if (is_place(a) && leaf(b).is_immediate()) emit(Mop::Cmp, direct(a->a), leaf(b), size);
+            else {
+                const Reg x = ints(a);
+                emit(Mop::Cmp, in(x), leaf(b), size);
+                release(x);
+            }
+        } else {
+            const Reg x = ints(a);
+            if (can_wait(b, 0)) {
+                const Reg y = ints(b);
+                emit(Mop::Cmp, in(x), in(y), size);
+                release(y);
+                release(x);
+            } else {
+                const int t = temporary(4);
+                emit(Mop::Mov, frame(t), in(x));
+                release(x);
+                const Reg y = ints(b);
+                emit(Mop::Cmp, frame(t), in(y), size);
+                release(y);
+            }
+        }
+        jump_if(condition_of(when ? r : codegen16::opposite(r), with_sign), to);
+    }
+    void compare_pairs(const Node* n, int to, bool when) {
+        const Node *a = n->a, *b = n->b;
+        Relation r = n->relation;
+        if (is_leaf(a) && !is_leaf(b)) {
+            std::swap(a, b);
+            r = codegen16::swapped(r);
+        }
+        Pair x = pairs(a), y;
+        Operand low, high;
+        if (is_leaf(b)) {
+            low = leaf(b);
+            high = leaf(b, true);
+        } else if (can_wait(b, 0)) {
+            y = pairs(b);
+            low = in(y.low);
+            high = in(y.high);
+        } else {
+            const int t = aside(x);
+            x = pairs(b);
+            r = codegen16::swapped(r);
+            low = frame(t);
+            high = frame(t + 4);
+        }
+        const int skip = labels_++;
+        const int yes = when ? to : skip, no = when ? skip : to;
+        emit(Mop::Cmp, in(x.high), high);
+        if (r == Relation::Equal || r == Relation::NotEqual) {
+            jump_if(Condition::NotEqual, r == Relation::Equal ? no : yes);
+            emit(Mop::Cmp, in(x.low), low);
+            jump_if(Condition::Equal, r == Relation::Equal ? yes : no);
+            jump(r == Relation::Equal ? no : yes);
+        } else {
+            const bool less = r == Relation::Less || r == Relation::LessEqual;
+            jump_if(condition_of(Relation::Less, is_signed(a->type)), less ? yes : no);
+            jump_if(condition_of(Relation::Greater, is_signed(a->type)), less ? no : yes);
+            emit(Mop::Cmp, in(x.low), low);
+            jump_if(condition_of(r, false), yes);
+            jump(no);
+        }
+        release(x);
+        if (y.low != kNoReg) release(y);
+        label(skip);
+    }
+
+    // --- calls ---
+    static bool in_a_register(const Node* n) { return !is_float(n->type) && !is_long(n->type) && n->type != Type::Record; }
+    static int bytes_of(const Node* n) { return n->type == Type::Record ? (n->size + 3) & ~3 : std::max(size_of(n->type), 4); }
+    // Pushed; the bytes that takes.
+    int push(const Node* n) {
+        const int bytes = bytes_of(n);
+        if (n->type == Type::Record) {
+            const Reg from = record(n);
+            if (bytes <= 16 && n->size == bytes) {
+                for (int at = bytes - 4; at >= 0; at -= 4) {
+                    if (f_.optimize && f_.favour_size) {
+                        emit(Mop::Push, memory(from, at));
+                        continue;
+                    }
+                    const Reg r = loaded(memory(from, at));
+                    emit(Mop::Push, in(r));
+                    release(r);
+                }
+                release(from);
+                return bytes;
+            }
+            emit(Mop::Mov, in(ESI), in(from));
+            release(from);
+            if (bytes >= kPage) {      // (each page of the stack is touched in its order)
+                emit(Mop::Mov, in(EAX), codegen32::number(bytes));
+                call("_alloca_probe", -bytes);
+            } else emit(Mop::Sub, in(ESP), codegen32::number(bytes));
+            emit(Mop::Mov, in(EDI), in(ESP));
+            string_copy(n->size);
+            return bytes;
+        }
+        if (is_long(n->type)) {
+            if (n->op == Op::Constant) {
+                emit(Mop::Push, leaf(n, true));
+                emit(Mop::Push, leaf(n));
+                return bytes;
+            }
+            const Pair p = pairs(n);
+            emit(Mop::Push, in(p.high));
+            emit(Mop::Push, in(p.low));
+            release(p);
+            return bytes;
+        }
+        if (is_float(n->type)) {
+            if (is_float_leaf(n)) {
+                const Operand o = float_leaf(n);
+                for (int at = bytes - 4; at >= 0; at -= 4) {
+                    const Reg r = loaded(above(o, at));
+                    emit(Mop::Push, in(r));
+                    release(r);
+                }
+                return bytes;
+            }
+            floats(n);
+            emit(Mop::Sub, in(ESP), codegen32::number(bytes));
+            store_float(memory(ESP, 0), n->type, true);
+            return bytes;
+        }
+        if (const Node* b = bare(n); b->op == Op::Constant || is_address(b)) {
+            emit(Mop::Push, leaf(b));
+            return bytes;
+        }
+        const Reg r = ints(n);
+        emit(Mop::Push, in(r));
+        release(r);
+        return bytes;
+    }
+    static bool moves_stack(const Node* n) {
+        if (n == nullptr) return false;
+        return n->op == Op::Alloca || moves_stack(n->a) || moves_stack(n->b) || moves_stack(n->c) || std::ranges::any_of(n->arguments, [](const Node* a) { return moves_stack(a); });
+    }
+    // The value of an argument kept in the frame, as a node that loads it.
+    Node* kept(const Node* n) {
+        const int t = temporary(std::max(size_of(n->type), 4));
+        Node* at = f_.make(Op::LocalAddress, Type::U32);
+        at->value = t;
+        assign(f_.make(Op::Assign, n->type, at, const_cast<Node*>(n)), false);
+        return f_.make(Op::Load, n->type, at);
+    }
+
+    // Called; the result is in its registers. For a record: where it is in the frame, or 0 when EAX says it.
+    int calls(const Node* n) {
+        nothing_is_live();
+        std::vector<Node*> arguments = n->arguments;
+        for (Node*& a : arguments)
+            if (moves_stack(a) && a->type != Type::Record) a = kept(a);
+        if (n->op == Op::InPlace) return in_place_code(n, arguments);
+        Node* function = n->a;
+        const bool named = function->op == Op::GlobalAddress;
+        if (!named && !is_place(function)) function = kept(function);
+        std::vector<std::size_t> passed;      // the first of them in ECX, the second in EDX
+        for (std::size_t i = 0; i < arguments.size() && passed.size() < (n->fastcall ? 2U : n->this_in_ecx ? 1U : 0U); ++i) {
+            if (in_a_register(arguments[i])) passed.push_back(i);
+            else if (n->this_in_ecx) break;
+        }
+        int bytes = 0;
+        for (std::size_t i = arguments.size(); i-- > 0;)
+            if (std::ranges::find(passed, i) == passed.end()) bytes += push(arguments[i]);
+        int place_of = 0;
+        const bool by_place = n->type == Type::Record && (n->value != 0 || !in_registers(n->size));      // (value: C++, always by its place)
+        if (n->type == Type::Record) place_of = lasting(n->size);
+        if (by_place) {
+            const Reg r = take();
+            emit(Mop::Lea, in(r), frame(place_of));
+            emit(Mop::Push, in(r));
+            release(r);
+            bytes += 4;
+        }
+        if (passed.size() == 2) {
+            const Node* first = arguments[passed[0]];
+            if (loses(first)) first = kept(first);
+            move_to(EDX, ints(arguments[passed[1]]));
+            move_to(ECX, ints(first));
+        } else if (passed.size() == 1) move_to(ECX, ints(arguments[passed[0]]));
+        live_ = 0;
+        if (named) call(function->symbol, n->callee_pops ? bytes : 0);
+        else emit(Mop::CallThrough, direct(function->a)).pushed = n->callee_pops ? bytes : 0;
+        if (!n->callee_pops) take_off(bytes);
+        if (n->type != Type::Record || by_place) return 0;
+        store_result(place_of, n->size);
+        return place_of;
+    }
+    // (a record that was returned is there until the function ends: its address may be used later in the statement)
+    int lasting(int size) { return room(size); }
+    void take_off(int bytes) { if (bytes != 0) emit(Mop::Add, in(ESP), codegen32::number(bytes)); }
+    void store_result(int at, int size) {
+        emit(Mop::Mov, frame(at), in(EAX), std::min(size, 4));
+        if (size == 8) emit(Mop::Mov, frame(at + 4), in(EDX));
+    }
+
+    int in_place_code(const Node* n, const std::vector<Node*>& given) {
+        const InPlaceCode& c = *n->code;
+        saves_all_ = true;
+        std::vector<Node*> arguments = given;
+        for (std::size_t i = 0; i < arguments.size(); ++i)
+            if (i < c.arguments.size() && c.arguments[i] != 0 && !is_leaf(arguments[i])) arguments[i] = kept(arguments[i]);
+        int bytes = 0;
+        for (std::size_t i = arguments.size(); i-- > 0;)
+            if (i >= c.arguments.size() || c.arguments[i] == 0) bytes += push(arguments[i]);
+        for (std::size_t i = 0; i < arguments.size() && i < c.arguments.size(); ++i) {
+            bool high = false;
+            for (const Reg r : {EAX, EBX, ECX, EDX, ESI, EDI}) {      // (the low half of 8 bytes in the first)
+                if (!(c.arguments[i] & bit(r))) continue;
+                const Operand o = leaf(arguments[i], high);
+                const int size = size_of(arguments[i]->type);
+                if (o.is_memory() && size < 4) emit(is_signed(arguments[i]->type) ? Mop::MovSign : Mop::MovZero, in(r), o, size);
+                else emit(Mop::Mov, in(r), o);
+                high = true;
+            }
+        }
+        std::size_t start = 0;
+        const auto piece = [&](std::size_t end) {
+            if (end == start) return;
+            Ins& i = emit(Mop::Raw);
+            i.bytes.assign(c.bytes.begin() + static_cast<std::ptrdiff_t>(start), c.bytes.begin() + static_cast<std::ptrdiff_t>(end));
+            for (const InPlaceCode::Patch& p : c.patches)
+                if (p.at >= start && p.at < end) i.patches.push_back({p.at - start, p.relative, p.symbol, p.plus + (p.local >= 0 ? offsets_[static_cast<std::size_t>(p.local)] : 0), p.label});
+            start = end;
+        };
+        for (const InPlaceCode::Label& l : c.labels) {
+            piece(l.at);
+            label(l.label);
+        }
+        piece(c.bytes.size());
+        if (c.result != 0 && c.result != bit(EAX) && std::popcount(static_cast<unsigned>(c.result)) == 1 && in_a_register(n))
+            emit(Mop::Mov, in(EAX), in(static_cast<Reg>(std::countr_zero(static_cast<unsigned>(c.result)))));
+        if (c.caller_pops) take_off(bytes);
+        if (n->type != Type::Record) return 0;
+        const int t = lasting(n->size);
+        store_result(t, std::min(n->size, 8));
+        return t;
+    }
+
+    // --- statements ---
+    // An expression for what it does.
+    void effects(const Node* n) {
+        switch (n->op) {
+        case Op::Constant: case Op::Number: case Op::LocalAddress: case Op::GlobalAddress: case Op::ThreadAddress: return;
+        case Op::Comma: effects(n->a); return effects(n->b);
+        case Op::Cast: return effects(n->a);
+        case Op::Assign: assign(n, false); return;
+        case Op::Update: update(n, false); return;
+        case Op::Choose: {
+            const int other = labels_++, end = labels_++;
+            branch(n->a, other, false);
+            effects(n->b);
+            jump(end);
+            label(other);
+            effects(n->c);
+            return label(end);
+        }
+        case Op::AndAnd: case Op::OrOr: {
+            const int end = labels_++;
+            branch(n->a, end, n->op == Op::OrOr);
+            effects(n->b);
+            return label(end);
+        }
+        case Op::Call: case Op::InPlace:
+            calls(n);
+            if (is_float(n->type)) raw({0xDD, 0xD8});
+            return;
+        default: break;
+        }
+        if (n->type == Type::Record) release(record(n));
+        else if (is_float(n->type)) {
+            floats(n);
+            raw({0xDD, 0xD8});
+            --depth_;
+        } else if (is_long(n->type)) release(pairs(n));
+        else release(ints(n));
+    }
+
+    void result(const Node* n) {
+        if (f_.result == Type::Void) return effects(n);
+        if (f_.result == Type::Record) {
+            const Reg from = record(n);
+            if (by_pointer()) {
+                copy_bytes(loaded(result_place_), from, f_.result_size);
+                emit(Mop::Mov, in(EAX), result_place_);
+                return;
+            }
+            if (f_.result_size == 8) {
+                const Pair p = move_to_result(loaded_pair(memory(from, 0)));
+                return release(p);
+            }
+            release(from);
+            emit(Mop::Mov, in(EAX), memory(from, 0), f_.result_size);
+        } else if (is_float(f_.result)) {
+            floats(n);
+            --depth_;
+        } else if (is_long(f_.result)) release(move_to_result(pairs(n)));
+        else release(move_to(EAX, ints(n)));
+    }
+    void return_of(const Step& s) {
+        if (s.value != nullptr) result(s.value);
+        if (s.unwinds) {
+            const bool there = s.value != nullptr && f_.result != Type::Void && !(f_.result == Type::Record && by_pointer());
+            const bool eight = is_long(f_.result) || (f_.result == Type::Record && f_.result_size == 8);
+            const int t = there || s.value != nullptr ? temporary(8) : 0;
+            if (there && is_float(f_.result)) raw({0xDD}, frame(t), 3);
+            else if (t != 0) {
+                emit(Mop::Mov, frame(t), in(EAX));
+                if (eight) emit(Mop::Mov, frame(t + 4), in(EDX));
+            }
+            unwind(-1);
+            if (there && is_float(f_.result)) raw({0xDD}, frame(t), 0);
+            else if (t != 0) {
+                emit(Mop::Mov, in(EAX), frame(t));
+                if (eight) emit(Mop::Mov, in(EDX), frame(t + 4));
+            }
+        }
+        jump(exit_);
+    }
+    void unwind(int to) {
+        if (std::ranges::none_of(f_.scopes, &Scope::is_finally)) {
+            emit(Mop::Mov, frame(kScope), codegen32::number(to));
+            return;
+        }
+        emit(Mop::Push, codegen32::number(to));
+        emit(Mop::Lea, in(EAX), frame(kPrevious));
+        emit(Mop::Push, in(EAX));
+        call("_local_unwind2");
+        take_off(8);
+    }
+
+    void through_table(Reg r, const Search& k) {
+        if (k.number != 0) emit(Mop::Sub, in(r), codegen32::number(k.number));
+        const std::size_t count = k.places.empty() ? k.targets.size() : k.places.size();
+        emit(Mop::Cmp, in(r), codegen32::number(static_cast<std::int32_t>(count - 1)));
+        jump_if(Condition::Above, k.label);
+        const int table = tables_++;
+        Reg by = r;
+        if (!k.places.empty()) {
+            by = take();
+            emit(Mop::Xor, in(by), in(by));
+            emit(Mop::Mov, in(by), memory(r, 0, bytes_of_table(table)), 1);
+        }
+        Operand at;
+        at.kind = Operand::Kind::Memory;
+        at.index = by;
+        at.scale = 4;
+        at.symbol = addresses_of_table(table);
+        Ins& i = emit(Mop::JumpTable, at);
+        i.label = table;
+        i.targets = k.targets;
+        i.places = k.places;
+        if (by != r) release(by);
+    }
+    void choose_case(const Step& s) {
+        const int skip = labels_++;
+        const int otherwise = s.label >= 0 ? s.label : skip;
+        if (is_long(s.value->type)) {
+            const Pair p = pairs(s.value);
+            for (const Case& c : s.cases) {
+                const int next = labels_++;
+                emit(Mop::Cmp, in(p.low), codegen32::number(static_cast<std::int32_t>(c.value)));
+                jump_if(Condition::NotEqual, next);
+                emit(Mop::Cmp, in(p.high), codegen32::number(static_cast<std::int32_t>(c.value >> 32)));
+                jump_if(Condition::Equal, c.label);
+                label(next);
+            }
+            release(p);
+            jump(otherwise);
+            return label(skip);
+        }
+        const Reg r = ints(s.value);
+        std::vector<codegen16::Case> cases;
+        for (const Case& c : s.cases) cases.push_back({static_cast<std::uint32_t>(c.value), c.label});
+        if (cases.empty()) jump(otherwise);
+        else
+            for (const Search& k : plan_switch(cases, otherwise, is_signed(s.value->type), f_.favour_size, labels_)) switch (k.kind) {
+                case Search::Kind::Compare: emit(Mop::Cmp, in(r), codegen32::number(k.number)); break;
+                case Search::Kind::JumpIf: jump_if(k.condition, k.label); break;
+                case Search::Kind::Jump: jump(k.label); break;
+                case Search::Kind::Label: label(k.label); break;
+                case Search::Kind::Table: through_table(r, k); break;
+                }
+        release(r);
+        label(skip);
+    }
+
+    void statement(const Step& s) {
+        const auto scope = static_cast<std::size_t>(s.label);
+        switch (s.kind) {
+        case Step::Kind::Evaluate: effects(s.value); break;
+        case Step::Kind::Label: label(s.label); break;
+        case Step::Kind::Jump: jump(s.label); break;
+        case Step::Kind::Branch: branch(s.value, s.label, s.when); break;
+        case Step::Kind::Switch: choose_case(s); break;
+        case Step::Kind::Return: return_of(s); break;
+        case Step::Kind::SetScope: emit(Mop::Mov, frame(kScope), codegen32::number(s.label)); break;
+        case Step::Kind::Unwind: unwind(s.label); break;
+        case Step::Kind::Filter:
+            label(filters_.at(scope));
+            emit(Mop::Mov, in(EAX), frame(kPointers));
+            emit(Mop::Mov, in(EAX), memory(EAX, 0));
+            emit(Mop::Mov, in(EAX), memory(EAX, 0));
+            emit(Mop::Mov, frame(code_of(s.label)), in(EAX));
+            break;
+        case Step::Kind::FilterEnd:
+            release(move_to(EAX, ints(s.value)));
+            emit(Mop::Return);
+            label(handlers_.at(scope));
+            emit(Mop::Mov, in(ESP), frame(kStack));
+            break;
+        case Step::Kind::Finally:
+            ends_.push_back(labels_++);
+            emit(Mop::CallLabel).label = handlers_.at(scope);
+            jump(ends_.back());
+            label(handlers_.at(scope));
+            break;
+        case Step::Kind::EndFinally:
+            emit(Mop::Return);
+            label(ends_.back());
+            ends_.pop_back();
+            break;
+        }
+        nothing_is_live();
+        if (depth_ != 0) throw std::logic_error("a float is left on the stack");
+        for (Waiting& w : waiting_) w.taken = false;
+    }
+
+    struct Waiting {
+        int size, offset;
+        bool taken;
+    };
+
+    Function& f_;
+    std::vector<Ins> code_;
+    int labels_;
+    int exit_ = 0;
+    int tables_ = 0;
+    RegSet live_ = 0, used_ = 0;
+    int depth_ = 0;                    // the floats on the processor's stack
+    int size_ = 0;                     // of the frame
+    std::vector<int> offsets_;         // of each local from EBP
+    std::vector<Waiting> waiting_;
+    Operand result_place_;             // where the address is that a record goes to
+    bool saves_all_ = false, moves_stack_ = false, framed_ = true;
+    std::vector<int> filters_, handlers_, codes_, ends_;
+};
+
+}  // namespace
+
+Result generate(Function& function, std::string* steps) { return Generator(function).run(steps); }
+
+}  // namespace cb::build::codegen32::whole

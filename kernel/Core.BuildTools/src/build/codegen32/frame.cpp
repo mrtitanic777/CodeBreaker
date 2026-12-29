@@ -4,6 +4,8 @@
 #include <array>
 #include <stdexcept>
 
+#include "build/codegen32/lower.hpp"
+
 namespace cb::build::codegen32 {
 
 namespace {
@@ -65,6 +67,7 @@ void add_entry_and_exit(Unit& u) {
         put(Mop::Push, in(EBP));
         put(Mop::Mov, in(EBP), in(ESP));
     }
+    if (room >= 4096) throw NotYet("a frame of more than a page");      // (__chkstk: whole.cpp)
     if (room != 0) put(Mop::Sub, in(ESP), number(room));
     for (const Reg r : kKept)
         if (written & bit(r)) {

@@ -27,6 +27,7 @@ typedef struct  try_table_back_handles {
 struct CgenState {
     local_vars *LocalVarList;
     label_handle *CGLabelHandles;
+    void *OwnDebug;     // own_debug_386.cpp
     TREEPTR FirstNode;
     TREEPTR LastNode;
     OPNODE *FuncNodePtr;

@@ -12,7 +12,7 @@ struct BackRun;
 namespace cb::build::codegen32 {
 
 struct ObjectName {
-    enum class Kind : unsigned char { Symbol, Text };
+    enum class Kind : unsigned char { Symbol, Text, Thread };      // (Thread: a symbol's place in the thread's data)
     Kind kind = Kind::Symbol;
     void* symbol = nullptr;       // Symbol: the front end's handle
     bck_info* label = nullptr;    // Text: a string's
@@ -22,4 +22,5 @@ struct ObjectName {
 }  // namespace cb::build::codegen32
 
 // The function's code put into the object file. `names[n]` is SymbolId n + 1.
-void write_own_code(BackRun& back, void* function, const cb::build::codegen16::MachineCode& code, const std::vector<cb::build::codegen32::ObjectName>& names);
+// Gives where in its section it is.
+unsigned write_own_code(BackRun& back, void* function, const cb::build::codegen16::MachineCode& code, const std::vector<cb::build::codegen32::ObjectName>& names);

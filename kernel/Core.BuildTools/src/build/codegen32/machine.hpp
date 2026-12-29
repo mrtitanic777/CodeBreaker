@@ -47,6 +47,8 @@ enum class Mop : std::uint8_t {
     MakeFrame, DropFrame,    // push ebp; mov ebp,esp / mov esp,ebp (with `size` 1), pop ebp
     Pop,
     Nothing,
+    CallLabel,        // of the function's own code at `label`
+    Raw,              // `bytes`, then the operand a with `extension` in the place of its register
 };
 
 enum class Condition : std::uint8_t {
@@ -88,6 +90,16 @@ struct Ins {
     SymbolId symbol = 0;            // Call
     RegSet takes = 0;               // Call: the registers it is given values in; Return: those the result is in
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
+    std::vector<std::uint8_t> bytes;    // Raw
+    struct Patch {                  // ... 4 of them: a number, or an address of `symbol`, `relative` to the byte behind it
+        std::size_t at = 0;
+        bool relative = false;
+        SymbolId symbol = 0;
+        std::int32_t plus = 0;
+        int label = -1;             // or the distance to this label
+    };
+    std::vector<Patch> patches;
+    int extension = 0;
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
 };
 
@@ -110,8 +122,8 @@ void each_target(I& i, F&& f) {
 }
 
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
-// `even_tables`: its tables of jumps are at addresses in fours.
-MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables);
+// `even_tables`: its tables of jumps are at addresses in fours. `places`: where each label is.
+MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places = nullptr);
 
 // The code as text, a line for each instruction: for finding faults.
 std::string text_of(const std::vector<Ins>& code);

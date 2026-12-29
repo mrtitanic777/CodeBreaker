@@ -46,6 +46,11 @@ void put_fixup( BackRun& back, cg_sym_handle function, const Fixup& f, const std
         return;
     }
     const cg_sym_handle symbol = static_cast<cg_sym_handle>( name.symbol );
+    if( name.kind == ObjectName::Kind::Thread ) {
+        OutImport( back, symbol, F_OFFSET | F_TLS, false );
+        OutDataLong( back, static_cast<uint_32>( f.plus ) );
+        return;
+    }
     if( !UseImportForm( back, FEAttr( *back.front, symbol ) ) ) {
         put_label_fixup( back, FEBack( *back.front, symbol )->lbl, FESegID( *back.front, symbol ), f );
         return;
@@ -56,7 +61,7 @@ void put_fixup( BackRun& back, cg_sym_handle function, const Fixup& f, const std
 
 }  // namespace
 
-void write_own_code( BackRun& back, void* function, const MachineCode& code, const std::vector<ObjectName>& names )
+unsigned write_own_code( BackRun& back, void* function, const MachineCode& code, const std::vector<ObjectName>& names )
 {
     const cg_sym_handle self = static_cast<cg_sym_handle>( function );
     FlushQueue( back );
@@ -65,6 +70,7 @@ void write_own_code( BackRun& back, void* function, const MachineCode& code, con
     TellOptimizerByPassed( back );
     SetUpObj( back, false );
     OutLabel( back, FEBack( *back.front, self )->lbl );
+    const unsigned start = static_cast<unsigned>( AskLocation( back ) );
     std::vector<Fixup> fixups = code.fixups;
     std::sort( fixups.begin(), fixups.end(), []( const Fixup& a, const Fixup& b ) { return( a.at < b.at ); } );
     std::size_t at = 0;
@@ -83,11 +89,14 @@ void write_own_code( BackRun& back, void* function, const MachineCode& code, con
         at += 4;
     }
     plain( code.bytes.size() );
-    for( std::size_t n = code.bytes.size(); n % 4 != 0; ++n ) {      // the next function starts at an address in fours
+    // the next function starts at an address in sixteens (/O2), or behind this one (/O1)
+    const std::size_t even = IsTargetModel( back, CGSW_X86_MSVC_SIZE ) ? 1 : IsModel( back, CGSW_GEN_NO_OPTIMIZATION ) ? 4 : 16;
+    for( std::size_t n = code.bytes.size(); n % even != 0; ++n ) {
         const byte nop = 0x90;
         SetUpObj( back, false );
         OutDBytes( back, 1, &nop );
     }
     TellByPassOver( back );
     SetOP( back, old );
+    return( start );
 }

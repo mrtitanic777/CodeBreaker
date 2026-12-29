@@ -171,11 +171,13 @@ comparisons.c	/O2 /Gz	test_high_bit
 floats.c	/O1 /Gz	real_sub
 floats.c	/O1 /Gz	real_mul
 floats.c	/O1 /Gz	real_div
+floats.c	/O1 /Gz	real_to_int
 floats.c	/O1 /Gz	real_negate
 floats.c	/O1 /Gz	real_set_short
 floats.c	/O2 /Gz	real_sub
 floats.c	/O2 /Gz	real_mul
 floats.c	/O2 /Gz	real_div
+floats.c	/O2 /Gz	real_to_int
 floats.c	/O2 /Gz	real_negate
 floats.c	/O2 /Gz	real_set_short
 loops.c	/O1 /Gz	sum_to
@@ -365,6 +367,7 @@ records.c	/O2 /Gz	point_by_value
 records.c	/O2 /Gz	mixed_kind
 records.c	/O2 /Gz	mixed_size
 records.c	/O2 /Gz	list_length
+records.c	/O2 /Gz	bits_set_a
 records.c	/O2 /Gz	element
 records.c	/O2 /Gz	element_next
 records.c	/O2 /Gz	element_word
@@ -542,10 +545,13 @@ volatile.c	/O2 /Gz	v33
 volatile.c	/O2 /Gz	v35
 volatile.c	/O2 /Gz	v37
 volatile.c	/O2 /Gz	v38
+wide.c	/O1 /Gz	wide_negate
 wide.c	/O1 /Gz	wide_of
 wide.c	/O1 /Gz	wide_low
 wide.c	/O1 /Gz	wide_global
 wide.c	/O1 /Gz	wide_global_next
+wide.c	/O2 /Gz	wide_sub
+wide.c	/O2 /Gz	wide_negate
 wide.c	/O2 /Gz	wide_of
 wide.c	/O2 /Gz	wide_low
 wide.c	/O2 /Gz	wide_global

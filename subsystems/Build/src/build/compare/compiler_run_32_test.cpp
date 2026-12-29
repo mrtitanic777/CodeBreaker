@@ -62,3 +62,35 @@ CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {
         CB_CHECK_EQ(said.not_judged, std::string());
     }
 });
+
+// What the optimizing generator leaves to the one that takes every function (build/codegen32/whole.hpp): records as values, floats, numbers of 8 bytes,
+// bit fields; /Od is all its own.
+CB_TEST("build.compare.compiler_run_32.every_function", [] {
+    RandomFunctions program;
+    program.source =
+        "struct s3 { char c[3]; }; struct s8 { int a, b; }; struct s20 { int v[5]; }; struct bits { int a : 3; unsigned b : 7; int c : 11; unsigned d : 11; };\n"
+        "static struct s3 r3(struct s3 a, int k) { a.c[1] += k; return a; }\n"
+        "static struct s8 r8(int a, struct s8 b) { b.a -= a; return b; }\n"
+        "static struct s20 r20(struct s20 a, struct s20 *b, int i) { a.v[i & 3] = b->v[(i + 1) & 3] + i; return a; }\n"
+        "void f0(struct s3 *p, int k) { p[1] = r3(p[0], k); p[2] = p[3] = p[1]; }\n"
+        "int f1(struct s8 *p, int k) { p[0] = r8(k, p[1]); return p[0].a ^ r8(3, r8(k, p[2])).b; }\n"
+        "int f2(struct s20 *p, int k) { struct s20 t; t = r20(p[0], p + 1, k); p[1] = k & 1 ? t : p[0]; return r20(t, p, 2).v[2]; }\n"
+        "int f3(struct bits *p, int k) { int r = (p->a += k, p->a); p->b = k; p->c -= p->a; p->d ^= p->b << 3; return r + p->c++ + (p->a ? p->b : p->d); }\n"
+        "int f4(double *p, int k) { p[0] = k; p[1] = p[0] * 1.5 - k / (p[0] + 2); p[2] = -(p[1] - p[0] * (p[1] + k)); return (p[1] < p[2]) + 2 * (p[1] >= p[0]) + 4 * (p[0] == k) + (p[2] ? 8 : 16); }\n"
+        "int f5(float *p, int k) { p[0] = (float)k; p[1] = p[0] / 4; p[1] += k; return p[1] != p[0] || !p[0]; }\n"
+        "long long f6(long long *p, int k) { p[1] = p[0] + k; p[1] -= p[2]++; p[2] = -p[1] ^ (unsigned)k; return p[1] > p[2] ? p[1] | k : ~p[2]; }\n"
+        "int f7(int a, int b) { switch (a & 7) { case 0: return b; case 1: b += 3; case 2: return b * 5; case 4: return 9; case 5: return b / 7; case 6: return b % 9; } return a && b || a > 100; }\n";
+    constexpr std::uint32_t kAt = 0x20060;
+    for (int f = 0; f <= 7; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.result = f == 0 ? 0 : f == 6 ? 8 : 4;
+        made.parameters = 2;
+        for (const std::uint32_t k : {0U, 1U, 5U, 0xFFFFFFFDU, 1000U}) program.calls.push_back({f, {f == 7 ? k : kAt, f == 7 ? k + 77 : k}});
+    }
+    for (const std::string_view switches : {"/Od", "/O1", "/O2"}) {
+        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        CB_CHECK_EQ(said.differs, std::string());
+        CB_CHECK_EQ(said.not_judged, std::string());
+    }
+});

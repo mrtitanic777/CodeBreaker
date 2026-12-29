@@ -294,3 +294,6 @@ asm/asmrun.cpp
 support/supportrun.cpp
 front/output/own_code_386.cpp
 codegen/object/own_object_386.cpp
+front/output/own_code_386_whole.cpp
+front/output/own_debug_386.cpp
+owl/owlines.cpp

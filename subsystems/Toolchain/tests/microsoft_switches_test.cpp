@@ -26,7 +26,7 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
 
 CB_TEST("toolchain.microsoft_switches.32_bit", [] {
     using V = std::vector<std::string>;
-    const V base = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99"};
+    const V base = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=900"};
     auto with = [&](V extra) {
         V v = base;
         v.insert(v.end(), extra.begin(), extra.end());
@@ -35,4 +35,7 @@ CB_TEST("toolchain.microsoft_switches.32_bit", [] {
     CB_CHECK((compiler_arguments_32("") == with({"-ecc", "-zmsc"})));
     CB_CHECK((compiler_arguments_32("/O2 /Gz") == with({"-s", "-oilr", "-ecd", "-zmsc"})));
     CB_CHECK((compiler_arguments_32("/O1 /Gr") == with({"-s", "-oilr", "-ecf", "-zmss"})));   // (for size)
+    CB_CHECK((compiler_arguments_32("/Z7 /Oy- /Op /Zp2") == with({"-d1+", "-of+", "-op", "-zp2", "-ecc", "-zmsc"})));
+    const V fourth = compiler_arguments_32("/G4 /J");
+    CB_CHECK(fourth[5] == "-4s" && fourth[6] == "-ei");   // (/J: a char has no sign)
 });

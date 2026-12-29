@@ -115,6 +115,24 @@ CB_TEST("build.x86cc.a_stdcall_name_counts_a_hundred_bytes_of_arguments", [] {
     CB_CHECK(object.find("_g@108") != std::string::npos);
 });
 
+// CodeView 4 in the object: symbols and types of the function, its parameter, its variable and the program's.
+CB_TEST("build.x86cc.debug_information_of_32_bit_code_is_codeview", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::work_path("near32-test/debug");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "struct pt { int x; };\nstruct pt where;\nint f(struct pt *p)\n{\n    int kept = p->x;\n    return kept;\n}\n");
+    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-zl", "-eoc", "-j", "-od", "-d1+", "-ecc", "-zmsc", "t.c"}, folder).exit_code, 0);
+    const std::string object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    CB_CHECK(object.find(".debug$S") != std::string::npos);
+    CB_CHECK(object.find(".debug$T") != std::string::npos);
+    CB_CHECK(holds(object, {0x05, 0x02, 0, 0, 0, 0}));                                                          // the function
+    CB_CHECK(holds(object, {0x00, 0x02, 0x08, 0, 0, 0, 0x02, 0x10, 0x01, 'p'}));                                // p: [ebp+8]
+    CB_CHECK(holds(object, {0x00, 0x02, 0xFC, 0xFF, 0xFF, 0xFF, 0x74, 0x00, 0x04, 'k', 'e', 'p', 't'}));        // kept: [ebp-4], an int
+    CB_CHECK(holds(object, {0, 0, 0, 0, 0, 0, 0x04, 0x00, 0x02, 'p', 't'}));                                     // the record: 4 bytes
+});
+
 // (OpenWatcom's own compiler had both wrong: a caller lost what it kept in EBX, ESI and EDI when an exception was caught, and an exception in a handler came
 // back to that handler for ever)
 CB_TEST("build.x86cc.a_caught_exception_keeps_the_callers_registers_and_leaves_its_try", [] {
