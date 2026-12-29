@@ -143,6 +143,7 @@ struct Built {
     std::string data_error;
     bool is_data_misplaced = false;                    // the image has its data, but not where the code expects it (data_error says how)
     std::vector<std::string> left_out;                 // other pieces that could not be made: what, and why; the module is linked without them
+    std::string checked_without;                       // what the check of its functions had to do without (Services::checks_lack)
     std::size_t lost_addresses = 0;                    // address constants in functions that could not be placed
     std::optional<resources::Rebuilt> resources;       // of writing and compiling them
     std::string entry;
@@ -384,6 +385,8 @@ struct Services {
     // Everything the gate's verdicts depend on besides the module and the function (the checker, the emulators, the explorers
     // and their limits), as text: a verdict is kept by it.
     std::function<std::string()> gate_stamp;
+    // What the checks of a module's functions, 16-bit or 32-bit ones, have to do without on this machine; empty: nothing.
+    std::function<std::string(bool is_16)> checks_lack;
 
     // ---- running
     // A build made in a process of its own (several modules at once): the Built it made, or nullopt when processes cannot be started.

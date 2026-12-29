@@ -38,7 +38,7 @@ std::string origins_of_code(const Built& b) {
     return out;
 }
 
-// What the image lacks although it was linked, a line for each: a build without its data is no success, whatever its size and exports are.
+// What the image lacks although it was linked, or the check of it, a line for each: a build without its data is no success, whatever its size and exports are.
 std::vector<std::string> lacks_of(const Built& b) {
     std::vector<std::string> out;
     if (!b.data_error.empty()) out.push_back(std::string(b.is_data_misplaced ? "  ITS DATA IS NOT IN ITS PLACE: " : "  WITHOUT ITS DATA: ") + b.data_error);
@@ -47,6 +47,7 @@ std::vector<std::string> lacks_of(const Built& b) {
     std::vector<std::string> functions(b.absent.begin(), b.absent.end());
     for (const auto& [name, why] : b.rejected) functions.push_back(name);
     if (!functions.empty()) out.push_back(std::format("  WITHOUT {} OF ITS FUNCTIONS (stand-ins do nothing in their place): {}", functions.size(), first_of(functions, 6)));
+    if (!b.checked_without.empty()) out.push_back("  CHECKED WITHOUT " + b.checked_without + ": functions may be kept as C that the full check refuses");
     return out;
 }
 
