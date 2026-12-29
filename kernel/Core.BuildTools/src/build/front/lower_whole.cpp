@@ -316,6 +316,7 @@ private:
         default: break;
         }
         // A place whose value nobody wants: it is read all the same when it is volatile.
+        if (!is_used && (e->type->kind == TypeKind::Array || e->type->is_function())) return address(e);
         if (!is_used && e->is_lvalue) return e->type.qualifiers.is_volatile || !e->type->is_scalar() ? load(address(e), e->type) : address(e);
         throw NotTaken("an expression of another kind");
     }

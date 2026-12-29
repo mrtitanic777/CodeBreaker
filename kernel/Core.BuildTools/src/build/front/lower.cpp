@@ -979,11 +979,30 @@ private:
         return first == nullptr ? n : make(Op::Comma, type, first, n);
     }
 
+    // A place whose value nobody wants, `n;` or `"text";` or `*rows;`: only what is worked out to find it is left, but what is volatile is read.
+    // Null: an operator, which has its own way.
+    Node* unwanted_place(const Expression* e) {
+        switch (e->kind) {
+        case ExpressionKind::Text: return constant(Type16::U16, 0);
+        case ExpressionKind::Reference: case ExpressionKind::Member: break;
+        case ExpressionKind::Unary:
+            if (static_cast<const UnaryExpression*>(e)->op == UnaryOperator::Dereference) break;
+            return nullptr;
+        default: return nullptr;
+        }
+        if (e->type.qualifiers.is_volatile && e->type->is_scalar()) {
+            if (const FieldDeclaration* f = bit_field(e)) return bits_read(*f, e);
+            return load(address(e), type_of(e->type.type), true);
+        }
+        return e->kind == ExpressionKind::Reference ? constant(Type16::U16, 0) : address(e);
+    }
     Node* value(const Expression* e, bool is_used = true) {
         if (target_.is_16() && e->type->is_class()) {
             const auto* a = as<AssignExpression>(e);
             return a != nullptr && !is_used ? assign_value(a, false) : record_address(e);
         }
+        if (!is_used && (e->is_lvalue || e->type->is_function()))
+            if (Node* const n = unwanted_place(e)) return n;
         switch (e->kind) {
         case ExpressionKind::Integer: return constant(type_of(e->type.type), static_cast<const IntegerExpression*>(e)->value);
         case ExpressionKind::Floating: return float_number(type_of(e->type.type), static_cast<const FloatingExpression*>(e)->value);
@@ -1016,9 +1035,6 @@ private:
         }
         default: break;
         }
-        // A place whose value nobody wants, `"text";` or the name of an array: only what is worked out to find it is left.
-        if (!is_used && (e->kind == ExpressionKind::Text || e->kind == ExpressionKind::Reference)) return constant(Type16::U16, 0);
-        if (!is_used && e->is_lvalue) return address(e);
         throw NotTaken("an expression of another kind");
     }
 

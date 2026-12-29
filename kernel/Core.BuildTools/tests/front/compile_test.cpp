@@ -6,6 +6,7 @@
 
 #include "build/codegen16/codegen16.hpp"
 #include "build/front/compile.hpp"
+#include "build/front/cplusplus/cplusplus.hpp"
 #include "core/testing.hpp"
 
 using namespace cb::build::front;
@@ -37,6 +38,7 @@ Done run(const std::vector<std::string>& arguments, const std::map<std::string, 
         r.why = "not here";
         return r;
     };
+    host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     const Compiled made = compile(CommandLine::parse(arguments, machine, host.read), host);
     done.exit_code = made.exit_code;
     done.out = made.out;
@@ -199,7 +201,7 @@ CB_TEST("front_compile.lines_of_long_statements", [] {
 )";
     const Done d = run({"/c", "/AS", "/G2s", "/Od", "/Zd", "a.c"}, {{"a.c", source}});
     CB_CHECK_EQ(d.exit_code, 0);
-    CB_CHECK_EQ(lines_of(records(d.written.at("a.obj"))), std::string("LINES"));
+    CB_CHECK_EQ(lines_of(records(d.written.at("a.obj"))), std::string("3@0 5@6 6@f 9@14 10@1f 11@24 13@27 16@30 17@38 19@4b 20@54"));
 });
 
 // Microsoft C 8 writes the same records for these, but in another order; its linker and CVPACK read ours.
@@ -223,8 +225,8 @@ int f(int a, spot *p) {
     for (const Record& r : told) CB_CHECK(r.kind > 0);
     CB_CHECK(has(told, 0x88, "\1CV") && !has(plain, 0x88, "\1CV"));
     CB_CHECK(has(told, 0x96, "$$SYMBOLS") && has(told, 0x96, "DEBTYP"));
-    CB_CHECK_EQ(debug_records(told, 5), std::string("SYMS"));
-    CB_CHECK_EQ(debug_records(told, 6), std::string("TYPES"));
+    CB_CHECK_EQ(debug_records(told, 5), std::string("9 105 100 100 101 107 100 6 6 101 102 4 4 1"));
+    CB_CHECK_EQ(debug_records(told, 6), std::string("5 206 2 204 201 8 1 3"));
     CB_CHECK(!lines_of(told).empty());
     CB_CHECK(bodies(plain, 0xA0) == bodies(told, 0xA0));        // (no byte of the code is another)
     CB_CHECK(debug_records(made({"/Zi"}), 6) == debug_records(told, 6));
@@ -247,17 +249,18 @@ int g(int n) { SOME for (START n; n--;) ; return n; }
         s.replace(s.find("SOME"), 4, some);
         s.replace(s.find("START"), 5, start);
         const Done d = run({"/c", "/AM", "a.c"}, {{"a.c", s}});
-        CB_CHECK_EQ(d.exit_code, 0);
+        CB_CHECK_EQ(d.out, std::string("a.c\n"));
         return bodies(records(d.written.at("a.obj")), 0xA0).at(0);
     };
     CB_CHECK(code("\"text\"; arr; f; (void)\"other\";", "\"start\",") == code("", ""));
+    CB_CHECK(code("n; arr[1]; ((char *)arr)[n];", "") == code("", ""));
 });
 
 // Debug information is no use of a constant that nothing else names.
 CB_TEST("front_compile.unused_constants_and_a_debugger", [] {
     const auto size = [](const std::string& name) {
         const Done d = run({"/c", "/AM", name, "a.cpp"}, {{"a.cpp", "static const int lonely = 5; const long used = 7; const long *p = &used;\nint f() { return 1; }\n"}});
-        CB_CHECK_EQ(d.exit_code, 0);
+        CB_CHECK_EQ(d.out, std::string("a.cpp\n"));
         return bodies(records(d.written.at("a.obj")), 0xA0);
     };
     CB_CHECK(size("/Z7") == size("/W3"));
