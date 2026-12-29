@@ -99,7 +99,7 @@ Statement* Parser::parse_declaration_statement() {
 
 Expression* Parser::parse_test(bool jumps_when) {
     expect(Mark::LeftParenthesis);
-    Expression* const e = whole(expressions_.test(parse_expression()));
+    Expression* const e = whole(tested(parse_expression()));
     expect(Mark::RightParenthesis);
     numbered(labels_of(e, jumps_when));
     return e;
@@ -210,7 +210,7 @@ Statement* Parser::parse_statement() {
         }
         numbered(3);
         if (!at(Mark::Semicolon)) {
-            s->test = whole(expressions_.test(parse_expression()));
+            s->test = whole(tested(parse_expression()));
             numbered(labels_of(s->test, false));
         }
         expect(Mark::Semicolon);
@@ -224,7 +224,7 @@ Statement* Parser::parse_statement() {
         auto* s = make<SwitchStatement>(t.at);
         numbered(4);
         expect(Mark::LeftParenthesis);
-        s->value = whole(expressions_.promoted(parse_expression()));
+        s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->test(*this, parse_expression()) : parse_expression()));
         expect(Mark::RightParenthesis);
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
         switches_.push_back(s);

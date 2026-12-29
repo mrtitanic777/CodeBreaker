@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "build/front/cplusplus/class_members.hpp"
+#include "build/front/cplusplus/tree_walk.hpp"
 #include "build/front/expressions.hpp"
 #include "build/front/parser.hpp"
 
@@ -91,8 +92,12 @@ public:
     const ClassDeclaration* inside() const; // the class whose member is read
     const FunctionDeclaration* function() const;
 
-    // The objects made since the last whole expression.
-    std::vector<TemporaryExpression*>& temporaries() { return temporaries_; }
+    // `A::x;` in a class gives a member of a base another access.
+    void give_access(const ClassDeclaration& c, const Declaration* member, Access access) {
+        regiven_[member].push_back({&c, access});
+    }
+    // C::f of several functions: a virtual one is called directly.
+    bool is_direct(const OverloadedExpression* e) const { return direct_.contains(e); }
 
     // Set by the templates' part.
     std::function<FunctionDeclaration*(TemplateDeclaration&, const std::vector<Expression*>&,
@@ -144,12 +149,15 @@ private:
     Parser* parser_ = nullptr;
     std::unordered_set<const Declaration*> mutables_;
     std::unordered_map<const FieldDeclaration*, VariableDeclaration*> wholes_;
-    std::vector<TemporaryExpression*> temporaries_;
+    struct Given {
+        const ClassDeclaration* in;
+        Access access;
+    };
+    std::unordered_map<const Declaration*, std::vector<Given>> regiven_;
+    std::unordered_set<const Expression*> direct_;
 };
 
 // Whether an lvalue can be written twice in a tree: nothing happens when its address is worked out.
 bool is_quiet(const Expression* e);
-// The same tree once more. Its temporaries are new ones and are added to `made`.
-Expression* copy_of(Arena& arena, const Expression* e, std::vector<TemporaryExpression*>* made = nullptr);
 
 } // namespace cb::build::front::cplusplus

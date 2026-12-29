@@ -50,129 +50,6 @@ bool is_known_whole(const Expression* e) {
 
 } // namespace
 
-Expression* copy_of(Arena& arena, const Expression* e, std::vector<TemporaryExpression*>* made) {
-    if (e == nullptr) return nullptr;
-    const auto again = [&](const Expression* part) { return copy_of(arena, part, made); };
-    const auto all = [&](std::vector<Expression*>& parts) {
-        for (Expression*& part : parts) part = again(part);
-    };
-    const auto node = [&]<class T>(const T* of) { return arena.make<T>(*of); };
-    switch (e->kind) {
-    case ExpressionKind::Integer: return node(static_cast<const IntegerExpression*>(e));
-    case ExpressionKind::Floating: return node(static_cast<const FloatingExpression*>(e));
-    case ExpressionKind::Text: return node(static_cast<const TextExpression*>(e));
-    case ExpressionKind::Reference: return node(static_cast<const ReferenceExpression*>(e));
-    case ExpressionKind::SegmentName: return node(static_cast<const SegmentNameExpression*>(e));
-    case ExpressionKind::This: return node(static_cast<const ThisExpression*>(e));
-    case ExpressionKind::PointerToMember: return node(static_cast<const PointerToMemberExpression*>(e));
-    case ExpressionKind::Error: return node(e);
-    case ExpressionKind::Overloaded: {
-        auto* const n = node(static_cast<const OverloadedExpression*>(e));
-        n->object = again(n->object);
-        return n;
-    }
-    case ExpressionKind::Member: {
-        auto* const n = node(static_cast<const MemberExpression*>(e));
-        n->object = again(n->object);
-        return n;
-    }
-    case ExpressionKind::Unary: {
-        auto* const n = node(static_cast<const UnaryExpression*>(e));
-        n->operand = again(n->operand);
-        return n;
-    }
-    case ExpressionKind::Binary: {
-        auto* const n = node(static_cast<const BinaryExpression*>(e));
-        n->left = again(n->left);
-        n->right = again(n->right);
-        return n;
-    }
-    case ExpressionKind::Assign: {
-        auto* const n = node(static_cast<const AssignExpression*>(e));
-        n->to = again(n->to);
-        n->value = again(n->value);
-        return n;
-    }
-    case ExpressionKind::Conditional: {
-        auto* const n = node(static_cast<const ConditionalExpression*>(e));
-        n->test = again(n->test);
-        n->then = again(n->then);
-        n->otherwise = again(n->otherwise);
-        return n;
-    }
-    case ExpressionKind::Call: {
-        auto* const n = node(static_cast<const CallExpression*>(e));
-        n->function = again(n->function);
-        all(n->arguments);
-        return n;
-    }
-    case ExpressionKind::Cast: {
-        auto* const n = node(static_cast<const CastExpression*>(e));
-        n->operand = again(n->operand);
-        return n;
-    }
-    case ExpressionKind::SizeOf: {
-        auto* const n = node(static_cast<const SizeOfExpression*>(e));
-        n->expression = again(n->expression);
-        return n;
-    }
-    case ExpressionKind::SegmentOffset: {
-        auto* const n = node(static_cast<const SegmentOffsetExpression*>(e));
-        n->segment = again(n->segment);
-        n->offset = again(n->offset);
-        return n;
-    }
-    case ExpressionKind::MemberOfPointer: {
-        auto* const n = node(static_cast<const MemberOfPointerExpression*>(e));
-        n->object = again(n->object);
-        n->pointer = again(n->pointer);
-        return n;
-    }
-    case ExpressionKind::New: {
-        auto* const n = node(static_cast<const NewExpression*>(e));
-        n->count = again(n->count);
-        n->value = again(n->value);
-        all(n->placement);
-        return n;
-    }
-    case ExpressionKind::Delete: {
-        auto* const n = node(static_cast<const DeleteExpression*>(e));
-        n->pointer = again(n->pointer);
-        return n;
-    }
-    case ExpressionKind::Throw: {
-        auto* const n = node(static_cast<const ThrowExpression*>(e));
-        n->value = again(n->value);
-        return n;
-    }
-    case ExpressionKind::TypeId: {
-        auto* const n = node(static_cast<const TypeIdExpression*>(e));
-        n->expression = again(n->expression);
-        return n;
-    }
-    case ExpressionKind::Construct: {
-        auto* const n = node(static_cast<const ConstructExpression*>(e));
-        all(n->arguments);
-        return n;
-    }
-    case ExpressionKind::Temporary: {
-        auto* const n = node(static_cast<const TemporaryExpression*>(e));
-        n->value = again(n->value);
-        if (made != nullptr) made->push_back(n);
-        return n;
-    }
-    case ExpressionKind::WithTemporaries: // (its temporaries belong to the expression the copy is in)
-        return again(static_cast<const WithTemporariesExpression*>(e)->value);
-    case ExpressionKind::Dependent: {
-        auto* const n = node(static_cast<const DependentExpression*>(e));
-        n->object = again(n->object);
-        all(n->parts);
-        return n;
-    }
-    }
-    return nullptr;
-}
-
 const FunctionDeclaration* Semantics::function() const {
     return parser_ != nullptr ? parser_->function() : nullptr;
 }
@@ -202,6 +79,14 @@ bool Semantics::may_use(const Declaration& member, const ClassDeclaration* found
                         const ClassDeclaration* object_of) const {
     if (found_in == nullptr) return true;
     const ClassDeclaration* const here = inside();
+    const auto given = regiven_.find(&member);
+    if (given != regiven_.end())
+        for (const auto& [c, access] : given->second) {
+            if (object_of == nullptr || (object_of != c && !is_base(*c, *object_of))) continue;
+            const bool within = here == c || is_friend(*c);
+            const bool derived = here != nullptr && is_base(*c, *here);
+            if (access == Access::Public || within || (access == Access::Protected && derived)) return true;
+        }
     const bool own = here == found_in || is_friend(*found_in);
     if (member.access == Access::Private && !own) return false;
     if (member.access == Access::Protected && !own) {
@@ -219,7 +104,7 @@ void Semantics::check_access(const Declaration& member, const ClassDeclaration* 
     const bool by_itself = member.access == Access::Private || member.access == Access::Protected;
     if (by_itself)
         unit_.diagnostics.error(at, 2248,
-                                std::format("'{}' : cannot access {} member declared in class '{}'", name_of(member),
+                                std::format("'{}' : cannot access {} member declared in class '{}'", *member.name,
                                             member.access == Access::Private ? "private" : "protected",
                                             text_of_class(*found_in)));
     else
@@ -359,7 +244,7 @@ std::vector<Expression*> Semantics::with_defaults(const FunctionDeclaration& f, 
     for (std::size_t i = from; i < wanted.size() && i < f.parameters.size(); ++i) {
         Expression* const value = f.parameters[i]->default_value;
         if (value == nullptr) break;
-        arguments.push_back(convert(copy_of(unit_.arena, value, &temporaries_), wanted[i], For::Argument));
+        arguments.push_back(convert(copy_of(unit_.arena, value), wanted[i], For::Argument));
     }
     return arguments;
 }
@@ -463,7 +348,10 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
     if (!c->is_defined) return wrong(at, 2027, "use of undefined type '" + text_of_class(*c) + "'");
     if (c->is_abstract && says)
         unit_.diagnostics.error(at, 2259,
-                                "'" + text_of_class(*c) + "' : illegal attempt to instantiate abstract class");
+                                "'" + text_of_class(*c) +
+                                    (unit_.target.version < 900
+                                         ? "' : illegal attempt to instantiate abstract class"
+                                         : "' : cannot instantiate abstract class due to following members:"));
     auto* const made = unit_.arena.make<ConstructExpression>();
     made->type = type.type;
     made->at = at;
@@ -663,7 +551,7 @@ Expression* Semantics::member(Expression* object, Declaration* d, const ClassDec
         }
         o->object = object;
         o->type = unit_.types.basic(TypeKind::Void);
-        o->in_parentheses = is_qualified;
+        if (is_qualified) direct_.insert(o);
         o->at = at;
         return o;
     }

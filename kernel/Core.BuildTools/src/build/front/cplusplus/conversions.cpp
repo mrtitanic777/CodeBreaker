@@ -347,7 +347,6 @@ Expression* Semantics::as_object(Expression* e) {
             check_access(*t->destructor, c, c, e->at);
         }
     }
-    temporaries_.push_back(t);
     return t;
 }
 

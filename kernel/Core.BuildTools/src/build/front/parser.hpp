@@ -161,6 +161,7 @@ public:
     Expressions& expressions() { return expressions_; }
     FunctionDeclaration* function() const { return function_; }     // the one whose body is read
     int packing() const { return packing_; }                        // #pragma pack
+    const FunctionDeclaration::Options& options() const { return options_; }
     int numbered(int names = 1);                                    // the next number (ValueDeclaration::order), and this many are taken
     template <class T, class... Args>
     T* make(Position position, Args&&... args) {
@@ -178,6 +179,7 @@ private:
     void end_of_unit();
     Expression* converted(Expression* e, QualifiedType to, Expressions::For why);       // C++'s own conversions first
     Expression* whole(Expression* e);                   // the end of a full expression
+    Expression* tested(Expression* e) ;
     bool is_type_name(const Token& t) const;
 
     QualifiedType parse_record(ClassKey key, Position at, Specifiers& specifiers);
@@ -260,6 +262,8 @@ public:
     virtual QualifiedType named_type(Parser& p) = 0;
     // Whether one begins there, at a word that is no key word.
     virtual bool starts_type(const Parser& p, std::size_t ahead) const = 0;
+    // A::* in a declarator, taken: A; null: there is none.
+    virtual const Type* member_pointer_of(Parser& p) = 0;
     // The name in a declarator, when it is more than one: A::f, operator +, ~A, f<int>. It fills `of`, `special` and so on.
     virtual bool declarator_name(Parser& p, Declarator& d) = 0;
     // Behind a parameter list: const, throw(...).
@@ -267,6 +271,8 @@ public:
     virtual Declaration* find(const Parser& p, Name name) = 0;
     // A name that is there already (overloads); null: it may not be.
     virtual FunctionDeclaration* declare_function(Parser& p, const Specifiers& specifiers, const Declarator& declarator) = 0;
+    // int A::x; null: C's
+    virtual VariableDeclaration* declare_variable(Parser& p, const Specifiers& specifiers, const Declarator& declarator) = 0;
     // : a(1), b(2) before a constructor's body, and what goes before and behind any body.
     virtual void before_body(Parser& p, FunctionDeclaration* function) = 0;
     // T x(1, 2); and T x; and T x = y; with a class or a reference. At the ( or = or behind the declarator.
@@ -280,6 +286,7 @@ public:
 
     virtual Expression* primary(Parser& p) = 0;                         // this, new, ::x, throw, static_cast ..., a name that is overloaded or qualified
     virtual Expression* member(Parser& p, Expression* object, bool through_pointer) = 0;        // behind . or ->
+    virtual Expression* member_of_pointer(Parser& p, Expression* object, Expression* pointer, bool through_pointer, Position at) = 0;     // a.*p, a->*p
     virtual Expression* call(Parser& p, Expression* function, std::vector<Expression*>& arguments, Position at) = 0;
     virtual Expression* index(Parser& p, Expression* object, Expression* index, Position at) = 0;
     virtual Expression* unary(Parser& p, UnaryOperator op, Expression* operand, Position at) = 0;
@@ -288,6 +295,8 @@ public:
     virtual Expression* conditional(Parser& p, Expression* test, Expression* then, Expression* otherwise, Position at) = 0;
     virtual Expression* cast(Parser& p, QualifiedType to, Expression* e, Position at) = 0;
     virtual Expression* convert(Parser& p, Expression* e, QualifiedType to, Expressions::For why) = 0;
+    // What if, while, for and switch look at: an object makes itself a number.
+    virtual Expression* test(Parser& p, Expression* e) = 0;
     // An expression is whole: its temporaries end here.
     virtual Expression* full(Parser& p, Expression* e) = 0;
 
