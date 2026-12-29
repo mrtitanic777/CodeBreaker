@@ -11,7 +11,7 @@ namespace {
 
 constexpr bool has_other_effects(Mop op) {
     switch (op) {
-    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: case Mop::Raw: return true;
+    case Mop::Push: case Mop::Pop: case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::Label: case Mop::Return: case Mop::ReturnPart: case Mop::JumpTable: case Mop::MakeFrame: case Mop::DropFrame: case Mop::Raw: case Mop::Float: return true;
     default: return false;
     }
 }
@@ -389,6 +389,7 @@ void drop_unread(Unit& u) {
                 if (ins.op == Mop::Nothing) continue;
                 const Effects e = effects_of(ins);
                 bool wanted = has_other_effects(ins.op) || e.writes_memory || e.writes.empty() || ins.b.is_volatile;
+                if (u.loads_may_fault) wanted = wanted || may_fault(ins);
                 for (const Reg r : e.writes) wanted = wanted || live.has(r) || r == ESP || r == EBP;
                 if (ins.op == Mop::Cmp || ins.op == Mop::Test) wanted = true;
                 if (!wanted && e.writes_flags)      // a jump may still look at them
@@ -417,6 +418,7 @@ void drop_jumps(Unit& u) {
         std::vector<bool> used(static_cast<std::size_t>(u.labels), false);
         for (const Ins& i : u.code)
             each_target(i, [&](int label) { used[static_cast<std::size_t>(label)] = true; });
+        for (const int label : u.ways_in) used[static_cast<std::size_t>(label)] = true;
         for (const Ins& i : u.code) {
             if (i.op == Mop::Label) {
                 if (!used[static_cast<std::size_t>(i.label)]) {
@@ -430,7 +432,7 @@ void drop_jumps(Unit& u) {
                 continue;
             }
             code.push_back(i);
-            if (i.op == Mop::Jump || i.op == Mop::Return || i.op == Mop::JumpTable) reached = false;
+            if (i.op == Mop::Jump || i.op == Mop::Return || i.op == Mop::ReturnPart || i.op == Mop::JumpTable) reached = false;
         }
         // jumps to what comes next, and to other jumps
         std::map<int, int> leads;

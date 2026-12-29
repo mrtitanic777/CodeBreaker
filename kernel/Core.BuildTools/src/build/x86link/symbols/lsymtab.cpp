@@ -409,10 +409,10 @@ static void SetSymAlias(Link& link,  symbol *sym, const char *target, size_t tar
          */
         symbol *other = SymOp(link,  ST_FIND, target, targetlen );
 
-        CleanStripInfo( sym );
         if( other != nullptr && other != sym ) {
-            DataRef(link,  other );
+            PassOnReferences(link,  sym, other );
         }
+        CleanStripInfo( sym );
     }
     SET_SYM_TYPE( sym, SYM_ALIAS );
     sym->p.alias.u.ptr = MemToStringSafe(link,  target, targetlen );

@@ -1,4 +1,5 @@
 #include "build/front/expressions.hpp"
+#include "build/front/warnings.hpp"
 
 #include <algorithm>
 #include <format>
@@ -129,7 +130,7 @@ Expression* Expressions::text(std::string bytes, bool is_wide, Position at) {
 }
 
 Expression* Expressions::reference(Declaration* declaration, Position at) {
-    if (!only_measures_ || !FunctionDeclaration::is(declaration->kind)) declaration->is_used = true;
+    if (!only_measures_ || !(FunctionDeclaration::is(declaration->kind) || ParameterDeclaration::is(declaration->kind))) declaration->is_used = true;
     if (const auto* e = as<EnumeratorDeclaration>(declaration)) return integer(unit_.target.is_cpp() ? static_cast<const Type*>(e->of->type) : unit_.types.basic(TypeKind::Int), static_cast<std::uint64_t>(e->value), at);
     const auto* v = as<ValueDeclaration>(declaration);
     if (v == nullptr) return error(at);
@@ -295,7 +296,10 @@ Expression* Expressions::convert(Expression* e, QualifiedType to, For why) {
     Diagnostics& say = unit_.diagnostics;
     const char* const place = why == For::Argument ? "parameter" : why == For::Return ? "return" : why == For::Initializer ? "initializing" : "=";
     const Type* const from = e->type.type;
-    if (type->is_arithmetic() && from->is_arithmetic()) return cast(type, e, e->at);
+    if (type->is_arithmetic() && from->is_arithmetic()) {
+        Warnings(unit_).of_conversion(e, to, why == For::Argument ? "function" : place);
+        return cast(type, e, e->at);
+    }
     if (type->is_pointer() && from->is_pointer()) {
         const QualifiedType a = static_cast<const PointerType*>(type)->to, b = pointed_to(e);
         if (!is_null(e)) {
@@ -668,6 +672,8 @@ Expression* Expressions::assign_with(BinaryOperator op, Expression* to, Expressi
     if (is_error(worked_out)) return worked_out;
     auto* const b = as<BinaryExpression>(worked_out);
     if (b == nullptr || b->left->kind == ExpressionKind::Integer || (to->type->is_pointer() != b->type->is_pointer())) return wrong_operands(text_of(op), at);
+    // (what only works on bits is not warned of)
+    if (op <= BinaryOperator::Subtract) Warnings(unit_).of_conversion(value(from), to->type, std::string(text_of(op)) + "=");
     auto* e = unit_.arena.make<AssignExpression>();
     e->to = to;
     e->value = b->right;

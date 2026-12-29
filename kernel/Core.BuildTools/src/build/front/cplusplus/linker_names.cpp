@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "build/front/cplusplus/class_members.hpp"
 #include "build/front/placing.hpp"
 #include "build/front/tree.hpp"
 
@@ -386,11 +387,13 @@ std::string LinkerNames::of(const VariableDeclaration& v, int block) const {
 
 std::string LinkerNames::of(const ClassDeclaration& c, Special special, const decorated::FunctionType& type,
                             bool is_virtual, const std::optional<Thunk>& thunk) const {
-    return function_name({.name = name(c),
-                          .special = special,
-                          .type = type,
-                          .member = Member{.kind = is_virtual ? Member::Kind::Virtual : Member::Kind::Plain},
-                          .thunk = thunk},
+    // (the one that destroys and gives back is as open as the destructor itself; the others are public)
+    const bool is_deleting =
+        special == Special::VectorDeletingDestructor || special == Special::ScalarDeletingDestructor;
+    const FunctionDeclaration* const destructor = is_deleting ? destructor_of(c) : nullptr;
+    const Member member{.access = access_of(destructor != nullptr ? destructor->access : front::Access::Public),
+                        .kind = is_virtual ? Member::Kind::Virtual : Member::Kind::Plain};
+    return function_name({.name = name(c), .special = special, .type = type, .member = member, .thunk = thunk},
                          compiler());
 }
 

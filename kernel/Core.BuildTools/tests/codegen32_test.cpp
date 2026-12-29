@@ -158,7 +158,7 @@ CB_TEST("codegen32.the_last_call_of_a_stub_is_a_jump_when_the_shortest_code_is_a
     const auto made = [](bool shortest, bool takes) {
         Function f;
         f.optimize = f.favour_size = true;
-        f.shortest = shortest;
+        f.gives_registers = f.shortest = shortest;
         Node* to = f.make(Op::GlobalAddress, Type::U32);
         to->symbol = 7;
         Node* n = f.make(Op::Call, Type::Void, to);

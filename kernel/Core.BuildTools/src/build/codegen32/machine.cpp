@@ -303,6 +303,7 @@ private:
                 word(i.pops);
             }
             break;
+        case Mop::ReturnPart: byte(0xC3); break;
         case Mop::MakeFrame: byte(0x55); byte(0x8B); byte(0xEC); break;
         case Mop::DropFrame:
             if (i.size == 1) { byte(0x8B); byte(0xE5); }
@@ -313,7 +314,7 @@ private:
             byte(0xE8);
             dword(static_cast<std::int32_t>(places_[static_cast<std::size_t>(i.label)]) - (static_cast<std::int32_t>(out_.bytes.size()) + 4));
             break;
-        case Mop::Raw: raw(i); break;
+        case Mop::Raw: case Mop::Float: raw(i); break;
         default: throw std::logic_error("an instruction without bytes");
         }
     }
@@ -358,6 +359,7 @@ bool writes_first(const Ins& i) {
     switch (i.op) {
     case Mop::Mov: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Imul: case Mop::Shl: case Mop::Shr: case Mop::Sar:
     case Mop::MovZero: case Mop::MovSign: case Mop::Lea: case Mop::Pop: return true;
+    case Mop::Float: return i.a.is_memory() && (i.bytes[0] == 0xD9 || i.bytes[0] == 0xDD) && (i.extension == 2 || i.extension == 3);      // (fst, fstp)
     default: return false;
     }
 }
@@ -367,10 +369,11 @@ bool reads_first(const Ins& i) {
     case Mop::Test: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Div: case Mop::Idiv: case Mop::Shl: case Mop::Shr: case Mop::Sar:
     case Mop::Push: case Mop::CallThrough: case Mop::JumpTable: return true;
     case Mop::Imul: return !i.c.is_immediate();
+    case Mop::Float: return i.a.is_memory() && !writes_first(i);
     default: return false;
     }
 }
-bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return || op == Mop::JumpTable; }
+bool ends_block(Mop op) { return op == Mop::Jump || op == Mop::JumpIf || op == Mop::Return || op == Mop::ReturnPart || op == Mop::JumpTable; }
 
 Effects effects_of(const Ins& i) {
     Effects e;
@@ -404,7 +407,7 @@ Effects effects_of(const Ins& i) {
             if (i.changes & bit(r)) e.writes.push_back(r);
         e.reads_memory = e.writes_memory = true;
         [[fallthrough]];
-    case Mop::Return:
+    case Mop::Return: case Mop::ReturnPart:
         for (Reg r = EAX; r < kFirstVirtual; ++r)
             if (i.takes & bit(r)) e.reads.push_back(r);
         break;
@@ -416,12 +419,21 @@ Effects effects_of(const Ins& i) {
         e.reads_memory = e.writes_memory = true;
         break;
     case Mop::Push: e.writes_memory = true; break;
+    case Mop::Float:
+        if (i.changes & bit(EAX)) e.writes.push_back(EAX);
+        break;
     default: break;
     }
     e.reads_flags = i.op == Mop::JumpIf || i.op == Mop::Adc || i.op == Mop::Sbb;
     e.writes_flags = is_arithmetic(i.op) || is_shift(i.op) || i.op == Mop::Test || i.op == Mop::Inc || i.op == Mop::Dec || i.op == Mop::Neg || i.op == Mop::Imul || i.op == Mop::Div
-                     || i.op == Mop::Idiv || i.op == Mop::ZeroEdx || i.op == Mop::Call || i.op == Mop::CallThrough;
+                     || i.op == Mop::Idiv || i.op == Mop::ZeroEdx || i.op == Mop::Call || i.op == Mop::CallThrough
+                     || (i.op == Mop::Float && i.changes != 0);
     return e;
+}
+
+bool may_fault(const Ins& i) {
+    const auto is_somewhere = [](const Operand& o) { return o.is_memory() && (o.base != kNoReg || o.index != kNoReg); };
+    return i.op == Mop::Div || i.op == Mop::Idiv || (i.op != Mop::Lea && (is_somewhere(i.a) || is_somewhere(i.b)));
 }
 
 void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken) {
@@ -429,7 +441,7 @@ void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken) {
         if (code[at].op != Mop::Call || code[at].*taken != 0) continue;
         std::size_t end = at + 1;
         while (end < code.size() && (code[end].op == Mop::Label || code[end].op == Mop::Nothing)) ++end;
-        if (end == code.size() || code[end].op != Mop::Return || code[end].pops != 0) continue;
+        if (end == code.size() || (code[end].op != Mop::Return && code[end].op != Mop::ReturnPart) || code[end].pops != 0) continue;
         code[at].op = Mop::JumpAway;
         if (end == at + 1) code[end].op = Mop::Nothing;   // (nothing else comes to that return)
     }
@@ -444,7 +456,7 @@ MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, s
 
 std::string text_of(const std::vector<Ins>& code) {
     static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar",
-                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw", "jump-away"};
+                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw", "jump-away", "float"};
     static constexpr const char* kRegisters[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     const auto reg = [](Reg r) { return r < kFirstVirtual ? std::string(kRegisters[r]) : std::format("v{}", r); };
     const auto operand = [&](const Operand& o) -> std::string {

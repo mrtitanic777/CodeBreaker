@@ -16,6 +16,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 #include "symbols/libraries/coff.hpp"
 
 namespace {
@@ -55,6 +56,29 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    aam 2", "    db 0D4h, 2"},
         {"    aam", "    aam"},
         {"    salc", "    db 0D6h"},
+        {"    db L7eca1588-($+1)", "    db L7eca1588-$-1"},
+        {"    mov eax, dword [esi - (0x10 - 0x4)]", "    mov eax, DWORD PTR [esi - 10h + 4h]"},
+        {"    lsl eax, word [eax]", "    lsl eax, DWORD PTR [eax]"},
+        {"    lar ecx, dx", "    lar ecx, edx"},
+        {"    emms", "    db 0Fh, 77h"},
+        {"    movq mm7, qword [_codebreaker_data_3+0x60d8]", "    db 00Fh, 06Fh, 03Dh\r\n    dd OFFSET _codebreaker_data_3+060D8h"},
+        {"    movq mm0, qword [esp + ebp + 0x104]", "    db 00Fh, 06Fh, 084h, 02Ch, 004h, 001h, 000h, 000h"},
+        {"    movq qword [esi], mm1", "    db 00Fh, 07Fh, 00Eh"},
+        {"    movd mm2, dword [ebp - 0x4]", "    db 00Fh, 06Eh, 055h, 0FCh"},
+        {"    movd eax, mm3", "    db 00Fh, 07Eh, 0D8h"},
+        {"    paddw mm1, qword [ebp]", "    db 00Fh, 0FDh, 04Dh, 000h"},
+        {"    psubw mm5, mm6", "    db 00Fh, 0F9h, 0EEh"},
+        {"    psraw mm4, 0x3", "    db 00Fh, 071h, 0E4h\r\n    db 3h"},
+        {"    add bl, al", "    db 000h, 0C3h"},
+        {"    add_ bl, al", "    add bl, al"},
+        {"    mov cx, dx", "    db 66h, 089h, 0D1h"},
+        {"    cmp ax, strict word 0x8", "    db 66h, 03Dh\r\n    dw 8h"},
+        {"    cmp word [ebp + 0xc], strict word 0xffff", "    db 066h, 081h, 07Dh, 00Ch\r\n    dw 0FFFFh"},
+        {"    add ecx, strict dword 0x1", "    db 081h, 0C1h\r\n    dd 1h"},
+        {"    push strict dword 0x1", "    db 68h\r\n    dd 1h"},
+        {"    mov eax, strict dword 0x1", "    mov eax, 1h"},
+        {"    cmp eax, strict dword _codebreaker_data_3", "    cmp eax, OFFSET _codebreaker_data_3"},
+        {"    pand mm0, qword [eax*8 + _codebreaker_data_3]", "    db 00Fh, 0DBh, 004h, 0C5h\r\n    dd OFFSET _codebreaker_data_3"},
         {"    fcmovne st0, st6", "    db 0DBh, 0CEh"},
         {"    fcmovbe st0, st1", "    db 0DAh, 0D1h"},
         {"    movzx dx, word [ebp - 0x4]", "    db 66h\r\n    movzx edx, WORD PTR [ebp - 4h]"},
@@ -172,6 +196,8 @@ CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", []
         "segment _TEXT\nglobal _i\nL1000:\n    ret\nglobal _k\nL1010:\n    jecxz L1030\n    jmp near L1000\nglobal _l\nL1020:\n    ret\nglobal _m\nL1030:\n    ret\nglobal _n\nL1040:\n    ret\n";
     const std::vector<std::vector<std::string>> together = {{"_i"}, {"_k", "_l", "_m"}, {"_n"}};
     CB_CHECK(microsoft::assembly_pieces(near_ones) == together);
+    // so does a short jump written as its bytes; a `group` is no line of a piece
+    CB_CHECK(microsoft::assembly_pieces(cb::text::replace_all(near_ones, "jecxz L1030", "db 0x74\n    db L1030-($+1)\ngroup _INIT _INIT_TEXT")) == together);
 
     // numbers in front of the first function are a piece of their own, a named place further on is none
     const std::string numbers =

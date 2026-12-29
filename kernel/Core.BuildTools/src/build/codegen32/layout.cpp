@@ -7,7 +7,7 @@ namespace cb::build::codegen32 {
 
 namespace {
 
-bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::JumpTable; }
+bool goes_on(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable; }
 
 Ins make(Mop op, int label) {
     Ins i;
@@ -16,10 +16,7 @@ Ins make(Mop op, int label) {
     return i;
 }
 
-bool same(const Ins& x, const Ins& y) {
-    return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.c == y.c && x.symbol == y.symbol && x.takes == y.takes && x.pops == y.pops && x.pushed == y.pushed;
-}
-bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
+bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::JumpIf && i.op != Mop::Label && i.op != Mop::Return && i.op != Mop::ReturnPart && i.op != Mop::JumpTable && i.op != Mop::Nothing; }
 
 // The last instructions of pieces that go on at one label, any two that are the same: Visual C++ compares each with one piece only.
 bool share_any_end(Unit& u) {
@@ -27,7 +24,7 @@ bool share_any_end(Unit& u) {
     for (std::size_t kept = 1; kept < code.size(); ++kept) {
         if (code[kept].op != Mop::Jump || !can_be_shared(code[kept - 1])) continue;
         for (std::size_t j = kept + 1; j < code.size(); ++j) {
-            if (code[j].op != Mop::Jump || code[j].label != code[kept].label || !same(code[j - 1], code[kept - 1])) continue;
+            if (code[j].op != Mop::Jump || code[j].label != code[kept].label || code[j - 1] != code[kept - 1]) continue;
             // (the later one stays: what jumps there jumps over less)
             const int label = u.labels++;
             code[kept].label = label;
@@ -48,6 +45,7 @@ void move_to_jumps(Unit& u) {
         std::vector<int> used(static_cast<std::size_t>(u.labels), 0);
         for (const Ins& i : code)
             each_target(i, [&](int label) { ++used[static_cast<std::size_t>(label)]; });
+        for (const int label : u.ways_in) used[static_cast<std::size_t>(label)] += 2;
         bool moved = false;
         for (std::size_t at = 0; at < code.size() && !moved; ++at) {
             if (code[at].op != Mop::Jump || used[static_cast<std::size_t>(code[at].label)] != 1) continue;
@@ -105,7 +103,7 @@ void share_ends(Unit& u) {
             }
             if (kept == 0 || !can_be_shared(code[kept - 1])) continue;
             for (const std::size_t j : jumps) {
-                if (j == 0 || j == kept || !same(code[j - 1], code[kept - 1])) continue;
+                if (j == 0 || j == kept || code[j - 1] != code[kept - 1]) continue;
                 const int label = u.labels++;
                 code[j].label = label;
                 code.insert(code.begin() + static_cast<std::ptrdiff_t>(kept) - 1, make(Mop::Label, label));

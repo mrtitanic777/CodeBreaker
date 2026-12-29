@@ -20,24 +20,38 @@ void each_slot(Unit& u, F&& f) {
             if (o->is_memory() && o->local >= 0) f(*o, u.slots[static_cast<std::size_t>(o->local)]);
 }
 
-int lay_out(Unit& u) {
+// Those that have room, in the order they get it.
+std::vector<std::size_t> in_order(Unit& u) {
     std::vector<bool> used(u.slots.size(), false);
     each_slot(u, [&](Operand& o, Slot&) { used[static_cast<std::size_t>(o.local)] = true; });
     std::vector<std::size_t> order;      // from the lowest up
     for (std::size_t i = u.slots.size(); i-- > 0;)
-        if (!u.slots[i].parameter && used[i]) order.push_back(i);
-    if (u.shortest) {      // the small ones, and of these the most used, are nearest to ESP
+        if (!u.slots[i].parameter && !u.slots[i].is_fixed && (used[i] || u.slots[i].stays)) order.push_back(i);
+    if (u.shortest) {      // the small ones, and of these the most used, are nearest to ESP, or to the EBP that is kept
         std::vector<int> times(u.slots.size(), 0);
         each_slot(u, [&](Operand& o, Slot&) { ++times[static_cast<std::size_t>(o.local)]; });
         std::ranges::stable_sort(order, {}, [&](std::size_t i) { return std::pair{u.slots[i].size, -times[i]}; });
     }
+    return order;
+}
+
+int lay_out(Unit& u) {
     int size = 0;
-    for (const std::size_t i : order) {
+    for (const std::size_t i : in_order(u)) {
         Slot& s = u.slots[i];
         s.offset = size;
         size += (s.size + 3) & ~3;
     }
     return size;
+}
+
+void add_base(Operand& o, Reg base) {
+    if (o.base != kNoReg && o.index != kNoReg) throw std::logic_error("an address of three registers");
+    if (o.base == kNoReg) o.base = base;
+    else if (o.scale == 1) {
+        o.index = o.base;
+        o.base = base;
+    }
 }
 
 // For size EBP is worth its instructions when what is on the stack is named more than three times: [ebp+n] is a byte shorter. Parameters that are only loaded
@@ -95,6 +109,20 @@ void add_entry_and_exit(Unit& u) {
     u.code = std::move(code);
 }
 
+int place_from_ebp(Unit& u, int above) {
+    for (const std::size_t i : in_order(u)) {
+        Slot& s = u.slots[i];
+        above += (s.size + 3) & ~3;
+        s.offset = -above;
+    }
+    each_slot(u, [](Operand& o, Slot& s) {
+        o.value += s.parameter ? 8 + s.offset : s.offset;
+        o.local = -1;
+        add_base(o, EBP);
+    });
+    return above;
+}
+
 void place_operands(Unit& u) {
     const int room = lay_out(u);
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
@@ -124,12 +152,7 @@ void place_operands(Unit& u) {
             else if (framed) o->value += s.parameter ? 8 + s.offset : s.offset - room;
             else o->value += s.parameter ? depth + 4 + s.offset : depth - room - (u.framed ? 4 : 0) + s.offset;
             o->local = -1;
-            if (o->base != kNoReg && o->index != kNoReg) throw std::logic_error("an address of three registers");
-            if (o->base == kNoReg) o->base = base;
-            else if (o->scale == 1) {
-                o->index = o->base;
-                o->base = base;
-            }
+            add_base(*o, base);
         }
         if (begins_frame(i)) framed = true;
         if (ends_frame(i)) depth = 4;

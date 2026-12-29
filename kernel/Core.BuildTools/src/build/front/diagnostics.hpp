@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -53,6 +54,9 @@ public:
 
     void error(Position at, int number, std::string text);
     void warning(Position at, int number, int level, std::string text);
+    // One that may be said later; none: nobody is to hear of it.
+    std::optional<Diagnostic> warning_made(Position at, int number, int level, std::string text) const;
+    void add(Diagnostic d);
     void note(Position at, std::string text);
     [[noreturn]] void fatal(Position at, int number, std::string text);
 
