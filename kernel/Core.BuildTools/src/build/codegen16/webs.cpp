@@ -17,17 +17,28 @@ namespace {
 struct Access {
     int local;
     bool reads = false, writes = false, whole = false;   // whole: the step is nothing but an assignment to all of it
+    bool is_sure = false;                                // all of it is assigned to somewhere in the step, whatever way that goes
 };
 
 class Splitter {
 public:
     explicit Splitter(Function& f) : f_(f), count_(f.locals.size()), escapes_(count_, false) {}
 
-    bool run() {
-        for (std::size_t l = 0; l < count_; ++l) escapes_[l] = f_.locals[l].is_volatile || f_.locals[l].is_record;
-        accesses_.resize(f_.body.size());
+    void note() {
+        counts_sure_ = true;
+        find_accesses();
+        number_definitions();
+        flow();
         for (std::size_t s = 0; s < f_.body.size(); ++s)
-            if (f_.body[s].value) look_at_step(f_.body[s], accesses_[s]);
+            for (const Access& a : accesses_[s])
+                if (a.reads && has(reach_[s], a.local)) f_.locals[static_cast<std::size_t>(a.local)].may_be_ungiven = true;
+        // (what is reached through an address is not followed)
+        for (std::size_t l = 0; l < count_; ++l)
+            if (escapes_[l]) f_.locals[l].may_be_ungiven = true;
+    }
+
+    bool run() {
+        find_accesses();
         number_definitions();
         flow();
         join();
@@ -35,6 +46,12 @@ public:
     }
 
 private:
+    void find_accesses() {
+        for (std::size_t l = 0; l < count_; ++l) escapes_[l] = f_.locals[l].is_volatile || f_.locals[l].is_record;
+        accesses_.resize(f_.body.size());
+        for (std::size_t s = 0; s < f_.body.size(); ++s)
+            if (f_.body[s].value) look_at_step(f_.body[s], accesses_[s]);
+    }
     static bool is_whole_assignment(const Function& f, const Step& s) {
         const Node& e = *s.value;
         return s.kind == Step::Kind::Evaluate && e.op == Op::Assign && e.a->op == Op::LocalAddress && e.a->value == 0 &&
@@ -44,21 +61,23 @@ private:
         const auto known = std::find_if(of.begin(), of.end(), [&](const Access& a) { return a.local == local; });
         return known != of.end() ? *known : of.emplace_back(Access{local});
     }
-    void look_at(const Node& e, std::vector<Access>& of) {
+    void look_at(const Node& e, std::vector<Access>& of, bool is_sure = true) {
         const bool direct = e.a && e.a->op == Op::LocalAddress && (e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update);
         if (direct) {
             Access& a = access(of, e.a->local);
             const bool all = e.a->value == 0 && size_of(e.type) == f_.locals[static_cast<std::size_t>(e.a->local)].size;
             a.reads = a.reads || e.op != Op::Assign || !all;
             a.writes = a.writes || e.op != Op::Load;
+            a.is_sure = a.is_sure || (is_sure && e.op == Op::Assign && all);
         } else if (e.op == Op::LocalAddress) {
             escapes_[static_cast<std::size_t>(e.local)] = true;
         } else if (e.a) {
-            look_at(*e.a, of);
+            look_at(*e.a, of, is_sure);
         }
+        const bool others = is_sure && e.op != Op::AndAnd && e.op != Op::OrOr && e.op != Op::Choose;
         for (const Node* k : {e.b, e.c})
-            if (k) look_at(*k, of);
-        for (const Node* k : e.arguments) look_at(*k, of);
+            if (k) look_at(*k, of, others);
+        for (const Node* k : e.arguments) look_at(*k, of, others);
     }
     void look_at_step(const Step& s, std::vector<Access>& of) {
         if (!is_whole_assignment(f_, s)) {
@@ -119,7 +138,7 @@ private:
                 Set out = reach_[s];
                 for (std::size_t k = 0; k < accesses_[s].size(); ++k) {
                     if (defined_[s][k] < 0) continue;
-                    if (accesses_[s][k].whole)
+                    if (accesses_[s][k].whole || (counts_sure_ && accesses_[s][k].is_sure))
                         for (const int d : of_local_[static_cast<std::size_t>(accesses_[s][k].local)]) take(out, d);
                     put(out, defined_[s][k]);
                 }
@@ -232,6 +251,7 @@ private:
 
     Function& f_;
     std::size_t count_, words_ = 0;
+    bool counts_sure_ = false;                    // an assignment inside a step ends what the variable held (join takes them for one variable)
     std::vector<bool> escapes_;
     std::vector<std::vector<Access>> accesses_;   // of each step
     std::vector<std::vector<int>> defined_;       // beside them: the definition each makes, or -1
@@ -247,5 +267,7 @@ private:
 }  // namespace
 
 bool split_values(Function& function) { return Splitter(function).run(); }
+
+void note_ungiven(Function& function) { Splitter(function).note(); }
 
 }  // namespace cb::build::codegen16

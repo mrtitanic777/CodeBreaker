@@ -9,4 +9,7 @@ namespace cb::build::codegen16 {
 // True when something changed.
 bool split_values(Function& function);
 
+// Local::may_be_ungiven, for a function nothing has been done to yet: what is read so later on and not here is the generator's fault (ungiven.hpp).
+void note_ungiven(Function& function);
+
 }  // namespace cb::build::codegen16

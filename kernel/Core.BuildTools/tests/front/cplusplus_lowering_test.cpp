@@ -503,3 +503,31 @@ CB_TEST("front_cplusplus.lowering.places_in_a_union_without_a_name", [] {
     CB_CHECK_EQ(made(r, "?w@@3PQG@@HQ1@"), "4");
     CB_CHECK_EQ(made(r, "??0G@@QAE@XZ"), "{ (= (. (. (* (value this)) <unnamed>) v) 5); return (value this); }");
 });
+
+CB_TEST("front_cplusplus.lowering.deleting_destructors", [] {
+    // In a table stands the function that destroys arrays too. It is made only in a file that makes arrays of the
+    // class; elsewhere its name is a weak one, and the function for a single object stands in for it.
+    const std::string source = "struct V { int v; V(); virtual ~V(); }; V::V() {}\nvoid gone(V* p) { delete[] p; }\n";
+    const auto in_the_table = [](const Reading& r) {
+        const auto of = [&](const std::string& name) { return made(r, name) != "(there is none)"; };
+        return std::string(of("??_EV@@UAEPAXI@Z") ? "several " : "") + (of("??_GV@@UAEPAXI@Z") ? "single " : "") +
+               (made(r, "??_7V@@6B@").find("??_EV@@UAEPAXI@Z") != std::string::npos ? "table" : "");
+    };
+    CB_CHECK_EQ(in_the_table(Reading(source, target_of(900), true)), "single table");
+    // (in an inline function nobody calls, it counts all the same)
+    for (const char* const more : {"V* f() { return new V[3]; }", "inline V* f() { return new V[3]; }"})
+        CB_CHECK_EQ(in_the_table(Reading(source + more, target_of(900), true)), "several table");
+    // One of pointers is no array of the class.
+    CB_CHECK_EQ(in_the_table(Reading(source + "V** f() { return new V*[3]; }", target_of(900), true)), "single table");
+    // Whoever makes an array makes the function, though the table is another file's.
+    const Reading other("struct V { int v; V(); virtual ~V(); }; V* f() { return new V[3]; }", target_of(900), true);
+    CB_CHECK(made(other, "??_EV@@UAEPAXI@Z") != "(there is none)");
+});
+
+CB_TEST("front_cplusplus.lowering.a_virtual_destructor_called_by_hand", [] {
+    // The function in the table is told to give no memory back.
+    const Reading r("struct S { virtual ~S(); }; void f(S* s) { s->~S(); }", target_of(900), true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string body = made(r, "?f@@YAXPAUS@@@Z");
+    CB_CHECK(body.find("(value s) 0'unsigned int')") != std::string::npos);
+});

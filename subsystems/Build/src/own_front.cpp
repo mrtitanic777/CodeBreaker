@@ -58,6 +58,10 @@ std::vector<std::string> switches(x86cc::Target target, std::span<const std::str
             if (!known->second.empty()) out.emplace_back(known->second);
         } else if (s.starts_with("-d")) {
             out.push_back("/D" + s.substr(2));
+        } else if (s.starts_with("-i=")) {
+            out.push_back("/I" + s.substr(3));
+        } else if (s.starts_with("-fo=")) {
+            out.push_back("/Fo" + s.substr(4));
         } else if (s.starts_with("-nt=")) {
             out.push_back("/NT" + s.substr(4));
         } else if (s.starts_with("-nc=")) {

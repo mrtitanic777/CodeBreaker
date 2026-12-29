@@ -17,7 +17,7 @@ constexpr std::uint32_t kHeader = 20, kSectionHeader = 40, kRelocation = 10, kLi
 constexpr std::uint32_t kCode = 0x20, kInitialized = 0x40, kUninitialized = 0x80, kInfo = 0x200, kRemove = 0x800, kComdat = 0x1000, kMoreRelocations = 0x01000000, kDiscardable = 0x02000000,
                         kExecute = 0x20000000, kRead = 0x40000000, kWrite = 0x80000000;
 
-constexpr std::uint8_t kClassExternal = 2, kClassStatic = 3, kClassFunction = 101, kClassFile = 103;
+constexpr std::uint8_t kClassExternal = 2, kClassStatic = 3, kClassFunction = 101, kClassFile = 103, kClassWeak = 105;
 
 class Out {
 public:
@@ -162,6 +162,7 @@ private:
             table_.word(0);
         }
         auto described = functions_.begin();
+        std::vector<std::pair<std::size_t, int>> stand_ins;       // the places in the table that name one
         std::optional<std::size_t> next_function, next_begin;     // the places in the table where the last one that has lines names the next
         for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
             const ObjectFile::Symbol& s = file_.symbols[i];
@@ -169,6 +170,15 @@ private:
             symbol_entry_.push_back(entries_);
             const FunctionLines* f = described != functions_.end() && described->symbol == static_cast<int>(i) ? &*described++ : nullptr;
             using Kind = ObjectFile::Symbol::Kind;
+            if (s.kind == Kind::External && s.stand_in >= 0) {
+                entry(s.name, 0, 0, s.is_function ? kFunction : 0, kClassWeak, 1);
+                stand_ins.emplace_back(table_.bytes.size(), s.stand_in);
+                table_.dword(0);
+                constexpr std::uint32_t kSearchLibraries = 2;
+                table_.dword(kSearchLibraries);
+                for (int filler = 0; filler < 10; ++filler) table_.byte(0);
+                continue;
+            }
             entry(s.name, s.kind == Kind::Common ? s.size : s.kind == Kind::Defined ? s.offset : 0, s.kind == Kind::Defined ? s.section + 1 : 0, s.is_function ? kFunction : 0,
                   s.is_local ? kClassStatic : kClassExternal, f != nullptr ? 1 : 0);
             if (f == nullptr) continue;
@@ -199,6 +209,7 @@ private:
             table_.dword(0);
             table_.word(0);
         }
+        for (const auto& [place, symbol] : stand_ins) table_.set(place, symbol_entry_.at(static_cast<std::size_t>(symbol)));
     }
 
     // The lines of a function: the first one has 0, and in the place of the offset the function itself; the others are counted from the first.

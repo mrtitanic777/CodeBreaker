@@ -1,6 +1,7 @@
 // engine/lane_kit_build.cpp -- the module builder's services and the 16-bit gate's tables, wired (see lane_kit.hpp).
 #include <algorithm>
 #include <format>
+#include <map>
 
 #include "decompile/describe.hpp"
 #include "decompile/origin.hpp"
@@ -291,7 +292,7 @@ build::module::Services LaneKit::module_services() {
     s.import_lines32 = [&env, ow](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {
         return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
     };
-    s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e) -> build::module::CallOutcome {
+    s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e, const stdfs::path& beside) -> build::module::CallOutcome {
         ArgumentSizes& sizes = i.sizes();
         if (kind == "pe") {
             emulate::emulator::Environment tracer_env;
@@ -311,7 +312,15 @@ build::module::Services LaneKit::module_services() {
                     o.mem_init.push_back({static_cast<std::uint32_t>(pe.header().image_base + s.virtual_address), Bytes(raw.begin(), raw.end())});
                 }
             o.stub_externals = true;
-            o.argc = [&sizes](const emulate::native_trace::ImportName& n) { return sizes.argc(n.dll, n.name); };
+            // (a module that nothing says the size of: the stack is off after the call, and what follows is chance. MSNP32's exports call MPR's by number)
+            std::map<std::string, std::optional<std::int64_t>> read;
+            o.argc = [&](const emulate::native_trace::ImportName& n) {
+                const std::optional<std::int64_t> known = sizes.argc(n.dll, n.name);
+                if (known || beside.empty()) return known;
+                const auto [at, is_new] = read.try_emplace(n.dll + "!" + n.name);
+                if (is_new) at->second = sizes.argc_in(beside, n.dll, n.name);
+                return at->second;
+            };
             try {
                 const emulate::Run r = tracer.recorded(fs::to_text(file), emulate::emulator::FuncSelector(std::get<std::uint64_t>(e.address)), o);
                 const emulate::Register* eax = r.results.find("EAX");
@@ -378,6 +387,13 @@ build::module::Services LaneKit::module_services() {
             return out;
         };
         return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
+    };
+    s.checks_lack = [&i](bool is_16) -> std::string {
+        const std::string program = fs::program_file("pcodecheck");
+        emulate::pcode::LifterSet* lifters = i.lifters();
+        if (lifters == nullptr) return program;
+        if (lifters->get(is_16 ? emulate::pcode::Mode::X86Real16 : emulate::pcode::Mode::X86Flat32) == nullptr) return program + " (it is there, but does not start or lacks its specification)";
+        return {};
     };
     s.gate_stamp = [&i, &kb] {
         ArgumentSizes& sizes = i.sizes();

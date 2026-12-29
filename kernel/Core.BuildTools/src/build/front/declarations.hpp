@@ -147,6 +147,9 @@ struct FunctionDeclaration : ValueDeclaration {
         bool checks_stack = true;
         bool keeps_frame = false;
         bool moves_stack = false;           // it calls _alloca, in 32 bits
+        bool expands_by_itself = true;      // /Ob2 may put it in the place of its calls
+        bool expands_recursion = false;     // #pragma inline_recursion, inline_depth: for the calls written in it
+        int inline_depth = 8;
     } options;
     Position end;                           // its last }
     bool drops_float = false;               // a statement of it calls for a floating number and does nothing with it
@@ -166,6 +169,7 @@ struct FunctionDeclaration : ValueDeclaration {
     TemplateDeclaration* made_from = nullptr;       // the template it was made from
     std::vector<TemplateArgument*> template_arguments;
     CppFrame* frame = nullptr;              // of one with something to unwind, once the tree is C's
+    const FunctionDeclaration* stand_in = nullptr;  // called in its place when no module defines it
 
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}
     static bool is(DeclarationKind k) { return k == DeclarationKind::Function; }
@@ -247,6 +251,7 @@ struct ClassDeclaration : Declaration {
     bool has_destructor = false;
     bool has_virtual_functions = false;     // (a base's too)
     bool is_abstract = false;
+    bool is_made_in_arrays = false;         // `new C[n]` is written somewhere in the file
     Attributes attributes;                  // class __declspec(dllexport) C
 
     TemplateDeclaration* made_from = nullptr;

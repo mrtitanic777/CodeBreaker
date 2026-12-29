@@ -449,6 +449,9 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     b.data_error.clear();
     b.resources.reset();
     b.left_out.clear();
+    b.checked_without = "pcodecheck.exe";
+    CB_CHECK(mt_has(b.report(), " for other reasons\n  CHECKED WITHOUT pcodecheck.exe: functions may be kept as C that the full check refuses\n"));
+    b.checked_without.clear();
     CB_CHECK(!mt_has(b.report(), "WITHOUT") && !mt_has(b.report(), "NOT IN ITS PLACE"));     // (nothing lacks: nothing is said)
 });
 
@@ -559,7 +562,8 @@ CB_TEST("build.module.run_calls_each_code_export_in_the_build_and_in_the_origina
     Services services;
     services.interface_of = [&](const std::filesystem::path& p) { return p.filename() == "orig.dll" ? original : built; };
     std::vector<std::string> called;
-    services.call_export = [&](const std::filesystem::path& module, std::string_view kind, const definitions::Export& e) {
+    services.call_export = [&](const std::filesystem::path& module, std::string_view kind, const definitions::Export& e, const std::filesystem::path& beside) {
+        CB_CHECK(beside == dir.path());
         called.push_back(std::format("{}:{}:{}", module.filename().string(), kind, e.ordinal));
         const bool mine = module.filename() == "built.dll";
         if (e.ordinal == 3) return CallOutcome{"truncated", mine ? 0x328 : 0};

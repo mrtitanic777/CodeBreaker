@@ -140,7 +140,7 @@ CB_TEST("build.source_form.written_folder", [] {
     std::map<std::filesystem::path, build::functions::MadeObject> made;
     made[b / "data.obj"] = {"wcc", {"-zq", "-nc=XCODE"}, "data.c", "#include \"m.h\"\n\nchar codebreaker_data_segment = 1;\n", b};
     made[b / "s03/f0000.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0000.c", "#include \"m.h\"\n\nint sub_3_0488(void)\n{\n  return KERNEL_18(1);\n}\n", b / "s03"};
-    made[b / "s03/f0001.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03"};
+    made[b / "s03/f0001.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03", true};
     made[b / "asm/frame03_01.obj"] = {"wasm", {"-q", "-zcm"}, "asm/frame03_01.asm", "        extrn _KERNEL_18:far\nend\n", b};
     sf::Input in;
     in.build_folder = b;
@@ -173,6 +173,7 @@ CB_TEST("build.source_form.written_folder", [] {
     const std::string mk = fs::read_text(s / "makefile");
     CB_CHECK(sf_has(mk, "codebreaker link libpath $(%WATCOM)\\lib286\\win @m.lnk"));
     CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\WEP.obj s03\\WEP.c"));   // (by which compiler it was made)
     CB_CHECK(sf_has(mk, "wasm -q -zcm -fo=asm\\frame03_01.obj asm\\frame03_01.asm"));
     CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));

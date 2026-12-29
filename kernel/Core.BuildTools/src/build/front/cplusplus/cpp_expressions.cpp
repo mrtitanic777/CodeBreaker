@@ -416,7 +416,12 @@ Expression* Cplusplus::read_new(Parser& p, bool is_global) {
         type = a->element;
     }
     if (type->is_error()) return p.expressions().error(at);
-    if (const ClassDeclaration* const c = class_of(type)) complete(p, *c);
+    if (ClassDeclaration* const c = class_of(type)) complete(p, *c);
+    if (e->count != nullptr) {
+        QualifiedType element = type;
+        while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+        if (ClassDeclaration* const c = class_of(element)) c->is_made_in_arrays = true;
+    }
     if (unit_.types.size_of(type) == 0) return wrong(p, at, 2027, "use of undefined type '" + text_of(type) + "'");
     e->made = type;
     std::vector<Expression*> arguments;
