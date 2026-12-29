@@ -748,6 +748,8 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
         return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
     }
     std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
+    std::map<std::string, std::string> environment;
+    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OpenWatcom) {
         std::erase_if(args, [](const std::string& a) { return a.starts_with("-zms") || a.starts_with("-o"); });
         args.emplace_back("-od");
@@ -755,7 +757,7 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
     }
     args.emplace_back("-fo=r.obj");
     args.emplace_back("r.c");
-    const tools::Run made = tools::compile(tools::Compiler::I386, args, folder);
+    const tools::Run made = tools::compile(tools::Compiler::I386, args, folder, environment);
     if (made.exit_code != 0) {
         why = made.out + made.err;
         return {};

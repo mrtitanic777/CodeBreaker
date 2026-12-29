@@ -8,9 +8,12 @@ using namespace cb::build::compare;
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
     for (int level = 0; level <= static_cast<int>(kLastLevel); ++level)
         for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
-            const RandomFunctions program = random_functions(100 + static_cast<std::uint32_t>(level), static_cast<Level>(level));
+            RandomFunctions program = random_functions(100 + static_cast<std::uint32_t>(level), static_cast<Level>(level));
             const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
             CB_CHECK_EQ(said.differs, std::string());
+            // (the generator that takes every function, and what shortens its code)
+            program.all_to_one_generator = true;
+            CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
         }
 });
 
@@ -195,9 +198,11 @@ CB_TEST("build.compare.compiler_run_32.places_of_the_frame_in_registers", [] {
         made.parameters = 2;
         for (const std::uint32_t k : {0U, 1U, 6U, 255U, 0xFFFFFFF4U, 123456U}) program.calls.push_back({f, {0x20060, k}});
     }
-    for (const std::string_view switches : {"/O1 /Oh", "/O1"}) {
-        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
-        CB_CHECK_EQ(said.differs, std::string());
-        CB_CHECK_EQ(said.not_judged, std::string());
-    }
+    for (const std::string_view switches : {"/O1 /Oh", "/O1"})
+        for (const bool whole : {false, true}) {
+            program.all_to_one_generator = whole;
+            const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+            CB_CHECK_EQ(said.differs, std::string());
+            CB_CHECK_EQ(said.not_judged, std::string());
+        }
 });
