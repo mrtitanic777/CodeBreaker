@@ -33,6 +33,7 @@ enum class Mop : std::uint8_t {
     Mov, Add, Or, Adc, Sbb, And, Sub, Xor, Cmp,   // (Add ... Cmp in the processor's own order)
     Test, Inc, Dec, Neg, Not, Mul, Imul, Div, Idiv, ImulBy,   // ImulBy: a = b * c
     Shl, Shr, Sar, Rcl, Rcr,
+    Rol, Ror,         // (they say nothing of the result being 0)
     Cbw, Cwd,
     Movsx, Cdq,       // of the 80386: a word made 4 bytes, and EAX made 8
     Cmc, Push, Pop, Lea, Les, Xchg,
@@ -86,6 +87,7 @@ Operand segment_of(SymbolId symbol);
 
 struct Ins {
     Mop op = Mop::Nothing;
+    std::uint16_t line = 0;         // of the source; 0: that of the instruction before
     int size = 2;                   // the operands' bytes (4: by the 80386; AX, CX, DX are EAX, ECX, EDX then)
     Operand a, b, c;
     Condition condition = Condition::Equal;

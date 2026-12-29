@@ -52,7 +52,8 @@ enum class Op : std::uint8_t {
     Move,             // c times `value` bytes, 1 or 2, from the address b on to the address a, the lowest first. It has no value
     Scan,             // the bytes from the far address a on are read up to and with the first 0, at most c: what is left of c then
     Record,           // the `value` bytes of a record at the address a, as an argument
-    Absolute,         // a without its sign: of a floating value
+    Absolute,         // a without its sign
+    RotateLeft, RotateRight,   // the bits of a moved round by b places, a word; of 2 or 4 bytes
     FloatStep,        // one instruction of the 8087 (`value`, floats.hpp), with what is at the address a if there is one. It has no value
     FloatStatus,      // what the last comparison of the 8087 found, as its status word has it
 };
@@ -106,9 +107,16 @@ struct InlineCode {
         int local;
         std::int32_t plus;
     };
+    struct Place {          // `label`, one of the function's: it stands at `at`, or the word there is how far it is from behind that word (or byte), and `plus`
+        std::uint32_t at;
+        int label;
+        std::int32_t plus = 0;
+        bool is_short = false;      // it is a byte
+    };
     std::vector<std::uint8_t> bytes;
     std::vector<Fixup> fixups;
     std::vector<InFrame> in_frame;
+    std::vector<Place> labels, jumps;       // (Function::quick only, where nothing is kept in a register from one statement to the next)
 };
 
 struct Node {
@@ -166,6 +174,7 @@ struct Step {
     bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
     int end = -1;                   // Switch: the label after it; only for code that is not optimized
+    int line = 0;                   // of the source; 0: not told
 };
 
 struct Local {
@@ -210,6 +219,7 @@ struct Function {
     std::vector<Step> body;
     std::vector<int> blocks{-1};    // each block's surrounding one; 0 is the function (quick only)
     int labels = 0;                 // labels are numbers below this
+    int line = 0, end_line = 0;     // of the source, for what is done on the way in and out; 0: not told
     int spare_words = 0;            // words of the frame that nothing uses: Microsoft C leaves one for the times a loop is counted down
     Type result = Type::Void;
     bool far_code = false;          // it is called far, and returns so

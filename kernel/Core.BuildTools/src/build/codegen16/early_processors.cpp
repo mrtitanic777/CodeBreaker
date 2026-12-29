@@ -16,7 +16,7 @@ public:
         std::vector<Ins> code = std::move(f_.code);
         out_.reserve(code.size() + 16);
         for (Ins& ins : code) {
-            const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar;
+            const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar || ins.op == Mop::Rol || ins.op == Mop::Ror;
             if (ins.op == Mop::Push && ins.a.is_immediate()) push(ins);
             else if (shifts && ins.b.is_constant() && ins.b.value != 1) shift(ins);
             else if (ins.op == Mop::ImulBy) multiply(ins);

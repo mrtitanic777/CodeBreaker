@@ -47,6 +47,7 @@ public:
             return taken_++ == 0 ? kECX : kEDX;
         }
         static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
+        if (codegen16::is_float(type)) return -1;
         if (size_of(type) == 4) {
             if (type == Type16::Far || used_[kAX] || used_[kDX]) return -1;
             used_[kAX] = used_[kDX] = true;
@@ -100,6 +101,9 @@ private:
     std::size_t next_ = 0;
     bool has_half_left_ = false;
 };
+
+// Thrown when a function turns out to have jumps between C and _asm: it is lowered once more, for the quick generator.
+struct JumpsByAssembly {};
 
 // How a function is called.
 struct Calling {
@@ -168,13 +172,16 @@ Op binary_of(BinaryOperator op) {
 
 class Lowering {
 public:
-    Lowering(Unit& unit, const FunctionDeclaration& function) : unit_(unit), types_(unit.types), target_(unit.target), function_(function), f_(out_.function) {}
+    Lowering(Unit& unit, const FunctionDeclaration& function, bool may_be_quick, bool jumps_by_assembly)
+        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), may_be_quick_(may_be_quick), jumps_by_assembly_(jumps_by_assembly), f_(out_.function) {}
 
     Lowered run() {
         about_the_function();
         body();
         for (const auto& [label, number] : named_labels_)
-            if (std::ranges::none_of(f_.body, [n = number](const Step& s) { return s.kind == Step::Kind::Label && s.label == n; })) throw NotTaken("a jump into _asm");
+            if (labels_of_assembly_.contains(label)) is_with_assembly();
+        if (jumps_by_assembly_)                 // (no register is put away and taken back around an _asm)
+            for (Local& l : f_.locals) l.wants_register = false;
         f_.labels = labels_ + 1;
         return std::move(out_);
     }
@@ -257,6 +264,7 @@ private:
         l.declared = v->order;
         l.size = bytes_of(v->type);
         l.is_volatile = v->type.qualifiers.is_volatile;
+        l.wants_register = v->storage == Storage::Register;
         const bool is_scalar = v->type->is_scalar() && l.size <= 4 && !v->type->is_floating();
         l.is_record = !is_scalar;
         l.type = !is_scalar || l.size > 4 ? Type16::Void : l.size == 1 ? Type16::U8 : l.size == 2 ? Type16::U16 : Type16::Void;
@@ -307,7 +315,7 @@ private:
         const FunctionType& type = *function_.function_type();
         const Attributes& a = function_.attributes;
         if (!target_.is_16() && (a.is_naked || a.is_interrupt || a.saves_registers)) throw NotTaken("a function of its own kind");
-        f_.quick = !function_.options.optimizes;
+        f_.quick = jumps_by_assembly_ || (may_be_quick_ && !function_.options.optimizes);
         if (f_.quick && !target_.is_16()) throw NotTaken("code that is not optimized");
         const Calling c = calling(type, function_.name);
         far_ = c.is_far;
@@ -362,7 +370,7 @@ private:
             f_.stack_check = routine(in_registers ? (target_.far_code() ? "__aFrchkstk" : "__aNrchkstk") : target_.far_code() ? "__aFchkstk" : "__aNchkstk");
         }
         f_.windows_entry = target_.is_16() && far_ && !in_registers && is_windows;
-        f_.processor = target_.is_16() ? std::min(target_.processor, 3) : 4;
+        f_.processor = target_.is_16() ? std::min(target_.processor, jumps_by_assembly_ ? 2 : 3) : 4;     // (3: labels nobody but an _asm jumps to are left out)
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
 
@@ -923,8 +931,8 @@ private:
         const auto* c = as<CastExpression>(e);
         const bool is_volatile_record = c != nullptr && c->operand->type.qualifiers.is_volatile;
         if (size <= 2) return trees_.after(first, load(from, size == 1 ? Type16::U8 : Type16::U16, is_volatile_record));
-        before_call_ = trees_.after(before_call_, first);
-        Node* const n = make(Op::Record, Type16::Void, from);
+        // (what is to be done for it is done where it stands among the arguments: Microsoft C 8 works them out in the order it pushes them)
+        Node* const n = make(Op::Record, Type16::Void, trees_.after(first, from));
         n->value = size;
         n->is_volatile = is_volatile_record;
         return n;
@@ -1210,6 +1218,35 @@ private:
         std::size_t arguments;
         int gives;                  // the bytes of its result, or 0: its first argument
     };
+    // Whether what is called can be the library's function, by the way it is declared.
+    bool may_be_library(const FunctionDeclaration& called) const {
+        const FunctionType& type = *called.function_type();
+        return target_.is_16() && called.storage != Storage::Static && type.has_prototype && !type.variadic;
+    }
+    // abs, labs and the rotations are operators where they are done in place; null is a call.
+    Node* operator_in_place(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) {
+        struct Operator {
+            std::string_view name;
+            Op op;
+            Type16 type;
+            bool has_count;
+            const char* near_routine;       // (what rotates 4 bytes)
+            const char* far_routine;
+        };
+        static constexpr std::array kOperators{
+            Operator{"abs", Op::Absolute, Type16::I16, false, nullptr, nullptr},   Operator{"labs", Op::Absolute, Type16::I32, false, nullptr, nullptr},
+            Operator{"_rotl", Op::RotateLeft, Type16::U16, true, nullptr, nullptr}, Operator{"_rotr", Op::RotateRight, Type16::U16, true, nullptr, nullptr},
+            Operator{"_lrotl", Op::RotateLeft, Type16::U32, true, "__aNllrot", "__aFllrot"}, Operator{"_lrotr", Op::RotateRight, Type16::U32, true, "__aNlrrot", "__aFlrrot"},
+        };
+        if (!may_be_library(called)) return nullptr;
+        const auto o = std::ranges::find(kOperators, std::string_view(*called.name), &Operator::name);
+        const auto fits = [](Type16 a, Type16 b) { return codegen16::size_of(a) == codegen16::size_of(b) && !codegen16::is_float(a) && a != Type16::Far; };
+        if (o == kOperators.end() || arguments.size() != (o->has_count ? 2U : 1U) || !fits(result, o->type) || !fits(arguments[0]->type, o->type)) return nullptr;
+        if (o->has_count && !fits(arguments[1]->type, Type16::I16)) return nullptr;
+        Node* const n = make(o->op, o->type, cast(arguments[0], o->type), o->has_count ? cast(arguments[1], Type16::U16) : nullptr);
+        if (o->near_routine != nullptr) n->symbol = routine(target_.far_code() ? o->far_routine : o->near_routine);
+        return cast(n, result);
+    }
     const InPlace* library_function(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) const {
         static constexpr std::array kFunctions{
             InPlace{"strcpy", Library::Strcpy, 2, 2, 0}, InPlace{"strcat", Library::Strcat, 2, 2, 0}, InPlace{"strlen", Library::Strlen, 1, 1, 2}, InPlace{"strcmp", Library::Strcmp, 2, 2, 2},
@@ -1217,7 +1254,7 @@ private:
         };
         // (not one that is declared in another way than the library's)
         const FunctionType& type = *called.function_type();
-        if (!target_.is_16() || called.storage == Storage::Static || !type.has_prototype || type.variadic) return nullptr;
+        if (!may_be_library(called)) return nullptr;
         std::string_view name = *called.name;
         const bool is_far = name.starts_with("_f");
         if (is_far) name.remove_prefix(2);
@@ -1294,11 +1331,6 @@ private:
     Node* call(const CallExpression* c, bool is_used) { return call_made(c, is_used, nullptr); }
     // `record`: how it gives the record that is its result.
     Node* call_made(const CallExpression* c, bool is_used, Answer* record) {
-        Node* const before = std::exchange(before_call_, nullptr);
-        Node* const n = call_alone(c, is_used, record);
-        return trees_.after(std::exchange(before_call_, before), n);
-    }
-    Node* call_alone(const CallExpression* c, bool is_used, Answer* record) {
         if (c->is_virtual) throw NotTaken("a virtual call");
         if (record == nullptr && c->type->is_class()) throw NotTaken("a record as a result");
         const Type16 type = record != nullptr ? Type16::U16 : type_of(c->type.type);
@@ -1311,10 +1343,16 @@ private:
         }
         const auto* reference = as<ReferenceExpression>(c->function);
         const auto* called = reference != nullptr ? as<FunctionDeclaration>(reference->declaration) : nullptr;
-        if (called != nullptr && reference->in_place && record == nullptr && codegen16::is_float(type))
-            if (Node* const m = mathematics(*called, n->arguments)) return m;
-        if (called != nullptr && reference->in_place && !has_records && record == nullptr && !f_.quick)
-            if (const InPlace* f = library_function(*called, n->arguments, type)) return call_in_place(*f, n->arguments, type, is_used);
+        // (without optimization only /Oi asks for them)
+        if (called != nullptr && reference->in_place && !has_records && record == nullptr && (!f_.quick || target_.intrinsics)) {
+            if (codegen16::is_float(type))
+                if (Node* const m = mathematics(*called, n->arguments)) return m;
+            Node* made = operator_in_place(*called, n->arguments, type);
+            if (made == nullptr)
+                if (const InPlace* f = library_function(*called, n->arguments, type)) made = call_in_place(*f, n->arguments, type, is_used);
+            if (made != nullptr && f_.quick) throw NotTaken("a function of the library in place without optimization");
+            if (made != nullptr) return made;
+        }
         const Type* of = c->function->type.type;
         if (const auto* p = as<PointerType>(of)) of = p->to.type;
         const auto* function = as<FunctionType>(of);
@@ -1327,7 +1365,7 @@ private:
             Fastcall registers(target_.is_16(), how.most_in_registers);
             for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
-        if (called != nullptr) n->pushes_flags = called->attributes.is_interrupt;
+        n->pushes_flags = function->is_interrupt || (called != nullptr && called->attributes.is_interrupt);
         const bool is_float_result = codegen16::is_float(type);
         if (how.rules != nullptr) {
             if (record != nullptr || is_float_result) throw NotTaken("such a result of a function with #pragma aux");
@@ -1501,13 +1539,24 @@ private:
                 out.in_frame.push_back({at, number, p.plus});
                 continue;
             }
-            case Kind::Label: throw NotTaken("a jump out of _asm");
+            case Kind::Label:
+                is_with_assembly();
+                out.jumps.push_back({at, label_of(p.label), p.plus, p.size == 1});
+                continue;
             case Kind::Import: throw NotTaken("an imported name in _asm");
             }
             f.symbol = symbol(p.declaration);
             out.fixups.push_back(f);
         }
+        for (const AssembledCode::Label& l : made.labels) {
+            if (jumps_by_assembly_) out.labels.push_back({static_cast<std::uint32_t>(l.at), label_of(l.label)});
+            else labels_of_assembly_.insert(l.label);
+        }
         return std::make_shared<const InlineCode>(std::move(out));
+    }
+    // There are jumps between C and _asm. That is for the generator that makes one statement after the other.
+    void is_with_assembly() const {
+        if (!jumps_by_assembly_) throw JumpsByAssembly();
     }
     void assembly(const std::vector<const AssemblyStatement*>& statements) {
         if (!target_.is_16()) throw NotTaken("_asm");
@@ -1516,7 +1565,8 @@ private:
             for (const AssemblyLine& l : s->lines) lines.push_back(&l);
         const AssembledCode made = assemble(unit_, lines, false);
         f_.keeps_frame = true;
-        if (made.bytes.empty()) return;
+        if (jumps_by_assembly_ && !made.labels.empty()) is_dead_ = false;
+        if (made.bytes.empty() && made.labels.empty()) return;
         Node* const n = f_.make(Op::Call, Type16::Void);
         n->a = f_.make(Op::CodeAddress, Type16::U16);
         n->code = in_place(made);
@@ -1559,6 +1609,7 @@ private:
     Step& step(Step::Kind kind) {
         Step& s = f_.body.emplace_back();
         s.kind = kind;
+        s.line = line_;
         return s;
     }
     void evaluate(Node* v) { step(Step::Kind::Evaluate).value = v; }
@@ -1605,7 +1656,10 @@ private:
 
     void body() {
         if (f_.quick && function_.body->scope != nullptr) declare(*function_.body->scope);
+        f_.line = line_of(function_.body->at);
+        f_.end_line = line_of(function_.end);
         compound(function_.body->statements, true);
+        line_ = f_.end_line;
         drop(end_label_);
         step(Step::Kind::Return);
     }
@@ -1614,6 +1668,7 @@ private:
         loop.outer = std::exchange(loops_, &loop);
         inner(s);
         loops_ = loop.outer;
+        at_the_end_of(s);
         drop(loop.continue_label);
     }
     void inner(const Statement* s) {
@@ -1621,8 +1676,16 @@ private:
         statement(s);
     }
 
+    static int line_of(const Position& at) { return static_cast<int>(at.line); }
+    // (a loop's test and what it does each time, and a switch's comparisons, have the line where what is inside ends)
+    void at_the_end_of(const Statement* s) {
+        if (const auto* c = as<CompoundStatement>(s)) line_ = line_of(c->end);
+    }
+    static bool is_only_around_others(StatementKind k) { return k == StatementKind::Compound || k == StatementKind::Label || k == StatementKind::Case || k == StatementKind::Default; }
+
     void statement(const Statement* s) {
         const bool is_last = std::exchange(is_last_, false);
+        if (!is_only_around_others(s->kind)) line_ = line_of(s->at);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluate(value(static_cast<const ExpressionStatement*>(s)->expression, false)); break;
@@ -1648,6 +1711,7 @@ private:
             branch(i->test, otherwise, false);
             inner(i->then);
             int end = 0;
+            if (f_.quick) is_dead_ = false;     // (the jump over the other part is there after a return too)
             if (i->otherwise != nullptr && !is_dead_) jump(end = new_label());
             drop(otherwise);
             if (i->otherwise != nullptr) inner(i->otherwise);
@@ -1667,6 +1731,7 @@ private:
                 if (!branch(test, loop.break_label, false)) loop.break_label = 0;
             }
             loop_body(w != nullptr ? w->body : f->body, loop);
+            if (f != nullptr && !f_.quick) line_ = line_of(f->at);      // (with optimization they have the loop's own)
             if (f != nullptr && f->step != nullptr) evaluate(value(f->step, false));
             jump(top);
             drop(loop.break_label);
@@ -1678,6 +1743,7 @@ private:
             const int top = new_label();
             drop(top);
             loop_body(w->body, loop);
+            line_ = line_of(w->test->at);
             branch(w->test, top, true);
             drop(loop.break_label);
             break;
@@ -1793,6 +1859,7 @@ private:
         loop.outer = std::exchange(loops_, &loop);
         inner(s->body);
         loops_ = loop.outer;
+        at_the_end_of(s->body);
         if (is_long) return drop(loop.break_label);
         if (f_.quick && loop.break_label == 0) loop.break_label = new_label();
         if (otherwise == 0) {
@@ -1800,6 +1867,7 @@ private:
             otherwise = loop.break_label;
         }
         f_.body[at].label = otherwise;
+        if (!f_.quick) f_.body[at].line = line_;        // (the quick generator has the comparisons at the end)
         f_.body[at].cases = std::move(cases);
         if (f_.quick) f_.body[at].end = loop.break_label;
         drop(loop.break_label);
@@ -1914,6 +1982,10 @@ private:
     const TypeTable& types_;
     const Target& target_;
     const FunctionDeclaration& function_;
+    const bool may_be_quick_;
+    const bool jumps_by_assembly_;
+    int line_ = 0;                                  // of the statement that is being made
+    std::set<const LabelDeclaration*> labels_of_assembly_;
     Lowered out_;
     Function& f_;
     codegen16::TreeBuilder trees_{f_};
@@ -1922,7 +1994,6 @@ private:
     int result_size_ = 0;                           // ... a record's size
     Type16 float_result_ = Type16::Void;            // ... or the floating value's type
     int result_place_ = -1;                         // the parameter that says where to
-    Node* before_call_ = nullptr;                   // what the records among a call's arguments need done before it
     int block_ = 0;
     bool far_ = false;
     std::map<const VariableDeclaration*, int> locals_;
@@ -1964,6 +2035,12 @@ SymbolId Lowered::symbol(const Symbol& s, int order) {
     return static_cast<SymbolId>(symbols.size());
 }
 
-Lowered lower(Unit& unit, const FunctionDeclaration& function) { return Lowering(unit, function).run(); }
+Lowered lower(Unit& unit, const FunctionDeclaration& function, bool may_be_quick) {
+    try {
+        return Lowering(unit, function, may_be_quick, false).run();
+    } catch (const JumpsByAssembly&) {
+        return Lowering(unit, function, true, true).run();
+    }
+}
 
 }  // namespace cb::build::front

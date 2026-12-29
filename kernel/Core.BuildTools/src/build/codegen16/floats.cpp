@@ -39,6 +39,7 @@ public:
             if (s.value && has_floats(*s.value)) {
                 if (s.kind == Step::Kind::Return && is_float(s.value->type)) {   // (it stays on the stack)
                     Step first;
+                    first.line = s.line;
                     first.value = both(push(s.value, 0), wait());
                     body.push_back(std::move(first));
                     s.value = nullptr;

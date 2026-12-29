@@ -1236,7 +1236,6 @@ private:
                 for (int k = 0; k < (p.is_short ? 1 : word()); ++k) out.bytes.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(d) >> 8 * k));
                 continue;
             }
-            if (p.is_short && is_16_) unit_.diagnostics.error(p.label->at, 1001, "'" + *p.label->name + "' : not compiled: a short jump out of its _asm");
             Patch x;
             x.at = out.bytes.size();
             x.kind = Patch::Kind::Label;
