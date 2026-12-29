@@ -46,6 +46,8 @@ enum class Op : std::uint8_t {
     Comma,            // a, then b
     Cast,          // a as `type`
     MakeFar,          // the segment a, the offset b
+    HugeStep,         // the far pointer a, `value` bytes further (-8000h ... 7FFFh), its segment b more or less when the offset runs over: b is a number's name.
+                      // `old_value`: what a was is wanted beside it
     Call,             // a: the function's address; arguments in the order of the C
     Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
     Fill,             // at the address a: the byte or word b, c times one after the other. It has no value
@@ -128,7 +130,7 @@ struct Node {
     SymbolId far_symbol = 0;        // FloatStep: the routine for an address in ES:BX
     Op binary = Op::Add;            // Update. Its Mul, Div and Mod are worked out as the type of b (Function::quick only)
     Relation relation = Relation::Equal;
-    bool old_value = false;         // Update
+    bool old_value = false;         // Update, HugeStep
     bool is_volatile = false;       // Load, Assign, Update
     bool pascal = false;            // Call: arguments pushed first to last
     bool callee_pops = false;       // Call: the function called takes them off the stack

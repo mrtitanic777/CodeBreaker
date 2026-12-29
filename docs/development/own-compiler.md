@@ -48,6 +48,7 @@ C source -> front (Open Watcom's) -> the function's typed tree -> codegen16 (our
   compiles at every stage and each step can be measured alone.
 - A function that has too few registers for its values is made again in small steps (`small_steps.cpp`): each value waits in the frame. It is longer, and right.
 - Floating point is taken apart before anything else (`floats.cpp`) into steps on the 8087's stack, or calls of the library's routines (/FPa).
+- A huge pointer moved by a number of -8000h to 7FFFh is one operator (`HugeStep`): the carry of its offset tells whether `__AHINCR` goes to the segment. Every other step is a sum of 32 bits whose high half is shifted by `__AHSHIFT`, and so is every step without optimization.
 - It is used only with `-zmsc`; without it the compiler is Open Watcom's, unchanged.
 
 **Whose code it is.** Open Watcom's files keep their licence (Sybase Open Watcom Public License 1.0), their notices and their entry in

@@ -163,4 +163,40 @@ Node* TreeBuilder::moved_huge(Node* pointer, Node* by, SymbolId shift) {
     return after(first, moved);
 }
 
+std::optional<std::int32_t> TreeBuilder::small_step(const Node& by) const {
+    if (f_.quick) return std::nullopt;
+    const auto number = [](const auto& self, const Node& e) -> std::optional<std::int64_t> {
+        if (e.op == Op::Constant && e.type != Type::Far) return e.value;
+        if (e.op == Op::Cast && e.type == Type::I32 && is_signed(e.a->type)) return self(self, *e.a);
+        if (e.op == Op::Negate) {
+            const auto n = self(self, *e.a);
+            return n ? std::optional(-*n) : std::nullopt;
+        }
+        if (e.op != Op::Mul) return std::nullopt;
+        const auto n = self(self, *e.a), times = self(self, *e.b);
+        return n && times ? std::optional(*n * *times) : std::nullopt;
+    };
+    const auto n = number(number, by);
+    return n && *n >= -0x8000 && *n <= 0x7FFF ? std::optional(static_cast<std::int32_t>(*n)) : std::nullopt;
+}
+
+Node* TreeBuilder::stepped_huge(Node* pointer, std::int32_t by, SymbolId increment) {
+    if (by == 0) return pointer;
+    Node* const more = f_.make(Op::GlobalAddress, Type::U16);
+    more->symbol = increment;
+    Node* const n = make(Op::HugeStep, Type::Far, as(pointer, Type::Far), more);
+    n->value = by;
+    return n;
+}
+
+Node* TreeBuilder::step_huge_at(Node* address, Type type, std::int32_t by, SymbolId increment, bool old_value) {
+    Node* first = nullptr;
+    address = steady(without_comma(address, first), first);
+    Node* const old = old_value ? kept(load(clone(address), type), first) : nullptr;
+    Node* const moved = stepped_huge(load(clone(address), type), by, increment);
+    moved->old_value = old_value && moved->op == Op::HugeStep;
+    Node* const put = store(address, type, moved);
+    return old == nullptr ? after(first, put) : after(after(first, put), clone(old));
+}
+
 }  // namespace cb::build::codegen16

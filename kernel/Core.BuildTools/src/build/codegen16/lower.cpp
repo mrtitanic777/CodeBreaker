@@ -1697,6 +1697,11 @@ private:
             }
             return p;
         }
+        case Op::HugeStep: {
+            const Pair p = fresh_pair(*e.a);
+            step_huge(p, e);
+            return p;
+        }
         case Op::MakeFar: {
             const Operand low = fresh(*e.b, AX);
             if (is_zero(*e.a)) {
@@ -1802,6 +1807,24 @@ private:
         case Op::Xor: each(Mop::Xor, Mop::Xor); break;
         default: throw NotYet("a change of 4 bytes in place");
         }
+    }
+
+    // The far pointer there moved as a HugeStep says.
+    void step_huge(const Pair& p, const Node& e) {
+        const bool back = e.value < 0;   // (no carry then: it went below 0)
+        emit(Mop::Add, 2, p.low, immediate(e.value));
+        if (e.old_value) {
+            const int done = new_label();
+            jump_if(back ? Condition::Below : Condition::AboveEqual, done);
+            emit(back ? Mop::Sub : Mop::Add, 2, p.high, value(*e.b));
+            put_label(done);
+            return;
+        }
+        const Operand t = in(temp(kWords));
+        emit(Mop::Sbb, 2, t, t);
+        if (back) emit(Mop::Not, 2, t);
+        emit(Mop::And, 2, t, value(*e.b));
+        emit(back ? Mop::Sub : Mop::Add, 2, p.high, t);
     }
 
     // --- what changes memory ---
@@ -1992,6 +2015,16 @@ private:
         if (e.op == Op::Assign) {
             if (!wanted && !pair_at(*e.a) && e.type != Type::Far)
                 if (const auto m = turned_in_place(e)) return {*m, further(*m, 2)};
+            if (e.b->op == Op::HugeStep && !e.is_volatile && e.b->a->op == Op::Load && !e.b->a->is_volatile && !has_effect(*e.a) && same_tree(*e.b->a->a, *e.a)) {
+                Pair p;
+                if (const auto halves = pair_at(*e.a)) p = *halves;
+                else {
+                    p.low = place(*e.a);
+                    p.high = further(p.low, 2);
+                }
+                step_huge(p, *e.b);
+                return p;
+            }
             Pair v;
             const Node* from = e.b;
             while (from->op == Op::Cast && is_pair(from->a->type)) from = from->a;
