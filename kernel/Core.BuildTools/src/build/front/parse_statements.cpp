@@ -190,6 +190,22 @@ Statement* Parser::parse_statement() {
     return s;
 }
 
+// In C++ a body without { } is a block all the same: what it declares is known and lives in it alone.
+Statement* Parser::parse_body() {
+    if (!unit_.target.is_cpp() || at(Mark::LeftBrace)) return parse_statement();
+    const Position start = peek().at;
+    ++blocks_;
+    Scope* const scope = new_scope(ScopeKind::Block);
+    const InScope in(*this, scope);
+    Statement* const s = parse_statement();
+    if (scope->all().empty()) return s;
+    auto* const block = make<CompoundStatement>(start);
+    block->scope = scope;
+    block->statements.push_back(s);
+    block->end = s->end;
+    return block;
+}
+
 Statement* Parser::parse_statement_alone() {
     if (cpp_ != nullptr)
         if (Statement* s = cpp_->statement(*this)) return s;
@@ -200,7 +216,7 @@ Statement* Parser::parse_statement_alone() {
     const auto body_of_loop = [&] {
         ++loops_;
         ++breaks_;
-        Statement* const s = parse_statement();
+        Statement* const s = parse_body();
         --loops_;
         --breaks_;
         return s;
@@ -214,12 +230,12 @@ Statement* Parser::parse_statement_alone() {
         s->test = parse_test();
         warn_of.of_condition(s->test, Warnings::Condition::If, function_);
         s->head_end = last_token();
-        s->then = parse_statement();
+        s->then = parse_body();
         const Position at_else = peek().at;
         if (accept(Word::Else)) {
             s->at_else = at_else;
             numbered();
-            s->otherwise = parse_statement();
+            s->otherwise = parse_body();
         }
         return s;
     }
@@ -290,7 +306,7 @@ Statement* Parser::parse_statement_alone() {
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
         switches_.push_back(s);
         ++breaks_;
-        s->body = parse_statement();
+        s->body = parse_body();
         --breaks_;
         switches_.pop_back();
         return s;

@@ -160,6 +160,7 @@ public:
     // Statements.
     Statement* parse_statement();
     Statement* parse_statement_alone();                 // ... that does not know yet where it ends
+    Statement* parse_body();                            // of an if, a loop or a switch
     Position last_token() const;                        // where the one taken last is
     CompoundStatement* parse_compound(Scope* scope = nullptr);      // at its {; in a scope of its own, or in this
 
