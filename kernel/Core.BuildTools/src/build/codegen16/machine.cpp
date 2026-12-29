@@ -1,6 +1,5 @@
 #include "build/codegen16/machine.hpp"
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <stdexcept>
@@ -563,23 +562,6 @@ std::string text_of(const Operand& o) {
 }
 
 }  // namespace
-
-void count_with_loop(std::vector<Ins>& code) {
-    std::vector<int> before;   // the labels up to here
-    std::vector<Ins> out;
-    out.reserve(code.size());
-    for (std::size_t i = 0; i < code.size(); ++i) {
-        Ins& ins = code[i];
-        if (ins.op == Mop::Label) before.push_back(ins.label);
-        const bool counts = ins.op == Mop::JumpIf && ins.condition == Condition::NotEqual && !out.empty() && out.back().op == Mop::Dec && out.back().size == 2 && out.back().a == in(CX) &&
-                            !(i + 1 < code.size() && code[i + 1].op == Mop::JumpIf) &&   // (`loop` leaves the flags as they were)
-                            std::ranges::find(before, ins.label) != before.end();
-        if (counts) out.pop_back();
-        out.push_back(std::move(ins));
-        out.back().counts_down = counts;
-    }
-    code = std::move(out);
-}
 
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 

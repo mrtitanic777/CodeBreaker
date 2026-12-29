@@ -114,9 +114,6 @@ struct Effects {
 };
 Effects effects_of(const Ins& ins);
 
-// `dec cx; jnz` back to where a loop begins is one instruction, a byte shorter. (The last step: nothing asks after it what is read and written.)
-void count_with_loop(std::vector<Ins>& code);
-
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor);
 

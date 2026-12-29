@@ -20,7 +20,7 @@ bool ends_block(const Ins& ins) {
 
 class Shortener {
 public:
-    Shortener(Body& body, const LocalFacts& locals) : code_(body.code), labels_(body.labels), locals_(locals) {}
+    Shortener(Body& body, const LocalFacts& locals, int processor) : code_(body.code), labels_(body.labels), locals_(locals), processor_(processor) {}
 
     bool run() {
         bool changed = false;
@@ -90,11 +90,12 @@ private:
         return false;
     }
     // Puts `x` in the place of the register, when the instruction can have it there and is not longer with it than both were.
-    static bool takes(Ins& use, Reg r, const Operand& x) {
+    bool takes(Ins& use, Reg r, const Operand& x) const {
         const Operand whole = in(r);
         const auto reaches = [&](const Operand& m) { return m.is_memory() && (m.base == r || m.index == r || m.segment == r); };
         if (reaches(use.a) || reaches(use.b) || use.size != 2) return false;
         if (use.op == Mop::Push && use.a == whole) {
+            if (processor_ < 1 && x.is_immediate()) return false;   // (the 8086 pushes no numbers)
             use.a = x;
             return true;
         }
@@ -196,12 +197,13 @@ private:
     std::vector<Ins>& code_;
     int labels_;
     const LocalFacts& locals_;
+    int processor_;
     std::unique_ptr<Liveness> live_;
     std::size_t removed_ = 0, next_ = 0;
 };
 
 }  // namespace
 
-bool shorten(Body& body, const LocalFacts& locals) { return Shortener(body, locals).run(); }
+bool shorten(Body& body, const LocalFacts& locals, int processor) { return Shortener(body, locals, processor).run(); }
 
 }  // namespace cb::build::codegen16

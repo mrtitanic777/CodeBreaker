@@ -33,4 +33,7 @@ std::vector<int> uses_in_memory(const Body& body, std::size_t locals);
 // `locals`: the function's, and after them the places of values that no register was left for.
 void finish(Body& body, const Function& function, const std::vector<Local>& locals);
 
+// `dec cx; jnz` back to where a loop begins is one instruction, a byte shorter. (The last step: nothing asks after it what is read and written.)
+void count_with_loop(Body& body);
+
 }  // namespace cb::build::codegen16

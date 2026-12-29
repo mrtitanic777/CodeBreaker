@@ -71,6 +71,7 @@ public:
     // One instruction, in its better form; false when it is not needed.
     bool pass(Ins& ins) {
         if (ins.op == Mop::Label) {
+            compared_.reset();   // (not on every way here)
             arrive(ins.label);
             return true;
         }
@@ -1326,7 +1327,8 @@ void place_clears(std::vector<Ins>& code) {
 
 // The order that keeps the processor from waiting for a register memory is reached through: a number is put in another register meanwhile, and AX
 // is made 0 just before that is needed.
-void fill_gaps(std::vector<Ins>& code) {
+void fill_gaps(Body& body) {
+    std::vector<Ins>& code = body.code;
     const auto at = [&](std::size_t n) { return code.begin() + static_cast<std::ptrdiff_t>(n); };
     const auto memory = [](const Ins& ins) -> const Operand* { return ins.a.is_memory() ? &ins.a : ins.b.is_memory() ? &ins.b : nullptr; };
     // (two registers and no number beside them)
@@ -1354,7 +1356,7 @@ void fill_gaps(std::vector<Ins>& code) {
         const auto next = std::find_if(at(i + 3), code.end(), [&](const Ins& ins) { return touches(ins, number.a.reg) || ins.op == Mop::Label; });
         if (next != code.end() && (next->op == Mop::Idiv || next->op == Mop::Div)) continue;
         if (i + 3 < code.size() && code[i + 3].op == Mop::Cwd) {   // (they no longer stand together)
-            if (number.a.reg != AX) continue;
+            if (number.a.reg != AX || Liveness(code, body.labels, kFirstVirtual).after(i + 3, FLAGS)) continue;   // (`cwd` leaves the flags as they are)
             const Operand dx = in(DX);
             code[i + 3] = !is_zero(number) && number.b.value < 0 ? make(Mop::Mov, 2, dx, immediate(-1)) : make(Mop::Xor, 2, dx, dx);
         }
@@ -1723,7 +1725,25 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             if (code[i - 1].op == Mop::Mov && code[i - 1].a == in(BP) && load.at_entry && is_number && number.size == 2 && number.a.is_register() && number.a != load.a) std::swap(code[i], code[i + 1]);
         }
     place_clears(code);
-    fill_gaps(code);
+    fill_gaps(body);
+}
+
+void count_with_loop(Body& body) {
+    const Liveness live(body.code, body.labels, kFirstVirtual);
+    std::vector<int> before;   // the labels up to here
+    std::vector<Ins> out;
+    out.reserve(body.code.size());
+    for (std::size_t i = 0; i < body.code.size(); ++i) {
+        Ins& ins = body.code[i];
+        if (ins.op == Mop::Label) before.push_back(ins.label);
+        const bool counts = ins.op == Mop::JumpIf && ins.condition == Condition::NotEqual && !out.empty() && out.back().op == Mop::Dec && out.back().size == 2 && out.back().a == in(CX) &&
+                            !live.after(i, FLAGS) &&   // (`loop` leaves the flags as they were)
+                            std::ranges::find(before, ins.label) != before.end();
+        if (counts) out.pop_back();
+        out.push_back(std::move(ins));
+        out.back().counts_down = counts;
+    }
+    body.code = std::move(out);
 }
 
 }  // namespace cb::build::codegen16

@@ -279,7 +279,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
     tidy(body, facts, f.favour_size, f.processor >= 3);
-    for (int round = 0; f.shortest && round < 4 && shorten(body, facts); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
+    for (int round = 0; f.shortest && round < 4 && shorten(body, facts, f.processor); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
     return {std::move(body), std::move(locals)};
 }
 
@@ -293,7 +293,7 @@ Body finished(Body body, const Function& f, const std::vector<Local>& locals) {
 std::size_t length_of(const Attempt& a, const Function& f) {
     Body body = finished(*a.body, f, a.locals);
     if (f.shortest && f.processor >= 3) join_words(body, f.favour_size);
-    if (f.favour_size) count_with_loop(body.code);
+    if (f.favour_size) count_with_loop(body);
     return encode(body.code, body.labels, f.processor).bytes.size();
 }
 
@@ -335,7 +335,7 @@ Attempt with_ranges(const Function& f, const std::vector<bool>& may, const std::
 MachineCode code_of(Attempt a, const Function& f) {
     Body body = finished(std::move(*a.body), f, a.locals);
     if (f.processor >= 3) join_words(body, f.favour_size);
-    if (f.favour_size) count_with_loop(body.code);
+    if (f.favour_size) count_with_loop(body);
     return encode(body.code, body.labels, f.processor);
 }
 
