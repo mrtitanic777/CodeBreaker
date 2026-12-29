@@ -246,7 +246,8 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 **C and its code**
 
-- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, and `strcpy` between a global and a local when the stack is outside the data segment.
+- Where Microsoft's code is wrong ours is right. Examples in 16 bits: `*p * *q` of two longs in memory, the value of an assignment to a signed bit field without optimization, `strcpy` between a global and a local when the stack is outside the data segment, and what `_alloca` gave, which Microsoft's frees at the next call when the function has no variables in its frame.
+- One fault of Microsoft's is kept, for the sake of the same code: with `/Oe` (it is in `/Ox`, `/O1` and `/O2`) `p->q` is not read again after a store to a global, even where that store changes it. Module builds (`/Oh`, `/NF`) and code that Open Watcom's front end reads do read it again.
 - A `float` result is rounded to `float` in 32 bits, also without `/Op`. Visual C++ may keep more digits, so a printed number can differ at its end.
 - With `/O1` a read that nobody uses stays inside `__try`, since it may fault.
 - `/Oh` code is shorter than Microsoft's.

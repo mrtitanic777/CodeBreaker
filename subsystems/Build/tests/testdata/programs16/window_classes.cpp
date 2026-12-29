@@ -328,14 +328,11 @@ static unsigned segment_of(Init f) { return (unsigned)((unsigned long)f >> 16); 
 extern "C" void FAR start(void);
 static void make_objects()
 {
-    // (they stand before the marker or behind it, are of this module's code, and at most one for each object: the
-    // tables of virtual functions, which may come before them, have far addresses of this code too)
+    // (there is one entry for the whole file, behind the marker or before it; behind is looked at first, for the tables of
+    // virtual functions, which may come before, have far addresses of this code too)
     Init _far* p = (Init _far*)marker;
     const unsigned here = segment_of((Init)start);
-    int from = 0;
-    while (from > -8 && segment_of(p[from - 1]) == here) from--;
-    while (from < 0) (*p[from++])();
-    while (segment_of(p[++from]) == here) (*p[from])();
+    (*p[segment_of(p[1]) == here ? 1 : -1])();
 }
 #endif
 extern "C" void FAR start(void)

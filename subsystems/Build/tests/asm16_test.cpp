@@ -560,6 +560,40 @@ CB_TEST("build.asm16.a_stored_far_pointer_to_offset_0_names_its_function", [] {
     CB_CHECK(has(*g.text(), "offset _f2_0"));
 });
 
+// A far address in instructions, its selector a fix-up and its offset a number: the offset is the function's, also where it is 0 (SUWIN's 6:0422 gave a
+// library the callback 6:0000). A 0 that belongs to no selector stays a 0.
+CB_TEST("build.asm16.the_offset_beside_a_selector_is_its_functions", [] {
+    platforms::DecoderSet decoders;
+    const auto text_of = [&](const Bytes& code, std::uint16_t selector) {
+        asm16::Request r;
+        r.seg = 1;
+        r.start = 0;
+        r.end = static_cast<std::uint32_t>(code.size());
+        r.publics = {{0, "_f1_0"}};
+        const ne::Module m = ne::Module::open(tiny_ne(code, {{2, 0, selector, 2, 0}}));
+        const asm16::Function f(m, r, answer_symbols, decoders);
+        CB_CHECK_EQ(f.why(), std::string());
+        CB_CHECK(f.numbers_left().empty());
+        return f.text().value_or("");
+    };
+    // push seg 2 / push 0 / push 0 / retf: the first 0 and not the second
+    const std::string pushed = text_of({0x68, 0xFF, 0xFF, 0x68, 0x00, 0x00, 0x68, 0x00, 0x00, 0xCB}, 1);
+    const std::size_t first = pushed.find("offset _f2_0");
+    CB_CHECK(first != std::string::npos);
+    CB_CHECK(pushed.find("offset _f2_0", first + 1) == std::string::npos);
+    CB_CHECK(has(text_of({0x68, 0xFF, 0xFF, 0x68, 0x07, 0x00, 0xCB}, 1), "offset _f2_7"));                          // a number of one digit
+    CB_CHECK(has(text_of({0x68, 0xFF, 0xFF, 0x8B, 0xC3, 0x68, 0x00, 0x00, 0xCB}, 1), "offset _f2_0"));              // mov ax, bx between them
+    CB_CHECK(!has(text_of({0x68, 0xFF, 0xFF, 0x50, 0x68, 0x00, 0x00, 0xCB}, 1), "offset _f2_0"));                   // push ax is what goes with it
+    CB_CHECK(!has(text_of({0x68, 0xFF, 0xFF, 0xFF, 0xD3, 0x68, 0x00, 0x00, 0xCB}, 1), "offset _f2_0"));             // call bx: another call's
+    CB_CHECK(has(text_of({0xB8, 0x00, 0x00, 0xBA, 0xFF, 0xFF, 0xCB}, 4), "offset _f2_0"));                          // mov ax, 0 / mov dx, seg 2
+    CB_CHECK(!has(text_of({0xB8, 0xFF, 0xFF, 0xB9, 0x00, 0x00, 0xCB}, 1), "offset _f2_0"));                         // mov ax, seg 2 / mov cx, 0
+    // mov [bp-8], 0 / mov ax, bx / mov [bp-6], seg 2, and with [bp-4] no pair
+    CB_CHECK(has(text_of({0xC7, 0x46, 0xF8, 0x00, 0x00, 0x8B, 0xC3, 0xC7, 0x46, 0xFA, 0xFF, 0xFF, 0xCB}, 10), "offset _f2_0"));
+    CB_CHECK(!has(text_of({0xC7, 0x46, 0xF8, 0x00, 0x00, 0x8B, 0xC3, 0xC7, 0x46, 0xFC, 0xFF, 0xFF, 0xCB}, 10), "offset _f2_0"));
+    // cmp [bp-8], 0 / jnz / cmp [bp-6], seg 2
+    CB_CHECK(has(text_of({0x81, 0x7E, 0xF8, 0x00, 0x00, 0x75, 0x05, 0x81, 0x7E, 0xFA, 0xFF, 0xFF, 0xCB}, 10), "offset _f2_0"));
+});
+
 // A jump into the middle of a call written by name (one read from the middle of another instruction: USER's 28:1200) is its bytes, not a jump to a label
 // nothing defines.
 CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {

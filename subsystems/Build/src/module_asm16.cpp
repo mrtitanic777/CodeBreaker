@@ -93,6 +93,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     b.lead_ins.clear();
     b.placed_c.clear();
     b.moved_c.clear();
+    b.kept_numbers.clear();
     b.publics = publics;
     std::map<std::string, asm16::Import> out;
     if (!assembler.available()) return out;
@@ -513,6 +514,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         }
         for (const std::string& name : run) note_assembled(b, name, stems, whole.contains(seg) ? (*placed)[0] : result.stem);
         for (const auto& [symbol, import] : result.piece->f->imports()) out[symbol.substr(1)] = import;
+        for (const asm16::StaysNumber& n : result.piece->f->numbers_left()) b.kept_numbers.push_back({std::format("{}:{:04x} to {}:{:04x}", seg, n.at, n.segment, n.offset), n.symbol, n.segment, n.offset});
     }
     for (const auto& [key, result] : done) {
         if (!result.refused) continue;

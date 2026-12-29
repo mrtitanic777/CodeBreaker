@@ -237,7 +237,8 @@ std::string virtual_base_table_name(const Name& owner, const std::vector<Name>& 
 
 // The code a pointer to a virtual function points at: it calls the function `offset` bytes into the table. `far_call`,
 // `far_self`: 16-bit.
-std::string virtual_call_name(std::uint32_t offset, bool far_call = false, bool far_self = false);
+std::string virtual_call_name(std::uint32_t offset, bool far_call = false, bool far_self = false,
+                              bool far_table = false);
 
 // ---- what is kept of types for `typeid`, `dynamic_cast` and exceptions ----
 

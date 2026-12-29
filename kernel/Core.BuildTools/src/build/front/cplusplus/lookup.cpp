@@ -482,6 +482,7 @@ void Cplusplus::read_operator(Parser& p, Declarator& d) {
     type = with(type);
     while (p.at(Mark::Star) || p.at(Mark::Ampersand)) {
         const bool is_reference = p.take().is(Mark::Ampersand);
+        d.converts_to_written = true;
         type = with(is_reference ? QualifiedType(unit_.types.reference_to(type))
                                  : QualifiedType(unit_.types.pointer_to(type)));
     }

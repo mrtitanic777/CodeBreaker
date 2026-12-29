@@ -198,6 +198,18 @@ struct Ctx16 {
         }
         return out;
     }
+    // What tells the own compiler which functions are the library's setjmp: in the C they have the names of their places. (Its variables a
+    // function that calls one has in memory: they hold when it comes back a second time.)
+    std::string returning_twice() const {
+        std::string out;
+        if (!own_front::wanted()) return out;
+        for (const auto& [place, name] : at) {
+            const auto sg = segs.find(place.seg);
+            if (sg == segs.end() || sg->second.is_data()) continue;
+            if (decompile::describe::is_setjmp(segment_bytes(sg->second), place.off)) out += std::format("#pragma returns_twice({})\n", name);
+        }
+        return out;
+    }
     ByteView segment_bytes(const formats::ne::Segment& s) const {
         const ByteView file = ne.data();
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
@@ -1245,6 +1257,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const auto place = m.where.find(static_cast<core16::Va>(va));
         if (place != m.where.end()) c.at[place->second] = name;
     }
+    c.mheader += c.returning_twice();
     c.order = m.made.order();
     c.carried = m.segments;
     c.autodata = c.ne.header().autodata_segment;
@@ -1832,6 +1845,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const auto& [name, published] : b.publics) symbols.insert(published.symbol);
         const std::vector<std::string> names = names_without_place(read_text_lossy(folder / "m.map"), symbols);
         if (!names.empty()) b.left_out.push_back(std::format("A PLACE FOR {} OF ITS NAMES (0000:0000 in the image): {}", names.size(), text::join(names, ", ")));
+        const std::vector<std::string> numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
+        if (!numbers.empty()) b.left_out.push_back(std::format("THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", numbers.size(), text::join(numbers, ", ")));
     }
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;

@@ -264,7 +264,7 @@ private:
         l.block = block_;
         l.declared = v->order;
         l.size = bytes_of(v->type);
-        l.is_volatile = v->type.qualifiers.is_volatile;
+        l.is_volatile = v->type.qualifiers.is_volatile || function_.options.returns_twice;
         l.wants_register = v->storage == Storage::Register;
         const bool is_scalar = v->type->is_scalar() && l.size <= 4 && !v->type->is_floating();
         l.is_record = !is_scalar;
@@ -362,18 +362,20 @@ private:
         f_.floats = target_.floats == Target::Floats::Emulated ? codegen16::FloatCode::Emulated : target_.floats == Target::Floats::Inline ? codegen16::FloatCode::Inline : codegen16::FloatCode::Calls;
         f_.keeps_frame = target_.windows_entry || function_.options.keeps_frame;
         f_.far_code = far_;
-        f_.far_routines = target_.is_16() && target_.far_code();
+        // (a function that is not in _TEXT does not reach the near ones there)
+        f_.far_routines = target_.is_16() && (target_.far_code() || (!target_.is_rebuild && (function_.segment != nullptr || target_.names_code_segment)));
         f_.load_ds = loads_ds;
         f_.floating_stack = loads_ds || own_segment || target_.stack_is_elsewhere;
         if (loads_ds || own_segment) f_.data_segment = symbol({Symbol::Kind::DataGroup, nullptr, nullptr, nullptr});
         if (function_.options.checks_stack && target_.is_16()) {        // (of 32 bits: only when the frame is larger than a page)
             f_.check_by_cx = in_registers;
-            f_.stack_check = routine(in_registers ? (target_.far_code() ? "__aFrchkstk" : "__aNrchkstk") : target_.far_code() ? "__aFchkstk" : "__aNchkstk");
+            f_.stack_check = routine(in_registers ? (f_.far_routines ? "__aFrchkstk" : "__aNrchkstk") : f_.far_routines ? "__aFchkstk" : "__aNchkstk");
         }
         f_.windows_entry = target_.is_16() && far_ && !in_registers && is_windows;
         f_.processor = target_.is_16() ? std::min(target_.processor, jumps_by_assembly_ ? 2 : 3) : 4;     // (3: labels nobody but an _asm jumps to are left out)
         f_.favour_size = function_.options.favour_size;
         f_.shortest = f_.favour_size && target_.is_shortest;
+        f_.reads_pointers_once = target_.reads_pointers_once && !target_.is_shortest && !target_.is_rebuild;
 
         Fastcall registers(target_.is_16(), c.most_in_registers);
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
@@ -738,10 +740,12 @@ private:
             if (based != nullptr && based->kind != Based::Kind::Segment) throw NotTaken("a based variable");
             const Name given = segment_given(*v);
             const bool in_code = target_.is_16() && given != nullptr && *given == "_CODE";
-            const bool is_far = front::is_far(unit_, *v);
+            // (among the code of another segment than this function's)
+            const bool is_elsewhere = in_code && !target_.is_rebuild && v->code_segment != function_.segment && (v->code_segment != nullptr || !v->is_local);
+            const bool is_far = is_elsewhere || front::is_far(unit_, *v);
             Node* const n = f_.make(Op::GlobalAddress, is_far ? Type16::Far : address_word());
             n->symbol = symbol(v);
-            return in_code ? make(Op::MakeFar, Type16::Far, segment_register(kCS), n) : n;
+            return in_code && !is_elsewhere ? make(Op::MakeFar, Type16::Far, segment_register(kCS), n) : n;
         }
         case ExpressionKind::Text: {
             Node* const n = f_.make(Op::GlobalAddress, address_word());
@@ -1390,8 +1394,8 @@ private:
         if (const auto* p = as<PointerType>(b->left->type.type)) {              // how far two are apart
             if (is_huge(b->left->type.type) || is_huge(b->right->type.type)) {     // (a routine of the library tells)
                 Node* const n = f_.make(Op::Call, Type16::I32);
-                n->a = f_.make(Op::CodeAddress, target_.far_code() ? Type16::Far : Type16::U16);
-                n->a->symbol = routine(target_.far_code() ? "__aFahdiff" : "__aNahdiff");
+                n->a = f_.make(Op::CodeAddress, f_.far_routines ? Type16::Far : Type16::U16);
+                n->a->symbol = routine(f_.far_routines ? "__aFahdiff" : "__aNahdiff");
                 n->callee_pops = true;
                 Node* const left = cast(value(b->left), Type16::Far);
                 n->arguments = {left, cast(value(b->right), Type16::Far)};
@@ -1491,7 +1495,7 @@ private:
         if (o == kOperators.end() || arguments.size() != (o->has_count ? 2U : 1U) || !fits(result, o->type) || !fits(arguments[0]->type, o->type)) return nullptr;
         if (o->has_count && !fits(arguments[1]->type, Type16::I16)) return nullptr;
         Node* const n = make(o->op, o->type, cast(arguments[0], o->type), o->has_count ? cast(arguments[1], Type16::U16) : nullptr);
-        if (o->near_routine != nullptr) n->symbol = routine(target_.far_code() ? o->far_routine : o->near_routine);
+        if (o->near_routine != nullptr) n->symbol = routine(f_.far_routines ? o->far_routine : o->near_routine);
         return cast(n, result);
     }
     const InPlace* library_function(const FunctionDeclaration& called, const std::vector<Node*>& arguments, Type16 result) const {
@@ -1645,8 +1649,8 @@ private:
         if (*known == "fabs") return make(Op::Absolute, Type16::F64, arguments[0]);
         Node* const n = f_.make(Op::Call, Type16::F64);
         n->on_float_stack = true;
-        n->a = f_.make(Op::CodeAddress, target_.far_code() ? Type16::Far : Type16::U16);
-        n->a->symbol = routine(std::string(target_.far_code() ? "__aFCI" : "__aNCI") + std::string(*known));
+        n->a = f_.make(Op::CodeAddress, f_.far_routines ? Type16::Far : Type16::U16);
+        n->a->symbol = routine(std::string(f_.far_routines ? "__aFCI" : "__aNCI") + std::string(*known));
         n->arguments = arguments;
         return n;
     }

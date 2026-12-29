@@ -256,8 +256,8 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
         Statements first;
         for (const VirtualBaseTable& t : virtual_base_tables(c)) {
             VariableDeclaration* const v = virtual_base_table(c, t);
-            Expression* const place =
-                c_.part(self(), t.offset, c_.pointer_to(static_cast<const ArrayType*>(v->type.type)->element));
+            const Type* const entry = static_cast<const ArrayType*>(v->type.type)->element.type;
+            Expression* const place = c_.part(self(), t.offset, pointer_to_table(entry, t.distance));
             Expression* const table = c_.pointer(c_.address(c_.name(v)), place->type.type);
             first.push_back(c_.statement(c_.assign(place, table)));
         }
@@ -1023,6 +1023,7 @@ Statement* Lowering::at_exit(Statements gone) {
     now_ = now;
     f->storage = Storage::Static;
     f->body = c_.compound(std::move(gone));
+    if (is_16) ++unit_.registered_ends;
     if (is_16) // (a far function in every memory model)
         return c_.statement(library_call("_fatexit", {c_.address_of(f)}, c_.word(), Distance::Far));
     return c_.statement(library_call("atexit", {c_.address_of(f)}, c_.word()));
@@ -1050,11 +1051,20 @@ void Lowering::variable(VariableDeclaration& v) {
     FunctionDeclaration* const f = own_function(next_own_name(), type, false);
     f->storage = Storage::Static;
     f->body = c_.compound(std::move(made));
-    const Type* const code = c_.pointer_to(f->type);
+    if (is_16)
+        beginnings_.push_back(f);
+    else
+        call_before_main(*f);
+}
+
+// Its address goes where the library looks for them.
+void Lowering::call_before_main(FunctionDeclaration& f) {
+    const bool is_16 = unit_.target.is_16();
+    const Type* const code = c_.pointer_to(f.type);
     VariableDeclaration* const p = own_data("_$S" + std::to_string(c_.next_order()), code);
     p->storage = Storage::Static;
     p->segment = in_initializers_segment_ ? unit_.initializers_segment : unit_.arena.name(is_16 ? "XIFU" : ".CRT$XCU");
-    p->initializer = first(c_.address_of(f));
+    p->initializer = first(c_.address_of(&f));
 }
 
 void Lowering::unit_ended() {
@@ -1078,6 +1088,20 @@ void Lowering::unit_ended() {
         FunctionDeclaration* const f = wanted_.back();
         wanted_.pop_back();
         function(*f);
+    }
+    // (1.52c's library goes through its table from the end: the file has one entry there, or its objects would be made
+    // the wrong way round)
+    if (beginnings_.size() == 1) {
+        call_before_main(*beginnings_.front());
+    } else if (!beginnings_.empty()) {
+        now_ = {};
+        FunctionDeclaration* const all = own_function(next_own_name(), *beginnings_.front()->function_type(), false);
+        all->storage = Storage::Static;
+        Statements calls;
+        for (FunctionDeclaration* const f : beginnings_)
+            calls.push_back(c_.statement(c_.call(f, {}, c_.basic(TypeKind::Void))));
+        all->body = c_.compound(std::move(calls));
+        call_before_main(*all);
     }
     // Now nobody asks any more what the types were in C++.
     for (const auto& [f, type] : types_) const_cast<FunctionDeclaration*>(f)->type = type;

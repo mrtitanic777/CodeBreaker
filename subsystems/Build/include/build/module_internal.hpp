@@ -50,6 +50,8 @@ std::string read_text_lossy(const stdfs::path& file);
 bool has_identifier(std::string_view text, std::string_view word);
 // The names that the linker's map has in no segment (0000:...): those of `symbols` and the build's own. A constant has no segment either, and is not told.
 std::vector<std::string> names_without_place(std::string_view map_text, const std::set<std::string>& symbols);
+// The far addresses kept as numbers whose function is no longer at that number, by the linker's map.
+std::vector<std::string> numbers_of_moved(const std::vector<Built::KeptNumber>& kept, std::string_view map_text);
 // The near calls and jumps of a linked 16-bit module that reach what they name only across the end of its 64K. A processor carries such a call out; QEMU without
 // a hypervisor pushes a wrong return address. `link_text`: what the linker was told, for the objects and their order.
 struct NearAcross {

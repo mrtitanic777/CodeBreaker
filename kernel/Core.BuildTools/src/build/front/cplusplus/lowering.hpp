@@ -80,7 +80,9 @@ private:
     void function(FunctionDeclaration& f);
     void add_prologue(FunctionDeclaration& f, Statements& out);
     void variable(VariableDeclaration& v);
-    bool in_initializers_segment_ = false; // #pragma init_seg holds for the variable that is made
+    void call_before_main(FunctionDeclaration& f);
+    std::vector<FunctionDeclaration*> beginnings_; // 16 bits: what makes the file's objects, in their order
+    bool in_initializers_segment_ = false;         // #pragma init_seg holds for the variable that is made
     // What a variable that lives as long as the program begins with, and what is done at its end.
     void dynamic_value(VariableDeclaration& v, Statements& made, Statements& gone);
     void split_constants(const Again& place, QualifiedType type, Initializer& i, Statements& made);
@@ -228,6 +230,8 @@ private:
     FunctionDeclaration* own_function(const std::string& name, const FunctionType& type, bool is_common);
     FunctionDeclaration* outside_function(const std::string& name, const FunctionType& type); // one another object has
     VariableDeclaration* virtual_table(const ClassDeclaration& c, const VirtualTable& t);
+    void place_table(VariableDeclaration& table, Distance distance) const;
+    const Type* pointer_to_table(const Type* entry, Distance distance);
     VariableDeclaration* virtual_base_table(const ClassDeclaration& c, const VirtualBaseTable& t);
     VariableDeclaration* table(const std::string& name, const Type* element, const std::vector<Expression*>& values);
     VariableDeclaration* own_data(const std::string& name, QualifiedType type);

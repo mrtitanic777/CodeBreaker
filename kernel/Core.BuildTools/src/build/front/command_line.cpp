@@ -301,6 +301,7 @@ private:
             if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
         if (is_16()) entries_for_windows();
         out_.target = Target::of_switches(for_rebuild_ ? code_ + " /NF" : code_, machine_);
+        out_.target.names_code_segment = !out_.module.code_segment.empty();
         out_.target.in_omf = for_rebuild_ && !is_16();
         out_.target.asks_for_floats = !for_rebuild_;
         const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;

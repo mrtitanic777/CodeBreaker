@@ -48,6 +48,7 @@ struct VirtualTable {
     std::vector<const ClassDeclaration*> name; // which of the class's tables it is (names.hpp: path)
     std::uint32_t offset = 0;                  // of the pointer to it in the object
     std::vector<VirtualEntry> entries;
+    Distance distance = Distance::Default; // as that of the class that began it: the pointer is near or far as well
 };
 // The tables an object of this class has, in the order of their places.
 std::vector<VirtualTable> virtual_tables(const ClassDeclaration& c, const Target& target);
@@ -56,6 +57,7 @@ struct VirtualBaseTable {
     std::vector<const ClassDeclaration*> name;
     std::uint32_t offset = 0;          // of the pointer to it in the object
     std::vector<std::int32_t> entries; // from that pointer: to the start of its class, then to each virtual base
+    Distance distance = Distance::Default;
 };
 std::vector<VirtualBaseTable> virtual_base_tables(const ClassDeclaration& c);
 
@@ -69,11 +71,13 @@ struct Place {
 // of a base's gets the address of that base.
 Place this_place(const FunctionDeclaration& function);
 std::uint32_t this_offset(const FunctionDeclaration& function); // (in an object of just its class)
+Distance table_distance(const FunctionDeclaration& function);   // of the table a virtual one is called by
 
 // The pointer to where the virtual bases are that a class uses for all of its own.
 struct VirtualBasePointer {
     std::uint32_t offset = 0; // in the object
     std::uint32_t start = 0;  // of the class that has it as a member of its own: the table's first entry leads there
+    Distance distance = Distance::Default;
 };
 std::optional<VirtualBasePointer> virtual_base_pointer(const ClassDeclaration& c);
 

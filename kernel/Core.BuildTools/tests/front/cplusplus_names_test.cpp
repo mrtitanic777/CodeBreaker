@@ -307,9 +307,10 @@ CB_TEST("front.cplusplus.names.what_the_compiler_makes_for_a_class", [] {
     CB_CHECK_EQ(virtual_table_name({"M"}, {{"M1"}}, Visual152, Reach::Far), "??_7M@@6FM1@@@");
     CB_CHECK_EQ(virtual_base_table_name({"V"}, {}, Visual40), "??_8V@@7B@");
     CB_CHECK_EQ(virtual_call_name(0), "??_9@$BA@A");
-    CB_CHECK_EQ(virtual_call_name(16, true, true), "??_9@$BBA@H");
-    CB_CHECK_EQ(virtual_call_name(6, false, true), "??_9@$B5D");
+    CB_CHECK_EQ(virtual_call_name(16, true, true, true), "??_9@$BBA@H");
+    CB_CHECK_EQ(virtual_call_name(6, false, true, true), "??_9@$B5D");
     CB_CHECK_EQ(virtual_call_name(12, true, false), "??_9@$BM@E");
+    CB_CHECK_EQ(virtual_call_name(4, true, false, true), "??_9@$B3F");
 });
 
 CB_TEST("front.cplusplus.names.sixteen_bits_tell_near_from_far", [] {

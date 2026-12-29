@@ -265,6 +265,8 @@ void Parser::pragma(const Pragma& p) {
         options_.inline_depth = is_given ? static_cast<int>(std::min<std::uint64_t>(read_number(unit_, *given[0].text, p.at).integer, 255)) : FunctionDeclaration::Options{}.inline_depth;
     } else if (name == "aux") {
         parse_call_rules(p);
+    } else if (name == "returns_twice" && unit_.target.is_rebuild) {
+        for (const Token& t : given) unit_.return_twice.push_back(t.text);
     } else if (name == "comment") {
         const std::string what = text(0);
         using Kind = LinkerComment::Kind;
