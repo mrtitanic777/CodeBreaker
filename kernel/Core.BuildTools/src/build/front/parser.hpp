@@ -207,9 +207,12 @@ private:
     Expression* parse_postfix(Expression* e);
     Expression* parse_primary();
     bool at_type_in_parentheses() const;
+    bool is_type_behind(std::size_t ahead) const;       // ... and it makes no object: int(5)
 
     Statement* parse_label_or_case();
     Statement* parse_assembly();
+    LabelDeclaration* label_of_assembly(const Token& name);
+    FieldDeclaration* member_of_assembly(const QualifiedType& record, const Token& name);
     Statement* parse_structured_exception();
     Expression* parse_test(bool jumps_when = false);    // ( expression ); it jumps when it is so, or when not
 
@@ -235,6 +238,7 @@ private:
     int tries_ = 0;                                     // __leave
     int blocks_ = 0;                                    // begun in this function (VariableDeclaration::block)
     std::unordered_map<Name, LabelDeclaration*> labels_;
+    std::vector<const ClassDeclaration*> records_;      // all that were read
     // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
     int next_number_ = 105;                             // (what cl defines came before)
     bool had_function_ = false;
@@ -262,6 +266,8 @@ public:
     virtual QualifiedType named_type(Parser& p) = 0;
     // Whether one begins there, at a word that is no key word.
     virtual bool starts_type(const Parser& p, std::size_t ahead) const = 0;
+    // Whether the ( there, behind a type's key word, holds what an object is made of: int(5), and not int(*)(void).
+    virtual bool makes_object(const Parser& /*p*/, std::size_t /*ahead*/) const { return false; }
     // A::* in a declarator, taken: A; null: there is none.
     virtual const Type* member_pointer_of(Parser& p) = 0;
     // The name in a declarator, when it is more than one: A::f, operator +, ~A, f<int>. It fills `of`, `special` and so on.

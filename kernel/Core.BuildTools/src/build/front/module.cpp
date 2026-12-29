@@ -124,6 +124,7 @@ private:
         if (name == "_CODE") return code_;
         if (name == "_DATA") return data_;
         if (name == "_CONST" || name == "CONST") return constants_;
+        if (is_16_ && name == "XIFU") return section(name, "DATA", Section::Kind::Data, 2, true);      // (the start-up code's table of constructors)
         if (is_16_) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 2, false);
         return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
     }
@@ -136,6 +137,9 @@ private:
     static void align(std::vector<std::uint8_t>& bytes, std::size_t to, std::uint8_t with) {
         while (bytes.size() % to != 0) bytes.push_back(with);
     }
+
+    // (with 32 bits Microsoft gives each variable a place that begins at 4 at least)
+    std::uint32_t alignment_of(const VariableDeclaration& v) const { return std::max<std::uint32_t>(types_.alignment_of(v.type), is_16_ ? 1 : 4); }
 
     // ---- symbols
     int external(const std::string& name, bool is_function) {
@@ -243,6 +247,19 @@ private:
         code(start + 8, s.handler);
     }
 
+    // What the linker adds to an instruction of the 8087 to make it an interrupt of the emulator's: names of the library, whose values are that
+    // difference. With a segment register of its own there is one for the prefix too.
+    void emulator_marks(int in, std::uint32_t where, std::int32_t how) {
+        const auto mark = [&](const char* name, std::uint32_t place) { at(in).references.push_back({place, Reference::Kind::Offset16, external(name, false), -1}); };
+        switch (how) {
+        case codegen16::Fixup::kWaits: mark("FIWRQQ", where); break;
+        case 8: mark("FIERQQ", where); break;
+        case 9: mark("FICRQQ", where); mark("FJCRQQ", where + 1); break;
+        case 10: mark("FISRQQ", where); mark("FJSRQQ", where + 1); break;
+        case 11: mark("FIARQQ", where); mark("FJARQQ", where + 1); break;
+        default: mark("FIDRQQ", where); break;
+        }
+    }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
         align(at(in).bytes, is_16_ ? 2 : f.options.favour_size ? 1 : 16, kNop);
@@ -256,11 +273,16 @@ private:
             Reference r;
             r.at = start + x.at;
             using Kind = codegen16::Fixup::Kind;
+            if (x.kind == Kind::Emulator) {
+                emulator_marks(in, r.at, x.plus);
+                continue;
+            }
             switch (x.kind) {
             case Kind::Offset: r.kind = is_16_ ? Reference::Kind::Offset16 : Reference::Kind::Offset32; break;
             case Kind::Segment: r.kind = Reference::Kind::Segment; break;
             case Kind::FarPointer: r.kind = Reference::Kind::FarPointer; break;
             case Kind::NearCall: r.kind = is_16_ ? Reference::Kind::Relative16 : Reference::Kind::Relative32; break;
+            case Kind::Emulator: break;
             }
             std::int64_t plus = x.plus;
             if (x.symbol == codegen16::kThisFunction) {
@@ -363,7 +385,7 @@ private:
             }
             if (!far) {
                 std::uint32_t& end = at(zero_).zeros;
-                const std::uint32_t to = types_.alignment_of(v.type);
+                const std::uint32_t to = alignment_of(v);
                 end = (end + to - 1) / to * to;
                 define(&v, zero_, end);
                 end += size;
@@ -376,13 +398,26 @@ private:
                        : far ? far_data()
                        : is_constant && (is_static || !is_16_) ? constants_
                                                                : data_;
-        if (is_common) in = common_section(in, static_cast<int>(types_.alignment_of(v.type)));
+        if (is_common) in = common_section(in, static_cast<int>(alignment_of(v)));
         // The bytes are made apart: the texts its value names come before it.
         value_.assign(size, 0);
         references_.clear();
         if (v.initializer != nullptr) put(v.type, *v.initializer, 0);
         std::vector<std::uint8_t>& bytes = at(in).bytes;
-        align(bytes, types_.alignment_of(v.type), 0);
+        align(bytes, alignment_of(v), 0);
+        if (v.before != nullptr) {
+            const std::vector<std::uint8_t> value = std::exchange(value_, std::vector<std::uint8_t>(types_.size_of(v.before->value->type), 0));
+            const std::vector<Reference> references = std::exchange(references_, {});
+            put(v.before->value->type, *v.before, 0);
+            const auto at_word = static_cast<std::uint32_t>(at(in).bytes.size());
+            at(in).bytes.insert(at(in).bytes.end(), value_.begin(), value_.end());
+            for (Reference r : references_) {
+                r.at += at_word;
+                at(in).references.push_back(r);
+            }
+            value_ = value;
+            references_ = references;
+        }
         const auto start = static_cast<std::uint32_t>(bytes.size());
         bytes.insert(bytes.end(), value_.begin(), value_.end());
         define(&v, in, start);

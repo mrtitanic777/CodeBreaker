@@ -79,7 +79,7 @@ private:
         std::unique_ptr<CppParts> cpp;
         if (source.language == Language::Cpp) {
             if (!host_.cpp) unit.diagnostics.fatal({}, 1001, "C++ is not built into this compiler");
-            cpp = host_.cpp(unit);
+            cpp = host_.cpp(unit, source.path);
         }
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
