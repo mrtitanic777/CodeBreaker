@@ -151,7 +151,7 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
         uses_destructor(p, element, v->at);
         return true;
     }
-    if (element.qualifiers.is_const && !v->is_implicit && !v->type->is_error()) stays_without_value();
+    if (element.qualifiers.is_const && !v->leaves_const_out && !v->is_implicit && !v->type->is_error()) stays_without_value();
     return true;
 }
 

@@ -123,11 +123,62 @@ CB_TEST("front_lower_whole.a_function_with_floats_has_variables_in_registers", [
         for (const char* how : {"/O2", "/O1", "/Ox"}) {
             const Made m = made_of(source, {how});
             CB_CHECK(!m.code().empty());
-            CB_CHECK(m.code().size() + 10 < made_of(source, {"/Od"}).code().size());
+            if (how == std::string("/O1")) CB_CHECK(m.code().size() + 10 < made_of(source, {"/Od"}).code().size());
             CB_CHECK(m.holds({0xF6, 0xC4}) == (source == count));      // test ah,...: right behind fnstsw ax
         }
     // the number is in memory before it is loaded
     CB_CHECK(made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x44, 0x24}) || made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x45}));
+});
+
+// A loop asks at its end whether it goes on: for speed the test stands in front of it once more, for size there is a jump to the one test, and neither where the first answer is known.
+CB_TEST("front_lower_whole.a_loop_is_tested_at_its_end", [] {
+    const auto count = [](const Made& m, std::uint8_t byte) { return std::ranges::count(m.code(), byte); };
+    const std::string open = "extern double g; void f(int n) { while (n < 77) { g = g + 1; n = n * 3; } }";
+    CB_CHECK_EQ(count(made_of(open, {"/O2"}), 77), 2);      // cmp n,77
+    CB_CHECK_EQ(count(made_of(open, {"/O1"}), 77), 1);
+    const std::string known = "extern double g; void f(void) { int n; for (n = 1; n < 77; n = n * 3) g = g + 1; }";
+    for (const char* how : {"/O2", "/O1"}) {
+        const Made m = made_of(known, {how});
+        CB_CHECK_EQ(count(m, 77), 1);
+        CB_CHECK_EQ(count(m, 0xEB), 0);
+    }
+});
+
+// An address with a product in it goes along with the loop's counter: no product is made in the loop.
+CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
+    const std::string inner = "extern double a[60][60], b[60][60]; double f(int i, int j) { double t = 0; int k; for (k = 0; k < 60; k++) t += a[i][k] * b[k][j]; return t; }";
+    const Made m = made_of(inner, {"/O2"});
+    CB_CHECK_EQ(std::ranges::count(m.code(), 0x69), 1);      // imul of i, in front of the loop
+    const std::string both = "struct r { double x, y; int k; }; extern struct r t[]; void f(int n) { int i; for (i = 0; i < n; i++) t[i].x += t[i].y * 0.5; }";
+    for (const char* how : {"/O2", "/O1"}) CB_CHECK(made_of(both, {how}).holds({0x83, 0xC0, 0x18}) || made_of(both, {how}).holds({0x83, 0xC1, 0x18}) || made_of(both, {how}).holds({0x83, 0xC2, 0x18}));
+    // (a counter that is changed in another way too stays as it is)
+    const std::string other = "struct r { double x, y; int k; }; extern struct r t[]; int g(int); void f(int n) { int i; for (i = 0; i < n; i++) { t[i].x += t[i].y * 0.5; i = g(i); } }";
+    CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
+});
+
+// A double that an innermost loop works on is on the coprocessor's stack there, but with /Op, across a call, and where an exception may want it.
+CB_TEST("front_lower_whole.a_loop_keeps_its_floats_on_the_stack", [] {
+    const auto keeps = [](const std::string& source, const std::vector<std::string>& how) { return made_of(source, how).holds({0xD9, 0xC0, 0xD8, 0xC9}); };      // fld st(0); fmul st,st(1)
+    const std::string square = "double f(double x, int n) { while (n > 0) { x = x * x; n--; } return x; }";
+    CB_CHECK(keeps(square, {"/O2"}) && keeps(square, {"/O1"}) && keeps(square, {"/Ox"}));
+    CB_CHECK(!keeps(square, {"/O2", "/Op"}) && !keeps(square, {"/Od"}));
+    CB_CHECK(!keeps("int g(int); double f(double x, int n) { while (n > 0) { x = x * x; n = g(n); } return x; }", {"/O2"}));
+    CB_CHECK(!keeps("double f(double a, int n) { volatile double x = a; while (n > 0) { x = x * x; n--; } return x; }", {"/O2"}));
+    CB_CHECK(!keeps("double f(double x, int n) { __try { while (n > 0) { x = x * x; n--; } } __except (1) { x = 0; } return x; }", {"/O2"}));
+    // (what is copied to memory is there)
+    CB_CHECK(!keeps("extern double g; double f(double x, int n) { while (n > 0) { x = x * x; g = x; n--; } return x; }", {"/O2"}));
+});
+
+// x / 3 is x * (1 / 3), but with /Op, and not where 1 / c is no number like others.
+CB_TEST("front_lower_whole.a_division_by_a_number_is_a_product", [] {
+    const auto divides = [](const std::string& by, const char* how) {
+        const Made m = made_of("double f(double x) { return x / " + by + "; }", {"/O2", how});
+        const std::span<const std::uint8_t> code = m.code();
+        const auto at = std::ranges::find(code, 0xDC);
+        return at != code.end() && at + 1 != code.end() && (at[1] >> 3 & 7) == 6;      // fdiv; fmul has 1
+    };
+    CB_CHECK(!divides("3", "/Ob1") && !divides("-0.1", "/Ob1"));
+    CB_CHECK(divides("3", "/Op") && divides("1e-320", "/Ob1") && divides("1e308", "/Ob1"));
 });
 
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
