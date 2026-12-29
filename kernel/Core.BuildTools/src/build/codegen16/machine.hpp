@@ -31,6 +31,7 @@ enum class Mop : std::uint8_t {
     Mov, Add, Or, Adc, Sbb, And, Sub, Xor, Cmp,   // (Add ... Cmp in the processor's own order)
     Test, Inc, Dec, Neg, Not, Mul, Imul, Div, Idiv, ImulBy,   // ImulBy: a = b * c
     Shl, Shr, Sar, Rcl, Rcr,
+    Rol, Ror,         // (they say nothing of the result being 0)
     Cbw, Cwd,
     Movsx, Cdq,       // of the 80386: a word made 4 bytes, and EAX made 8
     Cmc, Push, Pop, Lea, Les, Xchg,

@@ -181,6 +181,16 @@ std::string float_to_long(std::string_view name) {
                        far_code ? "_far" : "_near", name.substr(1), far_code ? "retf" : "ret");
 }
 
+// 4 bytes in DX:AX rotated by CL places, to the left or to the right.
+constexpr std::string_view kRotations[] = {"__aNllrot", "__aFllrot", "__aNlrrot", "__aFlrrot"};
+
+std::string rotation(std::string_view name) {
+    const bool far_code = name[3] == 'F', left = name[5] == 'l';
+    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        xor ch, ch\n        jcxz rotated\n    next:\n{}        loop next\n    rotated:\n        {}\n    }}\n}}\n",
+                       far_code ? "_far" : "_near", name.substr(1),
+                       left ? "        shl ax, 1\n        rcl dx, 1\n        adc ax, 0\n" : "        shr dx, 1\n        rcr ax, 1\n        jnc none\n        or dh, 80h\n    none:\n", far_code ? "retf" : "ret");
+}
+
 // Where a function leaves a float or a double that it gives back.
 constexpr std::string_view kFloatResult = "__fac";
 
@@ -201,6 +211,8 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
             if (externals.contains(std::string(name))) called.emplace(name);
         for (const std::string_view name : kFloatToLong)
             if (externals.contains(std::string(name))) called.emplace(name);
+        for (const std::string_view name : kRotations)
+            if (externals.contains(std::string(name))) called.emplace(name);
         if (externals.contains(std::string(kFloatResult))) called.emplace(kFloatResult);
         for (const auto& [name, same] : kOtherNames)
             if (externals.contains(std::string(name))) called.emplace(name);
@@ -219,6 +231,8 @@ std::string long_routines_source(const std::set<std::string>& names, bool far_co
         if (names.contains(std::string(name))) out += huge_distance(name);
     for (const std::string_view name : kFloatToLong)
         if (names.contains(std::string(name))) out += float_to_long(name);
+    for (const std::string_view name : kRotations)
+        if (names.contains(std::string(name))) out += rotation(name);
     if (names.contains(std::string(kFloatResult))) out += "double _near _fac;\n";
     for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {
         const std::string_view name = codegen16::kLongRoutineNames[i];

@@ -143,7 +143,7 @@ Effects effects_of(const Ins& ins) {
     case Mop::Rcl: case Mop::Rcr:
         e.reads.push_back(FLAGS);
         [[fallthrough]];
-    case Mop::Shl: case Mop::Shr: case Mop::Sar: read(ins.b); change(ins.a); e.writes.push_back(FLAGS); break;
+    case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror: read(ins.b); change(ins.a); e.writes.push_back(FLAGS); break;
     case Mop::Cbw: e.reads.push_back(AX); e.writes.push_back(AX); break;
     case Mop::Cwd: case Mop::Cdq: e.reads.push_back(AX); e.writes.push_back(DX); break;
     case Mop::Push: read(ins.a); e.writes_memory = true; break;
@@ -420,6 +420,8 @@ private:
         case Mop::Shr: n = 5; break;
         case Mop::Sar: n = 7; break;
         case Mop::Rcl: n = 2; break;
+        case Mop::Rol: n = 0; break;
+        case Mop::Ror: n = 1; break;
         default: n = 3; break;
         }
         if (ins.b.is_register()) {
@@ -444,7 +446,7 @@ private:
         }
         for (const Operand* o : {&ins.a, &ins.b})
             if (ins.op != Mop::Lea) prefix(*o);
-        const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar;
+        const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar || ins.op == Mop::Rol || ins.op == Mop::Ror;
         const bool later = ins.op == Mop::Enter || ins.op == Mop::Leave || ins.op == Mop::ImulBy || (ins.op == Mop::Push && ins.a.is_immediate()) || (shifts && ins.b.is_constant() && ins.b.value != 1);
         if (processor_ < 1 && later) impossible(ins);   // (the 8086 does not have it)
         switch (ins.op) {
@@ -485,7 +487,7 @@ private:
             if (fits_byte(ins.c)) byte(ins.c.value);
             else word(ins.c.value);
             break;
-        case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rcl: case Mop::Rcr: shift(ins); break;
+        case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rcl: case Mop::Rcr: case Mop::Rol: case Mop::Ror: shift(ins); break;
         case Mop::Cbw: byte(0x98); break;
         case Mop::Cwd: case Mop::Cdq: byte(0x99); break;
         case Mop::Movsx:

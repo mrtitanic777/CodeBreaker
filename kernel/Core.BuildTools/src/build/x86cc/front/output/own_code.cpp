@@ -1608,6 +1608,34 @@ private:
         std::size_t arguments;
         int gives;              // the bytes of its result, or 0: its first argument
     };
+    // The type of a function that may be one of the library's, or a null pointer.
+    TYPEPTR maybe_library( SYM_HANDLE called )
+    {
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        const TYPEPTR function = function_type( called );
+        return( sym.attribs.stg_class == SC_STATIC || function == NULL || function->u.fn.parms == NULL || takes_more( function ) ? NULL : function );
+    }
+    // Those that are an operator: abs, labs and the rotations. A null pointer: it is another, or declared in another way.
+    Node* operator_in_place( SYM_HANDLE called, const std::vector<Node*>& arguments, Type result )
+    {
+        struct Operator { Op op; Type type; bool has_count; const char *near_routine, *far_routine; };      // (the routine that rotates 4 bytes)
+        static const std::map<std::string_view, Operator> kOperators{
+            { "abs", { Op::Absolute, Type::I16, false, nullptr, nullptr } }, { "labs", { Op::Absolute, Type::I32, false, nullptr, nullptr } },
+            { "_rotl", { Op::RotateLeft, Type::U16, true, nullptr, nullptr } }, { "_rotr", { Op::RotateRight, Type::U16, true, nullptr, nullptr } },
+            { "_lrotl", { Op::RotateLeft, Type::U32, true, "_aNllrot", "_aFllrot" } }, { "_lrotr", { Op::RotateRight, Type::U32, true, "_aNlrrot", "_aFlrrot" } } };
+        if( maybe_library( called ) == NULL ) return( nullptr );
+        SYM_ENTRY sym;
+        SymGet( front_, &sym, called );
+        const auto it = kOperators.find( SymName( front_, &sym, called ) );
+        if( it == kOperators.end() ) return( nullptr );
+        const Operator& o = it->second;
+        const auto fits = []( Type a, Type b ) { return( own::size_of( a ) == own::size_of( b ) && !own::is_float( a ) && a != Type::Far ); };
+        if( arguments.size() != ( o.has_count ? 2 : 1 ) || !fits( result, o.type ) || !fits( arguments[0]->type, o.type ) || ( o.has_count && !fits( arguments[1]->type, Type::I16 ) ) ) return( nullptr );
+        Node* n = make( o.op, o.type, cast( arguments[0], o.type ), o.has_count ? cast( arguments[1], Type::U16 ) : nullptr );
+        if( o.near_routine != nullptr ) n->symbol = library_routine( big_code() ? o.far_routine : o.near_routine );
+        return( cast( n, result ) );
+    }
     // Which function of the library is called, where it may be done in place (OPFLAG_IN_PLACE): not one that is declared in another way than the
     // library's.
     std::optional<InPlace> library_function( SYM_HANDLE called, const std::vector<Node*>& arguments, Type result )
@@ -1617,11 +1645,10 @@ private:
             { "strcpy", { Library::Strcpy, 2, 2, 0 } }, { "strcat", { Library::Strcat, 2, 2, 0 } }, { "strlen", { Library::Strlen, 1, 1, 2 } },
             { "strcmp", { Library::Strcmp, 2, 2, 2 } }, { "memcpy", { Library::Memcpy, 2, 3, 0 } }, { "memset", { Library::Memset, 1, 3, 0 } },
             { "memcmp", { Library::Memcmp, 2, 3, 2 } } };
+        const TYPEPTR function = maybe_library( called );
+        if( function == NULL ) return( std::nullopt );
         SYM_ENTRY sym;
         SymGet( front_, &sym, called );
-        if( sym.attribs.stg_class == SC_STATIC ) return( std::nullopt );
-        const TYPEPTR function = function_type( called );
-        if( function == NULL || function->u.fn.parms == NULL || takes_more( function ) ) return( std::nullopt );
         std::string_view name = SymName( front_, &sym, called );
         const bool is_far = name.starts_with( "_f" );
         if( is_far ) name.remove_prefix( 2 );
@@ -1737,8 +1764,10 @@ private:
             if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && !f_.quick )
+        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && !f_.quick ) {
+            if( Node* const made = operator_in_place( called, n->arguments, type ) ) return( made );
             if( const auto in_place = library_function( called, n->arguments, type ) ) return( call_in_place( *in_place, n->arguments, type, result_is_used ) );
+        }
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
         SYM_ENTRY callee;

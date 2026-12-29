@@ -54,6 +54,7 @@ struct ProgramsRun {
     std::size_t programs = 0;
     std::vector<std::string> wrong;
 };
-ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs);
+// `maker`: Own, or OwnFront.
+ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs, MadeBy maker = MadeBy::Own);
 
 }  // namespace cb::build::compare

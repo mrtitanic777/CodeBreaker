@@ -1731,7 +1731,7 @@ namespace {
 // What is not known here yet. It would be made wrongly, so nothing of the function is made.
 void refuse(const Node& e) {
     if (e.op == Op::FloatStep || e.op == Op::FloatStatus || is_float(e.type)) throw NotYet("floating point without optimization");
-    if (e.op == Op::Absolute) throw NotYet("an absolute symbol without optimization");
+    if (e.op == Op::Absolute || e.op == Op::RotateLeft || e.op == Op::RotateRight) throw NotYet("a function of the library in place without optimization");
     if (e.op == Op::Call && (e.code || e.by_stack || e.pushes_flags || e.loses != 0 || e.gives_low >= 0 || e.gives_high >= 0 || e.on_float_stack)) throw NotYet("a call with rules of its own without optimization");
     for (const Node* k : {e.a, e.b, e.c})
         if (k) refuse(*k);

@@ -237,7 +237,7 @@ private:
             evaluate(write);
             return e.old_value ? now : made;
         }
-        case Op::Negate: case Op::Complement: {
+        case Op::Negate: case Op::Complement: case Op::Absolute: {
             Node* v = operand(*e.a);
             if (v->op == Op::Constant) v = kept(v);
             if (size_of(e.type) == 1) return as(kept(make(e.op, Type::I16, as(v, Type::I16))), e.type);
@@ -247,6 +247,13 @@ private:
             Node* const a = operand(*e.a);
             Node* const b = operand(*e.b);
             return binary(e.op, e.type, a, b);
+        }
+        case Op::RotateLeft: case Op::RotateRight: {
+            Node* v = operand(*e.a);
+            if (v->op == Op::Constant) v = kept(v);
+            Node* const n = make(e.op, e.type, as(v, e.type), as(operand(*e.b), Type::U16));
+            n->symbol = e.symbol;
+            return kept(n);
         }
         case Op::Not: case Op::Compare: case Op::AndAnd: case Op::OrOr:
             return either(e.type, e, [&] { return f_.constant(e.type, 1); }, [&] { return f_.constant(e.type, 0); });
@@ -270,7 +277,7 @@ private:
         }
         case Op::FloatStatus: return kept(copy(e));
         case Op::Call: return kept(called(e));
-        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::Absolute: case Op::FloatStep: break;
+        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::FloatStep: break;
         }
         effects(e);
         return f_.constant(Type::I16, 0);
