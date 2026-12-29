@@ -1,6 +1,7 @@
 // A function's syntax tree made the tree CodeBreaker's own code generators take (build/codegen16/tree.hpp).
 #pragma once
 
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -36,6 +37,8 @@ struct Symbol {
 struct Lowered {
     codegen16::Function function;
     std::vector<Symbol> symbols;        // symbols[n] is SymbolId n + 1
+    std::map<const VariableDeclaration*, int> locals;       // which of the function's locals each is
+    std::vector<const Scope*> blocks;   // the names of each of the function's blocks
 
     // The number of one that may be known already. `order`: where it is declared.
     codegen16::SymbolId symbol(const Symbol& s, int order = 0);
@@ -48,6 +51,10 @@ public:
 };
 
 std::optional<codegen16::Relation> relation_of(BinaryOperator op);
+
+// The line a debugger is told, Microsoft's: of a statement the one where it ends, or, when there are others in it, where its head ends.
+int line_of(const Position& at);
+int line_of(const Statement* s);
 
 // `may_be_quick`: a function that is not to be optimized is for the generator for those (codegen16/quick.hpp), else it is made as any other.
 Lowered lower(Unit& unit, const FunctionDeclaration& function, bool may_be_quick = true);

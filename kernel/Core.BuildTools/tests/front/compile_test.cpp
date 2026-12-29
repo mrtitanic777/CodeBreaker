@@ -75,6 +75,15 @@ std::vector<std::string> bodies(const std::vector<Record>& all, int kind) {
         if (r.kind == kind) out.push_back(r.body);
     return out;
 }
+unsigned word(const std::string& s, std::size_t at) { return static_cast<unsigned char>(s.at(at)) | static_cast<unsigned>(static_cast<unsigned char>(s.at(at + 1))) << 8; }
+// The kinds of the records with debug information, by the number of their segment.
+std::string debug_records(const std::vector<Record>& all, char segment) {
+    std::string bytes, out;
+    for (const Record& r : all)
+        if (r.kind == 0xA1 && r.body.at(0) == segment) bytes += r.body.substr(5);
+    for (std::size_t at = 4; at + 4 <= bytes.size(); at += 2 + word(bytes, at)) out += std::format("{}{:x}", out.empty() ? "" : " ", word(bytes, at + 2));
+    return out;
+}
 bool has(const std::vector<Record>& all, int kind, const std::string& text) {
     for (const Record& r : all)
         if (r.kind == kind && r.body.find(text) != std::string::npos) return true;
@@ -163,6 +172,77 @@ int g(int a)
     CB_CHECK(bodies(plain, 0xA0) == bodies(made({"/Od"}), 0xA0));
     CB_CHECK(bodies(optimized, 0xA0) == bodies(made({"/Ox"}), 0xA0));
     CB_CHECK(lines_of(made({"/Od"})).empty());
+});
+
+// A statement has the line where it ends, one with others in it where its head ends, an `else` its own.
+CB_TEST("front_compile.lines_of_long_statements", [] {
+    const std::string source = R"(int f(int n,
+      int m)
+{
+    int i = n
+        + 1,
+        j = 2;
+    if (n
+        == m
+       )
+        i = 3;
+    else
+        i = j
+            + 4;
+    for (j = 0;
+         j < 5;
+         j++)
+        i += j;
+    return i
+        + j;
+}
+)";
+    const Done d = run({"/c", "/AS", "/G2s", "/Od", "/Zd", "a.c"}, {{"a.c", source}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    CB_CHECK_EQ(lines_of(records(d.written.at("a.obj"))), std::string("LINES"));
+});
+
+// Microsoft C 8 writes the same records for these, but in another order; its linker and CVPACK read ours.
+CB_TEST("front_compile.what_a_debugger_is_told", [] {
+    const std::string source = R"(typedef struct point { int x, y : 3; struct point *next; } spot;
+static const spot start = {1, 2};
+long far_off[70000 / 4 / 2];
+int f(int a, spot *p) {
+    static char seen;
+    { long b = a; a += (int)b; }
+    return a + p->x + seen + start.x;
+}
+)";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "/AM", "/G2s", "/Od", "a.c"});
+        const Done d = run(switches, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        return records(d.written.at("a.obj"));
+    };
+    const std::vector<Record> plain = made({}), told = made({"/Z7"});
+    for (const Record& r : told) CB_CHECK(r.kind > 0);
+    CB_CHECK(has(told, 0x88, "\1CV") && !has(plain, 0x88, "\1CV"));
+    CB_CHECK(has(told, 0x96, "$$SYMBOLS") && has(told, 0x96, "DEBTYP"));
+    CB_CHECK_EQ(debug_records(told, 5), std::string("SYMS"));
+    CB_CHECK_EQ(debug_records(told, 6), std::string("TYPES"));
+    CB_CHECK(!lines_of(told).empty());
+    CB_CHECK(bodies(plain, 0xA0) == bodies(told, 0xA0));        // (no byte of the code is another)
+    CB_CHECK(debug_records(made({"/Zi"}), 6) == debug_records(told, 6));
+    CB_CHECK(debug_records(made({"/Zd"}), 5).empty());
+
+    const Done d = run({"/c", "/Z7", "a.c"}, {{"a.c", "struct s { int a; } given = {5};\n"}}, Machine::Bits32);
+    CB_CHECK_EQ(d.exit_code, 0);
+    const Bytes& b = d.written.at("a.obj");
+    const std::string s(b.begin(), b.end());
+    for (const std::string& part : {std::string(".debug$S"), std::string(".debug$T"), std::string("\x05given", 6), std::string("\x01s", 2)}) CB_CHECK(s.find(part) != std::string::npos);
+});
+
+// The linker stops reading a file on its first way at a mark, which may not stand before what it has to see then.
+CB_TEST("front_compile.the_end_of_the_first_pass", [] {
+    const std::map<std::string, std::string> files{{"a.c", "int f(int a) { return a; }\n"}};
+    const std::string mark("\0\xA2\1", 3);
+    CB_CHECK(has(records(run({"/c", "a.c"}, files).written.at("a.obj")), 0x88, mark));
+    CB_CHECK(!has(records(run({"/c", "/Gy", "a.c"}, files).written.at("a.obj")), 0x88, mark));
 });
 
 // As Microsoft C 8 has them: no two modules may have one of a name, a static one's name is this module's alone, and where a far one goes is the linker's choice.

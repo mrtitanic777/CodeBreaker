@@ -23,6 +23,21 @@ struct MachineCode {
         int line;
     };
     std::vector<Line> lines;    // where the code of a line of the source begins (Step::line)
+    std::uint32_t body = 0, end = 0;    // where the way in ends, and where the (last) way out begins
+    // Where each of the function's locals is, for a debugger. One that is in several places, or gone, is nowhere.
+    struct Home {
+        enum class Kind : std::uint8_t { Nowhere, Frame, Register };
+        Kind kind = Kind::Nowhere;
+        std::int32_t at = 0;    // from BP; or the register
+        friend bool operator==(const Home&, const Home&) = default;
+    };
+    std::vector<Home> homes;
+    // The code of the blocks (Function::blocks), without that of the blocks in them. Only for code that is not optimized.
+    struct Block {
+        int number;
+        std::uint32_t begin, end;
+    };
+    std::vector<Block> blocks;
 };
 
 struct Result {

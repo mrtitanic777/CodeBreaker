@@ -158,13 +158,22 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].block < 0) put(i, room);
 
+    const auto homes = [&] {
+        using Home = MachineCode::Home;
+        std::vector<Home> all;
+        for (std::size_t i = 0; i < places.size(); ++i) all.push_back(in_register[i] != kNoReg ? Home{Home::Kind::Register, in_register[i]} : Home{Home::Kind::Frame, places[i]});
+        return all;
+    };
+
     std::vector<Ins> out;
     if (naked) {
         for (Ins& ins : code) {
             put_places_in(ins, places);
             out.push_back(std::move(ins));
         }
-        return encode(out, f.labels, f.processor);
+        MachineCode made = encode(out, f.labels, f.processor);
+        made.homes = homes();
+        return made;
     }
     const auto load_ds = [&] {
         out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
@@ -235,6 +244,7 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     for (std::size_t i = 0; i < f.locals.size(); ++i)
         if (f.locals[i].parameter && f.locals[i].passed < 0 && in_register[i] != kNoReg) out.push_back(make(Mop::Mov, 2, in(in_register[i]), from_bp(places[i])));
 
+    const std::size_t body = out.size();
     for (Ins& ins : code) {
         put_places_in(ins, places);
         out.push_back(std::move(ins));
@@ -243,7 +253,10 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     const std::size_t way_out = out.size();
     const auto done = [&] {
         out[way_out].line = static_cast<std::uint16_t>(f.end_line);
-        return encode(out, f.labels, f.processor);
+        out[body].after_way_in = out[way_out].begins_way_out = true;
+        MachineCode made = encode(out, f.labels, f.processor);
+        made.homes = homes();
+        return made;
     };
     if (saves_all) {
         constexpr std::int32_t kSavedAx = 18, kSavedDx = 14;

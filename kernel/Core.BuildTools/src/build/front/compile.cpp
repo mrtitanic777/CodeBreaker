@@ -92,6 +92,8 @@ private:
         ModuleOptions options = command_.module;
         options.source = source.path;
         options.line_numbers = command_.line_numbers;
+        options.symbols = command_.symbols;
+        options.object = command_.object_of(source);
         const ObjectFile made = make_module(unit, options, generators);
         if (unit.diagnostics.errors() != 0) return;
         write(command_.object_of(source), unit.target.is_16() ? made.as_omf() : made.as_coff());
