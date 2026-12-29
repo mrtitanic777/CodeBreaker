@@ -6834,6 +6834,8 @@ longs_pushed_386.c	/AM /G3s /GD /Oxs	a2
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a3
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a7
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a9
+longs_pushed_386.c	/AM /G3s /GD /Oxs	b1
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b2
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b3
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b4
@@ -6854,6 +6856,8 @@ longs_pushed_386.c	/AM /G2s /GD /Oxs	a2
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a3
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a7
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a9
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b1
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b2
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b3
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b4
@@ -7760,6 +7764,42 @@ negated_comparisons.c	/AM /G2s /Ox	b2
 negated_comparisons.c	/AM /G2s /Ox	b3
 negated_tests.c	/AM /G2s /Oxs	a2
 negated_tests.c	/AM /G2s /Oxs	a3
+not_optimized.c	/AS /G2s /Od	a1
+not_optimized.c	/AS /G2s /Od	a2
+not_optimized.c	/AS /G2s /Od	a3
+not_optimized.c	/AS /G2s /Od	a4
+not_optimized.c	/AS /G2s /Od	a5
+not_optimized.c	/AS /G2s /Od	a6
+not_optimized.c	/AS /G2s /Od	a7
+not_optimized.c	/AS /G2s /Od	a8
+not_optimized.c	/AS /G2s /Od	a9
+not_optimized.c	/AS /G2s /Od	b1
+not_optimized.c	/AS /G2s /Od	b2
+not_optimized.c	/AS /G2s /Od	b3
+not_optimized.c	/AS /G2s /Od	b5
+not_optimized.c	/AS /G2s /Od	b6
+not_optimized.c	/AS /G2s /Od	b7
+not_optimized.c	/AS /G2s /Od	b8
+not_optimized.c	/AS /G2s /Od	b9
+not_optimized.c	/AS /G2s /Od	c1
+not_optimized.c	/AS /G2s /Od	c2
+not_optimized.c	/AS /G2s /Od	c3
+not_optimized.c	/AS /G2s /Od	c4
+not_optimized.c	/AS /G2s /Od	c6
+not_optimized.c	/AS /G2s /Od	c7
+not_optimized.c	/AS /G2s /Od	c8
+not_optimized.c	/AS /G2s /Od	c9
+not_optimized.c	/AS /G2s /Od	d1
+not_optimized.c	/AS /G2s /Od	d2
+not_optimized_entries.c	/AM /G2s /Od /Gw	a0
+not_optimized_entries.c	/AM /G2s /Od /Gw	a1
+not_optimized_entries.c	/AM /G2s /Od /Gw	a2
+not_optimized_entries.c	/AM /G2s /Od /Gw	a3
+not_optimized_entries.c	/AM /G2s /Od /Gw	a4
+not_optimized_entries.c	/AM /G2s /Od /Gw	a5
+not_optimized_entries.c	/AM /G2s /Od /Gw	a6
+not_optimized_entries.c	/AM /G2s /Od /Gw	a7
+not_optimized_entries.c	/AM /G2s /Od /Gw	a8
 numbers.c	/AM /G2sw /Ox	a2
 numbers.c	/AM /G2sw /Ox	a3
 numbers.c	/AM /G2sw /Ox	a4

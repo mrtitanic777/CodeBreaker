@@ -112,6 +112,7 @@ typedef struct  switch_entry {
     unsigned_64         low_value;
     unsigned_64         high_value;
     LABEL_INDEX         last_case_label;
+    LABEL_INDEX         end_label;          /* where it ends, for code that is not optimized */
 } SWITCHDEFN, *SWITCHPTR;
 
 // if we end up converting the string to binary to store in long_double

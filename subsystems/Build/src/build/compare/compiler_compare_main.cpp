@@ -3,6 +3,7 @@
 // cb_compiler_compare <folder> --record <Visual C++ 1.52c's folder> [--switches "/AM /G2s /Ox"]     that record made
 // cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] [--judge <Visual C++ 1.52c's folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
 // ... --run <seed> 1 --judge <folder> --reduce [--keep <file>]      that program with the lines left out that its fault does not need (the file: what is left so far)
+// cb_compiler_compare --programs <folder> [--judge <Visual C++ 1.52c's folder>]   the programs there run, and their results beside those of Microsoft's (recorded anew with --judge)
 // ... --32 vc20                                                     32-bit code, beside the record NAME.vc20.expected of Visual C++ 2.0's (vc40: 4.0's)
 // cb_compiler_compare --32 vc20 --run <first seed> <how many> [--level 0 to 9] [--switches "/O1"] [--keep <folder>] [--judge <Visual C++ 2.0's folder>]   the same for 32-bit code (compiler_run_32.hpp)
 //
@@ -174,7 +175,7 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
 
 int main(int argc, char** argv) {
     namespace compare = cb::build::compare;
-    std::string folder, microsoft, keep, judge, source, switches;
+    std::string folder, microsoft, keep, judge, programs, source, switches;
     compare::Level level = compare::kLastLevel;
     compare::Lane lane;
     bool list = false, agree = false, shorten = false, usage = argc < 2;
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
         else if (word == "--source" && i + 1 < argc) source = argv[++i];
         else if (word == "--level" && i + 1 < argc) level = static_cast<compare::Level>(std::min(std::strtoul(argv[++i], nullptr, 10), static_cast<unsigned long>(compare::kLastLevel)));
         else if (word == "--jobs" && i + 1 < argc) jobs = std::max<std::size_t>(std::strtoul(argv[++i], nullptr, 10), 1);
+        else if (word == "--programs" && i + 1 < argc) programs = argv[++i];
         else if (word == "--run" && i + 2 < argc) {
             first = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
             count = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -203,6 +205,12 @@ int main(int argc, char** argv) {
     if (switches.empty()) switches = lane.is_32() ? "/O1" : "/AM /G2s /Ox";
     if (!usage && shorten && count == 1 && !judge.empty() && !lane.is_32()) return reduce(first, switches, keep, judge);
     if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs);
+    if (!usage && !programs.empty()) {
+        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs);
+        for (const std::string& line : ran.wrong) std::printf("%s\n", line.c_str());
+        std::printf("%zu programs run, %zu lines of what is wrong\n", ran.programs, ran.wrong.size());
+        return ran.wrong.empty() ? 0 : 1;
+    }
     if (usage || folder.empty()) {
         std::fprintf(stderr, "usage: cb_compiler_compare <folder> [--32 vc20] [--list | --agree] [--record <Visual C++ 1.52c's folder> [--switches \"/AM /G2s /Ox\"]]\n");
         return 2;

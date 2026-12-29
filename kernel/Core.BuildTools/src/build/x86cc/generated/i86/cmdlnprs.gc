@@ -188,6 +188,14 @@ bool OPT_PROCESS( FrontRun& front, OPT_STORAGE *data )
 	    if( OPT_RECOG_LOWER( front, 's' ) ) {
 		if( OPT_RECOG_LOWER( front, 'c' ) ) {
 		    data->zmsc = true;
+		    for( int letter = 'a'; letter <= 'z'; ) {	/* (CodeBreaker: in any order, how functions begin for Windows) */
+			if( OPT_RECOG_LOWER( front, letter ) ) {
+			    data->zmsc_entries |= 1u << ( letter - 'a' );
+			    letter = 'a';
+			} else {
+			    ++letter;
+			}
+		    }
 		    return( false );
 		}
 		return( true );

@@ -27,6 +27,7 @@ typedef struct  try_table_back_handles {
 struct CgenState {
     local_vars *LocalVarList;
     label_handle *CGLabelHandles;
+    int OwnVersion;     // Microsoft's compiler that _MSC_VER names: 800, 900 and so on
     void *OwnDebug;     // own_debug_386.cpp
     TREEPTR FirstNode;
     TREEPTR LastNode;

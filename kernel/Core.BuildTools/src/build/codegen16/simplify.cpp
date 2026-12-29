@@ -1,4 +1,6 @@
 #include "build/codegen16/simplify.hpp"
+#include "build/codegen16/rebuilt_longs.hpp"
+#include "build/codegen16/rebuilt_switches.hpp"
 
 #include "build/codegen16/factors.hpp"
 
@@ -130,12 +132,21 @@ public:
 
     void run() {
         drop_unreached();
+        if (f_.chains != 0) {
+            work_out();
+            find_rebuilt_switches(f_);
+            drop_unreached();
+        }
         settle_switches(f_);
         drop_unreached();
         work_out();
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
         for (int n = 0; f_.shortest && n < 10 && use_originals(f_); ++n) work_out();
+        if (f_.shortest) {
+            find_rebuilt_longs(f_);
+            work_out();
+        }
         narrow_longs();
         number_before_call();
         use_at_once();

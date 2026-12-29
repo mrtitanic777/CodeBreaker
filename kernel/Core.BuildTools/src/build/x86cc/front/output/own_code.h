@@ -6,5 +6,7 @@ struct FrontRun;
 
 // The function starting at this statement made by it, and its last statement; null when it does not take the function.
 TREEPTR generate_own_code( FrontRun& front, TREEPTR function );
+// (386) What _MSC_VER says, while macros are there; 900 when it is not defined.
+int microsoft_version( FrontRun& front );
 // (386) By the generator that takes every function of Microsoft's 32-bit C (build/codegen32/whole.hpp); throws what it does not take.
 TREEPTR generate_whole_code( FrontRun& front, SYM_HANDLE function, TREEPTR tree );

@@ -12,8 +12,11 @@ namespace cb::build::codegen32::whole {
 
 namespace {
 
-constexpr int kRecordOfScopes = 24;      // the bytes below EBP that __try has: scope, table, handler, the frame before, the exception's pointers, ESP
-constexpr std::int32_t kScope = -4, kPrevious = -16, kPointers = -20, kStack = -24;
+// The bytes below EBP that __try has: scope, table, handler, the frame before, the exception's pointers, ESP
+struct PlacesOfScopes {
+    std::int32_t scope, previous, pointers, stack;
+};
+constexpr PlacesOfScopes kNew = {-4, -16, -20, -24}, kOld = {-12, -24, -4, -28};      // (the old one, of _except_handler2, has EBP too)
 constexpr std::int32_t kState = -4, kPreviousOfCpp = -12, kStackOfCpp = -16;       // C++'s: state, handler, the frame before, and with a try ESP
 constexpr int kPage = 4096;
 
@@ -58,6 +61,7 @@ public:
         }
         if (f_.cpp_frame) handler_of_cpp();
         label(exit_);
+        if (f_.end_line != 0) lines.emplace_back(exit_, f_.end_line);
         framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || saves_all_;
         std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
         code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
@@ -169,7 +173,8 @@ private:
     // --- the frame ---
     void places() {
         if (f_.cpp_frame && (!f_.scopes.empty() || f_.naked)) throw std::logic_error("a frame of C++ beside one of __try");
-        size_ = f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : kRecordOfScopes;
+        if (f_.old_handler) at_ = kOld;
+        size_ = f_.cpp_frame ? (f_.cpp_catches ? -kStackOfCpp : -kPreviousOfCpp) : f_.scopes.empty() ? 0 : -at_.stack;
         const bool pointer = f_.result == Type::Record && by_pointer();
         if (pointer) result_place_ = frame(8);
         for (const Local& l : f_.locals)
@@ -207,7 +212,7 @@ private:
         code_.clear();
         if (framed_) emit(Mop::MakeFrame);
         int size = size_;
-        if (!f_.scopes.empty()) {
+        if (!f_.scopes.empty() && !f_.old_handler) {
             emit(Mop::Push, codegen32::number(-1));
             emit(Mop::Push, address(f_.scope_table, 0));
             emit(Mop::Push, address(f_.routine("_except_handler3"), 0));
@@ -237,7 +242,19 @@ private:
             call("_chkstk", -size);
         } else if (size != 0) emit(Mop::Sub, in(ESP), codegen32::number(size));
         for (const Reg r : saved()) emit(Mop::Push, in(r));
-        if (!f_.scopes.empty()) emit(Mop::Mov, frame(kStack), in(ESP));
+        if (!f_.scopes.empty()) emit(Mop::Mov, frame(at_.stack), in(ESP));
+        if (!f_.scopes.empty() && f_.old_handler) {
+            emit(Mop::Mov, frame(at_.previous + 16), in(EBP));
+            emit(Mop::Mov, frame(at_.scope), codegen32::number(-1));
+            emit(Mop::Mov, frame(at_.previous + 8), address(f_.scope_table, 0));
+            emit(Mop::Mov, frame(at_.previous + 4), address(f_.routine("_except_handler2"), 0));
+            raw({0x64});
+            emit(Mop::Mov, in(EAX), memory(kNoReg, 0, f_.routine("_except_list")));
+            emit(Mop::Mov, frame(at_.previous), in(EAX));
+            emit(Mop::Lea, in(EAX), frame(at_.previous));
+            raw({0x64});
+            raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(EAX));
+        }
         if (f_.cpp_catches) emit(Mop::Mov, frame(kStackOfCpp), in(ESP));
         for (std::size_t i = 0; i < f_.locals.size(); ++i)
             if (const Local& l = f_.locals[i]; l.parameter && l.passed >= 0) emit(Mop::Mov, frame(offsets_[i]), in(static_cast<Reg>(l.passed)), l.size == 3 ? 4 : std::min(l.size, 4));
@@ -280,7 +297,7 @@ private:
     }
     void leave() {
         if (!f_.scopes.empty() || f_.cpp_frame) {
-            emit(Mop::Mov, in(ECX), frame(f_.cpp_frame ? kPreviousOfCpp : kPrevious));
+            emit(Mop::Mov, in(ECX), frame(f_.cpp_frame ? kPreviousOfCpp : at_.previous));
             raw({0x64});
             raw({0x89}, memory(kNoReg, 0, f_.routine("_except_list")), static_cast<int>(ECX));
         }
@@ -495,7 +512,7 @@ private:
         case Op::Call: case Op::InPlace: calls(n); return take(EAX);
         case Op::Alloca: return alloca_of(n);
         case Op::ExceptionCode: return loaded(frame(code_of(static_cast<int>(n->value))));
-        case Op::ExceptionInfo: return loaded(frame(kPointers));
+        case Op::ExceptionInfo: return loaded(frame(at_.pointers));
         default: throw std::logic_error("a whole number of another kind");
         }
     }
@@ -648,7 +665,7 @@ private:
         emit(Mop::And, in(EAX), codegen32::number(-4));
         call("_alloca_probe");
         moves_stack_ = true;
-        if (!f_.scopes.empty()) emit(Mop::Mov, frame(kStack), in(ESP));
+        if (!f_.scopes.empty()) emit(Mop::Mov, frame(at_.stack), in(ESP));
         emit(Mop::Mov, in(EAX), in(ESP));
         return EAX;
     }
@@ -1651,11 +1668,11 @@ private:
     }
     void unwind(int to) {
         if (std::ranges::none_of(f_.scopes, &Scope::is_finally)) {
-            emit(Mop::Mov, frame(kScope), codegen32::number(to));
+            emit(Mop::Mov, frame(at_.scope), codegen32::number(to));
             return;
         }
         emit(Mop::Push, codegen32::number(to));
-        emit(Mop::Lea, in(EAX), frame(kPrevious));
+        emit(Mop::Lea, in(EAX), frame(at_.previous));
         emit(Mop::Push, in(EAX));
         call("_local_unwind2");
         take_off(8);
@@ -1726,11 +1743,11 @@ private:
         case Step::Kind::Branch: branch(s.value, s.label, s.when); break;
         case Step::Kind::Switch: choose_case(s); break;
         case Step::Kind::Return: return_of(s); break;
-        case Step::Kind::SetScope: emit(Mop::Mov, frame(kScope), codegen32::number(s.label)); break;
+        case Step::Kind::SetScope: emit(Mop::Mov, frame(at_.scope), codegen32::number(s.label)); break;
         case Step::Kind::Unwind: unwind(s.label); break;
         case Step::Kind::Filter:
             label(filters_.at(scope));
-            emit(Mop::Mov, in(EAX), frame(kPointers));
+            emit(Mop::Mov, in(EAX), frame(at_.pointers));
             emit(Mop::Mov, in(EAX), memory(EAX, 0));
             emit(Mop::Mov, in(EAX), memory(EAX, 0));
             emit(Mop::Mov, frame(code_of(s.label)), in(EAX));
@@ -1739,7 +1756,7 @@ private:
             release(move_to(EAX, ints(s.value)));
             emit(Mop::Return);
             label(handlers_.at(scope));
-            emit(Mop::Mov, in(ESP), frame(kStack));
+            emit(Mop::Mov, in(ESP), frame(at_.stack));
             break;
         case Step::Kind::Finally:
             ends_.push_back(labels_++);
@@ -1792,6 +1809,7 @@ private:
     std::vector<Waiting> waiting_, waiting_of_cleanups_;
     std::vector<int> cleanups_, catches_;      // C++: the label of each
     int handler_ = 0;
+    PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to
     bool saves_all_ = false, moves_stack_ = false, framed_ = true;
     std::vector<int> filters_, handlers_, codes_, ends_;

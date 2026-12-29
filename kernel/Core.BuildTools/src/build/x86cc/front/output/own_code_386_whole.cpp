@@ -5,6 +5,7 @@
 #include "cgswitch.h"
 #include "cgprotos.h"
 #include "feprotos.h"
+#include "cmacadd.h"
 #include "cgen.h"
 #include "cfeinfo.h"
 #include "frontrun.hpp"
@@ -61,7 +62,10 @@ public:
                 if( line != last_line_ ) f_.body[before].line = line;
                 last_line_ = line;
             }
-            if( ends ) break;
+            if( ends ) {
+                if( line > last_line_ ) f_.end_line = last_line_ = line;
+                break;
+            }
         }
         if( tree == NULL ) throw NotTaken( "no end" );
         if( !f_.scopes.empty() ) unwind_jumps();
@@ -262,6 +266,7 @@ private:
         f_.naked = ( FEAttr( front_, static_cast<cg_sym_handle>( function_ ) ) & FE_NAKED ) != 0;
         f_.optimize = ( front_.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) == 0;
         f_.framed = ( front_.cvars.TargetSwitches & CGSW_X86_NEED_STACK_FRAME ) != 0;
+        f_.old_handler = front_.cgen.OwnVersion < 900;
         f_.exact_floats = front_.cvars.CompFlags.op_switch_used;
         f_.favour_size = ( front_.cvars.TargetSwitches & CGSW_X86_MSVC_SIZE ) != 0;
         f_.routine = [this]( const char* id ) { return( routine( id ) ); };
@@ -935,4 +940,18 @@ private:
 TREEPTR generate_whole_code( FrontRun& front, SYM_HANDLE function, TREEPTR tree )
 {
     return( Adapter( front, function ).run( tree ) );
+}
+
+// What _MSC_VER says; 900 when it is not defined.
+int microsoft_version( FrontRun& front )
+{
+    const MEPTR m = MacroLookup( front, "_MSC_VER" );
+    if( m == NULL || m->macro_defn == 0 ) return( 900 );
+    const std::string body( reinterpret_cast<const char*>( m ) + m->macro_defn, m->macro_len > m->macro_defn ? m->macro_len - m->macro_defn : 0 );
+    for( std::size_t i = 0; i < body.size(); ++i ) {
+        std::size_t n = i;
+        while( n < body.size() && body[n] >= '0' && body[n] <= '9' ) ++n;
+        if( n - i >= 3 ) return( std::atoi( body.substr( i, n - i ).c_str() ) );
+    }
+    return( 900 );
 }

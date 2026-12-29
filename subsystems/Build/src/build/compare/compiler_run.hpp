@@ -16,6 +16,8 @@ namespace cb::build::compare {
 struct RandomProgram {
     std::string source;
     std::vector<std::string> calls;   // what each of the results comes from
+    bool ours_alone = false;          // a function that our own generator does not take is an error, and not Open Watcom's to do
+    bool in_small_steps = false;   // ... and this one works each value out by itself (codegen16/small_steps.hpp)
 };
 // `own_stack`: a program for a stack that is not in the data segment (/AMw): no near pointer leads to a local, and it has records, far pointers and
 // pointers to functions in the frame.
@@ -44,5 +46,14 @@ struct Verdict {
 // `keep`: a folder the files of both are left in (own, watcom, microsoft); empty: nowhere.
 // `microsoft`: Visual C++ 1.52c's folder, when there is one: where the two are not the same, or one of them fails, what its program does is right.
 Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {});
+
+// The programs of a folder, each NAME.c with the switches its first line names (compiler_compare.hpp), `unsigned results[N]` and `void _far start(void)`:
+// what each puts there beside NAME.results, where what Microsoft's compiler makes of it did (`microsoft`: its folder; that record is made anew first).
+// A line for each program that does another thing, or that our own generator does not take whole.
+struct ProgramsRun {
+    std::size_t programs = 0;
+    std::vector<std::string> wrong;
+};
+ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs);
 
 }  // namespace cb::build::compare
