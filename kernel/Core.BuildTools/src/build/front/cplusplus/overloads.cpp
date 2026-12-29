@@ -353,6 +353,8 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
                                     (unit_.target.version < 900
                                          ? "' : illegal attempt to instantiate abstract class"
                                          : "' : cannot instantiate abstract class due to following members:"));
+    if (arguments.empty() && needs_first_values(*c))
+        return wrong(at, 2512, "'" + text_of_class(*c) + "' : no appropriate default constructor available");
     auto* const made = unit_.arena.make<ConstructExpression>();
     made->type = type.type;
     made->at = at;
@@ -494,7 +496,7 @@ Expression* Semantics::operation(Operator op, std::vector<Expression*> operands,
     FunctionDeclaration* const outer =
         outside.empty() ? nullptr : choose(outside, nullptr, operands, at, nullptr, false);
     if (inner == nullptr && outer == nullptr) return only_members && c != nullptr ? make_.error(at) : nullptr;
-    Candidate a{.function = inner}, b{.function = outer};
+    Candidate a{.function = inner, .ways = {}}, b{.function = outer, .ways = {}};
     if (inner != nullptr) {
         a.ways.push_back(way_of_object(object, *inner));
         for (std::size_t i = 0; i < std::min(rest.size(), inner->function_type()->parameters.size()); ++i)

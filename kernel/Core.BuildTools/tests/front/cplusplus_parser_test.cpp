@@ -127,3 +127,59 @@ CB_TEST("front_cplusplus.errors", [] {
     CB_CHECK_EQ(Reading(p + "int a(P& p) { return p.hidden; }").said(),
                 "a.cpp(2) : error C2248: 'hidden' : cannot access private member declared in class 'P'");
 });
+
+CB_TEST("front_cplusplus.jumps_past_first_values", [] {
+    const auto in_switch = [](const std::string& body) {
+        return "int f(int n) { switch (n) { " + body + " } return 0; }";
+    };
+    CB_CHECK_EQ(numbers(in_switch("case 1: int i = 3; return i; case 2: return 4;")), "2360");
+    CB_CHECK_EQ(
+        numbers(in_switch("case 1: int i = 3; int j = 4; static int t = 5; return i + j + t; default: return 4;")),
+        "2361 2361 2361");
+    CB_CHECK_EQ(numbers(in_switch("case 1: { int i = 3; return i; } case 2: return 4;")), "");
+    CB_CHECK_EQ(numbers(in_switch("case 1: int i; i = 3; return i; case 2: return 4;")), "");
+    CB_CHECK_EQ(numbers(in_switch("case 1: for (int i = 0; i < 3; i++) n++; break; case 2: return 4;")), "2360");
+    CB_CHECK_EQ(numbers("struct A { A(); }; " + in_switch("case 1: A a[3]; break; case 2: return 4;")), "2360");
+    CB_CHECK_EQ(numbers("struct A { ~A(); }; " + in_switch("case 1: A a; break; case 2: return 4;")), "");
+    // (of a variable outside the inner switch there is nothing to say)
+    CB_CHECK_EQ(numbers("int f(int n) { int k = 3; " + std::string("switch (n) { case 1: return k; } return 0; }")),
+                "");
+
+    CB_CHECK_EQ(numbers("int f(int n) { if (n) goto x; int i = 3; n = i; x: return n; }"), "2362");
+    CB_CHECK_EQ(numbers("int f(int n) { x: int i = 3; if (n) goto x; return i; }"), "");
+    CB_CHECK_EQ(numbers("int f(int n) { goto x; { int m = 2; { int i = m; x: n = 1; } } return n; }"), "2362 2362");
+    // One for each goto, but nothing at a later label about a variable that was named.
+    CB_CHECK_EQ(
+        numbers("int f(int n) { if (n) goto x; int k = 1; if (n > 3) goto x; int i = 3; n = i + k; x: return n; }"),
+        "2362 2362 2362");
+    CB_CHECK_EQ(numbers("int f(int n) { if (n) goto x; if (n > 3) goto y; int i = 3; n = i; y: n++; x: return n; }"),
+                "2362");
+});
+
+CB_TEST("front_cplusplus.members_without_an_object", [] {
+    const std::string a = "struct A { int k; static int s(); int f(int n); };\n";
+    CB_CHECK_EQ(numbers(a + "int A::s() { return k; }"), "2597");
+    CB_CHECK_EQ(numbers(a + "int g(int n) { return n & A::k; }"), "2597");
+    CB_CHECK_EQ(numbers(a + "int A::*g() { return &A::k; } int A::*h() { return &(A::k); }"), "");
+    CB_CHECK_EQ(numbers(a + "int A::f(int n = k) { return n; }"), "2648");
+    CB_CHECK_EQ(numbers(a + "int A::s() { return sizeof(k); }"), "2070");
+    CB_CHECK_EQ(numbers(a + "int A::s() { return this != 0; }"), "2671");
+    CB_CHECK_EQ(numbers("int g() { return this != 0; }"), "2673");
+    const std::string inner = "struct A { int k; class I { static int g() { return k; } }; };";
+    CB_CHECK_EQ(numbers(inner, 800), "2597");
+    CB_CHECK_EQ(numbers(inner), "2327");
+});
+
+CB_TEST("front_cplusplus.classes_nobody_can_make", [] {
+    const std::string a = "struct A { const int k; };";
+    CB_CHECK_EQ(numbers(a, 800), "2610");
+    CB_CHECK_EQ(numbers(a, 900), "2610");
+    CB_CHECK_EQ(numbers(a), "");
+    CB_CHECK_EQ(numbers(a + " struct B : A {}; B b;"), "2512");
+    CB_CHECK_EQ(numbers(a + " struct B { A a; }; B b;", 800), "2610 2610 2512");
+    CB_CHECK_EQ(numbers(a + " A x = {3};"), "2552");
+    CB_CHECK_EQ(numbers(a + " const A x;"), "2734 2512");
+    CB_CHECK_EQ(numbers("struct A { int& r; }; void f() { new A; }"), "2512");
+    CB_CHECK_EQ(numbers("struct A { const int k; A(int n) : k(n) {} static const int s; }; A a(3);", 800), "");
+    CB_CHECK_EQ(numbers("struct A { const int k[2]; A(); }; A::A() {}", 800), "");
+});
