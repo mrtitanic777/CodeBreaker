@@ -1176,6 +1176,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
     {
         source_form::RecoveryInput r;
+        r.own_front = own_front::wanted();
         r.module = b.name;
         const Bytes original = fs::read_file(c.path);
         r.size = original.size();

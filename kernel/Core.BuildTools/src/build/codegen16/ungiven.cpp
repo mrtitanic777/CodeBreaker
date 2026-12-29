@@ -23,7 +23,7 @@ std::optional<int> read_before_given(const Body& body, const std::vector<Local>&
     Places is_checked(locals.size(), true);
     for (std::size_t i = 0; i < locals.size(); ++i) {
         const Local& l = locals[i];
-        if (l.arrives() || l.is_record || l.is_volatile || l.has_address) is_checked[place_of(locals, static_cast<int>(i))] = false;
+        if (l.parameter || (l.is_given && l.may_be_ungiven) || l.is_record || l.is_volatile || l.has_address) is_checked[place_of(locals, static_cast<int>(i))] = false;
     }
     const std::vector<Ins>& code = body.code;
     for (const Ins& ins : code) {

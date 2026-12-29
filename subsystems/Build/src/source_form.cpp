@@ -64,6 +64,7 @@ std::string sf_command_of(const functions::MadeObject& made, std::string_view ob
     std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
                       : made.tool == "wcc386" ? std::string("codebreaker compile --target i386")
                                               : made.tool;
+    if (made.by_own_front) out += " --own-front";
     for (const std::string& f : made.flags) out += " " + f;
     out += std::format(" -fo={} {}", object, source);
     return out;
@@ -1135,8 +1136,10 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                                   "it came from below.\n\n",
                                   in.module, in.size, in.sha256);
     out += "## How it is made\n\n"
-           "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`) compiles each C piece with `wcc`, "
-           "assembles each assembly piece with `wasm`, compiles the resources with `wrc` and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
+           "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`) compiles each C piece with " +
+           std::string(in.own_front ? "`codebreaker compile --own-front` (CodeBreaker's own compiler)" : "`wcc`") +
+           ", assembles each assembly piece with `wasm`" + (in.own_front ? " (`longs.asm`, when it is there, with `codebreaker assemble`)" : "") +
+           ", compiles the resources with `wrc` and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
            "options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";
     out += std::format("## What is C, what is assembly\n\n{} functions: {} rebuilt from C (one file each, `s<segment>/<name>.c`), {} kept "

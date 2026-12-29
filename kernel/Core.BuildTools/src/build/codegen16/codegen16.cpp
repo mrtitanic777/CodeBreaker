@@ -25,6 +25,7 @@
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
 #include "build/codegen16/ungiven.hpp"
+#include "build/codegen16/webs.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -714,6 +715,7 @@ Result made_of(Function& function) {
 
 Result generate(Function& function) {
     for (std::size_t i = 0; i < function.locals.size(); ++i) function.locals[i].variable = static_cast<int>(i);
+    note_ungiven(function);
     Result out = made_of(function);
     std::vector<MachineCode::Line>& lines = out.code.lines;
     // (the way in has the function's line)

@@ -144,6 +144,7 @@ struct MadeObject {
     std::string source;
     std::string text;
     std::filesystem::path cwd;
+    bool by_own_front = false;   // wcc's and wcc386's place was taken by WinCompiler's own compiler (own_front.hpp)
 };
 
 // What compiling one function came to.

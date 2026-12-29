@@ -32,6 +32,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "toolchain/watcom.hpp"
+#include "build/own_front.hpp"
 #include "build/swift_program.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
@@ -323,8 +324,8 @@ int compile_swift(std::span<const std::string> args) {
 
 int compile(std::span<const std::string> args) {
     if (std::ranges::any_of(args, [](const std::string& a) { return a.ends_with(".swift"); })) return compile_swift(args);
-    const Words w = take(args, {"--target"}, {"--help"});
-    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)\n"
+    const Words w = take(args, {"--target"}, {"--help", "--own-front"});
+    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [--own-front] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386, or --own-front: by its own compiler)\n"
                                   "compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]   (Swift, made into a Windows program, or written as C)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
@@ -337,8 +338,10 @@ int compile(std::span<const std::string> args) {
     else if (target == "i386" || target == "x86-32" || target == "32") t = build::x86cc::Target::i386;
     else throw UsageError(std::format("--target is i86 (16-bit) or i386 (32-bit), not '{}'", target));
     if (!build::x86cc::available()) throw UsageError("this build of CodeBreaker has no C compiler in it (x86cc)");
-    const build::x86cc::Run run = build::x86cc::compile(t, w.rest, stdfs::current_path(),
-                                                         watcom_environment(t == build::x86cc::Target::i86 ? toolchain::watcom::Target::Win16 : toolchain::watcom::Target::Win32));
+    const bool is_16 = t == build::x86cc::Target::i86;
+    const auto environment = watcom_environment(is_16 ? toolchain::watcom::Target::Win16 : toolchain::watcom::Target::Win32);
+    const build::x86cc::Run run = w.flags.contains("--own-front") ? build::own_front::compile(is_16 ? "wcc" : "wcc386", w.rest, stdfs::current_path(), environment)
+                                                                  : build::x86cc::compile(t, w.rest, stdfs::current_path(), environment);
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);
     return run.exit_code;
