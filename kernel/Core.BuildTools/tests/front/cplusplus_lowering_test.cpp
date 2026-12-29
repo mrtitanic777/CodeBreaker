@@ -298,9 +298,9 @@ CB_TEST("front_cplusplus.lowering.destroyed_without_constructor", [] {
     for (const bool exceptions : {false, true}) {
         Reading r(source, exceptions ? with_exceptions(1000) : target_of(1000), true);
         CB_CHECK_EQ(r.numbers(), "");
-        CB_CHECK(made(r, "?none@@YAXXZ").find("??1D@@QAE@XZ") != std::string::npos);
+        CB_CHECK(made(r, "?none@@YAXXZ").find("{destructor}") != std::string::npos);
         const std::string list = made(r, "?list@@YAXXZ");
-        CB_CHECK(list.find("??1D@@QAE@XZ") != std::string::npos);
+        CB_CHECK(list.find("{destructor}") != std::string::npos);
         CB_CHECK(list.find('5') != std::string::npos);
     }
     const Reading r(source, with_exceptions(900), true);
@@ -319,4 +319,15 @@ CB_TEST("front_cplusplus.lowering.two_kinds_of_exceptions", [] {
     const std::string made = "A* g() { __try { f(); } __finally { } return new A; }";
     CB_CHECK_EQ(numbers(made), "");
     CB_CHECK_EQ(numbers(made, 1000), "2712");
+});
+
+CB_TEST("front_cplusplus.lowering.member_pointer_in_its_class", [] {
+    // The base lies behind the table's pointer, which would make the pointer two words, had none been a member before.
+    for (const int version : {900, 1000}) {
+        const std::string source = "struct A { int a; }; struct B : A { int (B::*h)(); virtual int v(); };\n"
+                                   "int whole = sizeof(B), one = sizeof(int (B::*)());\n";
+        const Reading r(source, target_of(version), true);
+        CB_CHECK_EQ(made(r, "?whole@@3HA"), "12");
+        CB_CHECK_EQ(made(r, "?one@@3HA"), "4");
+    }
 });

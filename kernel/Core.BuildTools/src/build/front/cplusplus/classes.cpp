@@ -498,6 +498,8 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             unit_.diagnostics.error(f->at, 2079, "'" + *f->name + "' uses undefined class '" + text_of(f->type) + "'");
             continue;
         }
+        // (a pointer to a member of this very class: from here on they all have the size it has now)
+        if (has_known_form(f->type, f->at)) (void)unit_.types.size_of(f->type);
         if (!f->type->is_error()) add_field(p, c, f, s, access);
     } while (p.accept(Mark::Comma));
     if (!p.expect(Mark::Semicolon)) p.skip_to_end_of_declaration();

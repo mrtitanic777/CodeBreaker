@@ -97,6 +97,7 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
     const QualifiedType element = innermost(v->type);
     const ClassDeclaration* const c = class_of(element);
     if (c != nullptr) complete(p, *c);
+    if (v->is_defined || v->is_local) has_known_form(v->type, v->at);
     if (p.at(Mark::LeftParenthesis)) {
         const Position at = p.take().at;
         std::vector<Expression*> arguments = p.parse_arguments();

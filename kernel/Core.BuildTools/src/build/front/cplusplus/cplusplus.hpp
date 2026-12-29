@@ -123,8 +123,9 @@ private:
     void read_outside(Parser& p, ClassDeclaration& c, const Outside& o);
     void read_made_head(Parser& p, TemplateDeclaration& t, FunctionDeclaration& f, TokenRange tokens);
     void read_made_body(Parser& p, TemplateDeclaration& t, const TemplateDeclaration::Made& made);
-    bool is_made(const ClassDeclaration& c) const; // of a template, or in such a class
-    bool is_whole(Parser& p, QualifiedType type);  // no class that is only named; a template's is made
+    bool is_made(const ClassDeclaration& c) const;        // of a template, or in such a class
+    bool is_whole(Parser& p, QualifiedType type);         // no class that is only named; a template's is made
+    bool has_known_form(QualifiedType type, Position at); // a pointer to a member of a class nobody knows has none
     ClassDeclaration* make_class(Parser& p, TemplateDeclaration& t, std::vector<TemplateArgument*> arguments,
                                  Position at);
     FunctionDeclaration* make_function(Parser& p, TemplateDeclaration& t, const std::vector<Expression*>& arguments,

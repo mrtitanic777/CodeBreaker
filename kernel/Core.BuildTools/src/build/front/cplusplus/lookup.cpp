@@ -352,11 +352,27 @@ const Type* Cplusplus::member_pointer_of(Parser& p) {
     if (q.of == nullptr) return unit_.types.basic(TypeKind::Error);
     if (q.of->inheritance == Inheritance::Unspecified && !q.of->is_defined && !q.of->is_being_defined) {
         // (Visual C++ 4.0 takes it, and says so where it needs the size)
-        const std::string text = "basis class '" + text_of_class(*q.of) + "' for pointer to member has not been defined";
-        if (unit_.target.version < 1000) unit_.diagnostics.error(p.peek().at, 2644, text);
-        else unit_.diagnostics.warning(p.peek().at, 4000, 4, text);
+        const std::string text =
+            "basis class '" + text_of_class(*q.of) + "' for pointer to member has not been defined";
+        if (unit_.target.version < 1000)
+            unit_.diagnostics.error(p.peek().at, 2644, text);
+        else
+            unit_.diagnostics.warning(p.peek().at, 4000, 4, text);
     }
     return q.of->type;
+}
+
+// Visual C++ 4.0 asks where it needs the size; the ones before it did when the type was written.
+bool Cplusplus::has_known_form(QualifiedType type, Position at) {
+    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
+    const auto* const m = as<MemberPointerType>(type.type);
+    const auto* const c = m != nullptr ? as<ClassType>(m->of) : nullptr;
+    if (c == nullptr || c->declaration->inheritance != Inheritance::Unspecified) return true;
+    if (unit_.target.version >= 1000)
+        unit_.diagnostics.error(at, 2644,
+                                "basis class '" + text_of_class(*c->declaration) +
+                                    "' for pointer to member has not been defined");
+    return false;
 }
 
 void Cplusplus::read_operator(Parser& p, Declarator& d) {
