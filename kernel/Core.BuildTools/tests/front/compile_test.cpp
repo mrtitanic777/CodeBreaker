@@ -323,7 +323,7 @@ CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     for (const char* name : {".data", "_given", "_at", "_open"}) CB_CHECK(s.find(name) != std::string::npos);
 });
 
-// /NF: 32-bit code in OMF. What a debugger is told has no place in it yet, and that is said.
+// /NF: 32-bit code in OMF.
 CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
     const std::map<std::string, std::string> files = {{"a.c", "int __based(__segname(\"ELSEWHERE\")) x = 5;\nint *p = &x;\n"}};
     const Done made = run({"/c", "/NF", "a.c"}, files, Machine::Bits32);
@@ -332,10 +332,6 @@ CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
     CB_CHECK_EQ(int(object.at(0)), 0x80);
     CB_CHECK(std::string(object.begin(), object.end()).find("ELSEWHERE") != std::string::npos);
     CB_CHECK(run({"/c", "a.c"}, files, Machine::Bits32).exit_code != 0);       // (Visual C++ 2.0 has no __segname)
-    const Done told = run({"/c", "/NF", "/Zi", "a.c"}, files, Machine::Bits32);
-    CB_CHECK_EQ(told.exit_code, 2);
-    CB_CHECK(told.written.empty());
-    CB_CHECK(told.out.find("C1001: /Zi and /Z7 cannot be written with /NF yet") != std::string::npos);
 });
 
 CB_TEST("front_compile.what_is_wrong_is_said", [] {
@@ -348,6 +344,40 @@ CB_TEST("front_compile.what_is_wrong_is_said", [] {
     const Done refused = run({"/c", "a.c"}, {{"a.c", "int f(void) { return 1; }\n"}}, Machine::Bits32);
     CB_CHECK_EQ(refused.exit_code, 2);
     CB_CHECK(refused.written.empty());
+});
+
+// ... and with what a debugger is told: an offset of 32 bits and its segment are one place there (location 11), whose frame is its target's.
+CB_TEST("front_compile.what_a_debugger_is_told_in_an_omf_file_of_32_bits", [] {
+    const std::string source = "struct pair { int a, b; } given = {5, 6};\nstatic int seen = 7;\n";
+    const auto made = [&](std::vector<std::string> switches) {
+        switches.insert(switches.end(), {"/c", "a.c"});
+        const Done d = run(switches, {{"a.c", source}}, Machine::Bits32);
+        CB_CHECK_EQ(d.out, std::string("a.c\n"));
+        return d.written.at("a.obj");
+    };
+    const std::vector<Record> told = records(made({"/NF", "/Z7"}));
+    for (const Record& r : told) CB_CHECK(r.kind > 0);
+    CB_CHECK(has(told, 0x88, "\1CV") && has(told, 0x96, "$$SYMBOLS") && has(told, 0x96, "$$TYPES"));
+    std::vector<std::string> places;        // the fixups behind the data of the segments that no other module adds to
+    char symbols = 0, types = 0, segment = 0;
+    for (const Record& r : told) {
+        if (r.kind == 0x99) {
+            ++segment;
+            if (r.body.at(0) == 0x21) (symbols == 0 ? symbols : types) = segment;
+        }
+    }
+    for (std::size_t i = 0; i + 1 < told.size(); ++i)
+        if (told[i].kind == 0xA1 && told[i].body.at(0) == symbols && told[i + 1].kind == 0x9D) places.push_back(told[i + 1].body);
+    CB_CHECK_EQ(places.size(), 1u);
+    CB_CHECK_EQ(places.at(0).size(), 8u);       // (given, seen)
+    for (std::size_t at = 0; at < places.at(0).size(); at += 4) {
+        CB_CHECK_EQ(int(static_cast<unsigned char>(places[0].at(at)) & 0xFC), 0xEC);
+        CB_CHECK_EQ(int(places[0].at(at + 2)), 0x54);
+    }
+    CB_CHECK(!debug_records(told, symbols).empty() && !debug_records(told, types).empty());
+    // (the same is said in COFF, but for the places)
+    const Bytes coff = made({"/Z7"});
+    CB_CHECK(std::string(coff.begin(), coff.end()).find(".debug$S") != std::string::npos);
 });
 
 // What changes the code and is not known is refused, not passed over.

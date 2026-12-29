@@ -224,8 +224,14 @@ private:
         }
     }
 
-    static bool has_32_bits(ObjectFile::Reference::Kind kind) { return kind == ObjectFile::Reference::Kind::Offset32 || kind == ObjectFile::Reference::Kind::Relative32; }
-    static std::uint32_t width(ObjectFile::Reference::Kind kind) { return kind == ObjectFile::Reference::Kind::FarPointer || has_32_bits(kind) ? 4 : 2; }
+    // (whether the offset has: in a file of 32 bits that of a far pointer too)
+    bool has_32_bits(ObjectFile::Reference::Kind kind) const {
+        using Kind = ObjectFile::Reference::Kind;
+        return kind == Kind::Offset32 || kind == Kind::Relative32 || (file_.is_32 && kind == Kind::FarPointer);
+    }
+    std::uint32_t width(ObjectFile::Reference::Kind kind) const {
+        return (has_32_bits(kind) ? 4 : 2) + (kind == ObjectFile::Reference::Kind::FarPointer ? 2 : 0);
+    }
 
     void data(int number) {
         const ObjectFile::Section& s = file_.sections[static_cast<std::size_t>(number)];
@@ -293,7 +299,7 @@ private:
         switch (r.kind) {
         case Kind::Offset16: case Kind::Relative16: place = 1; break;
         case Kind::Segment: place = 2; break;
-        case Kind::FarPointer: place = 3; break;
+        case Kind::FarPointer: place = file_.is_32 ? 11 : 3; break;
         case Kind::Offset32: case Kind::Relative32:
             if (!file_.is_32) throw std::logic_error("a place of 32 bits in an object file of 16");
             place = 9;
@@ -306,7 +312,11 @@ private:
         if (file_.is_32) {
             const unsigned by_name = r.symbol >= 0 ? external_[static_cast<std::size_t>(r.symbol)] : 0;
             const int in = r.symbol >= 0 ? file_.symbols[static_cast<std::size_t>(r.symbol)].section : r.section;
-            out.byte(kGroup << 4 | kNoDisplacement | (by_name != 0 ? kExternal : kSegment)).index(kFlatGroup).index(by_name != 0 ? by_name : segment_.at(static_cast<std::size_t>(in)));
+            const unsigned to = by_name != 0 ? kExternal : kSegment;
+            // (debug information names the segment itself: the linker makes the section's number of it)
+            if (r.kind == Kind::FarPointer || r.kind == Kind::Segment) out.byte(kOfTarget << 4 | kNoDisplacement | to);
+            else out.byte(kGroup << 4 | kNoDisplacement | to).index(kFlatGroup);
+            out.index(by_name != 0 ? by_name : segment_.at(static_cast<std::size_t>(in)));
             return;
         }
         if (r.symbol >= 0 && external_[static_cast<std::size_t>(r.symbol)] != 0) {

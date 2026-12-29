@@ -108,7 +108,7 @@ void CodeView::add(const Record& r) {
 void CodeView::place(Record& r, int symbol, std::uint32_t plus) {
     using Kind = ObjectFile::Reference::Kind;
     const auto at = static_cast<std::uint32_t>(symbols_.bytes.size() + 2 + r.bytes.size());
-    if (is_16_) {
+    if (is_16_ || unit_.target.in_omf) {        // (OMF has one place for both)
         symbols_.references.push_back({at, Kind::FarPointer, symbol, -1});
     } else {
         symbols_.references.push_back({at, Kind::SectionOffset, symbol, -1});
@@ -219,7 +219,7 @@ CodeView::Parts CodeView::finish() {
         out.types.bytes.push_back(static_cast<std::uint8_t>(t.size() >> 8));
         out.types.bytes.insert(out.types.bytes.end(), t.begin(), t.end());
         if (const auto s = segments_.find(i); s != segments_.end())
-            out.types.references.push_back({static_cast<std::uint32_t>(start + kPlaceOfSegment), is_16_ ? ObjectFile::Reference::Kind::Segment : ObjectFile::Reference::Kind::SectionIndex, -1, s->second});
+            out.types.references.push_back({static_cast<std::uint32_t>(start + kPlaceOfSegment), is_16_ || unit_.target.in_omf ? ObjectFile::Reference::Kind::Segment : ObjectFile::Reference::Kind::SectionIndex, -1, s->second});
     }
     // Both begin with the version of what they hold.
     constexpr std::uint8_t kVersion[] = {1, 0, 0, 0};
