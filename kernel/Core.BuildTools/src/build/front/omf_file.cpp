@@ -12,11 +12,11 @@ namespace {
 
 enum class RecordType : std::uint8_t {
     Header = 0x80, Comment = 0x88, End = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C, Data = 0xA0, Commons = 0xB0,
-    CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4, LocalNames = 0xCA,
+    Segment32 = 0x99, Data32 = 0xA1, CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4, LocalNames = 0xCA,
 };
 
 // The classes of a comment.
-constexpr std::uint8_t kTranslator = 0x00, kLibrary = 0x9F, kExtension = 0xA0, kPassEnd = 0xA2, kUser = 0xDF;
+constexpr std::uint8_t kTranslator = 0x00, kLibrary = 0x9F, kExtension = 0xA0, kDebugStyle = 0xA1, kPassEnd = 0xA2, kUser = 0xDF;
 constexpr std::uint8_t kExport = 0x02;      // of kExtension
 
 constexpr std::size_t kMostData = 1000;     // of a record; the linkers of the time read 1024 bytes at once
@@ -74,6 +74,7 @@ public:
     std::vector<std::uint8_t> run() {
         Record(RecordType::Header).name(file_.source).write(out_);
         comment(kTranslator, "CodeBreaker C");
+        if (std::ranges::any_of(file_.sections, is_debug)) comment(kDebugStyle, "\x01" "CV");
         for (const std::string& s : file_.libraries) comment(kLibrary, s);
         for (const std::string& s : file_.comments) comment(kUser, s);
         names();
@@ -84,7 +85,8 @@ public:
             const ObjectFile::Symbol& symbol = file_.symbols[static_cast<std::size_t>(s)];
             Record(RecordType::Comment).byte(0).byte(kExtension).byte(kExport).byte(0).name(symbol.name).name("").write(out_);
         }
-        Record(RecordType::Comment).byte(0).byte(kPassEnd).byte(1).write(out_);
+        // (a linker looks no further on its first way through: it has to see what is common then)
+        if (std::ranges::none_of(file_.sections, &ObjectFile::Section::is_common)) Record(RecordType::Comment).byte(0).byte(kPassEnd).byte(1).write(out_);
         for (std::size_t s = 0; s < file_.sections.size(); ++s) data(static_cast<int>(s));
         Record(RecordType::End).byte(0).write(out_);
         return std::move(out_);
@@ -131,6 +133,7 @@ private:
         write(RecordType::LocalNames, seen_by_all, in_order_.size());
     }
 
+    static bool is_debug(const ObjectFile::Section& s) { return s.kind == ObjectFile::Section::Kind::Debug; }
     bool is_common(const ObjectFile::Symbol& s) const { return s.kind == ObjectFile::Symbol::Kind::Defined && file_.sections[static_cast<std::size_t>(s.section)].is_common; }
 
     void segments() {
@@ -140,6 +143,12 @@ private:
             else segment_.push_back(segment_.at(static_cast<std::size_t>(std::ranges::find(file_.sections, s.name, &ObjectFile::Section::name) - file_.sections.begin())));
             if (s.is_common) continue;
             const std::uint32_t size = s.size();
+            if (is_debug(s)) {
+                // (each module's own, and with the size in 32 bits: there may be more than 64K)
+                constexpr unsigned kAnywhere = 0x20, kHas32Bits = 1;
+                Record(RecordType::Segment32).byte(kAnywhere | kHas32Bits).word(size & 0xFFFF).word(size >> 16).index(name_number(s.name)).index(name_number(s.class_name)).index(1).write(out_);
+                continue;
+            }
             if (size > 0x10000) throw std::length_error("segment '" + s.name + "' has more than 64K");
             const unsigned alignment = s.alignment >= 256 ? 4 : s.alignment >= 16 ? 3 : s.alignment >= 4 ? 5 : s.alignment >= 2 ? 2 : 1;
             constexpr unsigned kPublic = 2;     // parts of one name from several modules follow each other
@@ -226,9 +235,11 @@ private:
             // (no place is divided)
             for (std::size_t i = next; i < references.size() && references[i].at < end; ++i)
                 if (references[i].at + width(references[i].kind) > end) end = references[i].at;
-            Record r(s.is_common ? RecordType::CommonData : RecordType::Data);
+            const bool is_wide = is_debug(s);
+            Record r(s.is_common ? RecordType::CommonData : is_wide ? RecordType::Data32 : RecordType::Data);
             if (s.is_common) common_start(r, number, at);
-            else r.index(segment_[static_cast<std::size_t>(number)]).word(at);
+            else r.index(segment_[static_cast<std::size_t>(number)]).word(at & 0xFFFF);
+            if (is_wide) r.word(at >> 16);
             for (std::uint32_t i = at; i < end; ++i) r.byte(bytes[i]);
             r.write(out_);
             Record fixups(RecordType::Fixups);

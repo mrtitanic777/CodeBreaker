@@ -24,7 +24,7 @@ struct ObjectFile {
         std::uint32_t line = 0;
     };
     struct Section {
-        enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };
+        enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };  // (Debug: CodeView's)
         std::string name;
         std::string class_name;     // OMF
         Kind kind = Kind::Data;

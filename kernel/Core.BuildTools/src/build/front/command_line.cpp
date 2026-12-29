@@ -157,7 +157,10 @@ private:
         case 'Z':
             if (o == "Zs") out_.action = CommandLine::Action::CheckOnly;
             else if (o == "Zl") no_libraries_ = true;
-            else if (o == "Zd" || o == "Zi" || o == "Z7") out_.line_numbers = true;
+            else if (o == "Zd" || o == "Zi" || o == "Z7") {
+                out_.line_numbers = true;
+                if (o != "Zd") out_.symbols = true;
+            }
             else code_ += " /" + std::string(o);
             return;
         default: break;

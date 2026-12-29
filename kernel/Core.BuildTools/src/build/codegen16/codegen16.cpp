@@ -282,6 +282,9 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     LocalFacts facts{std::move(is_private), std::vector<bool>(locals.size(), false), {}};
     for (std::size_t i = 0; i < f.locals.size(); ++i) facts.stored_whole[i] = f.locals[i].stored_whole && !in_register[i];
     for (std::size_t i = 0; i < locals.size(); ++i) facts.place.push_back(locals[i].home >= 0 ? locals[i].home : static_cast<int>(i));
+    body.in_registers.assign(locals.size(), 0);
+    for (std::size_t v = 0; v < low.virtuals.size(); ++v)
+        if (const int local = low.virtuals[v].local; local >= 0 && a.given[v] != kNoReg) body.in_registers[static_cast<std::size_t>(local)] |= bit(a.given[v]);
     tidy(body, facts, f.favour_size, f.processor >= 3);
     for (int round = 0; f.shortest && round < 4 && shorten(body, facts, f.processor); ++round) tidy(body, facts, f.favour_size, f.processor >= 3);
     if (f.shortest) share_numbers(body, f.processor);
@@ -341,7 +344,9 @@ MachineCode code_of(Attempt a, const Function& f) {
     Body body = finished(std::move(*a.body), f, a.locals);
     if (f.processor >= 3) join_words(body, f.favour_size);
     if (f.favour_size) count_with_loop(body);
-    return encode(body.code, body.labels, f.processor);
+    MachineCode made = encode(body.code, body.labels, f.processor);
+    made.homes = std::move(body.homes);
+    return made;
 }
 
 // Nothing in registers but what one step works with.
@@ -684,6 +689,7 @@ Result made_of(Function& function) {
 }  // namespace
 
 Result generate(Function& function) {
+    for (std::size_t i = 0; i < function.locals.size(); ++i) function.locals[i].variable = static_cast<int>(i);
     Result out = made_of(function);
     std::vector<MachineCode::Line>& lines = out.code.lines;
     // (the way in has the function's line)

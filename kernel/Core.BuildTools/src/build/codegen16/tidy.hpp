@@ -14,6 +14,9 @@ struct Body {
     // The registers as parameters are loaded into them where several are (ranges.hpp); empty: by their places. The function begins with `at_start`.
     std::vector<Reg> load_order;
     RegSet at_start = 0;
+    // For a debugger: the registers each local was given (none: it is in memory), and, once there is a frame, where each variable is.
+    std::vector<RegSet> in_registers;
+    std::vector<MachineCode::Home> homes;
 };
 
 // What is known of the locals, by their numbers.

@@ -324,6 +324,7 @@ struct IfStatement : Statement {
     Expression* test = nullptr;
     Statement* then = nullptr;
     Statement* otherwise = nullptr;
+    Position head_end;                  // the ) behind the condition
     Position at_else;
     IfStatement() : Statement(StatementKind::If) {}
     static bool is(StatementKind k) { return k == StatementKind::If; }
@@ -331,6 +332,7 @@ struct IfStatement : Statement {
 struct WhileStatement : Statement {     // and DoWhile
     Expression* test = nullptr;
     Statement* body = nullptr;
+    Position head_end;                  // the ) behind the condition
     explicit WhileStatement(StatementKind k = StatementKind::While) : Statement(k) {}
     static bool is(StatementKind k) { return k == StatementKind::While || k == StatementKind::DoWhile; }
 };
@@ -339,6 +341,7 @@ struct ForStatement : Statement {
     Expression* test = nullptr;
     Expression* step = nullptr;
     Statement* body = nullptr;
+    Position head_end;                  // the ) before the body
     ForStatement() : Statement(StatementKind::For) {}
     static bool is(StatementKind k) { return k == StatementKind::For; }
 };
@@ -351,6 +354,7 @@ struct CaseStatement : Statement {      // and Default
 struct SwitchStatement : Statement {
     Expression* value = nullptr;
     Statement* body = nullptr;
+    Position head_end;                  // the ) behind the value
     std::vector<CaseStatement*> cases;  // in the order of the source, Default too
     SwitchStatement() : Statement(StatementKind::Switch) {}
     static bool is(StatementKind k) { return k == StatementKind::Switch; }

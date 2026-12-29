@@ -186,7 +186,7 @@ public:
                 if (!give(r, temps)) return failed(r);
             }
         rewrite();
-        return {true, {}};
+        return {true, {}, {given_.begin() + kFirstVirtual, given_.end()}};
     }
 
 private:

@@ -272,6 +272,7 @@ public:
         is_placed_ = true;
         pass();   // (with every label's final place)
         lines();
+        parts();
         return std::move(out_);
     }
 
@@ -290,6 +291,23 @@ private:
             if (line[i] == 0 || line[i] == now || start_[i] == end) continue;
             now = line[i];
             out_.lines.push_back({static_cast<std::uint32_t>(start_[i]), now});
+        }
+    }
+    void parts() {
+        out_.end = static_cast<std::uint32_t>(here());
+        for (std::size_t i = 0; i < code_.size(); ++i) {
+            const auto begin = static_cast<std::uint32_t>(start_[i]), end = static_cast<std::uint32_t>(i + 1 < code_.size() ? start_[i + 1] : here());
+            if (code_[i].after_way_in) out_.body = begin;
+            if (code_[i].begins_way_out) out_.end = begin;
+            const int block = code_[i].block;
+            if (block == 0 || begin == end) continue;
+            const auto known = std::ranges::find(out_.blocks, block, &MachineCode::Block::number);
+            if (known == out_.blocks.end()) {
+                out_.blocks.push_back({block, begin, end});
+                continue;
+            }
+            known->begin = std::min(known->begin, begin);
+            known->end = std::max(known->end, end);
         }
     }
     void pass() {

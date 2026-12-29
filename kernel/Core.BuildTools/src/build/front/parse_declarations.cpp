@@ -771,6 +771,7 @@ void Parser::parse_initializer_of(VariableDeclaration* v) {
     }
     if (v->initializer != nullptr) unit_.diagnostics.error(v->at, 2374, "'" + *v->name + "' : multiple initialization");
     v->initializer = parse_initializer(v->type);
+    v->end = peek().at;
     if (v->segment == nullptr && (!v->is_local || v->storage == Storage::Static)) v->segment = data_segment_;
 }
 

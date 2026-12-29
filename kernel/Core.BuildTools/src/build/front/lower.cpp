@@ -175,6 +175,7 @@ public:
         if (jumps_by_assembly_)                 // (no register is put away and taken back around an _asm)
             for (Local& l : f_.locals) l.wants_register = false;
         f_.labels = labels_ + 1;
+        out_.locals = std::move(locals_);
         return std::move(out_);
     }
 
@@ -978,11 +979,30 @@ private:
         return first == nullptr ? n : make(Op::Comma, type, first, n);
     }
 
+    // A place whose value nobody wants, `n;` or `"text";` or `*rows;`: only what is worked out to find it is left, but what is volatile is read.
+    // Null: an operator, which has its own way.
+    Node* unwanted_place(const Expression* e) {
+        switch (e->kind) {
+        case ExpressionKind::Text: return constant(Type16::U16, 0);
+        case ExpressionKind::Reference: case ExpressionKind::Member: break;
+        case ExpressionKind::Unary:
+            if (static_cast<const UnaryExpression*>(e)->op == UnaryOperator::Dereference) break;
+            return nullptr;
+        default: return nullptr;
+        }
+        if (e->type.qualifiers.is_volatile && e->type->is_scalar()) {
+            if (const FieldDeclaration* f = bit_field(e)) return bits_read(*f, e);
+            return load(address(e), type_of(e->type.type), true);
+        }
+        return e->kind == ExpressionKind::Reference ? constant(Type16::U16, 0) : address(e);
+    }
     Node* value(const Expression* e, bool is_used = true) {
         if (target_.is_16() && e->type->is_class()) {
             const auto* a = as<AssignExpression>(e);
             return a != nullptr && !is_used ? assign_value(a, false) : record_address(e);
         }
+        if (!is_used && (e->is_lvalue || e->type->is_function()))
+            if (Node* const n = unwanted_place(e)) return n;
         switch (e->kind) {
         case ExpressionKind::Integer: return constant(type_of(e->type.type), static_cast<const IntegerExpression*>(e)->value);
         case ExpressionKind::Floating: return float_number(type_of(e->type.type), static_cast<const FloatingExpression*>(e)->value);
@@ -1013,8 +1033,9 @@ private:
             b.segment = static_cast<const SegmentNameExpression*>(e)->segment;
             return segment_of(b);
         }
-        default: throw NotTaken("an expression of another kind");
+        default: break;
         }
+        throw NotTaken("an expression of another kind");
     }
 
     Node* cast_value(const CastExpression* c, bool is_used) {
@@ -1613,6 +1634,7 @@ private:
         Step& s = f_.body.emplace_back();
         s.kind = kind;
         s.line = line_;
+        s.block = block_;
         return s;
     }
     void evaluate(Node* v) { step(Step::Kind::Evaluate).value = v; }
@@ -1659,6 +1681,7 @@ private:
 
     void body() {
         if (f_.quick && function_.body->scope != nullptr) declare(*function_.body->scope);
+        out_.blocks.push_back(function_.body->scope);
         f_.line = line_of(function_.body->at);
         f_.end_line = line_of(function_.end);
         compound(function_.body->statements, true);
@@ -1679,7 +1702,6 @@ private:
         statement(s);
     }
 
-    static int line_of(const Position& at) { return static_cast<int>(at.line); }
     // (a loop's test and what it does each time, and a switch's comparisons, have the line where what is inside ends)
     void at_the_end_of(const Statement* s) {
         if (const auto* c = as<CompoundStatement>(s)) line_ = line_of(c->end);
@@ -1688,19 +1710,23 @@ private:
 
     void statement(const Statement* s) {
         const bool is_last = std::exchange(is_last_, false);
-        if (!is_only_around_others(s->kind)) line_ = line_of(s->at);
+        if (!is_only_around_others(s->kind)) line_ = line_of(s);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluate(value(static_cast<const ExpressionStatement*>(s)->expression, false)); break;
         case StatementKind::Declaration:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
-                if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) initialize(v);
+                if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) {
+                    if (v->end.line != 0) line_ = line_of(v->end);
+                    initialize(v);
+                }
             break;
         case StatementKind::Compound: {
             const auto* c = static_cast<const CompoundStatement*>(s);
             const int around = block_;
             if (f_.quick && c->scope != nullptr && has_variables(*c->scope)) {
                 f_.blocks.push_back(block_);
+                out_.blocks.push_back(c->scope);
                 block_ = static_cast<int>(f_.blocks.size()) - 1;
                 declare(*c->scope);
             }
@@ -1715,6 +1741,7 @@ private:
             inner(i->then);
             int end = 0;
             if (f_.quick) is_dead_ = false;     // (the jump over the other part is there after a return too)
+            if (i->otherwise != nullptr && i->at_else.line != 0) line_ = line_of(i->at_else);
             if (i->otherwise != nullptr && !is_dead_) jump(end = new_label());
             drop(otherwise);
             if (i->otherwise != nullptr) inner(i->otherwise);
@@ -1724,7 +1751,13 @@ private:
         case StatementKind::While: case StatementKind::For: {
             const auto* w = as<WhileStatement>(s);
             const auto* f = as<ForStatement>(s);
-            if (f != nullptr && f->first != nullptr) inner(f->first);
+            if (f != nullptr && f->first != nullptr) {
+                // (it has the line of the whole head)
+                if (const auto* e = as<ExpressionStatement>(f->first)) evaluate(value(e->expression, false));
+                else inner(f->first);
+                is_last_ = false;
+                line_ = line_of(s);
+            }
             Loop loop;
             const int top = new_label();
             drop(top);
@@ -1734,7 +1767,7 @@ private:
                 if (!branch(test, loop.break_label, false)) loop.break_label = 0;
             }
             loop_body(w != nullptr ? w->body : f->body, loop);
-            if (f != nullptr && !f_.quick) line_ = line_of(f->at);      // (with optimization they have the loop's own)
+            if (f != nullptr && !f_.quick) line_ = line_of(f);          // (with optimization they have the loop's own)
             if (f != nullptr && f->step != nullptr) evaluate(value(f->step, false));
             jump(top);
             drop(loop.break_label);
@@ -1746,7 +1779,7 @@ private:
             const int top = new_label();
             drop(top);
             loop_body(w->body, loop);
-            line_ = line_of(w->test->at);
+            line_ = line_of(w);
             branch(w->test, top, true);
             drop(loop.break_label);
             break;
@@ -2022,6 +2055,18 @@ std::optional<Relation> relation_of(BinaryOperator op) {
     case BinaryOperator::NotEqual: return Relation::NotEqual;
     default: return std::nullopt;
     }
+}
+
+int line_of(const Position& at) { return static_cast<int>(at.line); }
+
+// (what the compiler made itself may have no end)
+int line_of(const Statement* s) {
+    const auto either = [&](const Position& end) { return line_of(end.line != 0 ? end : s->at); };
+    if (const auto* i = as<IfStatement>(s)) return either(i->head_end);
+    if (const auto* f = as<ForStatement>(s)) return either(f->head_end);
+    if (const auto* w = as<SwitchStatement>(s)) return either(w->head_end);
+    if (const auto* w = as<WhileStatement>(s); w != nullptr && s->kind == StatementKind::While) return either(w->head_end);
+    return either(s->end);
 }
 
 SymbolId Lowered::symbol(const Symbol& s, int order) {

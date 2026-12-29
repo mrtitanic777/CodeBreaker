@@ -175,6 +175,7 @@ struct Step {
     std::vector<Case> cases;        // Switch
     int end = -1;                   // Switch: the label after it; only for code that is not optimized
     int line = 0;                   // of the source; 0: not told
+    int block = 0;                  // the block it stands in (Function::blocks)
 };
 
 struct Local {
@@ -197,6 +198,7 @@ struct Local {
     bool stays = false;             // it is read from the frame only: loops have their own copies of it (kept.hpp)
     enum class Shared : std::uint8_t { No, Value, Pointer };
     Shared shared = Shared::No;     // it holds what a piece of code uses more than once (repeated.hpp)
+    int variable = -1;              // the local of the function as it was given whose value it holds; -1: none's
     int home = -1;                  // the local whose place in the frame it has: one that held another value before (webs.hpp); -1: its own
 
     bool arrives() const { return parameter || is_given; }
