@@ -1,0 +1,71 @@
+// What an object file holds, whatever its format: segments with their bytes, names, and the places the linker fills in.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cb::build::front {
+
+struct ObjectFile {
+    // A place the linker fills in. What stands in the bytes there is added to the address.
+    struct Reference {
+        enum class Kind : std::uint8_t {
+            Offset16, Segment, FarPointer, Relative16,      // 16 bits; Relative16: from the end of the place on
+            Offset32, Relative32, SectionIndex, SectionOffset,
+        };
+        std::uint32_t at = 0;
+        Kind kind = Kind::Offset16;
+        int symbol = -1;            // of `symbols`
+        int section = -1;           // or, when that is -1, the start of a section; both -1: DGROUP
+    };
+    struct Line {
+        std::uint32_t at = 0;
+        std::uint32_t line = 0;
+    };
+    struct Section {
+        enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };
+        std::string name;
+        std::string class_name;     // OMF
+        Kind kind = Kind::Data;
+        int alignment = 2;
+        bool in_group = false;      // DGROUP
+        // The linker keeps one of all sections that define the same name (COMDAT). It defines one name only, at its start. In OMF it goes into the
+        // segment that has its name here, a far function wherever there is room.
+        bool is_common = false;
+        std::vector<std::uint8_t> bytes;
+        std::uint32_t zeros = 0;    // Zero: its size
+        std::vector<Reference> references;
+        std::vector<Line> lines;
+
+        std::uint32_t size() const { return kind == Kind::Zero ? zeros : static_cast<std::uint32_t>(bytes.size()); }
+    };
+    struct Symbol {
+        enum class Kind : std::uint8_t {
+            External, Defined,
+            Common,                 // not given a value: the linker makes one of all of a name
+        };
+        std::string name;
+        Kind kind = Kind::External;
+        bool is_local = false;      // no other module sees it
+        bool is_function = false;
+        bool is_far = false;        // Common: outside DGROUP; a function in a section that is common: reached by far calls only
+        int section = -1;           // Defined
+        std::uint32_t offset = 0;
+        std::uint32_t size = 0;     // Common
+        std::uint32_t element = 1;  // ... of an array: one element's
+    };
+
+    std::string source;             // the name of the source file
+    std::vector<Section> sections;
+    std::vector<Symbol> symbols;
+    std::vector<std::string> libraries;     // searched without being named to the linker
+    std::vector<std::string> comments;      // #pragma comment(user, ...)
+    std::vector<std::string> linker_options;    // #pragma comment(linker, ...)
+    std::vector<int> exports;       // of `symbols`
+
+    std::vector<std::uint8_t> as_omf() const;
+    std::vector<std::uint8_t> as_coff() const;
+};
+
+}  // namespace cb::build::front

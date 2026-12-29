@@ -62,6 +62,7 @@ struct ValueDeclaration : Declaration {
     Linkage linkage = Linkage::C;
     Attributes attributes;
     Name link_name = nullptr;           // the name in the object file, when it is another than its convention gives
+    int order = 0;                      // where it stands among all declarations
     Name segment = nullptr;             // #pragma data_seg, alloc_text, code_seg, _based(_segname(...)); null: where such things go
 
     using Declaration::Declaration;
@@ -72,8 +73,8 @@ struct VariableDeclaration : ValueDeclaration {
     Initializer* initializer = nullptr;
     bool is_defined = false;            // not only `extern int x;`
     bool is_local = false;              // in a function (a static one has storage Static)
+    int block = 1;                      // ... of the blocks begun in it so far, the last one: 1 is the body (part of a static one's name in C++)
     bool has_address_taken = false;
-    int order = 0;                      // where it stands among all declarations
     VariableDeclaration* first = nullptr;               // the declaration before it of the same variable; null: this is the first
 
     explicit VariableDeclaration(DeclarationKind k = DeclarationKind::Variable) : ValueDeclaration(k) {}
@@ -123,7 +124,6 @@ struct FunctionDeclaration : ValueDeclaration {
     CompoundStatement* body = nullptr;
     bool is_defined = false;
     bool is_inline = false;                 // inline, _inline, or defined in its class
-    bool is_intrinsic = false;              // #pragma intrinsic holds where it is called
     bool old_style = false;                 // int f(a, b) int a, b; { ... }
     FunctionDeclaration* first = nullptr;   // the declaration before it of the same function
     // the options that held where it is defined (#pragma optimize, check_stack, auto_inline)
@@ -197,6 +197,12 @@ enum class ClassKey : std::uint8_t { Struct, Union, Class };
 // __single_inheritance and so on, or #pragma pointers_to_members: how a pointer to a member is made.
 enum class Inheritance : std::uint8_t { Unspecified, Single, Multiple, Virtual };
 
+struct VirtualBasePlace {
+    const ClassDeclaration* type = nullptr;
+    std::uint32_t offset = 0;               // in an object that is of this very class
+    bool has_displacement = false;          // the word before it says how far it is from there while constructors and destructors run
+};
+
 struct ClassDeclaration : Declaration {
     ClassKey key = ClassKey::Struct;
     const ClassType* type = nullptr;
@@ -213,8 +219,10 @@ struct ClassDeclaration : Declaration {
     Layout without_virtual_bases;           // as a base class
     int vtable_pointer = -1;                // the offset of its own pointer to its virtual functions; -1: none, or a base's is used
     int vbase_pointer = -1;                 // the offset of its own pointer to where its virtual bases are
+    std::vector<VirtualBasePlace> virtual_bases;    // all of them, in the order of the table at vbase_pointer (from its second entry on)
     std::vector<FunctionDeclaration*> vtable;   // of its first base's and its own virtual functions
     Inheritance inheritance = Inheritance::Unspecified;
+    Distance distance = Distance::Default;  // class _far C: what leads to one without a word of its own is far
 
     // What it has, for the members that are made when nobody writes them.
     bool has_constructor = false;
@@ -305,7 +313,7 @@ public:
     Declaration* owner() const { return owner_; }       // the class, namespace or function
 
     // Only here, not further out.
-    Declaration* find(Name name) const;                 // (a tag in C++ when nothing else has the name)
+    Declaration* find(Name name) const;                 // (in C++ a class and an enum are put there with `add` as well)
     Declaration* find_tag(Name name) const;
 
     void add(Declaration* declaration);                 // under its name; one that is there already gives way

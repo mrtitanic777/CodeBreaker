@@ -36,6 +36,7 @@
 #include "cgswitch.h"
 #include "pdefn2.h"
 #include "asmstmt.h"
+#include "asmsym.h"
 #include "frontrun.hpp"
 
 
@@ -343,6 +344,41 @@ void AsmUsesAuto( aux_info *info )
     info->cclass_target |= FECALL_X86_NEEDS_BP_CHAIN;
 }
 
+#if _CPU == 386
+/*
+ * CodeBreaker: the labels of an __asm are the function's, as any other; its own generator (build/codegen32) knows them
+ */
+static bool OwnLabels( FrontRun& front )
+{
+    return( front.cvars.CurFunc != NULL && ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) != 0 );
+}
+
+static unsigned char *PutOwnLabel( unsigned char *dst, cg_fixups kind, unsigned label )
+{
+    *dst++ = FLOATING_FIXUP_BYTE;
+    *dst++ = static_cast<unsigned char>( kind );
+    memcpy( dst, &label, sizeof( label ) );
+    return( dst + sizeof( label ) );
+}
+
+static unsigned char *PutLabelsHere( FrontRun& front, unsigned char *dst, unsigned at )
+{
+    for( asm_sym_handle sym = AsmSymFirst( *front.assembler ); sym != NULL; sym = sym->next ) {
+        if( sym->state == SYM_INTERNAL && sym->addr == at ) {
+            LABELPTR    label = LkLabel( front, sym->name );
+
+            if( label->defined ) {
+                CErr2p( front, ERR_LABEL_ALREADY_DEFINED, label->name );
+            }
+            label->defined = true;
+            label->referenced = true;
+            dst = PutOwnLabel( dst, FIX_OWN_LABEL, label->ref_list );
+        }
+    }
+    return( dst );
+}
+#endif
+
 bool AsmInsertFixups( FrontRun& front, aux_info *info )
 /************************************/
 {
@@ -376,7 +412,19 @@ bool AsmInsertFixups( FrontRun& front, aux_info *info )
     uses_auto = false;
     perform_fixups = false;
     head = front.asminlin->FixupHead;
+#if _CPU == 386
+    bool own_labels = false;
+    unsigned last_at = static_cast<unsigned>( -1 );
+
+    if( OwnLabels( front ) ) {
+        for( asm_sym_handle s = AsmSymFirst( *front.assembler ); s != NULL; s = s->next ) {
+            own_labels = own_labels || s->state == SYM_INTERNAL;
+        }
+    }
+    if( head != NULL || own_labels ) {
+#else
     if( head != NULL ) {
+#endif
         front.asminlin->FixupHead = NULL;
         /*
          * sort the fixup list in increasing fixup_loc's
@@ -399,10 +447,35 @@ bool AsmInsertFixups( FrontRun& front, aux_info *info )
          * insert fixup escape sequences
          */
         while( src < end ) {
+#if _CPU == 386
+            if( own_labels && last_at != static_cast<unsigned>( src - front.asminlin->AsmCodeBuffer ) ) {
+                last_at = static_cast<unsigned>( src - front.asminlin->AsmCodeBuffer );
+                dst = PutLabelsHere( front, dst, last_at );
+            }
+#endif
             if( fix != NULL && fix->fixup_loc == (src - front.asminlin->AsmCodeBuffer) ) {
                 name = fix->name;
                 if( name != NULL ) {
                     sym_handle = SymLook( front, CalcHashID( name ), name );
+#if _CPU == 386
+                    if( sym_handle == SYM_NULL && OwnLabels( front ) && fix->fixup_type == FIX_RELOFF32 ) {
+                        LABELPTR    label = LkLabel( front, name );
+
+                        label->referenced = true;
+                        dst = PutOwnLabel( dst, FIX_OWN_JUMP, label->ref_list );
+                        src += 4;
+                        head = fix;
+                        fix = fix->next;
+                        if( head->external ) {
+                            *owner = fix;
+                            CMemFree( front, head->name );
+                            CMemFree( front, head );
+                        } else {
+                            owner = &head->next;
+                        }
+                        continue;
+                    }
+#endif
                     if( sym_handle == SYM_NULL ) {
                         CErr2p( front, ERR_UNDECLARED_SYM, name );
                         return( false );
@@ -559,6 +632,11 @@ bool AsmInsertFixups( FrontRun& front, aux_info *info )
                 return( false );
             }
         }
+#if _CPU == 386
+        if( own_labels ) {
+            dst = PutLabelsHere( front, dst, len );
+        }
+#endif
         src = temp;
         len = static_cast<byte_seq_len>( dst - temp );
         perform_fixups = true;

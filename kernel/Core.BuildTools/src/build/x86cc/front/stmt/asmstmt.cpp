@@ -78,6 +78,27 @@ static void GetAsmLine( FrontRun& front )
         NextToken(front);
     }
     LastToken = T_DOT;
+#if _CPU == 386
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+        std::vector<std::string> words;
+        while( !EndOfAsmStmt(front) ) {
+            if( LastToken == T_BAD_CHAR && !words.empty() )
+                words.back() += front.cvars.Buffer;
+            else
+                words.emplace_back( front.cvars.Buffer );
+            LastToken = front.cvars.CurToken;
+            NextToken(front);
+        }
+        MicrosoftAsm( front, words );
+        LastToken = T_DOT;
+        for( const std::string &word : words ) {
+            if( *buf != '\0' && word != "." && LastToken != T_DOT )
+                strncat( buf, " ", MAX_ASM_LINE_LEN - strlen( buf ) );
+            strncat( buf, word.c_str(), MAX_ASM_LINE_LEN - strlen( buf ) );
+            LastToken = word == "." ? T_DOT : T_ID;
+        }
+    } else
+#endif
     for( ;; ) {
         if( EndOfAsmStmt(front) )
             break;
@@ -111,9 +132,10 @@ void AsmStmt( FrontRun& front )
      */
     PPCtlEnableAsm( front );
 
-    NextToken(front);
     AsmSysInit( front, buff );
     too_many_bytes = false;
+  next:
+    NextToken(front);
     if( front.cvars.CurToken == T_LEFT_BRACE ) {
         NextToken(front);
         for( ;; ) {             // grab assembler lines
@@ -139,6 +161,22 @@ void AsmStmt( FrontRun& front )
         GetAsmLine(front);           // grab single assembler instruction
         skip_token = T_NULL;
     }
+#if _CPU == 386
+    /*
+     * __asm lines one after another are one piece to Microsoft C: a jump in one may go to a label of another
+     */
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+        if( front.cvars.CurToken == skip_token ) {
+            front.cvars.PPControl = old_ppctl;
+            NextToken(front);
+            PPCtlEnableAsm( front );
+            skip_token = T_NULL;
+        }
+        if( front.cvars.CurToken == T___ASM ) {
+            goto next;
+        }
+    }
+#endif
     front.cvars.PPControl = old_ppctl;
     if( front.asminlin->AsmCodeAddress > 0 ) {
         CreateAuxInlineFunc( front, too_many_bytes );

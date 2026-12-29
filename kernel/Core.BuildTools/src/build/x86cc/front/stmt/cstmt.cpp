@@ -282,11 +282,26 @@ static void Jump( FrontRun& front, LABEL_INDEX label )
 }
 
 
+/* the labels Microsoft's compiler makes to jump when a condition holds, or when it does not */
+static int LabelsOfCondition( TREEPTR expr, bool when )
+{
+    if( expr == NULL )
+        return( 0 );
+    if( expr->op.opr == OPR_NOT )
+        return( LabelsOfCondition( expr->left != NULL ? expr->left : expr->right, !when ) );
+    if( expr->op.opr != OPR_AND_AND && expr->op.opr != OPR_OR_OR )
+        return( 0 );
+    if( ( expr->op.opr == OPR_OR_OR ) == when )
+        return( LabelsOfCondition( expr->left, when ) + LabelsOfCondition( expr->right, when ) );
+    return( 1 + LabelsOfCondition( expr->left, !when ) + LabelsOfCondition( expr->right, when ) );
+}
+
 static bool JumpFalse( FrontRun& front, TREEPTR expr, LABEL_INDEX label )
 {
     bool        jump_generated;
 
     jump_generated = false;
+    front.csym.names.count( LabelsOfCondition( expr, false ) );
     if( expr->op.opr == OPR_PUSHINT ) {
         if( CheckZeroConstant( front, expr ) ) {
             Jump( front, label );
@@ -314,6 +329,7 @@ static bool JumpFalseWhile( FrontRun& front, TREEPTR expr, LABEL_INDEX label )
 
 static void JumpTrue( FrontRun& front, TREEPTR expr, LABEL_INDEX label )
 {
+    front.csym.names.count( LabelsOfCondition( expr, true ) );
     if( expr->op.opr == OPR_PUSHINT ) {
         if( !CheckZeroConstant( front, expr ) ) {
             Jump( front, label );
@@ -505,6 +521,10 @@ static void StartBlock( FrontRun& front, TOKEN type )
     block->prev_loop = front.cstmt.LoopStack;
     block->gen_endblock = false;
     front.cstmt.BlockStack = block;
+    if( type == T_IF )
+        front.csym.names.count();
+    if( type == T_SWITCH )
+        front.csym.names.count( 4 );
 }
 
 /* the block of a `switch`: code that is not optimized has its tests at the end, which then always has a label */
@@ -651,6 +671,7 @@ static void DefaultStmt( FrontRun& front )
     MustRecog( front, T_COLON );
     if( front.cstmt.SwitchStack ) {
         if( front.cstmt.SwitchStack->default_label == 0 ) {
+            front.csym.names.count();
             front.cstmt.SwitchStack->default_label = NextLabel(front);
             DropLabel( front, front.cstmt.SwitchStack->default_label );
         } else {
@@ -670,6 +691,7 @@ static void ElseOf( FrontRun& front )
 {
     LABEL_INDEX if_label;
 
+    front.csym.names.count();
     front.cstmt.BlockStack->block_type = T_ELSE;
     if_label = front.cstmt.BlockStack->break_label;
     /* (as Microsoft C has it, the code that is not optimized jumps past the `else` even where nothing gets there) */
@@ -722,6 +744,7 @@ static void PushBlock( FrontRun& front )
 static void NewLoopOf( FrontRun& front, TOKEN type )
 {
     StartBlock( front, type );
+    front.csym.names.count( 3 );
     front.cstmt.LoopStack = front.cstmt.BlockStack;
     front.cstmt.LoopStack->top_label = NextLabel(front);
     DropLabel( front, front.cstmt.LoopStack->top_label );
@@ -847,6 +870,7 @@ static void AddCaseLabel( FrontRun& front, signed_64 value )
             new_ce->label = front.cstmt.SwitchStack->last_case_label;
             new_ce->gen_label = false;
         } else {
+            front.csym.names.count();
             new_ce->label = NextLabel(front);
             new_ce->gen_label = true;
         }
@@ -2150,6 +2174,7 @@ public:
         /* as DefaultStmt */
         if( front_.cstmt.SwitchStack ) {
             if( front_.cstmt.SwitchStack->default_label == 0 ) {
+                front_.csym.names.count();
                 front_.cstmt.SwitchStack->default_label = NextLabel( front_ );
                 DropLabel( front_, front_.cstmt.SwitchStack->default_label );
             } else {

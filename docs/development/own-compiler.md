@@ -330,8 +330,8 @@ that are not 0, two loops filled as one, and with `/AL` the shorter way to an ar
 
 ## 32-bit code
 
-Nothing of the 32-bit half is written yet: 32-bit C still goes through Open Watcom's generator. This is the comparison it will be built with, what the comparison
-shows, and the plan.
+`codegen32` makes the code of functions of integers and pointers for Visual C++ 2.0's `/O1`, and correct but less alike code for `/O2`. Records as values, bit fields,
+64-bit integers, floating point, volatile variables and jump tables are refused and go through Open Watcom's generator.
 
 ### The comparison
 
@@ -339,7 +339,12 @@ shows, and the plan.
 functions ours makes the same. The set is `subsystems/Build/tests/testdata/compiler32`: 228 functions, each with `/O1 /Gz` and `/O2 /Gz`, recorded with Visual C++ 2.0
 (`.vc20.expected`) and 4.0 (`.vc40.expected`).
 
-**Where it starts: 119 of 456 equal, with 2.0 and with 4.0 alike** (69 of 228 with `/O1`, 50 of 228 with `/O2`).
+**260 of 456 equal with 2.0, 244 with 4.0.** Open Watcom's generator alone: 119 with either (69 of 228 with `/O1`, 50 of 228 with `/O2`).
+
+`compiler_compare --32 vc20 --run FIRST COUNT --level N --switches /O1 --judge COMPILER` compiles random functions with ours and with Visual C++ 2.0, runs both with the same
+arguments and compares the result, the shared memory and the registers a function has to keep. A program on which the two differ is run a third time with Open Watcom's generator: when
+that one agrees with ours it is counted as not judged. Levels go from 0 (integers) to 6 (calls, branches, loops, switches). To find a fault: `CB_OWN_CODE_SHOW` prints the instructions after each
+pass, `CB_OWN_CODE_WHY` why a function is refused, `CB_OWN_CODE_OFF` leaves everything to Open Watcom, `CB_OWN_CODE_NAMES` prints the numbers of the names.
 
 Why these switches: files of Windows 95 linked by 2.50 and 2.60 mostly push straight from memory, as `/O1` does (218 of 281); `/O2` loads a register first. Those
 linked by 2.55 lean to speed (39 of 90, 22 for size, the rest mixed or too few to say). `/Gz` rests on a count of `ret N` over all files together, not file by file.
@@ -373,49 +378,44 @@ So 2.0 and 2.1 are one target, 4.0 is that target with a few switches of its own
 - **Switches.** `/O1`: tests up to 7 values, from 8 a table when the last value less the first is at most 4 times their number, else it is split. `/O2`: a table from 4 values, up to a
   range of 255. A table of bytes stands before the table of addresses when that saves 4 bytes or more.
 - **Library functions.** `/O2` writes `strlen`, `strcpy`, `strcmp`, `strcat`, `memcpy`, `memset` and `memcmp` out.
-- **Order of two equal operands: not solved.** It depends on how many names were declared before the function: with other declarations in front, 34 of 194 functions change with `/O1` and
-  33 with `/O2`, in the order of operands, registers and instructions alone. The best formula found is wrong for 7.5% of 10,920 orders of `a * b`. Until it is found, a function
-  with such a tie can be equal only by luck, and one compiled with other headers than the original's may differ though the generator is right.
+- **Order of operands.** Every name the C front end meets gets a number, one after the other: variables, types, tags, enumerators, named parameters, function bodies, strings, and
+  some statements. Every tree gets a key from the numbers in it: a weight that grows with its size and four bits that spread equal ones. The operand with the larger key goes left, and chains
+  of one operator are sorted by it. So other declarations in front of a function change its code. `front/declare/namenumbers.hpp` counts the names, `in_order` makes the keys. On 10,920 orders of
+  `a * b` it is always right. Open: some sums of three and more terms with equal keys (10 of 153 tried).
+- **Order of instructions.** Always for the Pentium: `/G3`, `/G4`, `/G5` and `/GB` gave the same code wherever they were tried. Pairs are looked for among the next few instructions.
+- **Truth values.** What can be put in the carry becomes `sbb` or `adc` (`x == 0`, `x == y` by a subtraction, unsigned order); of the rest one value is loaded between the comparison and the jump.
+- **Loops** are tested at their end, with the test copied in front.
+- **A value loaded** and used once or twice takes EAX, ECX or EDX, the one written longest ago.
 
 4.0 also changes memory in place more often, writes 64-bit shifts by a number out with `shld`, and tests for the faulty Pentium before `fdiv`.
 
 ### Design
 
-A new folder `codegen32` beside `codegen16`. Not one generator with two tables, as was planned here before: the passes that decide the bytes follow different rules.
-Microsoft C 8 picks a few variables for SI and DI by worth; Visual C++ 2.0 colours a graph of all values.
+`codegen32` stands beside `codegen16`. Not one generator with two tables, for the passes that decide the bytes follow different rules: Microsoft C 8 picks a few variables for SI and DI by
+worth, Visual C++ 2.0 colours a graph of all values. From `codegen16` it takes the tree (`tree.hpp`) and the form of the finished code. The passes, in their order:
 
-| Part of codegen16 | For 32 bits |
+| File | What it does |
 |---|---|
-| `webs`, `repeated` | shared as they are: no segment, far pointer or named register is in them |
-| `tree` | shared, with the size of a near pointer as a parameter (now it is a 16-bit number) and an index with a scale |
-| `simplify` | shared in part: it has to be gone through for words of 16 bits and longs of two halves; 25 of its 1501 lines name far pointers or segments |
-| `in_order` | new: the 16-bit order is by declaration, the 32-bit one is the open question above |
-| `Liveness` in `allocate` | shared, moved to a file of its own |
-| `allocate`, `kept`, `spill` | new: colouring |
-| `lower`, `machine`, `tidy` | new: other instructions, addresses with base, index and scale, no segments. `tidy`'s frame of passes can serve as the example |
+| `simplify` | numbers worked out, conversions dropped, known values of variables put in, loops turned round, two returns joined |
+| `in_order` | the keys and the order of operands |
+| `lower` | the tree to instructions with registers without number |
+| `layout` | pieces put at the only jump to them; for size, equal ends of pieces had once |
+| `tidy` | webs, copies, repeated loads, unread values, where parameters are loaded |
+| `colour` | the registers; what finds none goes to memory |
+| `fold` | loads into the instructions that use them, short forms |
+| `take_turns` | which of EAX, ECX and EDX a loaded value gets |
+| `frame` | what is pushed at the entry, ESP or EBP, the places on the stack |
+| `schedule` | the order of instructions |
+| `machine` | the instructions and their bytes |
 
-What is shared would move to a folder `codegen`. That touches files others work on, so it is done in one step of its own, when they are merged; `codegen32` can begin without it.
+What it does not know it refuses, as `codegen16` does. To move out of `codegen16` to a shared folder later: `tree` and `MachineCode` with its fixups; `webs` and `repeated` could then serve both.
 
-New in `codegen32`:
+Still to come:
 
-- **Colouring.** Every value is a node. Among those with fewer neighbours than there are registers the one with most is set aside first; when there are none, the one that
-  costs least to keep in memory. They get their registers in the opposite order, each the first free one. Two measures of cost are tried, by neighbour and plain, and the cheaper result
-  is kept. Only the order of the registers is confirmed by the comparison so far; the rest is a theory to be tested in step 3.
-- **The frame** is chosen after the registers, for only then is it known what stays on the stack. Every reference to the stack therefore stays a symbol, with the depth of the
-  pushes before it, until then.
-- **Size or speed** is one setting that the passes ask, not two generators. The version (2.0 or 4.0) is another, for the few rules above.
-- **Order of instructions**, a pass at the end: loads are moved in between others. Its rules are not measured yet.
-- What it does not know it refuses, as `codegen16` does, and Open Watcom's generator takes the function.
-
-Steps, each measured by the count above:
-
-1. The way in: the hook that hands functions over, for the 386 target; everything is refused. The count must stay 119.
-2. Straight integer code with `__stdcall` and `__cdecl` parameters, globals and pointers, calls, the ESP frame; `/O1` first.
-3. Colouring, saved registers, the EBP frame.
-4. Branches, truth values, one exit or many, switches.
-5. Loops, then what `/O2` adds: `lea` chains, library functions written out.
-6. Bytes and words, records, 64-bit integers, floating point.
-7. The rules of 4.0; C++ and exceptions after that.
+1. `/O2`: multiplying by `lea` chains, a return at each exit, library functions written out.
+2. Jump tables. Loops over arrays: pointers that run along instead of an index, counting down, `rep stosd`.
+3. Records as values and bit fields, 64-bit integers, floating point.
+4. The rules of 4.0; C++ and exceptions after that.
 
 ## Order of work
 

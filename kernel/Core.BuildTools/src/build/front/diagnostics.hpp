@@ -72,7 +72,7 @@ public:
     // While a guess is tried (is it a declaration or an expression? does this template fit?) nothing is said; what would have been is counted.
     class Silence {
     public:
-        explicit Silence(Diagnostics& d) : diagnostics_(d), before_(d.errors_), count_(d.all_.size()) { ++d.silent_; }
+        explicit Silence(Diagnostics& d) : diagnostics_(d), before_(d.errors_), count_(d.all_.size()) {}
         ~Silence();
         Silence(const Silence&) = delete;
         Silence& operator=(const Silence&) = delete;
@@ -95,7 +95,6 @@ private:
     std::vector<Rule> rules_;               // the last for a number holds
     std::vector<std::size_t> pushed_;
     std::size_t errors_ = 0;
-    int silent_ = 0;
     int warning_level_ = 1;
     bool warnings_are_errors_ = false;
 };

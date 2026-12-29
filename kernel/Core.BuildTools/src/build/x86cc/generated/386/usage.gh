@@ -181,6 +181,8 @@
 "-zlf            always generate default library information\0"
 "-zls            remove automatically inserted symbols\0"
 "-zm             emit functions in separate segments\0"
+"-zmsc           generate code shaped as Microsoft Visual C++ 2.0's, for speed\0"
+"-zmss           generate code shaped as Microsoft Visual C++ 2.0's, for size\0"
 "-zp=<num>       pack structure members with alignment {1,2,4,8,16}\0"
 "-zpw            output warning when padding is added in a class\0"
 "-zq             operate quietly (display only error messages)\0"

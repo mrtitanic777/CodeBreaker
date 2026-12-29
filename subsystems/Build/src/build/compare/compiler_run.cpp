@@ -11,6 +11,7 @@
 
 #include "build/compare/compiler_compare.hpp"
 #include "build/long_routines16.hpp"
+#include "build/own_compiler.hpp"
 #include "build/tools.hpp"
 #include "core/bytes.hpp"
 #include "core/error.hpp"
@@ -993,6 +994,11 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     if (maker == MadeBy::Microsoft) {
         if (const std::string why = microsoft_object(microsoft, folder, "r.c", switches); !why.empty()) return {{}, "not compiled: " + why};
         std::filesystem::rename(folder / "O.OBJ", folder / "r.obj");
+    } else if (maker == MadeBy::OwnFront) {
+        std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
+        for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
+        const tools::Run compiled = tools::compile_c(tools::Bits::Sixteen, own, folder);
+        if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out};
     } else {
         const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder);
         if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};

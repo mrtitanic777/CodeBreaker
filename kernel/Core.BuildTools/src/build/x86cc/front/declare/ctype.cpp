@@ -795,6 +795,7 @@ static TAGPTR NewTag( FrontRun& front, id_hash_idx hash, const char *name )
     front.cvars.TagHash[hash] = tag;
     strcpy( tag->name, name );
     ++front.cvars.TagCount;
+    front.csym.names.count();
     return( tag );
 }
 

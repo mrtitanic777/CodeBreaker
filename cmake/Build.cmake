@@ -522,7 +522,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/codegen16 build/replay build/compare)
+  third_party build/x86link build/x86cc build/codegen16 build/codegen32 build/replay build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -730,6 +730,12 @@ file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTo
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
 cb_apply_flags(cb_codegen16)
 target_link_libraries(cb_wcc_i86 INTERFACE "$<LINK_ONLY:cb_codegen16>")   # (none of its flags: they are not the old C sources')
+# ... and its 32-bit one (build/codegen32), for wcc386. It takes the tree and some passes of the other.
+file(GLOB CB_CODEGEN32_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*.cpp")
+add_library(cb_codegen32 STATIC ${CB_CODEGEN32_SOURCES})
+cb_apply_flags(cb_codegen32)
+target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
+target_link_libraries(cb_wcc_386 INTERFACE "$<LINK_ONLY:cb_codegen32>")
 cb_area(build_tools)
 target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 if(NOT WIN32)
@@ -738,7 +744,7 @@ if(NOT WIN32)
   endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
@@ -764,11 +770,12 @@ cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
-add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp)
+add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp)
 cb_apply_flags(cb_build_compare)
 target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_symbols cb_core)
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_test.cpp")
+cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32_test.cpp")
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
 cb_apply_flags(cb_compiler_compare)
 target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)

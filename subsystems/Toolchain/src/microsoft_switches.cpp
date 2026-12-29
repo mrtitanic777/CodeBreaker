@@ -45,18 +45,32 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
 }
 
 std::vector<std::string> compiler_arguments_32(std::string_view microsoft_switches) {
-    std::vector<std::string> out = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99"};
-    std::string_view convention = "-ecc";
+    std::string processor = "-3s";
+    std::string_view shape = "-zmsc", convention = "-ecc", characters = "-j";
+    std::vector<std::string> given;
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
         if (f == "Gz") convention = "-ecd";
         else if (f == "Gr") convention = "-ecf";
-        else if (f == "Gs" || f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-s");
-        if (f == "Od") out.emplace_back("-od");
+        else if (f == "Gs" || f == "O1" || f == "O2" || f.starts_with("Ox")) given.emplace_back("-s");
+        if (f.size() == 2 && f[0] == 'G' && f[1] >= '3' && f[1] <= '6') processor = std::string("-") + f[1] + "s";
+        if (f == "O1" || f == "Os") shape = "-zmss";
+        if (f == "Od") given.emplace_back("-od");
         // (not -os for /O1: it reaches the arguments through EBP, which Visual C++ does not)
-        else if (f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-oilr");
+        else if (f == "O1" || f == "O2" || f.starts_with("Ox") || f.starts_with("Og")) given.emplace_back("-oilr");
+        else if (f == "Oy-") given.emplace_back("-of+");      // a frame by EBP in every function
+        else if (f == "Op") given.emplace_back("-op");        // a float has no more digits than its type
+        else if (f == "Zi" || f == "Z7") given.emplace_back("-d1+");
+        else if (f == "Zd") given.emplace_back("-d1");
+        else if (f == "J") characters = "";
+        else if (f.starts_with("Zp")) given.push_back("-zp" + std::string(f.size() == 2 ? "1" : f.substr(2)));
     }
+    std::vector<std::string> out = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", processor};
+    if (!characters.empty()) out.emplace_back(characters);
+    out.insert(out.end(), {"-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=900"});
+    out.insert(out.end(), given.begin(), given.end());
     out.emplace_back(convention);
+    out.emplace_back(shape);
     return out;
 }
 

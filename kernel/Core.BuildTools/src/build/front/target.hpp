@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace cb::build::front {
 
@@ -41,6 +42,19 @@ struct Target {
     bool type_information = false;      // /GR
     Convention convention = Convention::Cdecl;
 
+    // How the code is made.
+    bool optimizes = true;              // false: /Od
+    bool favours_size = false;          // /Os, /O1
+    bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
+    bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
+    bool intrinsics = false;            // /Oi: the library's functions in place
+    bool checks_stack = true;           // /Ge; false: /Gs
+    bool windows_entry = false;         // /Gw: far functions begin as Windows wants it
+    int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
+    bool pools_texts = false;           // /Gf: equal texts are one
+
+    // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.
+    static Target of_switches(std::string_view switches, Machine machine);
     static Target bits16(Model model = Model::Small);
     static Target bits32();
 

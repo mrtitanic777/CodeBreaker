@@ -132,8 +132,9 @@ static void FuncDefn( FrontRun& front, SYMPTR sym )
             front.cvars.TargetSwitches &= ~CGSW_X86_FLOATING_SS;
         }
     }
-    if( strcmp( front.cvars.CurFunc->name, "main" ) == 0
-      || strcmp( front.cvars.CurFunc->name, "wmain" ) == 0 ) {
+    if( (front.cvars.TargetSwitches & CGSW_X86_MSVC) == 0       // (Microsoft's main is as any function)
+      && ( strcmp( front.cvars.CurFunc->name, "main" ) == 0
+      || strcmp( front.cvars.CurFunc->name, "wmain" ) == 0 ) ) {
         sym->mods &= ~MASK_LANGUAGES;  // Turn off any language flags
         sym->mods |= FLAG_WATCALL;     // Turn on __watcall calling convention for main
     }
@@ -352,12 +353,15 @@ static void ParmDeclList( FrontRun& front )     /* process old style function de
         }
     }
     ReverseParms(front);
+    front.csym.names.declares_parameters = true;
     if( front.cvars.CurFunc->sym_type->u.fn.parms == NULL ) {
         front.cvars.CurFunc->flags |= SYM_OLD_STYLE_FUNC;
         AddParms(front);
     } else {
         CheckParms(front);
     }
+    front.csym.names.declares_parameters = false;
+    front.csym.names.function_begins();
     front.cvars.ParmList = NULL;
     if( VarParm( front.cvars.CurFunc ) ) {
         front.cvars.CurFunc->flags &= ~ SYM_OK_TO_RECURSE;

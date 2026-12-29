@@ -186,6 +186,23 @@ static bool SetLastUse( BackRun& back, name *op, name *temp, stack_temp *new_stk
 }
 
 
+static  void    ResultUnused( BackRun& back, instruction *ins, name *temp )
+/**************************************************************************
+    Nobody reads "temp", the result of "ins": it need not be worked out.
+    A comparison that does nothing is still followed by its SETcc, which would
+    write to a temporary without a place; so it has no result from here on, and
+    no jump either.
+*/
+{
+    DoNothing( back, ins );
+    if( OpIsCondition( ins->head.opcode ) && ins->result != NULL
+      && ins->result->n.class_ == N_TEMP && DeAlias( ins->result ) == temp ) {
+        ins->result = NULL;
+        SetBlockIndex( ins, NO_JUMP, NO_JUMP );
+    }
+}
+
+
 static  void    ScanForLastUse( BackRun& back, block *blk, stack_temp *new_stk, name *temp )
 /***************************************************************************/
 {
@@ -199,7 +216,7 @@ static  void    ScanForLastUse( BackRun& back, block *blk, stack_temp *new_stk, 
                 new_stk->last = new_stk->first + 1;
                 return;
             } else {
-                DoNothing( back, ins );
+                ResultUnused( back, ins, temp );
             }
         } else {
             for( i = ins->num_operands; i-- > 0; ) {
@@ -399,7 +416,7 @@ static  void    AllocNewLocal( BackRun& back, name *temp )
             }
             return;
         }
-        DoNothing( back, ins );
+        ResultUnused( back, ins, temp );
         temp->v.usage &= ~NEEDS_MEMORY;
     }
 }

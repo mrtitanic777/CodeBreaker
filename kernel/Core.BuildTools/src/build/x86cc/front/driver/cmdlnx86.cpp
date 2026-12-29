@@ -322,6 +322,13 @@ static void setIntelArchitecture( FrontRun& front, OPT_STORAGE *data )
     if( data->zmsc ) {
         front.cvars.TargetSwitches |= CGSW_X86_MSC8;
     }
+#else
+    if( data->zmsc || data->zmss ) {
+        front.cvars.TargetSwitches |= CGSW_X86_MSVC;
+    }
+    if( data->zmss ) {
+        front.cvars.TargetSwitches |= CGSW_X86_MSVC_SIZE;
+    }
 #endif
     switch( data->fp_rounding ) {
     case OPT_ENUM_fp_rounding_zri:

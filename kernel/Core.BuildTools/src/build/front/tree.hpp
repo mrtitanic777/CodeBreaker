@@ -68,6 +68,7 @@ struct TextExpression : Expression {
 struct ReferenceExpression : Expression {
     Declaration* declaration = nullptr;
     bool is_qualified = false;      // C::f: called directly, though it is virtual
+    bool in_place = false;          // a function of the library that may be done where it is called (/Oi, #pragma intrinsic)
     ReferenceExpression() : Expression(ExpressionKind::Reference) {}
     static bool is(ExpressionKind k) { return k == ExpressionKind::Reference; }
 };
