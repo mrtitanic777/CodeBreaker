@@ -64,4 +64,7 @@ bool is_copy_constructor(const FunctionDeclaration& f);
 // the caller says.
 bool is_plain(const ClassDeclaration& c);
 
+// Whether a const part or a reference in it has to be given its value, and no constructor is written that could.
+bool needs_first_values(const ClassDeclaration& c);
+
 } // namespace cb::build::front::cplusplus

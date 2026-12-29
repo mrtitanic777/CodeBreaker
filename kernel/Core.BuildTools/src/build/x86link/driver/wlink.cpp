@@ -388,6 +388,7 @@ static void DoLink(Link& link,  const char *cmdline )
     DecideFormat(link);
     SetFormat(link);
     ConvertLazyRefs(link);
+    MoveComdatSegments();
     SetSegments(link);
     CheckErr(link);
     DefBSSSyms(link);
