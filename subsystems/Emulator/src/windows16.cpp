@@ -660,6 +660,12 @@ public:
             if (static_cast<std::int64_t>(log_.size()) < kBranchCap && (addr == p.target || addr == p.next))
                 log_.push_back({p.site, addr == p.target, p.compare});
         }
+        // (a place no run touched before is mapped by the instruction that reads it: what a compare there read is told one instruction later, and a compare
+        // changes nothing. DEFRAG's sub_1_6642 looks at a record once, and its jump had "nothing compared")
+        if (unread_) {
+            compare(machine, *unread_);
+            unread_.reset();
+        }
         Bytes raw;
         try {
             raw = machine.mem_read(addr, 16);
@@ -668,13 +674,7 @@ public:
         }
         const std::shared_ptr<const Decoded16> d = decoded(raw, static_cast<std::uint32_t>(addr - cs_base_));
         if (d->kind == Decoded16::Kind::Cmp) {
-            try {
-                const auto [a, at_a] = value(machine, d->operands[0]);
-                const auto [b, at_b] = value(machine, d->operands[1]);
-                compare_ = native_trace::BranchCompare{d->op, d->size, a, b, at_a, at_b};
-            } catch (const Error&) {   // an operand that cannot be read: no comparison to report
-                compare_.reset();
-            }
+            if (!compare(machine, *d) && (d->op == native_trace::CompareOp::Cmp || d->op == native_trace::CompareOp::Test)) unread_ = d;
         } else if (d->kind == Decoded16::Kind::Jcc) {
             if (range_.lo <= d->target && d->target < range_.hi && d->target != d->next)
                 pending_ = Pending{addr, cs_base_ + d->target, cs_base_ + d->next, compare_};
@@ -696,6 +696,17 @@ private:
         std::optional<native_trace::BranchCompare> compare;
     };
 
+    // Takes down what `d` compares; false for an operand that cannot be read: no comparison to report.
+    bool compare(Uc& machine, const Decoded16& d) {
+        compare_.reset();
+        try {
+            const auto [a, at_a] = value(machine, d.operands[0]);
+            const auto [b, at_b] = value(machine, d.operands[1]);
+            compare_ = native_trace::BranchCompare{d.op, d.size, a, b, at_a, at_b};
+        } catch (const Error&) {
+        }
+        return compare_.has_value();
+    }
     std::shared_ptr<const Decoded16> decoded(const Bytes& raw, std::uint32_t off) {
         std::string key(reinterpret_cast<const char*>(&off), sizeof off);
         key.append(reinterpret_cast<const char*>(raw.data()), raw.size());
@@ -735,6 +746,7 @@ private:
     OffsetRange range_;
     std::optional<Pending> pending_;                 // a conditional jump just run, its two landing places
     std::optional<native_trace::BranchCompare> compare_;   // the comparison in force
+    std::shared_ptr<const Decoded16> unread_;        // ... one whose operand was not mapped yet
     std::map<std::string, std::pair<std::uint64_t, unsigned>> loaded_;   // register -> (address, size) it was loaded from; lookup only
     std::map<std::uint32_t, std::uint64_t> bases_;   // a selector's base, read once
     std::unordered_map<std::string, std::shared_ptr<const Decoded16>> cache_;   // (offset, bytes) -> decoded
@@ -1335,6 +1347,11 @@ private:
             uc_.reg_write(r.ecx, kEntryCx);
             uc_.reg_write(r.edx, kEntryDx);
         }
+        for (const auto& [name, reg] : {std::pair{"=AX", r.eax}, {"=DX", r.edx}, {"=BX", r.ebx}})
+            if (const auto told = setup_.answers.find(name); told != setup_.answers.end()) {
+                uc_.reg_write(reg, told->second & 0xFFFF);
+                rec_.answered.emplace_back(name, told->second & 0xFFFF);
+            }
         if (setup_.bp) uc_.reg_write(r.ebp, *setup_.bp);
         uc_.reg_write(r.cs, mod_->selector_of(at.segment));
         uc_.reg_write(r.eip, at.offset);
@@ -1470,7 +1487,10 @@ private:
         for (std::size_t i = 0; i + 1 < pushed; ++i) {
             if (words[i + 1] == ss_now && !counts[i + 1]) {
                 const std::uint32_t made = ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF;
-                const std::size_t size = i < 32 && (callee.writes_byte >> i & 1) ? 1 : 2;
+                const std::string told = hands_out_ ? std::format("{}#{}>{}+0b", callee.name, asked_[callee.name], i) : std::string();
+                const bool room = setup_.byte_locals.contains((entry_sp_ - 2 - words[i]) & 0xFFFF);
+                const std::size_t size = (i < 32 && (callee.writes_byte >> i & 1)) || room || (hands_out_ && setup_.answers.contains(told)) ? 1 : 2;
+                if (room) rec_.answered.emplace_back(told, made & 0xFF);
                 const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(made), static_cast<std::uint8_t>(made >> 8)};
                 uc_.mem_write(kStackBase + words[i], ByteView(bytes.data(), size));
                 if (setup_.shadow) setup_.shadow->written(kStackBase + words[i], size);
@@ -1480,6 +1500,9 @@ private:
             }
         }
         const std::uint32_t nth = asked_[callee.name]++;
+        for (std::size_t i = 0; i + 1 < pushed; ++i)
+            if (words[i + 1] == ss_now && !counts[i + 1]) hand_out(callee.name, nth, i, words[i],
+                                                                                 (i < 32 && (callee.writes_byte >> i & 1)) || setup_.byte_locals.contains((entry_sp_ - 2 - words[i]) & 0xFFFF));
         std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, nth, setup_.vary) : h;
         std::string asked = std::format("{}#{}", callee.name, nth);
         if (const auto told = setup_.answers.find(asked); told != setup_.answers.end()) result = told->second;
@@ -1490,6 +1513,36 @@ private:
         uc_.reg_write(r.esp, (first + pop) & 0xFFFF);
         uc_.reg_write(r.cs, cs);
         uc_.reg_write(r.eip, ip);
+    }
+
+    // What the `nth` call of `name` leaves at `place` in the stack, which its argument `k` names (Setup::outputs).
+    void hand_out(const std::string& name, std::uint32_t nth, std::size_t k, std::uint16_t place, bool a_byte) {
+        if (!hands_out_) return;
+        using Output = Setup::Output;
+        using Kind = Setup::OutputKind;
+        const auto local = setup_.outputs.find((entry_sp_ - 2 - place) & 0xFFFF);
+        const std::size_t known = local == setup_.outputs.end() ? 0 : local->second.size();
+        constexpr std::size_t kMostWords = 64;
+        for (std::size_t w = 0; w < kMostWords && place + 2 * w + 2 <= 0xFFF0; ++w) {
+            std::string which = std::format("{}#{}>{}+{}", name, nth, k, w);
+            const Output as = w < known ? local->second[w] : Output::Number;
+            const bool one = (a_byte && w == 0) || as == Output::Byte || (known == 0 && setup_.answers.contains(which + "b"));   // (a byte is told by its name)
+            if (one) which += 'b';
+            const auto told = setup_.answers.find(which);
+            if (told == setup_.answers.end() && w >= known) break;
+            const std::uint32_t made = hash32(which);
+            std::uint32_t value = 0;
+            if (told != setup_.answers.end()) value = told->second & 0xFFFF;
+            else if (as == Output::Selector || (setup_.output_kind == Kind::Pointers && as == Output::Number && w % 2 == 1)) value = kSafeSelector;
+            else if (as == Output::Offset || (setup_.output_kind == Kind::Pointers && as == Output::Number)) value = 0x1000 + made % 0x3000 * 2;
+            else if (setup_.output_kind != Kind::Zeros) value = as == Output::Letters ? (w == 0 ? 0x6161 + made % 26 + (made >> 8) % 26 * 0x100 : 0) : 1 + made % 0x7FFF;
+            const std::size_t size = one ? 1 : 2;
+            const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8)};
+            uc_.mem_write(kStackBase + place + 2 * w, ByteView(bytes.data(), size));
+            if (setup_.shadow) setup_.shadow->written(kStackBase + place + 2 * w, size);
+            rec_.answered.emplace_back(std::move(which), size == 1 ? value & 0xFF : value);
+            if (size == 1) break;
+        }
     }
 
     // An import sentinel landing: a far call or jump reached the sentinel segment; the call is named, answered, and returned from.
@@ -1573,6 +1626,12 @@ private:
             rec_.imports_hit.push_back(std::move(hit));
             index = rec_.imports_hit.size() - 1;
             std::vector<std::pair<std::size_t, Bytes>> places;   // (the argument that is one, and what is there)
+            std::vector<std::pair<std::size_t, Bytes>> handed;   // (the same, a word of each, where calls hand something back)
+            if (hands_out_) {
+                const std::uint16_t ss_now = static_cast<std::uint16_t>(uc_.reg_read(r.ss));
+                for (std::size_t k = 0; k + 1 < args_stack.size(); ++k)
+                    if (args_stack[k + 1] == ss_now && args_stack[k] + 2 <= 0xFFF0) handed.emplace_back(k, uc_.mem_read(kStackBase + static_cast<std::uint64_t>(args_stack[k]), 2));
+            }
             if (setup_.fill_locals != 0) {
                 const std::uint16_t ss_now = static_cast<std::uint16_t>(uc_.reg_read(r.ss));
                 for (std::size_t k = 0; k + 1 < args_stack.size(); ++k)
@@ -1584,6 +1643,13 @@ private:
                 if (const std::optional<StubResult> answered = stub_(rec_.imports_hit[index], uc_)) res = *answered;
             }
             const std::uint32_t taken = res.pop.value_or(0) != 0 ? *res.pop : rec_.imports_hit[index].cleaned;
+            if (hands_out_) {
+                const std::string api = rec_.imports_hit[index].api;
+                const std::uint32_t nth = handed_[api]++;
+                for (const auto& [k, before] : handed)   // (within its arguments, and not where the stand-in wrote)
+                    if (2 * k + 4 <= taken && uc_.mem_read(kStackBase + static_cast<std::uint64_t>(args_stack[k]), 2) == before)
+                        hand_out(api, nth, k, static_cast<std::uint16_t>(args_stack[k]), false);
+            }
             for (const auto& [k, before] : places) {
                 const std::uint64_t at = kStackBase + static_cast<std::uint64_t>(args_stack[k]);
                 if (2 * k + 4 > taken || uc_.mem_read(at, before.size()) != before) continue;   // (past its arguments; or the stand-in wrote it)
@@ -1810,6 +1876,9 @@ private:
     std::map<std::uint16_t, std::uint32_t> code_at_;                    // the module's code segments: selector (no RPL) -> base
     std::map<core16::SegOff, std::string> places_;                      // callee place -> name
     std::map<std::uint64_t, const Callee*> intercept_;                  // callee linear address -> callee
+    std::map<std::string, std::uint32_t> handed_;                       // how often each Windows function was called, where calls hand something back
+    // (whether any does: a run of neither has nothing to look up)
+    bool hands_out_ = !setup_.outputs.empty() || !setup_.byte_locals.empty() || std::any_of(setup_.answers.begin(), setup_.answers.end(), [](const auto& a) { return a.first.find('>') != std::string::npos; });
     std::map<std::string, std::uint32_t> asked_;                        // how often each was called (Setup::vary)
     std::map<std::string, std::vector<std::uint16_t>, std::less<>> last_words_;   // the arguments of the last call of each callee
     std::optional<std::uint32_t> proc_sp_;                              // the stack as the last GetProcAddress left it

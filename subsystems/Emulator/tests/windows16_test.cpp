@@ -662,6 +662,73 @@ CB_TEST("emulate.windows16.a_local_handed_to_windows_is_filled_when_asked", [] {
     CB_CHECK(result(2) == none);
 });
 
+// The same call with the local named as one that calls fill: each word is made up by its use, told in the record, and given again by that name alone -- to a
+// build whose locals are elsewhere. And the registers a function takes arguments in.
+CB_TEST("emulate.windows16.what_a_call_leaves_in_a_local_and_the_entry_registers_are_answers", [] {
+    World w;
+    fs::ScopedTempDir dir("handed_out");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t sentinel = selector(kStackSlot + 1);
+    // enter 4 / lea ax, [bp-4] / push ss / push ax / lcall sentinel:10h / mov ax, [bp-4] / mov dx, [bp-2] / leave / retf, then mov ax, dx / mov dx, bx / retf
+    const Bytes code{0xC8, 4, 0, 0, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0x9A, 0x10, 0, static_cast<std::uint8_t>(sentinel), static_cast<std::uint8_t>(sentinel >> 8),
+                     0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xCB, 0x8B, 0xC2, 0x8B, 0xD3, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    o.import_stub = [](ImportHit&, core16::Uc&) -> std::optional<StubResult> { return StubResult{0, 0, 4}; };
+    using Output = Setup::Output;
+    o.outputs[4] = {Output::Offset, Output::Selector};
+    const Trace16 pointer = w.runner.trace(copy, o);
+    CB_CHECK(pointer.ending == Ending::Returned);
+    CB_CHECK_EQ(pointer.dx_ax >> 16, std::uint32_t{kSafeSelector});
+    CB_CHECK_EQ(pointer.answered.size(), std::size_t{2});
+    o.outputs[4] = {Output::Number, Output::Number};
+    CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax, 0u);
+    o.output_kind = Setup::OutputKind::Numbers;
+    const Trace16 numbers = w.runner.trace(copy, o);
+    CB_CHECK((numbers.dx_ax & 0xFFFF) != 0 && (numbers.dx_ax >> 16) != 0);
+    o.outputs.clear();
+    for (const auto& [name, word] : numbers.answered) o.answers[name] = word;
+    CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax, numbers.dx_ax);
+    CB_CHECK_EQ(numbers.answered.size(), std::size_t{2});
+    o.answers[numbers.answered.at(1).first] = 0x1234;   // (one word another)
+    CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax, (numbers.dx_ax & 0xFFFF) | 0x12340000u);
+    // a byte alone leaves the one beside it
+    o.answers.clear();
+    const std::uint32_t untouched = w.runner.trace(copy, o).dx_ax;
+    o.outputs[4] = {Output::Byte};
+    CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax ^ untouched, (w.runner.trace(copy, o).dx_ax ^ untouched) & 0xFF);
+    o.outputs.clear();
+    o.function = CodePoint{4, 0x13A + 22};
+    o.answers = {{"=DX", 0x640}, {"=BX", 7}};
+    CB_CHECK_EQ(w.runner.trace(copy, o).dx_ax, 0x70640u);
+});
+
+// A compare that is the first to touch a place: what it read is in the branch log, though the place was mapped only by it.
+CB_TEST("emulate.windows16.the_first_compare_of_a_place_is_in_the_branch_log", [] {
+    World w;
+    fs::ScopedTempDir dir("first_compare");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // mov ax, 0 / mov es, ax / cmp word es:[2006h], 5 / jz next / nop / next: retf
+    const Bytes code{0xB8, 0, 0, 0x8E, 0xC0, 0x26, 0x83, 0x3E, 0x06, 0x20, 0x05, 0x74, 0x01, 0x90, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    ProbeOptions o;
+    o.function = CodePoint{4, 0x13A};
+    o.branches = OffsetRange{0x13A, 0x13A + 15};
+    const Trace16 t = w.runner.probe(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK(t.branches && t.branches->size() == 1);
+    CB_CHECK(t.branches->at(0).compare.has_value());
+    CB_CHECK_EQ(t.branches->at(0).compare->b, std::uint64_t{5});
+    CB_CHECK_EQ(t.branches->at(0).compare->at_a.value_or(0) & 0xFFFF, std::uint64_t{0x2006});
+});
+
 CB_TEST("emulate.windows16.trace_answers_the_imports_it_is_given_and_probe_the_models", [] {
     World w;
     TraceOptions o;

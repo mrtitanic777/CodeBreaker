@@ -266,6 +266,14 @@ struct Setup {
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
     std::map<std::string, std::uint32_t> answers;  // these calls answer this instead, in DX:AX: by name and how often it was made before ("KERNEL.@625#0")
+    // What a call hands back through the address of a local (`&local, SS`) is an answer too: "KERNEL.@625#0>2+1" in `answers` is the word one after the
+    // place its argument 2 names ("...+1b": a byte alone), and "=AX", "=DX" and "=BX" are what those registers hold as the function is entered.
+    // `outputs`: the function's locals that calls fill, by how far below its BP they begin, and what each word of them is used as. Those `answers` does not
+    // tell are made up by `output_kind`; every word given is in Trace16::answered, under its name.
+    enum class Output : std::uint8_t { Number, Offset, Selector, Letters, Byte };
+    std::map<std::uint32_t, std::vector<Output>> outputs;
+    std::set<std::uint32_t> byte_locals;           // of those with room for a byte only: the word a callee is taken to leave is one there, and told
+    enum class OutputKind : std::uint8_t { Zeros, Numbers, Pointers } output_kind = OutputKind::Zeros;   // (Pointers: every two words a far pointer)
     // Any interrupt the code takes is answered and recorded with its registers, instead of ending the run: AX and DX (INT 31h, the DOS protected-mode
     // interface: what the function returns), carry and zero clear -- or as `vary` has them. `interrupt_routines`: a rebuild's
     // own (segment, offset), which take the registers from a record BP points at (m.h's codebreaker_int): the mask in it says which are set.
