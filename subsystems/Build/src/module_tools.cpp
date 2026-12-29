@@ -64,6 +64,36 @@ bool has_identifier(std::string_view text, std::string_view word) {
 
 bool reads_code_data(std::string_view text, std::int64_t segment) { return has_identifier(text, "codebreaker_code_" + std::to_string(segment)); }
 
+std::optional<CodeDataInPlace> code_data_in_place(std::string_view header, std::uint32_t segment) {
+    static const Regex member(R"(^.*?((?:__far )?\*?)\bat_([0-9a-f]{4})\[(\d+)\];$)");
+    const std::string opening = std::format("_Packed struct codebreaker_code_{} {{\n", segment);
+    const std::size_t start = header.find(opening);
+    if (start == std::string_view::npos) return std::nullopt;
+    const std::size_t first = start + opening.size(), end = header.find("\n};", first);
+    if (end == std::string_view::npos) return std::nullopt;
+    CodeDataInPlace out;
+    std::string members;
+    for (const std::string_view line : text::split(header.substr(first, end - first), '\n')) {
+        const auto m = member.search(line);
+        if (!m) return std::nullopt;
+        const auto from = text::parse_int<std::uint32_t>(m->group(2), 16), count = text::parse_int<std::uint32_t>(m->group(3), 10);
+        if (!from || !count) return std::nullopt;
+        const std::uint32_t to = *from + *count * (m->group(1).empty() ? 1u : m->group(1).starts_with("__far") ? 4u : 2u);
+        if (!out.ranges.empty() && out.ranges.back().second != *from) {
+            const std::uint32_t before = out.ranges.back().second;
+            if (before > *from) return std::nullopt;
+            members += std::format("  unsigned char gap_{:04x}[{}];\n", before, *from - before);
+        }
+        if (out.ranges.empty() || out.ranges.back().second != *from) out.ranges.emplace_back(*from, to);
+        else out.ranges.back().second = to;
+        members.append(line).push_back('\n');
+    }
+    if (out.ranges.empty()) return std::nullopt;
+    members.pop_back();
+    out.header = std::string(header.substr(0, first)) + members + std::string(header.substr(end));
+    return out;
+}
+
 // ---- running the tools ----------------------------------------------------------------------------------------------------
 
 ToolRun run_tool(const stdfs::path& exe, std::vector<std::string> args, const stdfs::path& cwd, const Env& env,

@@ -247,6 +247,10 @@ CB_TEST("verify.isolated16.data_beside_the_code_has_one_name_in_the_original_and
     CB_CHECK_EQ(places.original.at({2, 0x78d}), places.built.at({2, 0x5000}));
     CB_CHECK_EQ(places.original.at({2, 0x8e6f}), places.built.at({2, 0x5000 + 21 + 4 + 1}));
     CB_CHECK(places.original.at({2, 0x8e6e}) != places.original.at({2, 0x78d}));
+    fs::write_text(dir.path() / "m.h", "_Packed struct codebreaker_code_2 {\n  uint1 at_0010[4];\n  unsigned char gap_0014[12];\n  uint1 at_0020[2];\n};\n");
+    const auto in_place = code_data_places(dir.path(), {{"codebreaker_code_2", {2, 0x10}}});   // (the original's own bytes)
+    CB_CHECK_EQ(in_place.original.size(), std::size_t(6));
+    CB_CHECK(in_place.original == in_place.built);
     CB_CHECK(code_data_places(dir.path() / "none", {}).original.empty());
 });
 

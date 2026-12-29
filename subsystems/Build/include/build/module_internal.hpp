@@ -51,6 +51,14 @@ bool has_identifier(std::string_view text, std::string_view word);
 // `codebreaker_code_<segment>` as a whole identifier in `text`: the C reads its segment's own bytes through CS.
 bool reads_code_data(std::string_view text, std::int64_t segment);
 
+// The module's header with codebreaker_code_<segment> laid out as the original's segment is, a member gap_<offset> wherever it leaves bytes out, so that it can
+// be the original's own bytes, kept in the segment's frame, and not a copy of them.
+struct CodeDataInPlace {
+    std::string header;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;   // the original's bytes its members are, in order: [from, to)
+};
+std::optional<CodeDataInPlace> code_data_in_place(std::string_view header, std::uint32_t segment);
+
 // ---- running the tools ----------------------------------------------------------------------------------------------------
 
 struct ToolRun {
@@ -317,12 +325,14 @@ struct Piece {
 };
 
 using ElsewhereFn = std::function<std::optional<std::string>(const std::string&)>;   // the stem of a far function's copy beside its segment
+// The functions of a segment that read its data, compiled for the data in its original's places. -> {function: stem}, or nullopt when it can not be so.
+using ReadInPlaceFn = std::function<std::optional<std::map<std::string, std::string>>(std::uint32_t segment, const CodeDataInPlace&)>;
 using PieceAssembler = std::function<std::string(const std::string& stem, Piece&, std::uint32_t lo, std::uint32_t hi)>;
 
 // The frame of a segment with assembly in it in the order the linker is to lay it out. -> the object stems, or nullopt.
 std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std::uint32_t seg, std::map<std::string, std::string>& stems,
                                                      const stdfs::path& folder, const Assembler& assembler,
-                                                     const PieceAssembler& assemble_piece, const ElsewhereFn& elsewhere);
+                                                     const PieceAssembler& assemble_piece, const ElsewhereFn& elsewhere, const ReadInPlaceFn& read_in_place);
 
 // Record a function as built from assembly (`stem`).
 void note_assembled(Built& b, const std::string& name, std::map<std::string, std::string>& stems, const std::string& stem);
@@ -340,6 +350,7 @@ struct AssemblyJob {
     const std::map<std::int64_t, Bytes>& carried;
     const std::set<std::string>& forced;
     const ElsewhereFn& elsewhere;
+    const ReadInPlaceFn& read_in_place;
 };
 // The assembly of the module's own instructions where C does not do (build/asm16): each code segment's lead-in -- what is before its
 // first function, often a variable the code reads through CS -- linked first into the segment so that it stays where it was; and each
