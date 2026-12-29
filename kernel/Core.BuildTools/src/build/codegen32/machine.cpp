@@ -194,7 +194,8 @@ private:
         for (const Ins::Patch& p : i.patches) {
             const std::size_t at = start + p.at;
             if (p.symbol != 0) {
-                out_.fixups.push_back({static_cast<std::uint32_t>(at), p.relative ? Fixup::Kind::NearCall : Fixup::Kind::Offset, p.symbol, p.plus});
+                const std::int32_t inside = p.label < 0 ? 0 : static_cast<std::int32_t>(places_[static_cast<std::size_t>(p.label)]);
+                out_.fixups.push_back({static_cast<std::uint32_t>(at), p.relative ? Fixup::Kind::NearCall : Fixup::Kind::Offset, p.symbol, p.plus + inside});
                 continue;
             }
             const std::uint32_t v = p.label < 0 ? static_cast<std::uint32_t>(p.plus) : places_[static_cast<std::size_t>(p.label)] - static_cast<std::uint32_t>(at + 4);

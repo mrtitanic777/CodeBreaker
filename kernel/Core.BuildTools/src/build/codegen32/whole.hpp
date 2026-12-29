@@ -52,6 +52,8 @@ enum class Op : std::uint8_t {
     Alloca,           // a bytes of the stack
     ExceptionCode,    // of the handler of the scope `value`
     ExceptionInfo,    // in a filter: the address of the two pointers
+    State,            // C++: `value` is the state from here on, written with `size` bytes: 4, or 1 when the old and the new one are both known and 0 to 255
+    RunCleanup,       // C++: the body of the cleanup `value` runs here
 };
 
 enum class Math : std::uint8_t { Fabs, Sqrt, Sin, Cos, Tan, Atan, Atan2, Log, Log10, Exp, Pow, Fmod, Acos, Asin, Cosh, Sinh, Tanh };
@@ -118,12 +120,17 @@ struct Step {
         FilterEnd,
         Finally,          // the __finally block of the scope `label`, up to EndFinally: called here, and by the unwinding
         EndFinally,
+        Cleanup,          // C++: what the unwinding does for a state, number `label`, up to EndCleanup; control does not run into it
+        EndCleanup,
+        Catch,            // C++: the handler `label`; control does not run into it, and it is left by EndCatch only
+        EndCatch,         // ... the function goes on at `label`
     };
     Kind kind = Kind::Evaluate;
     Node* value = nullptr;
     int label = -1;                 // Switch: the default one, or -1
     bool when = true;               // Branch: jumps when the value is not 0 (true) or is 0 (false)
     bool unwinds = false;           // Return: out of a scope
+    bool has_try = false;           // Catch: it holds a try of its own
     std::vector<Case> cases;
     int line = 0;                   // of the source; 0: not told
 };
@@ -155,6 +162,10 @@ struct Function {
     bool naked = false;
     bool optimize = false;          // not /Od
     bool favour_size = false;
+    bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory
+    bool cpp_catches = false;       // ... and try blocks
+    SymbolId cpp_table = 0;         // ... what ___CxxFrameHandler is given: the caller of generate() makes it of Result::cleanups, catches and places
+    SymbolId self = 0;              // ... the function itself
     SymbolId scope_table = 0;       // with scopes: the name of the table the caller of generate() makes of Result::scopes
     std::function<SymbolId(const char*)> routine;      // a name of the library's, as C writes it
     std::function<SymbolId(double, bool)> number;      // a constant in the data: a double, or a float
@@ -192,6 +203,7 @@ struct Result {
     std::uint32_t body = 0, end = 0;        // where the prologue ends, where the epilogue begins
     MachineCode code;
     std::vector<ScopeEntry> scopes;
+    std::vector<std::uint32_t> cleanups, catches;      // C++: where the body of each begins
 };
 
 // Throws std::logic_error for a tree that is no C function.

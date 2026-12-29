@@ -111,7 +111,7 @@ private:
         switch( typ->decl_type ) {
         case TYP_VOID: return( Type::Void );
         case TYP_FUNCTION: return( Type::U32 );      // (its address)
-        case TYP_POINTER: if( typ->u.p.decl_flags & FLAG_BASED ) throw NotTaken( "a based pointer" ); break;
+        case TYP_POINTER: if( ( typ->u.p.decl_flags & FLAG_BASED ) != 0 && typ->u.p.based_kind != BASED_VAR ) throw NotTaken( "a based pointer" ); break;
         default: break;
         }
         return( type_of_kind( CGenType( front_, typ ) ) );
@@ -363,7 +363,7 @@ private:
         SYM_ENTRY sym;
         SymGet( front_, &sym, handle );
         is_volatile = ( sym.mods & FLAG_VOLATILE ) != 0;
-        if( sym.mods & ( FLAG_FAR | FLAG_HUGE | FLAG_BASED ) ) throw NotTaken( "a far variable" );
+        if( sym.mods & ( FLAG_FAR | FLAG_HUGE ) ) throw NotTaken( "a far variable" );
         const fe_attr attr = FEAttr( front_, static_cast<cg_sym_handle>( handle ) );
         const bool is_function = ( sym.flags & SYM_FUNCTION ) != 0;
         if( !is_function && ( sym.attribs.stg_class == SC_AUTO || sym.attribs.stg_class == SC_REGISTER || ( sym.flags & SYM_FUNC_RETURN_VAR ) || locals_.count( handle ) != 0 ) ) {

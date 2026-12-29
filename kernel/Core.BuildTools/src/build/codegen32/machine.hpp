@@ -96,7 +96,7 @@ struct Ins {
         bool relative = false;
         SymbolId symbol = 0;
         std::int32_t plus = 0;
-        int label = -1;             // or the distance to this label
+        int label = -1;             // or the distance to this label; with `symbol`, the function's own, the label's address
     };
     std::vector<Patch> patches;
     int extension = 0;
