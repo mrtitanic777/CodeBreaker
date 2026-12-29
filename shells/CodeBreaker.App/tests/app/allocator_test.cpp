@@ -1,4 +1,4 @@
-// The programs' allocator for small blocks (app/Windows/allocator_main.cpp; elsewhere the system's own): blocks of threads that ended are
+// The programs' allocator (app/Windows/allocator_main.cpp and allocator32_main.cpp; elsewhere the system's own): blocks of threads that ended are
 // used again, and never two at a time for the same memory.
 #include <algorithm>
 #include <cstdint>
@@ -25,6 +25,13 @@ std::vector<AllocatorPiece> allocator_pieces(unsigned char mark) {
             AllocatorPiece p{std::make_unique<unsigned char[]>(size), size, mark};
             std::memset(p.bytes.get(), mark, size);
             out.push_back(std::move(p));
+        }
+    // (and larger ones, which the 32-bit programs' allocator keeps as well: a class's last size and the next one's first)
+    for (std::size_t size = 640; size <= std::size_t(2) << 20; size = size * 5 / 3)
+        for (const std::size_t n : {size, size + 1}) {
+            AllocatorPiece p{std::make_unique<unsigned char[]>(n), n, mark};
+            std::memset(p.bytes.get(), mark, n);
+            out.insert(out.begin(), std::move(p));   // (the first half is what a thread hands over)
         }
     return out;
 }

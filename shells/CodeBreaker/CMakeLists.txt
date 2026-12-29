@@ -3,9 +3,11 @@
 cb_component()
 set_target_properties(CodeBreaker.exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/bin")
 if(WIN32)
-  # the icon and version information, the manifest, and the allocator for small blocks (it reserves address space with VirtualAlloc)
-  if(CMAKE_SIZEOF_VOID_P EQUAL 8)   # (a 32-bit program has no 64 GB of addresses to reserve: it uses the system's heap)
+  # the icon and version information, the manifest, and the allocator (a 32-bit program has no 64 GB of addresses to reserve: it has its own)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp")
+  else()
+    target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/allocator32_main.cpp")
   endif()
   set_source_files_properties("${CB_REPO}/shells/CodeBreaker.App/src/app/codebreaker.rc" PROPERTIES
                               OBJECT_DEPENDS "${CB_REPO}/shells/CodeBreaker.App/src/app/res/codebreaker.ico")

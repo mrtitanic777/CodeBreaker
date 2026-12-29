@@ -51,6 +51,11 @@ int cpu_count();
 // How many things a computer with `processors` and `total_gb` of memory (negative: not known) runs side by side when nobody says: every
 // processor but two, and no more than three quarters of the memory carry at half a gigabyte each -- at least 1.
 int fitting_workers(int processors, double total_gb);
+// The same for the decompiler's engine, whose processes are small on a small computer: every processor of a computer with four or fewer (two
+// left free on a larger one), as far as three quarters of the memory carry at an eighth of a gigabyte each. for_engines gives a policy that
+// says so where nobody said a number.
+int fitting_engines(int processors, double total_gb);
+WorkerPolicy for_engines(WorkerPolicy policy);
 
 // Whether to do without what is held only to be faster (tables, programs kept open): CB_LITTLE_MEMORY, else a computer with less than
 // kLittleMemoryGb of memory. The output is the same either way.

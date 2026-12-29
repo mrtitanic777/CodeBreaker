@@ -10,7 +10,17 @@
 
 namespace cb::knowledge {
 
-HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_root, const std::filesystem::path& reference_root) {
+std::filesystem::path HeaderFolders::shipped(const std::filesystem::path& checkout_root) {
+    return checkout_root / "config" / "knowledge" / "windows" / "openwatcom";
+}
+
+HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_root, const std::filesystem::path& reference_root,
+                                      const std::filesystem::path& checkout_root) {
+    const auto compiler = [&](const char* folder) {   // the installed compiler's, else the shipped one
+        const std::filesystem::path installed = openwatcom_root.empty() ? std::filesystem::path() : openwatcom_root / "h" / folder;
+        std::error_code ec;
+        return !installed.empty() && std::filesystem::is_directory(installed, ec) ? installed : shipped(checkout_root) / folder;
+    };
     const auto existing = [](std::initializer_list<std::filesystem::path> dirs) {
         std::vector<std::filesystem::path> out;
         for (const auto& d : dirs) {
@@ -19,10 +29,9 @@ HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_ro
         return out;
     };
     HeaderFolders f;
-    f.w32 = existing({openwatcom_root.empty() ? std::filesystem::path() : openwatcom_root / "h" / "nt",
+    f.w32 = existing({compiler("nt"),
                       reference_root / "WIN32SDK" / "MSTOOLS" / "INCLUDE", reference_root / "Microsoft Windows 95 DDK" / "INC32"});
-    f.w16 = existing({openwatcom_root.empty() ? std::filesystem::path() : openwatcom_root / "h" / "win",
-                      reference_root / "Microsoft Windows 95 DDK" / "INC16"});
+    f.w16 = existing({compiler("win"), reference_root / "Microsoft Windows 95 DDK" / "INC16"});
     f.w64 = windows_sdk_include();
     return f;
 }

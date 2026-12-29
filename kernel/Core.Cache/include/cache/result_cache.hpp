@@ -123,6 +123,11 @@ public:
     // File a result. A failure to write (the lock is lost, the disk is full) loses only the caching.
     void put(std::string_view kind, std::string_view key, ByteView data, std::uint32_t schema = 0);
 
+    // Results of one kind put between the two are written in one go (one transaction of its file): for many put one after the other, with
+    // nothing slow between them, for another process that writes the kind waits meanwhile. They may be nested, and any thread's results join.
+    void begin_writes(std::string_view kind);
+    void end_writes(std::string_view kind);
+
     // Where the result filed under `key` is, for a tool that writes its own file (the folder is made when the file
     // is). Such files count toward the cap too; call hold() after writing.
     std::filesystem::path path(std::string_view kind, std::string_view key);

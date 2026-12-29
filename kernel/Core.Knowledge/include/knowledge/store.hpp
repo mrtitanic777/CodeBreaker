@@ -109,6 +109,8 @@ public:
     using RowTold = std::function<void(std::string_view key, const Value& value)>;
     void each(std::string_view platform, std::string_view kind, const RowTold& tell);
     void each_authored(const KindId& kind, const RowTold& tell);
+    // Its rows are in the store as its file has them now: loaded where the file is new or changed, none of them read.
+    void ensure_authored(const KindId& kind);
     // The kind's authored file loaded again first when it changed, then the rows.
     Rows authored_table(const KindId& kind);
     // One value of such a kind, brought up to date the same way: the whole kind is read only when its file has changed.

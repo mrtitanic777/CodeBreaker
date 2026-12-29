@@ -183,6 +183,13 @@ string dt_names(const vector<string>& v) { return cb::text::join(v, ","); }
 
 // ---- the blocks ---------------------------------------------------------------------------------------------------------------------
 
+CB_TEST("decompile.decompiler.process_megabytes", [] {
+    CB_CHECK_EQ(dc::process_megabytes(0.5), 64);     // an old computer: room for a second process
+    CB_CHECK_EQ(dc::process_megabytes(4), 512);
+    CB_CHECK_EQ(dc::process_megabytes(32), dc::kProcessMegabytes);
+    CB_CHECK_EQ(dc::process_megabytes(-1), dc::kProcessMegabytes);
+});
+
 CB_TEST("decompile.decompiler.scan_blocks", [] {
     const string out =
         "/*@@ alpha 401000 */\nint alpha(void)\n{\n}\n"
@@ -920,6 +927,45 @@ CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
     CB_CHECK_EQ(dt_has(text, "(uint2)(") ? string() : text, string());
 });
 
+// A half of a four-byte local compared without a sign: its type in the tree is its own and not the comparison's, or the C compares it with one (WINFILE's 8:093A:
+// the place -6 was taken for one below 5, and File Manager called what stands before its table).
+CB_TEST("decompile.decompiler.a_half_compared_without_sign_has_its_own_type", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [410h] / mov [bp-4], eax / g(&[bp-4]) / cmp word [bp-2], 5 / jnc out / [420h] = word [[bp-2] * 14 + 0E5Ch] /
+    // out: g(&[bp-4]) / leave / ret
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x66, 0xA1, 0x10, 0x04, 0x66, 0x89, 0x46, 0xFC, 0x8D, 0x46, 0xFC, 0x50, 0xE8, 0x3B, 0, 0x83, 0x7E, 0xFE,
+                      0x05, 0x73, 0x0B, 0x6B, 0x5E, 0xFE, 0x0E, 0x8B, 0x87, 0x5C, 0x0E, 0xA3, 0x20, 0x04, 0x8D, 0x46, 0xFC, 0x50, 0xE8, 0x23, 0, 0xC9, 0xC3};
+    code.resize(0x50, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t57\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000050\tg\t2\t__stdcall16near\t2\n");
+    const dc::RunOptions asking{.l2 = true, .write = false};
+    const auto r = dc::Decompiler(c).run(f.description, {}, asking);
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const Json tree = cb::translate::l2::to_json(*r.notes.at("asks").l2);
+    int halves = 0;
+    const auto look = [&](const auto& self, const Json& n) -> void {
+        if (n.is_object() && n.value("node", "") == "Binary" && (n.value("op", "") == "<" || n.value("op", "") == "<="))
+            for (const char* side : {"left", "right"})
+                if (const Json& x = n.at(side); x.value("node", "") == "Select") {
+                    ++halves;
+                    const Json type = x.value("type", Json::object());
+                    CB_CHECK_EQ(type.value("kind", "") == "u16" || type.value("name", "") == "xunknown2" ? string() : r.texts.at("asks") + type.dump(), string());
+                }
+        for (const Json& child : n)
+            if (child.is_structured()) self(self, child);
+    };
+    look(look, tree);
+    CB_CHECK_EQ(halves == 1 ? string() : r.texts.at("asks"), string());
+});
+
 // Two arguments pushed as one 32-bit number that starts inside an array of two words and goes past its end (SETUPX's 5:6BF8): the number itself, not what it
 // points to. Windows 95 failed at its first start, and its folders kept their short names.
 CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_number", [] {
@@ -945,6 +991,72 @@ CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_numb
                                           "F\t10000090\ttake\t8\t__stdcall16near\t2\nF\t100000a0\tfind\t6\t__stdcall16near\t2\n");
     const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
     CB_CHECK_EQ(dt_has(text, "stack0xfff8 >> 0x10") && !dt_has(text, "*)stack0xfff8") ? string() : text, string());
+});
+
+// WINHLP32's 41210C: a word of a record, copied and never counted with, compared with FFFFh. Written as an unsigned number it is never -1, and the C compiler
+// left the test out: Windows 95's first start said it could not open WINDOWS.CNT.
+CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [esp+4] / mov ecx, [esp+8] / mov dx, [ecx] / mov [ecx+9], dx / mov dx, [ecx+7] / mov [eax+9], dx / cmp word [ecx+9], -1 / jne no /
+    // mov eax, 1 / ret 8 / no: xor eax, eax / ret 8
+    const cb::Bytes code = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x4C, 0x24, 0x08, 0x66, 0x8B, 0x11, 0x66, 0x89, 0x51, 0x09, 0x66, 0x8B, 0x51, 0x07, 0x66, 0x89, 0x50, 0x09,
+                            0x66, 0x83, 0x79, 0x09, 0xFF, 0x75, 0x08, 0xB8, 0x01, 0, 0, 0, 0xC2, 0x08, 0, 0x33, 0xC0, 0xC2, 0x08, 0};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t2b\nF\t10000000\tasks\t8\t__stdcall\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "(int2)a2->f_9 == -1") || dt_has(text, "a2->f_9 == 0xffff") ? string() : text, string());
+});
+
+// MPLAYER's 411120: a rectangle's bottom kept in a register while the same rectangle is filled anew. Nothing reads what the second call left there, and the C took
+// the bottom from the rectangle after it: two lines were drawn in another window's place.
+CB_TEST("decompile.decompiler.a_field_kept_over_a_call_that_fills_the_structure_again_is_a_variable", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // int r[4]; f(r); b = r[3] - 1Ah; g(b); f(r); g(b + 1); return r[0];
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x53, 0x8D, 0x45, 0xF0, 0x50, 0xE8, 0xF0, 0x0F, 0, 0, 0x8B, 0x5D, 0xFC, 0x83, 0xEB, 0x1A, 0x53, 0xE8, 0xE4, 0x1F, 0, 0,
+                            0x8D, 0x45, 0xF0, 0x50, 0xE8, 0xDB, 0x0F, 0, 0, 0x43, 0x53, 0xE8, 0xD4, 0x1F, 0, 0, 0x8B, 0x45, 0xF0, 0x5B, 0xC9, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nX\t10001000\tfills\t4\nX\t10002000\tdraws\t4\nbytes\t10000000\t" +
+                                          cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t32\nF\t10000000\tasks\t0\t__cdecl\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const std::size_t again = text.find("fills(", text.find("fills(") + 1), drawn = text.find("draws(", again == string::npos ? 0 : again);
+    CB_CHECK(again != string::npos && drawn != string::npos);
+    CB_CHECK_EQ(text.substr(drawn, text.find(';', drawn) - drawn).find("Stack_") == string::npos ? string() : text, string());
+});
+
+// RICHED32's sub_0140C5: a local compared with its sign, one byte of which is used on its own later. It is declared a word of no known kind, unsigned in C, and
+// without its cast it was never below 0: after Enter the text lost its font.
+CB_TEST("decompile.decompiler.a_local_declared_without_sign_is_compared_with_it", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // x = *a1; if (x == a2) x = -1; if (x < 0) return 1; ((char *)&x)[3] = a2; g((char *)&x + 3); return 0
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8B, 0x45, 0x08, 0x8B, 0x08, 0x89, 0x4D, 0xF8, 0x3B, 0x4D, 0x0C, 0x75, 0x07, 0xC7, 0x45, 0xF8, 0xFF, 0xFF, 0xFF, 0xFF,
+                      0x83, 0x7D, 0xF8, 0x00, 0x7C, 0x15, 0x8A, 0x45, 0x0C, 0x88, 0x45, 0xFB, 0x8D, 0x45, 0xFB, 0x50, 0xE8, 0x11, 0, 0, 0, 0x33, 0xC0, 0xC9, 0xC2, 0x08, 0,
+                      0xB8, 0x01, 0, 0, 0, 0xC9, 0xC2, 0x08, 0};
+    code.resize(0x40, 0x90);
+    for (const int x : {0xC2, 0x04, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t43\nF\t10000000\tasks\t8\t__stdcall\t4\nF\t10000040\tg\t4\t__stdcall\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "xunknown4 axStack_c [2];") && dt_has(text, "(int4)axStack_c[0] < 0") ? string() : text, string());
 });
 
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was

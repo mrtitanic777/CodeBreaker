@@ -209,6 +209,12 @@ std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated
     return x64_prototype(declared);
 }
 
+bool caller_cleans(std::string_view name) {
+    if (!name.starts_with('?')) return false;
+    const std::optional<symbols::demangle::Declaration> d = symbols::demangle::parse(name);
+    return d && d->kind == symbols::demangle::Kind::Function && d->convention == "__cdecl";
+}
+
 // Write the description of a PE module for the native program: its processor, where its bytes sit in memory, and the facts
 // about `functions` (addresses) and its imports.
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
@@ -382,8 +388,11 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             }
             continue;
         }
-        const std::optional<std::int64_t> pop = x86 && !x64 ? knowledge.win32_argument_bytes(stem, name) : std::nullopt;
-        lines.push_back(std::format("I\t{}\t{}\t{}", slot, text::sanitize_identifier(name), pop ? *pop : -1));
+        std::optional<std::int64_t> pop = x86 && !x64 ? knowledge.win32_argument_bytes(stem, name) : std::nullopt;
+        if (!pop && x86 && !x64 && caller_cleans(name)) pop = 0;   // (of a library that is not at hand)
+        const std::string c_name = text::sanitize_identifier(name);
+        if (pop && c_name != name) out.renamed[c_name] = *pop;
+        lines.push_back(std::format("I\t{}\t{}\t{}", slot, c_name, pop ? *pop : -1));
         // x64: the arguments are not counted by a `ret N`; the header's declaration gives them, and their types (keyed by the slot)
         if (x64)
             if (const auto prototype = x64_prototype(knowledge.declared(name))) lines.push_back(std::format("P\t{}\t{}", slot, *prototype));

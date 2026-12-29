@@ -1,6 +1,7 @@
 #include "base/budget.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -19,6 +20,8 @@ namespace cb::base::budget {
 namespace {
 
 namespace core = ::cb::parallel;
+
+std::atomic<bool> g_say_waiting{true};
 
 // One slot: a one-byte lock on a file of its own. The lock belongs to the process that took it, and the system lets
 // go of it when the process ends, even if it was killed. (A byte lock, so that processes of any kind contend for the same slots.)
@@ -185,7 +188,7 @@ Slots::Slots(const Limits& limits, int want_slots, int mb_each, std::string_view
             if (slot.take(limits.slot_dir / std::format("slot-{}", i), impl_->holder)) impl_->held.push_back(std::move(slot));
         }
         if (!impl_->held.empty() || waited >= limit) return;
-        if (waited.count() == 0) {
+        if (waited.count() == 0 && g_say_waiting) {
             const std::string who = holders(limits.slot_dir, cap);
             cb::err("(waiting for a free slot{}{})\n", label.empty() ? std::string() : " - " + std::string(label),
                     who.empty() ? std::string() : "; held by " + who);
@@ -216,5 +219,7 @@ bool Slots::grow(double idle_needed) {
     }
     return false;
 }
+
+void say_waiting(bool on) { g_say_waiting = on; }
 
 }  // namespace cb::base::budget

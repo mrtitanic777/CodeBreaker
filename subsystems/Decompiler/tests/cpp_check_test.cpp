@@ -1,5 +1,6 @@
 #include "decompile/cpp_check.hpp"
 
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 
 namespace {
@@ -25,6 +26,21 @@ CB_TEST("decompile.cpp_check.a_unit_that_was_not_read_is_told_from_one_with_erro
     CB_CHECK(cpp_check::says_unread("part0.cpp(12): error C2065: 'x': undeclared identifier\nc1xx: fatal error C1060: compiler is out of heap space\n"));
     CB_CHECK(cpp_check::says_unread("c1xx: fatal error C1083: Cannot open source file: 'part3.cpp': No such file or directory\n"));
     CB_CHECK(cpp_check::says_unread("cl : Command line error D8040 : error creating or communicating with child process\n"));
+});
+
+// Visual Studio's own batch file is asked where the compiler is once: what it said is kept beside the check, and the next check starts the compiler itself.
+CB_TEST("decompile.cpp_check.names_the_line_of_an_error_and_asks_visual_studio_once", [] {
+    if (!cpp_check::compiler_identity(true).starts_with("msvc|")) throw cb::testing::Skipped("needs Visual C++");
+    const cb::fs::ScopedTempDir work("cpp-check");
+    const cpp_check::Verdict bad = cpp_check::check("#include <windows.h>\nint f(HWND w) { return IsWindow(w); }\nint g() { return missing; }\n", true, work.path());
+    CB_CHECK(bad.ran && bad.complete && !bad.unread);
+    CB_CHECK_EQ(bad.error_lines.size(), std::size_t{1});
+    if (!bad.error_lines.empty()) CB_CHECK_EQ(bad.error_lines[0], std::size_t{3});
+    CB_CHECK(std::filesystem::is_regular_file(work.path() / "vcvars32.txt"));
+    std::filesystem::remove(work.path() / "vcvars32-ask.cmd");
+    const cpp_check::Verdict good = cpp_check::check("int f(void) { int class = 1; return class; }\n", true, work.path(), true);   // (C, where `class` is a name)
+    CB_CHECK(good.ran && good.complete && !good.unread && good.error_lines.empty());
+    CB_CHECK(!std::filesystem::exists(work.path() / "vcvars32-ask.cmd"));
 });
 
 }  // namespace

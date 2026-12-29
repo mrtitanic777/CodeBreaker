@@ -12,6 +12,7 @@
 // chosen by what the input is, never by a different command.
 
 #include "app/role_commands.hpp"
+#include "app/convert.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -429,11 +430,13 @@ void register_role_commands(CommandTable& table, std::shared_ptr<base::Corpus> c
     table.set("compile", compile);
     table.set("link", link);
     // decompile FILE: a DOS or Windows module through the decompiler's lanes (as it was); any other program (a console ROM, an Xbox
-    // 360 game, a Java or .NET program) through `convert`, which knows every lane
+    // 360 game, a Java or .NET program) through `convert`, which knows every lane. A folder is every module in it, unless a lane takes it whole (a Java
+    // game's folder)
     table.intercept("decompile", [&table](const RawRunner& original, std::span<const std::string> args) -> int {
         if (!args.empty() && !args[0].starts_with("-")) {
             const stdfs::path file = args[0];
             std::error_code ec;
+            if (stdfs::is_directory(file, ec)) return convert::standard_planner()(file).route ? table.invoke("convert", args) : original(args);
             if (stdfs::exists(file, ec) && !formats::detect::kind(file)) {
                 const std::string lane = lane_of(file);
                 const px::Processor* cpu = lane.empty() ? nullptr : processor_of_lane(lane);

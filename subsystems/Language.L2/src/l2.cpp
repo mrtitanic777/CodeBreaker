@@ -165,6 +165,9 @@ struct DocContext {
     // or pointed-at type by its object (one with facts or an entity of its own is an object of its own).
     using Types = std::map<std::tuple<int, const ir::Type*, std::uint64_t, std::string>, ir::TypeP>;
     Types types_in;
+    // The symbols of the document's Names that say no more than a kind, a name and a type, each made once: a document writes the symbol at
+    // every use of a variable, and most of a function's symbols were copies. (A declaration keeps one of its own.)
+    std::map<std::tuple<ir::SymKind, const ir::Type*, std::string>, ir::SymP> named_in;
 };
 thread_local DocContext* g_doc = nullptr;
 
@@ -179,9 +182,11 @@ ir::TypeP type_once(int kind, const ir::TypeP& of, std::uint64_t what, std::stri
     if (g_doc == nullptr) return make();
     DocContext::Types& types = g_doc->scope != nullptr ? g_doc->types_in : g_types;
     if (&types == &g_types && types.size() >= kTypesKept) types.clear();
-    ir::TypeP& t = types[{kind, of.get(), what, std::move(name)}];
-    if (!t) t = make();
-    return t;
+    DocContext::Types::key_type key{kind, of.get(), what, std::move(name)};
+    if (const auto known = types.find(key); known != types.end()) return known->second;
+    ir::TypeP made = make();   // (which may read types of its own, and so fill or empty the table)
+    types.insert_or_assign(std::move(key), made);
+    return made;
 }
 
 class DocScope {
@@ -562,6 +567,47 @@ ir::FnParam fn_param_from(const Json& j) {
 
 namespace {
 
+// A type of function, or a pointer to one.
+ir::TypeP function_type_from(const Json& d, const std::string& kind) {
+    if (kind == "fnptr") {
+        ir::FnPtrType t;
+        const std::string space = str_of(need(d, "space", "a function pointer type"), "address space");
+        const auto s = enum_from(space, kSpaces);
+        if (!s) fail("unknown address space " + space);
+        t.space = *s;
+        t.fn = type_from_json(need(d, "fn", "a function pointer type"));
+        return ir::make_type(std::move(t));
+    }
+    ir::FnType t;
+    const std::string conv = member(d, "conv") ? str_of(*member(d, "conv"), "conv") : "cdecl";
+    const auto c = enum_from(conv, kConventions);
+    if (!c) fail("unknown calling convention " + conv);
+    t.conv = *c;
+    if (const Json* v = member(d, "distance")) {
+        t.distance = enum_from(str_of(*v, "distance"), kSpaces);
+        if (!t.distance) fail("unknown distance " + str_of(*v, "distance"));
+    }
+    if (const Json* v = member(d, "pops")) t.pops = int_of(*v, "pops");
+    if (const Json* v = member(d, "loadds")) t.loadds = bool_of(*v);
+    for (const Json& p : need(d, "params", "a function type")) t.params.push_back(fn_param_from(p));
+    const Json& result = need(d, "result", "a function type");
+    if (const Json* rt = member(result, "type")) t.result.type = type_from_json(*rt);
+    t.result.at = location_from(member(result, "at"));
+    if (const Json* v = member(d, "preserves")) t.preserves = strs_of(*v, "preserves");
+    if (const Json* v = member(d, "variadic")) t.variadic = bool_of(*v);
+    if (const Json* v = member(d, "has_this")) t.has_this = bool_of(*v);
+    if (const Json* v = member(d, "explicit_this")) t.explicit_this = bool_of(*v);
+    return ir::make_type(std::move(t));
+}
+
+// Whether a type can be kept by its document's own text (put in `text`): not one with facts of its lane, which may name a variable or an entity of the
+// document it is in. Each call says the whole type of what it calls: 94,000 copies of a few thousand types were 13 MB of MSJT3032's trees.
+bool shared_by_text(const Json& d, std::string& text) {
+    if (g_doc == nullptr) return false;
+    text = d.dump();
+    return text.find("\"info\"") == std::string::npos && text.find("\"e\"") == std::string::npos;
+}
+
 ir::TypeP type_core_from_json(const Json& d) {
     if (d.is_null()) return {};
     if (!d.is_object()) fail("an L2 type is an object");
@@ -638,36 +684,11 @@ ir::TypeP type_core_from_json(const Json& d) {
         if (const Json* o = member(d, "of")) t.of = segment_from(*o);
         return ir::make_type(std::move(t));
     }
-    if (kind == "fn") {
-        ir::FnType t;
-        const std::string conv = member(d, "conv") ? str_of(*member(d, "conv"), "conv") : "cdecl";
-        const auto c = enum_from(conv, kConventions);
-        if (!c) fail("unknown calling convention " + conv);
-        t.conv = *c;
-        if (const Json* v = member(d, "distance")) {
-            t.distance = enum_from(str_of(*v, "distance"), kSpaces);
-            if (!t.distance) fail("unknown distance " + str_of(*v, "distance"));
-        }
-        if (const Json* v = member(d, "pops")) t.pops = int_of(*v, "pops");
-        if (const Json* v = member(d, "loadds")) t.loadds = bool_of(*v);
-        for (const Json& p : need(d, "params", "a function type")) t.params.push_back(fn_param_from(p));
-        const Json& result = need(d, "result", "a function type");
-        if (const Json* rt = member(result, "type")) t.result.type = type_from_json(*rt);
-        t.result.at = location_from(member(result, "at"));
-        if (const Json* v = member(d, "preserves")) t.preserves = strs_of(*v, "preserves");
-        if (const Json* v = member(d, "variadic")) t.variadic = bool_of(*v);
-        if (const Json* v = member(d, "has_this")) t.has_this = bool_of(*v);
-        if (const Json* v = member(d, "explicit_this")) t.explicit_this = bool_of(*v);
-        return ir::make_type(std::move(t));
-    }
-    if (kind == "fnptr") {
-        ir::FnPtrType t;
-        const std::string space = str_of(need(d, "space", "a function pointer type"), "address space");
-        const auto s = enum_from(space, kSpaces);
-        if (!s) fail("unknown address space " + space);
-        t.space = *s;
-        t.fn = type_from_json(need(d, "fn", "a function pointer type"));
-        return ir::make_type(std::move(t));
+    if (kind == "fn" || kind == "fnptr") {
+        std::string text;
+        if (!shared_by_text(d, text)) return function_type_from(d, kind);
+        const std::uint64_t hash = std::hash<std::string>{}(text);
+        return type_once(5, {}, hash, std::move(text), [&] { return function_type_from(d, kind); });
     }
     if (kind == "tuple") {
         ir::TupleType t;
@@ -835,6 +856,19 @@ ir::SymP sym_from_json(const Json& d) {
     fill_sym(*s, d);
     return s;
 }
+
+namespace {
+
+// The symbol of a Name: the one an earlier Name of the document has, where both say the same.
+ir::SymP named_from(const Json& d) {
+    ir::SymP s = sym_from_json(d);
+    if (!s || g_doc == nullptr || member(d, "v") != nullptr) return s;
+    for (const auto& [key, value] : d.items())
+        if (key != "kind" && key != "name" && key != "type") return s;
+    return g_doc->named_in.try_emplace({s->kind, s->type.get(), s->name}, s).first->second;
+}
+
+}  // namespace
 
 // ---- nodes ------------------------------------------------------------------------------------------------------------
 //
@@ -1427,8 +1461,12 @@ Node* node_from(Arena& arena, const Json& j) {
     if (ir::category(*node) == ir::Category::Expression) {
         if (const Json* v = member(j, "type")) node->type = type_from_json(*v);
     }
-    Reader r(arena, j);
-    ir::visit(*node, [&](auto& k) { describe(k, r); });
+    if (auto* name = ir::get<ir::Name>(node)) {
+        if (const Json* v = member(j, "sym")) name->sym = named_from(*v);
+    } else {
+        Reader r(arena, j);
+        ir::visit(*node, [&](auto& k) { describe(k, r); });
+    }
     if (const Json* v = member(j, "stk")) {
         const auto s = ir::from_text<ir::Stack>(str_of(*v, "stk"));
         if (!s) fail("unknown stack kind " + str_of(*v, "stk"));

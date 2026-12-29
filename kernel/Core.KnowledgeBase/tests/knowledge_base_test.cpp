@@ -9,6 +9,28 @@
 
 namespace {
 
+CB_TEST("knowledge_base.many_open_a_new_one_at_once", [] {
+    // SQLite refuses all but one of those that make a new file ready together; the others wait and go on.
+    cb::fs::ScopedTempDir dir("cb-knowledge-base-new");
+    std::atomic<int> refused = 0;
+    for (int round = 0; round < 20; ++round) {
+        std::atomic<bool> go = false;
+        std::vector<std::thread> openers;
+        for (int t = 0; t < 6; ++t)
+            openers.emplace_back([&, round] {
+                while (!go) std::this_thread::yield();
+                try {
+                    cb::knowledge_base::KnowledgeBase base(dir.path() / ("k" + std::to_string(round) + ".sqlite"));
+                } catch (const std::exception&) {
+                    ++refused;
+                }
+            });
+        go = true;
+        for (std::thread& opener : openers) opener.join();
+    }
+    CB_CHECK_EQ(refused.load(), 0);
+});
+
 CB_TEST("knowledge_base.readers_see_whole_writes_only", [] {
     // A kind is made again and again while others read it: a reader finds one make's pieces, never a mix or half.
     cb::fs::ScopedTempDir dir("cb-knowledge-base");

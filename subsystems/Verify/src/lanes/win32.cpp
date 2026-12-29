@@ -378,12 +378,16 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         };
 
         const RunOriginal original = [&](const Vector& v) { return win32::fingerprint(context, context.original, item.va, shaped(v)); };
+        // The original gives EBX, ESI, EDI and EBP back as they were, or C cannot say what it does. Where it comes back without them, most often one of its calls
+        // was given a wrong count of arguments, the same for both builds, which nothing else shows (KERNEL32's BFF86EAE called a driver with one too few).
+        bool lost = false;
         const RunOriginal rebuilt = [&](const Vector& v) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
             // original itself stopped at the limit: the rebuild must reach every call the original made by then.
             const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));   // (kept: made once)
+            if (!a.err && a.saved && !*a.saved && !v.given_back && v.answers.empty()) lost = true;
             Vector given = shaped(v);
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
@@ -413,6 +417,48 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 return 0xFFFFFFFFu;
             });
         std::vector<std::string> limits = outcome.limit_codes();
+        if (lost && outcome.verdict != store::Verdict::Divergent) return {store::Verdict::Divergent, "registers-lost", limits, "the original comes back with EBX, ESI, EDI or EBP changed", false};
+        // The stack is all zeros here and never in Windows: C that reads a variable nothing gave a value looks right on zeros. (NOTEPAD's Find: a field of the
+        // structure its frame was made into, whose value the original has from elsewhere.)
+        if (outcome.verdict != store::Verdict::Divergent) {
+            std::vector<Vector> inputs = fixed;
+            inputs.insert(inputs.end(), confirm.begin(), confirm.end());
+            for (const Vector& v : inputs) {
+                const Vector other = with_leftovers(v);
+                const compare::Fingerprint a = original(v), again = original(other);
+                if (a.err || again.err || compare::first_difference(a, again) != compare::Difference::None) continue;   // (the original follows them itself)
+                const compare::Fingerprint b = rebuilt(other);
+                const std::uint32_t no_result = item.result == Result::Nothing ? 0xFFFFFFFFu : undefined_ret_bits(original, v, a);
+                if (const compare::Difference d = b.err ? compare::Difference::None : compare::first_difference(again, b, no_result); d != compare::Difference::None)
+                    return {store::Verdict::Divergent, "reads-what-nothing-gave", limits, std::format("with other values on the stack: {}", compare::reason(d)), false};
+            }
+            // ...and a stand-in leaves alone the structure it is asked to fill, or fills it with the same each time: C that takes a field from the structure
+            // after a later call, where the original has kept it from an earlier one, looks right on that. (MPLAYER's two white lines above its buttons.)
+            for (const Vector& v : inputs) {
+                const compare::Fingerprint a = original(v);
+                const bool filled = std::ranges::any_of(a.deps, [](const std::string& call) {
+                    const std::string_view name = std::string_view(call).substr(0, call.find('('));
+                    for (std::int64_t i = 0; i < emulate::native_trace::GivenBack::kArguments; ++i)
+                        if (fills(name, i) > 0) return true;
+                    return false;
+                });
+                if (a.err || !filled) continue;
+                Vector other = v;
+                other.structures = true;
+                const compare::Fingerprint theirs = original(other);
+                if (theirs.err) continue;
+                const compare::Fingerprint ours = rebuilt(other);
+                const std::uint32_t no_result = item.result == Result::Nothing ? 0xFFFFFFFFu : undefined_ret_bits(original, other, theirs);
+                if (const compare::Difference d = ours.err ? compare::Difference::None : compare::first_difference(theirs, ours, no_result);
+                    d != compare::Difference::None)
+                    return {store::Verdict::Divergent, "structure-read-late", limits, std::format("with structures filled anew by each call: {}", compare::reason(d)), false};
+            }
+        }
+        if (outcome.verdict != store::Verdict::Divergent)
+            if (const auto handled = win32::handlers(context, item)) {
+                if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};
+                if (!handled->ran) limits.emplace_back(kNoHandler);
+            }
         if (leaves && outcome.verdict != store::Verdict::Divergent) limits.emplace_back(kLeaves);
         if (outcome.verdict != store::Verdict::Divergent) {
             const std::vector<std::string> paths = lane_common::path_limits(found.get());

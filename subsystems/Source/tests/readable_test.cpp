@@ -59,10 +59,16 @@ struct Machine {
     std::unique_ptr<source::readable::Sdk> sdk;
     Machine() {
         const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
-            toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")).root(), corpus->reference());
+            toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")).root(), corpus->reference(), config.checkout_root());
         if (folders.w32.empty()) return;
         prototypes = std::make_unique<symbols::prototypes::PrototypeTable>(symbols::prototypes::read_headers(folders));
         sdk = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders, *prototypes));
+    }
+    // Open Watcom's headers, which CodeBreaker carries, declare `ShowWindow( HWND, int )`: the names of parameters are Microsoft's SDK's.
+    void needs_parameter_names() const {
+        const symbols::prototypes::Prototype* show = sdk ? prototypes->of("ShowWindow") : nullptr;
+        if (show == nullptr || show->parameters.size() != 2 || show->parameters[1].name != "nCmdShow")
+            throw cb::testing::Skipped("needs the period SDK's headers, which name the parameters");
     }
 };
 
@@ -107,7 +113,7 @@ CB_TEST("source.readable.constants", [] {
 
 CB_TEST("source.readable.one_function", [] {
     Machine m;
-    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
+    m.needs_parameter_names();
     translate::l2::Made stored("m", "extern int4 pcRam10094;");
     stored.add("sub_1", std::string(kSample));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "DllGetVersion"}}));
@@ -129,7 +135,7 @@ CB_TEST("source.readable.one_function", [] {
 
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
-    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
+    m.needs_parameter_names();
     translate::l2::Made stored("m", "");
     stored.add("w", std::string(kWindowProc));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "%s = %ld"}, {0x2000, "count"}}));

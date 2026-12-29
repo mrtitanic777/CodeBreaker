@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 
@@ -100,6 +102,56 @@ namespace {
 // One reading, `at_once` units side by side.
 Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once);
 
+// What Visual Studio's batch file sets up, as far as reading a program needs it: the compiler and the folders of its headers.
+struct Msvc {
+    stdfs::path cl;
+    std::string include;
+};
+
+bool holds(const Msvc& m) {
+    std::error_code ec;
+    if (m.include.empty() || !is_file(m.cl)) return false;
+    for (const std::string_view folder : text::split(m.include, ';'))
+        if (!folder.empty() && !stdfs::is_directory(fs::from_text(folder), ec)) return false;
+    return true;
+}
+
+// The batch file starts some eighty programs and takes seconds, for a check that takes one: it is asked once, and its answer kept in `work`
+// under the Visual Studio, its newest toolset and the batch file's time. nullopt: it gave no compiler.
+std::optional<Msvc> msvc(const stdfs::path& bat, const stdfs::path& work) {
+    static std::mutex lock;
+    static std::map<std::string, Msvc> known;
+    std::error_code ec;
+    const std::string id = fs::to_text(bat) + "|" + newest_toolset(bat) + "|" + std::to_string(fs::last_write_time(bat, ec).time_since_epoch().count());
+    const std::lock_guard hold(lock);
+    if (const auto it = known.find(id); it != known.end()) return it->second;
+    const stdfs::path kept = work / (fs::to_text(bat.stem()) + ".txt");
+    if (is_file(kept)) {
+        const std::string saved = fs::read_text(kept);   // (three lines: what it was asked of, the compiler, its header folders)
+        const std::vector<std::string_view> l = text::lines(saved);
+        if (l.size() >= 3 && l[0] == id)
+            if (Msvc m{fs::from_text(l[1]), std::string(l[2])}; holds(m)) return known[id] = std::move(m);
+    }
+    const stdfs::path ask = work / (fs::to_text(bat.stem()) + "-ask.cmd");
+    fs::write_text(ask, std::format("@echo off\r\ncall \"{}\" >nul\r\nwhere cl\r\necho INCLUDE=%INCLUDE%\r\n", fs::to_text(bat)));
+    process::ProcessSpec spec;
+    spec.argv = {"cmd", "/c", fs::to_text(ask)};
+    spec.err = process::Capture::Discard;
+    spec.cwd = work;
+    spec.timeout = std::chrono::minutes(5);
+    const process::ProcessResult r = process::run(spec);
+    const std::string said(reinterpret_cast<const char*>(r.out.data()), r.out.size());
+    Msvc m;
+    for (const std::string_view l : text::lines(said)) {
+        const std::string_view line = text::trim(l);
+        if (line.starts_with("INCLUDE=")) m.include = std::string(line.substr(8));
+        else if (m.cl.empty() && text::lower(std::string(line)).ends_with("cl.exe")) m.cl = fs::from_text(line);
+    }
+    if (!holds(m)) return std::nullopt;
+    fs::write_text(kept, id + "\n" + fs::to_text(m.cl) + "\n" + m.include + "\n");
+    return known[id] = std::move(m);
+}
+
 }  // namespace
 
 Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
@@ -144,17 +196,25 @@ Verdict read_parts(std::string_view text, std::size_t header_lines, const std::v
     spec.err = process::Capture::Merge;
     spec.cwd = work;
     spec.timeout = std::chrono::minutes(30);
-    bool msvc = false;
+    bool visual = false;
     if (const auto vc = vcvars(x86)) {
         std::string list;
         for (const stdfs::path& s : sources) list += "\"" + fs::to_text(s) + "\"" + "\r\n";
         fs::write_text(work / (c_language ? "checkc.rsp" : "check.rsp"), list);
         const stdfs::path bat = work / (c_language ? "checkc.cmd" : "check.cmd");
         const std::string flags = c_language ? "/TC /std:c11" : "/std:c++17 /EHsc";
+        const std::string listed = "@" + fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"));
         fs::write_text(bat, std::format("@echo off""\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo {} /utf-8 /w /bigobj /MP{} /Zs @\"{}\"" "\r\n", fs::to_text(*vc), flags, at_once, fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"))));
-        spec.argv = {"cmd", "/c", fs::to_text(bat)};
+        if (const std::optional<Msvc> direct = msvc(*vc, work)) {
+            spec.argv = {fs::to_text(direct->cl), "/nologo"};
+            for (const std::string_view f : text::split(flags, ' ')) spec.argv.emplace_back(f);
+            for (const std::string& f : {std::string("/utf-8"), std::string("/w"), std::string("/bigobj"), "/MP" + std::to_string(at_once), std::string("/Zs"), listed}) spec.argv.push_back(f);
+            spec.env["INCLUDE"] = direct->include;
+        } else {   // (as the batch file would have it, whatever it says)
+            spec.argv = {"cmd", "/c", fs::to_text(bat)};
+        }
         v.compiler = "Visual C++";
-        msvc = true;
+        visual = true;
     } else if (const auto cl = clang(); cl && !x86) {
         // (one process for a unit at a time)
         spec.argv = {fs::to_text(*cl), c_language ? "-xc" : "-std=c++17", c_language ? "-std=c11" : "-fno-rtti", "-fsyntax-only", "-w", "-ferror-limit=0", "-fms-extensions"};
@@ -168,7 +228,7 @@ Verdict read_parts(std::string_view text, std::size_t header_lines, const std::v
     v.log = std::string(reinterpret_cast<const char*>(r.out.data()), r.out.size());
     std::set<std::size_t> found;
     for (const std::string_view l : text::lines(v.log)) {
-        if (const auto n = error_line(l, msvc)) {
+        if (const auto n = error_line(l, visual)) {
             // (the unit it names: `part3.cpp(12)`, the last name before the line)
             std::size_t k = 0;
             if (!parts.empty()) {
@@ -188,7 +248,7 @@ Verdict read_parts(std::string_view text, std::size_t header_lines, const std::v
     v.error_lines.assign(found.begin(), found.end());
     // a nonzero exit with no line to name (the compiler did not run, or a linker-like failure): not known to be clean
     if (r.exit_code != 0 && v.error_lines.empty()) v.complete = false, v.unread = true;
-    if (msvc && says_unread(v.log)) v.unread = true;   // (one unit of several: the others' errors do not speak for it)
+    if (visual && says_unread(v.log)) v.unread = true;   // (one unit of several: the others' errors do not speak for it)
     return v;
 }
 

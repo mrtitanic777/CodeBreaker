@@ -116,7 +116,7 @@ bool iso_same_input(const Vector16& a, const Vector16& b) {
 knowledge::Value IsolatedTables::to_value() const {
     using KV = knowledge::Value;
     KV::Map f, p;
-    for (const auto& [name, fn] : funcs) f.insert_or_assign(name, KV(KV::List{KV(fn.removes), KV(fn.far)}));
+    for (const auto& [name, fn] : funcs) f.insert_or_assign(name, KV(KV::List{KV(fn.removes), KV(fn.far), KV(fn.byte)}));
     for (const auto& [name, at] : place) p.insert_or_assign(name, KV(KV::List{KV(static_cast<std::int64_t>(at.seg)), KV(static_cast<std::int64_t>(at.off))}));
     KV::List w;
     for (const std::string& n : wide) w.emplace_back(n);
@@ -133,7 +133,7 @@ IsolatedTables IsolatedTables::from_value(const knowledge::Value& doc) {
     for (const auto& [name, row] : *f->map()) {
         const knowledge::Value::List* l = row.list();
         if (l == nullptr || l->size() < 2 || !(*l)[0].integer() || !(*l)[1].boolean()) throw FormatError("gate tables", 0, "a function is not [removes, far]: " + name);
-        out.funcs.insert_or_assign(name, Function{*(*l)[0].integer(), *(*l)[1].boolean()});
+        out.funcs.insert_or_assign(name, Function{*(*l)[0].integer(), *(*l)[1].boolean(), l->size() > 2 && (*l)[2].boolean().value_or(false)});
     }
     for (const knowledge::Value& n : *w->list()) {
         if (n.text() == nullptr) throw FormatError("gate tables", 0, "a wide function is not a name");
@@ -827,13 +827,16 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         base_ours.callees = callees_of(s.ours);
         // (Windows 1.x's frame helper runs for real, on both sides: a function framed by it begins `call helper / db locals, arguments`, and
         // the helper calls the function's body -- answered as a call, the body never ran: USER's 35 functions framed by TEXT_NEARFRAME, 1:885C,
-        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh)
+        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh.
+        // Microsoft C's stack probe is answered with the room it makes: as any other call it made none, and the function's pushes went over its locals)
         const auto run_helpers = [](w16::Callees& callees, const formats::ne::Module& m) {
             const std::vector<formats::ne::Segment> segs = m.segments();
             for (auto it = callees.begin(); it != callees.end();) {
                 const formats::ne::Segment* cs = it->first.seg >= 1 && it->first.seg <= segs.size() ? &segs[it->first.seg - 1] : nullptr;
-                const bool helper = cs != nullptr && !cs->is_data() && cs->file_offset != 0 && cs->file_offset + cs->length <= m.data().size() &&
-                                    decompile::describe::is_frame_helper(m.data().subspan(cs->file_offset, cs->length), it->first.off);
+                const bool code = cs != nullptr && !cs->is_data() && cs->file_offset != 0 && cs->file_offset + cs->length <= m.data().size();
+                const ByteView bytes = code ? m.data().subspan(cs->file_offset, cs->length) : ByteView{};
+                it->second.makes_room = decompile::describe::is_stack_probe(bytes, it->first.off);
+                const bool helper = decompile::describe::is_frame_helper(bytes, it->first.off);
                 it = helper ? callees.erase(it) : std::next(it);
             }
         };
@@ -936,6 +939,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         }
         const bool far = fn->far;
         const bool wide = wide_set.contains(name);
+        const auto print_of = [&, byte = fn->byte](const emulate::Run& r, const Places& places) {
+            GatePrint print = gate_print(r, wide, data.size(), places, stack_in_data);
+            if (byte && print.result_kind == GatePrint::ResultKind::Number) {
+                print.result_kind = GatePrint::ResultKind::Byte;
+                print.result &= 0xFF;
+            }
+            return print;
+        };
         const std::uint32_t oseg = place->second.seg, ooff = place->second.off, bseg = built->second.seg, boff = built->second.off;
         std::string why;
         // (and inputs aimed at what its own code tests: the constants it compares with)
@@ -1033,7 +1044,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             }
             if (diverging) last_orig = r;
             Original out;
-            out.print = gate_print(r, wide, data.size(), places_orig, stack_in_data);
+            out.print = print_of(r, places_orig);
             out.trail = jumps.trail(span, r.path);
             last_path = std::set<std::uint64_t>(r.path.begin(), r.path.end());
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
@@ -1066,8 +1077,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             ours_trace = trace != nullptr ? *trace : nullptr;
             ours_fault = trace != nullptr && *trace && (*trace)->fault && (*trace)->fault->insn ? *(*trace)->fault->insn : std::string();
             by_original_names.reset();
-            if (unmoved) by_original_names = gate_print(r, wide, data.size(), places_orig, stack_in_data);
-            return gate_print(r, wide, data.size(), places_ours, stack_in_data);
+            if (unmoved) by_original_names = print_of(r, places_orig);
+            return print_of(r, places_ours);
         };
 
         // The same input with other bytes in the stack below its arguments and return. (Any two bits beside each other are, over the four salts, each of the four
@@ -1560,7 +1571,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             side.data_image = original_side ? dimg : sc.noisy_data ? noisy_ours : data_ours;
                             const emulate::Run r = runner.recorded(original_side ? s.original : s.image,
                                                                    lanes::win16_run_options(original_side ? seq_orig : seq_ours,original_side ? original_target : ours_target, v, side));
-                            print = gate_print(r, wide, data.size(), original_side ? places_orig : places_ours, stack_in_data);
+                            print = print_of(r, original_side ? places_orig : places_ours);
                             // (through real callees the result may be what a callee left in AX and defines no result -- USER's sub_35_187A returns whatever
                             // sub_35_085C leaves, the near pointer sub_2_0B27 gave it, in the original and 0 in the build: no behaviour to match. The calls and
                             // the data segment are still compared)

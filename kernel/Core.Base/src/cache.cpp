@@ -45,6 +45,8 @@ struct Calls {
     decltype(&CcDeclareKind) declare = nullptr;
     decltype(&CcReadResult) read = nullptr;
     decltype(&CcWriteResult) write = nullptr;
+    decltype(&CcBeginWrites) begin_writes = nullptr;
+    decltype(&CcEndWrites) end_writes = nullptr;
     decltype(&CcQueryResultPath) path = nullptr;
     decltype(&CcHoldLimit) hold = nullptr;
     decltype(&CcEnumerateKinds) kinds = nullptr;
@@ -67,6 +69,8 @@ const Calls& calls() {
         c.declare = core->function<decltype(&CcDeclareKind)>("CcDeclareKind");
         c.read = core->function<decltype(&CcReadResult)>("CcReadResult");
         c.write = core->function<decltype(&CcWriteResult)>("CcWriteResult");
+        c.begin_writes = core->function<decltype(&CcBeginWrites)>("CcBeginWrites");
+        c.end_writes = core->function<decltype(&CcEndWrites)>("CcEndWrites");
         c.path = core->function<decltype(&CcQueryResultPath)>("CcQueryResultPath");
         c.hold = core->function<decltype(&CcHoldLimit)>("CcHoldLimit");
         c.kinds = core->function<decltype(&CcEnumerateKinds)>("CcEnumerateKinds");
@@ -297,6 +301,16 @@ void Cache::put(std::string_view kind, std::string_view key, ByteView data, std:
     if (config_.disabled) return;
     if (const CbHandle cache = impl_->opened(config_); cache != CB_INVALID_HANDLE)
         calls().write(cache, std::string(kind).c_str(), std::string(key).c_str(), schema, data.data(), data.size());
+}
+
+Cache::Together::Together(Cache& cache, std::string_view kind) : cache_(cache), kind_(kind) {
+    if (cache_.config_.disabled) return;
+    if (const CbHandle opened = cache_.impl_->opened(cache_.config_); opened != CB_INVALID_HANDLE) began_ = calls().begin_writes(opened, kind_.c_str()) == CB_STATUS_SUCCESS;
+}
+
+Cache::Together::~Together() {
+    if (!began_) return;
+    if (const CbHandle opened = cache_.impl_->opened(cache_.config_); opened != CB_INVALID_HANDLE) calls().end_writes(opened, kind_.c_str());
 }
 
 stdfs::path Cache::path(std::string_view kind, std::string_view key) {

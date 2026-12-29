@@ -1,0 +1,75 @@
+/* iprtrmib.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+#define MAX_SCOPE_NAME_LEN 255
+typedef SN_CHAR *SCOPE_NAME;
+#define IPRTRMGR_PID 1000
+#define IF_NUMBER 0
+#define IF_TABLE 1
+#define IF_ROW 2
+#define IF_STATS 3
+#define IF_ADDRTABLE 4
+#define IF_ADDRROW 5
+#define IF_FORWARDNUMBER 6
+#define IF_FORWARDTABLE 7
+#define IF_FORWARDROW 8
+#define IF_NETTABLE 9
+#define IF_NETROW 10
+#define ICMP_STATS 11
+#define TCP_STATS 12
+#define TCP_TABLE 13
+#define TCP_ROW 14
+#define UDP_STATS 15
+#define UDP_TABLE 16
+#define UDP_ROW 17
+#define MCAST_MFE 18
+#define MCAST_MFE_STATS 19
+#define BEST_IF 20
+#define BEST_ROUTE 21
+#define PROXY_ARP 22
+#define MCAST_IF_ENTRY 23
+#define MCAST_GLOBAL 24
+#define IF_STATUS 25
+#define MCAST_BOUNDARY 26
+#define MCAST_SCOPE 27
+#define DEST_MATCHING 28
+#define DEST_LONGER 29
+#define DEST_SHORTER 30
+#define ROUTE_MATCHING 31
+#define ROUTE_LONGER 32
+#define ROUTE_SHORTER 33
+#define ROUTE_STATE 34
+#define MCAST_MFE_STATS_EX 35
+#define IP6_STATS 36
+#define UDP6_STATS 37
+#define TCP6_STATS 38
+#define MAX_MIB_OFFSET 8
+typedef struct _MIB_OPAQUE_QUERY { DWORD dwVarId; DWORD rgdwVarIndex[ANY_SIZE]; } MIB_OPAQUE_QUERY;
+typedef MIB_OPAQUE_QUERY *PMIB_OPAQUE_QUERY;
+typedef TCP_TABLE_CLASS *PTCP_TABLE_CLASS;
+typedef UDP_TABLE_CLASS *PUDP_TABLE_CLASS;
+typedef TCPIP_OWNER_MODULE_INFO_CLASS *PTCPIP_OWNER_MODULE_INFO_CLASS;
+typedef struct _TCPIP_OWNER_MODULE_BASIC_INFO { PWCHAR pModuleName; PWCHAR pModulePath; } TCPIP_OWNER_MODULE_BASIC_INFO;
+typedef TCPIP_OWNER_MODULE_BASIC_INFO *PTCPIP_OWNER_MODULE_BASIC_INFO;
+typedef struct _MIB_IPMCAST_BOUNDARY { DWORD dwIfIndex; DWORD dwGroupAddress; DWORD dwGroupMask; DWORD dwStatus; } MIB_IPMCAST_BOUNDARY;
+typedef MIB_IPMCAST_BOUNDARY *PMIB_IPMCAST_BOUNDARY;
+typedef struct _MIB_IPMCAST_BOUNDARY_TABLE { DWORD dwNumEntries; MIB_IPMCAST_BOUNDARY table[ANY_SIZE]; } MIB_IPMCAST_BOUNDARY_TABLE;
+typedef MIB_IPMCAST_BOUNDARY_TABLE *PMIB_IPMCAST_BOUNDARY_TABLE;
+typedef struct { DWORD dwGroupAddress; DWORD dwGroupMask; } MIB_BOUNDARYROW;
+typedef MIB_BOUNDARYROW *PMIB_BOUNDARYROW;
+typedef struct { DWORD dwTtl; DWORD dwRateLimit; } MIB_MCAST_LIMIT_ROW;
+typedef MIB_MCAST_LIMIT_ROW *PMIB_MCAST_LIMIT_ROW;
+typedef struct _MIB_IPMCAST_SCOPE { DWORD dwGroupAddress; DWORD dwGroupMask; SCOPE_NAME_BUFFER snNameBuffer; DWORD dwStatus; } MIB_IPMCAST_SCOPE;
+typedef MIB_IPMCAST_SCOPE *PMIB_IPMCAST_SCOPE;
+typedef struct _MIB_IPDESTROW { #ifdef __cplusplus MIB_IPFORWARDROW ForwardRow; #else MIB_IPFORWARDROW; #endif DWORD dwForwardPreference; DWORD dwForwardViewSet; } MIB_IPDESTROW;
+typedef MIB_IPDESTROW *PMIB_IPDESTROW;
+typedef struct _MIB_IPDESTTABLE { DWORD dwNumEntries; MIB_IPDESTROW table[ANY_SIZE]; } MIB_IPDESTTABLE;
+typedef MIB_IPDESTTABLE *PMIB_IPDESTTABLE;
+typedef struct _MIB_BEST_IF { DWORD dwDestAddr; DWORD dwIfIndex; } MIB_BEST_IF;
+typedef MIB_BEST_IF *PMIB_BEST_IF;
+typedef struct _MIB_PROXYARP { DWORD dwAddress; DWORD dwMask; DWORD dwIfIndex; } MIB_PROXYARP;
+typedef MIB_PROXYARP *PMIB_PROXYARP;
+typedef struct _MIB_IFSTATUS { DWORD dwIfIndex; DWORD dwAdminStatus; DWORD dwOperationalStatus; BOOL bMHbeatActive; BOOL bMHbeatAlive; } MIB_IFSTATUS;
+typedef MIB_IFSTATUS *PMIB_IFSTATUS;
+typedef struct _MIB_ROUTESTATE { BOOL bRoutesSetToStack; } MIB_ROUTESTATE;
+typedef MIB_ROUTESTATE *PMIB_ROUTESTATE;
+typedef struct _MIB_OPAQUE_INFO { DWORD dwId; union { ULONGLONG ullAlign; BYTE rgbyData[1]; }; } MIB_OPAQUE_INFO;
+typedef MIB_OPAQUE_INFO *PMIB_OPAQUE_INFO;

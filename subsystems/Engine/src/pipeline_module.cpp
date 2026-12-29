@@ -187,7 +187,8 @@ struct ModuleRun {
     std::shared_ptr<source::readable::Sdk> sdk() {
         if (!sdk_) {
             const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
-                toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom")).root(), world.corpus().reference());
+                toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom")).root(), world.corpus().reference(),
+                world.config().checkout_root());
             sdk_ = std::make_shared<source::readable::Sdk>(source::readable::Sdk::read(folders, symbols::prototypes_of(world.kit().knowledge())));
         }
         return sdk_;

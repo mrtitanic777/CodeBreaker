@@ -27,6 +27,7 @@
 #include "build/x86link/x86link.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
 #include "decompile/capstone_provider.hpp"
 
 extern "C" int cb_host_main_hook(int argc, char** argv);
@@ -75,6 +76,7 @@ void state_beside_input(const std::vector<std::string>& args) {
 
 int cb::app::run_program(int argc, char** argv, const std::function<void(CommandTable&)>& add_commands) {
     cb::app::report_crashes();
+    cb::log::init_from_env();   // CB_LOG, CB_LOG_TIME
     cb::build::pklite::install();    // PKLITE programs are read from their streams
     cb::build::x86link::install();   // wlink runs in this program (x86link), not as wlink.exe
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler

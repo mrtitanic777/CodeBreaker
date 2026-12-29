@@ -41,4 +41,7 @@ std::optional<std::filesystem::path> worker_for(const std::filesystem::path& pro
 std::optional<Made> decompile(const std::filesystem::path& worker, const std::filesystem::path& languages, const Request& request,
                               std::span<const Va> wanted, const std::function<void()>& finished);
 
+// Ends the workers kept for the next request: for a program that asks for no more and needs the memory (50 to 100 MB each after a large module).
+void end_idle();
+
 }  // namespace cb::decompile::kernel_workers

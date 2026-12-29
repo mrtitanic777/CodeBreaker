@@ -246,6 +246,17 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         if (s.is_data()) continue;
         if (const auto img = images.find(s.index); img != images.end()) frame_helper_calls_as_enter(img->second);
     }
+    // (a stack probe's call likewise: the room it makes)
+    std::map<std::uint16_t, std::int64_t> code_behind;   // selector -> segment
+    for (const Segment& s : segs)
+        if (!s.is_data()) code_behind[static_cast<std::uint16_t>(selector(s.index))] = s.index;
+    const auto code_of = [&](std::uint16_t sel) {
+        const auto s = code_behind.find(sel);
+        const auto img = s == code_behind.end() ? images.end() : images.find(s->second);
+        return img == images.end() ? ByteView{} : ByteView(img->second);
+    };
+    for (const auto& [sel, index] : code_behind)
+        if (const auto img = images.find(index); img != images.end()) stack_probe_calls_as_sub(img->second, code_of);
     const std::filesystem::path blob = native_path(outdir / "describe.bin");
     std::vector<std::string> lines;
     lines.push_back("arch\t" + std::string(kArchNe));
@@ -349,6 +360,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
             d.results[address(place.seg, place.off)] = 2;
             d.unread.insert(address(place.seg, place.off));
         }
+        if (policy.caller_results)
+            for (const Va va : byte_results(d)) d.results[va] = 1;
     }
     std::map<std::int64_t, std::vector<std::int64_t>> starts16;
     for (const auto& [va, nm, dist] : funcs) {

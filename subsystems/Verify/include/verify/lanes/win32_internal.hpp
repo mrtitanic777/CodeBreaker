@@ -161,6 +161,10 @@ private:
 namespace win32 {
 
 using Lane = Win32Lane;
+struct Handlers {
+    bool ran = false;          // a handler of the original's was run at least once
+    std::string difference;    // what the rebuild did otherwise when one was; empty: nothing
+};
 using Vector = Win32Lane::Vector;
 using Shape = Win32Lane::Shape;
 using Context = Win32Lane::Context;
@@ -169,6 +173,10 @@ using Context = Win32Lane::Context;
 
 // What a run is a function of, as text: its arguments, memory, what imports return, the registers at entry, the step limit.
 std::string vector_text(const Vector& v);
+
+// What a function with a `__try` does when an exception is raised in it, and its rebuild (emulate/exception_run); nothing for a function without one. The runs
+// everything else is judged by give a function memory wherever it reads, and never come to its handlers.
+std::optional<Handlers> handlers(const Context& context, const Win32Lane::Item& item);
 
 // The landing pads the original called in a run, in order, with the dwords each took off the stack.
 // A rebuild's run with each address of a rebuilt function (`original_of`: where it is -> where the original's is), returned, given to a call or stored, the

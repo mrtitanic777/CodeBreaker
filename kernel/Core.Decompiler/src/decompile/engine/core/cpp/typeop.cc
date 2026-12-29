@@ -18,6 +18,27 @@
 
 namespace ghidra {
 
+// (CodeBreaker) The type a variable has in the C where its sign matters. A local whose parts are used on their own as well is declared by its symbol, as
+// xunknown4, while what an operation reads of it is an int: RICHED32's sub_0140C5 lost the cast of `(int4)xStack_c < 0`, which was never true then.
+static Datatype *declaredFacing(const Varnode *vn,const PcodeOp *op,bool issigned)
+
+{
+  Datatype *ct = vn->getHighTypeReadFacing(op);
+  const HighVariable *high = vn->getHigh();
+  if (vn->isConstant() || vn->isImplied()) return ct;
+  const Symbol *sym = high->getSymbol();
+  if (sym == (const Symbol *)0) return ct;
+  Datatype *declared = sym->getType();
+  int8 off = high->getSymbolOffset() == -1 ? 0 : high->getSymbolOffset();
+  while(declared != (Datatype *)0 && declared->getSize() > ct->getSize())	// (the place in an array or a structure)
+    declared = declared->getSubType(off,&off);
+  if (declared == (Datatype *)0 || off != 0 || declared->getSize() != ct->getSize()) return ct;
+  type_metatype was = ct->getMetatype(),is = declared->getMetatype();
+  if (issigned)
+    return (was == TYPE_INT && (is == TYPE_UINT || is == TYPE_UNKNOWN)) ? declared : ct;
+  return ((was == TYPE_UINT || was == TYPE_UNKNOWN) && is == TYPE_INT) ? declared : ct;
+}
+
 /// \param inst will hold the array of TypeOp objects, indexed on op-code
 /// \param tlst is the corresponding TypeFactory for the Architecture
 /// \param trans is the Translate object for floating-point formats
@@ -964,7 +985,7 @@ Datatype *TypeOpEqual::getInputCast(const PcodeOp *op,int4 slot,const CastStrate
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
   othertype = op->getIn(slot)->getHighTypeReadFacing(op);
-  return castStrategy->castStandard(reqtype,othertype,false,false);
+  return castStrategy->castStandard(reqtype,othertype,castStrategy->isPromotedApart(op),false);
 }
 
 Datatype *TypeOpEqual::propagateType(Datatype *alttype,PcodeOp *op,Varnode *invn,Varnode *outvn,
@@ -1028,7 +1049,7 @@ Datatype *TypeOpNotEqual::getInputCast(const PcodeOp *op,int4 slot,const CastStr
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
   othertype = op->getIn(slot)->getHighTypeReadFacing(op);
-  return castStrategy->castStandard(reqtype,othertype,false,false);
+  return castStrategy->castStandard(reqtype,othertype,castStrategy->isPromotedApart(op),false);
 }
 
 Datatype *TypeOpNotEqual::propagateType(Datatype *alttype,PcodeOp *op,Varnode *invn,Varnode *outvn,
@@ -1061,7 +1082,7 @@ Datatype *TypeOpIntSless::getInputCast(const PcodeOp *op,int4 slot,const CastStr
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,true);
   return castStrategy->castStandard(reqtype,curtype,true,true);
 }
 
@@ -1097,7 +1118,7 @@ Datatype *TypeOpIntSlessEqual::getInputCast(const PcodeOp *op,int4 slot,const Ca
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForCompare(op,slot))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,true);
   return castStrategy->castStandard(reqtype,curtype,true,true);
 }
 
@@ -1123,7 +1144,7 @@ Datatype *TypeOpIntLess::getInputCast(const PcodeOp *op,int4 slot,const CastStra
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForCompare(op,slot) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,false);
   return castStrategy->castStandard(reqtype,curtype,true,false);
 }
 
@@ -1147,7 +1168,7 @@ Datatype *TypeOpIntLessEqual::getInputCast(const PcodeOp *op,int4 slot,const Cas
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForCompare(op,slot) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,false);
   return castStrategy->castStandard(reqtype,curtype,true,false);
 }
 
@@ -1179,7 +1200,7 @@ Datatype *TypeOpIntZext::getInputCast(const PcodeOp *op,int4 slot,const CastStra
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForExtension(op) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,false);
   return castStrategy->castStandard(reqtype,curtype,true,false);
 }
 
@@ -1205,7 +1226,7 @@ Datatype *TypeOpIntSext::getInputCast(const PcodeOp *op,int4 slot,const CastStra
   Datatype *reqtype = op->inputTypeLocal(slot);
   if (castStrategy->checkIntPromotionForExtension(op))
     return reqtype;
-  Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(op->getIn(slot),op,true);
   return castStrategy->castStandard(reqtype,curtype,true,false);
 }
 
@@ -1591,7 +1612,7 @@ Datatype *TypeOpIntRight::getInputCast(const PcodeOp *op,int4 slot,const CastStr
   if (slot == 0) {
     const Varnode *vn = op->getIn(0);
     Datatype *reqtype = op->inputTypeLocal(slot);
-    Datatype *curtype = vn->getHighTypeReadFacing(op);
+    Datatype *curtype = declaredFacing(vn,op,false);
     int4 promoType = castStrategy->intPromotionType(vn);
     if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
       return reqtype;
@@ -1633,7 +1654,7 @@ Datatype *TypeOpIntSright::getInputCast(const PcodeOp *op,int4 slot,const CastSt
   if (slot == 0) {
     const Varnode *vn = op->getIn(0);
     Datatype *reqtype = op->inputTypeLocal(slot);
-    Datatype *curtype = vn->getHighTypeReadFacing(op);
+    Datatype *curtype = declaredFacing(vn,op,true);
     int4 promoType = castStrategy->intPromotionType(vn);
     if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::SIGNED_EXTENSION)==0))
       return reqtype;
@@ -1686,7 +1707,7 @@ Datatype *TypeOpIntDiv::getInputCast(const PcodeOp *op,int4 slot,const CastStrat
 {
   const Varnode *vn = op->getIn(slot);
   Datatype *reqtype = op->inputTypeLocal(slot);
-  Datatype *curtype = vn->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(vn,op,false);
   int4 promoType = castStrategy->intPromotionType(vn);
   if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
     return reqtype;
@@ -1706,7 +1727,7 @@ Datatype *TypeOpIntSdiv::getInputCast(const PcodeOp *op,int4 slot,const CastStra
 {
   const Varnode *vn = op->getIn(slot);
   Datatype *reqtype = op->inputTypeLocal(slot);
-  Datatype *curtype = vn->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(vn,op,true);
   int4 promoType = castStrategy->intPromotionType(vn);
   if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::SIGNED_EXTENSION)==0))
     return reqtype;
@@ -1736,7 +1757,7 @@ Datatype *TypeOpIntRem::getInputCast(const PcodeOp *op,int4 slot,const CastStrat
 {
   const Varnode *vn = op->getIn(slot);
   Datatype *reqtype = op->inputTypeLocal(slot);
-  Datatype *curtype = vn->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(vn,op,false);
   int4 promoType = castStrategy->intPromotionType(vn);
   if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
     return reqtype;
@@ -1766,7 +1787,7 @@ Datatype *TypeOpIntSrem::getInputCast(const PcodeOp *op,int4 slot,const CastStra
 {
   const Varnode *vn = op->getIn(slot);
   Datatype *reqtype = op->inputTypeLocal(slot);
-  Datatype *curtype = vn->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(vn,op,true);
   int4 promoType = castStrategy->intPromotionType(vn);
   if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::SIGNED_EXTENSION)==0))
     return reqtype;
@@ -2004,7 +2025,7 @@ Datatype *TypeOpFloatInt2Float::getInputCast(const PcodeOp *op,int4 slot,const C
     return (Datatype *)0;		// No cast if we are absorbing an INT_ZEXT
   const Varnode *vn = op->getIn(slot);
   Datatype *reqtype = op->inputTypeLocal(slot);
-  Datatype *curtype = vn->getHighTypeReadFacing(op);
+  Datatype *curtype = declaredFacing(vn,op,true);
   bool care_uint_int = true;
   if (vn->getSize() <= sizeof(uintb)) {
     uintb val = vn->getNZMask();

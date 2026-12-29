@@ -1,6 +1,7 @@
 #include "core/arena.hpp"
 
 #include <string>
+#include <vector>
 
 #include "core/error.hpp"
 
@@ -63,6 +64,31 @@ CB_TEST("core.arena.destructors_run_once_in_reverse", [] {
         CB_CHECK_EQ(live, 1);
     }
     CB_CHECK_EQ(live, 0);
+});
+
+CB_TEST("core.arena.runs_of_one_type_and_others_between_go_in_reverse_too", [] {
+    struct Small {
+        std::vector<int>* gone;
+        int number;
+        ~Small() { gone->push_back(number); }
+    };
+    struct Large {
+        std::vector<int>* gone;
+        int number;
+        char room[40] = {};
+        ~Large() { gone->push_back(number); }
+    };
+    std::vector<int> gone;
+    {
+        Arena arena(256);   // (runs that end with their block as well)
+        for (int i = 0; i < 100; ++i) {
+            if (i % 7 == 3) arena.make<Large>(&gone, i);
+            else arena.make<Small>(&gone, i);
+            if (i % 5 == 0) (void)arena.intern("between");
+        }
+    }
+    CB_CHECK_EQ(gone.size(), std::size_t{100});
+    for (int i = 0; i < 100; ++i) CB_CHECK_EQ(gone[static_cast<std::size_t>(i)], 99 - i);
 });
 
 CB_TEST("core.arena.intern_and_reuse_after_reset", [] {

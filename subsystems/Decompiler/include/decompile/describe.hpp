@@ -213,6 +213,13 @@ inline constexpr unsigned kGroupJump = 1, kGroupCall = 2, kGroupRet = 3, kGroupI
 
 // One segment's bytes with each instruction decoded once (the instruction at an offset, decoded as if 16 bytes
 // followed it).
+// The argument registers the function at `off` reads as they come in (Microsoft C's _fastcall), each with the bits it is seen to read:
+// 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
+struct RegisterArguments {
+    std::uint16_t ax = 0, dx = 0, bx = 0;
+    bool any() const { return ax != 0 || dx != 0 || bx != 0; }
+};
+
 class Code16 {
 public:
     explicit Code16(Bytes bytes) : bytes_(std::move(bytes)) {}
@@ -222,10 +229,27 @@ public:
     const Insn* one(std::int64_t at) const;
     // code[a:b] decoded from `a`, clamping the range to the segment (count 0: to the end).
     std::vector<Insn> decode(std::int64_t a, std::int64_t b, bool detail, std::size_t count = 0) const;
+    // What `make` says the function at `off` takes in registers, `depth` calls down: worked out once (each call of KRNL386 asked for its callee's anew,
+    // a third of the time its description took).
+    template <class Make>
+    RegisterArguments registers_taken(std::int64_t off, int depth, Make&& make) const {
+        const std::int64_t key = off * 8 + depth;
+        if (const auto known = taken_.find(key); known != taken_.end()) return known->second;
+        const RegisterArguments made = make();
+        taken_.emplace(key, made);
+        return made;
+    }
 
 private:
+    std::vector<Insn> decode_kept(std::int64_t a, std::int64_t b, std::size_t count) const;
+
     Bytes bytes_;
     mutable std::unordered_map<std::int64_t, std::unique_ptr<Insn>> seen_;   // lookup only; null: not an instruction
+    // The instructions decoded with their operands, and where each address's is in them (its place and one; 0: not decoded yet). Every fact read of a
+    // function asks for its code anew: that was half of what describing a 16-bit program took.
+    mutable std::vector<Insn> kept_;
+    mutable std::vector<std::uint32_t> place_;
+    mutable std::unordered_map<std::int64_t, RegisterArguments> taken_;      // lookup only
 };
 
 // The instructions of `code` from address `at`, to the end (what Capstone decodes before the first byte it cannot).
@@ -341,6 +365,8 @@ struct PeDescription {
     std::map<Va, std::string> names;                      // {va: name}
     std::set<std::string> in_ecx;                         // names of its functions that take an argument in ECX
     std::map<std::string, NumberedImport> by_number;      // the C name an import by number is called by
+    // The bytes of arguments removed by each import whose C name is not its own (C++'s `?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z`), by the C name.
+    std::map<std::string, std::int64_t> renamed;
 };
 
 // {va: name}: an export's own name, else sub_<rva>. A name also used by an import of this module stays with the import
@@ -355,6 +381,8 @@ std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated
 std::map<Va, std::string> decorated_names(const formats::ne::Module& module);
 // {symbol: name} for a 16-bit module's imports by number: the symbol the C text uses (`USER_91`) and the real name.
 std::map<std::string, std::string> import_names16(const formats::ne::Module& module, Knowledge& knowledge);
+// Whether a decorated C++ name says that the caller takes the arguments off the stack (`??3@YAXPAX@Z`: __cdecl).
+bool caller_cleans(std::string_view name);
 // Write the description of a PE module for the native program. `ppc` is given for a PowerPC image. UnsupportedError for a
 // machine type with no language.
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
@@ -385,6 +413,12 @@ std::vector<std::int64_t> frame_helper_calls(ByteView code);
 // Is the code at `at` of a code segment Windows 1.x's frame helper itself (near or far)?
 bool is_frame_helper(ByteView code, std::int64_t at);
 void frame_helper_calls_as_enter(Bytes& code);
+// Microsoft C's far stack probe (_aFchkstk), called with the size of a function's locals in AX: `pop bx / pop dx / inc ax / and al, FEh / sub ax, sp
+// / jae / neg ax / ... / mov sp, ax / push dx / push bx / retf` -- it makes the room itself.
+bool is_stack_probe(ByteView code, std::int64_t at);
+// Each `mov ax, N / call far probe` of a code segment written as what it does, `sub sp, N / xor ax, ax / nop x 2` (`segment`: the bytes behind a selector;
+// empty when there is none; AX holds a piece of the stack's address after it, no value of the program's). A decompiler that does not know that a callee moves SP lays every later push over the locals.
+void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uint16_t)>& segment);
 // Does the function at `off` start by calling Windows 1.x's far frame helper, the one with the Windows prologue (`mov ax, ds / nop`, then
 // `inc bp / push bp / mov bp, sp / push ds / mov ds, ax`)? Read in the original's bytes (`images` has the call made `enter`). Such a
 // function loads its module's DS as an export's prologue does: its C is `__export` (Windows 1.01 USER's GetFocus, called by MSDOS).
@@ -428,6 +462,10 @@ struct PassOn {
 // What a function returns, by its instructions: 0, 2 or 4 bytes. `passes` and `voided`, when given, are appended to.
 std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t end, std::vector<PassOn>* passes = nullptr,
                           std::vector<std::int64_t>* voided = nullptr);
+// Does a function return one byte: on every way to each of its returns AL is set alone, and what AH holds is no value of its own -- a call's
+// leftover, or the prologue's? `byte_callee` says it of a function called near, by its offset, or far, by the call's own; its AL goes back as it came.
+std::set<Va> byte_results(const NeDescription& d);   // (the module's, by `d.results`' words)
+bool returns_byte(const Code16& code, std::int64_t start, std::int64_t end, const std::function<bool(const PassOn&)>& byte_callee);
 // `J` lines: each switch jump through a table in its own code segment.
 std::vector<std::string> jump_tables(const NeDescription& d);
 // The imports that leave their arguments to the caller (C's variable arguments: USER's _wsprintf, SETUPX's message box): the module that
@@ -474,12 +512,6 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
 bool register_helper(const Code16& code, std::int64_t off, std::optional<std::int64_t> end = std::nullopt);
 // The `places` a call to which is followed, before anything sets it, by a read of AX.
 std::set<SegOff> callers_read_ax(const NeDescription& d, const std::set<SegOff>& places);
-// The argument registers the function at `off` reads as they come in (Microsoft C's _fastcall), each with the bits it is seen to read:
-// 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
-struct RegisterArguments {
-    std::uint16_t ax = 0, dx = 0, bx = 0;
-    bool any() const { return ax != 0 || dx != 0 || bx != 0; }
-};
 RegisterArguments register_argument_bits(const Code16& code, std::int64_t off);
 // The argument words (bit k: the k-th above the return address) of which the function at `off` reads the low byte only: a char's, whose upper half is
 // whatever its caller's register held. 0 where that cannot be told: no BP frame, a jump through a table, a place in the arguments taken.
@@ -505,6 +537,8 @@ NearCodeTables near_code_tables(const formats::ne::Module& module, const std::se
 // The functions the code of their own segment gives by their offset as a number (`push 973Ah`, a routine to call for each object: GDI's 1:9710), and that
 // nothing calls, jumps to, exports or has a fix-up of: that number is the only way to them.
 std::set<SegOff> named_by_number(const formats::ne::Module& module, const std::set<SegOff>& starts);
+// {a function: the functions of `starts` it names by an offset beside a segment's selector (`mov ax, 6642h / mov dx, seg 1`)}: a far pointer in two moves.
+std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& module, const std::set<SegOff>& starts);
 // The places of its code where a module of Windows 95 takes a fault itself: KERNEL looks a faulting address up in the table the module exports as __GP
 // (rows of a selector, two offsets and the place to go on at) before it ends the program.
 struct FaultRange {

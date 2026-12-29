@@ -93,6 +93,7 @@ std::string_view why(std::string_view reason) {
         {"ret-differs", "returns a different value"},
         {"deps-differ", "makes different API calls, or passes them different arguments"},
         {"exit-differs", "ends differently (one side faults or runs away)"},
+        {"registers-lost", "the original itself comes back with its caller's registers changed"},
         {"writes-differ", "leaves different values in memory"},
         {"stack-differs", "removes a different number of bytes from the stack (convention or argument count)"},
         {"registers-differ", "changes a register it must preserve"},

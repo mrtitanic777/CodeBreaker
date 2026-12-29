@@ -173,6 +173,9 @@ CB_TEST("verify.win32.a_rebuilt_functions_address_is_the_originals", [] {
 
 CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     CB_CHECK(Win32Lane::gives_memory("GlobalAlloc") && Win32Lane::gives_memory("HEAPALLOC") && Win32Lane::gives_memory("malloc"));
+    CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1), std::int64_t(4));
+    CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1), std::int64_t(4));
+    CB_CHECK(Win32Lane::fills("GetClientRect", 0) == 0 && Win32Lane::fills("CloseHandle", 0) == 0);
     CB_CHECK(!Win32Lane::gives_memory("GlobalFree") && !Win32Lane::gives_memory("CreateFileA") && !Win32Lane::gives_memory(""));
     Vector v = Win32Lane::vectors().front();
     v.memory = true;
@@ -401,6 +404,45 @@ CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
     CB_CHECK(!context.import_argc("USER32", "CloseHandle").has_value() || asked == 3);   // (the module is part of the question)
 });
 
+// The harness's stack is all zeros: what reads a variable nothing gave a value gives back the same as `xor eax, eax` on it, and must not count as the same.
+CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_leftovers");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const char* name, const cb::Bytes& code) {
+        const Image image = Image::open(module);
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    const std::filesystem::path original = with("original.dll", {0x31, 0xC0, 0xC3});   // xor eax, eax; ret
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return stdfs::path(std::string(name)); };
+    const Win32Lane::Context context(services, original);
+    const auto judged = [&](const std::filesystem::path& rebuilt) {
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = rebuilt, item.entry = at;
+        return Win32Lane::judge_function(context, item);
+    };
+    const cb::store::Judgement same = judged(with("same.dll", {0x33, 0xC0, 0xC3}));
+    CB_CHECK_EQ(same.reason, std::string());
+    CB_CHECK(same.verdict == cb::store::Verdict::Equivalent || same.verdict == cb::store::Verdict::Consistent);
+    const cb::store::Judgement reads = judged(with("reads.dll", {0x8B, 0x44, 0x24, 0xE0, 0xC3}));   // mov eax, [esp-20h]; ret
+    CB_CHECK(reads.verdict == cb::store::Verdict::Divergent);
+    CB_CHECK_EQ(reads.reason, std::string("reads-what-nothing-gave"));
+});
+
 // A call that is sent to the original's function gets there with nothing of the caller's in EAX (KERNEL32's bff7426d gives back the EAX it was called with).
 CB_TEST("verify.win32.what_is_called_in_place_of_a_wrong_function_finds_nothing_in_eax", [] {
     using cb::formats::pe::Image;
@@ -454,7 +496,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 57 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 61 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);

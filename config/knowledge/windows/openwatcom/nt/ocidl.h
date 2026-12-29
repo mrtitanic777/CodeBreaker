@@ -1,0 +1,73 @@
+/* ocidl.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+#define MULTICLASSINFO_GETTYPEINFO 0x00000001L
+#define MULTICLASSINFO_GETNUMRESERVEDDISPIDS 0x00000002L
+#define MULTICLASSINFO_GETIIDPRIMARY 0x00000004L
+#define MULTICLASSINFO_GETIIDSOURCE 0x00000008L
+#define TIFLAGS_EXTENDDISPATCHONLY 0x00000001L
+typedef struct tagCONNECTDATA { IUnknown *pUnk; DWORD dwCookie; } CONNECTDATA;
+typedef CONNECTDATA *PCONNECTDATA;
+typedef CONNECTDATA *LPCONNECTDATA;
+typedef struct tagLICINFO { LONG cbLicInfo; BOOL fRuntimeKeyAvail; BOOL fLicVerified; } LICINFO;
+typedef LICINFO *LPLICINFO;
+typedef struct tagCONTROLINFO { ULONG cb; HACCEL hAccel; USHORT cAccel; DWORD dwFlags; } CONTROLINFO;
+typedef CONTROLINFO *LPCONTROLINFO;
+typedef struct tagPOINTF { FLOAT x; FLOAT y; } POINTF;
+typedef POINTF *LPPOINTF;
+typedef struct tagPROPPAGEINFO { ULONG cb; LPOLESTR pszTitle; SIZE size; LPOLESTR pszDocString; LPOLESTR pszHelpFile; DWORD dwHelpContext; } PROPPAGEINFO;
+typedef PROPPAGEINFO *LPPROPPAGEINFO;
+typedef struct tagCAUUID { ULONG cElems; GUID *pElems; } CAUUID;
+typedef CAUUID *LPCAUUID;
+typedef TEXTMETRICOLE *LPTEXTMETRICOLE;
+typedef struct tagExtentInfo { ULONG cb; DWORD dwExtentMode; SIZEL sizelProposed; } DVEXTENTINFO;
+typedef struct tagAspectInfo { ULONG cb; DWORD dwFlags; } DVASPECTINFO;
+typedef struct tagCALPOLESTR { ULONG cElems; LPOLESTR *pElems; } CALPOLESTR;
+typedef CALPOLESTR *LPCALPOLESTR;
+typedef struct tagCADWORD { ULONG cElems; DWORD *pElems; } CADWORD;
+typedef CADWORD *LPCADWORD;
+typedef struct tagPROPBAG2 { DWORD dwType; VARTYPE vt; CLIPFORMAT cfType; DWORD dwHint; LPOLESTR pstrName; CLSID clsid; } PROPBAG2;
+typedef struct tagQACONTAINER { ULONG cbSize; IOleClientSite *pClientSite; IAdviseSinkEx *pAdviseSink; IPropertyNotifySink *pPropertyNotifySink; IUnknown *pUnkEventSink; DWORD dwAmbientFlags; OLE_COLOR colorFore; OLE_COLOR colorBack; IFont *pFont; IOleUndoManager *pUndoMgr; DWORD dwAppearance; LONG lcid; HPALETTE hpal; IBindHost *pBindHost; IOleControlSite *pOleControlSite; IServiceProvider *pServiceProvider; } QACONTAINER;
+typedef struct tagQACONTROL { ULONG cbSize; DWORD dwMiscStatus; DWORD dwViewStatus; DWORD dwEventCookie; DWORD dwPropNotifyCookie; DWORD dwPointerActivationPolicy; } QACONTROL;
+typedef IEnumConnections *PENUMCONNECTIONS;
+typedef IEnumConnections *LPENUMCONNECTIONS;
+typedef IConnectionPoint *PCONNECTIONPOINT;
+typedef IConnectionPoint *LPCONNECTIONPOINT;
+typedef IEnumConnectionPoints *PENUMCONNECTIONPOINTS;
+typedef IEnumConnectionPoints *LPENUMCONNECTIONPOINTS;
+typedef IConnectionPointContainer *PCONNECTIONPOINTCONTAINER;
+typedef IConnectionPointContainer *LPCONNECTIONPOINTCONTAINER;
+typedef IClassFactory2 *LPCLASSFACTORY2;
+typedef IProvideClassInfo *LPPROVIDECLASSINFO;
+typedef IProvideClassInfo2 *LPPROVIDECLASSINFO2;
+typedef IProvideMultipleClassInfo *LPPROVIDEMULTIPLECLASSINFO;
+typedef IOleControl *LPOLECONTROL;
+typedef IOleControlSite *LPOLECONTROLSITE;
+typedef IPropertyPage *LPPROPERTYPAGE;
+typedef IPropertyPage2 *LPPROPERTYPAGE2;
+typedef IPropertyPageSite *LPPROPERTYPAGESITE;
+typedef IPropertyNotifySink *LPPROPERTYNOTIFYSINK;
+typedef ISpecifyPropertyPages *LPSPECIFYPROPERTYPAGES;
+typedef IPersistMemory *LPPERSISTMEMORY;
+typedef IPersistStreamInit *LPPERSISTSTREAMINIT;
+typedef IPersistPropertyBag *LPPERSISTPROPERTYBAG;
+typedef ISimpleFrameSite *LPSIMPLEFRAMESITE;
+typedef IFont *LPFONT;
+typedef IPicture *LPPICTURE;
+typedef IPicture2 *LPPICTURE2;
+typedef IFontEventsDisp *LPFONTEVENTS;
+typedef IFontDisp *LPFONTDISP;
+typedef IPictureDisp *LPPICTUREDISP;
+typedef IOleInPlaceObjectWindowless *LPOLEINPLACEOBJECTWINDOWLESS;
+typedef IOleInPlaceSiteEx *LPOLEINPLACESITEEX;
+typedef IOleInPlaceSiteWindowless *LPOLEINPLACESITEWINDOWLESS;
+typedef IViewObjectEx *LPVIEWOBJECTEX;
+typedef IOleUndoUnit *LPOLEUNDOUNIT;
+typedef IOleParentUndoUnit *LPOLEPARENTUNDOUNIT;
+typedef IEnumOleUndoUnits *LPENUMOLEUNDOUNITS;
+typedef IOleUndoManager *LPOLEUNDOMANAGER;
+typedef IPointerInactive *LPPOINTERINACTIVE;
+typedef IObjectWithSite *LPOBJECTWITHSITE;
+typedef IPerPropertyBrowsing *LPPERPROPERTYBROWSING;
+typedef IPropertyBag2 *LPPROPERTYBAG2;
+typedef IPersistPropertyBag2 *LPPERSISTPROPERTYBAG2;
+typedef IAdviseSinkEx *LPADVISESINKEX;
+typedef IQuickActivate *LPQUICKACTIVATE;

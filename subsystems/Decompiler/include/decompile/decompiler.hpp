@@ -59,6 +59,7 @@
 #include "core/ordered_map.hpp"
 #include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
+#include "decompile/held_text.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/struct_text.hpp"
 #include "formats/pe.hpp"
@@ -75,12 +76,15 @@ using core16::FunctionNotes;
 using Va = std::int64_t;
 
 // Bump when what is fed to / taken from the native program changes: results kept under another revision are not used.
-inline constexpr int kRevision = 34;
+inline constexpr int kRevision = 43;
 // Instructions a function may have, tried again when the first limit stops it.
 inline constexpr std::int64_t kLargeInstructionLimit = 200000;
 // Functions to a process of the native program, and what the governor counts for each (the program's own budget).
 inline constexpr std::size_t kChunk = 64;
 inline constexpr int kProcessMegabytes = 1536;
+// The same on a computer with `total_gb` of memory (negative: not known): no more than an eighth of it, for few functions come near the whole
+// budget, and counting it for each would leave all but one processor of a small computer idle.
+int process_megabytes(double total_gb);
 
 // ---- what it is run with ------------------------------------------------------------------------------------------------
 
@@ -326,6 +330,7 @@ public:
     struct ModuleRun {
         Run run;
         std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
+        std::map<std::string, std::int64_t> renamed;                // the bytes removed by imports whose C name is not their own
     };
     ModuleRun run_module(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir,
                          const RunOptions& options = {});
@@ -393,7 +398,7 @@ private:
     struct NativeOutput {
         std::string out, err;
         bool whole = true;   // every function was attempted
-        std::vector<std::string> parts;   // (what it wrote in pieces, in address order, in place of `out`: each is let go once read)
+        std::vector<HeldText> parts;   // (what it wrote in pieces, in address order, in place of `out`: each is let go once read)
     };
 
     // ---- the native program (decompiler.cpp)
@@ -402,7 +407,7 @@ private:
     NativeOutput run_native(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
                             bool l2) const;
     struct Texts {
-        OrderedMap<std::string, std::string> texts;
+        OrderedMap<std::string, HeldText> texts;
         std::vector<std::string> order;
         std::map<Va, std::string> by_va;
         std::string err;

@@ -100,6 +100,23 @@ CB_TEST("knowledge.package.table_is_a_whole_kind_read", [] {
     CB_CHECK(rec.reads()->contains(Read{"win16", "api_model", std::string(kWholeKind)}));
 });
 
+CB_TEST("knowledge.package.what_is_made_for_one_asker_is_not_kept", [] {
+    TestKnowledge t;
+    int made = 0;
+    const auto make = [&]() -> std::shared_ptr<void> { return std::make_shared<int>(++made); };
+    const auto number = [](const std::shared_ptr<void>& p) { return *static_cast<const int*>(p.get()); };
+    std::weak_ptr<void> gone;
+    {
+        const std::shared_ptr<void> once = t.kb->cached("test:made", make, false);
+        CB_CHECK_EQ(number(once), 1);
+        gone = once;
+    }
+    CB_CHECK(gone.expired());
+    CB_CHECK_EQ(number(t.kb->cached("test:made", make)), 2);          // made anew, and kept
+    CB_CHECK_EQ(number(t.kb->cached("test:made", make, false)), 2);   // one that is kept is given
+    CB_CHECK_EQ(made, 2);
+});
+
 CB_TEST("knowledge.package.api_model_hides_the_notes", [] {
     TestKnowledge t;
     const std::optional<Value> lock = t.kb->api_model("win16", "GLOBALLOCK");

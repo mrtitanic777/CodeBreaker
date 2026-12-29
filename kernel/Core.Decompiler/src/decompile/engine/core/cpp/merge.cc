@@ -715,6 +715,10 @@ void Merge::eliminateIntersect(Varnode *vn,const vector<BlockVarnode> &blocksort
       }
       if (insertop) break;	// No need to continue iterating through blocks
     }
+    // CodeBreaker: a call that is given the address of a local may change it though nothing reads what it left there, and then no Varnode says so: the read
+    // has to be of a copy made before (MPLAYER's 411120 keeps a rectangle's bottom in a register while the next GetClientRect fills the rectangle anew)
+    if (!insertop && !op->isMarker() && changedWithin(vn,single))
+      insertop = true;
     if (insertop)
       markedop.push_back(op);
   }
@@ -1756,6 +1760,22 @@ void Merge::markImplied(Varnode *vn)
     if (!defvn->hasCover()) continue;
     defvn->setFlags(Varnode::coverdirty);
   }
+}
+
+/// \brief CodeBreaker: whether a call (or a store through a pointer) strictly within a range of code may change a local variable
+///
+/// The variable is one in memory that a pointer may reach. HighIntersectTest asks the same of variables that are to be merged.
+/// \param vn is a value of the variable
+/// \param cover is the range of code
+/// \return \b true if the value may be gone from the variable before the end of the range
+bool Merge::changedWithin(Varnode *vn,const Cover &cover)
+
+{
+  if (vn->getSpace()->getType() != IPTR_SPACEBASE || !vn->isWritten() || !vn->isAddrTied()) return false;
+  if (vn->isPersist() || vn->hasNoLocalAlias()) return false;
+  if (!stackAffectingOps.isPopulated())
+    stackAffectingOps.populate();
+  return cover.intersect(stackAffectingOps,vn);
 }
 
 /// \brief Test if we can inflate the Cover of the given Varnode without incurring intersections

@@ -37,6 +37,7 @@ CB_TEST("decompile.kernel_workers.a_worker_writes_what_the_program_writes", [] {
             CB_CHECK(made.has_value() && made->whole && made->notes.empty());
             CB_CHECK_EQ(made->text, by_program);
             CB_CHECK_EQ(told, at.size());
+            if (again == 0) kw::end_idle();   // (the next request starts another)
         }
     };
     // mov eax,[esp+4] / add eax,[esp+8] / ret; and the same with sub: described the second first

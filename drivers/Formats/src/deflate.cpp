@@ -105,6 +105,7 @@ Bytes compress(ByteView in, int level, Wrap wrap, ByteView dictionary) {
     s.z.avail_out = static_cast<uInt>(out.size());
     if (::deflate(&s.z, Z_FINISH) != Z_STREAM_END) throw InternalError("zlib: deflate did not finish");
     out.resize(out.size() - s.z.avail_out);
+    out.shrink_to_fit();   // (it had room for data that does not deflate at all: who keeps the result would keep that too)
     return out;
 }
 

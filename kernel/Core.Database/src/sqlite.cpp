@@ -3,6 +3,7 @@
 #include <sqlite3.h>
 
 #include <functional>
+#include <thread>
 #include <unordered_map>
 
 #include "core/error.hpp"
@@ -161,6 +162,20 @@ Database Database::open_readonly(const std::filesystem::path& file, std::chrono:
 }
 
 const std::filesystem::path& Database::path() const { return impl_->file; }
+
+void Database::share() {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    for (;;) {
+        try {
+            exec("PRAGMA journal_mode=WAL");
+            return;
+        } catch (const IoError&) {
+            const int primary = sqlite3_errcode(impl_->db) & 0xFF;
+            if ((primary != SQLITE_BUSY && primary != SQLITE_LOCKED) || std::chrono::steady_clock::now() > until) throw;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
 
 void Database::exec(std::string_view sql, const std::vector<Value>& params) {
     Statement st(*impl_, sql);

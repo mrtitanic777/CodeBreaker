@@ -17,9 +17,29 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`1 && 1 ? v : l` with an `int` and a `long` is a `long`** (2026-12-28) in every C program CodeBreaker compiles. Where the front end knew the condition only after
   it had joined two constants, the value kept its own size, and a function called with it got two bytes too few.
 - **`score16` gives a result for Windows 3.1's `SHELL.DLL`** (2026-12-28): the header written for the module declared one name twice, which no compiler took.
+- **A 32-bit driver's calls of other drivers are written as they are** (2026-12-28): the numbers behind such a call (`int 20h`) were read as instructions, and what
+  came after them went wrong. `IRDALAN.SYS` of Windows 95 had six functions that could not be rebuilt for it, and has one. `build --microsoft` links `IRDALAN.SYS`,
+  `SSFLWBOX.SCR` and `ICCVID.DLL` too.
+- **A value read before a call keeps that value in the C** (2026-12-28): a field of a structure that a later call fills again, such as a window's size asked for
+  twice, was read after the call where the program had read it before. Two lines of the window of Windows 95's `MPLAYER.EXE` were missing for it. The check of 32-bit
+  programs now fills such structures with other values at each call, so C with that fault is not taken. `build --microsoft` links programs of many functions,
+  where Microsoft's old linkers stopped with an internal error.
+- **The machines of a Windows 95 test can be watched** (2026-12-28): with `CB_MACHINE_WINDOW=1` each shows its screen in a window. The install test waits longer
+  for a page of Setup, for a computer without Windows' hypervisor, and keeps the machine's memory at a fault box in the wizard as well.
 - **64-bit Windows programs are checked on Linux** (2026-12-26), and on Windows without Visual Studio: clang and its linker, which every Linux has as a
   package, compile the rebuilt functions where Visual C++ did ([linux.md](docs/guides/linux.md#check-windows-programs)). 16-bit and 32-bit programs get
   the same verdicts there as on Windows.
+- **An old computer with two processors uses both** (2026-12-28): with 512 MB of memory the decompiler counted so much for each process that it ran one at a
+  time. It counts what they take on such a computer, and a computer with up to four processors gives it all of them.
+- **CodeBreaker's 32-bit version is much faster on Windows XP** (2026-12-28): it keeps the memory it frees and uses it again, where Windows XP took it back at
+  once and gave it out again. For `COMCTL32.DLL` of Windows 95 its own process took 47 seconds of processor time and takes 20, on a virtual machine of a busy
+  computer, with the same C.
+- **Decompiling writes far less often to the disk** (2026-12-28): a program's functions are saved together, not one by one, and the database keeps
+  its undo copies in memory. `COMCTL32.DLL` of Windows 95 took 35,300 writes and takes 14,500, with the same C.
+- **The heaviest files of Windows 95 decompile in under 256 MB** (2026-12-28), every process counted, on a computer with little memory: `MSJT3032.DLL` took
+  371 MB and takes 235, `MFC40.DLL` 309, `IR41_32.AX` 283 and `MSHTML.DLL` 277. A function's text waits deflated until the program is put together, the engine ends
+  before that, a variable and a function's type are held once and not at each of their uses, and looking one fact up no longer reads its whole table. The C is the same.
+  `MCIVISCA.DRV`, a 16-bit driver of 93 KB, took 217 MB and takes 112: a program's data is no longer read as code to find who calls a function.
 - **CodeBreaker takes far less of the computer** (2026-12-27): decompiling a file again that has not changed takes half a second and about 30 MB, for the
   finished source is saved until the file, CodeBreaker, its data or a setting changes; a first run of a Windows program holds up to 47% less memory. How much runs at once
   now goes by the computer's memory too, so that an old one with little is not overloaded, and it no longer waits for more free memory than it has.
@@ -30,6 +50,24 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `CB_LITTLE_MEMORY=1`) it works on one function's tree at a time and runs one C++ compiler at a time; what it writes is the same.
 - **A table taken for code no longer costs 370 MB** (2026-12-27): the decompiler looks ahead at where a long function leads before it keeps any of it, and
   gives up at once what it could only have given up at the end.
+- **A jump out of a 16-bit program is a call that does not come back** (2026-12-28): a boot loader's last jump, to the sector it read, was followed
+  through empty memory and round into the program again. `RPLBOOT.SYS` of Windows 95, 1.5 KB, took 350 MB and 13 seconds, and its C had a loop that is not
+  there; it takes 40 MB and one second. Found by decompiling all of Windows 95 on Windows XP with 256 MB.
+- **The decompiler no longer goes round without end on an array of the stack walked from its end** (2026-12-28): it moved the array's start down again and
+  again, for up to 4 MB, and often gave the function up. `DOSMGR.VXD` of Windows 95 took 1.1 GB and takes 29 MB; `TSD32.DLL` took 42 seconds and takes 2, and has
+  a function its C lacked. Found by decompiling all of Windows 95 on Windows XP.
+- **A 16-bit function whose stack pointer is one byte lower no longer takes all memory** (2026-12-28): `VBRUN300.DLL` of Windows 95 took 154 GB of the
+  page file and 324 seconds, and takes 209 MB and 48. A function that asks for more than the engine's memory limit in one piece fails by itself now.
+- **Whole folders are decompiled in one go** (2026-12-28): `codebreaker decompile FOLDER --out FOLDER`, or several programs one after the other. CodeBreaker
+  gets ready once, not once a program, which was most of a small program's time; it works on as many at once as there are processors and memory for, does a file
+  that is there twice once, and goes on when one program fails. Each program's C is what decompiling it alone gives: programs seen for the first time in one
+  go lend each other no function names. Several copies of CodeBreaker that start together on a new knowledge base wait for each other; one could be refused.
+- **The first check of a program's C++ takes about half the processor time on Windows** (2026-12-28): Visual Studio's setup script, some 80 programs, ran for
+  each compile and runs once now.
+- **Less is worked out twice** (2026-12-28): what a 16-bit function takes in registers, and which functions of a 32-bit program are a runtime library's, are
+  found once. `KRNL386.EXE` takes a seventh less processor time.
+- **The names of Windows are known on every computer** (2026-12-27): the C of a 16-bit Windows program said `GLOBALALLOC` where Open Watcom was not installed,
+  and `GlobalAlloc` where it was, for the names, constants and structures were read from its headers. CodeBreaker carries what it reads of them now.
 - **A check of C++ that could not finish is not taken for a clean one** (2026-12-27): when the C++ compiler ran out of memory, or could not start, its silence
   was saved as "no errors". It is run again, and if that fails too the program says that it is unchecked. Verdicts saved before are made again.
 - **Two faults of 16-bit decompiling found by installing Windows 95 from rebuilt files** (2026-12-27): a Windows function that takes its arguments off the stack and puts
@@ -119,6 +157,28 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
     - The C compiler inside CodeBreaker no longer loses the caller's EBX, ESI and EDI when an exception is caught, and an exception in a handler goes to the
       `__try` around it: it came back to the same handler until the program died.
     - The check loads the constants and tables of the rebuilt program, and calls a module's own functions where the C names them, not the library's of that name.
+  - A function that does not give EBX, ESI or EDI back as they were stays assembly, and so do those that call it and rely on that: C keeps the three.
+    The rebuilt KERNEL32 took every drive for one it did not know, and made long folder names wrong at Windows 95's first start.
+  - A word or byte of a record that is compared with a negative number is read with its sign where nothing else says what it is. As an unsigned number it is
+    never -1, and the C compiler left the test out: the rebuilt Windows Help could not open its own contents file.
+  - More of KERNEL32 and GDI32 is C again, VirtualAlloc among it: calls into the drivers through a gate that is given the service's number, and registers of
+    which only the lower half is used.
+  - C++ functions of the C runtime that a 32-bit program imports, `new` and `delete` among them, are declared as they take their arguments. The rebuilt
+    MFC30.DLL left the stack wrong at each such call, and WordPad, Paint and the Font Viewer of Windows 95 crashed when they started.
+  - The report of a build names the exported functions that do not end as the original's do; it only counted them. `CB_LOG` and `CB_LOG_TIME` work: no program
+    read them.
+  - The check runs exception handlers: it raises real access violations in a function with a `__try`, and compares what the original and the rebuild do then.
+    Before, it gave memory wherever a function reads, and a handler was never seen to run. A function whose handler never runs in it stays assembly.
+  - More of `__try` is written as C: a filter with code of its own (`__except (UnhandledExceptionFilter(_exception_info()))`, `_exception_code()`), a handler
+    that uses a local its `__try` changes (it is `volatile`), and a `__try` that begins inside a condition.
+  - Four faults that only showed when the rebuilt files were used in Windows 95 are gone. `KERNEL32` stopped Windows at its first start: a call through a
+    pointer was given two of its three arguments, for a push before a branch was not counted. A clean-up piece of C++ exceptions that works in its caller's
+    frame stays assembly, and so does what calls it (Paint, WordPad, the MFC libraries). A local declared without a sign is compared with it
+    where the program does (`RICHED32`: text lost its font after Enter). A function that runs on into the next one takes what that one takes (Notepad's Find
+    found nothing), and stays assembly where that one would (Paint did not say that a file is not there).
+  - A rebuilt function that does not give back the registers the original kept is not taken as C.
+  - The check of 32-bit functions also runs each with other values on the stack nothing has written: C that reads a variable nothing gave a value looked right on zeros.
+  - More files build with Microsoft's own tools (`build --microsoft`): NTDLL, IMM32, DPLAY and others stopped at what MASM writes in another way.
 
 - **CodeBreaker has a Swift compiler of its own** (2026-12-26): `codebreaker compile PROGRAM.swift` makes a Windows program, with neither Swift nor Visual
   Studio installed. It takes ordinary Swift: classes, structs, enums, protocols, generics, closures, errors, optionals, property wrappers and the everyday

@@ -1,0 +1,16 @@
+/* largeint.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+LARGE_INTEGER WINAPI ConvertLongToLargeInteger( LONG );
+LARGE_INTEGER WINAPI ConvertUlongToLargeInteger( ULONG );
+LARGE_INTEGER WINAPI EnlargedIntegerMultiply( LONG, LONG );
+ULONG WINAPI EnlargedUnsignedDivide( ULARGE_INTEGER, ULONG, PULONG );
+LARGE_INTEGER WINAPI EnlargedUnsignedMultiply( ULONG, ULONG );
+LARGE_INTEGER WINAPI ExtendedIntegerMultiply( LARGE_INTEGER, LONG );
+LARGE_INTEGER WINAPI ExtendedLargeIntegerDivide( LARGE_INTEGER, ULONG, PULONG );
+LARGE_INTEGER WINAPI ExtendedMagicDivide( LARGE_INTEGER, LARGE_INTEGER, CCHAR );
+LARGE_INTEGER WINAPI LargeIntegerAdd( LARGE_INTEGER, LARGE_INTEGER );
+LARGE_INTEGER WINAPI LargeIntegerArithmeticShift( LARGE_INTEGER, CCHAR );
+LARGE_INTEGER WINAPI LargeIntegerDivide( LARGE_INTEGER, LARGE_INTEGER, PLARGE_INTEGER );
+LARGE_INTEGER WINAPI LargeIntegerNegate( LARGE_INTEGER );
+LARGE_INTEGER WINAPI LargeIntegerShiftLeft( LARGE_INTEGER, CCHAR );
+LARGE_INTEGER WINAPI LargeIntegerShiftRight( LARGE_INTEGER, CCHAR );
+LARGE_INTEGER WINAPI LargeIntegerSubtract( LARGE_INTEGER, LARGE_INTEGER );

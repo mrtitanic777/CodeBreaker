@@ -1,0 +1,25 @@
+/* basetsd.h: declarations of Open Watcom's header (../LICENSE.txt; made by subsystems/Source/tests/shipped_headers_test.cpp) */
+typedef signed char *PINT8;
+typedef signed short *PINT16;
+typedef signed int *PINT32;
+typedef signed __int64 *PINT64;
+typedef unsigned char *PUINT8;
+typedef unsigned short *PUINT16;
+typedef unsigned int *PUINT32;
+typedef unsigned __int64 *PUINT64;
+typedef signed int *PLONG32;
+typedef unsigned int *PULONG32;
+typedef unsigned int *PDWORD32;
+typedef __int64 *PLONG64;
+typedef unsigned __int64 *PULONG64;
+typedef unsigned __int64 *PDWORD64;
+typedef int *PINT_PTR;
+typedef unsigned int *PUINT_PTR;
+typedef long *PLONG_PTR;
+typedef unsigned long *PULONG_PTR;
+typedef ULONG_PTR *PDWORD_PTR;
+typedef short *PHALF_PTR;
+typedef unsigned short *PUHALF_PTR;
+typedef ULONG_PTR *PSIZE_T;
+typedef LONG_PTR *PSSIZE_T;
+typedef KAFFINITY *PKAFFINITY;

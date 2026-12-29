@@ -25,6 +25,7 @@
 
 namespace dsc = cb::decompile::describe;
 namespace formats = cb::formats;
+using cb::ByteView;
 using cb::Bytes;
 using cb::ByteView;
 using std::string;
@@ -294,6 +295,39 @@ CB_TEST("decompile.describe.a_frame_helper_call_is_read_as_the_frame_it_makes", 
     CB_CHECK(dsc::frame_helper_calls(Bytes{0xE8, 0x00, 0x00, 0x90, 0x90, 0xC3}).empty());   // a call to anything else stays
 });
 
+CB_TEST("decompile.describe.a_stack_probe_call_is_read_as_the_room_it_makes", [] {
+    // TWAIN.DLL's 2:0212, called by `mov ax, 10Fh / call far 0117:0002`: an odd size is rounded up
+    Bytes probe = {0x90, 0x90, 0x5B, 0x5A, 0x40, 0x24, 0xFE, 0x2B, 0xC4, 0x73, 0x19, 0xF7, 0xD8, 0x36, 0x39, 0x06, 0x0A, 0x00, 0x77, 0x10,
+                   0x36, 0x39, 0x06, 0x0C, 0x00, 0x76, 0x04, 0x36, 0xA3, 0x0C, 0x00, 0x8B, 0xE0, 0x52, 0x53, 0xCB};
+    CB_CHECK(dsc::is_stack_probe(probe, 2));
+    CB_CHECK(!dsc::is_stack_probe(probe, 0));
+    CB_CHECK(!dsc::is_stack_probe(cb::ByteView{}, 2));
+    const auto segment = [&](std::uint16_t sel) { return sel == 0x117 ? cb::ByteView(probe) : cb::ByteView{}; };
+    Bytes code = {0x55, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x17, 0x01, 0x56, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x27, 0x01, 0xCB};
+    dsc::stack_probe_calls_as_sub(code, segment);
+    CB_CHECK(code == (Bytes{0x55, 0x81, 0xEC, 0x10, 0x01, 0x33, 0xC0, 0x90, 0x90, 0x56, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x27, 0x01, 0xCB}));
+});
+
+CB_TEST("decompile.describe.a_result_of_one_byte_is_told", [] {
+    const auto byte = [&](Bytes code, bool callee = false) {
+        const auto n = static_cast<std::int64_t>(code.size());
+        return dsc::returns_byte(dsc::Code16(std::move(code)), 0, n, [=](const dsc::PassOn&) { return callee; });
+    };
+    CB_CHECK(byte({0xE8, 0x10, 0x00, 0xB0, 0x01, 0xC3}));                      // call / mov al, 1 / ret: AH is the callee's
+    CB_CHECK(!byte({0x33, 0xC0, 0xB0, 0x01, 0xC3}));                           // xor ax, ax / mov al, 1: a word
+    CB_CHECK(!byte({0xB0, 0x01, 0x98, 0xC3}));                                 // mov al, 1 / cbw
+    CB_CHECK(byte({0x25, 0xFF, 0x00, 0x3D, 0x00, 0x00, 0xB0, 0x01, 0xC3}));    // and ax, 0FFh / cmp ax, 0 / mov al, 1: that AX is done with
+    CB_CHECK(!byte({0xB4, 0x02, 0xB0, 0x01, 0xC3}));                           // mov ah, 2 / mov al, 1
+    CB_CHECK(!byte({0x90, 0xC3}));                                             // nothing set
+    CB_CHECK(!byte({0xE8, 0x10, 0x00, 0xC3}));                                 // a callee's word handed on ...
+    CB_CHECK(byte({0xE8, 0x10, 0x00, 0xC3}, true));                            // ... or its byte
+    CB_CHECK(!byte({0xE3, 0x03, 0xB0, 0x01, 0xC3, 0xB8, 0x01, 0x00, 0xC3}));   // a byte on one way, a word on the other
+    CB_CHECK(byte({0xE3, 0x03, 0xB0, 0x01, 0xC3, 0xB0, 0x00, 0xC3}));
+    CB_CHECK(byte({0xE3, 0x02, 0xB0, 0x01, 0xC3}));                            // a byte on one way, nothing on the other
+    CB_CHECK(byte({0xB0, 0x01, 0xEB, 0x02, 0xEB, 0x00, 0xC3}));                // a jump nothing goes to
+    CB_CHECK(!byte({0xEB, 0xFE}));                                             // it never returns
+});
+
 CB_TEST("decompile.describe.long_shift_is_the_runtime_s_long_shift", [] {
     // WRITE's _LSHL (1:03BA): a far frame, then `xor ch, ch / jcxz / shl ax, 1 / rcl dx, 1 / loop`; _LSHR shifts the other way
     CB_CHECK(dsc::long_shift(Bytes{0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x32, 0xED, 0xE3, 0x06, 0xD1, 0xE0, 0xD1, 0xD2, 0xE2, 0xFA}, 0));
@@ -363,6 +397,9 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // pop ebx / xor eax, eax / pop ax / push ebx / retf (USER's IsWindow); and one that changes the address before it gives it back
     CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x66, 0x5B, 0x66, 0x33, 0xC0, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(code_of({0x66, 0x5B, 0x43, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far));
+    // (a helper called first does it, with both words of the return address in one pop: Windows 95 USER's GetSysColor)
+    CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x50, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far).value_or(-1), 2);
+    CB_CHECK(!dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x51, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far));
     // lea bx, [0010h] / jmp 0006 / pop ax / push cs / push ax / jmp bx: a near entry to the far function at 10h
     const dsc::Code16 near_to_far = code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x0E, 0x50, 0xFF, 0xE3});
     CB_CHECK(dsc::enters_far(near_to_far, 0));
@@ -915,6 +952,20 @@ CB_TEST("decompile.describe.a_far_pointer_kept_in_data_names_a_function", [] {
     const auto at = found.find(cb::core16::SegOff{1, 4});
     CB_CHECK(at != found.end() && at->second == dsc::Distance::Far);
     CB_CHECK(!found.contains(cb::core16::SegOff{1, 5}));
+});
+
+CB_TEST("decompile.describe.a_data_segment_holds_no_calls", [] {
+    const cb::Bytes ret{0xC3, 0x90};
+    const cb::Bytes calls{0x50, 0xE8, 0x06, 0x00, 0x50, 0xE8, 0x02, 0x00, 0x90, 0x90, 0xC3, 0x90};   // push ax / call 0Ah, twice, and 0Ah's ret
+    dsc::NeDescription d;
+    d.images[1] = d.segment_bytes[1] = ret;
+    d.images[2] = d.segment_bytes[2] = calls;
+    d.code[1] = static_cast<std::int64_t>(ret.size());
+    CB_CHECK(dsc::callers_say(d).empty());   // (segment 2 is data: what its bytes would read as is no call)
+    d.code[2] = static_cast<std::int64_t>(calls.size());
+    const auto said = dsc::callers_say(d);
+    CB_CHECK_EQ(said.size(), std::size_t{1});
+    CB_CHECK(said.contains(cb::core16::SegOff{2, 0x0A}));
 });
 
 CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
@@ -1484,4 +1535,14 @@ CB_TEST("decompile.describe.a_decorated_name_says_the_prototype_of_an_x64_functi
     CB_CHECK(!dsc::x64_prototype_of_decorated("?h@@YAXVFoo@@@Z").has_value());   // a class by value: left to the analysis
     CB_CHECK(!dsc::x64_prototype_of_decorated("?_Xlen_string@std@@YAXXZ").has_value());
     CB_CHECK(!dsc::x64_prototype_of_decorated("memcpy").has_value());
+});
+
+CB_TEST("decompile.describe.a_decorated_name_says_who_removes_the_arguments", [] {
+    CB_CHECK(dsc::caller_cleans("??2@YAPAXI@Z"));   // operator new, operator delete, a function given and returning a function
+    CB_CHECK(dsc::caller_cleans("??3@YAXPAX@Z"));
+    CB_CHECK(dsc::caller_cleans("?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z"));
+    CB_CHECK(dsc::caller_cleans("?terminate@@YAXXZ"));
+    CB_CHECK(!dsc::caller_cleans("?AfxMessageBox@@YGHPBDII@Z"));   // __stdcall
+    CB_CHECK(!dsc::caller_cleans("?Attach@CWnd@@QAEHPAUHWND__@@@Z"));   // __thiscall
+    CB_CHECK(!dsc::caller_cleans("malloc"));   // (nothing said)
 });
