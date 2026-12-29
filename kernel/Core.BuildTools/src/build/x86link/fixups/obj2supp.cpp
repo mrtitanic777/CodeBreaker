@@ -1267,6 +1267,19 @@ static bool FarCallOpt(Link& link,  fix_relo_data *fix )
     instruction = MGET_U8( code );
     if( ( instruction == FAR_CALL_ID )
       || ( instruction == FAR_JMP_ID ) ) {
+        if( !is32bit ) {
+            /*
+             * a near call or jump that reaches its target only across the end of the 64K segment stays a far one:
+             * a processor carries it out, an emulator may not (QEMU without a hypervisor pushes a wrong return address)
+             */
+            unsigned_16 to = MGET_U16_UN( code + 1 );
+            if( link.FmtData.type & (MK_NE | MK_OS2_FLAT | MK_WIN_VXD) )
+                to = static_cast<unsigned_16>( to + fix->target_addr.off );
+            int distance = static_cast<int>( to ) - static_cast<int>( static_cast<unsigned_16>( fix->loc_addr.off ) );
+            if( distance > 0x7FF0 || distance < -0x7FF0 ) {
+                return( false );
+            }
+        }
         fix->done = true;
         if( is32bit ) {
             temp32 = MGET_U32_UN( code + 1 );
