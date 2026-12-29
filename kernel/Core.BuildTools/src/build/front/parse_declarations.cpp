@@ -246,6 +246,17 @@ const Based* Parser::parse_based() {
     } else if (is_cast && word(3) == Word::Self) {
         for (int i = 0; i < 4; ++i) next();
         b.kind = Based::Kind::Self;
+    } else if (!unit_.target.is_16() && at_name()) {
+        // (with 32 bits the name of a pointer, and nothing else)
+        const Token t = take();
+        const Declaration* const d = find(t.text);
+        const auto* const v = as<ValueDeclaration>(d);
+        if (d == nullptr) unit_.diagnostics.error(t.at, 2065, "'" + *t.text + "' : undeclared identifier");
+        else if (v == nullptr || !v->type->is_pointer()) unit_.diagnostics.error(t.at, 2213, "'" + *t.text + "' : illegal argument to __based");
+        else {
+            b.kind = Based::Kind::Pointer;
+            b.expression = expressions_.value(expressions_.reference(find(t.text), t.at));
+        }
     } else {
         Expression* const e = expressions_.value(parse_expression());
         if (const auto* s = as<SegmentNameExpression>(e)) {

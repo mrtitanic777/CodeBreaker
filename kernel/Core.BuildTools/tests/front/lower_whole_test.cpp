@@ -1,4 +1,6 @@
 // 32-bit code of every kind of C, from the source to the object file (build/front/lower_whole.hpp).
+#include <algorithm>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -163,4 +165,31 @@ CB_TEST("front_lower_whole.plain_classes_come_back_as_in_c", [] {
         CB_CHECK_EQ(cpp.said, std::string("a.c\n"));
         CB_CHECK(c.object == cpp.object);
     }
+});
+
+CB_TEST("front_lower_whole.arguments_in_registers_of_their_own", [] {
+    const auto has = [](const Made& m, std::initializer_list<std::uint8_t> bytes) { return std::search(m.object.begin(), m.object.end(), bytes.begin(), bytes.end()) != m.object.end(); };
+    const std::string shift = "#pragma aux shift \"_*\" parm caller [eax] [ecx] [edx] value [eax] modify exact [eax ecx edx];\nint shift(int, int, int);\n";
+    for (const char* how : {"/O2", "/O1", "/Od"}) {
+        const Made m = made_of(shift + "int f(int a, int b, int c) { return shift(a, b, c); }", {how});
+        CB_CHECK_EQ(m.said, std::string("a.c\n"));
+        // mov eax/ecx/edx, [the arguments]: none of them is pushed
+        CB_CHECK(has(m, {0x8B, 0x55}) || has(m, {0x8B, 0x54, 0x24}));
+        CB_CHECK(!has(m, {0xFF, 0x75}) && !has(m, {0xFF, 0x74, 0x24}));
+        CB_CHECK_EQ(made_of(shift + "int shift(int a, int n, int b) { while (n--) a = a >> 1 | (b & 1) << 31; return a; }", {how}).said, std::string("a.c\n"));
+        // ECX alone is `this`, the rest on the stack
+        const Made method = made_of("#pragma aux m parm routine [ecx];\nint m(void *, int);\nint f(void *p) { return m(p, 5); }", {how});
+        CB_CHECK_EQ(method.said, std::string("a.c\n"));
+        CB_CHECK(has(method, {0x6A, 0x05}));
+    }
+    CB_CHECK(made_of("#pragma aux g parm [eax edx];\nint g(__int64);\nint f(void) { return g(1); }", {"/O2"}).said.find("C1001") != std::string::npos);
+});
+
+CB_TEST("front_lower_whole.numbers_and_based_of_32_bits", [] {
+    CB_CHECK_EQ(made_of("unsigned __int64 a = 0xFFULL; __int64 b = 5ll; int f[sizeof(1uLL) == 8 ? 1 : -1];", {"/O2"}).said, std::string("a.c\n"));
+    CB_CHECK(made_of("int a = 5lL;", {"/O2"}).said.find("C2059") != std::string::npos);
+    // (a segment's name is 16-bit C)
+    CB_CHECK(made_of("int __based(__segname(\"X\")) x = 5;", {"/O2"}).said.find("a.c(1) : error C2065: '__segname'") != std::string::npos);
+    CB_CHECK(made_of("int q; int __based(q) *p;", {"/O2"}).said.find("a.c(1) : error C2213: 'q'") != std::string::npos);
+    CB_CHECK_EQ(made_of("char *q; int __based(q) *p; int __based(void) *v; int f(void) { return *p; }", {"/O2"}).said, std::string("a.c\n"));
 });
