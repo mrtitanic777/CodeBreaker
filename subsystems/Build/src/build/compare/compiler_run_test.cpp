@@ -248,6 +248,32 @@ CB_TEST("compiler_run.a_constant_made_unsigned_is_divided_without_its_sign", [] 
     }
 });
 
+// (Open Watcom's generator compared the numbers without their conversions)
+CB_TEST("compiler_run.a_comparison_for_equality_keeps_the_sign_that_is_made_wider", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "int _far a_sign_between(void) { unsigned char a, b; x = y; a = b = (unsigned char)(y - 4); return a == (signed char)b; }\n"
+        "int _far not_equal(void) { unsigned char a, b; x = y; a = b = (unsigned char)(y - 4); return a != (signed char)b; }\n"
+        "int _far of_words(void) { unsigned a, b; x = y; a = b = (unsigned)(y - 4); return (long)a == (long)(int)b; }\n"
+        "int _far same_sign(void) { signed char a, b; x = y; a = b = (signed char)(y - 4); return a == (int)b; }\n"
+        "unsigned results[4] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = a_sign_between();\n"
+        "    results[1] = not_equal();\n"
+        "    results[2] = of_words();\n"
+        "    results[3] = same_sign();\n"
+        "}\n";
+    program.calls = {"a_sign_between()", "not_equal()", "of_words()", "same_sign()"};
+    const std::vector<std::uint16_t> right{0, 1, 0, 1};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

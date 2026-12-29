@@ -164,3 +164,10 @@ CB_TEST("build.x86cc.the_rest_of_a_constant_made_signed_is_that_of_the_signed_nu
     if (!x86cc::available()) return;
     CB_CHECK(holds(compiled32("signed-rest", "int f(void) { unsigned a = 4294967041U; int b = -100; return (int)a % b; }\n"), {0xB8, 0xC9, 0xFF, 0xFF, 0xFF}));   // mov eax,-55
 });
+
+// (cmp al,dl: the sign that b gets was left out)
+CB_TEST("build.x86cc.a_comparison_for_equality_keeps_the_sign_that_is_made_wider", [] {
+    if (!x86cc::available()) return;
+    CB_CHECK(holds(compiled32("equal", "int f(unsigned char a, unsigned char b) { return a == (signed char)b; }\n"), {0x0F, 0xBE}));       // movsx
+    CB_CHECK(!holds(compiled32("equal-same", "int f(signed char a, signed char b) { return a == b; }\n"), {0x0F, 0xBE}));   // still bytes
+});

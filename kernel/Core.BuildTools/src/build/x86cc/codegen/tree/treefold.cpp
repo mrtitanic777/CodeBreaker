@@ -1295,7 +1295,9 @@ static  tn      FindBase( tn tree, bool op_eq )
 {
     type_attr           child_attr;
     type_attr           this_attr;
+    bool                widened;
 
+    widened = false;
     for( ;; ) {
         if( tree->class_ != TN_UNARY )
             break;
@@ -1305,8 +1307,9 @@ static  tn      FindBase( tn tree, bool op_eq )
             break;
         child_attr = tree->u.left->tipe->attr;
         this_attr = tree->tipe->attr;
-        if( op_eq ) {
-            // if we are doing a EQ/NE comparison we can ignore sign changes
+        if( op_eq && !widened ) {
+            // if we are doing a EQ/NE comparison we can ignore sign changes,
+            // but not below a widening: what is widened there depends on the sign
             child_attr &= ~TYPE_SIGNED;
             this_attr  &= ~TYPE_SIGNED;
         } else if( (this_attr & TYPE_SIGNED) && tree->u.left->tipe->length < tree->tipe->length ) {
@@ -1316,6 +1319,8 @@ static  tn      FindBase( tn tree, bool op_eq )
         }
         if( child_attr != this_attr )
             break;
+        if( tree->u.left->tipe->length < tree->tipe->length )
+            widened = true;
         tree = tree->u.left;
     }
     return( tree );
