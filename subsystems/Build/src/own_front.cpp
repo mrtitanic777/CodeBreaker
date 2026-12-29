@@ -40,6 +40,14 @@ bool wanted() {
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
 
+void install_assembler() {
+    if (!wanted()) return;
+    auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
+        return tool_calls::run("x86masm", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
+    };
+    tool_calls::install("CB_WASM", {{"wasm.exe", run}, {"wasm", run}});
+}
+
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
 std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {

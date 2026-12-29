@@ -115,6 +115,7 @@ Set them the same way in the runs you compare.
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
+| `CB_WASM` | text | With CB_OWN_FRONT, set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker |
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WINCOMPILER` | flag | 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER_OD` | flag | with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od |

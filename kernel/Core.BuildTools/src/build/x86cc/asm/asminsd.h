@@ -35,7 +35,9 @@
 #define ins(tok,op1,byte1_info,op2,op3,op_dir,rm_info,wds,opcode,rm_byte,cpu,prefix) \
                 {tok,prefix,byte1_info,rm_info,wds,op3,op_dir,cpu,op1,op2,opcode,rm_byte},
 
+#ifndef insa    /* (the rows of the assembler of files alone: build/x86masm defines it) */
     #define insa(tok,op1,byte1_info,op2,op3,op_dir,rm_info,wds,opcode,rm_byte,cpu,prefix)
+#endif
 
 const asm_ins   ASMI86FAR AsmOpTable[] = {
 

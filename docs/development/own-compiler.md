@@ -224,7 +224,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler and resource compiler.
+Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still start its resource compiler.
 
 ## How it works
 
@@ -241,6 +241,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `shorten`: gives the complete one's code registers. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
+| `x86masm` | Open Watcom's assembler for files ([compiler tools](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files)) |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
 

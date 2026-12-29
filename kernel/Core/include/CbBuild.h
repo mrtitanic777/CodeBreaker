@@ -169,7 +169,9 @@ CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 #define CB_LINKER_OWN_32 ((uint32_t)32)
 #define CB_LIBRARIAN_OWN_16 ((uint32_t)116)
 #define CB_LIBRARIAN_OWN_32 ((uint32_t)132)
-/* One run of the tool CB_LINKER_OWN_* or CB_LIBRARIAN_OWN_*. */
+/* OpenWatcom's assembler (wasm), with its arguments; its exit code is the number of errors. It takes `files` and `wrote`. */
+#define CB_ASSEMBLER_X86 ((uint32_t)86)
+/* One run of the tool CB_LINKER_OWN_*, CB_LIBRARIAN_OWN_* or CB_ASSEMBLER_X86. */
 CB_API CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run);
 
 /* The assembler reads and writes no file itself: a run is wholly in memory. */
