@@ -403,6 +403,17 @@ symbol *SymOpNWPfx(Link& link,  sym_flags symop, const char *name, size_t length
 static void SetSymAlias(Link& link,  symbol *sym, const char *target, size_t targetlen )
 /**************************************************************************/
 {
+    if( link.OnlyComdats && (sym->info & SYM_DEFINED) == 0 && ( sym->p.edges != nullptr || (sym->info & SYM_1_DCE_REF) ) ) {
+        /*
+         * CodeBreaker: whoever refers to it refers to the other one
+         */
+        symbol *other = SymOp(link,  ST_FIND, target, targetlen );
+
+        CleanStripInfo( sym );
+        if( other != nullptr && other != sym ) {
+            DataRef(link,  other );
+        }
+    }
     SET_SYM_TYPE( sym, SYM_ALIAS );
     sym->p.alias.u.ptr = MemToStringSafe(link,  target, targetlen );
     sym->u.aliaslen = targetlen;
@@ -632,7 +643,10 @@ void ReportMultiple(Link& link,  symbol *sym, const char *name, size_t len )
         lev = MILD_ERR;
         link.LinkState |= LS_UNDEFED_SYM_ERROR;
     }
-    if( (*CmpNRtn)( sym->name.u.ptr, name, len + 1 ) == 0 ) {
+    if( link.OneDefinition && sym->mod != nullptr && sym->mod->u1.source != nullptr ) {
+        const std::string   first = std::string( sym->mod->u1.source->infile->name.u.ptr ) + "(" + sym->mod->name.u.ptr + ")";
+        LnkMsg(link,  LOC+lev+MSG_MULT_DEF_BY, "12", sym->name.u.ptr, first.c_str() );
+    } else if( (*CmpNRtn)( sym->name.u.ptr, name, len + 1 ) == 0 ) {
         LnkMsg(link,  LOC+lev+MSG_MULT_DEF, "S", sym );
     } else {
         LnkMsg(link,  LOC+lev+MSG_MULT_DEF_BY, "12", sym->name.u.ptr, name );

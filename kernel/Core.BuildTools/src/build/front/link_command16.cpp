@@ -151,7 +151,7 @@ public:
         out_.is_one_segment = is_tiny;
 
         std::vector<std::string> d;
-        d.push_back("option quiet, caseexact, nodefaultlibs, likelink" + std::string(translates_ || is_tiny ? "" : ", nofarcalls"));
+        d.push_back("option quiet, caseexact, nodefaultlibs, noredefsok, likelink" + std::string(translates_ || is_tiny ? "" : ", nofarcalls"));
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {

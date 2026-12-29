@@ -56,6 +56,8 @@ struct Link {
     char           * LibPath;   /* LIB environment path                     */
     linkflag LinkFlags;   /* flags to indicate presence of parms      */
     bool LikeLink = false;   /* CodeBreaker: see OPTION LIKELINK */
+    bool OnlyComdats = false;   /* CodeBreaker: see OPTION UNUSEDCOMDATS */
+    bool OneDefinition = false; /* CodeBreaker: see OPTION ONEDEFINITION */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */
     FILE           * MapFile;   /* handle of map file                       */

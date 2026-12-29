@@ -752,6 +752,20 @@ bool ProcModTrace(Link& link) {
     return process_list(link, AddModTrace, Want::file_name);
 }
 
+// CodeBreaker: a COMDAT that nothing refers to is left out, as LINK does it without /OPT:NOREF; whatever is not in one stays. (OPTION ELIMINATE asks that of all
+// code and of no data.)
+bool ProcUnusedComdats(Link& link) {
+    link.LinkFlags |= LF_STRIP_CODE;
+    link.OnlyComdats = true;
+    return true;
+}
+
+// CodeBreaker: a name defined twice is said with the module that had it first, and said as well of functions in COMDATs that may be there only once.
+bool ProcOneDefinition(Link& link) {
+    link.OneDefinition = true;
+    return true;
+}
+
 // CodeBreaker: the modules that are needed of a library come in the order they have in it, as LINK takes them, not in that of the names that are missing: the
 // pieces of a segment that Microsoft's C library is started with count on it. And pieces of a segment that lie over each other (COMMON) all put their data there,
 // not the first one alone; and every offset in a .com file is one in its only group.
@@ -1307,6 +1321,8 @@ constexpr Entry MainOptions[] = {
     {"ELiminate", ProcEliminate, MK_ALL},
     {"FARcalls", ProcFarCalls, MK_ALL},
     {"LIKELink", ProcLikeLink, MK_ALL},
+    {"UNUSEDcomdats", ProcUnusedComdats, MK_PE},
+    {"ONEDefinition", ProcOneDefinition, MK_PE},
     {"MAXErrors", ProcMaxErrors, MK_ALL},
     {"NOCASEexact", ProcNoCaseExact, MK_ALL},
     {"NOCAChe", ProcNoCache, MK_ALL},

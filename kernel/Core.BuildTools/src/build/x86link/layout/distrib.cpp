@@ -36,6 +36,7 @@
 #include "build/x86link/symbols/objpass1.h"
 #include "build/x86link/symbols/objpass2.h"
 #include "build/x86link/objects/objfree.h"
+#include "build/x86link/objects/objstrip.h"
 #include "build/x86link/symbols/wcomdef.h"
 #include "build/x86link/layout/overlays.h"
 #include "build/x86link/base/ring.h"
@@ -183,6 +184,10 @@ static void MarkDead(Link& link,  void *_seg )
     if( seg->isdead )
         return;
 
+    if( link.OnlyComdats ) {
+        seg->isdead = MayBeLeftOut( link, seg );
+        return;
+    }
     if( seg->iscode ) {
         seg->isdead = true;
     } else {

@@ -108,6 +108,47 @@ CB_TEST("front_link.what_is_missing_is_said", [] {
     f.run({"/Zl", "a.c"}, 2, Bits::Sixteen);
 });
 
+// (measured with LINK 2.50: with /Gy what nothing refers to is left out, and what only such a function refers to; /DEBUG keeps it unless /OPT:REF is said)
+CB_TEST("front_link.functions_nobody_calls_are_left_out", [] {
+    const Folder f("unused");
+    f.write("a.c", "int leaf(void) { return 0x12345671; }\nint root(void) { return leaf() + 0x12345672; }\nint by_data(void) { return 0x12345673; }\nint (*table[2])(void) = {by_data, 0};\n"
+                   "static int called(void) { return 0x12345674; }\nint again(int k) { return k ? again(k - 1) : 0x12345675; }\nint exported(void) { return 0x12345676; }\nint start(void) { return called(); }\n");
+    const auto kept = [&](std::vector<std::string> more) {
+        std::vector<std::string> all = {"/Zl", "/Gy", "/Od", "a.c", "/link", "/entry:start", "/subsystem:console", "/export:exported"};
+        all.insert(all.end(), more.begin(), more.end());
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        const std::string program = f.read("a.exe");
+        std::string out;
+        for (char n = 1; n <= 6; ++n)
+            if (program.find(std::string(1, static_cast<char>(0x70 + n)) + "\x56\x34\x12") != std::string::npos) out += static_cast<char>('0' + n);
+        return out;
+    };
+    CB_CHECK_EQ(kept({}), "346");
+    CB_CHECK_EQ(kept({"/OPT:REF"}), "346");
+    CB_CHECK_EQ(kept({"/OPT:NOREF"}), "123456");
+    CB_CHECK_EQ(kept({"/DEBUG"}), "123456");
+    CB_CHECK_EQ(kept({"/DEBUG", "/OPT:REF"}), "346");
+    CB_CHECK_EQ(kept({"/INCLUDE:_leaf"}), "1346");
+});
+
+CB_TEST("front_link.a_name_defined_twice_is_an_error", [] {
+    const Folder f("twice");
+    f.write("a.c", "int twice(void) { return 1; }\nint start(void) { return twice(); }\n");
+    f.write("b.c", "int twice(void) { return 2; }\n");
+    const std::string first = "a.c\nb.c\nb.obj : error LNK2005: _twice already defined in a.obj\na.exe : error LNK1169: one or more multiply defined symbols found\n";
+    CB_CHECK_EQ(f.run({"/Zl", "a.c", "b.c", "/link", "/entry:start", "/subsystem:console"}, 2), first);
+    CB_CHECK_EQ(f.run({"/Zl", "/Gy", "a.c", "b.c", "/link", "/entry:start", "/subsystem:console"}, 2), first);
+    CB_CHECK_EQ(f.run({"/Zl", "/Gy", "a.c", "b.c", "/link", "/entry:start", "/subsystem:console", "/OPT:NOREF"}, 2), first);
+    CB_CHECK(!f.has("a.exe"));
+    CB_CHECK_EQ(f.run({"/Zl", "a.c", "b.c", "/link", "/entry:start", "/subsystem:console", "/FORCE"}), std::string("a.c\nb.c\nb.obj : warning LNK4006: _twice already defined in a.obj; second definition ignored\n"));
+    CB_CHECK(f.has("a.exe"));
+    CB_CHECK_EQ(f.run({"/Zl", "a.obj", "a.obj", "/link", "/entry:start", "/subsystem:console"}), std::string("a.obj : warning LNK4042: object specified more than once; extras ignored\n"));
+    f.write("c.c", "int nowhere(void);\nint start(void) { return nowhere(); }\n");
+    CB_CHECK_EQ(f.run({"/Zl", "c.c", "/link", "/entry:start", "/subsystem:console"}, 2), std::string("c.c\nc.obj : error LNK2001: unresolved external symbol \"_nowhere\"\nc.exe : error LNK1120: 1 unresolved externals\n"));
+    const std::string both = f.run({"/Zl", "/AS", "a.c", "b.c"}, 2, Bits::Sixteen);
+    CB_CHECK(both.find("b.obj : error L2025: _twice : symbol defined more than once\n") != std::string::npos);
+});
+
 // (the numbers LINK 2.50 of Visual C++ 2.0 writes)
 CB_TEST("front_link.the_versions_in_a_program", [] {
     const Folder f("versions");
@@ -129,7 +170,6 @@ CB_TEST("front_link.numbers_are_asked_for", [] {
     CB_CHECK(f.read("b.obj").find("__fltused") == std::string::npos);
 });
 
-// A library for Windows 3.1, as LINK 5.60 makes it of the same definition file.
 // (measured with LINK 5.60: the numbers follow its table of names, not the order in which they are given)
 CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
     const Folder f("numbers16");
@@ -152,6 +192,7 @@ CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
     CB_CHECK_EQ(word(word(0x22) + 4) & 0x1050u, 0x1050u);     // (what the list does not say of a segment is as CODE says)
 });
 
+// A library for Windows 3.1, as LINK 5.60 makes it of the same definition file.
 CB_TEST("front_link.a_library_of_16_bits", [] {
     const Folder f("library16");
     f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");

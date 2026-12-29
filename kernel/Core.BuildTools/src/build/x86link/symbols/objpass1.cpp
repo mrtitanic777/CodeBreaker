@@ -1020,7 +1020,7 @@ void SetComdatSym(Link& link,  symbol *sym, segdata *sdata )
 /**********************************************/
 {
     if( link.LinkFlags & LF_STRIP_CODE ) {
-        if( sdata->iscode ) {
+        if( sdata->iscode || link.OnlyComdats ) {
             DefStripSym(link,  sym, sdata );
         }
     }
@@ -1038,6 +1038,9 @@ void DefineComdat(Link& link,  segdata *sdata, symbol *sym, offset value,
 {
     if( IS_SYM_REGULAR( sym )
       && (sym->info & SYM_DEFINED) ) {
+        if( link.OneDefinition && select == SYM_CDAT_SEL_NODUP ) {       // (CodeBreaker: as LINK)
+            ReportMultiple(link,  sym, sym->name.u.ptr, strlen( sym->name.u.ptr ) );
+        }
         AddCDatAltDef(link,  sdata, sym, data, select );
         sdata->isdead = true;
         return;
