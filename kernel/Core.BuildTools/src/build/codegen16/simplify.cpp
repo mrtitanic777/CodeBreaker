@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
 
+#include "build/codegen16/originals.hpp"
 #include "build/codegen16/step_pointers.hpp"
 #include "build/codegen16/string_loops.hpp"
 #include "build/codegen16/switches.hpp"
@@ -130,13 +132,14 @@ public:
         work_out();
         if (split_values(f_)) work_out();
         for (int n = 0; n < 10 && use_constants(); ++n) work_out();
+        for (int n = 0; f_.shortest && n < 10 && use_originals(f_); ++n) work_out();
         narrow_longs();
         number_before_call();
         use_at_once();
         test_results();
         part_tests();
         choose_numbers();
-        step_pointers(f_);
+        if (f_.steps_pointers) step_pointers(f_);
         count_times();
         over_jumps();
         returns_at_end();
@@ -611,8 +614,13 @@ private:
                     return one(n);
                 }
             }
-            return e;
+            return f_.shortest ? both_at_once(e) : e;
         case Op::MakeFar:   // (long)5 << 16
+            if (f_.shortest && e->a->op == Op::Load && e->b->op == Op::Load && size_of(e->b->type) == 2 && !e->a->is_volatile && !e->b->is_volatile && same_tree(*e->a->a, *moved(e->b->a, 2)) && !has_effect(*e->a->a)) {
+                Node* n = f_.make(Op::Load, e->type);   // (the halves of what is there whole)
+                n->a = e->b->a;
+                return n;
+            }
             if (is_constant(e->a) && is_constant(e->b) && e->type != Type::Far)
                 return f_.constant(e->type, static_cast<std::int32_t>(static_cast<std::uint32_t>(e->a->value) << 16 | (static_cast<std::uint32_t>(e->b->value) & 0xFFFF)));
             return e;
@@ -626,6 +634,38 @@ private:
         default:
             return is_binary(e->op) ? with_type(binary(e), type) : e;
         }
+    }
+
+    // The word that a test asks to be 0 or not, and which of them; null when it is another test.
+    static Node* asked_for_zero(Node* e, bool& zero) {
+        if (e->op == Op::Not) {
+            Node* const what = asked_for_zero(e->a, zero);
+            zero = !zero;
+            return what;
+        }
+        zero = false;
+        if (e->op == Op::Compare) {
+            if (!is_constant(e->b) || e->b->value != 0 || (e->relation != Relation::Equal && e->relation != Relation::NotEqual)) return nullptr;
+            zero = e->relation == Relation::Equal;
+            e = e->a;
+        }
+        return is_word(e->type) ? e : nullptr;
+    }
+    // `a == 0 && b == 0`: whether `a | b` is 0. What b is has to be there whatever a is.
+    Node* both_at_once(Node* e) {
+        bool first = false, second = false;
+        Node *const a = asked_for_zero(e->a, first), *const b = asked_for_zero(e->b, second);
+        const bool zero = e->op == Op::AndAnd;
+        if (!a || !b || first != zero || second != zero || has_effect(*a) || b->op != Op::Load || b->is_volatile) return e;
+        if (b->a->op != Op::LocalAddress && (b->a->op != Op::GlobalAddress || b->a->type == Type::Far)) return e;
+        Node* const both = f_.make(Op::Or, Type::U16);
+        both->a = convert(a, Type::U16);
+        both->b = convert(b, Type::U16);
+        Node* const n = f_.make(Op::Compare, e->type);
+        n->a = both;
+        n->b = f_.constant(Type::U16, 0);
+        n->relation = zero ? Relation::Equal : Relation::NotEqual;
+        return n;
     }
 
     Node* conversion(Node* e) {
@@ -667,6 +707,12 @@ private:
                 const Node* whole = a->a;
                 while (whole->op == Op::Cast && size_of(whole->a->type) == 4) whole = whole->a;
                 if (whole->op == Op::MakeFar && !has_effect(*whole->b)) return convert(whole->a, e->type);
+                if ((whole->op == Op::GlobalAddress || whole->op == Op::CodeAddress) && whole->type == Type::Far) {
+                    Node* n = f_.make(Op::SegmentOf, e->type);
+                    n->symbol = whole->symbol;
+                    n->of_code = whole->op == Op::CodeAddress;
+                    return n;
+                }
                 if (whole->op == Op::Load && !whole->is_volatile) {
                     Node* n = f_.make(Op::Load, e->type);
                     n->a = moved(whole->a, 2);
@@ -1428,6 +1474,12 @@ private:
         erase(back - 2);
         return true;
     }
+    // Whether what stands at `at` is the label, or a jump there.
+    bool goes_on_at(std::size_t at, int label) const {
+        for (; at < f_.body.size() && f_.body[at].kind == Step::Kind::Label; ++at)
+            if (f_.body[at].label == label) return true;
+        return at < f_.body.size() && f_.body[at].kind == Step::Kind::Jump && f_.body[at].label == label;
+    }
     void turn_loops() {
         std::vector<Step>& body = f_.body;
         for (std::size_t top = 0; top + 1 < body.size(); ++top) {
@@ -1441,6 +1493,14 @@ private:
             if (last != body.end() || back + 1 == body.end() || ((back + 1)->kind != Step::Kind::Label && (back + 1)->kind != Step::Kind::Jump)) continue;
             const bool leaves = std::any_of(back + 1, body.end(), [&](const Step& s) { return s.kind == Step::Kind::Label && s.label == test.label; });
             if (!leaves) continue;
+            if (!goes_on_at(static_cast<std::size_t>(back - body.begin()) + 1, test.label)) {   // (a case's code may have been moved behind the loop)
+                Step out;
+                out.kind = Step::Kind::Jump;
+                out.label = test.label;
+                body.insert(back + 1, out);
+                --top;   // (the same loop again)
+                continue;
+            }
             if (breaks_at_end(top, static_cast<std::size_t>(back - body.begin()), test.label)) continue;
             const int inside = f_.labels++;
             Step again = test;

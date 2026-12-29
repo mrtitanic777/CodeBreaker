@@ -1,0 +1,28 @@
+# /O1 /Gz
+real_add dd 44 24 0c dc 44 24 04 c2 10 00
+real_sub dd 44 24 04 dc 64 24 0c c2 10 00
+real_mul dd 44 24 04 dc 0d .. .. .. .. c2 08 00
+real_div dd 44 24 04 83 3d .. .. .. .. 00 75 06 dc 74 24 0c eb 0d ff 74 24 10 ff 74 24 10 e8 .. .. .. .. c2 10 00
+real_short d9 44 24 08 d8 4c 24 04 c2 08 00
+real_of db 44 24 04 83 ec 04 83 c4 04 c2 04 00
+real_to_int dd 44 24 04 e8 .. .. .. .. c2 08 00
+real_less dd 44 24 0c dc 5c 24 04 df e0 9e b8 01 00 00 00 77 02 33 c0 c2 10 00
+real_negate dd 44 24 04 d9 e0 c2 08 00
+real_set 8b 44 24 08 8b 4c 24 04 a3 .. .. .. .. 89 0d .. .. .. .. c2 08 00
+real_set_short dd 44 24 04 d9 1d .. .. .. .. c2 08 00
+real_call ff 74 24 08 ff 74 24 08 e8 .. .. .. .. dc 05 .. .. .. .. 83 c4 08 c2 08 00
+real_sum 55 33 c0 8b ec 83 ec 08 8b 4d 0c 89 45 f8 89 45 fc 3b c8 7e 11 dd 45 f8 8b 45 08 dc 00 83 c0 08 49 75 f8 dd 5d f8 dd 45 f8 8b e5 5d c2 08 00
+# /O2 /Gz
+real_add dd 44 24 0c dc 44 24 04 c2 10 00
+real_sub dd 44 24 04 dc 64 24 0c c2 10 00
+real_mul dd 44 24 04 dc 0d .. .. .. .. c2 08 00
+real_div dd 44 24 04 83 3d .. .. .. .. 00 75 06 dc 74 24 0c eb 0d ff 74 24 10 ff 74 24 10 e8 .. .. .. .. c2 10 00
+real_short d9 44 24 08 d8 4c 24 04 c2 08 00
+real_of db 44 24 04 83 ec 04 83 c4 04 c2 04 00
+real_to_int dd 44 24 04 e8 .. .. .. .. c2 08 00
+real_less dd 44 24 0c dc 5c 24 04 df e0 f6 c4 41 b8 01 00 00 00 74 02 33 c0 c2 10 00
+real_negate dd 44 24 04 d9 e0 c2 08 00
+real_set 8b 44 24 08 8b 4c 24 04 a3 .. .. .. .. 89 0d .. .. .. .. c2 08 00
+real_set_short dd 44 24 04 d9 1d .. .. .. .. c2 08 00
+real_call 8b 44 24 08 8b 4c 24 04 50 51 e8 .. .. .. .. dc 05 .. .. .. .. 83 c4 08 c2 08 00
+real_sum 8b 4c 24 08 83 ec 08 33 c0 89 44 24 00 3b c8 89 44 24 04 7e 14 dd 44 24 00 8b 44 24 0c dc 00 83 c0 08 49 75 f8 dd 5c 24 00 dd 44 24 00 83 c4 08 c2 08 00

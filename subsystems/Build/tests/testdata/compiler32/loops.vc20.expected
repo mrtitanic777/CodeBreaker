@@ -1,0 +1,42 @@
+# /O1 /Gz
+sum_to 33 c0 33 d2 8b 4c 24 04 3b c8 7e 07 03 c2 42 3b d1 7c f9 c2 04 00
+sum_array 33 c0 8b 4c 24 08 3b c8 7e 0c 8b 54 24 04 03 02 83 c2 04 49 75 f8 c2 08 00
+sum_pointer 56 33 c0 8b 74 24 0c 8b ce 4e 85 c9 74 10 8b 54 24 08 03 02 8b ce 83 c2 04 4e 85 c9 75 f4 5e c2 08 00
+sum_table 33 c0 b9 .. .. .. .. 03 01 83 c1 04 81 f9 .. .. .. .. 72 f3 c3
+clear_table 57 33 c0 bf .. .. .. .. b9 14 00 00 00 f3 ab 5f c3
+fill_array 8b 4c 24 08 57 85 c9 7e 0a 8b 7c 24 08 8b 44 24 10 f3 ab 5f c2 0c 00
+copy_array 8b 44 24 0c 56 85 c0 7e 15 8b 54 24 0c 8b 4c 24 08 8b 32 83 c2 04 89 31 83 c1 04 48 75 f3 5e c2 0c 00
+find_value 56 33 c0 8b 4c 24 0c 3b c8 7e 14 8b 74 24 08 8b 54 24 10 39 16 74 0d 83 c6 04 40 3b c8 7f f4 b8 ff ff ff ff 5e c2 0c 00
+count_bits 33 c0 8b 4c 24 04 3b c8 74 0d 8b d1 d1 e9 83 e2 01 03 c2 85 c9 75 f3 c2 04 00
+call_times 56 57 33 ff 8b 74 24 0c 3b f7 7e 0b 57 e8 .. .. .. .. 47 3b f7 7f f5 5f 5e c2 04 00
+call_down 56 8b 74 24 08 56 e8 .. .. .. .. 4e 75 f7 5e c2 04 00
+greatest_divisor 8b 4c 24 08 8b 44 24 04 85 c9 74 0b 99 f7 f9 8b c1 85 d2 8b ca 75 f5 c2 08 00
+length_of 33 c0 8b 54 24 04 8b ca 42 38 01 74 09 40 8b ca 42 80 39 00 75 f7 c2 04 00
+copy_text 8b 44 24 04 53 8b 4c 24 0c 8b d0 8a 19 40 41 88 1a 84 db 75 f4 5b c2 08 00
+nested_sum 53 33 c0 56 33 db 8b 74 24 0c 57 3b f0 7e 18 8b 7c 24 14 85 ff 7e 0b 33 d2 8b cf 03 c2 03 d3 49 75 f9 43 3b f3 7f ec 5f 5e 5b c2 08 00
+factorial b8 01 00 00 00 8b 4c 24 04 3b c8 7e 09 0f af c1 49 83 f9 01 7f f7 c2 04 00
+upper_case 8b 44 24 04 80 38 00 74 17 8a 08 80 f9 61 7c 0a 80 f9 7a 7f 05 80 e9 20 88 08 40 80 38 00 75 e9 c2 04 00
+until_found 56 33 f6 56 e8 .. .. .. .. 85 c0 75 0b 46 56 e8 .. .. .. .. 85 c0 74 f5 8b c6 5e c3
+compare_text 8b 44 24 04 8b 4c 24 08 80 38 00 74 0d 8a 10 38 11 75 07 40 41 80 38 00 75 f3 0f be 00 0f be 09 2b c1 c2 08 00
+skip_some 56 33 c0 8b 54 24 0c 3b d0 7e 12 8b 74 24 08 8b 0e 85 c9 7c 02 03 c1 83 c6 04 4a 75 f2 5e c2 08 00
+# /O2 /Gz
+sum_to 33 c0 33 d2 8b 4c 24 04 3b c8 7e 07 03 c2 42 3b d1 7c f9 c2 04 00
+sum_array 33 c0 8b 4c 24 08 3b c8 7e 0c 8b 54 24 04 03 02 83 c2 04 49 75 f8 c2 08 00
+sum_pointer 56 33 c0 8b 74 24 0c 8b ce 4e 85 c9 74 10 8b 4c 24 08 03 01 83 c1 04 8b d6 4e 85 d2 75 f4 5e c2 08 00
+sum_table 33 c0 b9 .. .. .. .. 03 01 83 c1 04 81 f9 .. .. .. .. 72 f3 c3
+clear_table 57 33 c0 bf .. .. .. .. b9 14 00 00 00 f3 ab 5f c3
+fill_array 8b 4c 24 08 57 85 c9 7e 0a 8b 7c 24 08 8b 44 24 10 f3 ab 5f c2 0c 00
+copy_array 8b 44 24 0c 56 85 c0 7e 15 8b 54 24 0c 8b 4c 24 08 8b 32 83 c2 04 89 31 83 c1 04 48 75 f3 5e c2 0c 00
+find_value 56 33 c0 8b 4c 24 0c 3b c8 7e 14 8b 74 24 08 8b 54 24 10 39 16 74 0d 83 c6 04 40 3b c1 7c f4 b8 ff ff ff ff 5e c2 0c 00
+count_bits 33 c0 8b 4c 24 04 3b c8 74 0e 8b d1 c1 e9 01 83 e2 01 03 c2 85 c9 75 f2 c2 04 00
+call_times 56 57 33 ff 8b 74 24 0c 3b f7 7e 0b 57 e8 .. .. .. .. 47 3b fe 7c f5 5f 5e c2 04 00
+call_down 56 8b 74 24 08 56 e8 .. .. .. .. 4e 75 f7 5e c2 04 00
+greatest_divisor 8b 4c 24 08 8b 44 24 04 85 c9 74 0e 99 f7 f9 8b c1 85 d2 8b ca 75 f5 c2 08 00 c2 08 00
+length_of 33 c0 8b 54 24 04 8b ca 42 38 01 74 09 40 8b ca 42 80 39 00 75 f7 c2 04 00
+copy_text 8b 44 24 04 53 8b 4c 24 0c 8a 19 8b d0 40 41 88 1a 84 db 75 f4 5b c2 08 00
+nested_sum 53 33 c0 8b 4c 24 08 56 57 33 f6 3b c8 7e 18 8b 54 24 14 85 d2 7e 0b 33 db 8b fa 03 c3 03 de 4f 75 f9 46 3b f1 7c ec 5f 5e 5b c2 08 00
+factorial b8 01 00 00 00 8b 4c 24 04 3b c8 7e 09 0f af c1 49 83 f9 01 7f f7 c2 04 00
+upper_case 8b 44 24 04 80 38 00 74 17 8a 08 80 f9 61 7c 0a 80 f9 7a 7f 05 80 e9 20 88 08 40 80 38 00 75 e9 c2 04 00
+until_found 56 33 f6 56 e8 .. .. .. .. 85 c0 75 0b 46 56 e8 .. .. .. .. 85 c0 74 f5 8b c6 5e c3
+compare_text 8b 44 24 04 8b 4c 24 08 80 38 00 74 18 8a 10 38 11 75 12 40 41 80 38 00 75 f3 0f be 00 0f be 09 2b c1 c2 08 00 0f be 00 0f be 09 2b c1 c2 08 00
+skip_some 56 33 c0 8b 54 24 0c 3b d0 7e 12 8b 74 24 08 8b 0e 85 c9 7c 02 03 c1 83 c6 04 4a 75 f2 5e c2 08 00

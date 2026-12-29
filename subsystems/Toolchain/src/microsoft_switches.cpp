@@ -6,13 +6,21 @@
 
 namespace cb::toolchain {
 
+bool has_own_stack_segment(std::string_view microsoft_switches) {
+    for (const std::string_view word : text::split_ws(microsoft_switches))
+        if (word.size() == 4 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && (word[3] == 'w' || word[3] == 'u')) return true;
+    return false;
+}
+
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW; no __WATCOMC__: headers ask it for what Microsoft C has a word for, such as _fastcall)
-    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
+    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
         if (f.starts_with('A')) {
-            out.push_back(f == "AS" ? "-ms" : f == "AM" ? "-mm" : f == "AC" ? "-mc" : f == "AL" ? "-ml" : "-mm");
+            const std::string_view model = f.substr(0, 2);
+            out.push_back(model == "AS" ? "-ms" : model == "AM" ? "-mm" : model == "AC" ? "-mc" : model == "AL" ? "-ml" : "-mm");
+            if (has_own_stack_segment(word)) out.push_back("-zu");
         } else if (f.starts_with('G')) {
             for (const char c : f.substr(1)) {
                 if (c == '2') out.push_back("-2");
@@ -26,9 +34,26 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             const bool has_x = opts.find('x') != std::string_view::npos;
             out.push_back(opts == "d" ? "-od" : has_x ? "-obmilr" : "-o" + std::string(opts));
             if (has_x && opts.find('s') != std::string_view::npos) out.push_back("-os");
+            if (has_x && opts.find('h') != std::string_view::npos) out.push_back("-oh");   // (no switch of Microsoft's: code shorter than its compiler makes)
             if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
     }
+    return out;
+}
+
+std::vector<std::string> compiler_arguments_32(std::string_view microsoft_switches) {
+    std::vector<std::string> out = {"-bt=nt", "-zq", "-w0", "-zl", "-eoc", "-3s", "-j", "-ei", "-zastd=c99"};
+    std::string_view convention = "-ecc";
+    for (const std::string_view word : text::split_ws(microsoft_switches)) {
+        const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
+        if (f == "Gz") convention = "-ecd";
+        else if (f == "Gr") convention = "-ecf";
+        else if (f == "Gs" || f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-s");
+        if (f == "Od") out.emplace_back("-od");
+        // (not -os for /O1: it reaches the arguments through EBP, which Visual C++ does not)
+        else if (f == "O1" || f == "O2" || f.starts_with("Ox")) out.emplace_back("-oilr");
+    }
+    out.emplace_back(convention);
     return out;
 }
 

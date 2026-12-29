@@ -766,7 +766,7 @@ target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
 add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp)
 cb_apply_flags(cb_build_compare)
-target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_core)
+target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_symbols cb_core)
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_test.cpp")
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)

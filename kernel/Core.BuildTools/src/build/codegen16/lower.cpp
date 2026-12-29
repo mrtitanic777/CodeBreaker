@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <bit>
+#include <deque>
 #include <format>
 #include <optional>
 #include <span>
 #include <utility>
 
 #include "build/codegen16/long_routines.hpp"
+#include "build/codegen16/long_shifts.hpp"
 #include "build/codegen16/simplify.hpp"
 #include "build/codegen16/switches.hpp"
 
@@ -224,6 +226,21 @@ private:
         return fresh(e, like, allowed).reg;
     }
 
+    // The far pointer in memory whose segment this is and whose offset is one of the terms, which goes; null when none is.
+    const Node* whole_pointer(const Node& segment, std::vector<const Node*>& terms) {
+        const Node& high = without_cast(segment);
+        if (high.op != Op::Load || high.a->op != Op::LocalAddress || register_at(*high.a)) return nullptr;
+        const auto it = std::ranges::find_if(terms, [&](const Node* t) {
+            const Node& low = without_cast(*t);
+            return low.op == Op::Load && low.a->op == Op::LocalAddress && low.a->local == high.a->local && low.a->value + 2 == high.a->value && !low.is_volatile && !high.is_volatile;
+        });
+        if (it == terms.end()) return nullptr;
+        Node& whole = made_.emplace_back(without_cast(**it));
+        whole.type = Type::Far;
+        terms.erase(it);
+        return &whole;
+    }
+
     // The memory at an address. What it needs is worked out here; it is used by the very next instructions, for ES is not kept.
     Operand place(const Node& address, bool is_volatile = false) {
         Parts p;
@@ -233,6 +250,7 @@ private:
         m.is_volatile = is_volatile;
         const Node* base = p.far_base;
         const Node* segment = nullptr;
+        if (f_.shortest && base && base->op == Op::Cast && base->a->op == Op::MakeFar) base = base->a;
         if (base && base->op == Op::MakeFar) {
             segment = base->a;
             Parts inner;
@@ -243,6 +261,10 @@ private:
             p.value += inner.value;
             p.terms.insert(p.terms.end(), inner.terms.begin(), inner.terms.end());
             base = nullptr;
+            if (const Node* whole = f_.shortest && p.local < 0 ? whole_pointer(*segment, p.terms) : nullptr) {
+                base = whole;
+                segment = nullptr;
+            }
         } else if (base && base->op == Op::GlobalAddress) {
             if (p.symbol) throw NotYet("two names in an address");
             p.symbol = base->symbol;
@@ -376,7 +398,9 @@ private:
         case Op::GlobalAddress: case Op::CodeAddress:
             if (e.type != Type::Far) return address_of(e.symbol, e.value);
             break;
-        case Op::SegmentOf: return segment_of(e.symbol);
+        case Op::SegmentOf:
+            if (e.of_code && !f_.shortest) return fresh(e, DX);   // (a function's segment is loaded, a variable's is a number)
+            return segment_of(e.symbol);
         case Op::Load:
             if (const auto r = register_at(*e.a)) {
                 if (size == 1) {
@@ -426,8 +450,11 @@ private:
                 return in(t);
             }
             return copy(value(e));
-        case Op::GlobalAddress: case Op::CodeAddress: case Op::SegmentOf: case Op::Load: return copy(value(e));
+        case Op::SegmentOf: return copy(segment_of(e.symbol));
+        case Op::GlobalAddress: case Op::CodeAddress: case Op::Load: return copy(value(e));
         case Op::LocalAddress: {
+            // (what is in the frame would be an old value, and a near pointer reaches it only where DS is the stack's segment)
+            if (register_at(e)) throw NotYet("the address of a local in a register");
             const Reg t = temp(allowed, like);
             emit(Mop::Lea, 2, in(t), local(e.local, e.value));
             return in(t);
@@ -1281,19 +1308,19 @@ private:
         const int past = new_label();
         const Relation s = turned ? swapped(r) : r;
         if (s == Relation::Equal || s == Relation::NotEqual) {
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             jump_if(Condition::NotEqual, s == Relation::Equal ? past : label);
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             jump_if(condition_of(s, false), label);
         } else {
             const bool less = s == Relation::Less || s == Relation::LessEqual;
-            emit(Mop::Cmp, 2, x.high, y.high);
+            emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             if (number && !with_sign && high_word(b.value) == 0) jump_if(Condition::NotEqual, less ? past : label);   // (nothing is below 0)
             else {
                 jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
                 jump_if(condition_of(less ? Relation::Greater : Relation::Less, with_sign), past);
             }
-            emit(Mop::Cmp, 2, x.low, y.low);
+            emit(Mop::Cmp, 2, x.low, y.low).of_halves = true;
             Condition c = condition_of(s, false);
             if (number && low_word(b.value) == 0) c = c == Condition::Above ? Condition::NotEqual : c == Condition::BelowEqual ? Condition::Equal : c;
             jump_if(c, label);
@@ -1417,6 +1444,7 @@ private:
             push(second ? *e.b : *e.a);
             push(second ? *e.a : *e.b);
             call_routine(LongForm::Values, operator_of(e.op, e.type), 0);
+            out_.code.back().without_sign = !is_signed(e.type);
             return copy({in(AX), in(DX)});
         }
         case Op::Shl: case Op::Shr: {
@@ -1427,7 +1455,7 @@ private:
                 if (n < 16) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     emit(Mop::Mov, 2, in(DX), p.high);
-                    shift_by(n, left, with_sign);
+                    write(shifted_by(n, left, with_sign));
                 } else if (left) {
                     emit(Mop::Mov, 2, in(AX), p.low);
                     if (n == 17) emit(Mop::Add, 2, in(AX), in(AX));
@@ -1462,7 +1490,8 @@ private:
                 if (ready) emit(Mop::Mov, size_of(e.b->type) == 1 ? 1 : 2, in(CX, size_of(e.b->type) == 1 ? Operand::Part::Low : Operand::Part::Word), count).whole = true;
                 else count_in_cl(*e.b);
                 if (!f_.favour_size) {
-                    shift_by_cl(left, with_sign);
+                    const int again = new_label(), end = new_label();
+                    write(shifted_by_cl(left, with_sign, again, end));
                     return copy({in(AX), in(DX)});
                 }
                 call_routine(LongForm::Values, operator_of(e.op, e.type), static_cast<RegSet>(bit(AX) | bit(DX) | bit(CX)));
@@ -1522,74 +1551,7 @@ private:
         if (fits(*e.a, false) && fits(*e.b, false)) return Mop::Mul;
         return std::nullopt;
     }
-    // DX:AX shifted `n` times, 2 to 15.
-    void shift_by(int n, bool left, bool with_sign) {
-        const Operand ax = in(AX), dx = in(DX), al = in(AX, Operand::Part::Low), ah = in(AX, Operand::Part::High), dl = in(DX, Operand::Part::Low), dh = in(DX, Operand::Part::High);
-        if (n >= 12 && (left || !with_sign)) {   // the other way round, through the carry, and the halves exchanged
-            if (left) emit(Mop::Shr, 2, dx, immediate(1));
-            else emit(Mop::Add, 2, ax, ax);
-            for (int i = n; i < 16; ++i) {
-                if (left) {
-                    emit(Mop::Rcr, 2, ax, immediate(1));
-                    emit(Mop::Rcr, 2, dx, immediate(1));
-                } else {
-                    emit(Mop::Adc, 2, dx, dx);
-                    emit(Mop::Adc, 2, ax, ax);
-                }
-            }
-            emit(Mop::Xchg, 2, ax, dx);
-            emit(Mop::And, 2, left ? ax : dx, immediate(left ? low_word(0xFFFF << n) : 0xFFFF >> n));
-            return;
-        }
-        if (n >= 8) {   // by bytes first
-            if (left) {
-                emit(Mop::Mov, 1, dh, dl);
-                emit(Mop::Mov, 1, dl, ah);
-                emit(Mop::Mov, 1, ah, al);
-                emit(Mop::Sub, 1, al, al);
-            } else {
-                emit(Mop::Mov, 1, al, ah);
-                emit(Mop::Mov, 1, ah, dl);
-                emit(Mop::Mov, 1, dl, dh);
-                if (with_sign) {
-                    emit(Mop::Add, 1, dh, dh);
-                    emit(Mop::Sbb, 1, dh, dh);
-                } else emit(Mop::Sub, 1, dh, dh);
-            }
-            n -= 8;
-        }
-        for (; n > 0; --n) {
-            if (left) {
-                emit(Mop::Add, 2, ax, ax);
-                emit(Mop::Adc, 2, dx, dx);
-            } else {
-                emit(with_sign ? Mop::Sar : Mop::Shr, 2, dx, immediate(1));
-                emit(Mop::Rcr, 2, ax, immediate(1));
-            }
-        }
-    }
-    // DX:AX shifted CL times, one at a time.
-    void shift_by_cl(bool left, bool with_sign) {
-        const int again = new_label(), end = new_label();
-        const Operand count = in(CX, Operand::Part::Low);
-        emit(Mop::Or, 1, count, count);
-        Ins& none = emit(Mop::JumpIf, 0);
-        none.condition = Condition::Equal;
-        none.label = end;
-        put_label(again);
-        if (left) {
-            emit(Mop::Add, 2, in(AX), in(AX));
-            emit(Mop::Adc, 2, in(DX), in(DX));
-        } else {
-            emit(with_sign ? Mop::Sar : Mop::Shr, 2, in(DX), immediate(1));
-            emit(Mop::Rcr, 2, in(AX), immediate(1));
-        }
-        emit(Mop::Dec, 1, count);
-        Ins& more = emit(Mop::JumpIf, 0);
-        more.condition = Condition::NotEqual;
-        more.label = again;
-        put_label(end);
-    }
+    void write(const std::vector<Ins>& code) { out_.code.insert(out_.code.end(), code.begin(), code.end()); }
     static LongOperator operator_of(Op op, Type type) {
         const bool with_sign = is_signed(type);
         switch (op) {
@@ -1745,6 +1707,9 @@ private:
         return std::any_of(e.arguments.begin(), e.arguments.end(), [&](const Node* k) { return mentions(*k, local); });
     }
 
+    // What `a = b = c` puts in all of them.
+    static const Node& last_value(const Node& e) { return e.op == Op::Assign ? last_value(*e.b) : e; }
+
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
             Pair v;
@@ -1758,16 +1723,21 @@ private:
                 v.high = from->a->op == Op::SegmentRegister ? in(static_cast<Reg>(from->a->value)) : value_is_number(*from->a) ? value(*from->a) : in_a_register(*from->a, is_variable(*from->b) ? AX : DX);
             } else if (numbered) v = {immediate(low_word(from->b->value)), value(*from->a->a)};
             else if (from->op == Op::Cast && !is_signed(from->a->type) && is_variable(*from->a)) v = {value(*from->a), immediate(0)};
-            else v = fresh_pair(*e.b);
+            else if (e.b->op == Op::Assign && !e.b->is_volatile && last_value(*e.b).op == Op::Constant && last_value(*e.b).value == 0) {
+                change_pair(*e.b, true);
+                v = {immediate(0), immediate(0)};
+            } else v = fresh_pair(*e.b);
             if (const auto halves = pair_at(*e.a)) {
-                emit(Mop::Mov, 2, halves->low, v.low);
-                emit(Mop::Mov, 2, halves->high, v.high);
+                const bool numbers = v.low.is_constant() && v.high.is_constant();
+                emit(Mop::Mov, 2, halves->low, v.low).of_halves = numbers;
+                emit(Mop::Mov, 2, halves->high, v.high).of_halves = numbers;
                 return *halves;
             }
-            if (e.b->op == Op::Constant && e.b->value == 0) {   // from the high half down
+            const bool nothing = v.low.is_constant() && v.high.is_constant() && v.low.value == 0 && v.high.value == 0;
+            if (nothing && (e.b->op == Op::Constant || e.b->op == Op::Assign) && !steps_old(*e.a)) {   // from the high half down
+                const Operand m = place(*e.a, e.is_volatile);
                 const Reg t = temp(kWords, AX);
                 emit(Mop::Sub, 2, in(t), in(t));
-                const Operand m = place(*e.a, e.is_volatile);
                 emit(Mop::Mov, 2, further(m, 2), in(t));
                 emit(Mop::Mov, 2, m, in(t));
                 return v;
@@ -1777,8 +1747,9 @@ private:
             const std::size_t loaded = out_.code.size();
             const Operand m = place(*e.a, e.is_volatile);
             if (between) std::rotate(out_.code.begin() + static_cast<std::ptrdiff_t>(loaded) - 1, out_.code.begin() + static_cast<std::ptrdiff_t>(loaded), out_.code.end());
-            emit(Mop::Mov, 2, m, v.low);
-            emit(Mop::Mov, 2, further(m, 2), v.high);
+            const bool numbers = v.low.is_constant() && v.high.is_constant();
+            emit(Mop::Mov, 2, m, v.low).of_halves = numbers;
+            emit(Mop::Mov, 2, further(m, 2), v.high).of_halves = numbers;
             return v;
         }
         const bool far = e.type == Type::Far;
@@ -1786,7 +1757,7 @@ private:
         const bool number = e.b->op == Op::Constant;
         const bool shifts = e.binary == Op::Shl || e.binary == Op::Shr;
         if (!far && (e.binary == Op::Mul || e.binary == Op::Div || e.binary == Op::Mod || (shifts && !(number && e.b->value == 1)))) {
-            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && changed_by_routine(e)) {
+            if (!(wanted && e.old_value) && !(shifts && number && !f_.favour_size) && f_.processor < 3 && changed_by_routine(e)) {
                 if (!wanted) return {};
                 const Pair now = {in(temp(kWords, AX)), in(temp(kWords, DX))};   // (it gives the new value too)
                 emit(Mop::Mov, 2, now.low, in(AX));
@@ -1795,7 +1766,7 @@ private:
             }
             if (has_effect(*e.a) || (wanted && e.old_value)) throw NotYet("a change of 4 bytes by a routine, its value used");
             const int count = shifts && number ? e.b->value & 31 : 0;
-            if (!wanted && !f_.favour_size && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
+            if (!wanted && (!f_.favour_size || f_.processor >= 3) && !e.is_volatile && count >= 16 && !pair_at(*e.a) && (e.binary == Op::Shl || !is_signed(e.type)) && work(*e.a) == Work::None) {
                 // one half is made of the other, which is 0 then
                 const bool left = e.binary == Op::Shl;
                 const Operand t = in(temp(kWords, AX));
@@ -1926,7 +1897,8 @@ private:
             return 2;
         }
         if (size_of(e.type) != 2) throw NotYet("a record as an argument");
-        emit(Mop::Push, 2, e.op == Op::SegmentRegister ? in(static_cast<Reg>(e.value)) : value(e));
+        const Node& word = without_cast(e);
+        emit(Mop::Push, 2, word.op == Op::SegmentRegister ? in(static_cast<Reg>(word.value)) : value(e));
         return 2;
     }
 
@@ -2029,7 +2001,10 @@ private:
             if (!far) where = value(target);
             else if (!e.b) {
                 const Node& memory = target.op == Op::Cast ? *target.a : target;
-                where = place(*memory.a, memory.is_volatile);
+                if (const auto home = pair_at(*memory.a)) {   // (its offset is in a register: it goes beside its segment, for the call reads both from the frame)
+                    where = local(memory.a->local, 0);
+                    emit(Mop::Mov, 2, where, home->low);
+                } else where = place(*memory.a, memory.is_volatile);
             } else {   // (after the arguments, and the high word first)
                 Pair p = pair(target);
                 if (p.high.is_immediate()) {
@@ -2550,6 +2525,7 @@ private:
 
     const Function& f_;
     std::vector<Reg> home_;
+    std::deque<Node> made_;         // nodes that the function's tree has not
     bool at_bottom_ = false;        // in the test at a loop's end
     std::size_t rest_from_ = 0;     // where the search for a case goes on after it first gives up; 0: nowhere
     std::vector<bool> from_call_;   // the locals that a call gave their value in this straight piece of code

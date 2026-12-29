@@ -376,6 +376,7 @@ private:
             straight = straight && f_.body[s].kind == Step::Kind::Evaluate;
         }
         if (groups_.empty()) return;
+        f_.has_stepped = true;
         std::size_t first = 0;
         const std::optional<std::int32_t> from = start(first);
         std::vector<Step> before, steps;

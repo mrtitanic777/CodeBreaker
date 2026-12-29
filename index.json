@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25518,
-      "publicHeaderLines": 8462,
+      "lines": 25519,
+      "publicHeaderLines": 8463,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -640,8 +640,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1302,
-      "lines": 292333,
+      "files": 1306,
+      "lines": 293219,
       "publicHeaderLines": 430,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1181,9 +1181,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 241,
-      "lines": 41245,
-      "publicHeaderLines": 2713,
+      "files": 267,
+      "lines": 42316,
+      "publicHeaderLines": 2716,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1504,7 +1504,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30981,
+      "lines": 30985,
       "publicHeaderLines": 3401,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1978,8 +1978,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 9386,
-      "publicHeaderLines": 1810,
+      "lines": 9406,
+      "publicHeaderLines": 1814,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
     },
@@ -2431,7 +2431,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1667364,
+    "lines": 1669346,
     "exports": 112
   }
 }

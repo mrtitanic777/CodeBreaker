@@ -1688,11 +1688,28 @@ static std::optional<std::int64_t> forwards_by_its_shape(const NeDescription& d,
     return std::max<std::int64_t>(0, pop - 2 * added + 2 * taken);
 }
 
+// Where a far jump to a function of this module goes, when it is all there is at seg:off.
+static std::optional<SegOff> far_jump_on(const NeDescription& d, const Code16& code, std::int64_t off) {
+    if (off < 0 || off + 5 > code.size()) return std::nullopt;
+    const ByteView bytes = code.bytes().subspan(static_cast<std::size_t>(off), 5);
+    if (bytes[0] != 0xEA) return std::nullopt;
+    const std::int64_t to = bytes[1] | bytes[2] << 8, selector = bytes[3] | bytes[4] << 8;
+    if (selector >= kExternSelector) return std::nullopt;   // (another module's: not known here)
+    const SegOff w = where((selector << 16) | to);
+    return d.images.contains(w.seg) || d.segment_bytes.contains(w.seg) ? std::optional(w) : std::nullopt;
+}
+
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind) {
     if (const auto known = forwards_by_its_shape(d, seg, off, kind)) return known;
     if (kind != Distance::Far) return std::nullopt;
     const auto image = d.images.find(seg);
     const Code16& code = (image != d.images.end() && !image->second.empty()) ? d.relocated(seg) : d.loaded(seg);
+    // (a far jump to its body and no more takes off what the body does: LZEXPAND's 14:0224 and 14:022A go on to C functions that leave their argument to the
+    // caller, and were taken to remove it)
+    if (const auto to = far_jump_on(d, code, off)) {
+        const std::int64_t pop = returns(d.loaded(to->seg), to->off, 10000, Distance::Far).pops;
+        if (pop >= 0) return pop;
+    }
     if (popped_by_hand(code, off, kind)) return std::nullopt;   // (what it takes by hand is counted beside its return, not here)
     return taken_by_the_stack(code, off);
 }
@@ -2154,13 +2171,14 @@ std::optional<DriverService> driver_service(ByteView segment, std::size_t off) {
 }
 
 std::uint32_t byte_written_words(const Code16& code, std::int64_t off, bool far) {
+    constexpr std::int64_t kGlobal = -1;   // (a pointer of the module's own, no argument: a copy of one put there was read as a word on its way)
     const std::int64_t first = far ? 6 : 4;
     std::uint32_t bytes = 0, other = 0;
     bool framed = false;
     std::set<std::int64_t> seen;
     struct Way {
         std::int64_t at;
-        std::map<std::string, std::int64_t> holds;   // the offset registers ES goes with -> the argument word
+        std::map<std::string, std::int64_t> holds;   // the offset registers ES goes with -> the argument word, or kGlobal
     };
     std::vector<Way> work{{off, {}}};
     while (!work.empty()) {
@@ -2187,8 +2205,11 @@ std::uint32_t byte_written_words(const Code16& code, std::int64_t off, bool far)
                 } else if (register_name16(o.segment) == "es") {
                     const auto held = o.index == 0 ? holds.find(base) : holds.end();
                     if (held == holds.end()) return 0;   // (which pointer it is, not known here)
+                    if (held->second == kGlobal) continue;
                     const bool one = i.mn == "mov" && o.size == 1 && o.disp == 0 && &o == &i.operands[0];
                     (one ? bytes : other) |= 1u << held->second;
+                } else if (i.mn == "les" && o.base == 0 && o.index == 0) {   // (LZEXPAND's 6:0000 copies the byte from its buffer, `les bx, [52h]`)
+                    loaded = {register_name16(i.operands[0].reg), kGlobal};
                 }
             }
             if (i.in_group(kGroupCall)) holds.clear();

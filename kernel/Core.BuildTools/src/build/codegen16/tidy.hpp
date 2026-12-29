@@ -23,7 +23,8 @@ struct LocalFacts {
     std::vector<int> place;           // the local whose place in memory it has: its own number, but for one value of a variable that has several
 };
 
-void tidy(Body& body, const LocalFacts& locals, bool favour_size);
+// `joins`: two instructions on neighbouring words may become one of the 80386 (longs_of_386.hpp).
+void tidy(Body& body, const LocalFacts& locals, bool favour_size, bool joins);
 
 // How often each local is still read or written in memory, more for what is in a loop.
 std::vector<int> uses_in_memory(const Body& body, std::size_t locals);

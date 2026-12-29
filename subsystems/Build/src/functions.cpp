@@ -234,7 +234,7 @@ const std::vector<std::string>& cflags16() {
     static const std::vector<std::string> own = [] {
         // (not -bt=windows, which gives every far function the entry for Windows: in Microsoft's modules few have it, and those get -zW)
         std::vector<std::string> out = {"-bt=dos", "-d_WINDOWS", "-mm", "-ecd", "-zu", "-zc", "-zl", "-zq", "-w0", "-s", "-3", "-zfp", "-zgp", "-zastd=c99", "-e=20", "-j"};
-        for (const char* f : {"-zmsc", "-obmilr", "-os"}) out.emplace_back(f);
+        for (const char* f : {"-zmsc", "-obmilr", "-os", "-oh"}) out.emplace_back(f);
         return out;
     }();
     if (with_wincompiler()) return own;
