@@ -214,6 +214,19 @@ struct EffectBits {
 }  // namespace
 
 Effects effects_of(const Ins& ins) { return find_effects<Effects>(ins); }
+
+bool same_instruction(const Ins& x, const Ins& y) {
+    if (x.op != y.op || x.size != y.size || x.a != y.a || x.b != y.b) return false;   // (most differ here, before anything is copied)
+    if (x.code != y.code && (!x.code || !y.code || *x.code != *y.code)) return false;
+    const auto without_notes = [](Ins ins) {
+        ins.line = ins.block = 0;
+        ins.after_way_in = ins.begins_way_out = ins.at_entry = false;
+        ins.lazy = ins.of_variable = ins.of_halves = ins.of_long = false;
+        ins.code = nullptr;
+        return ins;
+    };
+    return without_notes(x) == without_notes(y);
+}
 RegisterBits register_bits_of(const Ins& ins) {
     const EffectBits e = find_effects<EffectBits>(ins);
     return {e.reads.bits, e.writes.bits};
