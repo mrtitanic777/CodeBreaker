@@ -241,7 +241,7 @@ private:
         return times_number(v, times, size);
     }
     Operand times_number(const Operand& v, std::int32_t times, int size) {
-        if (times < -1 && size == 4 && (!u_.favour_size || is_power(-times))) {
+        if (times < -1 && times != std::numeric_limits<std::int32_t>::min() && size == 4 && (!u_.favour_size || is_power(-times))) {
             const Operand positive = is_power(-times) || steps_of_product(0U - static_cast<std::uint32_t>(times)).size() != 0 ? times_number(v, -times, size) : Operand{};
             if (positive.is_register()) {
                 const Reg r = u_.make();
