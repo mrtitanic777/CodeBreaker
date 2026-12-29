@@ -85,7 +85,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
         build::functions::Texts texts;
         for (const auto& [name, text] : made.texts) texts[name] = text;
         build::functions::Build32Input input{.header = made.preamble, .texts = texts, .order = order, .outdir = work};
-        for (const std::string_view flag : decompile::c_text::cflags()) input.cflags.emplace_back(flag);
+        input.cflags = build::functions::cflags32();
         // where the functions the build lacks are jumped to: every function the module has, by the name the decompiler gives it
         const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
         std::set<std::string> imported;

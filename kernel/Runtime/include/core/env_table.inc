@@ -268,7 +268,7 @@
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
 {"CB_OWN_FRONT", F, R, "16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md)"},
-{"CB_WINCOMPILER", F, R, "16-bit builds: the functions' C is compiled by WinCompiler's own generator, as Microsoft C 8 would (docs/development/own-compiler.md)"},
+{"CB_WINCOMPILER", F, R, "16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
 {"CB_ASIDE", F, R, "Module build: bring back the older far-segment placement"},
 {"CB_JOIN_HOLES", T, R, "Module build: the places functions rebuilt from C leave side by side are one room in these segments (numbers, comma-separated, or on); without it only in a segment that would pass 64K"},
 {"CB_TIGHT_FRAME", T, R, "Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated)"},
