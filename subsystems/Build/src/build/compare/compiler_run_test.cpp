@@ -88,7 +88,7 @@ CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
         std::uint32_t seed;
         const char* switches;
     };
-    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"},
+    for (const Program& p : {Program{1486982, "/AS /G3s /Oxs"}, Program{1512307, "/AM /G2s /Oxs"}, Program{1526234, "/AS /G0 /Ox"}, Program{4000045, "/AM /G3s /Oxsh"}, Program{5308037, "/AMw /G3s /Oxsh"}, Program{3200276, "/AM /G2s /Oxsh"},
                              Program{4300163, "/AMw /G2s /Oxs"}, Program{5002421, "/AM /G2s /Oxs"}}) {
         const run::Verdict v = run::difference(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches);
         CB_CHECK_EQ(v.not_judged, "");
@@ -115,6 +115,25 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     // (not beside Open Watcom's: it pushes SI and DI before BP where /Gw is not asked for, and BP + 2 is then another place)
     const std::vector<std::uint16_t> right{34, 295, 19, 'x', 3, 42, 5, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
+// (5308037: Open Watcom's generator, which has the functions ours does not take, those with a huge variable too, worked out (unsigned)-1 % 11 with 64 bits)
+CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far of_int(void) { int v = -1; x = y; return (unsigned)v % 11; }\n"
+        "unsigned _far of_long(void) { long v = -1; x = y; return (unsigned)((unsigned long)v % 11); }\n"
+        "unsigned _far of_both(void) { int v = -1; x = y; return (unsigned)v % (unsigned)-3; }\n"
+        "int _far with_sign(void) { int v = -20; x = y; return v % 11; }\n"
+        "unsigned results[4] = { 1 };\nvoid _far start(void) {\n    results[0] = of_int();\n    results[1] = of_long();\n    results[2] = of_both();\n    results[3] = with_sign();\n}\n";
+    program.calls = {"of_int()", "of_long()", "of_both()", "with_sign()"};
+    const std::vector<std::uint16_t> right{8, 3, 2, 65527};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
         const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
