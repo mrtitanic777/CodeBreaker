@@ -11,6 +11,7 @@
 
 #include "build/codegen32/shorten.hpp"
 #include "build/codegen32/switches.hpp"
+#include "build/codegen32/whole_loops.hpp"
 
 namespace cb::build::codegen32::whole {
 
@@ -47,9 +48,12 @@ struct Pair {
 
 class Generator {
 public:
-    explicit Generator(Function& f) : f_(f), labels_(f.labels) {}
+    explicit Generator(Function& f) : f_(f) {}
 
     Result run(std::string* steps) {
+        is_shortened_ = why_not_shortened() == nullptr;
+        if (is_shortened_) turn_loops(f_);
+        labels_ = f_.labels;
         exit_ = labels_++;
         handler_ = labels_++;
         places();
@@ -57,7 +61,6 @@ public:
         label(body);
         std::vector<std::pair<int, int>> lines;      // a label, the line it stands for
         const bool has_lines = !f_.gives_registers || f_.traced;
-        is_shortened_ = why_not_shortened() == nullptr;
         for (const Step& s : f_.body) {
             if (s.line != 0 && has_lines) {
                 lines.emplace_back(labels_++, s.line);
@@ -2294,7 +2297,7 @@ private:
 
     Function& f_;
     std::vector<Ins> code_;
-    int labels_;
+    int labels_ = 0;
     int exit_ = 0;
     std::vector<Reg> saved_;    // what the function pushes on its way in, known when its body is
     int result_waits_ = 0;      // the place of a result on its way to registers of its own

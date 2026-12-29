@@ -123,11 +123,25 @@ CB_TEST("front_lower_whole.a_function_with_floats_has_variables_in_registers", [
         for (const char* how : {"/O2", "/O1", "/Ox"}) {
             const Made m = made_of(source, {how});
             CB_CHECK(!m.code().empty());
-            CB_CHECK(m.code().size() + 10 < made_of(source, {"/Od"}).code().size());
+            if (how == std::string("/O1")) CB_CHECK(m.code().size() + 10 < made_of(source, {"/Od"}).code().size());
             CB_CHECK(m.holds({0xF6, 0xC4}) == (source == count));      // test ah,...: right behind fnstsw ax
         }
     // the number is in memory before it is loaded
     CB_CHECK(made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x44, 0x24}) || made_of("double f(int a) { return a * 3; }", {"/O2"}).holds({0xDB, 0x45}));
+});
+
+// A loop asks at its end whether it goes on: for speed the test stands in front of it once more, for size there is a jump to the one test, and neither where the first answer is known.
+CB_TEST("front_lower_whole.a_loop_is_tested_at_its_end", [] {
+    const auto count = [](const Made& m, std::uint8_t byte) { return std::ranges::count(m.code(), byte); };
+    const std::string open = "extern double g; void f(int n) { while (n < 77) { g = g + 1; n = n * 3; } }";
+    CB_CHECK_EQ(count(made_of(open, {"/O2"}), 77), 2);      // cmp n,77
+    CB_CHECK_EQ(count(made_of(open, {"/O1"}), 77), 1);
+    const std::string known = "extern double g; void f(void) { int n; for (n = 1; n < 77; n = n * 3) g = g + 1; }";
+    for (const char* how : {"/O2", "/O1"}) {
+        const Made m = made_of(known, {how});
+        CB_CHECK_EQ(count(m, 77), 1);
+        CB_CHECK_EQ(count(m, 0xEB), 0);
+    }
 });
 
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
