@@ -20,14 +20,14 @@ constexpr Spelled kC[] = {
 // With one underscore or two.
 constexpr Spelled kMicrosoft[] = {
     {"cdecl", Word::Cdecl}, {"fastcall", Word::Fastcall}, {"asm", Word::Asm}, {"emit", Word::Emit}, {"inline", Word::Inline}, {"declspec", Word::Declspec}, {"based", Word::Based},
-    {"try", Word::Try}, {"except", Word::Except}, {"finally", Word::Finally}, {"leave", Word::Leave},
+    {"try", Word::Try}, {"except", Word::Except}, {"finally", Word::Finally}, {"leave", Word::Leave}, {"stdcall", Word::Stdcall},
 };
 constexpr Spelled kMicrosoft16[] = {
     {"near", Word::Near}, {"far", Word::Far}, {"huge", Word::Huge}, {"segment", Word::SegmentType}, {"segname", Word::SegmentName}, {"self", Word::Self}, {"pascal", Word::Pascal},
     {"fortran", Word::Pascal}, {"interrupt", Word::Interrupt}, {"export", Word::Export}, {"loadds", Word::LoadDs}, {"saveregs", Word::SaveRegs},
 };
 constexpr Spelled kMicrosoft32[] = {
-    {"stdcall", Word::Stdcall}, {"int8", Word::Int8}, {"int16", Word::Int16}, {"int32", Word::Int32}, {"int64", Word::Int64},
+    {"int8", Word::Int8}, {"int16", Word::Int16}, {"int32", Word::Int32}, {"int64", Word::Int64},
     {"unaligned", Word::Unaligned}, {"forceinline", Word::ForceInline},
 };
 constexpr Spelled kCpp[] = {
@@ -53,6 +53,7 @@ Words::Words(Arena& arena, const Target& target) {
         add(s, "__");
     };
     for (const Spelled& s : kMicrosoft) microsoft(s);
+    add({"_Packed", Word::Packed});     // (not Microsoft's: `_Packed struct` is one with /Zp1)
     if (target.is_16()) {
         for (const Spelled& s : kMicrosoft16) microsoft(s);
         if (target.extensions)

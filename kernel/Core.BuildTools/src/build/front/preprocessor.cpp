@@ -231,6 +231,12 @@ void Preprocessor::define_predefined() {
         define("_M_" + n + "=1");
         if (t.extensions) define("M_" + n + "=1");
     }
+    if (t.model == Model::Huge) {       // (the huge model is the large one too)
+        define("_M_I86LM=1");
+        if (t.extensions) define("M_I86LM=1");
+    }
+    if (t.is_for_windows) define("_WINDOWS=1");
+    if (t.is_library) define("_WINDLL=1");
     define("_MSDOS=1");
     if (t.extensions) define("MSDOS=1");
 }

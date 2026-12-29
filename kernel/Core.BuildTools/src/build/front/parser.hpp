@@ -176,6 +176,8 @@ private:
 
     void next();                                        // to the next token, pragmas seen to
     void pragma(const Pragma& p);
+    void parse_call_rules(const Pragma& p);             // #pragma aux
+    AssemblyLine line_of_assembly(const std::string& text, Position at);        // ... with its names of C found
     void end_of_unit();
     Expression* converted(Expression* e, QualifiedType to, Expressions::For why);       // C++'s own conversions first
     Expression* whole(Expression* e);                   // the end of a full expression

@@ -11,7 +11,11 @@ public:
     Compile(const CommandLine& command, const Host& host) : command_(command), host_(host) {}
 
     Compiled run() {
-        for (const std::string& s : command_.said) say(s);
+        for (const std::string& s : command_.said) {
+            say(s);
+            if (s.starts_with("Command line error")) result_.exit_code = 2;
+        }
+        if (result_.exit_code != 0) return std::move(result_);
         if (command_.sources.empty()) {
             say("Command line error D2003 : missing source filename");
             result_.exit_code = 2;

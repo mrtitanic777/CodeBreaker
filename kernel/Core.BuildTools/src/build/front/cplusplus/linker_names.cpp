@@ -314,7 +314,6 @@ decorated::FunctionType LinkerNames::function_type(const front::FunctionType& f,
     case front::Convention::Fastcall: out.convention = decorated::Convention::Fastcall; break;
     case front::Convention::Thiscall: out.convention = decorated::Convention::Thiscall; break;
     case front::Convention::Default:
-    case front::Convention::Registers:
     case front::Convention::Cdecl: out.convention = decorated::Convention::Cdecl; break;
     }
     out.reach = code_reach(f.distance);

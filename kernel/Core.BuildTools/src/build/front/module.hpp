@@ -15,6 +15,7 @@ namespace cb::build::front {
 struct ModuleOptions {
     std::string source;                     // the source file's name, as it was given
     std::string code_segment;               // /NT; empty: _TEXT, or NAME_TEXT where each module has its own
+    std::string code_class = "CODE";        // /NC, no switch of Microsoft's: the class of 16-bit segments of code
     bool line_numbers = false;              // /Zd
     std::vector<std::string> libraries;     // the ones the program is linked with when nothing else is said
 };

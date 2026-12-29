@@ -1,6 +1,8 @@
 #include "build/front/parser.hpp"
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <utility>
 
 #include "build/front/literals.hpp"
@@ -15,6 +17,7 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
     if (end_ > 0) end_token_.at = tokens_.tokens[end_ - 1].at;
     options_.favour_size = unit.target.favours_size;
     options_.optimizes = unit.target.optimizes;
+    options_.keeps_frame = unit.target.keeps_frame;
     options_.checks_stack = unit.target.checks_stack;
     at_ = UINT32_MAX;
     next();
@@ -156,6 +159,7 @@ void Parser::pragma(const Pragma& p) {
         if (n >= given.size()) return {};
         return given[n].kind == TokenKind::Text ? read_characters(unit_, *given[n].text, p.at).bytes : *given[n].text;
     };
+    const auto refused = [&] { unit_.diagnostics.error(p.at, 1001, "not compiled: #pragma " + name); };
     const auto segment = [&]() -> Name { return given.empty() ? nullptr : unit_.arena.name(text(0)); };
     const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
 
@@ -203,8 +207,11 @@ void Parser::pragma(const Pragma& p) {
                 if (c == 's') options_.favour_size = is_on(1);
                 if (c == 't') options_.favour_size = !is_on(1);
                 if (c == 'y') options_.keeps_frame = !is_on(1);
+                if (c == 'p' && is_on(1) && !unit_.target.exact_floats && !unit_.target.is_16()) refused();
             }
         }
+    } else if (name == "aux") {
+        parse_call_rules(p);
     } else if (name == "comment") {
         const std::string what = text(0);
         using Kind = LinkerComment::Kind;
@@ -212,6 +219,18 @@ void Parser::pragma(const Pragma& p) {
         std::string all;
         for (std::size_t n = 1; n < given.size(); ++n) all += text(n);     // (texts that stand beside each other)
         unit_.comments.push_back({kind, all});
+    } else if (name == "check_pointer") {
+        if (is_on(0)) refused();
+    } else if (name == "init_seg" || name == "vtordisp" || name == "pointers_to_members") {
+        if (unit_.target.is_cpp()) refused();
+        else if (name == "init_seg") unit_.diagnostics.warning(p.at, 4157, 1, "pragma was ignored by C compiler");
+        else unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
+    } else if (name == "same_seg") {
+        unit_.diagnostics.warning(p.at, 4143, 1, "pragma 'same_seg' not supported; use __based allocation");
+    } else {
+        // Those of listings, and of how much is optimized, change nothing the program does.
+        static constexpr std::array<std::string_view, 15> kHarmless{"linesize", "page", "pagesize", "skip", "subtitle", "title", "hdrstop", "component", "auto_inline", "inline_depth", "inline_recursion", "loop_opt", "native_caller", "setlocale", "message"};
+        if (std::ranges::find(kHarmless, name) == kHarmless.end()) unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
     }
 }
 
