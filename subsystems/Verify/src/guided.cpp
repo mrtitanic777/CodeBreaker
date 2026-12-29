@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t kMaxPlaces = 6;          // places tried for one operand
 constexpr std::uint64_t kArgSlotsScanned = 32; // words from the first argument that count as "an argument"
 constexpr std::size_t kMaxAnswers = 4;         // calls tried whose answer held the value
+constexpr std::size_t kMoreAnswers = 12;       // ... for a jump seen going one way only: a 0 is in many (NETDI's 32:01AA tests GetProcAddress's after three later calls)
 constexpr std::size_t kLately = 6;
 constexpr std::size_t kFollowed = 24;          // jumps of an input followed up
 constexpr int kFixedTries = 12;                // fixed changes tried per round when nothing else opened a branch
@@ -124,8 +125,43 @@ std::vector<Flip> flips(const Compare& cmp) {
     return out;
 }
 
+std::optional<Compare> first_compared(std::span<const Branch> branches, std::size_t at) {
+    constexpr std::size_t kMostSteps = 64;
+    if (at >= branches.size() || !branches[at].compare)
+        return std::nullopt;
+    constexpr std::uint64_t kMostUnseen = 16;
+    Compare last = *branches[at].compare;
+    std::optional<std::uint64_t> began_at;
+    if (last.op != CompareOp::Other && last.op != CompareOp::Dec)
+        return last;
+    const std::uint64_t mask = mask_of(last.size);
+    std::uint64_t value = last.a & mask, off = 0;
+    for (std::size_t i = at, steps = 0; i-- > 0 && steps < kMostSteps; ++steps) {
+        if (!branches[i].compare)
+            break;
+        const Compare& c = *branches[i].compare;
+        if (c.size != last.size || (c.op != CompareOp::Other && c.op != CompareOp::Dec))
+            break;
+        if ((c.a & mask) == value) // (a compare that left it as it was)
+            continue;
+        const std::uint64_t unseen = (c.a - c.b - value) & mask; // (`dec ax / dec ax / jz`: no jump tells of the first)
+        if (unseen > kMostUnseen)
+            break;
+        off += c.b + unseen;
+        value = c.a & mask;
+        began_at = c.a_at;
+    }
+    if ((off & mask) != 0) {
+        last.a = (last.a + off) & mask;
+        last.b = (last.b + off) & mask;
+        last.a_at = began_at;
+        last.b_at.reset();
+    }
+    return last;
+}
+
 std::vector<Place> places(const Input& v, const Observation& obs, const Compare& cmp, int operand, std::uint64_t value,
-                          unsigned size, const Machine& machine) {
+                          unsigned size, const Machine& machine, bool origins, std::size_t answers) {
     std::vector<Place> found;
     const std::optional<std::uint64_t> at = operand == 0 ? cmp.a_at : cmp.b_at;
     const std::uint64_t w = machine.word;
@@ -167,12 +203,20 @@ std::vector<Place> places(const Input& v, const Observation& obs, const Compare&
     if (out.size() > kMaxPlaces)
         out.resize(kMaxPlaces);
     std::size_t calls = 0;
-    for (auto it = obs.answered.rbegin(); it != obs.answered.rend() && calls < kMaxAnswers; ++it)
-        for (unsigned byte = 0; byte < 2 * machine.word && calls < kMaxAnswers; byte += machine.word)
+    for (auto it = obs.answered.rbegin(); it != obs.answered.rend() && calls < answers; ++it)
+        for (unsigned byte = 0; byte < 2 * machine.word && calls < answers; byte += origins && size == 1 ? 1 : machine.word)
             if ((it->second >> (8 * byte) & mask) == value && (byte == 0 || size <= machine.word)) {
                 out.push_back({PlaceKind::Answer, 0, byte, it->first, it->second});
                 ++calls;
             }
+    if (origins && size == 2 * machine.word) { // (or two answers side by side, a word each)
+        const std::uint64_t word = mask_of(machine.word);
+        for (std::size_t i = obs.answered.size(); i-- > 1 && calls < answers;)
+            if (obs.answered[i - 1].second == (value & word) && obs.answered[i].second == value >> (8 * machine.word)) {
+                out.push_back({PlaceKind::Answer, 0, 0, obs.answered[i - 1].first, obs.answered[i - 1].second, obs.answered[i].first});
+                ++calls;
+            }
+    }
     return out;
 }
 
@@ -195,6 +239,11 @@ Input put(const Input& v, const Place& place, std::uint64_t value, unsigned size
         break;
     case PlaceKind::Answer: {
         const unsigned shift = static_cast<unsigned>(8 * place.offset);
+        if (!place.second.empty()) {
+            out.answers[place.name] = value & wmask;
+            out.answers[place.second] = (value & mask) >> (8 * machine.word);
+            break;
+        }
         out.answers[place.name] = (place.whole & ~(mask << shift)) | ((value & mask) << shift);
         break;
     }
@@ -262,7 +311,6 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
     }
     if (pool.empty())
         return {};
-    const std::size_t given = pool.size(); // the inputs it started from
     std::set<std::size_t> followed;        // of the others, those followed up
 
     std::vector<Input> kept;
@@ -272,7 +320,7 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
     const auto room = [&] { return kept.size() < static_cast<std::size_t>(options.keep); };
 
     // Run `v`; keep it if the original now takes a direction or runs an instruction no input did before.
-    auto attempt = [&](const Input& v) {
+    auto attempt = [&](const Input& v, bool start = false) {
         if (!budget_left() || !tried.insert(v).second)
             return false;
         ++spent;
@@ -285,7 +333,7 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
         for (std::uint64_t a : o->reach)
             fresh |= seen_reach.insert(a).second;
         const bool further = counts_fresh(*o);
-        if (!fresh && further) { // (a step on the way, to go on from: not one to compare the two on)
+        if (!fresh && (further || start)) { // (a step on the way, to go on from: not one to compare the two on)
             pool.push_back({v, std::move(*o)});
             return true;
         }
@@ -296,10 +344,18 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
         return true;
     };
 
+    for (const Input& v : options.first)
+        attempt(v, true);
+    const std::size_t given = pool.size(); // the inputs it started from
+
     // A jump seen going one way only, with the inputs (and comparisons) that reached it.
     struct Site {
         const Seen* seen;
-        const Compare* compare;
+        std::optional<Compare> compare;
+    };
+    // (with patience: a value a chain of subtractions tests, as the value it began with)
+    const auto compared = [&](const Observation& o, std::size_t at) {
+        return options.origins && options.patience > 0 ? first_compared(o.branches, at) : o.branches[at].compare;
     };
     auto frontier = [&] {
         std::map<std::uint64_t, std::set<bool>> taken;
@@ -307,9 +363,9 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
             taken[a].insert(t);
         std::map<std::uint64_t, std::vector<Site>> out; // by address: the order the jumps are tried in
         for (const Seen& s : pool)
-            for (const Branch& b : s.observation.branches)
-                if (taken[b.address].size() == 1)
-                    out[b.address].push_back({&s, b.compare ? &*b.compare : nullptr});
+            for (std::size_t i = 0; i < s.observation.branches.size(); ++i)
+                if (const Branch& b = s.observation.branches[i]; taken[b.address].size() == 1)
+                    out[b.address].push_back({&s, compared(s.observation, i)});
         return out;
     };
 
@@ -330,13 +386,13 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
             for (std::size_t s = 0; s < std::min(sites.size(), kSitesPerJump); ++s) {
                 const Site& site = sites[(turn + s) % sites.size()];
                 const Seen& at = *site.seen;
-                const Compare* c = site.compare;
+                const std::optional<Compare>& c = site.compare;
                 if (!c)
                     continue;
                 const Input& v = at.input;
                 bool done = false;
                 for (const Flip& f : flips(*c)) {
-                    std::vector<Place> where = places(v, at.observation, *c, f.operand, f.seen, c->size, machine);
+                    std::vector<Place> where = places(v, at.observation, *c, f.operand, f.seen, c->size, machine, options.origins, options.origins ? kMoreAnswers : kMaxAnswers);
                     // not in the input as it is: try each argument (not with patience: a count compared with a constant took all of the budget that way)
                     if (where.empty() && options.patience == 0)
                         for (std::size_t i = 0; i < v.args.size(); ++i)
@@ -368,9 +424,10 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
             for (auto b = at.observation.branches.rbegin(); b != at.observation.branches.rend() && done.size() < kFollowed; ++b) {
                 if (!done.insert(b->address).second || !b->compare)
                     continue;
-                for (const Flip& f : flips(*b->compare))
-                    for (const Place& place : places(at.input, at.observation, *b->compare, f.operand, f.seen, b->compare->size, machine))
-                        progress |= attempt(put(at.input, place, f.wanted, b->compare->size, machine));
+                const Compare c = *compared(at.observation, static_cast<std::size_t>(at.observation.branches.rend() - b) - 1);
+                for (const Flip& f : flips(c))
+                    for (const Place& place : places(at.input, at.observation, c, f.operand, f.seen, c.size, machine, options.origins))
+                        progress |= attempt(put(at.input, place, f.wanted, c.size, machine));
             }
         }
         if (!progress && budget_left()) {
@@ -385,17 +442,17 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
                 const std::vector<Branch>& jumps = from.observation.branches;
                 if (options.patience > 0 && !jumps.empty() && rng.unit() < 0.6) { // any jump it took, sent the other way: the last ones most
                     const std::size_t back = std::min(rng.below(jumps.size()), rng.below(jumps.size()));
-                    const Branch& b = jumps[jumps.size() - 1 - back];
-                    if (!b.compare)
+                    const std::optional<Compare> c = compared(from.observation, jumps.size() - 1 - back);
+                    if (!c)
                         continue;
-                    const std::vector<Flip> ways = flips(*b.compare);
+                    const std::vector<Flip> ways = flips(*c);
                     if (ways.empty())
                         continue;
                     const Flip& f = ways[rng.below(ways.size())];
-                    const std::vector<Place> where = places(w, from.observation, *b.compare, f.operand, f.seen, b.compare->size, machine);
+                    const std::vector<Place> where = places(w, from.observation, *c, f.operand, f.seen, c->size, machine, options.origins);
                     if (where.empty())
                         continue;
-                    w = put(w, where[rng.below(where.size())], f.wanted, b.compare->size, machine);
+                    w = put(w, where[rng.below(where.size())], f.wanted, c->size, machine);
                 } else if (!options.answer_values.empty() && !from.observation.answered.empty() && rng.unit() < 0.7) {
                     const auto& calls = from.observation.answered;
                     w.answers[calls[rng.below(calls.size())].first] = options.answer_values[rng.below(options.answer_values.size())];
