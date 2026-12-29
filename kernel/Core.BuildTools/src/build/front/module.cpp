@@ -310,8 +310,8 @@ private:
         if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
-        // (a far function that makes near calls, or reads what is among the code by CS, stays in its segment; modules built again keep what they had)
-        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && (!needs_its_segment_ || unit_.target.is_rebuild) && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
+        // (a far function that makes near calls, or reads what is among the code by CS, stays in its segment)
+        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = in == code_ && !needs_its_segment_ && unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 
