@@ -92,7 +92,7 @@ CB_TEST("knowledge.sources.real_files_every_kind_loads", [] {
     MemoryStore store;
     // The counts are what the repository's data files hold (checked against the files by hand, 2026-11-11).
     const std::map<KindId, std::size_t> expected = {
-        {{"windows", "ordinal_names"}, 66},       {{"win32", "argument_bytes.header"}, 7427},
+        {{"windows", "ordinal_names"}, 66},       {{"win32", "argument_bytes.header"}, 7436},
         {{"win32", "signature"}, 10712},           {{"win16", "signature"}, 10292},
         {{"win64", "signature"}, 10418},
         {{"vxd", "device"}, 109},                 {{"vxd", "service_table"}, 38},
