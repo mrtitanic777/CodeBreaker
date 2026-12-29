@@ -38,6 +38,7 @@
 #include <cstring>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -216,6 +217,35 @@ static void ReadOldLib(Link& link)
     link.FmtData.u.os2fam.old_lib_name = nullptr;
 }
 
+static void AssignAsLink(Link& link)
+/***********************************
+ * CodeBreaker: as Microsoft's LINK: the smallest numbers that are left, in the order of its table of names
+ */
+{
+    std::vector<entry_export *> all = ExportsAsLink(link);
+    std::set<ordinal_t>         taken;
+    ordinal_t                   next = 1;
+
+    for( const entry_export *exp : all ) {
+        taken.insert( exp->ordinal );
+    }
+    for( entry_export *exp : all ) {
+        if( exp->ordinal != 0 )
+            continue;
+        while( taken.contains( next ) ) {
+            ++next;
+        }
+        exp->ordinal = next++;
+    }
+    std::ranges::sort( all, {}, &entry_export::ordinal );
+    entry_export **place = &link.FmtData.u.os2fam.exports;
+    for( entry_export *exp : all ) {
+        *place = exp;
+        place = &exp->next;
+    }
+    *place = nullptr;
+}
+
 static void AssignOrdinals(Link& link)
 /*********************************
  * assign ordinal values to entries in the export list
@@ -229,6 +259,10 @@ static void AssignOrdinals(Link& link)
     if( link.FmtData.u.os2fam.exports != nullptr ) {
         if( link.FmtData.u.os2fam.old_lib_name != nullptr ) {
             ReadOldLib(link);
+        }
+        if( link.FmtData.u.os2fam.upper_exports ) {
+            AssignAsLink(link);
+            return;
         }
         prev = link.FmtData.u.os2fam.exports;
         place = prev->next;
@@ -310,6 +344,23 @@ static unsigned long WriteChainedRelocs(Link& link,  group_entry *group, unsigne
     return( kept.size() * sizeof( os2_reloc_item ) );
 }
 
+static unsigned long WithoutZeros(Link& link,  unsigned long start, unsigned long size )
+/***************************************************************************************
+ * CodeBreaker: how much of a segment LINK writes: the zeros at its end are left out
+ */
+{
+    const outfilelist   *outfile = link.CurrSect->outfile;
+    std::vector<char>   data( size );
+
+    SeekLoad(link,  start );            // (what stands in the buffer is in the file then)
+    if( size == 0 || outfile->buffer != nullptr || QRead(link,  outfile->handle, data.data(), size, outfile->fname ) != size )
+        return( size );
+    while( size > 0 && data[size - 1] == 0 ) {
+        --size;
+    }
+    return( size );
+}
+
 static unsigned long WriteOS2Relocs(Link& link,  group_entry *group, unsigned long seg_start )
 /********************************************************
  * write all relocs associated with group to the file
@@ -349,6 +400,10 @@ static void WriteOS2Data(Link& link,  unsigned_32 stub_len, os2_exe_header *exe_
         // write segment
         segrec.min = __ROUND_UP_SIZE_EVEN( group->totalsize );
         segrec.size = __ROUND_UP_SIZE_EVEN( group->size );
+        if( link.LikeLink ) {           // (CodeBreaker: LINK rounds nothing)
+            segrec.min = static_cast<unsigned_16>( group->totalsize );
+            segrec.size = static_cast<unsigned_16>( group->size );
+        }
         if( segrec.size != 0 ) {
             off = NullAlign(link,  1 << link.FmtData.u.os2fam.segment_shift );
             seg_addr = off >> link.FmtData.u.os2fam.segment_shift;
@@ -357,7 +412,12 @@ static void WriteOS2Data(Link& link,  unsigned_32 stub_len, os2_exe_header *exe_
             }
             segrec.address = static_cast<unsigned_16>( seg_addr );
             WriteGroupLoad(link,  group, false );
-            NullAlign(link,  2 );         // segment must be even length
+            if( link.LikeLink ) {
+                segrec.size = static_cast<unsigned_16>( WithoutZeros(link,  off, segrec.size ) );
+                SeekLoad(link,  off + segrec.size );
+            } else {
+                NullAlign(link,  2 );         // segment must be even length
+            }
             relocsize = WriteOS2Relocs(link,  group, off );
             if( relocsize != 0 ) {
                 segrec.info |= SEG_RELOC;
@@ -716,7 +776,16 @@ unsigned long ResNonResNameTable(Link& link,  bool dores )
         WriteLoadU16(link,  0 );  /* first item in table - ordinal 0 */
         size += 2;
     }
-    for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+    std::vector<entry_export *> all;
+    if( link.FmtData.u.os2fam.upper_exports ) {
+        all = ExportsAsLink(link);
+    } else {
+        for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+            all.push_back( exp );
+        }
+    }
+    for( entry_export *one : all ) {
+        exp = one;
         if( !exp->isexported )
             continue;
         if( exp->isanonymous )
@@ -1182,7 +1251,7 @@ void FiniOS2LoadFile(Link& link)
     FiniNEResources(link,  res_fp, inRes, &outRes );
     DBIWrite(link);
     exe_head.signature = EXESIGN_NE;
-    exe_head.version = 0x0105;          /* version 5.1 */
+    exe_head.version = link.LikeLink ? 0x3C05 : 0x0105;     /* version 5.1; CodeBreaker: LINK 5.60 */
     exe_head.chk_sum = 0L;
     exe_head.info = 0;
     if( link.FmtData.type & MK_WIN_NE ) {

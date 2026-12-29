@@ -67,7 +67,7 @@ private:
     Expression* folded(BinaryExpression* e);
     Expression* folded(CastExpression* e);
     bool is_null(const Expression* e) const;
-    bool is_changeable(const Expression* e, Position at);
+    bool is_changeable(const Expression* e, std::string_view sign, Position at);       // by that sign; else it is said
     Expression* wrong_operands(const char* op, Position at);
     Expression* add(BinaryOperator op, Expression* left, Expression* right, Position at);
     Expression* compare(BinaryOperator op, Expression* left, Expression* right, Position at);

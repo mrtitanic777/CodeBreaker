@@ -101,7 +101,7 @@ CB_TEST("front_compile.floating_numbers_are_asked_for", [] {
     const auto asks = [](const char* text, Machine m, const char* o = "/Zl") { return has(run({"/c", o, "a.c"}, {{"a.c", text}}, m).written.at("a.obj"), "__fltused"); };
     {
         const Machine m = Machine::Bits16;      // (32 bits: link_test.cpp, which has their generator)
-        for (const char* s : {"extern double x; double y; void f(void) { y = x; }", "double f(void), x; void g(void) { x = f(); }", "float *p; float f(void) { return *p; }", "void g(char *, ...); void f(void) { g(\"x\", 1.0); }"}) {
+        for (const char* s : {"extern double x; double y; void f(void) { y = x; }", "double f(void), x; void g(void) { x = f(); }", "float *p; float f(void) { return *p; }", "double f(void); void g(void) { f(); }", "float (*p)(void); void g(void) { (void)p(); }", "void g(char *, ...); void f(void) { g(\"x\", 1.0); }"}) {
             CB_CHECK(asks(s, m));
             CB_CHECK(!asks(s, m, "/NF"));
         }

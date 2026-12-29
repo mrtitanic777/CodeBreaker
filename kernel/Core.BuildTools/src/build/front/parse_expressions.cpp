@@ -136,9 +136,11 @@ Expression* Parser::parse_unary() {
         return made != nullptr ? made : expressions_.unary(op, operand, t.at);
     };
     if (t.kind == TokenKind::Mark) {
+        // (Microsoft's C takes a cast there without brackets round it)
+        const auto place = [&] { return cpp_ != nullptr ? parse_unary() : parse_cast(); };
         switch (t.mark) {
-        case Mark::Increment: next(); return applied(UnaryOperator::PreIncrement, parse_unary());
-        case Mark::Decrement: next(); return applied(UnaryOperator::PreDecrement, parse_unary());
+        case Mark::Increment: next(); return applied(UnaryOperator::PreIncrement, place());
+        case Mark::Decrement: next(); return applied(UnaryOperator::PreDecrement, place());
         case Mark::Ampersand: next(); return applied(UnaryOperator::AddressOf, parse_cast());
         case Mark::Star: next(); return applied(UnaryOperator::Dereference, parse_cast());
         case Mark::Plus: next(); return applied(UnaryOperator::Plus, parse_cast());

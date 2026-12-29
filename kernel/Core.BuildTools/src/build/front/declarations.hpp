@@ -148,6 +148,7 @@ struct FunctionDeclaration : ValueDeclaration {
         bool keeps_frame = false;
     } options;
     Position end;                           // its last }
+    bool drops_float = false;               // a statement of it calls for a floating number and does nothing with it
 
     // C++
     ClassDeclaration* of = nullptr;         // the class it is a member of

@@ -355,9 +355,10 @@ Expression* Expressions::test(Expression* e) {
     return error(e->at);
 }
 
-bool Expressions::is_changeable(const Expression* e, Position at) {
+bool Expressions::is_changeable(const Expression* e, std::string_view sign, Position at) {
     if (!e->is_lvalue || e->type->kind == TypeKind::Array) {
-        unit_.diagnostics.error(at, 2106, "'=' : left operand must be l-value");
+        if (sign == "++" || sign == "--") unit_.diagnostics.error(at, 2105, "'" + std::string(sign) + "' needs l-value");
+        else unit_.diagnostics.error(at, 2106, "'" + std::string(sign) + "' : left operand must be l-value");
         return false;
     }
     if (e->type.qualifiers.is_const) {
@@ -417,9 +418,10 @@ Expression* Expressions::unary(UnaryOperator op, Expression* operand, Position a
     }
     default: {
         operand = seen_through_cast(unit_, *this, operand);
-        if (!is_changeable(operand, at)) return error(at);
+        const char* const sign = op == UnaryOperator::PreIncrement || op == UnaryOperator::PostIncrement ? "++" : "--";
+        if (!is_changeable(operand, sign, at)) return error(at);
         const Type* const type = operand->type.type;
-        if (!type->is_arithmetic() && !type->is_pointer()) return wrong_operands(op == UnaryOperator::PreIncrement || op == UnaryOperator::PostIncrement ? "++" : "--", at);
+        if (!type->is_arithmetic() && !type->is_pointer()) return wrong_operands(sign, at);
         return made(type, operand);
     }
     }
@@ -606,7 +608,7 @@ Expression* Expressions::assign(Expression* to, Expression* from, Position at) {
     if (is_error(to)) return to;
     if (is_error(from)) return from;
     to = seen_through_cast(unit_, *this, to);
-    if (!is_changeable(to, at)) return error(at);
+    if (!is_changeable(to, "=", at)) return error(at);
     Expression* const converted = convert(from, to->type, For::Assignment);
     if (is_error(converted)) return converted;
     auto* e = unit_.arena.make<AssignExpression>();
@@ -620,7 +622,7 @@ Expression* Expressions::assign(Expression* to, Expression* from, Position at) {
 Expression* Expressions::assign_with(BinaryOperator op, Expression* to, Expression* from, Position at) {
     if (is_error(to)) return to;
     to = seen_through_cast(unit_, *this, to);
-    if (!is_changeable(to, at)) return error(at);
+    if (!is_changeable(to, std::string(text_of(op)) + "=", at)) return error(at);
     // What the operation itself would be says how both sides are made ready.
     Expression* const worked_out = binary(op, to, from, at);
     if (is_error(worked_out)) return worked_out;

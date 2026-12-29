@@ -61,6 +61,7 @@ struct Operand {
     bool is_memory = false;
     int size = 0;                                   // 0: nothing says it
     bool size_is_said = false;                      // `byte ptr`
+    int size_of_member = 0;                         // of a number that is the SIZE of a member: only what has its size takes it
     int base = -1, index = -1, scale = 1;
     std::int64_t number = 0;
     const ValueDeclaration* declaration = nullptr;  // its address is part of it
@@ -158,6 +159,7 @@ private:
         }
         a.is_memory = a.is_memory || b.is_memory;
         a.number += b.number;
+        if (b.size_of_member != 0) a.size_of_member = b.size_of_member;
         if (b.declaration != nullptr) a.declaration = b.declaration;
         if (b.label != nullptr) a.label = b.label;
         if (b.segment >= 0) a.segment = b.segment;
@@ -298,6 +300,7 @@ private:
             if (f == nullptr || f->is_bit_field) throw Wrong{2411, "'" + words_[at_].text + "' : identifier is not a legal struct/union member name"};
             ++at_;
             o.number += f->offset;
+            o.size_of_member = size_of(f->type);
         }
         return o;
     }
@@ -676,6 +679,12 @@ private:
         return size;
     }
     int own_size(const Operand& o) const { return size_of_both(o, Operand{}); }
+    // The size of `o`, which a number is moved into, added to or tested with.
+    int size_for(const Operand& o, const Operand& number) const {
+        const int size = own_size(o);
+        if (number.size_of_member != 0 && number.size_of_member != size && !has_no_size(o)) throw conflict();
+        return size;
+    }
 
     // ---- instructions
     void instruction(const std::vector<Word>& words) {
@@ -932,7 +941,7 @@ private:
         if (name == "mov") return move(a, b), true;
         if (const int n = place_in(kSums, name); n >= 0) {
             if (!b.is_number()) return register_and_place(8 * n, a, b), true;
-            const int size = own_size(a);
+            const int size = size_for(a, b);
             prefixes(size, &a);
             if (size != 1 && fits_byte(b) && !(size == 2 && a.is_accumulator())) {
                 encode({0x83}, n, a);
@@ -954,7 +963,7 @@ private:
         }
         if (name == "test") {
             if (b.is_number()) {
-                const int size = own_size(a), wide = size == 1 ? 0 : 1;
+                const int size = size_for(a, b), wide = size == 1 ? 0 : 1;
                 prefixes(size, &a);
                 if (a.is_accumulator()) byte(0xA8 + wide);
                 else encode({0xF6 + wide}, 0, a);
@@ -1067,7 +1076,7 @@ private:
             return encode({loads ? 0x8E : 0x8C}, segment.reg.number, place);
         }
         if (b.is_number()) {
-            const int size = own_size(a), wide = size == 1 ? 0 : 1;
+            const int size = size_for(a, b), wide = size == 1 ? 0 : 1;
             prefixes(size, &a);
             if (a.is_register()) byte(0xB0 + 8 * wide + a.reg.number);
             else if (a.is_memory) encode({0xC6 + wide}, 0, a);

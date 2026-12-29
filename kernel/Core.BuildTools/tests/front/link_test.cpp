@@ -130,6 +130,28 @@ CB_TEST("front_link.numbers_are_asked_for", [] {
 });
 
 // A library for Windows 3.1, as LINK 5.60 makes it of the same definition file.
+// (measured with LINK 5.60: the numbers follow its table of names, not the order in which they are given)
+CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
+    const Folder f("numbers16");
+    f.write("a.c", "#define F(n) int __far __pascal __export n(void) { return 1; }\nF(Zeta) F(Alpha) F(Mid) F(Beta) F(Gamma) F(Aaa) F(Third) F(Other)\n");
+    f.write("a.def", "LIBRARY T\nEXETYPE WINDOWS\nCODE MOVEABLE DISCARDABLE\nSEGMENTS\n A_TEXT PRELOAD\n NOSUCH FIXED\nEXPORTS\n THIRD\n OTHER @2\n NN=BETA @9\n");
+    f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def"}, 0, Bits::Sixteen);
+    const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
+    const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
+    const auto names = [&](const std::string& from) {
+        std::string out;
+        for (std::size_t at = 0; at < from.size() && from[at] != 0; at += static_cast<unsigned char>(from[at]) + 3u) {
+            const std::size_t length = static_cast<unsigned char>(from[at]);
+            out += from.substr(at + 1, length) + "@" + std::to_string(number(from, at + 1 + length) & 0xFFFF) + " ";
+        }
+        return out;
+    };
+    CB_CHECK_EQ(names(ne.substr(word(0x26))), "T@0 ZETA@1 BETA@3 ALPHA@4 GAMMA@5 AAA@6 MID@7 THIRD@8 ");
+    CB_CHECK_EQ(names(all.substr(number(ne, 0x2C))).substr(0, 8), "a.exe@0 ");
+    CB_CHECK_EQ(word(2), 0x3C05u);
+    CB_CHECK_EQ(word(word(0x22) + 4) & 0x1050u, 0x1050u);     // (what the list does not say of a segment is as CODE says)
+});
+
 CB_TEST("front_link.a_library_of_16_bits", [] {
     const Folder f("library16");
     f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");
