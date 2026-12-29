@@ -6,6 +6,7 @@
 #include "build/codegen16/shorter.hpp"
 #include "build/codegen16/tidy.hpp"
 #include "build/codegen16/ungiven.hpp"
+#include "build/codegen16/webs.hpp"
 #include "core/testing.hpp"
 
 namespace cb::build::codegen16 {
@@ -146,11 +147,59 @@ CB_TEST("codegen16.a_local_that_nothing_was_put_into_is_found", [] {
     // the C itself reads it so; its address is used; it has another one's place
     std::vector<Local> locals(2);
     locals[1].is_given = true;
+    CB_CHECK(found({read, returns}, locals) == 1);   // (only the generator's own steps made it so)
+    locals[1].may_be_ungiven = true;
     CB_CHECK(!found({read, returns}, locals));
     CB_CHECK(!found({ins(Mop::Lea, in(BX), place(1)), read, returns}));
     locals[1].is_given = false;
     locals[1].home = 0;
     CB_CHECK(!found({ins(Mop::Mov, place(0), in(DX)), read, returns}, locals));
+});
+
+// What the C reads without having given it a value is told before anything is moved in it.
+CB_TEST("codegen16.what_the_c_itself_reads_ungiven_is_noted", [] {
+    Function f;
+    f.locals.resize(5);
+    const auto local = [&](int n) {
+        Node* address = f.make(Op::LocalAddress, Type::U16);
+        address->local = n;
+        return address;
+    };
+    const auto read = [&](int n) {
+        Node* load = f.make(Op::Load, Type::I16);
+        load->a = local(n);
+        return load;
+    };
+    const auto assigned = [&](int n, Node* value) {
+        Node* assign = f.make(Op::Assign, Type::I16);
+        assign->a = local(n);
+        assign->b = value;
+        return assign;
+    };
+    const auto give = [&](int n, Node* value) {
+        Step step;
+        step.kind = Step::Kind::Evaluate;
+        step.value = assigned(n, value);
+        f.body.push_back(step);
+    };
+    // locals by number: v0 = 5; v1 = v0; v1 = v2; v1 = (v3 = 5); v1 = v3; v1 = v0 && (v4 = 5); v1 = v4
+    give(0, f.constant(Type::I16, 5));
+    give(1, read(0));
+    give(1, read(2));
+    give(1, assigned(3, f.constant(Type::I16, 5)));
+    give(1, read(3));
+    Node* both = f.make(Op::AndAnd, Type::I16);
+    both->a = read(0);
+    both->b = assigned(4, f.constant(Type::I16, 5));
+    give(1, both);
+    give(1, read(4));
+    note_ungiven(f);
+    CB_CHECK(!f.locals[0].may_be_ungiven);
+    CB_CHECK(!f.locals[1].may_be_ungiven);
+    CB_CHECK(f.locals[2].may_be_ungiven);
+    CB_CHECK(!f.locals[3].may_be_ungiven);
+    CB_CHECK(f.locals[4].may_be_ungiven);
+    CB_CHECK_EQ(f.body.size(), 7U);
 });
 
 }  // namespace

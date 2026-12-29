@@ -107,7 +107,8 @@ It is off by default. The check for variables that are never given a value still
 
 `CB_WINCOMPILER=1` has 16-bit builds (`CodeBreaker build FILE`, with and without `--module`) and 32-bit ones (`--module`) use WinCompiler. It is off by default.
 For 32 bits the code is made for size (`-zmss`), and the routines of Microsoft's C library that it calls are linked in from `subsystems/Build/src/library_routines32.cpp`. `CB_OWN_CODE_WHY=1` names each
-function our generator does not take, and why.
+function our generator does not take, and why. It also names each one in whose code a local was read from the frame though nothing had been put there and the C does not do so itself
+(`codegen16/ungiven.cpp`): a fault of the generator, which then makes the function in small steps. A read that comes too early and finds an older value is not found by this.
 
 The decompiler's C is not Microsoft's C: its functions are `__stdcall`, or have the registers of their arguments named by a pragma, and read SS and DS
 through small functions made in place; some read their caller's frame from where SP was as they were entered. Our generator takes these as well: a named register gets its argument last, after those on the stack are pushed in the

@@ -1,6 +1,7 @@
 #include "build/own_compiler.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -12,6 +13,7 @@
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "build/tool_files.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 namespace cb::build::tools {
@@ -68,7 +70,11 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
         const Run linked = link({"@" + std::string(kDirectives)}, folder, {});
         return std::pair(linked.exit_code, linked.out + linked.err);
     };
-    host.generators_16.optimizing = [](codegen16::Function& f) { return codegen16::generate(f); };
+    host.generators_16.optimizing = [](codegen16::Function& f) {
+        codegen16::Result made = codegen16::generate(f);
+        if (!made.fault.empty() && env::flag("CB_OWN_CODE_WHY")) std::fprintf(stderr, "the function of line %d: %s\n", f.line, made.fault.c_str());
+        return made;
+    };
     host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
