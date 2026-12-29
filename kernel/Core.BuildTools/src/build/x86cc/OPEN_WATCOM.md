@@ -32,6 +32,8 @@ so that `int a = -1; unsigned b = 3; return a / b;` divided 0xFFFFFFFF by 3 and 
 `front/expr/cfold.cpp` (`UnsignedOperand`): with a 16-bit `int` a negative constant beside an unsigned one was taken with 32 bits (`65520U == -16` was 0,
 `-16 / 1000U` was 35127).
 `front/expr/cfold.cpp` and `codegen/tree/treefold.cpp`: `(-2147483647L - 1) / -1L` stopped the compiler itself with a divide error.
+`codegen/ir/temps.cpp` (`ResultUnused`): a comparison of a `volatile` local whose result nobody reads stopped the compiler with internal error 30, for the 386 with
+16 and 32 bits (`if (g) p = (v < a[1]);`): it was made to do nothing, and its SETcc was still to be written to a place that was not there.
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 

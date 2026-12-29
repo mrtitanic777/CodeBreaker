@@ -178,3 +178,11 @@ CB_TEST("build.x86cc.the_smallest_number_divided_by_minus_one_does_not_stop_the_
     CB_CHECK(holds(compiled32("smallest", "int f(void) { return (-2147483647 - 1) / -1; }\n"), {0xB8, 0, 0, 0, 0x80}));
     CB_CHECK(holds(compiled32("smallest-late", "int f(void) { int a = -2147483647 - 1, b = -1; return a / b; }\n"), {0xB8, 0, 0, 0, 0x80}));
 });
+
+// (the compiler stopped with internal error 30)
+CB_TEST("build.x86cc.an_unread_comparison_of_a_volatile_local_is_compiled", [] {
+    if (!x86cc::available()) return;
+    const std::string object = compiled32("unread", "extern int g; void f(int p) { volatile int v = p; if (g) { p = (v < p); } }\n");
+    CB_CHECK(!object.empty());
+    CB_CHECK(!holds(object, {0x0F, 0x9C}));   // no setl
+});

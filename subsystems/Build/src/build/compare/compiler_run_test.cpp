@@ -330,6 +330,24 @@ CB_TEST("compiler_run.the_smallest_number_divided_by_minus_one_does_not_stop_the
     }
 });
 
+// (Open Watcom's generator stopped with internal error 30: it wrote the SETcc of a comparison it had left out)
+CB_TEST("compiler_run.an_unread_comparison_of_a_volatile_local_is_compiled", [] {
+    run::RandomProgram program;
+    program.source =
+        "int g = 1; int a[4] = { 1, 2, 3, 4 }; int _huge x;\n"
+        "int _far unread(int p) { volatile int v = p; if (g) { p = (v < a[1]); x = 2; } return v; }\n"
+        "int _far read(int p) { volatile int v = p; if (g) { p = (v < a[1]); x = 2; } return p; }\n"
+        "unsigned results[3] = { 1 };\n"
+        "void _far start(void) {\n    results[0] = unread(5);\n    results[1] = read(5);\n    results[2] = read(1);\n}\n";
+    program.calls = {"unread(5)", "read(5)", "read(1)"};
+    const std::vector<std::uint16_t> right{5, 0, 1};
+    for (const char* switches : {"/AM /G3s /Oxs", "/AM /G2s /Oxs"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);
