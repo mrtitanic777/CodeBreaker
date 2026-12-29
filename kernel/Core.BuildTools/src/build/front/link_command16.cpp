@@ -19,7 +19,7 @@ using Bytes = std::vector<std::uint8_t>;
 struct ObjectFacts {
     std::vector<std::string> libraries;     // that it asks for
     bool has_text = false;                  // something in _TEXT
-    bool is_segmented = false;              // it exports, or names what a DLL has: a program for Windows
+    bool has_exports = false, has_imports = false;      // (what a DLL has): a program for Windows
 };
 ObjectFacts facts_of(std::string_view object) {
     ObjectFacts out;
@@ -37,8 +37,9 @@ ObjectFacts facts_of(std::string_view object) {
         if (kind < 0x80 || length == 0 || end >= object.size() || kind == 0xF1) break;
         if (kind == 0x88 && byte(body + 1) == 0x9F) {
             out.libraries.emplace_back(object.substr(body + 2, end - body - 2));
-        } else if (kind == 0x88 && byte(body + 1) == 0xA0 && (byte(body + 2) == 1 || byte(body + 2) == 2)) {
-            out.is_segmented = true;
+        } else if (kind == 0x88 && byte(body + 1) == 0xA0) {
+            out.has_imports |= byte(body + 2) == 1;
+            out.has_exports |= byte(body + 2) == 2;
         } else if (kind == 0x96) {
             for (std::size_t i = body; i < end; i += byte(i) + 1) names.emplace_back(object.substr(i + 1, byte(i)));
         } else if (kind == 0x98) {
@@ -134,7 +135,7 @@ public:
                 continue;
             }
             const ObjectFacts facts = facts_of(*bytes);
-            is_windows |= facts.is_segmented;
+            is_windows |= facts.has_exports || facts.has_imports;
             if (facts.has_text && !first_code) first_code = i;
             std::ranges::copy(facts.libraries, std::back_inserter(asked_for));
         }
@@ -143,7 +144,7 @@ public:
             if (extension(l).empty()) l += ".lib";
             const auto bytes = find(l, folders);
             if (!bytes) error(4051, l + " : cannot find library");
-            is_windows |= bytes && facts_of(*bytes).is_segmented;
+            is_windows |= bytes && facts_of(*bytes).has_imports;        // (a function in it that is exported is perhaps not even used)
         }
         for (const std::string& l : asked_for) {
             const std::string name = library_name(l);
