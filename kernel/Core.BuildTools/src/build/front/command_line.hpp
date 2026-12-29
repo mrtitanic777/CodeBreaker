@@ -35,6 +35,8 @@ struct CommandLine {
     struct Link {
         std::vector<Piece> pieces;
         std::vector<std::string> libraries;     // NAME.lib
+        std::vector<std::string> system_libraries;      // 16 bits, /GA, /GD, /L: the C library for Windows in the place of ...
+        std::string without_library;            // ... this one, which the objects ask for
         std::string definitions, resources;     // NAME.def, NAME.res
         std::string program;                    // /Fe
         std::optional<std::string> map;         // /Fm; empty: the program's name

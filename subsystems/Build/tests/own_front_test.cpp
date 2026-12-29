@@ -22,7 +22,7 @@ std::string as_cl(x86cc::Target target, const std::vector<std::string>& wcc) { r
 
 CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
     CB_CHECK_EQ(as_cl(x86cc::Target::i86, {"-bt=dos", "-d_WINDOWS", "-mm", "-ecd", "-zu", "-zl", "-w0", "-s", "-3", "-e=20", "-j", "-os", "-oh", "-nt=CODE3", "-nc=MCODE", "f0001.c"}),
-                "/c /D_WINDOWS /AMw /Gz /Zl /w /Gs /G3 /Os /Oh /NTCODE3 /NCMCODE f0001.c");
+                "/c /NF /D_WINDOWS /AMw /Gz /Zl /w /Gs /G3 /Os /Oh /NTCODE3 /NCMCODE f0001.c");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zastd=c99", "-ecd", "f0001.c"}), "/c /NF /w /Gs /Gz f0001.c /J");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-s", "-ecd", "-4r", "-zmss", "-oilr", "f0001.c"}), "/c /NF /Gs /Gz /G4 /O1 /Oi f0001.c /J");
 });

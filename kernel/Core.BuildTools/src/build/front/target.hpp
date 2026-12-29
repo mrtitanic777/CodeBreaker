@@ -46,6 +46,7 @@ struct Target {
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
     bool in_omf = false;                // /NF, no switch of Microsoft's: 32-bit code in OMF with the segments that has, and _segname, as a module's rebuild needs it
+    bool asks_for_floats = true;        // an object whose code has floating numbers names __fltused; not with /NF, for a rebuild has no such library
     bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
     enum class Floats : std::uint8_t { Emulated, Inline, Calls };
     Floats floats = Floats::Emulated;   // 16 bits: /FPi, /FPi87 and /FPc87, /FPa and /FPc
@@ -58,6 +59,7 @@ struct Target {
     // /GD, /GA and /GE: what an exported far function sets DS to: nothing, AX (/GEa), DGROUP (/GD, /GEd), SS (/GEs), or with /GA SS but in _loadds.
     enum class ExportsDs : std::uint8_t { Nothing, Ax, DataGroup, Stack, Application };
     ExportsDs exports_ds = ExportsDs::Nothing;
+    bool names_exports = false;         // /GEe: with /GA, too, the linker is told what is __export
     bool all_exported = false;          // /GEf: every far function begins so
     bool marks_frames = false;          // /GEm, /Gq: BP is odd where a far function pushes it
     bool reduced_entry = false;         // /GEr, /GW: exported ones as with /Gw, the others with their frame alone
