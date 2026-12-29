@@ -316,14 +316,14 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
 
 CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
     // Of a function the linker gets by itself no other object may have one of the same name; of an inline one it takes
-    // any.
-    const auto selections = [](const char* optimizing) {
+    // any. The table that says what a function destroys goes with it, whatever its kind.
+    const char* const plain = "static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * s(3); }\n"
+                              "inline int i(int a) { return a; }\nint (*g())(int) { return i; }\n";
+    const char* const with_tables = "struct A { A(); ~A(); };\nvoid g();\nvoid f() { A a; g(); }\n"
+                                    "inline void i() { A a; g(); }\nvoid h() { i(); }\n";
+    const auto selections = [](const char* source, const char* optimizing) {
         std::string b;
-        CB_CHECK_EQ(
-            through_the_generators("static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * s(3); }\n"
-                                   "inline int i(int a) { return a; }\nint (*g())(int) { return i; }\n",
-                                   900, &b, optimizing),
-            "a.cpp\n");
+        CB_CHECK_EQ(through_the_generators(source, 900, &b, optimizing), "a.cpp\n");
         const auto byte = [&](std::size_t at) {
             return static_cast<std::size_t>(static_cast<unsigned char>(b.at(at)));
         };
@@ -342,9 +342,11 @@ CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
         std::ranges::sort(all);
         return all;
     };
-    CB_CHECK_EQ(selections("/O1"), "1112");
-    CB_CHECK_EQ(selections("/Gy"), "1112");
-    CB_CHECK_EQ(selections("/Ox"), "2");
+    CB_CHECK_EQ(selections(plain, "/O1"), "1112");
+    CB_CHECK_EQ(selections(plain, "/Gy"), "1112");
+    CB_CHECK_EQ(selections(plain, "/Ox"), "2");
+    CB_CHECK_EQ(selections(with_tables, "/O1"), "11255");
+    CB_CHECK_EQ(selections(with_tables, "/Ox"), "25");
 });
 
 CB_TEST("front_cplusplus.lowering.segment_names_in_two_texts", [] {

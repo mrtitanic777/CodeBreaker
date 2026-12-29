@@ -122,6 +122,17 @@ private:
         return static_cast<int>(out_.sections.size()) - 1;
     }
     Section& at(int number) { return out_.sections[static_cast<std::size_t>(number)]; }
+    // Where the tables of a function stand that others would have in `usual`: with a function in a section of its own that is one of their own, too,
+    // for what they name would keep every function otherwise.
+    int section_of_tables(int function, int usual) {
+        if (is_16_ || unit_.target.in_omf || !at(function).is_common) return usual;
+        const auto [known, is_new] = tables_.try_emplace({function, usual});
+        if (is_new) {
+            known->second = common_section(usual, at(usual).alignment);
+            at(known->second).belongs_to = function;
+        }
+        return known->second;
+    }
 
     void usual_sections() {
         if (is_16_) {
@@ -282,6 +293,7 @@ private:
                 frame.cleanups = made.cleanups;
                 frame.handlers = made.catches;
                 for (const auto& [v, number] : l->locals) frame.places[v] = made.places.at(static_cast<std::size_t>(number));
+                for (const VariableDeclaration* const v : f.frame->parts) function_of_part_[v] = in;
             }
             for (std::size_t i = 0; i < made.scopes.size(); ++i) scope_entry(f, made.scopes[i], i == 0);
             return {};
@@ -370,7 +382,8 @@ private:
 
     // What the run-time library reads of a __try: the one around it, its filter, its handler.
     void scope_entry(const FunctionDeclaration& f, const codegen32::whole::ScopeEntry& s, bool is_first) {
-        std::vector<std::uint8_t>& bytes = at(constants_).bytes;
+        const int in = section_of_tables(code_section_, constants_);
+        std::vector<std::uint8_t>& bytes = at(in).bytes;
         if (is_first) {
             align(bytes, 8, 0);
             for (const std::uint32_t to : scope_tables_) write(at(code_section_).bytes, to, bytes.size(), 4);
@@ -380,7 +393,7 @@ private:
         write(bytes, start, static_cast<std::uint32_t>(s.parent), 4);
         const auto code = [&](std::size_t where, std::uint32_t place) {
             write(bytes, where, place, 4);
-            at(constants_).references.push_back({static_cast<std::uint32_t>(where), Reference::Kind::Offset32, symbol_of(&f), -1});
+            at(in).references.push_back({static_cast<std::uint32_t>(where), Reference::Kind::Offset32, symbol_of(&f), -1});
         };
         if (!s.is_finally) code(start + 4, s.filter);
         code(start + 8, s.handler);
@@ -459,7 +472,7 @@ private:
                     break;
                 }
                 case Symbol::Kind::ScopeTable:      // (it is written when the code is there)
-                    r.section = constants_;
+                    r.section = section_of_tables(in, constants_);
                     scope_tables_.push_back(r.at);
                     break;
                 case Symbol::Kind::Segment: r.section = named_section(*s.name, false); break;
@@ -554,6 +567,7 @@ private:
                        : is_constant(v.type) && (is_static || !is_16_) ? constants_
                                                                : data_;
         if (is_common) in = common_section(in, static_cast<int>(alignment_of(v)));
+        if (const auto part = function_of_part_.find(&v); part != function_of_part_.end()) in = section_of_tables(part->second, in);
         // The bytes are made apart: the texts its value names come before it.
         value_.assign(size, 0);
         references_.clear();
@@ -690,6 +704,8 @@ private:
         std::map<const VariableDeclaration*, int> places;       // from EBP
     };
     std::map<const FunctionDeclaration*, Frame> frames_;        // of the functions with objects to unwind
+    std::map<const VariableDeclaration*, int> function_of_part_;    // the section of the function whose table it is a part of
+    std::map<std::pair<int, int>, int> tables_;                 // section_of_tables
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
     std::map<std::string, Placed> pool_;                        // /Gf

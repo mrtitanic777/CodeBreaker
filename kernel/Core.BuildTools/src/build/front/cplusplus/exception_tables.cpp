@@ -192,6 +192,7 @@ void Lowering::finish_frame(FunctionDeclaration& f) {
         known_.insert(v);
         done_.insert(v);
         made_.push_back(v);
+        frame.parts.push_back(v);
         return v;
     };
     const auto at_start = [&](VariableDeclaration* v) { return c_.pointer(c_.address(c_.name(v)), address); };

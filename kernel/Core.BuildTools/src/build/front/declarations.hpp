@@ -130,6 +130,7 @@ struct CppFrame {
     VariableDeclaration* table = nullptr;       // what the library is given: defined behind the function, its first value of FramePlaceExpression
     std::vector<CompoundStatement*> cleanups;   // RunCleanupExpression, FramePlaceExpression: by their number here
     std::vector<Handler> handlers;
+    std::vector<const VariableDeclaration*> parts;      // the table and all that only it names: the linker keeps them with the function
 };
 
 struct FunctionDeclaration : ValueDeclaration {

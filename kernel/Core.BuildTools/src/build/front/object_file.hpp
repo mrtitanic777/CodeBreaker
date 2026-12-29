@@ -38,6 +38,7 @@ struct ObjectFile {
         std::uint32_t zeros = 0;    // Zero: its size
         std::vector<Reference> references;
         std::vector<Line> lines;
+        int belongs_to = -1;        // COFF: the common section it is kept and left out with; it defines no name for others
 
         std::uint32_t size() const { return kind == Kind::Zero ? zeros : static_cast<std::uint32_t>(bytes.size()); }
     };

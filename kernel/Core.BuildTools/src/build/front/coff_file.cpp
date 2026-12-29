@@ -155,9 +155,9 @@ private:
             table_.word(static_cast<unsigned>(std::min<std::size_t>(s.references.size(), 0xFFFF)));
             table_.word(static_cast<unsigned>(std::min<std::size_t>(lines_[i].size(), 0xFFFF)));
             table_.dword(0);
-            table_.word(0);
-            constexpr unsigned kNoOther = 1, kAnyOfThem = 2;
-            table_.byte(!s.is_common ? 0 : s.is_alone ? kNoOther : kAnyOfThem);
+            table_.word(static_cast<unsigned>(s.belongs_to + 1));
+            constexpr unsigned kNoOther = 1, kAnyOfThem = 2, kWithAnother = 5;
+            table_.byte(!s.is_common ? 0 : s.belongs_to >= 0 ? kWithAnother : s.is_alone ? kNoOther : kAnyOfThem);
             table_.byte(0);
             table_.word(0);
         }
