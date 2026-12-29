@@ -115,7 +115,12 @@ public:
         return out;
     }
 
-    bool has_string_loop() { return why_not_shortened() == nullptr && has_strings(f_); }
+    bool is_better_in_loops() {
+        if (why_not_shortened() != nullptr) return false;
+        if (has_strings(f_)) return true;
+        turn_loops(f_);
+        return step_addresses(f_);
+    }
 
 private:
     bool has_exceptions() const { return f_.cpp_frame || !f_.scopes.empty(); }
@@ -2531,6 +2536,6 @@ private:
 }  // namespace
 
 Result generate(Function& function, std::string* steps) { return Generator(function).run(steps); }
-bool has_string_loop(Function& function) { return Generator(function).has_string_loop(); }
+bool is_better_in_loops(Function& function) { return Generator(function).is_better_in_loops(); }
 
 }  // namespace cb::build::codegen32::whole

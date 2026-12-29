@@ -248,8 +248,8 @@ struct Result {
 // Throws std::logic_error for a tree that is no C function.
 Result generate(Function& function, std::string* steps = nullptr);
 
-// Whether it has a loop that generate() makes one string instruction of; the optimizing generator has none.
-bool has_string_loop(Function& function);
+// Whether generate() makes more of one of its loops than the optimizing generator: a string instruction, or addresses that go along with the counter.
+bool is_better_in_loops(Function& function);
 
 constexpr bool in_registers(int record_size) { return record_size == 1 || record_size == 2 || record_size == 4 || record_size == 8; }
 

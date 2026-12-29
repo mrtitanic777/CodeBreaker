@@ -142,13 +142,14 @@ class Stepper {
 public:
     explicit Stepper(Function& f) : f_(f) {}
 
-    void run() {
+    bool run() {
         // the innermost loops first: what is worked out in front of one is in the next one
+        bool any = false;
         for (std::set<int> done;;) {
             const std::optional<Loop> loop = shortest(f_, done);
-            if (!loop) return;
+            if (!loop) return any;
             done.insert(f_.body[loop->begin].label);
-            if (has_one_way_in(f_, *loop)) step(*loop);
+            if (has_one_way_in(f_, *loop) && step(*loop)) any = true;
         }
     }
 
@@ -212,7 +213,7 @@ private:
         for (Node*& x : n->arguments) find_uses(x, false, simple, uses);
     }
 
-    void step(const Loop& loop) {
+    bool step(const Loop& loop) {
         const Simple simple(f_);
         find_changes(loop, simple);
         std::vector<Use> uses;
@@ -228,7 +229,7 @@ private:
         if (f_.favour_size) std::erase_if(groups, [](const std::vector<Use>& g) { return g.size() < 2; });
         std::ranges::stable_sort(groups, [](const auto& a, const auto& b) { return a.size() > b.size(); });
         if (groups.size() > kMost) groups.resize(kMost);
-        if (groups.empty()) return;
+        if (groups.empty()) return false;
 
         const std::size_t before = way_in(f_, loop);
         const Known known(f_, simple, before);
@@ -261,6 +262,7 @@ private:
         }
         const auto from = f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(before), f_.body.begin() + static_cast<std::ptrdiff_t>(loop.end) + 1);
         f_.body.insert(from, first.begin(), first.end());
+        return true;
     }
     Function& f_;
     std::set<int> others_;      // the variables that the loop changes otherwise than by adding a number
@@ -424,6 +426,6 @@ std::vector<KeptFloats> floats_to_keep(const Function& f) {
     return Keeper(f).run();
 }
 void turn_loops(Function& f) { Turner(f).run(); }
-void step_addresses(Function& f) { Stepper(f).run(); }
+bool step_addresses(Function& f) { return Stepper(f).run(); }
 
 }  // namespace cb::build::codegen32::whole

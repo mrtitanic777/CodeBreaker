@@ -48,7 +48,7 @@ Made made_of(const std::string& source, const std::vector<std::string>& switches
     };
     host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); },
-                          [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::has_string_loop(f); }};
+                          [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::is_better_in_loops(f); }};
     std::vector<std::string> arguments = switches;
     arguments.insert(arguments.end(), {"/c", "/Zl", "a.c"});
     made.said = compile(CommandLine::parse(arguments, Machine::Bits32, host.read), host).out;
@@ -181,6 +181,15 @@ CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     // (a counter that is changed in another way too stays as it is)
     const std::string other = "struct r { double x, y; int k; }; extern struct r t[]; int g(int); void f(int n) { int i; for (i = 0; i < n; i++) { t[i].x += t[i].y * 0.5; i = g(i); } }";
     CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
+});
+
+// Loops of integers too, which the optimizing generator would have multiply each time; where size counts, the shorter code of the two is taken.
+CB_TEST("front_lower_whole.addresses_of_integers_go_along_too", [] {
+    const std::string records = "struct r { int x, y, k; }; extern struct r t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i].x ^ t[i].y; return s; }";
+    const auto steps_by_12 = [](const Made& m) { return m.holds({0x83, 0xC0, 0x0C}) || m.holds({0x83, 0xC1, 0x0C}) || m.holds({0x83, 0xC2, 0x0C}) || m.holds({0x83, 0xC6, 0x0C}); };
+    CB_CHECK(steps_by_12(made_of(records, {"/O2"})));
+    const std::string plain = "extern int t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i]; return s; }";
+    CB_CHECK(made_of(plain, {"/O1"}).code().size() <= 32);
 });
 
 // A double that an innermost loop works on is on the coprocessor's stack there, but with /Op, across a call, and where an exception may want it.
