@@ -209,6 +209,7 @@ std::string default_ds(std::string_view ops) {
 // `text` ending in the immediate `value` written as 0...hhhh h (the assembler's hexadecimal): that immediate made `offset name`.
 // nullopt when the text does not end that way.
 std::optional<std::string> offset_in_place_of_immediate(std::string_view text, std::uint32_t value, std::string_view name) {
+    if (value == 0 && text.ends_with(", 0")) return std::string(text.substr(0, text.size() - 1)) + "offset " + std::string(name);
     if (text.empty() || (text.back() != 'h' && text.back() != 'H')) return std::nullopt;
     std::size_t word = text.size();
     while (word > 0 && is_word(text[word - 1])) --word;   // the word that ends the text
@@ -879,10 +880,11 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
                                 ((data[0] == 0x26 || data[0] == 0x2E || data[0] == 0x36 || data[0] == 0x3E) && data.size() > 3 && data[1] == 0xC7);
         if (!imm16_form) continue;   // (an imm16 form: push, mov reg / mem)
         const std::uint16_t value = static_cast<std::uint16_t>(data[data.size() - 2] | (data[data.size() - 1] << 8));
-        if (!value) continue;
         // (in the exact shape of a far pointer its selector says whose offset it is: VER's `push seg DGROUP; push 10h` is the data its 32-bit side
         // connects to, not the function at 4:0010, whose selector is in the table before -- Windows' first start died in ThunkConnect16)
         const std::optional<std::uint16_t> its_own = pointer_selector(md, at, i, selectors);
+        // (a 0 only in that shape: NETDI's 43:0138 puts the dialog procedure at 43:0000 in its property page, and got the function that stood there after it)
+        if (value == 0 && !its_own) continue;
         std::set<std::uint16_t> segs;
         if (its_own) segs.insert(*its_own);
         for (const auto& [o, t] : selectors) {

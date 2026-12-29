@@ -93,6 +93,11 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
         if (anchor == "INDEXWNDPROC" && offset == 0) return "INDEXWNDPROC";
         return std::nullopt;
     };
+    // (NETDI's property page: the 0 after the pointer is its own)
+    const std::string page = "  p[11] = 0;\n  p[12] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));\n  p[14] = 0;\n";
+    const std::string named = "  p[11] = (WORD)(DWORD)(void __far *)&INDEXWNDPROC;\n  p[12] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));\n  p[14] = 0;\n";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors(page, at_zero), named);
+    CB_CHECK_EQ(name_function_offsets_beside_selectors(named, at_zero), named);
     // Windows 1.01 GDI: the two as arguments, the offset first (and an offset that is no function there: unchanged)
     CB_CHECK_EQ(name_function_offsets_beside_selectors("  KERNEL_67(0,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);", at_zero),
                 "  KERNEL_67((WORD)(DWORD)(void __far *)&INDEXWNDPROC,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);");
