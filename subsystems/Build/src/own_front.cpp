@@ -28,7 +28,7 @@ constexpr std::pair<std::string_view, std::string_view> kSwitches[] = {
     {"-ms", "/AS"},   {"-mm", "/AM"},   {"-mc", "/AC"},  {"-ml", "/AL"},  {"-mh", "/AH"}, {"-ecc", "/Gd"}, {"-ecd", "/Gz"}, {"-zl", "/Zl"},     {"-w0", "/w"},
     {"-s", "/Gs"},    {"-os", "/Os"},   {"-oh", "/Oh"},  {"-ot", "/Ot"},  {"-od", "/Od"}, {"-ox", "/Ox"},  {"-zW", "/Gw"},  {"-of+", "/Oy-"},   {"-fpi87", "/FPi87"},
     {"-zc", ""},      {"-obmilr", ""},  {"-zmsc", ""},   {"-zq", ""},     {"-j", ""},     {"-zfp", ""},    {"-zgp", ""},    {"-zastd=c99", ""}, {"-bt=dos", ""},
-    {"-bt=nt", ""},   {"-zu", ""},
+    {"-bt=nt", ""},   {"-zu", ""},       {"-zmss", "/O1"}, {"-oilr", "/Oi"},   {"-4r", "/G4"},
 };
 
 }  // namespace
