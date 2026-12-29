@@ -180,6 +180,37 @@ CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation
     stdfs::remove_all(folder, ec);
 });
 
+// The same for the module's own functions, called through the entry table (LZEXPAND's far calls) and by name of a segment.
+CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_one_relocation", [] {
+    if (!x86cc::available() || !x86link::available()) return;
+    std::error_code ec;
+    const stdfs::path folder = fresh("ln-chain-own");
+    fs::write_text(folder / "t.c", "int __far two(int a) { return a + 2; }\nint __far three(int a) { return a + 3; }\n");
+    fs::write_text(folder / "u.c", "extern int __far two(int);\nextern int __far three(int);\nint __far f(int a) { return two(1) + three(2) + two(a) + two(3); }\n");
+    for (const char* name : {"t", "u"})
+        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", std::format("-nt={}_text", name), std::format("-fo={}.obj", name), std::format("{}.c", name)}, folder).exit_code, 0);
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_\nsegment type code movable\nfile t.obj\nfile u.obj\n");
+    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
+    std::map<std::uint32_t, std::size_t> calls;   // {the function's offset in the first segment: the places that call it}
+    const formats::ne::Segment caller = made.segments().at(1);
+    const std::vector<formats::ne::Relocation> records = made.relocations(caller);
+    CB_CHECK_EQ(records.size(), std::size_t{2});
+    for (const formats::ne::Relocation& r : records) {
+        const auto* own = std::get_if<formats::ne::InternalRef>(&r.target);
+        CB_CHECK(own != nullptr && own->segment == 0xFF);
+        std::size_t count = 1;
+        const ByteView code = made.data().subspan(caller.file_offset, caller.length);
+        for (std::size_t at = r.offset; (code[at] | code[at + 1] << 8) != 0xFFFF && count < 10; ++count) {
+            at = static_cast<std::size_t>(code[at]) | static_cast<std::size_t>(code[at + 1]) << 8;
+            CB_CHECK_EQ(static_cast<int>(code[at - 1]), 0x9A);
+        }
+        ++calls[static_cast<std::uint32_t>(count)];
+    }
+    CB_CHECK(calls == (std::map<std::uint32_t, std::size_t>{{1, 1}, {3, 1}}));
+    stdfs::remove_all(folder, ec);
+});
+
 // The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
 // make changes these too, on every system alike.)
 CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {
