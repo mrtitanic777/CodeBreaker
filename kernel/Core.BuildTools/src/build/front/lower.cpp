@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "build/codegen16/build_tree.hpp"
+#include "build/codegen16/wide_numbers.hpp"
 #include "build/front/assembler.hpp"
 #include "build/front/call_rules.hpp"
 #include "build/front/library_functions.hpp"
@@ -32,6 +33,8 @@ using codegen16::Relation;
 using codegen16::size_of;
 using codegen16::Step;
 using codegen16::SymbolId;
+using codegen16::Wide;
+using codegen16::WideNumbers;
 using Type16 = codegen16::Type;
 
 constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;     // (codegen16/machine.hpp)
@@ -382,7 +385,7 @@ private:
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
             if (function_.old_style && p->written->kind == TypeKind::Float && !target_.is_16()) throw NotTaken("a floating number");
             const int n = local(p);
-            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = p->type->is_class() && target_.is_16() ? -1 : registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
+            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = (p->type->is_class() && target_.is_16()) || is_wide(p->type.type) ? -1 : registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
         }
         std::vector<const ParameterDeclaration*> on_stack(function_.parameters.begin(), function_.parameters.end());
         bool arrives_anywhere = false;
@@ -444,7 +447,7 @@ private:
         std::vector<std::optional<RegisterPlaces>> places;
         bool all_simple = true;
         for (const ParameterDeclaration* p : on_stack) {
-            places.push_back(p->type->is_class() ? std::nullopt : registers.take(bytes_of(p->type), p->type->is_pointer()));
+            places.push_back(p->type->is_class() || is_wide(p->type.type) ? std::nullopt : registers.take(bytes_of(p->type), p->type->is_pointer()));
             if (places.back() && p->type->is_floating()) all_simple = false;
         }
         all_simple = all_simple && std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); });
@@ -581,7 +584,7 @@ private:
     }
     // A number of elements as a number of bytes.
     Node* elements(const Expression* count, QualifiedType of) {
-        Node* const n = cast(value(count), word());
+        Node* const n = cast(narrow(count), word());
         const int size = bytes_of(of);
         if (n->op == Op::Constant) return constant(word(), static_cast<std::uint64_t>(static_cast<std::int64_t>(n->value) * size));
         return size == 1 ? n : make(Op::Mul, word(), n, constant(word(), static_cast<std::uint64_t>(size)));
@@ -589,7 +592,7 @@ private:
 
     // A huge pointer moved by a number of elements.
     Node* huge_elements(const Expression* count, QualifiedType of) {
-        Node* const n = cast(value(count), Type16::I32);
+        Node* const n = cast(narrow(count), Type16::I32);
         const int size = bytes_of(of);
         if (n->op == Op::Constant) return f_.constant(Type16::I32, n->value * size);
         return size == 1 ? n : make(Op::Mul, Type16::I32, n, f_.constant(Type16::I32, size));
@@ -1052,7 +1055,7 @@ private:
         return e->kind == ExpressionKind::Reference ? constant(Type16::U16, 0) : address(e);
     }
     // ---- 16 bits: numbers of 8 bytes. Microsoft C 8 has none; C made from machine code has, for what `mul` gives and `div` takes. They are
-    // worked out in 4 bytes, where only the low half is asked for or the high one is known.
+    // worked out in 4 bytes, where only the low half is asked for or the high one is known, else as two halves (codegen16/wide_numbers.hpp).
     bool is_wide(const Type* t) const { return target_.is_16() && t->is_integer() && types_.size_of(t) == 8; }
     bool is_wide(const Expression* e) const { return is_wide(e->type.type); }
     // How many of the low bits a number has at most, the others being 0; 64: it may be negative, or nothing is known.
@@ -1075,7 +1078,7 @@ private:
         case BinaryOperator::Add: return at_most(std::max(bits_of(b->left), bits_of(b->right)) + 1);
         case BinaryOperator::Multiply: return at_most(bits_of(b->left) + bits_of(b->right));
         case BinaryOperator::Divide: return at_most(bits_of(b->right) < 64 || is_unsigned ? bits_of(b->left) : 64);
-        case BinaryOperator::Remainder: return at_most(bits_of(b->right) < 64 || is_unsigned ? std::min(bits_of(b->left), bits_of(b->right)) : 64);
+        case BinaryOperator::Remainder: return at_most(bits_of(b->left) < 64 || is_unsigned ? std::min(bits_of(b->left), bits_of(b->right)) : 64);     // (its sign is that of what is divided)
         case BinaryOperator::ShiftLeft: {
             const auto n = number(b->right);
             return at_most(n ? bits_of(b->left) + *n : 64);
@@ -1089,29 +1092,51 @@ private:
         }
     }
     Node* low_number(std::uint64_t v) { return constant(Type16::U32, v & 0xFFFFFFFFU); }
-    // By how much a number of 8 bytes is shifted.
+    // By how much a number of 8 bytes is shifted; -1: by a variable.
     static int wide_count(const BinaryExpression* b) {
         const auto* n = as<IntegerExpression>(b->right);
-        if (n == nullptr || n->value > 63) throw NotTaken("a number of 8 bytes shifted by a variable");
-        return static_cast<int>(n->value);
+        return n == nullptr ? -1 : static_cast<int>(n->value & 63);
     }
     Node* shifted_half(Op op, Type16 type, Node* half, int by) { return by == 0 ? half : cast(make(op, type, cast(half, type), constant(Type16::U16, static_cast<std::uint64_t>(by))), Type16::U32); }
-    // Two halves of one number, or of two, worked out one after the other: neither may change anything.
-    static void work_out_twice(const Node* a, const Node* b) {
-        if (a->op != Op::Constant && b->op != Op::Constant && (changes(a) || changes(b))) throw NotTaken("a number of 8 bytes that is changed on the way");
+    // Whether both halves are had from the same places without more work than for one: they may be worked out one after the other, unless that
+    // changes something, or reads something volatile twice.
+    bool has_plain_halves(const Expression* e) const {
+        if (!is_wide(e)) return e->type->is_integer();
+        if (e->kind == ExpressionKind::Integer) return true;
+        if (const auto* c = as<CastExpression>(e)) {
+            if (c->cast == CastKind::LvalueToValue) return bit_field(c->operand) == nullptr;
+            return (c->cast == CastKind::Integer || c->cast == CastKind::Qualifiers) && has_plain_halves(c->operand);
+        }
+        const auto* b = as<BinaryExpression>(e);
+        if (b == nullptr) return false;
+        switch (b->op) {
+        case BinaryOperator::And: case BinaryOperator::Or: case BinaryOperator::Xor: return has_plain_halves(b->left) && has_plain_halves(b->right);
+        case BinaryOperator::ShiftLeft: case BinaryOperator::ShiftRight: return wide_count(b) >= 0 && has_plain_halves(b->left);
+        default: return false;
+        }
+    }
+    static bool may_be_worked_out_twice(const Node* a, const Node* b) {
+        return a->op == Op::Constant || b->op == Op::Constant || !(changes(a) || changes(b) || is_volatile(a) || is_volatile(b));
+    }
+    // One half of a number that is worked out as a whole.
+    Node* wide_half(const Expression* e, bool is_high) {
+        Node* first = nullptr;
+        const Wide w = wide_worked(e, first);
+        return trees_.after(first, is_high ? w.high : w.low);
     }
     // The low half.
     Node* wide_low(const Expression* e) {
         if (!is_wide(e)) {
             const Type16 type = type_of(e->type.type);
-            if (codegen16::is_float(type)) throw NotTaken("a floating number made one of 8 bytes");
             Node* const n = value(e);
             return cast(cast(n, codegen16::is_signed(type) ? Type16::I32 : Type16::U32), Type16::U32);
         }
         if (const auto* i = as<IntegerExpression>(e)) return low_number(i->value);
         if (const auto* c = as<CastExpression>(e)) {
             switch (c->cast) {
-            case CastKind::LvalueToValue: return load(address(c->operand), Type16::U32, c->operand->type.qualifiers.is_volatile);
+            case CastKind::LvalueToValue:
+                if (bit_field(c->operand) != nullptr) throw NotTaken("a bit field of 8 bytes");
+                return load(address(c->operand), Type16::U32, c->operand->type.qualifiers.is_volatile);
             case CastKind::Integer: case CastKind::Qualifiers: case CastKind::PointerToInteger: return wide_low(c->operand);
             default: break;
             }
@@ -1121,7 +1146,7 @@ private:
             if (u->op == UnaryOperator::Complement) return make(Op::Complement, Type16::U32, wide_low(u->operand));
         }
         if (const auto* c = as<ConditionalExpression>(e)) {
-            Node* const n = make(Op::Choose, Type16::U32, test(value(c->test)), nullptr);
+            Node* const n = make(Op::Choose, Type16::U32, truth(c->test), nullptr);
             n->b = wide_low(c->then);
             n->c = wide_low(c->otherwise);
             return n;
@@ -1145,34 +1170,36 @@ private:
             }
             case BinaryOperator::ShiftLeft: {
                 const int by = wide_count(b);
+                if (by < 0) break;
                 Node* const low = wide_low(b->left);
                 if (by < 32) return shifted_half(Op::Shl, Type16::U32, low, by);
-                work_out_twice(low, low);
+                if (changes(low) || is_volatile(low)) break;
                 return low_number(0);
             }
             case BinaryOperator::ShiftRight: {
                 const int by = wide_count(b);
-                if (by >= 32) return shifted_half(Op::Shr, types_.is_unsigned(b->type.type) ? Type16::U32 : Type16::I32, wide_high(b->left), by - 32);
+                if (by < 0 || (by != 0 && !has_plain_halves(b->left))) break;
+                if (by >= 32) {
+                    if (bits_of(b->left) <= 32) break;
+                    return shifted_half(Op::Shr, types_.is_unsigned(b->type.type) ? Type16::U32 : Type16::I32, wide_high(b->left), by - 32);
+                }
                 Node* const low = shifted_half(Op::Shr, Type16::U32, wide_low(b->left), by);
                 if (by == 0 || bits_of(b->left) <= 32) return low;
                 Node* const high = shifted_half(Op::Shl, Type16::U32, wide_high(b->left), 32 - by);
-                work_out_twice(low, high);
+                if (!may_be_worked_out_twice(low, high)) break;
                 return make(Op::Or, Type16::U32, low, high);
             }
             default: break;
             }
         }
-        throw NotTaken("a number of 8 bytes");
+        return wide_half(e, false);
     }
-    // The high half.
+    // The high half, of what has_plain_halves.
     Node* wide_high(const Expression* e) {
         if (bits_of(e) <= 32) return low_number(0);
         if (const auto* i = as<IntegerExpression>(e)) return low_number(i->value >> 32);
         if (!is_wide(e)) {      // (its sign)
-            if (!e->type->is_integer()) throw NotTaken("a number of 8 bytes");
-            Node* const n = cast(value(e), Type16::I32);
-            work_out_twice(n, n);
-            return shifted_half(Op::Shr, Type16::I32, n, 31);
+            return shifted_half(Op::Shr, Type16::I32, cast(value(e), Type16::I32), 31);
         }
         if (const auto* c = as<CastExpression>(e)) {
             if (c->cast == CastKind::LvalueToValue) return load(add_to_address(address(c->operand), constant(word(), 4)), Type16::U32, c->operand->type.qualifiers.is_volatile);
@@ -1195,25 +1222,176 @@ private:
                 Node* const high = shifted_half(Op::Shl, Type16::U32, wide_high(b->left), by);
                 if (by == 0) return high;
                 Node* const low = shifted_half(Op::Shr, Type16::U32, wide_low(b->left), 32 - by);
-                work_out_twice(low, high);
+                if (!may_be_worked_out_twice(low, high)) break;
                 return make(Op::Or, Type16::U32, high, low);
             }
             default: break;
             }
         }
-        throw NotTaken("the high half of a number of 8 bytes");
+        return wide_half(e, true);
     }
     // Both halves put at the address: worked out before either is there, for it may be read on the way.
-    Node* wide_put(Node* at, const Expression* e) {
+    Node* wide_put(Node* at, const Expression* e, bool is_volatile_place) {
         Node* first = nullptr;
         at = trees_.steady(trees_.without_comma(at, first), first);
-        Node* const high = wide_high(e);
-        Node* low = wide_low(e);
-        work_out_twice(low, high);
-        if (high->op != Op::Constant) low = trees_.kept(low, first);
-        Node* const upper = put_at(add_to_address(trees_.clone(at), constant(word(), 4)), Type16::U32, high, false);
-        Node* const lower = put_at(at, Type16::U32, low, false);
-        return trees_.after(first, high->op == Op::Constant ? make(Op::Comma, Type16::U32, lower, upper) : make(Op::Comma, Type16::U32, upper, lower));
+        if (has_plain_halves(e)) {
+            Node* const high = wide_high(e);
+            Node* const low = wide_low(e);
+            if (may_be_worked_out_twice(low, high)) return wide_stored(at, {low, high}, is_volatile_place, first);
+        }
+        const Wide w = wide(e, first);
+        return wide_stored(at, w, is_volatile_place, first);
+    }
+    Node* wide_stored(Node* at, Wide w, bool is_volatile_place, Node* first) {
+        if (w.high->op != Op::Constant) w.low = trees_.kept(w.low, first);
+        Node* const upper = put_at(add_to_address(trees_.clone(at), constant(word(), 4)), Type16::U32, w.high, is_volatile_place);
+        Node* const lower = put_at(at, Type16::U32, w.low, is_volatile_place);
+        return trees_.after(first, w.high->op == Op::Constant ? make(Op::Comma, Type16::U32, lower, upper) : make(Op::Comma, Type16::U32, upper, lower));
+    }
+    void needs_80386() const {
+        if (target_.processor < 3) throw NotTaken("a number of 8 bytes multiplied, divided or shifted without a 80386");
+    }
+
+    // The number as two halves, each of which may be asked for again; `first` gets what is to be done before. What is no number of 8 bytes is made one.
+    Wide wide(const Expression* e, Node*& first) {
+        if (!is_wide(e)) {
+            Node* const n = value(e);
+            if (codegen16::is_float(n->type)) return wides_.from_float(n, first);
+            return wides_.widened(n, !types_.is_unsigned(e->type.type) && codegen16::is_signed(n->type), first);
+        }
+        if (bits_of(e) > 32) return wide_worked(e, first);
+        Node* const low = wide_low(e);
+        return {stays_the_same(low) ? low : trees_.kept(low, first), low_number(0)};
+    }
+    Wide wide_at(Node* at, bool is_volatile_place, Node*& first) {
+        Node* const low = trees_.kept(load(trees_.clone(at), Type16::U32, is_volatile_place), first);
+        return {low, trees_.kept(load(add_to_address(trees_.clone(at), constant(word(), 4)), Type16::U32, is_volatile_place), first)};
+    }
+    Wide wide_worked(const Expression* e, Node*& first) {
+        const bool with_sign = !types_.is_unsigned(e->type.type);
+        if (const auto* i = as<IntegerExpression>(e)) return wides_.constant(i->value);
+        if (const auto* a = as<AssignExpression>(e)) return wide_assigned(a, first);
+        if (const auto* c = as<CastExpression>(e)) {
+            if (c->cast == CastKind::LvalueToValue) {
+                if (bit_field(c->operand) != nullptr) throw NotTaken("a bit field of 8 bytes");
+                return wide_at(trees_.steady(trees_.without_comma(address(c->operand), first), first), c->operand->type.qualifiers.is_volatile, first);
+            }
+            return wide(c->operand, first);
+        }
+        if (const auto* u = as<UnaryExpression>(e)) {
+            switch (u->op) {
+            case UnaryOperator::Plus: return wide(u->operand, first);
+            case UnaryOperator::Minus: return wides_.negate(wide(u->operand, first), first);
+            case UnaryOperator::Complement: return wides_.complement(wide(u->operand, first));
+            case UnaryOperator::PreIncrement: case UnaryOperator::PostIncrement: case UnaryOperator::PreDecrement: case UnaryOperator::PostDecrement: {
+                const bool adds = u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PostIncrement;
+                const bool is_volatile_place = u->operand->type.qualifiers.is_volatile;
+                Node* const at = trees_.steady(trees_.without_comma(address(u->operand), first), first);
+                const Wide now = wide_at(at, is_volatile_place, first);
+                const Wide then = adds ? wides_.add(wides_.clone(now), wides_.constant(1), first) : wides_.subtract(wides_.clone(now), wides_.constant(1), first);
+                first = wide_stored(at, wides_.clone(then), is_volatile_place, first);
+                return u->op == UnaryOperator::PostIncrement || u->op == UnaryOperator::PostDecrement ? now : then;
+            }
+            default: throw NotTaken("a number of 8 bytes made in another way");
+            }
+        }
+        if (const auto* c = as<ConditionalExpression>(e)) {
+            Node* const test = truth(c->test);
+            WideNumbers::Way then, otherwise;
+            then.value = wide(c->then, then.first);
+            otherwise.value = wide(c->otherwise, otherwise.first);
+            return wides_.choose(test, then, otherwise, first);
+        }
+        if (const auto* b = as<BinaryExpression>(e)) {
+            if (b->op == BinaryOperator::Comma) {
+                first = trees_.after(first, value(b->left, false));
+                return wide(b->right, first);
+            }
+            const Wide left = wide(b->left, first);
+            if (b->op == BinaryOperator::ShiftLeft || b->op == BinaryOperator::ShiftRight) return wide_shifted(b->op, left, with_sign, b->right, first);
+            return wide_made(b->op, left, wide(b->right, first), with_sign && (bits_of(b->left) == 64 || bits_of(b->right) == 64), first);
+        }
+        // (of a record that a function gives)
+        if (e->kind == ExpressionKind::Member && bit_field(e) == nullptr) return wide_at(trees_.steady(trees_.without_comma(address(e), first), first), false, first);
+        throw NotTaken("a number of 8 bytes that a function gives");
+    }
+    Wide wide_shifted(BinaryOperator op, const Wide& a, bool with_sign, const Expression* by, Node*& first) {
+        Node* const count = cast(narrow(by), Type16::U16);
+        if (count->op != Op::Constant) needs_80386();
+        return wides_.shift(binary_of(op), a, with_sign, count, first);
+    }
+    Wide wide_made(BinaryOperator op, const Wide& a, const Wide& b, bool with_sign, Node*& first) {
+        switch (op) {
+        case BinaryOperator::Add: return wides_.add(a, b, first);
+        case BinaryOperator::Subtract: return wides_.subtract(a, b, first);
+        case BinaryOperator::And: case BinaryOperator::Or: case BinaryOperator::Xor: return wides_.bits(binary_of(op), a, b);
+        case BinaryOperator::Multiply: needs_80386(); return wides_.multiply(a, b, first);
+        case BinaryOperator::Divide: case BinaryOperator::Remainder: needs_80386(); return wides_.divide(a, b, with_sign, op == BinaryOperator::Remainder, first);
+        default: throw NotTaken("an operator of another kind");
+        }
+    }
+    // What an assignment to a number of 8 bytes gives.
+    Wide wide_assigned(const AssignExpression* a, Node*& first) {
+        if (bit_field(a->to) != nullptr) throw NotTaken("a bit field of 8 bytes");
+        const bool is_volatile_place = a->to->type.qualifiers.is_volatile;
+        Node* const at = trees_.steady(trees_.without_comma(address(a->to), first), first);
+        const Wide made = a->has_operator ? wide_changed(a, at, first) : wide(a->value, first);
+        const Wide w = wides_.kept(made, first);
+        first = wide_stored(at, wides_.clone(w), is_volatile_place, first);
+        return w;
+    }
+    // What is at the address, itself op= the value, as a number of 8 bytes.
+    Wide wide_changed(const AssignExpression* a, Node* at, Node*& first) {
+        const bool is_volatile_place = a->to->type.qualifiers.is_volatile, with_sign = !types_.is_unsigned(a->to->type.type);
+        const Type* const as_type = a->worked_out_as;
+        const auto now = [&]() -> Wide {
+            if (is_wide(a->to)) return wide_at(at, is_volatile_place, first);
+            const FieldDeclaration* const f = bit_field(a->to);
+            Node* const n = f != nullptr ? trees_.field(trees_.clone(at), place_of_bits(*f), is_volatile_place) : load(trees_.clone(at), type_of(a->to->type.type), is_volatile_place);
+            return codegen16::is_float(n->type) ? wides_.from_float(n, first) : wides_.widened(trees_.kept(n, first), with_sign, first);
+        };
+        if (as_type->is_floating()) {
+            const Type16 type = type_of(as_type);
+            Node* const by = trees_.kept(cast(value(a->value), type), first);
+            Node* const old = wides_.to_float(now(), with_sign, type, first);
+            return wides_.from_float(make(binary_of(a->op), type, old, by), first);
+        }
+        if (a->op == BinaryOperator::ShiftLeft || a->op == BinaryOperator::ShiftRight) {
+            const Wide old = now();
+            return wide_shifted(a->op, old, with_sign, a->value, first);
+        }
+        const Wide by = wide(a->value, first);
+        const Wide old = now();
+        return wide_made(a->op, old, by, !types_.is_unsigned(as_type), first);
+    }
+    // A number of 8 bytes as a floating one.
+    Node* wide_as_float(const Expression* e, Type16 type) {
+        Node* first = nullptr;
+        const Wide w = wide(e, first);
+        Node* const n = wides_.to_float(w, !types_.is_unsigned(e->type.type), type, first);
+        return trees_.after(first, n);
+    }
+    // The value where 4 bytes and less are asked for: of a number of 8 bytes the low half.
+    Node* narrow(const Expression* e) { return is_wide(e) ? wide_low(e) : value(e); }
+    // Whether it is not 0.
+    Node* truth(const Expression* e) {
+        if (!is_wide(e) || bits_of(e) <= 32) return test(value(e));
+        Node* first = nullptr;
+        const Wide w = wide(e, first);
+        return trees_.after(first, wides_.is_set(w));
+    }
+    Node* wide_compared(const BinaryExpression* b, Relation relation) {
+        Node* first = nullptr;
+        const Wide left = wide(b->left, first);
+        const Wide right = wide(b->right, first);
+        return trees_.after(first, wides_.compare(relation, left, right, !types_.is_unsigned(b->left->type.type)));
+    }
+    // An argument of 8 bytes is pushed as a record of that size is.
+    Node* wide_argument(const Expression* e) {
+        Node* const at = trees_.record_variable(8);
+        Node* const n = make(Op::Record, Type16::Void, trees_.after(wide_put(trees_.clone(at), e, false), at));
+        n->value = 8;
+        return n;
     }
 
     Node* value(const Expression* e, bool is_used = true) {
@@ -1222,7 +1400,12 @@ private:
             return a != nullptr && !is_used ? assign_value(a, false) : record_address(e);
         }
         if (is_wide(e)) {
-            if (const auto* a = as<AssignExpression>(e); a != nullptr && !is_used && !a->has_operator) return wide_put(address(a->to), a->value);
+            if (const auto* a = as<AssignExpression>(e); a != nullptr && !is_used && !a->has_operator && bit_field(a->to) == nullptr) return wide_put(address(a->to), a->value, a->to->type.qualifiers.is_volatile);
+            if (!is_used) {
+                Node* first = nullptr;
+                wide_worked(e, first);
+                return first != nullptr ? first : constant(Type16::U16, 0);
+            }
             if (bits_of(e) > 32) throw NotTaken("a number of 8 bytes");
             return wide_low(e);
         }
@@ -1238,7 +1421,7 @@ private:
         case ExpressionKind::Conditional: {
             const auto* c = static_cast<const ConditionalExpression*>(e);
             const Type16 type = type_of(e->type.type);
-            Node* const n = make(Op::Choose, type, test(value(c->test)), nullptr);
+            Node* const n = make(Op::Choose, type, truth(c->test), nullptr);
             n->b = cast(value(c->then, is_used), type);
             n->c = cast(value(c->otherwise, is_used), type);
             return n;
@@ -1283,11 +1466,11 @@ private:
         case CastKind::IntegerToPointer:
             if (c->operand->type->kind == TypeKind::Segment && type_of(to) == Type16::Far) return make(Op::MakeFar, Type16::Far, value(c->operand), constant(Type16::U16, 0));
             if (type_of(to) == Type16::Far) {       // (a number made as wide first)
-                Node* const n = value(c->operand);
+                Node* const n = narrow(c->operand);
                 if (n->op != Op::Constant && size_of(n->type) < 4) return cast(cast(n, codegen16::is_signed(n->type) ? Type16::I32 : Type16::U32), Type16::Far);
                 return cast(n, Type16::Far);
             }
-            return cast(value(c->operand), type_of(to));
+            return cast(narrow(c->operand), type_of(to));
         case CastKind::PointerBased:
             if (!target_.is_16()) return made_based(c->operand, based_of(to));
             if (based_of(to) == nullptr) return cast(led_to(c->operand), type_of(to));
@@ -1301,6 +1484,7 @@ private:
             return cast(value(c->operand, is_used), type_of(to));
         case CastKind::Pointer: case CastKind::NullPointer: case CastKind::Qualifiers: return cast(value(c->operand, is_used), type_of(to));
         case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating:
+            if (is_wide(c->operand)) return wide_as_float(c->operand, type_of(to));
             return cast(value(c->operand), type_of(to));
         default: throw NotTaken("a conversion of another kind");
         }
@@ -1312,7 +1496,7 @@ private:
         case UnaryOperator::Plus: return value(u->operand);
         case UnaryOperator::Minus: return make(Op::Negate, type, cast(value(u->operand), type));
         case UnaryOperator::Complement: return make(Op::Complement, type, cast(value(u->operand), type));
-        case UnaryOperator::Not: return make(Op::Not, word(), test(value(u->operand)));
+        case UnaryOperator::Not: return make(Op::Not, word(), truth(u->operand));
         case UnaryOperator::AddressOf: return cast(address(u->operand), type);
         case UnaryOperator::Dereference: throw NotTaken("a place without its value");
         default: break;
@@ -1348,10 +1532,11 @@ private:
             return make(Op::Comma, second->type, first, second);
         }
         if (b->op == BinaryOperator::LogicalAnd || b->op == BinaryOperator::LogicalOr) {
-            Node* const left = test(value(b->left));
-            return make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, word(), left, test(value(b->right)));
+            Node* const left = truth(b->left);
+            return make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, word(), left, truth(b->right));
         }
         if (const auto relation = relation_of(b->op)) {
+            if (is_wide(b->left) && (bits_of(b->left) > 32 || bits_of(b->right) > 32)) return wide_compared(b, *relation);
             Type16 type = is_wide(b->left) ? Type16::U32 : type_of(b->left->type.type);
             Node* left = cast(value(b->left), type);
             Node* right = cast(value(b->right), type);
@@ -1412,7 +1597,7 @@ private:
         }
         const bool shifts = op == Op::Shl || op == Op::Shr;
         Node* const left = cast(value(b->left), type);
-        return make(op, type, left, cast(value(b->right), shifts ? address_word() : type));
+        return make(op, type, left, cast(narrow(b->right), shifts ? address_word() : type));
     }
 
     Node* assign_value(const AssignExpression* a, bool is_used) {
@@ -1429,7 +1614,14 @@ private:
                 if (is_near32(at)) throw NotTaken("a bit field behind a __near32 pointer");
                 return trees_.after(first, trees_.put_field(at, place_of_bits(*f), value(a->value), is_volatile_place));
             }
-            Node* const by = value(a->value);
+            if (is_wide(a->worked_out_as)) {
+                Node* first = nullptr;
+                Node* const place = trees_.steady(trees_.without_comma(address(a->to), first), first);
+                if (is_near32(place)) throw NotTaken("a bit field behind a __near32 pointer");
+                const Wide w = wide_changed(a, place, first);
+                return trees_.after(first, trees_.put_field(place, place_of_bits(*f), cast(w.low, type), is_volatile_place));
+            }
+            Node* const by = narrow(a->value);
             const Type16 wide = type_of(a->worked_out_as);
             const Op op = binary_of(a->op);
             return bits_changed(*f, a->to, false, [&](Node* now) { return make(op, wide, cast(now, wide), cast(by, op == Op::Shl || op == Op::Shr ? Type16::U16 : wide)); });
@@ -1445,13 +1637,20 @@ private:
         }
         Node* const at = address(a->to);
         if (a->has_operator) {
+            if (is_wide(a->worked_out_as)) {        // (a smaller number, itself op= one of 8 bytes)
+                Node* first = nullptr;
+                Node* const place = trees_.steady(trees_.without_comma(at, first), first);
+                const Wide w = wide_changed(a, place, first);
+                Node* const v = codegen16::is_float(type) ? wides_.to_float(w, !types_.is_unsigned(a->worked_out_as), type, first) : w.low;
+                return trees_.after(first, put_at(place, type, cast(v, type), is_volatile_place));
+            }
             const auto* p = as<PointerType>(a->type.type);
             if (is_huge(p)) {
                 Node* by = huge_elements(a->value, p->to);
                 if (a->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? f_.constant(Type16::I32, -by->value) : make(Op::Negate, Type16::I32, by);
                 return huge_changed(type, is_volatile_place, at, false, by);
             }
-            Node* const by = p == nullptr ? value(a->value) : is_near32(p) ? huge_elements(a->value, p->to) : elements(a->value, p->to);
+            Node* const by = p == nullptr ? narrow(a->value) : is_near32(p) ? huge_elements(a->value, p->to) : elements(a->value, p->to);
             return update(type, type_of(a->worked_out_as), is_volatile_place, binary_of(a->op), at, by, false);
         }
         Node* first = nullptr;
@@ -1597,9 +1796,11 @@ private:
         Node* const n = f_.make(Op::Call, type);
         bool has_records = false;
         for (const Expression* a : c->arguments) {
-            if (a->type->is_class()) n->arguments.push_back(record_argument(a));
+            const bool is_record = a->type->is_class() || is_wide(a);
+            if (is_wide(a)) n->arguments.push_back(wide_argument(a));
+            else if (is_record) n->arguments.push_back(record_argument(a));
             else n->arguments.push_back(cast(value(a), type_of(a->type.type)));
-            has_records = has_records || a->type->is_class();
+            has_records = has_records || is_record;
         }
         const auto* reference = as<ReferenceExpression>(c->function);
         const auto* called = reference != nullptr ? as<FunctionDeclaration>(reference->declaration) : nullptr;
@@ -1623,7 +1824,7 @@ private:
         if (how.in_registers) {
             if (has_records && !target_.is_16()) throw NotTaken("arguments in registers and a record");
             Fastcall registers(target_.is_16(), how.most_in_registers);
-            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
+            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(n->arguments[i]->op == Op::Record || c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
         n->pushes_flags = function->is_interrupt || (called != nullptr && called->attributes.is_interrupt);
         const bool is_float_result = codegen16::is_float(type);
@@ -1901,7 +2102,7 @@ private:
             test = u->operand;
             when = !when;
         }
-        Node* const v = this->test(value(test));
+        Node* const v = truth(test);
         Step& s = step(Step::Kind::Branch);
         s.value = v;
         s.label = label;
@@ -2189,7 +2390,7 @@ private:
             return n;
         };
         const Initializer& i = *v->initializer;
-        if (is_wide(v->type.type)) return evaluate(wide_put(at(0), i.value));
+        if (is_wide(v->type.type)) return evaluate(wide_put(at(0), i.value, v->type.qualifiers.is_volatile));
         if (v->type->is_scalar()) {
             const Type16 type = type_of(v->type.type);
             local(v);
@@ -2267,6 +2468,7 @@ private:
     Lowered out_;
     Function& f_;
     codegen16::TreeBuilder trees_{f_};
+    WideNumbers wides_{f_, trees_, [this](double v) { return float_number(Type16::F80, v); }};
     Type16 result_ = Type16::Void;
     Given given_ = Given::Plainly;                  // how a record or a floating value is given back ...
     int result_size_ = 0;                           // ... a record's size

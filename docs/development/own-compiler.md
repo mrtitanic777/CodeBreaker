@@ -269,7 +269,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 ## What is missing
 
 - **Visual C++ 4.0.** The front end knows its rules (`bool`, `namespace`, `mutable`, `typeid`, its class layout) and tests use them, but no switch of the command line chooses them yet: 32 bits always means 2.0.
-- **16 bits:** arithmetic with 8-byte integers, p-code, overlays, huge arrays of far classes.
+- **16 bits:** of 8-byte integers a function that gives one, a bit field of them and a `switch` on one; without `/G3` also their `*`, `/`, `%` and shifts by a variable. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
 - **Debugging:** no `.pdb`, no debug information in linked programs; with optimization a variable's place is told only when it has a single one.
