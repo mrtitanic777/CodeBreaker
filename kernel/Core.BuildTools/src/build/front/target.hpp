@@ -68,6 +68,8 @@ struct Target {
     int data_threshold = 0x7FFF;        // /Gt<n>: larger variables have a segment of their own where data is far
     bool pools_texts = false;           // /Gf: equal texts are one
     int inline_level = 0;               // /Ob0 ... /Ob2: 1 puts inline functions in the place of their calls, 2 others that are small too; not with /NF
+    bool is_rebuild = false;            // /NF: a module rebuilt, the functions in their order
+    bool names_code_segment = false;    // /NT: the code is not in the segment of the library's near routines
     bool functions_apart = false;       // /Gy, for 32 bits /O1 and /O2 too: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
 
     // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.

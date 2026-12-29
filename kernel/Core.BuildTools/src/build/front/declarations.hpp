@@ -79,6 +79,7 @@ struct VariableDeclaration : ValueDeclaration {
     int block = 1;                      // ... of the blocks begun in it so far, the last one: 1 is the body (part of a static one's name in C++)
     bool has_address_taken = false;
     Initializer* before = nullptr;      // one more address right before the variable, that nobody sees but the library (a table of virtual functions has its class there)
+    Name code_segment = nullptr;        // one based on _CODE: the segment #pragma code_seg gave where it was declared; null: its function's or the module's
     VariableDeclaration* first = nullptr;               // the declaration before it of the same variable; null: this is the first
 
     explicit VariableDeclaration(DeclarationKind k = DeclarationKind::Variable) : ValueDeclaration(k) {}
@@ -149,6 +150,7 @@ struct FunctionDeclaration : ValueDeclaration {
         bool checks_stack = true;
         bool keeps_frame = false;
         bool moves_stack = false;           // it calls _alloca, in 32 bits
+        bool returns_twice = false;         // it calls setjmp: its variables stay in memory (returns_twice.hpp)
         bool expands_by_itself = true;      // /Ob2 may put it in the place of its calls
         bool expands_recursion = false;     // #pragma inline_recursion, inline_depth: for the calls written in it
         int inline_depth = 8;

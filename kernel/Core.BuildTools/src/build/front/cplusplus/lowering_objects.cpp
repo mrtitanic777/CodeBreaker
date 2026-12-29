@@ -38,10 +38,11 @@ Place Lowering::of_whole(const ClassDeclaration& c, std::uint32_t offset) const 
 // How far a virtual base is from the start of an object of the class.
 Expression* Lowering::virtual_base_distance(const Again& self, const ClassDeclaration& c,
                                             const ClassDeclaration& base) {
-    const std::uint32_t at = virtual_base_pointer(c).value_or(VirtualBasePointer{}).offset;
+    const VirtualBasePointer pointer = virtual_base_pointer(c).value_or(VirtualBasePointer{});
+    const std::uint32_t at = pointer.offset;
     const auto found = std::ranges::find(c.virtual_bases, &base, &VirtualBasePlace::type);
     const auto entry = (found - c.virtual_bases.begin() + 1) * unit_.target.int_size();
-    const Type* const table = c_.pointer_to(c_.word());
+    const Type* const table = pointer_to_table(c_.word(), pointer.distance);
     Expression* const word = c_.load(c_.part(c_.load(c_.part(self(), at, table)), entry, c_.word()));
     return at == 0 ? word : c_.binary(BinaryOperator::Add, word, c_.number(at));
 }
@@ -119,7 +120,7 @@ void Lowering::set_tables(const Again& self, const ClassDeclaration& c, Statemen
     for (const VirtualTable& t : virtual_tables(c, unit_.target)) {
         VariableDeclaration* const v = virtual_table(c, t);
         const Type* const entry = static_cast<const ArrayType*>(v->type.type)->element.type;
-        const Type* const to = c_.pointer_to(entry);
+        const Type* const to = pointer_to_table(entry, t.distance);
         Expression* const place = c_.part(at_place(self, c, of_whole(c, t.offset)), 0, to);
         out.push_back(c_.statement(c_.assign(place, c_.pointer(c_.address(c_.name(v)), to))));
     }

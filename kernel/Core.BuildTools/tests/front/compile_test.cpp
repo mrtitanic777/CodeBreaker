@@ -351,6 +351,147 @@ CB_TEST("front_compile.functions_by_themselves", [] {
     CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
 });
 
+// The marks on both sides of the start-up code's table come first: LINK keeps the order of segments it first sees. None of them is in DGROUP.
+CB_TEST("front_compile.the_table_of_constructors_of_16_bits", [] {
+    const auto segments = [](const std::string& path, const std::string& text) {
+        const Done d = run({"/c", "/AL", path}, {{path, text}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        const std::vector<Record> all = records(d.written.at("a.obj"));
+        std::vector<std::string> names{""};
+        for (const std::string& b : bodies(all, 0x96))
+            for (std::size_t i = 0; i < b.size(); i += 1 + static_cast<unsigned char>(b[i])) names.push_back(b.substr(i + 1, static_cast<unsigned char>(b[i])));
+        std::string out;
+        for (const std::string& b : bodies(all, 0x98))
+            if (const std::string name = names.at(static_cast<unsigned char>(b.at(3))); name.starts_with("XI")) out += std::format("{}:{}:{} ", name, names.at(static_cast<unsigned char>(b.at(4))), word(b, 1));
+        // (the group: its name, then FF and a segment each: _DATA, CONST and _BSS)
+        CB_CHECK_EQ(bodies(all, 0x9A).at(0).size(), std::size_t{7});
+        return out;
+    };
+    CB_CHECK_EQ(segments("a.cpp", "struct S { S(); int a; }; S s;\n"), "XIFCB:DATA:0 XIFU:DATA:4 XIFL:DATA:0 XIFM:DATA:0 XIFCE:DATA:0 ");
+    CB_CHECK_EQ(segments("a.cpp", "#pragma init_seg(lib)\nstruct S { S(); int a; }; S s;\n"), "XIFCB:DATA:0 XIFU:DATA:0 XIFL:DATA:4 XIFM:DATA:0 XIFCE:DATA:0 ");
+    CB_CHECK_EQ(segments("a.c", "int s = 5;\n"), "");
+});
+
+// The library goes through the table from its end, so a file has one entry. For each _fatexit there is room in a table of the library's.
+CB_TEST("front_compile.objects_of_a_file_are_made_in_their_order", [] {
+    const std::string source = "int value(int); struct S { S(int); ~S(); int a; }; S a(1); int b = value(2); S c(3);\n";
+    for (const auto& [model, table] : std::map<std::string, std::string>{{"/AS", "XOF"}, {"/AM", "XO"}, {"/AC", "XOF"}, {"/AL", "XO"}}) {
+        const std::vector<Record> all = records(run({"/c", model, "a.cpp"}, {{"a.cpp", source}}).written.at("a.obj"));
+        std::vector<std::string> names{""};
+        for (const std::string& b : bodies(all, 0x96))
+            for (std::size_t i = 0; i < b.size(); i += 1 + static_cast<unsigned char>(b[i])) names.push_back(b.substr(i + 1, static_cast<unsigned char>(b[i])));
+        std::map<std::string, unsigned> sizes;
+        for (const std::string& b : bodies(all, 0x98)) sizes[names.at(static_cast<unsigned char>(b.at(3)))] = word(b, 1);
+        CB_CHECK_EQ(sizes.at("XIFU"), 4u);
+        CB_CHECK_EQ(sizes.at(table), 8u);
+        CB_CHECK_EQ(sizes.at(table + "B") + sizes.at(table + "E"), 0u);
+    }
+});
+
+// The names 1.52c gives the same sources (and 2.0 and 4.0 the last one): an object file of ours has to link with one of theirs.
+CB_TEST("front_compile.names_with_near_and_far", [] {
+    const auto lacks = [](const std::string& model, const std::string& source, const std::vector<std::string>& names, Machine machine = Machine::Bits16) {
+        std::vector<std::string> arguments{"/c", "a.cpp"};
+        if (!model.empty()) arguments.insert(arguments.begin(), model);
+        const Done d = run(arguments, {{"a.cpp", source + "\n"}}, machine);
+        if (d.exit_code != 0) return d.out;
+        std::string out;
+        for (const std::string& n : names)
+            if (!has(d.written.at("a.obj"), n)) out += n + " ";
+        return out;
+    };
+    // a class or an enum given back: whether the function is far
+    const std::string results = "struct S { int a; S(const S&); S left(int) const; }; S __far far_one(); S __near near_one(); const int __far number(); int f(S& s) { return s.left(1).a + far_one().a + near_one().a + number(); }";
+    CB_CHECK_EQ(lacks("/AS", results, {"?left@S@@QBC?AU1@H@Z", "?far_one@@ZA?EUS@@XZ", "?near_one@@YA?AUS@@XZ", "?number@@ZA?BHXZ"}), "");
+    CB_CHECK_EQ(lacks("/AM", results, {"?left@S@@RBC?EU1@H@Z", "?far_one@@ZA?EUS@@XZ", "?near_one@@YA?AUS@@XZ", "?number@@ZA?BHXZ"}), "");
+    CB_CHECK_EQ(lacks("/AC", results, {"?left@S@@QFC?AU1@H@Z", "?far_one@@ZA?EUS@@XZ", "?near_one@@YA?AUS@@XZ", "?number@@ZA?BHXZ"}), "");
+    // a conversion with a * or & written in its name is no member's call, one by a typedef is
+    const std::string conversions = "typedef char* P; struct S { int a; operator const char*() const; operator int(); operator long&(); }; struct T { operator P(); }; int f(S& s, T& t) { long& l = s; P p = t; return *(const char*)s + (int)l + *p + (int)s; }";
+    CB_CHECK_EQ(lacks("/AM", conversions, {"??BS@@RBAPBDXZ", "??BS@@RACHXZ", "??BS@@RAAAAJXZ", "??BT@@RACPADXZ"}), "");
+    // memory from the heap the pointer can reach
+    const std::string heaps = "int __near* n() { return new __near int; } int __far* f() { return new __far int; } void g(int __near* p, int __far* q) { delete p; delete q; }";
+    for (const char* const model : {"/AM", "/AL"}) CB_CHECK_EQ(lacks(model, heaps, {"??2@ZAPAXI@Z", "??2@ZAPEXI@Z", "??3@ZAXPAX@Z", "??3@ZAXPEX@Z"}), "");
+    // what stands behind the last * belongs to what is given back
+    const std::string constant = "int* const d(); const int* volatile h(); int f() { return *d() + *h(); }";
+    CB_CHECK_EQ(lacks("/AM", constant, {"?d@@ZAQAHXZ", "?h@@ZARBHXZ"}), "");
+    const std::string addresses = "int* const d(); const int* volatile h(); int* const (*pd)() = d; const int* volatile (*ph)() = h;";
+    CB_CHECK_EQ(lacks("", addresses, {"?d@@YAQAHXZ", "?h@@YARBHXZ"}, Machine::Bits32), "");
+});
+
+// A class is near or far as its bases, and its own pointers to tables as the class: what MFC 2.5 has its tables among the code by.
+CB_TEST("front_compile.classes_near_and_far", [] {
+    const std::string source = R"(
+class __far F { public: virtual int f(); }; class __near N { public: virtual int f(); }; class D : public F { public: virtual int g(); };
+class __near NF : public F { public: virtual int g(); int a; }; class DNF : public NF { public: virtual int h(); }; class NN : public N { public: int a; };
+class __far P { public: int a; }; class __near VP : public P { public: virtual int f(); }; class __far V1 : public virtual P { public: int x; };
+class __near V2 : public virtual P { public: int x; }; class M : public F, public D { public: int z; };
+int F::f() { return 1; } int N::f() { return 2; } int f(D* d, DNF* n) { return d->f() + n->h(); }
+char sizes[sizeof(F) == 4 && sizeof(N) == 2 && sizeof(D) == 4 && sizeof(NF) == 6 && sizeof(DNF) == 6 && sizeof(NN) == 4 && sizeof(VP) == 4 && sizeof(V1) == 8 && sizeof(V2) == 6 ? 1 : -1];
+)";
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
+        const Done d = run({"/c", model, "a.cpp"}, {{"a.cpp", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        CB_CHECK(has(d.written.at("a.obj"), "PEVD@@PAVDNF@@"));
+        CB_CHECK_EQ(run({"/c", model, "a.cpp"}, {{"a.cpp", "class __near N { int n; }; class __far F { int f; }; class D : public N, public F { int d; };\n"}}).exit_code, 2);
+    }
+});
+
+// What the linker keeps once: a far function stands anywhere, one that makes near calls with those it calls. A far class's table stands anywhere.
+CB_TEST("front_compile.where_far_functions_stand", [] {
+    const auto places = [](const std::string& model) {
+        const Done d = run({"/c", model, "/Gy", "/Gs", "a.cpp"}, {{"a.cpp", "class __far C { public: C(); virtual int f(); }; C::C() {} int near_one() { return 1; } int __far far_one() { return near_one(); } int (*p)(); int __far address() { p = near_one; return 1; } int __far through() { return p(); } int __far itself(int n) { return n ? itself(n - 1) : 0; }\n"}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        std::string out;
+        for (const std::string& b : bodies(records(d.written.at("a.obj")), 0xC2)) out += (b.at(1) & 15) == 1 ? "any " : "own ";
+        return out;
+    };
+    // (the table first, then the functions; 1.52c gives each the same place, its table comes later in the file)
+    CB_CHECK_EQ(places("/AS"), "any own own own any own any ");
+    CB_CHECK_EQ(places("/AL"), "any any any any any any any ");
+});
+
+// The near routines of the library stand in _TEXT: code in another segment calls the far ones, whatever the model.
+CB_TEST("front_compile.routines_of_the_library_for_code_in_segments", [] {
+    const auto calls = [](const std::vector<std::string>& more, const std::string& before) {
+        std::vector<std::string> arguments{"/c", "/AS", "a.c"};
+        arguments.insert(arguments.end(), more.begin(), more.end());
+        const Done d = run(arguments, {{"a.c", before + "long l; int _far f(void) { char b[300]; l = l * l; b[1] = 1; return b[1]; }\n"}});
+        if (d.exit_code != 0) return d.out;
+        const auto& made = d.written.at("a.obj");
+        std::string out;
+        for (const char* const name : {"__aNchkstk", "__aNlmul", "__aFchkstk", "__aFlmul"})
+            if (has(made, name)) out += std::string(name) + " ";
+        return out;
+    };
+    CB_CHECK_EQ(calls({}, ""), "__aNchkstk __aNlmul ");
+    CB_CHECK_EQ(calls({}, "#pragma code_seg(\"OTHER\")\n"), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({}, "int _far f(void);\n#pragma alloc_text(OTHER, f)\n"), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({"/NTOTHER"}, ""), "__aFchkstk __aFlmul ");
+    CB_CHECK_EQ(calls({"/NF"}, "#pragma code_seg(\"OTHER\")\n"), "__aNchkstk __aNlmul ");       // (a module rebuilt keeps its code)
+});
+
+// What is changed before a longjmp has to be there after it: both numbers are written to the frame, with /NF as ever.
+CB_TEST("front_compile.variables_of_a_function_that_calls_setjmp", [] {
+    const auto writes = [](const std::string& call, const std::string& more) {
+        const std::string text = "extern int at[9]; int _cdecl " + call + "(int *); void fall(void); int f(void) { int kept = 0x1234; if (" + call + "(at) == 0) { kept = 0x2345; fall(); } return kept; }\n";
+        std::vector<std::string> arguments{"/c", "/AS", "/Ox", "a.c"};
+        if (!more.empty()) arguments.insert(arguments.end() - 1, more);
+        const Done d = run(arguments, {{"a.c", text}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        const std::string code = bodies(records(d.written.at("a.obj")), 0xA0).at(0);
+        const auto stored = [&](const std::string& number) {
+            const std::size_t at = code.find(number);
+            return at != std::string::npos && at >= 3 && code[at - 3] == '\xC7' && code[at - 2] == '\x46';     // mov word ptr [bp+..], number
+        };
+        return stored("\x34\x12") && stored("\x45\x23");
+    };
+    for (const char* const call : {"setjmp", "_setjmp", "Catch"}) {
+        CB_CHECK(writes(call, ""));
+        CB_CHECK(!writes(call, "/NF"));
+    }
+    CB_CHECK(!writes("other", ""));
+});
+
 CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
     for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
         CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);

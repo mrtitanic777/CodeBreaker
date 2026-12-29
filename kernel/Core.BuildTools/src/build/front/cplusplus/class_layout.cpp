@@ -213,7 +213,7 @@ bool needs_displacement(const ClassDeclaration& c, const ClassDeclaration& virtu
 void lay_out(ClassDeclaration& c, const TypeTable& types) {
     const Target& target = types.target();
     const bool adds_functions = finds_overrides(c);
-    const auto pointer = static_cast<std::uint32_t>(target.data_pointer_size());
+    const auto pointer = static_cast<std::uint32_t>(target.pointer_size(target.of_data(c.distance)));
     const auto number = static_cast<std::uint32_t>(target.int_size());
     const int packing = c.packing != 0 ? c.packing : target.packing;
     FieldPlacer placer(types, c.key == ClassKey::Union, packing);
@@ -357,11 +357,12 @@ bool has_part(const ClassDeclaration& whole, const BasePart& in, const BasePart&
 // A table of either kind in an object: whose it is, and what it is called.
 struct TablePointer {
     std::vector<Class> name;
-    Class next = nullptr;       // what the name gets when it is not enough
-    Class owner = nullptr;      // the outermost class that has it as its own
-    std::uint32_t offset = 0;   // from the start of the object, or of the virtual base it is in
-    Class in = nullptr;         // that virtual base
-    std::uint32_t in_class = 0; // from the start of the class that began it
+    Class next = nullptr;                  // what the name gets when it is not enough
+    Class owner = nullptr;                 // the outermost class that has it as its own
+    std::uint32_t offset = 0;              // from the start of the object, or of the virtual base it is in
+    Class in = nullptr;                    // that virtual base
+    std::uint32_t in_class = 0;            // from the start of the class that began it
+    Distance distance = Distance::Default; // of that class
 };
 
 // Two tables of one name are told apart by the class each comes through.
@@ -381,7 +382,8 @@ void tell_apart(std::vector<TablePointer>& tables) {
 std::vector<TablePointer> table_pointers(const ClassDeclaration& c, int ClassDeclaration::* own) {
     std::vector<TablePointer> out;
     if (c.*own >= 0)
-        out.push_back({{}, &c, &c, static_cast<std::uint32_t>(c.*own), nullptr, static_cast<std::uint32_t>(c.*own)});
+        out.push_back(
+            {{}, &c, &c, static_cast<std::uint32_t>(c.*own), nullptr, static_cast<std::uint32_t>(c.*own), c.distance});
     std::vector<Class> seen;
     for (const BaseClass& b : c.bases) {
         const Class base = class_of(b);
@@ -458,9 +460,16 @@ std::uint32_t this_offset(const FunctionDeclaration& function) {
     return p.offset + (p.in != nullptr ? place_of(*function.of, p.in)->offset : 0);
 }
 
+Distance table_distance(const FunctionDeclaration& function) {
+    for (const TablePointer& t : in_place_order(*function.of, &ClassDeclaration::vtable_pointer))
+        for (const FunctionDeclaration* f : t.owner->vtable)
+            if (f == &function || overrides(function, *f)) return t.distance;
+    return Distance::Default;
+}
+
 std::optional<VirtualBasePointer> virtual_base_pointer(const ClassDeclaration& c) {
     for (const TablePointer& t : table_pointers(c, &ClassDeclaration::vbase_pointer))
-        if (t.in == nullptr) return VirtualBasePointer{t.offset, t.offset - t.in_class};
+        if (t.in == nullptr) return VirtualBasePointer{t.offset, t.offset - t.in_class, t.distance};
     return std::nullopt;
 }
 
@@ -476,7 +485,7 @@ std::vector<VirtualTable> virtual_tables(const ClassDeclaration& c, const Target
     const std::int32_t word = target.int_size();
     std::vector<VirtualTable> out;
     for (const TablePointer& t : in_place_order(c, &ClassDeclaration::vtable_pointer)) {
-        VirtualTable table{t.name, offset_in(c, t), {}};
+        VirtualTable table{t.name, offset_in(c, t), {}, t.distance};
         const VirtualBasePlace* const in = t.in != nullptr ? place_of(c, t.in) : nullptr;
         for (FunctionDeclaration* f : t.owner->vtable) {
             const Overrider o = final_overrider(c, BasePart{t.owner, table.offset}, *f);
@@ -498,7 +507,7 @@ std::vector<VirtualTable> virtual_tables(const ClassDeclaration& c, const Target
 std::vector<VirtualBaseTable> virtual_base_tables(const ClassDeclaration& c) {
     std::vector<VirtualBaseTable> out;
     for (const TablePointer& t : in_place_order(c, &ClassDeclaration::vbase_pointer)) {
-        VirtualBaseTable table{t.name, offset_in(c, t), {}};
+        VirtualBaseTable table{t.name, offset_in(c, t), {}, t.distance};
         table.entries.push_back(-static_cast<std::int32_t>(t.in_class));
         for (const VirtualBasePlace& v : t.owner->virtual_bases)
             table.entries.push_back(static_cast<std::int32_t>(place_of(c, v.type)->offset - table.offset));
