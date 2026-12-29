@@ -1008,10 +1008,10 @@ std::string float_routines(const std::set<std::string>& wanted) {
     return out;
 }
 
-// An object with the names of Microsoft C's library that are numbers: how far apart the segments of 64 KB of a huge object are, and what is added to a
+// An object with the names of Microsoft C's library that are numbers: what asks for its start and its floating point, how far apart the segments of 64 KB of a huge object are, and what is added to a
 // floating instruction for an emulator (nothing: the processor runs it).
 Bytes numbers_of_the_library() {
-    constexpr std::pair<std::string_view, unsigned> kNumbers[] = {{"__AHSHIFT", 12}, {"__AHINCR", 0x1000}, {"__fltused", 0x9876}, {"__ldused", 0x9876}, {"FIARQQ", 0}, {"FICRQQ", 0}, {"FIDRQQ", 0},
+    constexpr std::pair<std::string_view, unsigned> kNumbers[] = {{"__AHSHIFT", 12}, {"__AHINCR", 0x1000}, {"__fltused", 0x9876}, {"__ldused", 0x9876}, {"__acrtused", 0x9876}, {"FIARQQ", 0}, {"FICRQQ", 0}, {"FIDRQQ", 0},
                                                                   {"FIERQQ", 0}, {"FISRQQ", 0}, {"FIWRQQ", 0}, {"FJARQQ", 0}, {"FJCRQQ", 0}, {"FJSRQQ", 0}};
     Bytes out;
     const auto record = [&](std::uint8_t kind, const Bytes& body) {
@@ -1073,10 +1073,9 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const Bytes object = fs::read_file(folder / "r.obj");
     const std::set<std::string> missing = long_routines_missing({&object, 1});
     const std::string floats = float_routines(formats::omf::names_of(object).second);
-    if (!missing.empty() || !floats.empty() || maker == MadeBy::Microsoft) {
+    if (!missing.empty() || !floats.empty()) {
         const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
-        // (every object of Microsoft's compiler asks for _acrtused, which is its library's)
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats + (maker == MadeBy::Microsoft ? "int _acrtused;\n" : ""));
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats);
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
         args.insert(args.end() - 2, "-fp3");

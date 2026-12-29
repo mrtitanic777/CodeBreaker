@@ -145,6 +145,15 @@ static void FuncDefn( FrontRun& front, SYMPTR sym )
             }
         }
     } else
+#else
+    if( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) {
+        /*
+         * CodeBreaker: /Gc and /Gr leave Microsoft C's main _cdecl, which its library calls
+         */
+        if( (sym->mods & MASK_LANGUAGES) == 0 && strcmp( front.cvars.CurFunc->name, "main" ) == 0 ) {
+            sym->mods |= FLAG_CDECL;
+        }
+    } else
 #endif
     if( ( strcmp( front.cvars.CurFunc->name, "main" ) == 0
       || strcmp( front.cvars.CurFunc->name, "wmain" ) == 0 ) ) {
@@ -231,7 +240,11 @@ static void BeginFunc( FrontRun& front )
         front.cvars.CompFlags.has_wchar_entry = true;
         /* fall through */
     case MAIN_WINMAIN:
-        if( front.cvars.TargetSystem == TS_WINDOWS || front.cvars.TargetSystem == TS_CHEAP_WINDOWS || front.cvars.TargetSystem == TS_NT ) {
+        if( front.cvars.TargetSystem == TS_WINDOWS || front.cvars.TargetSystem == TS_CHEAP_WINDOWS || front.cvars.TargetSystem == TS_NT
+#if _CPU == 8086
+          || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 )
+#endif
+          ) {
             front.cvars.CompFlags.has_winmain = true;
         } else {
             front.cvars.CompFlags.has_wchar_entry = false;

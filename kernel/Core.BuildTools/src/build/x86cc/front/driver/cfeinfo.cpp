@@ -866,6 +866,9 @@ static void addDefaultImports( FrontRun& front )
     if( ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) && front.cvars.CompFlags.float_used ) {      // (Microsoft C's library is asked for its floating point by this)
         AddExtRefN( front, "__fltused" );
     }
+    if( ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) && ( HasExeMain( front ) || front.cvars.CompFlags.has_libmain ) ) {
+        AddExtRefN( front, "__acrtused" );      // (and for the code that starts the program by this)
+    }
 #endif
     if( front.cvars.CompFlags.emit_library_names ) {
         if( front.cvars.CompFlags.float_used ) {
@@ -901,10 +904,14 @@ static void addDefaultImports( FrontRun& front )
             }
         }
     }
+    // (Microsoft's library gives main its arguments itself)
 #if _CPU == 386
-    if( front.cvars.TargetSwitches & CGSW_X86_MSVC )
-        front.cvars.CompFlags.main_has_parms = false;       // (Microsoft's library gives main its arguments itself)
+    if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+#else
+    if( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) {
 #endif
+        front.cvars.CompFlags.main_has_parms = false;
+    }
     if( front.cvars.CompFlags.main_has_parms ) {
   #if _CPU == 8086
         if( front.cvars.CompFlags.has_wchar_entry ) {
