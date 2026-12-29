@@ -146,7 +146,6 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
     bool is_forbidden = false;      // /Od was there
     bool is_for_linker = false;        // /O1 or /O2 was
     std::optional<int> inline_level;    // /Ob was
-    bool is_rebuild = false;        // /NF was: the functions of a module keep their order
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
         if (start == std::string_view::npos) break;
@@ -159,7 +158,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         case 'A': model_switch(t, rest); break;
         case 'G': code_switch(t, rest); break;
         case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker, inline_level); break;
-        case 'N': is_rebuild |= rest == "F"; break;
+        case 'N': t.is_rebuild |= rest == "F"; break;
         case 'F':
             if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
             else if (rest == "Pi") t.floats = Floats::Emulated;
@@ -174,9 +173,9 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         default: break;
         }
     }
-    if (is_for_linker && !is_rebuild) t.functions_apart = t.pools_texts = true;
-    t.gives_registers = !is_rebuild || (t.is_shortest && t.favours_size);
-    t.inline_level = is_rebuild ? 0 : inline_level.value_or(t.inline_level);
+    if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
+    t.gives_registers = !t.is_rebuild || (t.is_shortest && t.favours_size);
+    t.inline_level = t.is_rebuild ? 0 : inline_level.value_or(t.inline_level);
     return t;
 }
 

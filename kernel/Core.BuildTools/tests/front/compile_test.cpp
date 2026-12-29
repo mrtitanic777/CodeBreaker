@@ -351,6 +351,28 @@ CB_TEST("front_compile.functions_by_themselves", [] {
     CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
 });
 
+// What is changed before a longjmp has to be there after it: both numbers are written to the frame, with /NF as ever.
+CB_TEST("front_compile.variables_of_a_function_that_calls_setjmp", [] {
+    const auto writes = [](const std::string& call, const std::string& more) {
+        const std::string text = "extern int at[9]; int _cdecl " + call + "(int *); void fall(void); int f(void) { int kept = 0x1234; if (" + call + "(at) == 0) { kept = 0x2345; fall(); } return kept; }\n";
+        std::vector<std::string> arguments{"/c", "/AS", "/Ox", "a.c"};
+        if (!more.empty()) arguments.insert(arguments.end() - 1, more);
+        const Done d = run(arguments, {{"a.c", text}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        const std::string code = bodies(records(d.written.at("a.obj")), 0xA0).at(0);
+        const auto stored = [&](const std::string& number) {
+            const std::size_t at = code.find(number);
+            return at != std::string::npos && at >= 3 && code[at - 3] == '\xC7' && code[at - 2] == '\x46';     // mov word ptr [bp+..], number
+        };
+        return stored("\x34\x12") && stored("\x45\x23");
+    };
+    for (const char* const call : {"setjmp", "_setjmp", "Catch"}) {
+        CB_CHECK(writes(call, ""));
+        CB_CHECK(!writes(call, "/NF"));
+    }
+    CB_CHECK(!writes("other", ""));
+});
+
 CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
     for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
         CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);

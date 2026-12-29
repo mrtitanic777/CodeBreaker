@@ -149,6 +149,7 @@ struct FunctionDeclaration : ValueDeclaration {
         bool keeps_frame = false;
         bool moves_stack = false;           // it calls _alloca, in 32 bits
         bool expands_by_itself = true;      // /Ob2 may put it in the place of its calls
+        bool returns_twice = false;         // it calls setjmp: its variables stay in memory (returns_twice.hpp)
         bool expands_recursion = false;     // #pragma inline_recursion, inline_depth: for the calls written in it
         int inline_depth = 8;
     } options;

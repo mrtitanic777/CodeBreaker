@@ -263,7 +263,7 @@ private:
         l.block = block_;
         l.declared = v->order;
         l.size = bytes_of(v->type);
-        l.is_volatile = v->type.qualifiers.is_volatile;
+        l.is_volatile = v->type.qualifiers.is_volatile || function_.options.returns_twice;
         l.wants_register = v->storage == Storage::Register;
         const bool is_scalar = v->type->is_scalar() && l.size <= 4 && !v->type->is_floating();
         l.is_record = !is_scalar;

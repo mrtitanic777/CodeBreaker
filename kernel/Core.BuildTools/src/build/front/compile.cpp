@@ -7,6 +7,7 @@
 #include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
 #include "build/front/link_words.hpp"
+#include "build/front/returns_twice.hpp"
 #include "build/front/uninitialized.hpp"
 
 namespace cb::build::front {
@@ -127,6 +128,7 @@ private:
         warn_of_uninitialized(unit);
         expand_inline(unit);
         leave_out_unreachable(unit);
+        mark_what_returns_twice(unit);
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
         if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
         ModuleOptions options = command_.module;
