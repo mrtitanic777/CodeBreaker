@@ -495,7 +495,20 @@ private:
             if (e.library == Library::Strlen) return copy(in(CX));
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: break;
+        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::Absolute: case Op::FloatStep: break;
+        case Op::FloatStatus: {
+            if (e.symbol != 0) {
+                float_routine(e.symbol, {});
+                emit(Mop::Lahf, 2);
+            } else {
+                Ins& ins = emit(Mop::X87, 2);
+                ins.x87 = e.value;
+                ins.emulated = f_.floats == FloatCode::Emulated;
+            }
+            const Reg t = temp(allowed, AX);
+            emit(Mop::Mov, 2, in(t), in(AX));
+            return in(t);
+        }
         }
         throw NotYet("an operator of 2 bytes");
     }
@@ -2207,16 +2220,36 @@ private:
             library_in_place(e);
             return;
         }
+        const auto keep = [&](Mop op, Reg r) {   // (what the one called loses and is needed here)
+            if (e.loses & bit(r)) emit(op, 2, in(r));
+        };
+        keep(Mop::Push, BP);
+        keep(Mop::Push, DS);
         int bytes = 0;
         for (std::size_t n = 0; n < e.arguments.size(); ++n) {
             const std::size_t i = e.pascal ? n : e.arguments.size() - 1 - n;
             if (e.registers.empty() || e.registers[i] < 0) bytes += push(*e.arguments[i]);
         }
-        const Loaded loaded = work_out_registers(e);
+        const Loaded loaded = e.by_stack ? Loaded{} : work_out_registers(e);
+        const auto take = [&]() -> RegSet {
+            if (!e.by_stack) return load_registers(e, loaded);
+            RegSet takes = 0;
+            for (std::size_t i = 0; i < e.registers.size(); ++i)
+                if (e.registers[i] >= 0) push(*e.arguments[i]);
+            for (std::size_t i = e.registers.size(); i-- > 0;) {
+                if (e.registers[i] < 0) continue;
+                const auto r = static_cast<Reg>(e.registers[i]);
+                emit(Mop::Pop, 2, in(r));
+                takes |= bit(r);
+            }
+            return takes;
+        };
         const Node& target = *e.a;
         if (target.op == Op::CodeAddress) {
-            const RegSet takes = load_registers(e, loaded);
+            const RegSet takes = take();
+            if (e.pushes_flags) emit(Mop::Push, 2, in(FLAGS));
             Ins& ins = emit(Mop::Call, 0);
+            ins.code = e.code;
             ins.symbol = target.symbol;
             ins.far_call = target.type == Type::Far;
             ins.push_cs = ins.far_call && e.same_segment;
@@ -2241,16 +2274,27 @@ private:
                 emit(Mop::Mov, 2, further(where, 2), p.high);
                 emit(Mop::Mov, 2, where, p.low);
             }
-            const RegSet takes = load_registers(e, loaded);
+            const RegSet takes = take();
+            if (e.pushes_flags) emit(Mop::Push, 2, in(FLAGS));
             Ins& ins = emit(Mop::CallThrough, 2, where);
             ins.far_call = far;
             ins.takes = takes;
         }
-        if (e.callee_pops) out_.code.back().pops = bytes;
+        out_.code.back().loses = static_cast<RegSet>(e.loses & (bit(SI) | bit(DI)));
+        if (e.pushes_flags) out_.code.back().pops = 2;
+        if (e.callee_pops) out_.code.back().pops += bytes;
         else if (bytes) {
-            if (bytes == 2 && f_.favour_size) emit(Mop::Pop, 2, in(BX));
+            if (bytes == 2 && f_.favour_size && e.gives_low < 0) emit(Mop::Pop, 2, in(BX));
             else emit(Mop::Add, 2, in(SP), immediate(bytes));
         }
+        keep(Mop::Pop, DS);
+        keep(Mop::Pop, BP);
+        if (e.gives_high >= 0) {
+            emit(Mop::Push, 2, in(static_cast<Reg>(e.gives_high)));
+            emit(Mop::Push, 2, in(static_cast<Reg>(e.gives_low)));
+            emit(Mop::Pop, 2, in(AX));
+            emit(Mop::Pop, 2, in(DX));
+        } else if (e.gives_low >= 0 && static_cast<Reg>(e.gives_low) != AX) emit(Mop::Mov, 2, in(AX), in(static_cast<Reg>(e.gives_low)));
     }
 
     // --- records ---
@@ -2787,9 +2831,42 @@ private:
         if (pushed) emit(Mop::Pop, 2, in(DS));
     }
 
+    // --- floating point ---
+    void float_routine(SymbolId symbol, RegSet takes) {
+        Ins& ins = emit(Mop::Call, 0);
+        ins.symbol = symbol;
+        ins.far_call = f_.far_routines;
+        ins.takes = takes;
+    }
+    void float_step(const Node& e) {
+        Operand at = {};
+        if (e.a) at = place(*e.a);
+        if (e.symbol == 0) {
+            Ins& ins = emit(Mop::X87, 2, at);
+            ins.x87 = e.value;
+            ins.emulated = f_.floats == FloatCode::Emulated;
+            return;
+        }
+        if (!e.a) {
+            float_routine(e.symbol, {});
+            return;
+        }
+        // (its address in BX, or in ES:BX)
+        const bool in_frame = at.local >= 0 || at.base == BP;
+        const Reg segment = at.segment != kNoReg ? at.segment : in_frame && f_.floating_stack ? SS : kNoReg;
+        at.segment = kNoReg;
+        if (at.base != kNoReg && at.index == kNoReg && at.local < 0 && at.symbol == 0 && at.value == 0) move_word(BX, in(at.base));
+        else if (at.base == kNoReg && at.index == kNoReg && at.local < 0) move_word(BX, address_of(at.symbol, at.value));
+        else emit(Mop::Lea, 2, in(BX), at);
+        if (segment != kNoReg && segment != ES) push_pop(segment, ES);
+        float_routine(segment == kNoReg ? e.symbol : e.far_symbol, segment == kNoReg ? bit(BX) : static_cast<RegSet>(bit(BX) | bit(ES)));
+    }
+
     // --- statements ---
     void evaluate(const Node& e) {
         switch (e.op) {
+        case Op::FloatStep: float_step(e); return;
+        case Op::FloatStatus: fresh(e); return;
         case Op::Assign: case Op::Update:
             if (is_pair(e.type)) change_pair(e, false);
             else change(e, false);

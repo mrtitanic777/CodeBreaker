@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "build/front/literals.hpp"
+#include "core/sys.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -198,12 +199,7 @@ private:
 
 Preprocessor::Preprocessor(Unit& unit, ReadFile read, std::vector<std::string> include_folders) : unit_(unit), read_(std::move(read)), folders_(std::move(include_folders)) {
     const std::time_t now = std::time(nullptr);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &now);
-#else
-    localtime_r(&now, &local);
-#endif
+    const std::tm local = sys::local_tm(now);
     static constexpr std::array kMonths{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     date_ = std::format("\"{} {:2} {}\"", kMonths[static_cast<std::size_t>(local.tm_mon)], local.tm_mday, local.tm_year + 1900);
     time_ = std::format("\"{:02}:{:02}:{:02}\"", local.tm_hour, local.tm_min, local.tm_sec);

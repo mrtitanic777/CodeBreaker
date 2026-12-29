@@ -7,6 +7,7 @@
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
 #include "build/codegen16/early_processors.hpp"
+#include "build/codegen16/floats.hpp"
 #include "build/codegen16/in_order.hpp"
 #include "build/codegen16/in_place.hpp"
 #include "build/codegen16/longs_of_386.hpp"
@@ -18,6 +19,7 @@
 #include "build/codegen16/shared_numbers.hpp"
 #include "build/codegen16/shorter.hpp"
 #include "build/codegen16/simplify.hpp"
+#include "build/codegen16/small_steps.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
 
@@ -342,7 +344,23 @@ MachineCode code_of(Attempt a, const Function& f) {
     return encode(body.code, body.labels, f.processor);
 }
 
+// Nothing in registers but what one step works with.
+MachineCode code_of_small_steps(Function& f) {
+    take_in_small_steps(f);
+    const std::vector<bool> is_private = has_no_address(f);
+    for (std::size_t i = 0; i < f.locals.size(); ++i) f.locals[i].has_address = !is_private[i];
+    const std::vector<Use> uses = uses_of(f);
+    const Kept kept = kept_over_calls(f);
+    const std::vector<Reg> stays(f.locals.size(), kNoReg);
+    Attempt made = attempt(f, {}, stays, false, is_private, uses, kept);
+    if (!made.body) made = attempt(f, {}, stays, true, is_private, uses, kept);
+    if (!made.body) throw NotYet("too few registers");
+    return code_of(std::move(made), f);
+}
+
 MachineCode make_code(Function& f) {
+    if (f.in_small_steps) return code_of_small_steps(f);
+    take_changes_apart(f);
     const ArrivingUses arriving = uses_of_arriving(f);
     simplify(f);
     if (f.processor >= 3) store_what_changes(f);
@@ -569,10 +587,29 @@ Result shortest(const Function& function) {
 }  // namespace
 
 Result generate(Function& function) {
-    if (function.shortest && !function.quick) return shortest(function);
+    take_floats_apart(function);
+    if (function.quick) {
+        try {
+            return {true, quick_code(function), {}};
+        } catch (const std::exception& e) {
+            return {false, {}, e.what()};
+        }
+    }
+    Function f = copy_of(function);
+    if (function.shortest && !function.in_small_steps) {
+        Result made = shortest(function);
+        if (made.made) return made;
+    } else {
+        try {
+            return {true, make_code(function), {}};
+        } catch (const std::exception& e) {
+            if (function.in_small_steps) return {false, {}, e.what()};
+        }
+    }
     try {
-        if (function.quick) return {true, quick_code(function), {}};
-        return {true, make_code(function), {}};
+        f.in_small_steps = true;
+        f.shortest = false;
+        return {true, make_code(f), {}};
     } catch (const std::exception& e) {
         return {false, {}, e.what()};
     }

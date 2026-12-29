@@ -458,7 +458,7 @@ typedef struct {
         unsigned        ulong_values[2];
         int64           long64;
         double          double_value;
-        long_double     long_double_value;
+        unsigned char   extended_value[10];     /* CodeBreaker: a long double */
         STR_HANDLE      string_leaf;
         struct {
             target_ssize offset;

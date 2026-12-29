@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen16/long_routines.hpp"
+#include "build/codegen16/lower.hpp"
 #include "build/codegen16/quick_frame.hpp"
 #include "build/codegen16/quick_order.hpp"
 #include "build/codegen16/simplify.hpp"
@@ -1725,6 +1726,31 @@ private:
 
 }  // namespace
 
-MachineCode quick_code(Function& function) { return Quick(function).run(); }
+namespace {
+
+// What is not known here yet. It would be made wrongly, so nothing of the function is made.
+void refuse(const Node& e) {
+    if (e.op == Op::FloatStep || e.op == Op::FloatStatus || is_float(e.type)) throw NotYet("floating point without optimization");
+    if (e.op == Op::Absolute) throw NotYet("an absolute symbol without optimization");
+    if (e.op == Op::Call && (e.code || e.by_stack || e.pushes_flags || e.loses != 0 || e.gives_low >= 0 || e.gives_high >= 0 || e.on_float_stack)) throw NotYet("a call with rules of its own without optimization");
+    for (const Node* k : {e.a, e.b, e.c})
+        if (k) refuse(*k);
+    for (const Node* k : e.arguments) refuse(*k);
+}
+void refuse_what_is_new(const Function& f) {
+    if (f.entry != Entry::Usual || f.keeps != 0 || f.gives_low >= 0 || f.gives_high >= 0 || f.ds_from != Function::DsFrom::Nothing || f.marked || !f.takes_ds)
+        throw NotYet("an entry of its own without optimization");
+    for (const Local& l : f.locals)
+        if (l.passed >= 0 && (f.load_ds || (l.passed != AX && l.passed != DX && l.passed != BX))) throw NotYet("a parameter in another register without optimization");
+    for (const Step& s : f.body)
+        if (s.value) refuse(*s.value);
+}
+
+}  // namespace
+
+MachineCode quick_code(Function& function) {
+    refuse_what_is_new(function);
+    return Quick(function).run();
+}
 
 }  // namespace cb::build::codegen16

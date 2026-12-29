@@ -174,7 +174,13 @@ void GenFunctionNode( FrontRun& front, SYM_HANDLE sym_handle )
       || (sym->mods & FLAG_INLINE) ) {
         if( !sym->attribs.naked ) {
             if( strcmp( sym->name, "main" ) != 0 ) {
-                tree->op.u2.func.flags |= FUNC_OK_TO_INLINE;
+#if _CPU == 8086
+                /*
+                 * CodeBreaker: its own code generator calls it
+                 */
+                if( (front.cvars.TargetSwitches & CGSW_X86_MSC8) == 0 )
+#endif
+                    tree->op.u2.func.flags |= FUNC_OK_TO_INLINE;
             }
         }
     }

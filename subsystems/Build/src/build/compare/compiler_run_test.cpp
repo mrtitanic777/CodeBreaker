@@ -466,6 +466,14 @@ CB_TEST("compiler_run.an_unread_comparison_of_a_volatile_local_is_compiled", [] 
     }
 });
 
+// Programs written for what the random ones do not have: floating point, records, bit fields, huge and based data, assembly, interrupt functions, entries for Windows.
+CB_TEST("compiler_run.the_programs_do_what_microsofts_did", [] {
+    const run::ProgramsRun done = run::run_folder(cb::testing::data_path("build/testdata/programs16"), {}, 4);
+    for (const std::string& w : done.wrong) std::cout << "  " << w << "\n";
+    CB_CHECK(done.wrong.empty());
+    CB_CHECK(done.programs >= 100);
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

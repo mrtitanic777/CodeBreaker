@@ -862,6 +862,10 @@ static void addDefaultImports( FrontRun& front )
     if( (front.cvars.TargetSwitches & CGSW_X86_MSVC) && front.cvars.CompFlags.float_used ) {
         AddExtRefN( front, "__fltused" );      // (Microsoft's library: printf writes floats)
     }
+#else
+    if( ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) && front.cvars.CompFlags.float_used ) {      // (Microsoft C's library is asked for its floating point by this)
+        AddExtRefN( front, "__fltused" );
+    }
 #endif
     if( front.cvars.CompFlags.emit_library_names ) {
         if( front.cvars.CompFlags.float_used ) {

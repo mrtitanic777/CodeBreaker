@@ -6834,6 +6834,8 @@ longs_pushed_386.c	/AM /G3s /GD /Oxs	a2
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a3
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a7
 longs_pushed_386.c	/AM /G3s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G3s /GD /Oxs	a9
+longs_pushed_386.c	/AM /G3s /GD /Oxs	b1
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b2
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b3
 longs_pushed_386.c	/AM /G3s /GD /Oxs	b4
@@ -6854,6 +6856,8 @@ longs_pushed_386.c	/AM /G2s /GD /Oxs	a2
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a3
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a7
 longs_pushed_386.c	/AM /G2s /GD /Oxs	a8
+longs_pushed_386.c	/AM /G2s /GD /Oxs	a9
+longs_pushed_386.c	/AM /G2s /GD /Oxs	b1
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b2
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b3
 longs_pushed_386.c	/AM /G2s /GD /Oxs	b4
