@@ -1311,9 +1311,8 @@ static void pragIntrinsic( FrontRun& front, int intrinsic )
             sym_handle = SymLook( front, CalcHashID( front.cvars.Buffer ), front.cvars.Buffer );
             if( sym_handle != SYM_NULL ) {
                 SymGet( front, &sym, sym_handle );
-                sym.flags &= ~ SYM_INTRINSIC;
-                if( intrinsic )
-                    sym.flags |= SYM_INTRINSIC;
+                sym.flags &= ~ ( SYM_INTRINSIC | SYM_ALWAYS_CALLED );
+                sym.flags |= intrinsic ? SYM_INTRINSIC : SYM_ALWAYS_CALLED;
                 SymReplace( front, &sym, sym_handle );
             }
             PPNextToken(front);

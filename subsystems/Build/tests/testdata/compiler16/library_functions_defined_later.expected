@@ -1,0 +1,12 @@
+# /AM /G3s /Oxs
+b1 55 8b ec 57 1e 07 8b 7e 06 b9 ff ff 33 c0 f2 ae f7 d1 49 8b c1 5f c9 cb
+strlen 55 8b ec 8b 5e 06 8a 07 98 c9 cb
+b2 55 8b ec ff 76 06 0e e8 .. .. 5b c9 cb
+b3 55 8b ec 57 56 1e 07 8b 7e 08 8b 76 06 b9 ff ff 33 c0 f2 ae f7 d1 2b f9 f3 a6 74 05 1b c0 1d ff ff 5e 5f c9 cb
+b4 55 8b ec 57 56 1e 07 8b 7e 08 8b 76 06 b9 ff ff 33 c0 f2 ae f7 d1 2b f9 8b d9 87 fe b9 ff ff f2 ae 4f 8b cb d1 e9 f3 a5 13 c9 f3 a4 5e 5f c9 cb
+# /AM /G2s /Ox
+b1 55 8b ec 57 1e 07 8b 7e 06 b9 ff ff 33 c0 f2 ae f7 d1 49 8b c1 5f c9 cb
+strlen 55 8b ec 8b 5e 06 8a 07 98 c9 cb
+b2 55 8b ec ff 76 06 0e e8 .. .. c9 cb
+b3 55 8b ec 57 56 1e 07 8b 7e 08 8b 76 06 b9 ff ff 33 c0 f2 ae f7 d1 2b f9 f3 a6 74 05 1b c0 1d ff ff 5e 5f c9 cb
+b4 55 8b ec 57 56 1e 07 8b 7e 08 8b 76 06 b9 ff ff 33 c0 f2 ae f7 d1 2b f9 8b d9 87 fe b9 ff ff f2 ae 4f 8b cb d1 e9 f3 a5 13 c9 f3 a4 5e 5f c9 cb

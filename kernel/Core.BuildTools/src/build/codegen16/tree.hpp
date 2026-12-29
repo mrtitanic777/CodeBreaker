@@ -48,6 +48,9 @@ enum class Op : std::uint8_t {
     Record,           // the `value` bytes of a record at the address a, as an argument
 };
 
+// The library's functions that are done where they are called (/Oi, #pragma intrinsic).
+enum class Library : std::uint8_t { None, Strcpy, Strcat, Strlen, Strcmp, Memcpy, Memset, Memcmp };
+
 enum class Relation : std::uint8_t { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual };
 
 constexpr Relation opposite(Relation r) {
@@ -88,6 +91,7 @@ struct Node {
     bool pascal = false;            // Call: arguments pushed first to last
     bool callee_pops = false;       // Call: the function called takes them off the stack
     bool same_segment = false;      // Call: of a far function in the caller's own segment
+    Library library = Library::None;   // Call: of this function, done in place (`a` is null). What strcpy, strcat, memcpy and memset give is not made
     bool of_variable = false;       // Call: its result was put in a variable that has other values too
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
     bool of_code = false;           // SegmentOf: of a function's

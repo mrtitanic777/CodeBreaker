@@ -15,7 +15,8 @@ bool among(const std::vector<Reg>& some, Reg r) { return std::ranges::find(some,
 bool is_word_register(const Operand& o) { return o.is_register() && o.part == Operand::Part::Word && !is_segment(o.reg); }
 bool ends_block(const Ins& ins) {
     return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call ||
-           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::RepneScas;
+           ins.op == Mop::CallThrough || ins.op == Mop::Movs || ins.op == Mop::RepMovs || ins.op == Mop::Stos || ins.op == Mop::RepStos || ins.op == Mop::RepneScas ||
+           ins.op == Mop::InPlace;
 }
 
 class Shortener {

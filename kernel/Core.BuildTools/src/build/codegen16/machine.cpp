@@ -76,6 +76,21 @@ Effects effects_of(const Ins& ins) {
         write(ins.a);
         break;
     case Mop::Les: read(ins.b); write(ins.a); e.writes.push_back(ES); break;
+    case Mop::Lds: read(ins.b); write(ins.a); e.writes.push_back(DS); break;
+    case Mop::InPlace: {
+        // ES:DI: what is searched for its end; DS:SI: the other one. AX: 0
+        const bool compares = ins.library == Library::Strcmp || ins.library == Library::Memcmp;
+        for (const Reg r : {CX, SI, DI, ES, DS}) e.reads.push_back(r);
+        for (const Reg r : {CX, SI, DI, FLAGS}) e.writes.push_back(r);
+        if (ins.library != Library::Memcpy && ins.library != Library::Memcmp) e.reads.push_back(AX);
+        if (compares) e.writes.push_back(AX);
+        if (ins.library == Library::Strcat) e.writes.push_back(BX);
+        if (ins.crosses)
+            for (const Reg r : {ES, DS}) e.writes.push_back(r);
+        e.reads_memory = true;
+        e.writes_memory = !compares || ins.crosses;
+        break;
+    }
     case Mop::Adc: case Mop::Sbb:
         e.reads.push_back(FLAGS);
         [[fallthrough]];
@@ -171,6 +186,36 @@ namespace {
 class Encoder {
 public:
     Encoder(const std::vector<Ins>& code, int labels, int processor) : code_(code), at_(static_cast<std::size_t>(labels), 0), processor_(processor) {}
+
+    // The instructions of a function of the library that is done in place.
+    void in_place(const Ins& ins) {
+        const auto bytes = [&](std::initializer_list<int> some) {
+            for (const int b : some) byte(b);
+        };
+        const auto find_end = [&] { bytes({0xF2, 0xAE, 0xF7, 0xD1}); };                                  // repne scasb; not cx
+        const auto back = [&] { bytes({0x2B, 0xF9}); };                                                  // sub di,cx
+        const auto change_places = [&] {                                                                 // xchg di,si; push ds; push es; pop ds; pop es
+            bytes({0x87, 0xFE});
+            if (ins.crosses) bytes({0x1E, 0x06, 0x1F, 0x07});
+        };
+        const auto copy = [&] { bytes({0xD1, 0xE9, 0xF3, 0xA5, 0x13, 0xC9, 0xF3, 0xA4}); };              // shr cx,1; rep movsw; adc cx,cx; rep movsb
+        const auto compare = [&] { bytes({0xF3, 0xA6, 0x74, 0x05, 0x1B, 0xC0, 0x1D, 0xFF, 0xFF}); };     // repe cmpsb; jz past; sbb ax,ax; sbb ax,-1
+        switch (ins.library) {
+        case Library::Strcpy: find_end(); back(); change_places(); copy(); break;
+        case Library::Strcat:
+            find_end();
+            back();
+            bytes({0x8B, 0xD9});                                                                         // mov bx,cx
+            change_places();
+            bytes({0xB9, 0xFF, 0xFF, 0xF2, 0xAE, 0x4F, 0x8B, 0xCB});                                     // mov cx,-1; repne scasb; dec di; mov cx,bx
+            copy();
+            break;
+        case Library::Strcmp: find_end(); back(); compare(); break;
+        case Library::Memcpy: copy(); break;
+        case Library::Memcmp: bytes({0x33, 0xC0}); compare(); break;                                     // xor ax,ax: no bytes are the same
+        case Library::Strlen: case Library::Memset: case Library::None: break;   // (these are made of instructions of their own)
+        }
+    }
 
     MachineCode run() {
         // Jumps start short and grow: no jump gets shorter by it, so this ends.
@@ -438,6 +483,8 @@ private:
             break;
         case Mop::Lea: byte(0x8D); operand(number(ins.a), ins.b, ins); break;
         case Mop::Les: byte(0xC4); operand(number(ins.a), ins.b, ins); break;
+        case Mop::Lds: byte(0xC5); operand(number(ins.a), ins.b, ins); break;
+        case Mop::InPlace: in_place(ins); break;
         case Mop::Xchg:
             if (is_accumulator(ins.a) && ins.b.is_register() && w) byte(0x90 + ins.b.reg);
             else {
@@ -575,10 +622,10 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 49> kNames{
+    static constexpr std::array<std::string_view, 52> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
         "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
-        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "nothing", "align"};
+        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {
         out += kNames[static_cast<std::size_t>(ins.op)];

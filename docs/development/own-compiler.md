@@ -80,6 +80,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
   From 6,000,000 on loops and switches stand inside each other and are left from everywhere. From 7,000,000 on a third of the
   statements are loops over arrays besides. From 8,000,000 on there are the loops the decompiler writes for repeated string instructions.
+  From 9,000,000 on they use the library's string functions instead of all these loops.
   With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
   in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
@@ -164,6 +165,12 @@ runs for `/G2`. What was measured:
   speed always. Memory is never changed by the library through its address.
 - Comparisons of longs are one `cmp`; two `int` that stand side by side are compared by themselves, though they are stored and pushed together.
 - For speed records are copied with `rep movsd`.
+- `strlen`, `strcpy`, `strcat`, `strcmp`, `memcpy`, `memset` and `memcmp`, and the same with `_f` in front, are done where they are called
+  (`library_in_place.c`, `library_in_place_more.c`), with `/Oi` (part of `/Ox`) or after `#pragma intrinsic`: `repne scasb`, then the words and the odd byte. A
+  `#pragma function` holds for the calls behind it, and a function that the file has defined itself is called (`library_names_of_ones_own.c`,
+  `library_functions_defined_later.c`). In a module's C (`-oh`) only `#pragma intrinsic` asks for it. Not done yet: a short text copied with plain
+  stores, and a function that was never declared, which is called. Under `/AMw` Microsoft's near `strcpy` between a global and a local reads and writes the wrong segments;
+  ours does not.
 
 Microsoft's compiler makes a mistake here that ours does not: `*p * *q` of two `long *` in memory loads both pointers into BX and then multiplies
 `*q` by itself. It also stops with an error, for speed, at a function that returns a long shifted by 2 or 3.
