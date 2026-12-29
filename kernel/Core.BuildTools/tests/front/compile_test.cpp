@@ -307,6 +307,21 @@ CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     for (const char* name : {".data", "_given", "_at", "_open"}) CB_CHECK(s.find(name) != std::string::npos);
 });
 
+// /NF: 32-bit code in OMF. What a debugger is told has no place in it yet, and that is said.
+CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
+    const std::map<std::string, std::string> files = {{"a.c", "int __based(__segname(\"ELSEWHERE\")) x = 5;\nint *p = &x;\n"}};
+    const Done made = run({"/c", "/NF", "a.c"}, files, Machine::Bits32);
+    CB_CHECK_EQ(made.exit_code, 0);
+    const Bytes& object = made.written.at("a.obj");
+    CB_CHECK_EQ(int(object.at(0)), 0x80);
+    CB_CHECK(std::string(object.begin(), object.end()).find("ELSEWHERE") != std::string::npos);
+    CB_CHECK(run({"/c", "a.c"}, files, Machine::Bits32).exit_code != 0);       // (Visual C++ 2.0 has no __segname)
+    const Done told = run({"/c", "/NF", "/Zi", "a.c"}, files, Machine::Bits32);
+    CB_CHECK_EQ(told.exit_code, 2);
+    CB_CHECK(told.written.empty());
+    CB_CHECK(told.out.find("C1001: /Zi and /Z7 cannot be written with /NF yet") != std::string::npos);
+});
+
 CB_TEST("front_compile.what_is_wrong_is_said", [] {
     const Done bad = run({"/c", "a.c"}, {{"a.c", "int f(void) { return x; }\n"}});
     CB_CHECK_EQ(bad.exit_code, 2);
