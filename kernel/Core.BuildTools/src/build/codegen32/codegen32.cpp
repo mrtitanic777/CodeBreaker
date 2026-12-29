@@ -31,6 +31,7 @@ Result generate(Function& function, std::string* steps) {
         tidy(u);
         show("tidied", u);
         colour(u);
+        reload_less(u);
         show("coloured", u);
         fold(u);
         drop_jumps(u);
