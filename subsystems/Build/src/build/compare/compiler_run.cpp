@@ -43,7 +43,7 @@ constexpr std::string_view kNoEnd = "it did not end: ";
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_array_loops_(seed >= kFirstWithArrayLoops), with_meetings_(seed >= kFirstWithMeetings) {}
+    Maker(std::uint32_t seed, bool own_stack) : random_(seed), own_stack_(own_stack), with_fastcall_(seed % 3 == 0), with_stdcall_(seed >= kFirstWithStdcall), with_pragma_(seed >= kFirstWithPragma), as_decompiled_(seed >= kFirstAsDecompiled), with_array_loops_(seed >= kFirstWithArrayLoops), with_string_loops_(seed >= kFirstWithStringLoops), with_meetings_(seed >= kFirstWithMeetings) {}
 
     RandomProgram run() {
         const int functions = 3 + pick(4);
@@ -221,6 +221,68 @@ private:
         --indent_;
     }
     std::string counter() { return std::format("n{}", counted_++); }
+
+    // What the decompiler writes for `rep movs` and `rep stos`: words, bytes, or words and the odd byte. The two places may lie over each other, the
+    // count may be 0, and what the pointers and the count hold afterwards is asked for.
+    void string_loop() {
+        const std::string n = counter(), i = counter(), f = counter();
+        const bool copies = pick(3) != 0;
+        const int kind = pick(4);   // words, bytes, both, both with one counter
+        struct Place {
+            std::string moves, segment, first, held;
+        };
+        line("{");
+        ++indent_;
+        const auto place = [&](int far_by) {
+            const std::string at = pick(3) ? std::string("gt") : f;
+            const Place p{counter(), counter(), counter(), counter()};
+            line(std::format("char _far *{} = (char _far *)({} + {});", p.held, at, far_by));
+            line(std::format("unsigned {} = (unsigned)((unsigned long){} >> 16), {} = (unsigned)(unsigned long){}, {} = {};", p.segment, p.held, p.first, p.held, p.moves, p.first));
+            return p;
+        };
+        line(std::format("char {}[16];", f));
+        const Place to = place(pick(5)), from = place(pick(5));
+        line(std::format("unsigned {} = {}, {};", n, pick(3) ? std::format("{} & {}", simple(), kind == 0 ? 5 : 11) : std::to_string(pick(6)), i));
+        line(std::format("for ({0} = 0; {0} < 16; {0}++) {1}[{0}] = {0} * 7;", i, f));
+        const int filler = pick(3) ? pick(256) : 0;
+        const auto loop = [&](const std::string& count, int size) {
+            const auto step = [&](const Place& p) {
+                line(std::format("{} = (char _far *)(((unsigned long)(unsigned){} << 16) | (unsigned){});", p.held, p.segment, p.moves));
+                line(std::format("{0} = {0} + {1};", p.moves, size));
+            };
+            const std::string_view of = size == 2 ? "*(unsigned _far *)" : "*";
+            line(std::format("for (; {0} != 0; {0} = {0} - 1) {{", count));
+            ++indent_;
+            step(to);
+            if (copies) step(from);
+            line(std::format("{}{} = {};", of, to.held, copies ? std::format("{}{}", of, from.held) : std::to_string(size == 2 ? filler * 0x101 : filler) + "U"));
+            --indent_;
+            line("}");
+        };
+        if (kind == 1) line(std::format("{} = {};", i, n));
+        else line(std::format("{} = {};", i, kind == 0 ? n : n + " >> 1"));
+        loop(i, kind == 1 ? 1 : 2);
+        if (kind >= 2) {
+            const std::string& odd = kind == 2 ? i : n;
+            line(std::format("{} = (unsigned)(({} & 1) != 0);", odd, n));
+            loop(odd, 1);
+        }
+        if (pick(2)) line(std::format("g1 += {} - {};", to.moves, to.first));
+        if (pick(2)) line(std::format("g0 += {} - {};", from.moves, from.first));
+        if (pick(3) == 0) line(std::format("g1 ^= {} + {};", i, n));
+        if (pick(2)) {   // ... and for `repne scasb`, of what was written there (a count that is not enough ends it, too)
+            const std::string most = pick(3) ? "0xFFFF" : std::to_string(pick(6)), text = pick(2) ? to.held : from.held;
+            line(std::format("{}[15] = 0; gt[15] = 0;", f));
+            line(std::format("{} = {};", i, most));
+            line(std::format("do {{ if ({0} == 0) break; {0} = {0} - 1; {1} = (char _far *)(((unsigned long)(unsigned){2} << 16) | (unsigned){3}); {3} = {3} + 1; }} while (*{1} != '\\0');", i, text,
+                             text == to.held ? to.segment : from.segment, text == to.held ? to.first : from.first));
+            line(std::format("g1 += {}{};", pick(2) ? "~" : "", i));
+            if (pick(3) == 0) line(std::format("{} += {} - {};", local_, text == to.held ? to.first : from.first, text == to.held ? to.moves : from.moves));
+        }
+        line(std::format("{} += {}[{} & 15];", local_, f, simple()));
+        --indent_;
+        line("}");
+    }
 
     // A loop over arrays, the counter in their index.
     void array_loop() {
@@ -411,6 +473,10 @@ private:
     }
 
     void statement(int depth) {
+        if (with_string_loops_ && pick(4) == 0) {
+            string_loop();
+            return;
+        }
         if (with_array_loops_ && pick(3) == 0) {
             array_loop();
             return;
@@ -663,11 +729,13 @@ private:
     static constexpr std::uint32_t kFirstAsDecompiled = 4'000'000;
     static constexpr std::uint32_t kFirstWithMeetings = 6'000'000;
     static constexpr std::uint32_t kFirstWithArrayLoops = 7'000'000;
+    static constexpr std::uint32_t kFirstWithStringLoops = 8'000'000;
     bool with_fastcall_;   // some of its functions take their arguments in registers
     bool with_stdcall_;    // some of them take their arguments off the stack themselves, as those of a module the decompiler writes
     bool with_pragma_;     // some of them take arguments in the registers a pragma names, as others of such a module (Microsoft's compiler passes over it)
     bool as_decompiled_;   // the C has far pointers taken apart and copies of parameters, as the decompiler's
     bool with_array_loops_;   // more loops over arrays
+    bool with_string_loops_;  // ... and what the decompiler writes for repeated string instructions
     bool with_meetings_;   // loops and switches stand inside each other, and are left from everywhere in them
     int loops_ = 0, breakable_ = 0;   // ... how many are around the statement made: loops, and loops and switches
     std::vector<Halves> halves_;

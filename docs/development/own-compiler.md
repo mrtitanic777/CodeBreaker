@@ -79,7 +79,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   From seed 2,000,000 on some functions are `_stdcall`, and from 3,000,000 on some take arguments in the registers a `#pragma aux` names, as the C
   of rebuilt modules has them. From 4,000,000 on they take far pointers apart and copy parameters, as the decompiler's C does.
   From 6,000,000 on loops and switches stand inside each other and are left from everywhere. From 7,000,000 on a third of the
-  statements are loops over arrays besides.
+  statements are loops over arrays besides. From 8,000,000 on there are the loops the decompiler writes for repeated string instructions.
   With `/AMw` (SS is not DS, as in a library) the stack is a segment of its own, and the programs have records, far pointers and pointers to functions
   in the frame. DS holds a pattern at the frame's offsets, so that whatever is reached through the wrong segment shows.
 - The same program compares any folder of C files: the C of a rebuilt Windows 95 module, which stays outside the repository.
@@ -118,6 +118,9 @@ with Microsoft's code is made without it. In `cb_compiler_compare` the switch is
 - Two words each compared with 0 are put together with `or`, when nothing can go wrong by reading the second.
 - At the end a register that only carries something one instruction further goes, and `les` loads what two instructions did (`shorter.cpp`).
 - Any local may have a register when the code gets shorter by it.
+- The loops the decompiler writes for `rep movs`, `rep stos` and `repne scasb` become those instructions again (`rebuilt_strings.cpp`), a loop on words
+  and the one on the odd byte behind it together. Such an instruction does nothing with a count of 0 and copies the lowest first, as the loops do, so
+  this holds for places that lie over each other. The pointers and the count get their last values where something still reads them.
 
 | Module | Functions | The originals | Before | With `-oh` | The same as the original: before, now |
 |---|---|---|---|---|---|

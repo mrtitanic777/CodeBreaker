@@ -193,7 +193,8 @@ private:
         if (e.op == Op::Not) needs |= bit(AX) | bit(BX);
         if (e.op == Op::Call) needs |= kBytes;
         if (e.op == Op::Fill) needs |= bit(AX) | bit(CX) | bit(BX) | bit(DI) | (e.a->type == Type::Far ? bit(DX) : 0);
-        if (e.op == Op::Move) needs |= bit(AX) | bit(CX) | bit(SI) | bit(DI);
+        if (e.op == Op::Move) needs |= bit(AX) | bit(CX) | bit(SI) | bit(DI) | (e.a->type == Type::Far ? kBytes : 0);
+        if (e.op == Op::Scan) needs |= kBytes | bit(DI);
         if ((e.op == Op::Load || e.op == Op::Assign || e.op == Op::Update) && size_of(e.type) == 1) needs |= needs & bit(AX) ? bit(BX) : bit(AX);
         for (const Node* k : {e.a, e.b, e.c})
             if (k) find_needs(*k);

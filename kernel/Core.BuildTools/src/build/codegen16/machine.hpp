@@ -41,6 +41,7 @@ enum class Mop : std::uint8_t {
     Enter, Leave,
     Movs, RepMovs,    // `size` bytes from DS:SI to ES:DI, once or CX times; SI and DI move past them
     Stos, RepStos,    // AL or AX to ES:DI, once or CX times; DI moves past them
+    RepneScas,        // AL is looked for from ES:DI on, in at most CX bytes; DI moves past the one found
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
 };
 

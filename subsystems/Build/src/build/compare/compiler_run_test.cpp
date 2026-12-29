@@ -79,6 +79,25 @@ CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
     CB_CHECK(wrong.empty());
 });
 
+// What the decompiler writes for repeated string instructions: they are made again, for places that lie over each other and for counts of 0 as well.
+CB_TEST("compiler_run.the_decompilers_string_loops_give_the_same_results", [] {
+    constexpr std::uint32_t kPrograms = 30;
+    const std::vector<std::string> switches{"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AMw /G3s /Oxsh"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const auto seed = static_cast<std::uint32_t>(8'000'000 + i / switches.size());
+        const std::string& used = switches[i % switches.size()];
+        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(used)), used);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(used + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
 // (1486982: a parameter's first value is wanted after its second one was put where it arrived; the others: two values of a variable are the same, and
 // have one place; 4000045: a copy of a parameter was taken for the parameter, whose place had another value by then;
 // 3200276: a test was dropped after an instruction that was written in another form later, with other flags;

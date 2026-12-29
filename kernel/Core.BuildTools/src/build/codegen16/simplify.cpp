@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen16/originals.hpp"
+#include "build/codegen16/rebuilt_strings.hpp"
 #include "build/codegen16/step_pointers.hpp"
 #include "build/codegen16/string_loops.hpp"
 #include "build/codegen16/switches.hpp"
@@ -26,7 +27,7 @@ std::int32_t as_type(std::int32_t value, Type type) {
 }
 
 bool has_effect(const Node& e) {
-    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.op == Op::Fill || e.op == Op::Move || e.is_volatile) return true;
+    if (e.op == Op::Assign || e.op == Op::Update || e.op == Op::Call || e.op == Op::Copy || e.op == Op::Fill || e.op == Op::Move || e.op == Op::Scan || e.is_volatile) return true;
     for (const Node* k : {e.a, e.b, e.c})
         if (k && has_effect(*k)) return true;
     return false;
@@ -147,6 +148,7 @@ public:
         tests_at_the_end();
         turn_loops();
         find_string_loops(f_);
+        if (f_.shortest) find_rebuilt_strings(f_);
     }
 
 private:

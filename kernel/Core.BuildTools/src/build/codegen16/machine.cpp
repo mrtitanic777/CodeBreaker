@@ -134,6 +134,11 @@ Effects effects_of(const Ins& ins) {
         e.writes.push_back(FLAGS);
         break;
     case Mop::JumpTable: read(ins.a); break;
+    case Mop::RepneScas:
+        for (const Reg r : {AX, CX, DI, ES, FLAGS}) e.reads.push_back(r);   // (with a count of 0 it leaves the flags alone)
+        for (const Reg r : {CX, DI, FLAGS}) e.writes.push_back(r);
+        e.reads_memory = true;
+        break;
     case Mop::RepStos:
         e.reads.push_back(CX);
         e.writes.push_back(CX);
@@ -524,6 +529,10 @@ private:
         case Mop::RepStos:
             byte(0xF3);
             byte(0xAA | w);
+            break;
+        case Mop::RepneScas:
+            byte(0xF2);
+            byte(0xAE);
             break;
         case Mop::Nothing: byte(0x90); break;
         case Mop::Align:

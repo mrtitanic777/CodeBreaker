@@ -43,7 +43,8 @@ enum class Op : std::uint8_t {
     Call,             // a: the function's address; arguments in the order of the C
     Copy,             // the `value` bytes of a record at the address b, put at the address a. It has no value
     Fill,             // at the address a: the byte or word b, c times one after the other. It has no value
-    Move,             // c times `value` bytes, 1 or 2, from the near address b on to the near address a, the lowest first. It has no value
+    Move,             // c times `value` bytes, 1 or 2, from the address b on to the address a, the lowest first. It has no value
+    Scan,             // the bytes from the far address a on are read up to and with the first 0, at most c: what is left of c then
     Record,           // the `value` bytes of a record at the address a, as an argument
 };
 
@@ -91,6 +92,7 @@ struct Node {
     bool is_narrowed = false;       // Load: a byte of what the C reads whole
     bool of_code = false;           // SegmentOf: of a function's
     bool in_place = false;          // it is what `a *= b` gives
+    bool by_bytes = false;          // Fill, Move: of bytes, and they are written one by one, not in words
     Node* a = nullptr;
     Node* b = nullptr;
     Node* c = nullptr;

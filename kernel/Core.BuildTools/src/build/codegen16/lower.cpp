@@ -171,6 +171,7 @@ private:
             return std::max(Work::Some, work(a));
         }
         case Op::Call: return Work::Calls;
+        case Op::Scan: return Work::Calls;
         case Op::Div: case Op::Mod: return std::max(is_pair(e.type) ? Work::Calls : Work::NeedsAx, inside(e));
         case Op::Shl: case Op::Shr:
             if (is_pair(e.type)) return std::max(e.b->op == Op::Constant && (e.b->value == 1 || e.b->value >= 16) ? Work::NeedsAx : Work::Calls, inside(e));
@@ -480,6 +481,7 @@ private:
         case Op::And: case Op::Or: case Op::Xor:
             if (const auto made = word_of_bytes(e, like, allowed)) return *made;
             return bits(e, like, allowed);
+        case Op::Scan: scan(e); return copy(in(CX));
         case Op::Mul: return product(e, like, allowed);
         case Op::Div: case Op::Mod: return quotient(e, like, allowed);
         case Op::Shl: case Op::Shr: return shifted(e, like, allowed);
@@ -2280,7 +2282,75 @@ private:
     void near_segment(bool in_stack) {
         if (!es_holds(in_stack ? SS : DS)) push_pop(in_stack ? SS : DS, ES);
     }
+    // CX: what is left of the count.
+    void scan(const Node& e) {
+        const auto word = [&](const Node& w) {
+            if (w.op == Op::Cast && size_of(w.type) == 2 && w.a->op == Op::SegmentRegister) return in(static_cast<Reg>(w.a->value));
+            if (w.op == Op::SegmentRegister) return in(static_cast<Reg>(w.value));
+            const Operand v = work(w) == Work::None ? value(w) : fresh(w);
+            return v.is_immediate() ? kept_word(v, AX) : v;
+        };
+        const Operand es = word(*e.a->a);
+        const Operand di = work(*e.a->b) == Work::None ? value(*e.a->b) : fresh(*e.a->b);
+        words_in_cx(*e.c, false);
+        emit(Mop::Xor, 2, in(AX), in(AX));
+        move_word(DI, di);
+        if (es.is_register() && is_segment(es.reg)) {
+            if (es.reg != ES && !es_holds(es.reg)) push_pop(es.reg, ES);
+        } else move_word(ES, es);
+        emit(Mop::RepneScas, 1);
+    }
+    // Between far addresses that are two words each: for the shortest code, whatever the order of Microsoft C 8 would be.
+    void far_string(const Node& e) {
+        const bool copies = e.op == Op::Move, bytes = (copies ? e.value : size_of(e.b->type)) == 1;
+        // (what is not in a register or the frame is fetched before DS changes)
+        const auto word = [&](const Node& w, bool is_segment) {
+            if (w.op == Op::Cast && size_of(w.type) == 2 && w.a->op == Op::SegmentRegister) return in(static_cast<Reg>(w.a->value));
+            if (w.op == Op::SegmentRegister) return in(static_cast<Reg>(w.value));
+            const Operand v = work(w) == Work::None ? value(w) : fresh(w);
+            return (v.is_memory() && v.local < 0) || (is_segment && v.is_immediate()) ? kept_word(v, AX) : v;
+        };
+        const Operand es = word(*e.a->a, true), di = word(*e.a->b, false);
+        Operand ds = in(DS), si;
+        if (copies) {
+            ds = word(*e.b->a, true);
+            si = word(*e.b->b, false);
+        }
+        const bool changes_ds = !(ds == in(DS));
+        if (!copies) {
+            const bool doubles = bytes && !e.by_bytes;
+            if (e.b->op == Op::Constant) {
+                const std::int32_t n = doubles ? (e.b->value & 0xFF) * 0x101 : bytes ? e.b->value & 0xFF : e.b->value;
+                if ((n & 0xFFFF) == 0) emit(Mop::Xor, 2, in(AX), in(AX));
+                else move_word(AX, immediate(low_word(n)));
+            } else {
+                emit(Mop::Mov, bytes ? 1 : 2, sized(AX, bytes ? 1 : 2), work(*e.b) == Work::None ? value(*e.b) : fresh(*e.b, AX)).whole = bytes;
+                if (doubles) emit(Mop::Mov, 1, in(AX, Operand::Part::High), in(AX, Operand::Part::Low));
+            }
+        }
+        const bool halved = words_in_cx(*e.c, bytes && !e.by_bytes);
+        const auto segment = [&](Reg to, const Operand& from) {
+            if (from == in(to) || (from.is_register() && is_segment(from.reg) && to == ES && es_holds(from.reg))) return;
+            if (from.is_register() && is_segment(from.reg)) push_pop(from.reg, to);
+            else move_word(to, from);
+        };
+        if (changes_ds) emit(Mop::Push, 2, in(DS));
+        move_word(DI, di);
+        segment(ES, es);
+        if (copies) {
+            move_word(SI, si);
+            segment(DS, ds);
+        }
+        const Mop many = copies ? Mop::RepMovs : Mop::RepStos, one = copies ? Mop::Movs : Mop::Stos;
+        if (e.by_bytes) emit(many, 1);
+        else repeat(many, one, *e.c, bytes, halved);
+        if (changes_ds) emit(Mop::Pop, 2, in(DS));
+    }
     void fill(const Node& e) {
+        if (f_.shortest && e.a->op == Op::MakeFar) {
+            far_string(e);
+            return;
+        }
         const Node &to = *e.a, &with = *e.b, &count = *e.c;
         const bool bytes = size_of(with.type) == 1, number = with.op == Op::Constant;
         const End d = end_of(to);
@@ -2334,6 +2404,10 @@ private:
         repeat(Mop::RepStos, Mop::Stos, count, bytes, halved);
     }
     void move(const Node& e) {
+        if (e.a->op == Op::MakeFar) {
+            far_string(e);
+            return;
+        }
         const Node &to = *e.a, &from = *e.b, &count = *e.c;
         const bool bytes = e.value == 1;
         const End d = end_of(to), s = end_of(from);
