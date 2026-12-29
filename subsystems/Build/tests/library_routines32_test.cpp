@@ -116,6 +116,7 @@ CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_var
     if (build::functions::with_wincompiler()) return;
     const auto plain = decompile::c_text::cflags();
     CB_CHECK(std::ranges::equal(build::functions::cflags32(), plain));
+    CB_CHECK_EQ(build::functions::made_by(), "");      // (nor do kept verdicts depend on our compilers)
 });
 
 #ifdef _WIN32
