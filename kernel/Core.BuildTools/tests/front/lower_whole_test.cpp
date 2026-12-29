@@ -95,6 +95,26 @@ CB_TEST("front_lower_whole.a_function_with_exceptions_has_variables_in_registers
     }
 });
 
+// Two branches that end in copies of 128 and of 129 bytes, or in calls of two __finally blocks: their last instructions are not the same.
+CB_TEST("front_lower_whole.ends_that_differ_in_their_bytes_are_not_joined", [] {
+    const auto times = [](const Made& m, const std::vector<std::uint8_t>& bytes) {
+        int n = 0;
+        const auto code = m.code();
+        for (auto at = code.begin(); (at = std::search(at, code.end(), bytes.begin(), bytes.end())) != code.end(); ++at) ++n;
+        return n;
+    };
+    const Made copies = made_of("struct a { char c[128]; }; struct b { char c[129]; }; void f(int k, void *to, void *from) { if (k) *(struct a *)to = *(struct a *)from; else *(struct b *)to = *(struct b *)from; }", {"/O1"});
+    CB_CHECK_EQ(times(copies, {0xF3, 0xA5}), 2);       // rep movsd
+    CB_CHECK_EQ(times(copies, {0xF3, 0xA5, 0xA4}), 1);
+    const std::string each = "extern int g(int); int n; void f(int k) { if (k) { __try { g(1); } __finally { n += 100; } } else { __try { g(2); } __finally { n += 5000; } } }";
+    const Made blocks = made_of(each, {"/O1"});
+    // a call of each block, and none of anything else: call rel32 whose distance is not left to the linker
+    int calls = 0;
+    const auto code = blocks.code();
+    for (std::size_t i = 0; i + 5 <= code.size(); ++i) calls += code[i] == 0xE8 && (code[i + 1] | code[i + 2] | code[i + 3] | code[i + 4]) != 0 && code[i + 3] == code[i + 4] && (code[i + 4] == 0 || code[i + 4] == 0xFF);
+    CB_CHECK_EQ(calls, 2);
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));

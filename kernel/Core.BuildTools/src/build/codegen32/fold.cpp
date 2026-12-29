@@ -208,7 +208,7 @@ private:
             for (std::size_t at = b.begin; at < b.end; ++at) {
                 Ins& i = u_.code[at];
                 if (i.op == Mop::Label) continue;
-                if (i.op == Mop::Cmp && i.a == first.a && i.b == first.b && i.size == first.size && !i.a.is_volatile && !i.b.is_volatile) i = {};
+                if (i == first && !i.a.is_volatile && !i.b.is_volatile) i = {};
                 break;
             }
         }
