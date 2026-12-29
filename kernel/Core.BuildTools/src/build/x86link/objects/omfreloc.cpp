@@ -256,6 +256,9 @@ void DoRelocs(Link& link)
                     link.ObjBuff += sizeof( unsigned_16 );
                 }
             }
+            if( ( fixtype & (FIX_BASE | FIX_OFFSET_MASK) ) == FIX_BASE ) {
+                addend = 0;     // (it says which part of the target is meant: the segment is the same)
+            }
             StoreFixup(link,  location, fixtype, &frame, &target, addend );
         } else {
             /*

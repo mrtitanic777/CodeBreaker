@@ -196,7 +196,7 @@ public:
             }
         }
         if( tree == NULL ) throw NotTaken( "no end" );
-        f_.in_small_steps = FEGetEnv( front_, "CB_OWN_CODE_SMALL_STEPS" ) != NULL;      // (to test what takes over when nothing better does)
+        f_.in_small_steps = own_code_flag( front_, "CB_OWN_CODE_SMALL_STEPS" );      // (to test what takes over when nothing better does)
         own::Result made = own::generate( f_ );
         if( !made.made ) throw NotTaken( made.why );
         write_own_code( *front_.back, function_, made.code, names_ );
@@ -1990,11 +1990,17 @@ void refuse( FrontRun& front, TREEPTR function, const char* why )
 
 }  // namespace
 
+bool own_code_flag( FrontRun& front, const char* name )
+{
+    const char* const value = FEGetEnv( front, name );
+    return( value != NULL && *value != '\0' && std::strcmp( value, "0" ) != 0 );
+}
+
 TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
 {
-    static const bool tells = std::getenv( "CB_OWN_CODE_WHY" ) != nullptr;     // each function not taken, and why
-    static const bool off = std::getenv( "CB_OWN_CODE_OFF" ) != nullptr;
-    const bool alone = FEGetEnv( front, "CB_OWN_CODE_ALONE" ) != NULL;       // (a function that is not taken is an error)
+    const bool tells = own_code_flag( front, "CB_OWN_CODE_WHY" );     // each function not taken, and why
+    const bool off = own_code_flag( front, "CB_OWN_CODE_OFF" );
+    const bool alone = own_code_flag( front, "CB_OWN_CODE_ALONE" );       // (a function that is not taken is an error)
     if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) == 0 ) return( NULL );
     const OPNODE& node = function->right->op;
     if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );

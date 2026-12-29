@@ -21,7 +21,7 @@ QualifiedType innermost(QualifiedType type) {
 
 // One whose members can be given values in { }.
 bool is_aggregate(const ClassDeclaration& c) {
-    return !c.has_constructor && c.bases.empty() && !c.has_virtual_functions;
+    return !c.has_constructor && c.bases.empty() && !c.has_virtual_functions && !needs_first_values(c);
 }
 
 } // namespace
@@ -99,7 +99,7 @@ bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
         if (c != nullptr) uses_destructor(p, element, v->at);
         if (has_list && c != nullptr && !is_aggregate(*c) && v->type->is_class()) {
             unit_.diagnostics.error(v->at, 2552,
-                                    "'" + *v->name + "' : non-aggregates cannot be initialized with initializer list");
+                                    "'" + *v->name + "' : nonaggregates cannot be initialized with initializer list");
             p.take();
             p.skip_brackets();
             return true;
@@ -123,18 +123,21 @@ bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
         unit_.diagnostics.error(v->at, 2530, "'" + *v->name + "' : references must be initialized");
         return true;
     }
+    const auto stays_without_value = [&] {
+        unit_.diagnostics.error(v->at, 2734, "'" + *v->name + "' : const object must be initialized if not extern");
+    };
     if (c != nullptr) {
         if (!c->is_defined) {
             unit_.diagnostics.error(v->at, 2079, "'" + *v->name + "' uses undefined class '" + text_of_class(*c) + "'");
             v->type = unit_.types.basic(TypeKind::Error);
             return true;
         }
+        if (element.qualifiers.is_const && needs_first_values(*c)) stays_without_value();
         if (Expression* const e = default_made(p, v->type, v->at)) set_first_value(p, v, e);
         uses_destructor(p, element, v->at);
         return true;
     }
-    if (element.qualifiers.is_const && !v->is_implicit && !v->type->is_error())
-        unit_.diagnostics.error(v->at, 2734, "'" + *v->name + "' : const object must be initialized if not extern");
+    if (element.qualifiers.is_const && !v->is_implicit && !v->type->is_error()) stays_without_value();
     return true;
 }
 
@@ -144,7 +147,7 @@ Initializer* Cplusplus::element(Parser& p, QualifiedType type) {
         if (is_aggregate(*c)) return nullptr;
         unit_.diagnostics.error(p.peek().at, 2552,
                                 "'" + text_of_class(*c) +
-                                    "' : non-aggregates cannot be initialized with initializer list");
+                                    "' : nonaggregates cannot be initialized with initializer list");
         p.skip_brackets();
         return p.make<Initializer>(p.peek().at);
     }
@@ -236,8 +239,8 @@ void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
         const bool is_given = it != given.end();
         const Position at = is_given ? it->at : f->at;
         if (!is_given && field != nullptr &&
-            (type->kind == TypeKind::Reference || innermost(type).qualifiers.is_const) &&
-            class_of(innermost(type)) == nullptr) {
+            (type->kind == TypeKind::Reference || (type.qualifiers.is_const && type->kind != TypeKind::Array)) &&
+            !type->is_class()) {
             unit_.diagnostics.error(f->at, 2758,
                                     "'" + *field->name +
                                         "' : must be initialized in constructor base/member initializer list");

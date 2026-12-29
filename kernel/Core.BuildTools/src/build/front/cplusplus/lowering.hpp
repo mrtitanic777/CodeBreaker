@@ -152,7 +152,8 @@ private:
     Expression* temporary_place(TemporaryExpression* e);
     Expression* as_temporary(Expression* e); // a value that is an object, in one
     Expression* assigned(AssignExpression* e, bool is_used);
-    Expression* library_call(const char* name, std::vector<Expression*> arguments, const Type* result);
+    Expression* library_call(const char* name, std::vector<Expression*> arguments, const Type* result,
+                             Distance distance = Distance::Default);
     Expression* made_new(NewExpression* e);
     Expression* deleted(DeleteExpression* e);
 
@@ -192,9 +193,11 @@ private:
     FunctionDeclaration* whole_destructor(const ClassDeclaration& c); // the virtual bases as well
     FunctionDeclaration* closure(FunctionDeclaration& constructor, bool of_copies);
     FunctionDeclaration* thunk(const VirtualEntry& entry, FunctionDeclaration& to);
+    CompoundStatement* jump_with_arguments(const VirtualEntry& entry, FunctionDeclaration& to,
+                                           const FunctionType& type);
     Expression* virtual_call(const FunctionDeclaration& f, const Type* as);
     FunctionDeclaration* library_function(const char* name, const Type* result, std::vector<QualifiedType> parameters,
-                                          Convention convention);
+                                          Convention convention, Distance distance = Distance::Default);
     FunctionDeclaration* own_function(const std::string& name, const FunctionType& type, bool is_common);
     VariableDeclaration* virtual_table(const ClassDeclaration& c, const VirtualTable& t);
     VariableDeclaration* virtual_base_table(const ClassDeclaration& c, const VirtualBaseTable& t);

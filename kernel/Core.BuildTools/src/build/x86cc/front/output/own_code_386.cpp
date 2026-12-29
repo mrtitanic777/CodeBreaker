@@ -50,7 +50,7 @@ public:
             }
         }
         if( tree == NULL ) throw NotTaken( "no end" );
-        static const bool shows = std::getenv( "CB_OWN_CODE_SHOW" ) != nullptr;    // the instructions after each step
+        const bool shows = own_code_flag( front_, "CB_OWN_CODE_SHOW" );    // the instructions after each step
         std::string steps;
         own::Result made = cb::build::codegen32::generate( f_, shows ? &steps : nullptr );
         if( shows ) std::fprintf( stderr, "== %s\n%s", SymGetPtr( front_, function_ )->name, steps.c_str() );
@@ -120,7 +120,7 @@ private:
     int declared( SYM_HANDLE handle ) const
     {
         const int number = front_.csym.names.number_of( static_cast<unsigned>( reinterpret_cast<pointer_uint>( handle ) ) );
-        static const bool shows = std::getenv( "CB_OWN_CODE_NAMES" ) != nullptr;
+        const bool shows = own_code_flag( front_, "CB_OWN_CODE_NAMES" );
         if( shows ) std::fprintf( stderr, "name %s %d\n", SymGetPtr( front_, handle )->name == nullptr ? SymName( front_, SymGetPtr( front_, handle ), handle ) : SymGetPtr( front_, handle )->name, number );
         return( number );
     }
@@ -581,11 +581,17 @@ private:
 
 }  // namespace
 
+bool own_code_flag( FrontRun& front, const char* name )
+{
+    const char* const value = FEGetEnv( front, name );
+    return( value != NULL && *value != '\0' && std::strcmp( value, "0" ) != 0 );
+}
+
 TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
 {
-    static const bool tells = std::getenv( "CB_OWN_CODE_WHY" ) != nullptr;     // each function not taken, and why
-    static const bool off = std::getenv( "CB_OWN_CODE_OFF" ) != nullptr;
-    static const bool whole = std::getenv( "CB_OWN_CODE_WHOLE" ) != nullptr;   // every function by the generator that takes them all
+    const bool tells = own_code_flag( front, "CB_OWN_CODE_WHY" );     // each function not taken, and why
+    const bool off = own_code_flag( front, "CB_OWN_CODE_OFF" );
+    const bool whole = own_code_flag( front, "CB_OWN_CODE_WHOLE" );   // every function by the generator that takes them all
     if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSVC ) == 0 ) return( NULL );
     const OPNODE& node = function->right->op;
     const SYM_HANDLE self = node.u2.func.sym_handle;

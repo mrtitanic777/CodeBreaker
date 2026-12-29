@@ -264,10 +264,11 @@ const Based* Parser::parse_based() {
 
 QualifiedType Parser::with(QualifiedType type, const Modifiers& m) {
     if (const auto* f = as<FunctionType>(type.type)) {
-        if (m.convention == Convention::Default && m.qualifiers.distance == Distance::Default) return type;
+        if (m.convention == Convention::Default && m.qualifiers.distance == Distance::Default && !m.attributes.is_interrupt) return type;
         FunctionType changed = *f;
         if (m.convention != Convention::Default) changed.convention = m.convention;
         if (m.qualifiers.distance != Distance::Default) changed.distance = m.qualifiers.distance;
+        changed.is_interrupt |= m.attributes.is_interrupt;
         return {unit_.types.function(changed), type.qualifiers};
     }
     Modifiers all;
@@ -692,6 +693,7 @@ FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declara
         FunctionType changed = *now;
         if (now->convention == Convention::Default) changed.convention = before->convention;
         if (now->distance == Distance::Default) changed.distance = before->distance;
+        changed.is_interrupt |= before->is_interrupt;
         if (now->rules == nullptr) changed.rules = before->rules;
         type.type = unit_.types.function(changed);
         if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
