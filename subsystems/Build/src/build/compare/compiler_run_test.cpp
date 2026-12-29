@@ -224,6 +224,30 @@ CB_TEST("compiler_run.the_rest_of_a_constant_made_signed_is_that_of_the_signed_n
     }
 });
 
+// (Open Watcom's generator put FFFF:FFFF in DX:AX for them: a divide error)
+CB_TEST("compiler_run.a_constant_made_unsigned_is_divided_without_its_sign", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned _far by_known(void) { int a = -1; unsigned b = 3; x = y; return a / b; }\n"
+        "unsigned _far by_variable(void) { int a = -1; unsigned b; x = y; b = (unsigned)y; return a / b; }\n"
+        "int _far with_sign(void) { unsigned a = 65407U; int b; x = y; b = y + 28; return (int)a % b; }\n"
+        "unsigned results[3] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    results[0] = by_known();\n"
+        "    results[1] = by_variable();\n"
+        "    results[2] = with_sign();\n"
+        "}\n";
+    program.calls = {"by_known()", "by_variable()", "with_sign()"};
+    const std::vector<std::uint16_t> right{0x5555, 0x5555, 0xFFFB};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

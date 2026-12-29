@@ -411,6 +411,28 @@ instruction    *FoldIns( BackRun& back, instruction *ins ) {
 }
 
 
+name    *ConstOfClass( BackRun& back, name *cons, type_class_def type_class ) {
+/******************************************************************************
+    The constant "cons" as a number of the integer class "type_class". A
+    constant that became an operand late may still be the number it was in its
+    own type: -1 where 65535 of class U2 is meant. That is the same while only
+    the bits of its class count, but not once it is made wider.
+*/
+
+    switch( type_class ) {
+    case U1:
+    case I1:
+    case U2:
+    case I2:
+    case U4:
+    case I4:
+        return( AllocConst( back, CnvCFToType( back, cons->c.u.cfval, TypeOfTypeClass( back, type_class ) ) ) );
+    default:
+        return( cons );
+    }
+}
+
+
 bool    ConstFold( BackRun& back, block *root ) {
 /****************************************
     For each instruction in the program, see if we can do some constant

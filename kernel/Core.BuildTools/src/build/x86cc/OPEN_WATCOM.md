@@ -24,6 +24,8 @@ step between were not there (`(unsigned long)(unsigned)c` with a negative `c`).
 `codegen/select/verify.cpp` (`IsUnsignedDiv`): an unsigned division whose divisor turned out to be a power of two only after constants were carried on
 (`unsigned b = 16; return a / b;`) was made with an arithmetic shift, wrong for the upper half of the numbers.
 The same in `FoldMod` for numbers with a sign: each constant is taken as a number of the type first (`unsigned a = 65280; return (int)a % b;`).
+`codegen/tree/foldins.cpp` (`ConstOfClass`), `codegen/x86/i86/i86conv.cpp`, `codegen/x86/386/386conv.cpp`: a constant that was made wider late kept the sign of its first type,
+so that `int a = -1; unsigned b = 3; return a / b;` divided 0xFFFFFFFF by 3 and stopped with a divide error (seen with 16 bits only).
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
