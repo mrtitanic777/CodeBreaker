@@ -1736,7 +1736,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         ins.even_table = ins.op == Mop::JumpTable && !f.favour_size;
         const bool aligned = !f.favour_size && (ins.op == Mop::Return || ins.op == Mop::Jump) && i + 1 < code.size();
         if (ins.op == Mop::Return) {
+            const std::size_t first_out = out.size();
+            if (f.end_line != 0) ins.line = static_cast<std::uint16_t>(f.end_line);
             after(out, ins);
+            if (first_out < out.size()) out[first_out].line = ins.line;
         } else {
             for (Operand* o : {&ins.a, &ins.b})
                 if (o->is_memory() && o->local >= 0) {

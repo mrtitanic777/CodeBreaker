@@ -72,6 +72,9 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - The functions are in `subsystems/Build/tests/testdata/compiler16`, all our own C. Microsoft's result for each is recorded beside them (`*.expected`), so
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
+- `--front` reads the C with WinCompiler's own front end instead of Open Watcom's, for the comparison and for `--programs`. `testdata/front/programs16` has programs only that one takes.
+- `/Zd` with our own front end writes line numbers (LINNUM). At `/Od` they are Microsoft's but for three things: the jump over an `else` has the line of the statement
+  before it, a statement of several lines has its first line and not its last, and Microsoft's line 0 at each `ret` is not written. With optimization they follow our own order of the code.
 - `--programs <folder>` runs the programs of `tests/testdata/programs16`, C and C++, each with the switches its first line names, both the usual way and in small steps,
   and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again, with its LIB for C++).
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),

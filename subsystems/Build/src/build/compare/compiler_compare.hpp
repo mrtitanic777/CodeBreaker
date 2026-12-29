@@ -47,6 +47,7 @@ struct Lane {
     enum class Bits : std::uint8_t { Sixteen, ThirtyTwo };
     Bits bits = Bits::Sixteen;
     std::string record;   // whose code it is, as the records' names have it ("vc20", "vc40"); empty: the only one
+    bool own_front = false;   // our compiler reads the C with its own front end (build/front), not Open Watcom's
 
     bool is_32() const { return bits == Bits::ThirtyTwo; }
     // NAME.expected or NAME.vc20.expected beside NAME.c, and agreed.txt or agreed.vc20.txt.
@@ -73,7 +74,7 @@ std::vector<std::string> switches_of(std::string_view source, std::string_view f
 
 // CodeBreaker's compiler and Microsoft's (`microsoft`: the folder that holds its BIN and INCLUDE; its path must be short, 62
 // characters work and 90 do not) on one file of `folder`.
-Compiled compile_ours(const std::filesystem::path& folder, std::string_view source_name, std::string_view switches, Lane::Bits bits = Lane::Bits::Sixteen);
+Compiled compile_ours(const std::filesystem::path& folder, std::string_view source_name, std::string_view switches, const Lane& lane = {});
 Compiled compile_microsoft(const std::filesystem::path& microsoft, const std::filesystem::path& folder, std::string_view source_name,
                            std::string_view switches, Lane::Bits bits = Lane::Bits::Sixteen);
 

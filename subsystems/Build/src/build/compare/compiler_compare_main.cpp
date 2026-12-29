@@ -9,6 +9,8 @@
 //
 // --source <file> with --run: that C in place of the C of the first seed, whose functions and calls stay (to make a fault smaller by hand).
 //
+// --front: our compiler with its own front end (build/front) in place of Open Watcom's.
+//
 // --jobs <how many>: compiles or programs at once (4).
 //
 // --list prints every function: file, switches, name, "same" / "differs" / "refused", Microsoft's code, ours (or why there is none), tabs between.
@@ -186,7 +188,8 @@ int main(int argc, char** argv) {
         if (word == "--list") list = true;
         else if (word == "--agree") agree = true;
         else if (word == "--reduce") shorten = true;
-        else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i]};
+        else if (word == "--front") lane.own_front = true;
+        else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i], lane.own_front};
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
         else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
         else if (word == "--source" && i + 1 < argc) source = argv[++i];
@@ -206,7 +209,7 @@ int main(int argc, char** argv) {
     if (!usage && shorten && count == 1 && !judge.empty() && !lane.is_32()) return reduce(first, switches, keep, judge);
     if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs);
     if (!usage && !programs.empty()) {
-        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs);
+        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs, lane.own_front ? compare::MadeBy::OwnFront : compare::MadeBy::Own);
         for (const std::string& line : ran.wrong) std::printf("%s\n", line.c_str());
         std::printf("%zu programs run, %zu lines of what is wrong\n", ran.programs, ran.wrong.size());
         return ran.wrong.empty() ? 0 : 1;

@@ -185,7 +185,8 @@ private:
         };
         const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
         const auto its_section = [&] { return is_common ? common_section(in, at(in).alignment) : in; };
-        std::string why = optimized(f, its_section);
+        std::string why = optimized(f, its_section, true);
+        if (!why.empty() && is_16_ && !f.options.optimizes) why = optimized(f, its_section, false);     // (what the quick generator does not know)
         if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
         if (!why.empty()) return refuse(why);
         if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
@@ -194,16 +195,19 @@ private:
 
     // The function made by one of the generators and put into its section; else why not.
     template <class Where>
-    std::string optimized(const FunctionDeclaration& f, const Where& its_section) {
+    std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
         if (f.frame != nullptr) return "objects to unwind";
         try {
-            Lowered l = lower(unit_, f);
+            Lowered l = lower(unit_, f, may_be_quick);
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
-            place(f, its_section(), made.code, l.symbols);
+            const int in = its_section();
+            const std::uint32_t start = place(f, in, made.code, l.symbols);
+            if (options_.line_numbers)
+                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
         } catch (const NotTaken& e) {
             return e.what();

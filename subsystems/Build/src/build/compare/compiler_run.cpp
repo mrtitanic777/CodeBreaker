@@ -1227,7 +1227,7 @@ std::string not_optimized(const std::string& switches) {
 
 }  // namespace
 
-ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs) {
+ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs, MadeBy maker) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder))
         if (entry.path().extension() == ".c" || entry.path().extension() == ".cpp") files.push_back(entry.path());
@@ -1248,10 +1248,10 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         for (std::size_t i = 0; i < count; ++i) program.calls.push_back(std::format("results[{}]", i));
         const std::vector<std::string> all = switches_of(program.source, "/AM /G2s /Ox");
         const std::filesystem::path record = std::filesystem::path(files[n]).replace_extension(".results");
-        const auto run = [&](const std::string& switches, MadeBy maker, bool in_small_steps = false) {
+        const auto run = [&](const std::string& switches, MadeBy by, bool in_small_steps = false) {
             program.in_small_steps = in_small_steps;
             try {
-                return run_program(program, switches, maker, fs::ScopedTempDir("cbprog").path(), microsoft);
+                return run_program(program, switches, by, fs::ScopedTempDir("cbprog").path(), microsoft);
             } catch (const std::exception& e) {
                 return RunResult{{}, e.what()};
             }
@@ -1266,12 +1266,13 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         }
         const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
         enum class Way { Usual, InSmallSteps, NotOptimized };
+        const MadeBy made_by = program.is_cpp ? MadeBy::OwnFront : maker;
         for (const std::string& switches : all)
             for (const Way way : {Way::Usual, Way::InSmallSteps, Way::NotOptimized}) {
-                if (program.is_cpp && way == Way::InSmallSteps) continue;
+                if (made_by == MadeBy::OwnFront && way == Way::InSmallSteps) continue;
                 ++programs[n];
                 const std::string which = name + " " + switches + (way == Way::InSmallSteps ? " in small steps: " : way == Way::NotOptimized ? " without optimization: " : ": ");
-                const RunResult ours = run(way == Way::NotOptimized ? not_optimized(switches) : switches, program.is_cpp ? MadeBy::OwnFront : MadeBy::Own, way == Way::InSmallSteps);
+                const RunResult ours = run(way == Way::NotOptimized ? not_optimized(switches) : switches, made_by, way == Way::InSmallSteps);
                 if (!ours.failed.empty()) {
                     said[n].push_back(which + ours.failed);
                     continue;

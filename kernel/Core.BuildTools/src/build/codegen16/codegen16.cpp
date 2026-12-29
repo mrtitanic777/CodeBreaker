@@ -652,7 +652,8 @@ Result shortest(const Function& function) {
 
 }  // namespace
 
-Result generate(Function& function) {
+namespace {
+Result made_of(Function& function) {
     take_floats_apart(function);
     if (function.quick) {
         try {
@@ -679,6 +680,18 @@ Result generate(Function& function) {
     } catch (const std::exception& e) {
         return {false, {}, e.what()};
     }
+}
+}  // namespace
+
+Result generate(Function& function) {
+    Result out = made_of(function);
+    std::vector<MachineCode::Line>& lines = out.code.lines;
+    // (the way in has the function's line)
+    if (out.made && function.line != 0 && (lines.empty() || lines.front().at != 0)) {
+        if (!lines.empty() && lines.front().line == function.line) lines.front().at = 0;
+        else lines.insert(lines.begin(), {0, function.line});
+    }
+    return out;
 }
 
 }  // namespace cb::build::codegen16
