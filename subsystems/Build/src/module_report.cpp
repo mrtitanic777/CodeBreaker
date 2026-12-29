@@ -55,9 +55,16 @@ std::string Built::report() const {
     if (!gated.empty()) {
         std::vector<std::pair<std::string, std::string>> items(gated.begin(), gated.end());
         std::sort(items.begin(), items.end());
-        std::string lines;
-        for (std::size_t i = 0; i < items.size(); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
-        out.push_back(std::format("  gated       {} functions' C differs from the original (rebuilt from their instructions){}", gated.size(), lines));
+        // (one whose C could not be judged is no C either, but nobody saw it differ)
+        const auto unjudged = std::stable_partition(items.begin(), items.end(), [](const auto& item) { return !item.second.starts_with(internal::kNotJudged); });
+        const auto told = [&](auto from, auto to, std::string_view what) {
+            if (from == to) return;
+            std::string lines;
+            for (auto i = from; i != to; ++i) lines += std::format("\n              {}: {}", i->first, i->second.substr(0, 140));
+            out.push_back(std::format("{} (rebuilt from their instructions){}", what, lines));
+        };
+        told(items.begin(), unjudged, std::format("  gated       {} functions' C differs from the original", unjudged - items.begin()));
+        told(unjudged, items.end(), std::format("  not judged  {} functions' C could not be judged", items.end() - unjudged));
     }
     if (!checked.empty()) {
         // (a function that agrees on what was run may still be wrong in what was not: counted apart, the least run named first)

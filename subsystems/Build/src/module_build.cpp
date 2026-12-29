@@ -106,7 +106,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                     if (some.size() < 12 && !why.starts_with("the checker failed")) some.push_back(name + " (" + why.substr(0, 80) + ")");
                 say(log, std::format("{}: {} functions have no verdict: rebuilt from their instructions: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
                 for (const auto& [name, why] : not_run)
-                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, "its C could not be judged: " + why);
+                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, std::string(internal::kNotJudged) + why);
             }
             if (!failed.empty()) {
                 b.gate_error = std::format("{} functions ({})", failed.size(), failed[0].second.substr(0, 120));

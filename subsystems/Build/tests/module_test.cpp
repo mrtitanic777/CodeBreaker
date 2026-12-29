@@ -435,6 +435,21 @@ CB_TEST("build.module.report_tells_how_much_of_each_function_was_run", [] {
     CB_CHECK(mt_has(b.report(), "and 43 more: checked.txt in the build's folder"));
 });
 
+// One whose C could not be judged is not said to differ.
+CB_TEST("build.module.report_tells_the_functions_not_judged_from_those_that_differ", [] {
+    fs::ScopedTempDir dir("cb-module");
+    mt_write(dir.path() / "orig.dll", Bytes(1000, 1));
+    mt_write(dir.path() / "built.dll", Bytes(500, 1));
+    Built b(dir.path() / "orig.dll", "ne");
+    b.image = dir.path() / "built.dll";
+    b.gated.insert_or_assign("a", std::string(cb::build::module::internal::kNotJudged) + "not judged: overruns its frame");
+    CB_CHECK(!mt_has(b.report(), "C differs from the original"));
+    b.gated.insert_or_assign("b", "returns: original 1, ours 2");
+    const std::string report = b.report();
+    CB_CHECK(mt_has(report, "gated       1 functions' C differs from the original (rebuilt from their instructions)\n              b: returns"));
+    CB_CHECK(mt_has(report, "not judged  1 functions' C could not be judged (rebuilt from their instructions)\n              a: its C could not be judged"));
+});
+
 CB_TEST("build.module.check_compares_format_exports_and_imports", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "orig.dll", Bytes(64, 1));

@@ -357,6 +357,9 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
 // A function's C with its far pointers volatile, loaded where they are used; nothing where it has none.
 std::optional<std::string> late_pointers(const std::string& text);
 
+// What Built::gated says of a function whose C the check gave no verdict for: it is rebuilt from its instructions as one that differs is.
+inline constexpr std::string_view kNotJudged = "its C could not be judged: ";
+
 // How much of the original ran on the inputs a function was found the same on. Not told: none of it.
 struct Checked {
     std::string name;
