@@ -482,6 +482,17 @@ void DBIAddLines(Link& link,  segdata *seg, const void *line, size_t size, bool 
     RingAppend( &link.CurrMod->lines, info );
 }
 
+void SetSourceName( Link& link, std::string_view name )
+/*****************************************************/
+// the module's lines are of this file: the first one that is named
+{
+    if( !( link.LinkFlags & LF_ANY_DBI_FLAG ) || name.empty() || link.CurrMod->source_name != nullptr )
+        return;
+    link.CurrMod->source_name = static_cast<char *>( PermAlloc( link, name.size() + 1 ) );
+    memcpy( link.CurrMod->source_name, name.data(), name.size() );
+    link.CurrMod->source_name[name.size()] = '\0';
+}
+
 unsigned DBICalcLineQty( lineinfo *info )
 /***************************************/
 {

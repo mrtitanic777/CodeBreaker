@@ -105,6 +105,7 @@ public:
             if (out_.said.size() != before) error(1141, "failure during build of exports file");
         }
         look_at_objects();
+        find_exports();
         if (objects_.empty()) error(1561, "entry point must be defined");
         names();
 
@@ -112,6 +113,8 @@ public:
         d.push_back("option quiet, caseexact");
         d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
         d.push_back("option rdata, likelink32");
+        out_.has_debug_information = is_debugged_ && has_code_view_;
+        if (out_.has_debug_information) d.push_back("debug codeview all");
         if (is_incremental_ && leaves_out_ == true) out_.warnings.push_back("LINK : warning LNK4075: ignoring /INCREMENTAL due to /OPT specification");
         if (leaves_out_.value_or(!is_debugged_ && !is_incremental_)) d.push_back("option unusedcomdats");
         d.push_back("option onedefinition");
@@ -252,6 +255,9 @@ private:
             else wrong();
         } else if (name == "debug") {
             is_debugged_ = true;
+        } else if (name == "debugtype") {
+            has_code_view_ = lower_case(value) != "coff";
+            if (!has_code_view_) out_.warnings.push_back("LINK : warning: " + a + " : not done by this linker: the program has no debug information");
         }
         else if (name == "fixed") option("norelocs");
         else if (name == "subsystem") subsystem(value);
@@ -273,7 +279,7 @@ private:
         } else if (static const std::set<std::string> kNotYet = {"comment", "driver", "exetype", "mac", "macdata", "macres", "merge", "order", "profile", "stub", "vxd"}; kNotYet.contains(name)) {
             // (LINK does something with them that this one does not)
             error(1117, "option \"" + a.substr(1) + "\" is not supported");
-        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "verbose" && name != "warn") {
+        } else if (name != "nologo" && name != "pdb" && name != "verbose" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
@@ -336,12 +342,44 @@ private:
             else if (w == "private") is_private = true;
             else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1122, "invalid keyword \"" + words[i] + "\"", definitions_.empty() ? "LINK" : definitions_);
         }
-        std::string d = "export " + in_marks(name) + ordinal;
-        if (!internal.empty()) d += "=" + in_marks(internal);
-        if (!has_name) d += " noname";
-        if (is_private) d += " private";
-        more_.push_back(d);
+        exports_.push_back({name, ordinal, internal, std::string(has_name ? "" : " noname") + (is_private ? " private" : "")});
         has_exports_ = true;
+    }
+
+    // An export's name is the source's: the objects have it as C or C++ writes it. A function of C goes ahead of C++'s; two of C++ are one too many.
+    void find_exports() {
+        std::map<std::string, std::string> all;         // who defines a name: the first object
+        for (const std::string& o : objects_)
+            for (const std::string& n : defined_names(read_(o).value_or(""))) all.try_emplace(n, o);
+        bool is_clear = true;
+        for (Export& e : exports_) {
+            const std::string& wanted = e.internal.empty() ? e.name : e.internal;
+            if (!wanted.empty() && !all.contains(wanted)) {
+                std::vector<std::string> of_c, of_cpp;
+                for (const auto& [n, object] : all) {
+                    if (is_name_of_c(n, wanted)) of_c.push_back(n);
+                    else if (n.starts_with("?" + wanted + "@")) of_cpp.push_back(n);
+                }
+                if (of_c.size() == 1 && !of_cpp.empty()) {
+                    e.internal = of_c[0];
+                } else if (of_c.empty() && of_cpp.size() > 1) {
+                    const std::string in = definitions_;
+                    warning(4022, "cannot find unique match for symbol \"" + wanted + "\"", in);
+                    for (const std::string& n : of_cpp) warning(4002, n + " defined in " + all[n], in);
+                    is_clear = false;
+                }
+            }
+            more_.push_back("export " + in_marks(e.name) + e.ordinal + (e.internal.empty() ? "" : "=" + in_marks(e.internal)) + e.marks);
+        }
+        if (is_clear) return;
+        error(1152, "cannot resolve one or more undecorated symbols");
+        error(1141, "failure during build of exports file");
+    }
+    // _name, _name@8
+    static bool is_name_of_c(std::string_view full, std::string_view name) {
+        if (!full.starts_with('_') || full.substr(1, name.size()) != name) return false;
+        const std::string_view rest = full.substr(1 + name.size());
+        return rest.empty() || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of("0123456789", 1) == std::string_view::npos);
     }
 
     void read_definitions() {
@@ -450,8 +488,13 @@ private:
         return start;
     }
 
+    struct Export {
+        std::string name, ordinal, internal, marks;
+    };
+
     const CommandLine& command_;
     const ReadFile& read_;
+    std::vector<Export> exports_;
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
     std::string program_, definitions_, resources_, entry_, subsystem_, version_, description_;
@@ -459,7 +502,7 @@ private:
     std::optional<std::uint32_t> base_;
     std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
     bool is_incremental_ = false;
-    bool is_debugged_ = false, takes_two_ = false;
+    bool is_debugged_ = false, has_code_view_ = true, takes_two_ = false;
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
 };
 

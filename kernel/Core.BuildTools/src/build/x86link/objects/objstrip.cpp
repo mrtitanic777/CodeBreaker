@@ -189,7 +189,8 @@ void DataRef(Link& link,  symbol * sym )
         sym = SymOp(link,  ST_FIND, s.c_str(), s.size() );
     }
     if( (sym->info & SYM_DEFINED)
-      && !IS_SYM_IMPORTED( sym ) ) {
+      && !IS_SYM_IMPORTED( sym )
+      && sym->p.seg != nullptr ) {      // (CodeBreaker: a number has no segment)
         RefSeg( sym->p.seg );
     }
     sym->info |= SYM_1_DCE_REF;

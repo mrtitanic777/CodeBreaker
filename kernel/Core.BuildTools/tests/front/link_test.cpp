@@ -391,7 +391,24 @@ CB_TEST("front_link.a_function_with__alloca_is_not_put_into_its_caller", [] {
     }
 });
 
-// (measured with 1.52c: it makes far what it stands directly before)
+// (measured with LINK 2.0, which also says the functions' declarations)
+CB_TEST("front_link.an_export_that_fits_two_functions", [] {
+    const Folder f("export-two");
+    f.write("a.cpp", "int f(int a) { return a; }\nint f(char *a) { return *a; }\nint g(int a) { return a; }\nextern \"C\" int k(int a) { return a + 1; }\nint k(char *p) { return *p; }\n");
+    CB_CHECK_EQ(compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "a.cpp"}, f.path).exit_code, 0);
+    const auto link = [&](const std::string& what) { return link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/out:a.dll", what, "a.obj"}, f.path); };
+    const std::string fits = " : warning LNK4022: cannot find unique match for symbol \"f\"\n : warning LNK4002: ?f@@YAHH@Z defined in a.obj\n : warning LNK4002: ?f@@YAHPAD@Z defined in a.obj\n"
+                             "LINK : error LNK1152: cannot resolve one or more undecorated symbols\nLINK : error LNK1141: failure during build of exports file\n";
+    for (const char* const what : {"/export:f", "/export:x=f"}) {
+        const auto run = link(what);
+        CB_CHECK_EQ(run.out, fits);
+        CB_CHECK_EQ(run.exit_code, 38);
+        CB_CHECK(!f.has("a.dll"));
+    }
+    for (const char* const what : {"/export:g", "/export:k", "/export:x=k"}) CB_CHECK_EQ(link(what).exit_code, 0);
+});
+
+// (measured with LINK 2.0)
 CB_TEST("front_link.a_program_without_a_beginning", [] {
     const Folder f("no-entry");
     f.write("a.c", "int k;\n");
@@ -409,13 +426,14 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     CB_CHECK_EQ(compile_c(Bits::Sixteen, {"/c", "/nologo", "a.c"}, f.path).exit_code, 0);
     const auto said = [&](const std::string& options) { return link_c(Bits::Sixteen, {"/NOLOGO", options, "/NOD", "a,a.exe,nul,;"}, f.path).out; };
     CB_CHECK(said("/EXEPACK").find("LINK : warning: /EXEPACK : not done by this linker: the program is not packed\n") != std::string::npos);
-    CB_CHECK(said("/CO").find("LINK : warning: /CO : not done by this linker: the program has no debug information\n") != std::string::npos);
+    CB_CHECK(said("/CO").find("not done") == std::string::npos);
     CB_CHECK(said("/BATCH").find("not done") == std::string::npos);
     CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
     // (a .res is an object file to it)
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
 });
 
+// (measured with 1.52c: it makes far what it stands directly before)
 CB_TEST("front_link._export_is_far_in_16_bits", [] {
     const Folder f("export-16");
     const auto returns_far = [&](const std::string& source) {
