@@ -173,3 +173,11 @@ CB_TEST("front_parser.static_variables_know_their_block", [] {
         if (const auto* f = as<FunctionDeclaration>(d)) walk(walk, f->body);
     CB_CHECK_EQ(blocks, std::string("a1 b4 c6 d1 "));
 });
+
+CB_TEST("front_parser.a_constant_of_cpp_is_its_value", [] {
+    Target cpp = Target::bits16();
+    cpp.language = Language::Cpp;
+    CB_CHECK_EQ(type_of("const int n = 5; int a[n + 1];", "a", cpp), type_of("int a[6];", "a", cpp));
+    CB_CHECK_EQ(Reading("const int n = 5; int f(int x) { switch (x) { case n: return 1; } return *&n; }", cpp).said(), std::string());
+    CB_CHECK(Reading("const int n = 5; int a[n];").said().find("error") != std::string::npos);     // (not in C)
+});

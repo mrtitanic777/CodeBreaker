@@ -81,13 +81,25 @@ private:
     // ---- sections
     int section(std::string_view name, std::string_view class_name, Section::Kind kind, int alignment, bool in_group) {
         for (std::size_t i = 0; i < out_.sections.size(); ++i)
-            if (out_.sections[i].name == name) return static_cast<int>(i);
+            if (out_.sections[i].name == name && !out_.sections[i].is_common) return static_cast<int>(i);
         Section& s = out_.sections.emplace_back();
         s.name = name;
         s.class_name = class_name;
         s.kind = kind;
         s.alignment = alignment;
         s.in_group = in_group;
+        return static_cast<int>(out_.sections.size()) - 1;
+    }
+    // One of its own for what the linker keeps once, of the kind of section `like`.
+    int common_section(int like, int alignment) {
+        Section s;
+        s.name = at(like).name;
+        s.class_name = at(like).class_name;
+        s.kind = at(like).kind == Section::Kind::Zero ? Section::Kind::Data : at(like).kind;
+        s.in_group = at(like).in_group;
+        s.alignment = alignment;
+        s.is_common = true;
+        out_.sections.push_back(std::move(s));
         return static_cast<int>(out_.sections.size()) - 1;
     }
     Section& at(int number) { return out_.sections[static_cast<std::size_t>(number)]; }
@@ -168,7 +180,9 @@ private:
             Lowered l = lower(unit_, f);
             const codegen16::Result made = generate_(l.function);
             if (!made.made) return refuse(made.why);
-            place(f, in, made.code, l.symbols);
+            const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
+            place(f, is_common ? common_section(in, at(in).alignment) : in, made.code, l.symbols);
+            if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         } catch (const NotTaken& e) {
             refuse(e.what());
         }
@@ -250,7 +264,8 @@ private:
         }
         const Name given = segment_given(v);
         const bool far = is_far(unit_, v), is_static = v.storage == Storage::Static;
-        if (v.initializer == nullptr && given == nullptr) {
+        const bool is_common = v.attributes.is_common && !is_static;
+        if (v.initializer == nullptr && given == nullptr && !is_common) {
             if (!is_static && !unit_.target.is_cpp()) {
                 ObjectSymbol& s = out_.symbols[static_cast<std::size_t>(symbol_of(&v))];
                 s.kind = ObjectSymbol::Kind::Common;
@@ -270,10 +285,11 @@ private:
             }
         }
         const bool is_constant = v.type.qualifiers.is_const || (v.type->kind == TypeKind::Array && static_cast<const ArrayType*>(v.type.type)->element.qualifiers.is_const);
-        const int in = given != nullptr ? (*given == "_CODE" ? code_now_ < 0 ? code_ : code_now_ : named_section(*given, false))
+        int in = given != nullptr ? (*given == "_CODE" ? code_now_ < 0 ? code_ : code_now_ : named_section(*given, false))
                        : far ? far_data()
                        : is_constant && (is_static || !is_16_) ? constants_
                                                                : data_;
+        if (is_common) in = common_section(in, static_cast<int>(types_.alignment_of(v.type)));
         // The bytes are made apart: the texts its value names come before it.
         value_.assign(size, 0);
         references_.clear();
