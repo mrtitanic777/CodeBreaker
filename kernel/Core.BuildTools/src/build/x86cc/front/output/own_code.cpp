@@ -292,6 +292,7 @@ private:
         f_.far_code = far_;
         f_.far_routines = big_code();
         f_.load_ds = loads_ds_;
+        f_.floating_stack = loads_ds_ || ( front_.cvars.TargetSwitches & CGSW_X86_FLOATING_SS ) != 0;   // (-zu)
         if( loads_ds_ ) f_.data_segment = name( { own::ObjectName::Kind::DataGroup, nullptr, nullptr, 0 } );
         if( sym.flags & SYM_CHECK_STACK ) {
             f_.check_by_cx = convention.in_registers();
@@ -301,9 +302,6 @@ private:
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
         f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;   // (-oh)
-        // (every build asks for -zu, so CGSW_X86_FLOATING_SS says nothing: where Microsoft's code is wanted, a function that does not load DS has the stack in it.
-        // -oh is asked for the C of a module, whose functions may be a library's, whatever they load)
-        f_.floating_stack = loads_ds_ || f_.shortest;
         std::vector<SYM_HANDLE> parms;
         for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
             SYM_ENTRY p;

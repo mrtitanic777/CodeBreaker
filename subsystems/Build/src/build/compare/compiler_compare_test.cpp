@@ -76,7 +76,7 @@ CB_TEST("compiler_compare.a_call_through_a_far_pointer_half_in_a_register_reads_
 // The C of a module may be a library's, whose stack is not in DS, in the functions that do not load DS too.
 CB_TEST("compiler_compare.a_record_in_the_frame_is_copied_from_ss_in_a_modules_c", [] {
     const char* const source = "struct r { int a[9]; }; extern struct r gr; void a(int i) { struct r x; x.a[i] = i; gr = x; }\n";
-    CB_CHECK(our_code(source, "/AM /G3s /Oxsh").find("16 1f") != std::string::npos);   // push ss / pop ds
+    CB_CHECK(our_code(source, "/AMw /G3s /Oxsh").find("16 1f") != std::string::npos);   // push ss / pop ds
     CB_CHECK(our_code(source, "/AM /G3s /Oxs").find("16 1f") == std::string::npos);    // (as Microsoft C 8 has it, its SS being DS)
 });
 

@@ -6,13 +6,21 @@
 
 namespace cb::toolchain {
 
+bool has_own_stack_segment(std::string_view microsoft_switches) {
+    for (const std::string_view word : text::split_ws(microsoft_switches))
+        if (word.size() == 4 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && (word[3] == 'w' || word[3] == 'u')) return true;
+    return false;
+}
+
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW; no __WATCOMC__: headers ask it for what Microsoft C has a word for, such as _fastcall)
-    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zu", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
+    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
         if (f.starts_with('A')) {
-            out.push_back(f == "AS" ? "-ms" : f == "AM" ? "-mm" : f == "AC" ? "-mc" : f == "AL" ? "-ml" : "-mm");
+            const std::string_view model = f.substr(0, 2);
+            out.push_back(model == "AS" ? "-ms" : model == "AM" ? "-mm" : model == "AC" ? "-mc" : model == "AL" ? "-ml" : "-mm");
+            if (has_own_stack_segment(word)) out.push_back("-zu");
         } else if (f.starts_with('G')) {
             for (const char c : f.substr(1)) {
                 if (c == '2') out.push_back("-2");

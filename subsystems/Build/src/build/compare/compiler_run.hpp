@@ -17,7 +17,9 @@ struct RandomProgram {
     std::string source;
     std::vector<std::string> calls;   // what each of the results comes from
 };
-RandomProgram random_program(std::uint32_t seed);
+// `own_stack`: a program for a stack that is not in the data segment (/AMw): no near pointer leads to a local, and it has records, far pointers and
+// pointers to functions in the frame.
+RandomProgram random_program(std::uint32_t seed, bool own_stack = false);
 
 struct RunResult {
     std::vector<std::uint16_t> results;

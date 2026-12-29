@@ -92,7 +92,7 @@ struct Ins {
     bool lazy = false;              // a copy that is made as late as it can be
     bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
-    bool of_halves = false;         // Cmp, Or: one of the two comparisons of a long's halves
+    bool of_halves = false;         // Cmp, Or, Mov of a number to memory: one of the two that do a long's halves
     bool stays = false;             // Jump: what it leads to is not put in its place
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
