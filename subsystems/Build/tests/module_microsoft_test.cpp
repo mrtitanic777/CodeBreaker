@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -128,6 +129,13 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
     CB_CHECK(without.find("__int64") == std::string::npos);
+});
+
+CB_TEST("build.module_microsoft.every_number_of_a_function_is_exported", [] {
+    std::map<std::string, std::string> linked_as;
+    const std::vector<std::string> expected = {"    sub_0013D4 @1 NONAME", "    codebreaker_export_2=sub_0013D4 @2 NONAME", "    codebreaker_export_3=Beep @3 NONAME", "    Beep @4", "    ?ed$8=sub_002000 @5"};
+    CB_CHECK(microsoft::export_lines({{1, "", "sub_0013D4"}, {2, "", "sub_0013D4"}, {3, "", "Beep"}, {4, "Beep", "Beep"}, {5, "?ed@8", "sub_002000"}}, linked_as) == expected);
+    CB_CHECK(linked_as == (std::map<std::string, std::string>{{"?ed$8", "?ed@8"}}));
 });
 
 CB_TEST("build.module_microsoft.what_all_processes_share_is_a_section_of_its_own", [] {

@@ -23,6 +23,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   bytes no longer lands two bytes off, and numbers among the code that read as instructions keep their bytes.
   Found in Windows 95: a word that is pushed stays a word (a double word was a blue screen in `KERNEL32.DLL`), and what all processes share is
   a section of its own where a module has other data too (`SHELL32.DLL`, whose own data was shared as well).
+  Several numbers exported for one function are all there: the linker kept one, and `GDI32.DLL` could not load. The exports are compared after each link.
 - **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
   exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the

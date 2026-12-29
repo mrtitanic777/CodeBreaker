@@ -1152,6 +1152,22 @@ std::string c_name(std::string_view symbol) {
 
 }  // namespace
 
+std::vector<std::string> export_lines(const std::vector<Exported>& exports, std::map<std::string, std::string>& linked_as) {
+    std::set<std::string> taken;
+    for (const Exported& e : exports) taken.insert(e.name);
+    std::vector<std::string> out;
+    for (const Exported& e : exports) {
+        std::string name = e.name.empty() ? e.symbol : e.name;
+        if (e.name.empty() && !taken.insert(name).second) name = std::format("codebreaker_export_{}", e.ordinal);   // (it goes by its number alone, so this is seen nowhere)
+        if (!e.name.empty() && name.find('@') != std::string::npos) {
+            std::ranges::replace(name, '@', '$');
+            linked_as.emplace(name, e.name);
+        }
+        out.push_back(std::format("    {}{} @{}{}", name, e.symbol == name ? "" : "=" + e.symbol, e.ordinal, e.name.empty() ? " NONAME" : ""));
+    }
+    return out;
+}
+
 // (Microsoft's compilers name a section for what is initialised between two pragmas, where OpenWatcom's is told of each variable)
 std::string shared_apart(std::string_view definition) {
     const std::string based = std::format(" __based(__segname(\"{}\"))", decompile::data::kSharedSegment);
@@ -1645,17 +1661,10 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     if (!data.description.empty()) def.push_back("DESCRIPTION '" + data.description + "'");
     if (!lines.exports.empty()) def.emplace_back("EXPORTS");
     std::map<std::string, std::string> linked_as;   // {what a decorated export is called in the .DEF: its name}
-    for (const formats::pe::Export& e : original.exports()) {
-        const auto symbol = lines.exports.find(e.ordinal);
-        if (symbol == lines.exports.end()) continue;
-        const std::string internal = c_name(symbol->second);   // (the linker finds `_Name@4` by `Name`)
-        std::string name = e.name.value_or(internal);
-        if (e.name && name.find('@') != std::string::npos) {
-            std::ranges::replace(name, '@', '$');
-            linked_as.emplace(name, *e.name);
-        }
-        def.push_back(std::format("    {}{} @{}{}", name, internal == name ? "" : "=" + internal, e.ordinal, e.name ? "" : " NONAME"));
-    }
+    std::vector<Exported> asked_for;
+    for (const formats::pe::Export& e : original.exports())
+        if (const auto symbol = lines.exports.find(e.ordinal); symbol != lines.exports.end()) asked_for.push_back({static_cast<std::uint32_t>(e.ordinal), e.name.value_or(""), c_name(symbol->second)});   // (the linker finds `_Name@4` by `Name`)
+    for (std::string& line : export_lines(asked_for, linked_as)) def.push_back(std::move(line));
     fs::write_text(folder / "m.def", text::join(def, "\r\n") + "\r\n");
     if (!lines.resources.empty()) {
         if (tools.resources.empty()) {
@@ -1734,6 +1743,16 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
         finish(image, linked_as);
+        // (a linker leaves an export out without a word, and only the program that needs it notices)
+        std::map<std::uint32_t, std::string> there;
+        for (const formats::pe::Export& e : formats::pe::Image::open(image).exports()) there.emplace(static_cast<std::uint32_t>(e.ordinal), e.name.value_or(""));
+        std::vector<std::string> lacking;
+        for (const Exported& e : asked_for)
+            if (const auto at = there.find(e.ordinal); at == there.end() || at->second != e.name) lacking.push_back(std::format("{}{}", e.ordinal, e.name.empty() ? "" : " " + e.name));
+        if (!lacking.empty()) {
+            made.problems.push_back(std::format("{} exports are not in the linked file as they are in the original: {}", lacking.size(), text::join(lacking, ", ").substr(0, 300)));
+            return made;
+        }
         made.image = image;
         made.size = fs::file_size(image);
         const std::vector<formats::resources::Resource> theirs = resources::read_module(b.original).resources;
