@@ -117,6 +117,25 @@ CB_TEST("compiler_run.the_library_in_place_gives_the_same_results", [] {
     CB_CHECK(wrong.empty());
 });
 
+// Code that is not optimized (/Od) comes from a generator of its own.
+CB_TEST("compiler_run.code_without_optimization_gives_the_same_results", [] {
+    constexpr std::uint32_t kPrograms = 25;
+    const std::vector<std::string> switches{"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"};
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
+        const std::string& s = switches[i % switches.size()];
+        const auto seed = static_cast<std::uint32_t>(11'000'000 + i / switches.size());
+        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(s + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+});
+
 // Chains of tests become switches with /Oxsh where that is shorter.
 CB_TEST("compiler_run.chains_of_tests_give_the_same_results", [] {
     constexpr std::uint32_t kPrograms = 40;

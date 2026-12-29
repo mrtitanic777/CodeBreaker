@@ -12,6 +12,7 @@
 #include "build/codegen16/longs_of_386.hpp"
 #include "build/codegen16/lower.hpp"
 #include "build/codegen16/originals.hpp"
+#include "build/codegen16/quick.hpp"
 #include "build/codegen16/ranges.hpp"
 #include "build/codegen16/repeated.hpp"
 #include "build/codegen16/shared_numbers.hpp"
@@ -568,8 +569,9 @@ Result shortest(const Function& function) {
 }  // namespace
 
 Result generate(Function& function) {
-    if (function.shortest) return shortest(function);
+    if (function.shortest && !function.quick) return shortest(function);
     try {
+        if (function.quick) return {true, quick_code(function), {}};
         return {true, make_code(function), {}};
     } catch (const std::exception& e) {
         return {false, {}, e.what()};

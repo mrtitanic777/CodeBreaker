@@ -107,6 +107,7 @@ typedef struct case_entry {
 typedef struct  switch_entry {
     struct switch_entry *prev_switch;
     LABEL_INDEX         default_label;
+    LABEL_INDEX         end_label;          /* where it ends, for code that is not optimized */
     unsigned            number_of_cases;
     CASEPTR             case_list;
     unsigned_64         low_value;
