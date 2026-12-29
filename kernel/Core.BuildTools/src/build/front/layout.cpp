@@ -24,7 +24,7 @@ std::uint32_t FieldPlacer::place(Layout thing) {
 }
 
 // A bit field goes into the number the one before it is in, when its own has the same size and there is room. A width of
-// 0 closes that number; behind something that is no bit field it does nothing.
+// 0 closes that number and aligns what follows as its own type is; behind something that is no bit field it does nothing.
 void FieldPlacer::place(FieldDeclaration& field) {
     const Layout number = types_.layout_of(field.type);
     if (!field.is_bit_field) {
@@ -32,7 +32,7 @@ void FieldPlacer::place(FieldDeclaration& field) {
         return;
     }
     if (field.bit_width == 0) {
-        unit_size_ = unit_bits_ = 0;
+        if (unit_size_ != 0) place(Layout{0, number.alignment});
         return;
     }
     const bool fits = number.size == unit_size_ && unit_bits_ + field.bit_width <= 8 * number.size;

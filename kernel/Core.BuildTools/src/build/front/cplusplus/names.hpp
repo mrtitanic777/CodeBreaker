@@ -88,24 +88,24 @@ struct TemplateArgument {
 struct FunctionType {
     TypeRef result = {};                  // none: a constructor or destructor
     std::vector<TypeRef> parameters = {}; // as declared: an array parameter is an Array, a function one a Function
-    bool open_ended = false;         // `...`
+    bool open_ended = false;              // `...`
     Convention convention = Convention::Cdecl;
     Reach reach = Reach::Near;      // of its call
-    Qualifiers self = {};                // of the object a member is called for,
+    Qualifiers self = {};           // of the object a member is called for,
     Reach self_reach = Reach::Near; // and where that lies
 };
 
 struct Type {
     enum class Kind : std::uint8_t { Basic, Named, Pointer, Reference, Array, Function, MemberPointer };
     Kind kind = Kind::Basic;
-    Qualifiers qualifiers = {};     // of the thing itself (an array's: those of a typedef of it, not its elements')
-    Reach reach = Reach::Near; // where the thing itself lies
+    Qualifiers qualifiers = {}; // of the thing itself (an array's: those of a typedef of it, not its elements')
+    Reach reach = Reach::Near;  // where the thing itself lies
     Basic basic = Basic::Int;
-    Tag tag = Tag::Class;   // Named
-    Name name = {};              // Named; MemberPointer: the class
-    TypeRef to = {};             // what is pointed or referred to; an array's element; the type of the member
-    std::int64_t count = 0; // Array (0: none given)
-    FunctionType function = {};  // Function
+    Tag tag = Tag::Class;       // Named
+    Name name = {};             // Named; MemberPointer: the class
+    TypeRef to = {};            // what is pointed or referred to; an array's element; the type of the member
+    std::int64_t count = 0;     // Array (0: none given)
+    FunctionType function = {}; // Function
 };
 // Whether two types are the same to the compiler, down to where things lie.
 bool same(const TypeRef& a, const TypeRef& b);

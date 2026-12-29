@@ -27,7 +27,7 @@ void lay_out(ClassDeclaration& c, const TypeTable& types);
 struct BasePart {
     const ClassDeclaration* type = nullptr;
     std::uint32_t offset = 0;
-    bool is_virtual = false; // it is a virtual base, or in one
+    const ClassDeclaration* in = nullptr; // the virtual base it is, or is in
     bool operator==(const BasePart& other) const { return type == other.type && offset == other.offset; }
 };
 // The object itself and all bases in it, each virtual one once.
@@ -57,9 +57,23 @@ struct VirtualBaseTable {
 };
 std::vector<VirtualBaseTable> virtual_base_tables(const ClassDeclaration& c);
 
-// What `this` is when a member function is entered: that far into an object of its class. A virtual function that takes
-// the place of a base's gets the address of that base.
-std::uint32_t this_offset(const FunctionDeclaration& function);
+// A place in an object: from its start, or from the start of a virtual base in it.
+struct Place {
+    const ClassDeclaration* in = nullptr;
+    std::uint32_t offset = 0;
+    bool operator==(const Place&) const = default;
+};
+// What `this` is when a member function is entered, in an object of its class. A virtual function that takes the place
+// of a base's gets the address of that base.
+Place this_place(const FunctionDeclaration& function);
+std::uint32_t this_offset(const FunctionDeclaration& function); // (in an object of just its class)
+
+// The pointer to where the virtual bases are that a class uses for all of its own.
+struct VirtualBasePointer {
+    std::uint32_t offset = 0; // in the object
+    std::uint32_t start = 0;  // of the class that has it as a member of its own: the table's first entry leads there
+};
+std::optional<VirtualBasePointer> virtual_base_pointer(const ClassDeclaration& c);
 
 // The base's function that a member function takes the place of, or a null pointer.
 bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& base);

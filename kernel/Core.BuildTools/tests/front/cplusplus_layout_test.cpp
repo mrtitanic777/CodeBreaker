@@ -3,70 +3,15 @@
 #include "build/front/cplusplus/class_layout.hpp"
 
 #include <cstdint>
-#include <initializer_list>
-#include <string>
 #include <vector>
 
-#include "build/front/layout.hpp"
-#include "build/front/unit.hpp"
 #include "core/testing.hpp"
+#include "cplusplus_classes.hpp"
 
 namespace cb::build::front::cplusplus {
 namespace {
 
 using enum TypeKind;
-
-struct Base {
-    ClassDeclaration* type;
-    bool is_virtual = false;
-};
-
-// Classes made by hand, as the parser will.
-struct Classes {
-    Unit unit;
-    explicit Classes(const Target& target) : unit(target) {}
-
-    ClassDeclaration* begin(const char* name, std::initializer_list<Base> bases = {}) {
-        auto* const c = unit.arena.make<ClassDeclaration>();
-        c->name = unit.arena.name(name);
-        c->type = unit.types.class_type(c);
-        for (const Base& b : bases) {
-            BaseClass base;
-            base.type = b.type->type;
-            base.is_virtual = b.is_virtual;
-            c->bases.push_back(base);
-        }
-        return c;
-    }
-    FunctionDeclaration* function(ClassDeclaration* c, const char* name, bool is_virtual, bool takes_int = false) {
-        auto* const f = unit.arena.make<FunctionDeclaration>();
-        f->name = unit.arena.name(name);
-        f->of = c;
-        f->is_virtual = is_virtual;
-        FunctionType type;
-        type.result = unit.types.basic(Void);
-        if (takes_int) type.parameters.push_back(unit.types.basic(Int));
-        f->type = unit.types.function(type);
-        c->in_order.push_back(f);
-        return f;
-    }
-    FieldDeclaration* field(ClassDeclaration* c, QualifiedType type, int bits = -1) {
-        auto* const f = unit.arena.make<FieldDeclaration>();
-        f->type = type;
-        f->of = c;
-        f->is_bit_field = bits >= 0;
-        f->bit_width = static_cast<std::uint8_t>(bits >= 0 ? bits : 0);
-        c->in_order.push_back(f);
-        return f;
-    }
-    FieldDeclaration* field(ClassDeclaration* c, TypeKind kind, int bits = -1) {
-        return field(c, unit.types.basic(kind), bits);
-    }
-    ClassDeclaration* end(ClassDeclaration* c) {
-        lay_out(*c, unit.types);
-        return c;
-    }
-};
 
 std::vector<std::int32_t> places(const ClassDeclaration& c, std::size_t table = 0) {
     return virtual_base_tables(c).at(table).entries;
@@ -165,6 +110,24 @@ CB_TEST("front.cplusplus.layout.empty_classes", [] {
     CB_CHECK_EQ(d->offset, 0u);
     const ClassDeclaration* const both = k.end(k.begin("B", {{e}, {e2}}));
     CB_CHECK_EQ(both->bases[1].offset, 1u);
+});
+
+CB_TEST("front.cplusplus.layout.two_empty_classes_are_not_in_one_place", [] {
+    Classes k(Target::bits32());
+    ClassDeclaration* const e = k.end(k.begin("E"));
+    ClassDeclaration* const f = k.end(k.begin("F"));
+    const auto with_int = [&](const char* name, std::initializer_list<Base> bases) {
+        ClassDeclaration* const c = k.begin(name, bases);
+        k.field(c, Int);
+        return k.end(c);
+    };
+    ClassDeclaration* const a = with_int("A", {});
+    ClassDeclaration* const ea = with_int("EA", {{e}});
+    ClassDeclaration* const ff = with_int("FF", {{f}});
+    CB_CHECK_EQ(k.end(k.begin("Tg", {{ea}, {ff}}))->bases[1].offset, 8u);
+    CB_CHECK_EQ(k.end(k.begin("Tn", {{e}, {a}, {f}}))->bases[2].offset, 4u); // (A has none)
+    CB_CHECK(places(*k.end(k.begin("T1", {{a, true}, {e, true}}))) == (Places{0, 4, 8}));
+    CB_CHECK(places(*k.end(k.begin("T2", {{ea, true}, {f, true}}))) == (Places{0, 4, 12}));
 });
 
 CB_TEST("front.cplusplus.layout.virtual_bases_are_at_the_end", [] {
