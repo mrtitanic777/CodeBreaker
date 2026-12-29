@@ -70,7 +70,7 @@ bool is_beyond(std::string_view o, bool is_16) {
     return false;
 }
 
-// The switches of Visual C++ 1.52c, or those of 2.0 and 4.0 (as their cl takes them); /Oh, /NC, /TC, /TP and /Fi are ours.
+// The switches of Visual C++ 1.52c, or those of 2.0 and 4.0 (as their cl takes them); /Oh, /NC, /TC, /TP and /Fi are ours, and in 16 bits /Gz, /G4, /G5 and /Oy, which a module's rebuild gives.
 bool is_known(std::string_view o, bool is_16) {
     const auto any = [](std::string_view what, std::initializer_list<std::string_view> all) { return std::ranges::find(all, what) != all.end(); };
     const auto starts = [&](std::initializer_list<std::string_view> all) { return std::ranges::any_of(all, [&](std::string_view s) { return o.starts_with(s); }); };
@@ -86,16 +86,16 @@ bool is_known(std::string_view o, bool is_16) {
             if (any(o, {"GA", "GD", "Gx-"})) return true;
             if (starts({"GE"})) return o.find_first_not_of("adefmrs", 2) == std::string_view::npos;
             if (starts({"Gt", "Gp"})) return are_digits(o.substr(2));
-            return only("0123cdefhinqrswWxy");
+            return only("012345cdefhinqrswWxyz");
         }
         return only("345Bdefhrsyz") || (starts({"Gs"}) && are_digits(o.substr(2))) || any(o, {"GF", "GX", "GX-", "GR", "GR-", "Gm", "Gm-", "Gi", "Gi-", "GT", "GZ"});
     case 'O': {
         if (o == "O") return true;
         if (o == "Ox-" || o == "Oh-") return false;
-        const std::string_view letters = is_16 ? "12abcdefghilnopqrstvwxzV" : "12abdghiopstwxy";
+        const std::string_view letters = is_16 ? "12abcdefghilnopqrstvwxyzV" : "12abdghiopstwxy";
         for (std::size_t i = 1; i < o.size(); ++i) {
             const bool is_number = o[i] >= '0' && o[i] <= '9' && (o[i - 1] == 'b' || o[i - 1] == 'V');
-            const bool is_off = o[i] == '-' && std::string_view(is_16 ? "fopv" : "py").find(o[i - 1]) != std::string_view::npos;
+            const bool is_off = o[i] == '-' && std::string_view(is_16 ? "fopvy" : "py").find(o[i - 1]) != std::string_view::npos;
             if (!is_number && !is_off && letters.find(o[i]) == std::string_view::npos) return false;
         }
         return true;
