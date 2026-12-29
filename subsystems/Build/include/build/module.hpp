@@ -144,6 +144,7 @@ struct Built {
     std::string data_error;
     bool is_data_misplaced = false;                    // the image has its data, but not where the code expects it (data_error says how)
     std::vector<std::string> left_out;                 // other pieces that could not be made: what, and why; the module is linked without them
+    std::size_t near_across = 0, near_across_with_c = 0;   // 16-bit: near calls that reach what they name only across the end of 64K; those a function's C takes part in
     std::string checked_without;                       // what the check of its functions had to do without (Services::checks_lack)
     std::size_t lost_addresses = 0;                    // address constants in functions that could not be placed
     std::optional<resources::Rebuilt> resources;       // of writing and compiling them

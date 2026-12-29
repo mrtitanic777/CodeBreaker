@@ -1803,6 +1803,19 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.absent.clear();
         image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
     }
+    // (what reaches near across the end of its segment is told, or on request goes back to its instructions, and the module is built again)
+    if (std::error_code ec; image && !b.only_c && stdfs::is_regular_file(folder / "m.map", ec)) {
+        std::map<std::string, std::string> symbols;
+        for (const auto& [name, published] : b.publics) symbols[published.symbol] = name;
+        const std::vector<NearAcross> calls = near_across_the_end(folder, read_text_lossy(folder / "m.lnk"), read_text_lossy(folder / "m.map"));
+        // (one that was to go back and is C again could not be written so)
+        const AroundTheEnd around = around_the_end(calls, c.stems, symbols, [&](const std::string& n) { return !b.gated.contains(n) && !b.rejected.contains(n); });
+        for (const std::string& n : around.go_back) b.resident_overflow.insert_or_assign(n, std::string(kAcrossTheEnd));
+        if (!b.resident_overflow.empty()) return image;
+        b.near_across = calls.size();
+        b.near_across_with_c = around.with_c;
+        if (around.left != 0) b.left_out.push_back(std::format("A WAY AROUND THE END OF ITS SEGMENT FOR {} NEAR CALLS (CB_NEAR_WRAPS)", around.left));
+    }
     b.stand_in_addresses.clear();
     for (const auto& [va, name] : c.by_va) {
         const auto place = m.where.find(static_cast<core16::Va>(va));
