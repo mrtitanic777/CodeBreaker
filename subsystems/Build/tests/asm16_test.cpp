@@ -5,6 +5,7 @@
 #include "build/module_internal.hpp"
 
 #include <format>
+#include <thread>
 
 #include "toolchain/msc6.hpp"
 #include "core/fs.hpp"
@@ -251,6 +252,32 @@ CB_TEST("build.asm16.a_floating_point_instruction_keeps_its_emulator_fixup", [] 
     // a type that is none of the six is refused
     const ne::Module odd = ne::Module::open(tiny_ne(code, {{5, 7, 0, 9, 0}}));
     CB_CHECK(has(asm16::Function(odd, r, answer_symbols, decoders).why(), "type 9"));
+});
+
+CB_TEST("build.asm16.a_wait_is_an_instruction_of_its_own_whatever_was_read_before", [] {
+    // fwait / fndisi / fwait / fninit / retf, before a `fwait` with nothing of the coprocessor behind it was read and after: `fdisi` and `finit` would have the
+    // assembler make fix-ups for the emulator that the original does not have (SYSDETMG's test for a coprocessor)
+    const auto written = [](const Bytes& code) {
+        platforms::DecoderSet decoders;
+        asm16::Request r;
+        r.seg = 1;
+        r.start = 0;
+        r.end = static_cast<std::uint32_t>(code.size());
+        r.publics = {{0, "_f"}};
+        const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+        return asm16::Function(m, r, answer_symbols, decoders).text().value_or("");
+    };
+    const Bytes waits{0x9B, 0xDB, 0xE1, 0x9B, 0xDB, 0xE3, 0xCB};
+    std::string first, lone, second;
+    std::thread([&] {   // (what was read is kept for each thread: a new one has read nothing)
+        first = written(waits);
+        lone = written({0x9B, 0x90, 0xCB});
+        second = written(waits);
+    }).join();
+    CB_CHECK(has(first, "wait") && has(first, "fninit"));
+    CB_CHECK(!has(first, " fdisi") && !has(first, " finit"));
+    CB_CHECK(has(lone, "wait"));
+    CB_CHECK_EQ(second, first);
 });
 
 CB_TEST("build.asm16.a_function_is_refused_with_its_reason", [] {
