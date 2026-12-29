@@ -29,7 +29,7 @@ public:
     std::string of(const VariableDeclaration& variable, int block = 1) const;
     // A function the compiler makes for a class, public and called for an object: a deleting destructor and such.
     std::string of(const ClassDeclaration& c, decorated::Special special, const decorated::FunctionType& type,
-                   bool is_virtual = false) const;
+                   bool is_virtual = false, const std::optional<decorated::Thunk>& thunk = {}) const;
     std::string virtual_table(const ClassDeclaration& c, const std::vector<const ClassDeclaration*>& path) const;
     std::string virtual_base_table(const ClassDeclaration& c, const std::vector<const ClassDeclaration*>& path) const;
 

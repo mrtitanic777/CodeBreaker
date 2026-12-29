@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "build/front/cplusplus/class_members.hpp"
@@ -73,6 +74,9 @@ public:
     Expression* call_pointer(Expression* function, std::vector<Expression*> arguments, Position at);
     Expression* call_member_pointer(MemberOfPointerExpression* function, std::vector<Expression*> arguments,
                                     Position at);
+    // The arguments from the one numbered `from` on, as the function's declaration has them.
+    std::vector<Expression*> with_defaults(const FunctionDeclaration& f, std::vector<Expression*> arguments,
+                                           std::size_t from);
     // An object of the class made of the arguments.
     Expression* construct(QualifiedType type, std::vector<Expression*> arguments, Position at, bool says = true);
     // operator op, among the members of the first operand's class and outside; null: it is C's.
@@ -91,6 +95,8 @@ public:
     void set_parser(Parser* p) { parser_ = p; }
     const ClassDeclaration* inside() const; // the class whose member is read
     const FunctionDeclaration* function() const;
+    // One that is made without the parser; null: the parser's again. The one before it is given back.
+    const FunctionDeclaration* set_function(const FunctionDeclaration* f) { return std::exchange(function_, f); }
 
     // `A::x;` in a class gives a member of a base another access.
     void give_access(const ClassDeclaration& c, const Declaration* member, Access access) {
@@ -124,6 +130,7 @@ public:
 private:
     Way way_to_value(Expression* e, const Type* to, bool functions_too);
     Way way_to_reference(Expression* e, QualifiedType to, bool functions_too);
+    bool is_still_place(const Expression* e) const;
     Way way_of_pointers(QualifiedType from, QualifiedType to) const;
     Way way_through_functions(Expression* e, QualifiedType to);
     Way way_of_object(Expression* object, const FunctionDeclaration& f);
@@ -138,8 +145,6 @@ private:
     Expression* imagined(QualifiedType type, Position at); // something of a type, for `way` only
     Expression* converted(Expression* e, QualifiedType to, const Way& way);
     Expression* made_through(Expression* e, QualifiedType to, const Way& way);
-    std::vector<Expression*> with_defaults(const FunctionDeclaration& f, std::vector<Expression*> arguments,
-                                           std::size_t from);
     Expression* called(CallExpression* call, QualifiedType result);
     Expression* wrong(Position at, int number, std::string text);
     bool is_friend(const ClassDeclaration& of) const;
@@ -147,6 +152,7 @@ private:
     Unit& unit_;
     Expressions& make_;
     Parser* parser_ = nullptr;
+    const FunctionDeclaration* function_ = nullptr;
     std::unordered_set<const Declaration*> mutables_;
     std::unordered_map<const FieldDeclaration*, VariableDeclaration*> wholes_;
     struct Given {

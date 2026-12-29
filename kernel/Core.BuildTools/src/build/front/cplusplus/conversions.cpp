@@ -173,7 +173,7 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
 }
 
 Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool functions_too) {
-    const bool is_lvalue = e->is_lvalue || e->type->is_function();
+    const bool is_lvalue = e->is_lvalue || e->type->is_function() || is_still_place(e);
     const ClassDeclaration *const target = class_of(to), *const from = class_of(e->type);
     Way w;
     w.adds_qualifiers = adds(e->type.qualifiers, to.qualifiers);
@@ -201,6 +201,24 @@ Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool
     w = way_to_value(e, to.type, functions_too);
     w.as_temporary = true;
     return w;
+}
+
+// What as_lvalue() can make a place again: a = b, ++a, (a, b), and t ? a : b of one type.
+bool Semantics::is_still_place(const Expression* e) const {
+    if (e->type->is_class()) return false;
+    if (const auto* const a = as<AssignExpression>(e)) return is_quiet(a->to);
+    if (const auto* const u = as<UnaryExpression>(e))
+        return (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement) && is_quiet(u->operand);
+    const auto place = [](const Expression* side) -> const Expression* {
+        const auto* const held = as<CastExpression>(side);
+        return held != nullptr && held->cast == CastKind::LvalueToValue ? held->operand : nullptr;
+    };
+    if (const auto* const b = as<BinaryExpression>(e))
+        return b->op == BinaryOperator::Comma && place(b->right) != nullptr;
+    const auto* const c = as<ConditionalExpression>(e);
+    if (c == nullptr) return false;
+    const Expression *const x = place(c->then), *const y = place(c->otherwise);
+    return x != nullptr && y != nullptr && same(x->type, y->type);
 }
 
 // By one constructor of the class that is wanted, or one conversion function of the class that is there.

@@ -1,0 +1,507 @@
+// The functions and tables the compiler makes of its own (see lowering.hpp).
+#include <algorithm>
+#include <format>
+#include <stdexcept>
+#include <utility>
+
+#include "build/front/cplusplus/class_members.hpp"
+#include "build/front/cplusplus/lowering.hpp"
+#include "build/front/placing.hpp"
+
+namespace cb::build::front::cplusplus {
+
+namespace {
+
+ParameterDeclaration* parameter(CNodes& c, FunctionDeclaration& f, const char* name, const Type* type) {
+    auto* const p = c.unit().arena.make<ParameterDeclaration>();
+    p->name = c.unit().arena.name(name);
+    p->type = p->written = type;
+    p->is_local = p->is_defined = p->is_implicit = true;
+    p->index = static_cast<int>(f.parameters.size());
+    p->order = c.next_order();
+    f.parameters.push_back(p);
+    return p;
+}
+
+} // namespace
+
+// ---- one of its own
+
+FunctionDeclaration* Lowering::own_function(const std::string& name, const FunctionType& type, bool is_common) {
+    auto* const f = unit_.arena.make<FunctionDeclaration>();
+    f->name = f->link_name = unit_.arena.name(name);
+    f->type = unit_.types.function(type);
+    f->linkage = Linkage::Cpp;
+    f->is_implicit = f->is_defined = true;
+    f->is_used = true;
+    f->attributes.is_common = is_common;
+    f->options.favour_size = unit_.target.favours_size;
+    f->options.optimizes = unit_.target.optimizes;
+    f->options.checks_stack = unit_.target.checks_stack && is_common;
+    f->order = c_.next_order();
+    known_.insert(f);
+    done_.insert(f);
+    made_.push_back(f);
+    return f;
+}
+
+VariableDeclaration* Lowering::own_data(const std::string& name, QualifiedType type) {
+    VariableDeclaration*& v = own_data_[name];
+    if (v == nullptr) {
+        v = c_.data(name, type);
+        known_.insert(v);
+        done_.insert(v);
+        made_.push_back(v);
+    }
+    return v;
+}
+
+FunctionDeclaration* Lowering::library_function(const char* name, const Type* result,
+                                                std::vector<QualifiedType> parameters, Convention convention) {
+    FunctionDeclaration*& f = own_functions_[name];
+    if (f != nullptr) return f;
+    FunctionType type;
+    type.result = result;
+    type.parameters = std::move(parameters);
+    type.convention = convention;
+    f = unit_.arena.make<FunctionDeclaration>();
+    f->name = unit_.arena.name(name);
+    f->type = unit_.types.function(type);
+    f->link_name = unit_.arena.name(object_name(unit_, *f));
+    f->is_implicit = true;
+    f->order = c_.next_order();
+    known_.insert(f);
+    done_.insert(f);
+    return f;
+}
+
+Expression* Lowering::library_call(const char* name, std::vector<Expression*> arguments, const Type* result) {
+    std::vector<QualifiedType> types;
+    for (const Expression* a : arguments) types.push_back(a->type.type);
+    return c_.call(library_function(name, result, std::move(types), Convention::Cdecl), std::move(arguments));
+}
+
+std::string Lowering::next_own_name() {
+    return "_$E" + std::to_string(++own_names_);
+}
+
+Initializer* Lowering::first(Expression* e) {
+    auto* const i = unit_.arena.make<Initializer>();
+    i->value = e;
+    return i;
+}
+
+VariableDeclaration* Lowering::table(const std::string& name, const Type* element,
+                                     const std::vector<Expression*>& values) {
+    Qualifiers constant;
+    constant.is_const = true;
+    VariableDeclaration* const v =
+        c_.data(name, unit_.types.array_of({element, constant}, static_cast<std::uint32_t>(values.size())));
+    v->initializer = unit_.arena.make<Initializer>();
+    v->initializer->kind = Initializer::Kind::List;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        v->initializer->elements.push_back({static_cast<std::uint32_t>(i), nullptr, first(values[i])});
+    v->attributes.is_common = true;
+    known_.insert(v);
+    done_.insert(v);
+    return v;
+}
+
+Expression* Lowering::address_in(FunctionDeclaration& f, const Type* as) {
+    return c_.pointer(c_.address_of(&f), as);
+}
+
+// ---- the tables of a class
+
+VariableDeclaration* Lowering::virtual_table(const ClassDeclaration& c, const VirtualTable& t) {
+    const std::string name = names_.virtual_table(c, t.name);
+    if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
+    // (its place is known before its functions are, whose bodies may need it)
+    const Type* const entry = c_.code_pointer();
+    VariableDeclaration* const v = table(name, entry, {});
+    v->type = unit_.types.array_of(static_cast<const ArrayType*>(v->type.type)->element,
+                                   static_cast<std::uint32_t>(t.entries.size()));
+    own_data_[name] = v;
+    std::vector<Expression*> values;
+    for (const VirtualEntry& e : t.entries) {
+        FunctionDeclaration* f = e.function;
+        if (f->is_pure) {
+            f = library_function("_purecall", c_.basic(TypeKind::Void), {}, Convention::Cdecl);
+        } else {
+            if (f->special == SpecialMember::Destructor)
+                f = deleting_destructor(*f->of, true);
+            else
+                need(*f);
+            if (!e.is_direct()) f = thunk(e, *f);
+        }
+        values.push_back(address_in(*f, entry));
+    }
+    for (std::size_t i = 0; i < values.size(); ++i)
+        v->initializer->elements.push_back({static_cast<std::uint32_t>(i), nullptr, first(values[i])});
+    // (4.0 has the class's object_locator() in the word before the table; a variable has no place for that yet)
+    made_.push_back(v);
+    return v;
+}
+
+VariableDeclaration* Lowering::virtual_base_table(const ClassDeclaration& c, const VirtualBaseTable& t) {
+    const std::string name = names_.virtual_base_table(c, t.name);
+    if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
+    std::vector<Expression*> values;
+    for (const std::int32_t e : t.entries) values.push_back(c_.number(e));
+    VariableDeclaration* const v = table(name, c_.word(), values);
+    own_data_[name] = v;
+    made_.push_back(v);
+    return v;
+}
+
+// ---- destructors
+
+// The destructor of an object that is no base of another: its virtual bases go last.
+FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
+    decorated::FunctionType named;
+    named.result = decorated::make::basic(decorated::Basic::Void);
+    named.convention = unit_.target.is_16() ? decorated::Convention::Pascal : decorated::Convention::Thiscall;
+    named.reach = names_.function_type(*destructor_of(c)).reach;
+    named.self_reach = names_.function_type(*destructor_of(c)).self_reach;
+    const std::string name = names_.of(c, decorated::Special::VirtualBaseDestructor, named);
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known != nullptr) return known;
+    FunctionType type;
+    type.result = c_.basic(TypeKind::Void);
+    const Type* const self = c_.pointer_to(c.type);
+    type.parameters = {self};
+    type.convention = unit_.target.is_16() ? Convention::Pascal : Convention::Thiscall;
+    FunctionDeclaration* const f = own_function(name, type, true);
+    known = f;
+    ParameterDeclaration* const it = parameter(c_, *f, "this", self);
+    const Again where = [this, it] { return c_.load(c_.name(it)); };
+    Statements out;
+    out.push_back(c_.statement(destroy(where, c.type, true)));
+    for (std::size_t i = c.virtual_bases.size(); i-- > 0;) {
+        const VirtualBasePlace& v = c.virtual_bases[i];
+        const Again base = [this, where, &v] {
+            return c_.pointer(c_.plus(where(), v.offset), c_.pointer_to(v.type->type));
+        };
+        if (Expression* const e = destroy(base, v.type->type, true)) out.push_back(c_.statement(e));
+    }
+    f->body = c_.compound(std::move(out));
+    return f;
+}
+
+// `delete p`: the object destroyed and, as the number says, its memory given back; of several objects, all of them.
+FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bool of_vectors) {
+    FunctionDeclaration& destructor = *destructor_of(c);
+    decorated::FunctionType named = names_.function_type(destructor);
+    named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+    named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
+    const auto special =
+        of_vectors ? decorated::Special::VectorDeletingDestructor : decorated::Special::ScalarDeletingDestructor;
+    const std::string name = names_.of(c, special, named, destructor.is_virtual);
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known != nullptr) return known;
+    const bool is_16 = unit_.target.is_16();
+    const Type* const self = c_.pointer_to(c.type);
+    const Type* const memory = c_.pointer_to(c_.basic(TypeKind::Void));
+    const Type* const number = c_.basic(TypeKind::UnsignedInt);
+    FunctionType type;
+    type.result = memory;
+    type.parameters = is_16 ? std::vector<QualifiedType>{number, self} : std::vector<QualifiedType>{self, number};
+    type.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
+    type.distance = destructor.function_type()->distance;
+    FunctionDeclaration* const f = own_function(name, type, true);
+    known = f;
+    ParameterDeclaration* const a = parameter(c_, *f, is_16 ? "__flags" : "this", type.parameters[0].type);
+    ParameterDeclaration* const b = parameter(c_, *f, is_16 ? "this" : "__flags", type.parameters[1].type);
+    ParameterDeclaration *const it = is_16 ? b : a, *const flags = is_16 ? a : b;
+    const Again where = [this, it] { return c_.load(c_.name(it)); };
+    const auto has = [&](int bit) {
+        return c_.binary(BinaryOperator::And, c_.load(c_.name(flags)), c_.number(bit, number), number);
+    };
+    Statements one, several;
+    // (a virtual one is entered with the address of the base whose table it is in)
+    if (const std::uint32_t by = this_offset(destructor); by != 0)
+        one.push_back(
+            c_.statement(c_.assign(c_.name(it), c_.pointer(c_.plus(where(), -static_cast<std::int64_t>(by)), self))));
+    Statements out = std::exchange(one, {});
+    one.push_back(c_.statement(destroy(where, c.type)));
+    // Its own operator delete, else that of the whole program.
+    const FoundMember own = find_member(c, operator_name(unit_.arena, Operator::Delete));
+    const Declaration* const global = unit_.file_scope->find(operator_name(unit_.arena, Operator::Delete));
+    const auto give_back = [&](const Declaration* d, Expression* p) {
+        FunctionDeclaration& release = *functions_of(d).front();
+        need(release);
+        std::vector<Expression*> arguments{c_.pointer(p, c_.type(release.function_type()->parameters[0]).type)};
+        if (release.function_type()->parameters.size() > 1)
+            arguments.push_back(c_.number(c.layout.size, c_.type(release.function_type()->parameters[1]).type));
+        return c_.statement(c_.call(&release, std::move(arguments), c_.basic(TypeKind::Void)));
+    };
+    one.push_back(c_.when(has(1), give_back(own.declaration != nullptr ? own.declaration : global, where())));
+    if (of_vectors) {
+        const int word = unit_.target.int_size();
+        FunctionDeclaration* const each = c.virtual_bases.empty() ? &destructor : whole_destructor(c);
+        if (each == &destructor) need(destructor);
+        const Again count = [this, where, word] { return c_.part(where(), -word, c_.word()); };
+        several.push_back(c_.statement(all_elements(unit_.target.exceptions ? Iterator::SafeDestroy : Iterator::Destroy,
+                                                    where(), c.type, c_.load(count()), each, nullptr)));
+        // (whether the memory is wanted back is not asked)
+        several.push_back(give_back(global, c_.plus(where(), -word)));
+        auto* const both = static_cast<IfStatement*>(c_.when(has(2), c_.compound(std::move(several))));
+        both->otherwise = c_.compound(std::move(one));
+        out.push_back(both);
+    } else {
+        out.insert(out.end(), one.begin(), one.end());
+    }
+    out.push_back(c_.give_back(c_.pointer(where(), memory)));
+    f->body = c_.compound(std::move(out));
+    return f;
+}
+
+// ---- all elements of an array
+
+FunctionDeclaration* Lowering::iterator(Iterator which) {
+    const bool is_16 = unit_.target.is_16();
+    const bool makes = which == Iterator::Construct || which == Iterator::SafeConstruct;
+    const bool two = which == Iterator::SafeConstruct;
+    // Named with plain types: (void *, unsigned, int, void (*)(void *)).
+    const auto nothing = decorated::make::basic(decorated::Basic::Void);
+    const auto reach = [&](Distance d) {
+        return is_16 && d == Distance::Far ? decorated::Reach::Far : decorated::Reach::Near;
+    };
+    const decorated::Reach code = reach(unit_.target.of_code(Distance::Default));
+    const auto to_object = decorated::make::pointer(decorated::make::basic(
+        decorated::Basic::Void, {}, is_16 && unit_.target.far_data() ? decorated::Reach::Far : decorated::Reach::Near));
+    decorated::FunctionType one;
+    one.result = nothing;
+    one.parameters = {to_object};
+    one.convention = is_16 ? decorated::Convention::Pascal : decorated::Convention::Thiscall;
+    one.reach = code;
+    decorated::FunctionType named;
+    named.result = nothing;
+    const auto to_one = decorated::make::pointer(decorated::make::function(one));
+    named.parameters = {to_object, decorated::make::basic(decorated::Basic::UnsignedInt),
+                        decorated::make::basic(decorated::Basic::Int), to_one};
+    if (two) named.parameters.push_back(to_one);
+    named.convention = is_16 ? decorated::Convention::Pascal : decorated::Convention::Stdcall;
+    named.reach = code;
+    using decorated::Special;
+    const Special special = which == Iterator::Construct       ? Special::VectorConstructorIterator
+                            : which == Iterator::Destroy       ? Special::VectorDestructorIterator
+                            : which == Iterator::SafeConstruct ? Special::SafeVectorConstructorIterator
+                                                               : Special::SafeVectorDestructorIterator;
+    const std::string name = decorated::function_name(
+        {.name = {}, .special = special, .type = named, .member = {}, .thunk = {}}, names_.compiler());
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known != nullptr) return known;
+
+    const Type* const object = c_.pointer_to(c_.basic(TypeKind::Void));
+    FunctionType each;
+    each.result = c_.basic(TypeKind::Void);
+    each.parameters = {object};
+    each.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
+    const Type* const to_each = c_.pointer_to(unit_.types.function(each));
+    FunctionType type;
+    type.result = c_.basic(TypeKind::Void);
+    type.parameters = {object, c_.basic(TypeKind::UnsignedInt), c_.word(), to_each};
+    if (two) type.parameters.push_back(to_each);
+    type.convention = is_16 ? Convention::Pascal : Convention::Stdcall;
+    FunctionDeclaration* const f = own_function(name, type, true);
+    known = f;
+    ParameterDeclaration* const t = parameter(c_, *f, "__t", object);
+    ParameterDeclaration* const s = parameter(c_, *f, "__s", type.parameters[1].type);
+    ParameterDeclaration* const n = parameter(c_, *f, "__n", c_.word());
+    ParameterDeclaration* const each_one = parameter(c_, *f, "__f", to_each);
+    const auto get = [&](VariableDeclaration* v) { return c_.load(c_.name(v)); };
+    const auto step = [&](bool up) {
+        Expression* by = get(s);
+        if (!up) {
+            auto* const less = unit_.arena.make<UnaryExpression>();
+            less->type = by->type;
+            less->op = UnaryOperator::Minus;
+            less->operand = by;
+            by = less;
+        }
+        return c_.statement(c_.assign(c_.name(t), c_.pointer(c_.plus(get(t), by), object)));
+    };
+    const auto loop = [&](Expression* test, Statements body) {
+        auto* const w = unit_.arena.make<WhileStatement>();
+        w->test = test;
+        w->body = c_.compound(std::move(body));
+        return w;
+    };
+    const auto one_less = [&](VariableDeclaration* v) {
+        auto* const u = unit_.arena.make<UnaryExpression>();
+        u->type = c_.word();
+        u->op = UnaryOperator::PreDecrement;
+        u->operand = c_.name(v);
+        return c_.binary(BinaryOperator::GreaterEqual, u, c_.number(0));
+    };
+    const auto call = [&](VariableDeclaration* v) {
+        return c_.statement(c_.call(get(v), {get(t)}, c_.basic(TypeKind::Void)));
+    };
+    Statements out;
+    if (which == Iterator::Construct) {
+        out.push_back(loop(one_less(n), {call(each_one), step(true)}));
+    } else if (!makes) {
+        Expression* const size =
+            c_.binary(BinaryOperator::Multiply, get(s), c_.pointer(get(n), c_.word()), c_.basic(TypeKind::UnsignedInt));
+        out.push_back(c_.statement(c_.assign(c_.name(t), c_.pointer(c_.plus(get(t), size), object))));
+        out.push_back(loop(one_less(n), {step(false), call(each_one)}));
+    } else {
+        // When a constructor throws, what is there already goes.
+        ParameterDeclaration* const back = parameter(c_, *f, "__d", to_each);
+        VariableDeclaration *const done = c_.temporary(c_.word()), *const is_whole = c_.temporary(c_.word());
+        const Now outer = std::exchange(now_, {});
+        now_.function = f;
+        now_.regions.push_back({});
+        Statements undo{loop(one_less(done), {step(false), call(back)})};
+        out.push_back(c_.statement(c_.assign(c_.name(done), c_.number(0))));
+        out.push_back(c_.statement(c_.assign(c_.name(is_whole), c_.number(0))));
+        enter(new_state(-1, c_.unless(get(is_whole), c_.compound(std::move(undo)))), out);
+        Expression* const more = c_.binary(BinaryOperator::Less, get(done), get(n));
+        out.push_back(loop(
+            more, {call(each_one), step(true),
+                   c_.statement(c_.assign(c_.name(done), c_.binary(BinaryOperator::Add, get(done), c_.number(1))))}));
+        out.push_back(c_.statement(c_.assign(c_.name(is_whole), c_.number(1))));
+        enter(-1, out);
+        f->body = c_.compound(std::move(out));
+        finish_frame(*f);
+        now_ = outer;
+        return f;
+    }
+    f->body = c_.compound(std::move(out));
+    return f;
+}
+
+Expression* Lowering::all_elements(Iterator which, Expression* begin, QualifiedType element, Expression* count,
+                                   FunctionDeclaration* f, FunctionDeclaration* destructor) {
+    FunctionDeclaration* const all = iterator(which);
+    const std::vector<QualifiedType>& types = all->function_type()->parameters;
+    const auto address = [&](FunctionDeclaration* one) {
+        need(*one);
+        if (const Place at = one->of != nullptr ? this_place(*one) : Place{}; at != Place{})
+            one = thunk({one, -static_cast<std::int32_t>(this_offset(*one)), {}}, *one);
+        return address_in(*one, types[3].type);
+    };
+    std::vector<Expression*> arguments{c_.pointer(begin, types[0].type),
+                                       c_.number(unit_.types.size_of(element), types[1].type), count, address(f)};
+    if (destructor != nullptr) arguments.push_back(address(destructor));
+    return c_.call(all, std::move(arguments));
+}
+
+// ---- ways into functions
+
+// A constructor called with nothing but `this` (or with one object to copy): the other arguments are those it has when
+// nobody gives them.
+FunctionDeclaration* Lowering::closure(FunctionDeclaration& constructor, bool of_copies) {
+    const ClassDeclaration& c = *constructor.of;
+    const bool is_16 = unit_.target.is_16();
+    decorated::FunctionType named = names_.function_type(constructor);
+    named.result = decorated::make::basic(decorated::Basic::Void);
+    named.parameters.resize(of_copies ? 1 : 0);
+    const auto special =
+        of_copies ? decorated::Special::CopyConstructorClosure : decorated::Special::DefaultConstructorClosure;
+    const std::string name = names_.of(c, special, named);
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known != nullptr) return known;
+    const Type* const self = c_.pointer_to(c.type);
+    FunctionType type;
+    type.result = c_.basic(TypeKind::Void);
+    if (of_copies) type.parameters.push_back(c_.type(constructor.function_type()->parameters[0]).type);
+    type.parameters.insert(is_16 ? type.parameters.end() : type.parameters.begin(), QualifiedType(self));
+    type.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
+    type.distance = constructor.function_type()->distance;
+    FunctionDeclaration* const f = own_function(name, type, true);
+    known = f;
+    ParameterDeclaration *it = nullptr, *other = nullptr;
+    for (const QualifiedType& p : type.parameters)
+        (p.type == self && it == nullptr ? it : other) = parameter(c_, *f, p.type == self ? "this" : "__that", p.type);
+    std::vector<Expression*> arguments;
+    if (other != nullptr) arguments.push_back(c_.at(c_.load(c_.name(other))));
+    auto* const made = unit_.arena.make<ConstructExpression>();
+    made->type = c.type;
+    made->constructor = &constructor;
+    made->arguments = means_.with_defaults(constructor, std::move(arguments), of_copies ? 1 : 0);
+    f->body = c_.compound({c_.statement(construct([this, it] { return c_.load(c_.name(it)); }, c.type, made))});
+    return f;
+}
+
+// The way into a virtual function from the table of another base: `this` is brought to what the function expects.
+FunctionDeclaration* Lowering::thunk(const VirtualEntry& entry, FunctionDeclaration& to) {
+    std::string name;
+    if (entry.function == &to) {
+        name = names_.of(entry);
+    } else { // (a deleting destructor)
+        decorated::FunctionType named = names_.function_type(*entry.function);
+        named.result = decorated::make::pointer(decorated::make::basic(decorated::Basic::Void));
+        named.parameters = {decorated::make::basic(decorated::Basic::UnsignedInt)};
+        name = names_.of(*entry.function->of, decorated::Special::VectorDeletingDestructor, named, true,
+                         decorated::Thunk{.by = entry.adjust, .displacement = entry.displacement});
+    }
+    FunctionDeclaration*& known = own_functions_[name];
+    if (known != nullptr) return known;
+    const Header h =
+        entry.function == &to ? header_of(to) : Header{.type = to.function_type(), .self_last = unit_.target.is_16()};
+    if (h.type->variadic) throw std::runtime_error("a thunk of a function with '...'");
+    FunctionType type = *h.type;
+    FunctionDeclaration* const f = own_function(name, type, true);
+    known = f;
+    std::vector<ParameterDeclaration*> all;
+    for (const QualifiedType& p : type.parameters) all.push_back(parameter(c_, *f, "__a", p.type));
+    ParameterDeclaration* const it = h.self_last ? all.back() : all.front();
+    const Type* const self = it->type.type;
+    const auto get = [&](VariableDeclaration* v) { return c_.load(c_.name(v)); };
+    Expression* moved = get(it);
+    if (entry.displacement) {
+        auto* const less = unit_.arena.make<UnaryExpression>();
+        less->type = c_.word();
+        less->op = UnaryOperator::Minus;
+        less->operand = c_.load(c_.part(get(it), *entry.displacement, c_.word()));
+        moved = c_.plus(moved, less);
+    }
+    moved = c_.pointer(c_.plus(moved, -static_cast<std::int64_t>(entry.adjust)), self);
+    std::vector<Expression*> arguments;
+    for (ParameterDeclaration* p : all) arguments.push_back(p == it ? moved : get(p));
+    Expression* const e = c_.call(&to, std::move(arguments), type.result.type);
+    f->body = c_.compound({type.result->is_void() ? c_.statement(e) : c_.give_back(e)});
+    return f;
+}
+
+// What a pointer to a virtual member function points at: it goes on to the function the object's table has.
+Expression* Lowering::virtual_call(const FunctionDeclaration& function, const Type* as) {
+    const std::uint32_t offset = virtual_call_offset(function, unit_.target).value_or(0);
+    const bool is_16 = unit_.target.is_16();
+    const bool far_call = is_16 && unit_.target.of_code(function.function_type()->distance) == Distance::Far;
+    const bool far_self = is_16 && unit_.target.far_data();
+    const std::string name = decorated::virtual_call_name(offset, far_call, far_self);
+    VariableDeclaration*& known = own_data_[name];
+    if (known == nullptr) {
+        // It jumps with the arguments as they are, which no function in C can do: the instructions themselves.
+        std::vector<int> code;
+        const auto add = [&](std::initializer_list<int> more) { code.insert(code.end(), more); };
+        const bool is_short = offset < 128;
+        if (!is_16) {
+            add({0x8B, 0x01, 0xFF, is_short ? 0x60 : 0xA0}); // mov eax, [ecx]; jmp [eax + offset]
+        } else {
+            // (`this` is nearest to the return address)
+            const int self = far_call ? 4 : 2;
+            add({0x8B, 0xDC});                               // mov bx, sp
+            add({0x36, far_self ? 0xC4 : 0x8B, 0x5F, self}); // les or mov bx, ss:[bx + self]
+            if (far_self)
+                add({0x26, 0xC4, 0x1F, 0x26}); // les bx, es:[bx]; and es: again
+            else
+                add({0x8B, 0x1F});                                            // mov bx, [bx]
+            add({0xFF, (far_call ? 0x6F : 0x67) + (is_short ? 0x00 : 0x40)}); // jmp [bx + offset]
+        }
+        for (int n = 0; n < (is_short ? 1 : is_16 ? 2 : 4); ++n) add({static_cast<int>(offset >> 8 * n & 0xFF)});
+        const Type* const byte = c_.basic(TypeKind::UnsignedChar);
+        std::vector<Expression*> values;
+        for (const int b : code) values.push_back(c_.number(b, byte));
+        known = table(name, byte, values);
+        known->segment = unit_.arena.name("_CODE");
+        if (far_call) known->type.qualifiers.distance = Distance::Far;
+        made_.push_back(known);
+    }
+    return c_.pointer(c_.address(c_.name(known)), as);
+}
+
+} // namespace cb::build::front::cplusplus

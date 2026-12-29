@@ -51,6 +51,7 @@ bool is_known_whole(const Expression* e) {
 } // namespace
 
 const FunctionDeclaration* Semantics::function() const {
+    if (function_ != nullptr) return function_;
     return parser_ != nullptr ? parser_->function() : nullptr;
 }
 const ClassDeclaration* Semantics::inside() const {

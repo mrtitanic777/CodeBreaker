@@ -852,6 +852,8 @@ Expression* Cplusplus::conditional(Parser& p, Expression* test, Expression* then
         return made(type, means.convert(then, type, Expressions::For::Argument),
                     means.convert(otherwise, type, Expressions::For::Argument));
     }
+    if (then->type->kind == TypeKind::Enum && then->type.type == otherwise->type.type)
+        return made(then->type.type, then, otherwise);
     const auto *const a = as<PointerType>(then->type.type), *const b = as<PointerType>(otherwise->type.type);
     const ClassDeclaration *const x = a != nullptr ? class_of(a->to) : nullptr, *const y = b != nullptr
                                                                                                ? class_of(b->to)
