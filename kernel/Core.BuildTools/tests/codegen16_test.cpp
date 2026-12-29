@@ -1,4 +1,7 @@
 // Tests of what is done to 16-bit instructions last: a form with other effects is taken only where nothing asks for them.
+#include <cstdint>
+#include <initializer_list>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +57,38 @@ std::size_t count(const Body& body, Mop op) {
     for (const Ins& i : body.code) n += i.op == op ? 1 : 0;
     return n;
 }
+
+// Branches are joined where they end in the same instructions: whatever one of them says otherwise keeps them apart, but not where it came from.
+CB_TEST("codegen16.instructions_are_the_same_only_when_all_they_say_is", [] {
+    const auto code_of = [](std::vector<std::uint8_t> bytes, std::int32_t plus) {
+        InlineCode code;
+        code.bytes = std::move(bytes);
+        code.fixups.push_back({.at = 0, .kind = Fixup::Kind::Offset, .symbol = kVariable, .plus = plus});
+        return std::make_shared<const InlineCode>(std::move(code));
+    };
+    Ins one = ins(Mop::Call, variable());
+    one.code = code_of({0xEC}, 0);
+    using Change = void (*)(Ins&);
+    for (const Change change : std::initializer_list<Change>{
+             [](Ins& i) { i.op = Mop::X87; }, [](Ins& i) { i.size = 1; }, [](Ins& i) { i.a.value = 2; }, [](Ins& i) { i.b = in(AX); }, [](Ins& i) { i.c = in(AX); },
+             [](Ins& i) { i.condition = Condition::Less; }, [](Ins& i) { i.label = 3; }, [](Ins& i) { i.targets = {1}; }, [](Ins& i) { i.symbol = kVariable; },
+             [](Ins& i) { i.far_call = true; }, [](Ins& i) { i.push_cs = true; }, [](Ins& i) { i.whole = true; }, [](Ins& i) { i.counts_down = true; }, [](Ins& i) { i.gives = bit(AX); },
+             [](Ins& i) { i.takes = bit(AX); }, [](Ins& i) { i.loses = bit(SI); }, [](Ins& i) { i.keeps_segment = true; }, [](Ins& i) { i.x87 = 0xDEC1; }, [](Ins& i) { i.emulated = true; },
+             [](Ins& i) { i.library = Library::Strlen; }, [](Ins& i) { i.crosses = true; }, [](Ins& i) { i.pops = 4; }, [](Ins& i) { i.code = nullptr; }}) {
+        Ins other = one;
+        change(other);
+        CB_CHECK(!same_instruction(one, other));
+    }
+    Ins other = one;
+    other.code = code_of({0xEC}, 0);      // (the same bytes at another place)
+    other.line = other.block = 7;
+    other.at_entry = other.of_long = other.of_variable = true;
+    CB_CHECK(same_instruction(one, other));
+    other.code = code_of({0xEE}, 0);
+    CB_CHECK(!same_instruction(one, other));
+    other.code = code_of({0xEC}, 2);
+    CB_CHECK(!same_instruction(one, other));
+});
 
 // `loop` leaves the flags as they were: not where something still asks for those of `dec cx`, be it behind a label.
 CB_TEST("codegen16.a_loop_counts_down_with_loop_when_nothing_asks_for_the_flags", [] {

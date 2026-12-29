@@ -139,6 +139,33 @@ std::optional<std::string> named(std::optional<std::string> s) {
     return s;
 }
 
+// An instruction that gives a number of two bytes, as its last two: `push n`, `mov reg, n`, `mov word [m], n`, `cmp word [m], n`.
+struct Gives {
+    enum class Kind { Push, Load, Store, Compare } kind = Kind::Push;
+    std::uint32_t number = 0;      // where the number is
+    std::uint32_t what = 0;        // the register; the memory's registers and its segment prefix
+    std::int32_t disp = 0;         // the memory's displacement
+};
+
+std::optional<Gives> gives_at(ByteView b, std::uint32_t at) {
+    const auto byte = [&](std::uint32_t k) { return k < b.size() ? b[k] : std::uint8_t{0}; };
+    const auto whole = [&](const Gives& g) -> std::optional<Gives> { return g.number + 2 <= b.size() ? std::optional(g) : std::nullopt; };
+    std::uint32_t p = at, prefix = 0;
+    if (byte(p) == 0x26 || byte(p) == 0x2E || byte(p) == 0x36 || byte(p) == 0x3E) prefix = byte(p++);
+    const std::uint8_t op = byte(p), form = byte(p + 1);
+    if (prefix == 0 && op == 0x68) return whole({Gives::Kind::Push, p + 1, 0, 0});
+    if (prefix == 0 && op >= 0xB8 && op <= 0xBF) return whole({Gives::Kind::Load, p + 1, op & 7U, 0});
+    const bool stores = op == 0xC7 && (form & 0x38) == 0, compares = op == 0x81 && (form & 0x38) == 0x38;
+    if ((!stores && !compares) || form >= 0xC0) return std::nullopt;
+    const unsigned mode = form >> 6, registers = form & 7;
+    const std::uint32_t size = mode == 1 ? 1 : mode == 2 || registers == 6 ? 2 : 0;
+    std::int32_t disp = 0;
+    if (size == 1) disp = static_cast<std::int8_t>(byte(p + 2));
+    else if (size == 2) disp = static_cast<std::int16_t>(byte(p + 2) | byte(p + 3) << 8);
+    // (`[bp + n]` of either size, and `[n]` alone, which has the number of `[bp]`)
+    return whole({stores ? Gives::Kind::Store : Gives::Kind::Compare, p + 2 + size, prefix << 8 | (mode == 0 && registers == 6 ? 8U : registers), disp});
+}
+
 std::string db_bytes(ByteView b) {
     std::string out;
     for (std::size_t i = 0; i < b.size(); ++i) {
@@ -212,10 +239,11 @@ std::string default_ds(std::string_view ops) {
 // `text` ending in the immediate `value` written as 0...hhhh h (the assembler's hexadecimal): that immediate made `offset name`.
 // nullopt when the text does not end that way.
 std::optional<std::string> offset_in_place_of_immediate(std::string_view text, std::uint32_t value, std::string_view name) {
-    if (value == 0 && text.ends_with(", 0")) return std::string(text.substr(0, text.size() - 1)) + "offset " + std::string(name);
-    if (text.empty() || (text.back() != 'h' && text.back() != 'H')) return std::nullopt;
+    if (text.empty()) return std::nullopt;
     std::size_t word = text.size();
     while (word > 0 && is_word(text[word - 1])) --word;   // the word that ends the text
+    if (value < 10 && text.substr(word) == std::to_string(value)) return std::string(text.substr(0, word)) + "offset " + std::string(name);   // (`push   0`: no `h`)
+    if (text.back() != 'h' && text.back() != 'H') return std::nullopt;
     std::string_view token = text.substr(word, text.size() - 1 - word);
     const std::string digits = std::format("{:X}", value);
     std::size_t zeros = 0;
@@ -680,9 +708,11 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
         why_ = std::format("a near call or jump out of a 32-bit segment's run ({:04x})", calls_.begin()->first);
         return;
     }
+    begins_ = std::move(seen);
     if (bits_ == 16) far_pointer_offsets(md, symbol_for, internal_selector, seg);   // (its numbers are imm16s: see there)
     if (bits_ == 16) near_pointer_offsets(blob_, symbol_for, seg);
     raw_far_pointers(symbol_for, internal_selector);
+    if (bits_ == 16) find_numbers_left(symbol_for, internal_selector);
     if (const auto jump = raw_jump_into_a_hole()) {
         why_ = std::format("a jump into the middle of a function rebuilt from C, at {:04x} ({:04x})", jump->second, jump->first);
         reaches_ = jump->second;
@@ -858,6 +888,80 @@ std::optional<std::uint16_t> Function::pointer_selector(const platforms::Decoder
     return std::nullopt;
 }
 
+// The instruction that gives the offset of the far address whose selector is the fix-up at `selector`: the next thing pushed after it, another register loaded
+// beside it, the word below it in memory stored or compared a few instructions away. nullopt: its selector is used alone, or the offset is no number.
+std::optional<std::uint32_t> Function::partner_of(std::uint32_t selector) const {
+    constexpr int kInstructions = 4;
+    auto own = begins_.upper_bound(selector);
+    if (own == begins_.begin()) return std::nullopt;
+    --own;
+    const std::optional<Gives> mine = gives_at(blob_, *own);
+    if (!mine || mine->number != selector) return std::nullopt;
+    const auto pushes = [&](std::uint32_t at) {
+        const std::uint8_t b = blob_[at] == 0x66 && at + 1 < blob_.size() ? blob_[at + 1] : blob_[at];
+        const std::uint32_t next = at + (blob_[at] == 0x66 ? 2 : 1);
+        return (b >= 0x50 && b <= 0x57) || b == 0x06 || b == 0x0E || b == 0x16 || b == 0x1E || b == 0x68 || b == 0x6A || b == 0x60 || b == 0x9C ||
+               (b == 0xFF && next < blob_.size() && (blob_[next] & 0x38) == 0x30);
+    };
+    const auto goes_elsewhere = [&](std::uint32_t at) {   // a call or a jump: what is pushed after it is another call's
+        const std::uint8_t b = blob_[at];
+        const std::uint8_t form = at + 1 < blob_.size() ? (blob_[at + 1] >> 3 & 7) : std::uint8_t{0};
+        return (b >= 0xE8 && b <= 0xEB) || b == 0x9A || (b >= 0x70 && b <= 0x7F) || (b >= 0xE0 && b <= 0xE3) || (b == 0xFF && form >= 2 && form <= 5);
+    };
+    const auto is_partner = [&](std::uint32_t at) {
+        const std::optional<Gives> other = gives_at(blob_, at);
+        if (!other || other->kind != mine->kind) return false;
+        if (mine->kind == Gives::Kind::Load) {   // (a 0 beside a selector is as well a count, or the low half of a number: an offset in DX:AX, or in a register that addresses)
+            const bool addresses = other->what == 3 || other->what >= 6, in_dx_ax = mine->what == 2 && other->what == 0;
+            return other->what != mine->what && (blob_u16(other->number) != 0 || addresses || in_dx_ax);
+        }
+        return other->what == mine->what && static_cast<std::uint16_t>(other->disp + 2) == static_cast<std::uint16_t>(mine->disp);
+    };
+    int count = 0;
+    std::uint32_t last = *own;
+    for (auto after = std::next(own); after != begins_.end() && count < kInstructions && *after - last <= kLongestInsn; last = *after, ++after, ++count) {
+        if (mine->kind == Gives::Kind::Push) {   // (what is pushed next is the offset, whatever it is)
+            if (pushes(*after)) return blob_[*after] == 0x68 ? std::optional(*after) : std::nullopt;
+            if (goes_elsewhere(*after)) return std::nullopt;
+        } else if (is_partner(*after)) {
+            return *after;
+        }
+        if (mine->kind == Gives::Kind::Load) break;   // (right beside it)
+    }
+    if (mine->kind == Gives::Kind::Push) return std::nullopt;
+    count = 0;
+    last = *own;
+    for (auto before = own; before != begins_.begin() && count < kInstructions; ++count) {
+        --before;
+        if (last - *before > kLongestInsn) break;
+        if (is_partner(*before)) return *before;
+        if (mine->kind == Gives::Kind::Load) break;
+        last = *before;
+    }
+    return std::nullopt;
+}
+
+// The last look, at what is written and not at why: each such selector whose offset is a number, and still that number.
+void Function::find_numbers_left(const SymbolFor& symbol_for, const std::map<std::uint32_t, std::uint16_t>& selectors) {
+    const auto is_named = [&](std::uint32_t number) {
+        if (sites_.contains(number)) return true;
+        const auto after = symbolic_.upper_bound(number);
+        if (after == symbolic_.begin()) return false;
+        const auto& [at, d] = *std::prev(after);
+        return number < at + d.size;
+    };
+    for (const auto& [off, segment] : selectors) {
+        std::optional<std::uint32_t> number;
+        const auto next = begins_.upper_bound(off);
+        const bool followed = next != begins_.begin() && off - *std::prev(next) < kLongestInsn && gives_at(blob_, *std::prev(next)).has_value();
+        if (const auto partner = partner_of(off)) number = gives_at(blob_, *partner)->number;
+        else if (!followed && off >= start_ + 2 && !begins_.contains(off - 1)) number = off - 2;   // (a table's entry, a far call)
+        if (!number || *number < start_ || *number + 2 > end_ || is_named(*number) || is_named(*number + 1)) continue;
+        const std::uint16_t value = blob_u16(*number);
+        if (const auto name = named(symbol_for(FunctionRef{segment, value}))) numbers_left_.push_back({off, segment, value, *name});
+    }
+}
+
 // A far pointer to one of the module's functions put together in the code: its selector is a fix-up (or CS), its offset
 // a plain number -- the function's, in the original. Built from the number, the pointer would still go where the
 // function WAS (USER's 3:1505 `mov word ptr [bp-18h], 1587h` with segment 10's selector: the window procedure BEAR306,
@@ -875,17 +979,22 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
     }
     if (selectors.empty() && own.empty()) return;
     const auto near_to = [](std::uint32_t a, std::uint32_t b) { return std::abs(static_cast<std::int64_t>(a) - static_cast<std::int64_t>(b)) <= kNear; };
+    std::map<std::uint32_t, std::uint32_t> partners;   // {the instruction that gives the offset: the fix-up of its selector}
+    for (const auto& [off, t] : selectors)
+        if (const auto p = partner_of(off)) partners.emplace(*p, off);
     std::vector<std::pair<std::uint32_t, Insn>> candidates(ins_.begin(), ins_.end());
     for (const auto& [at, i] : candidates) {
         const Bytes& data = i.bytes;
-        if (i.target || (i.mnemonic != "mov" && i.mnemonic != "push") || data.size() < 3) continue;
+        const auto partner = partners.find(at);
+        if (i.target || (i.mnemonic != "mov" && i.mnemonic != "push" && (i.mnemonic != "cmp" || partner == partners.end())) || data.size() < 3) continue;
         const bool imm16_form = data[0] == 0x68 || (data[0] >= 0xB8 && data[0] <= 0xBF) || data[0] == 0xC7 ||
                                 ((data[0] == 0x26 || data[0] == 0x2E || data[0] == 0x36 || data[0] == 0x3E) && data.size() > 3 && data[1] == 0xC7);
-        if (!imm16_form) continue;   // (an imm16 form: push, mov reg / mem)
+        if (!imm16_form && i.mnemonic != "cmp") continue;   // (an imm16 form: push, mov reg / mem)
         const std::uint16_t value = static_cast<std::uint16_t>(data[data.size() - 2] | (data[data.size() - 1] << 8));
         // (in the exact shape of a far pointer its selector says whose offset it is: VER's `push seg DGROUP; push 10h` is the data its 32-bit side
         // connects to, not the function at 4:0010, whose selector is in the table before -- Windows' first start died in ThunkConnect16)
-        const std::optional<std::uint16_t> its_own = pointer_selector(md, at, i, selectors);
+        const std::optional<std::uint16_t> in_shape = pointer_selector(md, at, i, selectors);
+        const std::optional<std::uint16_t> its_own = in_shape || partner == partners.end() ? in_shape : std::optional(selectors.at(partner->second));
         // (a 0 only in that shape: NETDI's 43:0138 puts the dialog procedure at 43:0000 in its property page, and got the function that stood there after it)
         if (value == 0 && !its_own) continue;
         std::set<std::uint16_t> segs;
@@ -904,9 +1013,9 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
             // with it when that was rebuilt from C): that place is an entry of its own. Only in the exact shapes of a
             // far pointer -- a number merely near a selector is not one (taken loosely, 126 of USER's functions went
             // back to assembly for constants)
-            if (its_own) {
-                const auto limit = code_segments_.find(*its_own);
-                if (value < (limit == code_segments_.end() ? 0u : limit->second)) raw_far_entries_.insert({*its_own, value});
+            if (in_shape) {
+                const auto limit = code_segments_.find(*in_shape);
+                if (value < (limit == code_segments_.end() ? 0u : limit->second)) raw_far_entries_.insert({*in_shape, value});
             }
             continue;
         }
@@ -920,7 +1029,8 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
         // its selector, right beside it, is of the segment that function is put in
         const std::uint32_t number = at + static_cast<std::uint32_t>(data.size()) - 2;
         std::optional<std::uint32_t> beside;
-        for (const auto& [o, t] : selectors) {
+        if (partner != partners.end()) beside = partner->second;
+        else for (const auto& [o, t] : selectors) {
             const std::uint32_t away = o > number ? o - number : number - o;
             if (away > 6 || named(symbol_for(FunctionRef{t, value})) != name) continue;
             if (!beside || away < (*beside > number ? *beside - number : number - *beside)) beside = o;

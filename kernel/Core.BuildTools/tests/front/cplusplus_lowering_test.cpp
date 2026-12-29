@@ -284,8 +284,9 @@ CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
             if (d->kind == DeclarationKind::Variable && d->segment != nullptr) all += *d->segment + " ";
         return all;
     };
-    CB_CHECK_EQ(segments(800, "lib"), "XIFL XIFL ");
-    CB_CHECK_EQ(segments(800, "compiler"), "XIFM XIFM ");
+    // (in 16 bits one function makes both, in their order)
+    CB_CHECK_EQ(segments(800, "lib"), "XIFL ");
+    CB_CHECK_EQ(segments(800, "compiler"), "XIFM ");
     CB_CHECK_EQ(segments(900, "lib"), ".CRT$XCL .CRT$XCL ");
     CB_CHECK_EQ(segments(1000, "compiler"), ".CRT$XCU .CRT$XCC ");
     CB_CHECK_EQ(segments(1000, "\"MINE\""), ".CRT$XCU MINE ");

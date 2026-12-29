@@ -100,6 +100,7 @@ struct Fixup {
     Kind kind = Kind::Offset;
     SymbolId symbol = 0;
     std::int32_t plus = 0;
+    friend bool operator==(const Fixup&, const Fixup&) = default;
 };
 
 // Code that is there as bytes: inline assembly, and what a #pragma aux has done in the place of a call.
@@ -108,17 +109,20 @@ struct InlineCode {
         std::uint32_t at;
         int local;
         std::int32_t plus;
+        friend bool operator==(const InFrame&, const InFrame&) = default;
     };
     struct Place {          // `label`, one of the function's: it stands at `at`, or the word there is how far it is from behind that word (or byte), and `plus`
         std::uint32_t at;
         int label;
         std::int32_t plus = 0;
         bool is_short = false;      // it is a byte
+        friend bool operator==(const Place&, const Place&) = default;
     };
     std::vector<std::uint8_t> bytes;
     std::vector<Fixup> fixups;
     std::vector<InFrame> in_frame;
     std::vector<Place> labels, jumps;       // (Function::quick only, where nothing is kept in a register from one statement to the next)
+    friend bool operator==(const InlineCode&, const InlineCode&) = default;
 };
 
 struct Node {

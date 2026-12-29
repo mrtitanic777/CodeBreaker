@@ -125,7 +125,12 @@ struct Ins {
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
     RegSet loses = 0;               // Call, CallThrough: the registers that are not the same afterwards beside AX, BX, CX, DX and ES
     std::shared_ptr<const InlineCode> code;   // Call: this is there in the place of the call
+
+    friend bool operator==(const Ins&, const Ins&) = default;   // (the notes count too: see same_instruction)
 };
+// Whether they are the same instruction. Every pass that joins or drops equal ones goes by this. All an instruction says counts, the 8087's and the
+// bytes of inline code too, but for the notes on where it came from.
+bool same_instruction(const Ins& x, const Ins& y);
 
 // A few registers, in the order they were put in. (No instruction has more than kMost: what memory it reads and writes, and registers of its own.)
 class Registers {

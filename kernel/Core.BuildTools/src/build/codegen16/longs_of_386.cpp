@@ -376,9 +376,7 @@ private:
     std::optional<Move> shift(std::size_t i) const {
         const auto stands = [&](const std::vector<Ins>& shifted) {
             if (i + shifted.size() > code_.size()) return false;
-            return std::equal(shifted.begin(), shifted.end(), code_.begin() + static_cast<std::ptrdiff_t>(i), [](const Ins& x, const Ins& y) {
-                return x.op == y.op && x.size == y.size && x.a == y.a && x.b == y.b && x.condition == y.condition && x.label == y.label;
-            });
+            return std::equal(shifted.begin(), shifted.end(), code_.begin() + static_cast<std::ptrdiff_t>(i), same_instruction);
         };
         struct Way {
             Mop op;
@@ -429,7 +427,7 @@ private:
                 ++stores;
                 continue;
             }
-            if (nothing && stores > 0 && code_[k].op == x.op && code_[k].size == 2 && code_[k].a == x.a && code_[k].b == x.b && !lives(k, FLAGS)) {   // (it is 0 already)
+            if (nothing && stores > 0 && same_instruction(code_[k], x) && !lives(k, FLAGS)) {   // (it is 0 already)
                 ++k;
                 continue;
             }

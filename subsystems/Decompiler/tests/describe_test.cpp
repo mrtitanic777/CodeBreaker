@@ -308,6 +308,19 @@ CB_TEST("decompile.describe.a_stack_probe_call_is_read_as_the_room_it_makes", []
     CB_CHECK(code == (Bytes{0x55, 0x81, 0xEC, 0x10, 0x01, 0x33, 0xC0, 0x90, 0x90, 0x56, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x27, 0x01, 0xCB}));
 });
 
+CB_TEST("decompile.describe.setjmp_is_told_by_its_instructions", [] {
+    const cb::Bytes near_data = {0x90, 0x45, 0x8B, 0xC5, 0x8B, 0xEC, 0x8B, 0x5E, 0x04, 0x89, 0x07, 0x89, 0x7F, 0x02, 0x89, 0x77, 0x04, 0x89, 0x67, 0x06, 0xCB};
+    CB_CHECK(dsc::is_setjmp(near_data, 1));
+    CB_CHECK(dsc::is_setjmp(near_data, 2));      // (without the mark of a far function)
+    CB_CHECK(!dsc::is_setjmp(near_data, 0));
+    CB_CHECK(!dsc::is_setjmp(cb::ByteView(near_data).first(18), 1));
+    CB_CHECK(!dsc::is_setjmp(cb::ByteView{}, 0));
+    cb::Bytes far_data = {0x8B, 0xC5, 0x8B, 0xEC, 0x8C, 0xDA, 0xC5, 0x5E, 0x02, 0x89, 0x07, 0x89, 0x7F, 0x02, 0x89, 0x77, 0x04, 0x89, 0x67, 0x06, 0xC3};
+    CB_CHECK(dsc::is_setjmp(far_data, 0));
+    far_data[18] = 0x6F;                         // (what is kept there is not SP)
+    CB_CHECK(!dsc::is_setjmp(far_data, 0));
+});
+
 CB_TEST("decompile.describe.a_result_of_one_byte_is_told", [] {
     const auto byte = [&](Bytes code, bool callee = false) {
         const auto n = static_cast<std::int64_t>(code.size());

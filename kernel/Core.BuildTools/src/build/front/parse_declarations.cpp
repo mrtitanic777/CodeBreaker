@@ -290,6 +290,20 @@ const Based* Parser::parse_based() {
 
 // ---- Declarators
 
+// What stands behind the last * of `int *const f()` is said of what the function gives back. (In C nobody asks.)
+QualifiedType Parser::with_suffixes(QualifiedType type, Declarator& d, const Modifiers& m) {
+    const bool was_function = type->is_function();
+    QualifiedType whole = parse_suffixes(type, d, true);
+    const auto* const f = as<FunctionType>(whole.type);
+    if (unit_.target.is_cpp() && f != nullptr && !was_function && (m.qualifiers.is_const || m.qualifiers.is_volatile)) {
+        FunctionType changed = *f;
+        changed.result.qualifiers.is_const |= m.qualifiers.is_const;
+        changed.result.qualifiers.is_volatile |= m.qualifiers.is_volatile;
+        whole.type = unit_.types.function(changed);
+    }
+    return with(whole, m);
+}
+
 QualifiedType Parser::with(QualifiedType type, const Modifiers& m) {
     if (const auto* f = as<FunctionType>(type.type)) {
         if (m.convention == Convention::Default && m.qualifiers.distance == Distance::Default && !m.attributes.is_interrupt) return type;
@@ -338,7 +352,7 @@ Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, Decl
     if (is_nested) {
         const TokenRange inner = skip_brackets();
         Declarator around;
-        type = with(parse_suffixes(type, around, true), m);
+        type = with_suffixes(type, around, m);
         {
             const Replay again(*this, {inner.first + 1, inner.last - 1});
             d = parse_direct_declarator(type, parse_modifiers(), use);
@@ -358,7 +372,7 @@ Declarator Parser::parse_direct_declarator(QualifiedType type, Modifiers m, Decl
             if (m.qualifiers.distance == Distance::Default) m.qualifiers.distance = Distance::Far;
             else if (m.qualifiers.distance == Distance::Near) unit_.diagnostics.error(d.at, 2217, "'export' must be used with 'far'");
         }
-        d.type = with(parse_suffixes(type, d, true), m);
+        d.type = with_suffixes(type, d, m);
         d.modifiers = m;
         d.modifiers.attributes = {};
         d.of_name = m.convention;
@@ -712,6 +726,7 @@ void Parser::place_in_segment(ValueDeclaration* d, Name wanted) {
     if (wanted != nullptr) d->segment = wanted;
     const Based* const b = d->type.qualifiers.based;
     if (b != nullptr && b->kind == Based::Kind::Segment) d->segment = b->segment;
+    if (auto* const v = as<VariableDeclaration>(d); v != nullptr && v->segment != nullptr && *v->segment == "_CODE" && !unit_.target.is_rebuild) v->code_segment = code_segment_;
 }
 
 Declaration* Parser::declare(const Specifiers& s, const Declarator& d) {

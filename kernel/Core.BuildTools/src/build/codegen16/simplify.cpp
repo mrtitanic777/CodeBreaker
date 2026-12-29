@@ -45,7 +45,8 @@ bool has_call(const Node& e) {
 }
 
 bool same_tree(const Node& a, const Node& b) {
-    if (a.op != b.op || a.type != b.type || a.value != b.value || a.local != b.local || a.symbol != b.symbol || a.relation != b.relation || a.op == Op::Call)
+    if (a.op != b.op || a.type != b.type || a.value != b.value || a.local != b.local || a.symbol != b.symbol || a.relation != b.relation || a.far_symbol != b.far_symbol ||
+        a.binary != b.binary || a.old_value != b.old_value || a.by_bytes != b.by_bytes || a.op == Op::Call)
         return false;
     for (const auto& [x, y] : {std::pair{a.a, b.a}, std::pair{a.b, b.b}, std::pair{a.c, b.c}}) {
         if (!x != !y) return false;

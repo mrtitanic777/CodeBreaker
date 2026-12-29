@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <initializer_list>
 
 #include "decompile/data.hpp"
 #include "decompile/describe_internal.hpp"
@@ -290,6 +291,22 @@ bool is_stack_probe(ByteView code, std::int64_t at) {
     const ByteView probe = code.subspan(static_cast<std::size_t>(at), std::min(kLongest, code.size() - static_cast<std::size_t>(at)));
     return std::equal(std::begin(kHead), std::end(kHead), probe.begin()) &&
            std::search(probe.begin(), probe.end(), std::begin(kEnd), std::end(kEnd)) != probe.end();
+}
+
+bool is_setjmp(ByteView code, std::int64_t at) {
+    if (at < 0 || static_cast<std::size_t>(at) >= code.size()) return false;
+    ByteView rest = code.subspan(static_cast<std::size_t>(at));
+    const auto takes = [&](std::initializer_list<std::uint8_t> bytes) {
+        if (rest.size() < bytes.size() || !std::equal(bytes.begin(), bytes.end(), rest.begin())) return false;
+        rest = rest.subspan(bytes.size());
+        return true;
+    };
+    takes({0x45});                                                                    // inc bp, in a far function for Windows
+    if (!takes({0x8B, 0xC5, 0x8B, 0xEC})) return false;                               // mov ax, bp / mov bp, sp
+    const bool far_data = takes({0x8C, 0xDA});                                        // mov dx, ds
+    if (!takes({static_cast<std::uint8_t>(far_data ? 0xC5 : 0x8B), 0x5E})) return false;   // lds bx or mov bx, [bp + ...
+    if (!takes({0x02}) && !takes({0x04})) return false;                               // ... 2 or 4], near or far
+    return takes({0x89, 0x07, 0x89, 0x7F, 0x02, 0x89, 0x77, 0x04, 0x89, 0x67, 0x06}); // [bx] = ax, di, si, sp
 }
 
 void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uint16_t)>& segment) {

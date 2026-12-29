@@ -43,6 +43,8 @@ struct Unit {
     std::vector<HeldWarning> held_warnings;
     Name initializers_segment = nullptr;        // #pragma init_seg: where the addresses of the functions stand that make the objects
     std::size_t initializers_from = 0;          // how many of `defined` there were before it
+    std::vector<Name> return_twice;             // #pragma returns_twice: functions that are setjmp by another name
+    std::uint32_t registered_ends = 0;          // 16-bit C++: how many places the file calls _fatexit in; the library wants room for each
     std::unordered_map<Name, const CallRules*> call_rules;      // #pragma aux with the name of a function or a variable
 };
 

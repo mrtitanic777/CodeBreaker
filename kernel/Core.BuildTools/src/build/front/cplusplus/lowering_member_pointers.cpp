@@ -110,16 +110,17 @@ Expression* Lowering::place_of_member(const Again& self, const MemberPointerType
     if (form != Inheritance::Virtual && form != Inheritance::Unspecified) return c_.plus(self(), offset());
     // By way of the table of virtual bases: where its pointer is, and how far the base is from there.
     Again pointer; // to the pointer
+    VirtualBasePointer own;
+    if (c != nullptr) own = virtual_base_pointer(*c).value_or(VirtualBasePointer{.distance = c->distance});
     if (form == Inheritance::Virtual) {
-        const std::uint32_t at = virtual_base_pointer(*c).value_or(VirtualBasePointer{}).offset;
-        pointer = [this, self, at] { return c_.plus(self(), at); };
+        pointer = [this, self, at = own.offset] { return c_.plus(self(), at); };
     } else {
         const Again table = words[next++];
         pointer = [this, self, table] { return c_.plus(self(), table()); };
     }
     const Again entry = words[next];
-    Expression* const table = c_.load(c_.at(c_.pointer(pointer(), c_.pointer_to(c_.pointer_to(c_.word())))));
-    Expression* const by = c_.load(c_.at(c_.pointer(c_.plus(table, entry()), c_.pointer_to(c_.word()))));
+    Expression* const table = c_.load(c_.part(pointer(), 0, pointer_to_table(c_.word(), own.distance)));
+    Expression* const by = c_.load(c_.part(c_.plus(table, entry()), 0, c_.word()));
     Expression* const there = c_.plus(c_.plus(pointer(), by), offset());
     if (form == Inheritance::Virtual) return there;
     // (without a table the offset is from the object's start)

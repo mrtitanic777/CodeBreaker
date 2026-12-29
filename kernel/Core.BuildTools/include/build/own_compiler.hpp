@@ -20,4 +20,7 @@ Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::f
 // response file. LINK holds options that stand before the others.
 Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables = {});
 
+// LIB, which makes libraries of object files: in 32 bits files and options, in 16 bits `library commands,listing,new library;`. It takes no variables.
+Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder);
+
 }  // namespace cb::build::tools
