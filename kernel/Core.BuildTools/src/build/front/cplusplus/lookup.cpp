@@ -237,6 +237,59 @@ QualifiedType Cplusplus::named_type(Parser& p) {
     return none();
 }
 
+// (T(5) + 1) is no cast, and T x(T(5)); declares no function: what is behind T( cannot stand in a type.
+namespace {
+
+// A word that stands in a declarator and begins no expression: void (_cdecl *)(int)
+bool is_modifier(Word w) {
+    switch (w) {
+    case Word::Near:
+    case Word::Far:
+    case Word::Huge:
+    case Word::Const:
+    case Word::Volatile:
+    case Word::Unaligned:
+    case Word::Based:
+    case Word::Cdecl:
+    case Word::Pascal:
+    case Word::Fastcall:
+    case Word::Stdcall:
+    case Word::Interrupt:
+    case Word::Export:
+    case Word::LoadDs:
+    case Word::SaveRegs:
+    case Word::Declspec: return true;
+    default: return false;
+    }
+}
+
+} // namespace
+
+bool Cplusplus::makes_object(const Parser& p, std::size_t ahead) const {
+    if (!p.peek(ahead).is(Mark::LeftParenthesis)) return false;
+    const Token& next = p.peek(ahead + 1);
+    if (next.is(Mark::RightParenthesis) || next.is(Mark::Ellipsis) || p.starts_type(ahead + 1) ||
+        is_modifier(p.word(ahead + 1)))
+        return false;
+    if (next.is(Mark::Star) || next.is(Mark::Ampersand) || next.is(Mark::LeftParenthesis) ||
+        (next.kind == TokenKind::Name && leads_on(p, ahead + 1))) { // T (*)(int), T (A::*)(int), but T(*p) + 1
+        int depth = 0;
+        std::size_t at = ahead;
+        do {
+            if (p.peek(at).is_end()) return false;
+            if (p.peek(at).is(Mark::LeftParenthesis)) ++depth;
+            if (p.peek(at).is(Mark::RightParenthesis)) --depth;
+            ++at;
+        } while (depth > 0);
+        const Token& behind = p.peek(at);
+        return !behind.is(Mark::LeftParenthesis) && !behind.is(Mark::LeftBracket);
+    }
+    // (T(x)) says nothing new of x: a type only where a parameter could be declared
+    if (p.at_name(ahead + 1) && p.peek(ahead + 2).is(Mark::RightParenthesis))
+        return !p.peek(ahead + 3).is(Mark::RightParenthesis) && !p.peek(ahead + 3).is(Mark::Comma);
+    return true;
+}
+
 bool Cplusplus::starts_type(const Parser& p, std::size_t ahead) const {
     const bool is_global = p.peek(ahead).is(Mark::Scope);
     if (!is_global && !p.at_name(ahead)) return false;
@@ -245,7 +298,8 @@ bool Cplusplus::starts_type(const Parser& p, std::size_t ahead) const {
         const ClassDeclaration* const c = ahead == 0 ? class_read(p) : nullptr;
         if (c != nullptr && name == c->name && p.peek(1).is(Mark::LeftParenthesis)) return false;
         const Declaration* const d = look_up(p, name).declaration;
-        return is_type(d) || (is_class_template(d) && p.peek(ahead + 1).is(Mark::Less));
+        if (is_type(d)) return ahead != 1 || !p.at(Mark::LeftParenthesis) || !makes_object(p, ahead + 1);
+        return is_class_template(d) && p.peek(ahead + 1).is(Mark::Less);
     }
     // What a longer name is shows when it is read: nothing of that is kept.
     auto& parser = const_cast<Parser&>(p);

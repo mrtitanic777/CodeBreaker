@@ -17,11 +17,13 @@
 namespace cb::build::front::cplusplus {
 
 // `source`: the file's name; it is in the names of what is in a namespace without a name.
-std::unique_ptr<CppParts> make_cpp_parts(Unit& unit, std::string source = {});
+// `makes_c`: at the end of the unit its trees are made those of C (lowering.hpp), as the generators take them.
+std::unique_ptr<CppParts> make_cpp_parts(Unit& unit, std::string source = {}, bool makes_c = true);
 
 class Cplusplus final : public CppParts {
 public:
-    Cplusplus(Unit& unit, std::string source) : unit_(unit), source_(std::move(source)) {}
+    Cplusplus(Unit& unit, std::string source, bool makes_c)
+        : unit_(unit), source_(std::move(source)), makes_c_(makes_c) {}
 
     bool external_declaration(Parser& p) override;
     QualifiedType record(Parser& p, ClassKey key, Position at, Specifiers& specifiers) override;
@@ -72,6 +74,7 @@ private:
         bool is_ambiguous = false;
     };
     Semantics& means(Parser& p);
+    void check_handlers(const TryCatchStatement& s, const Semantics& means);
     Found find_here(Scope* scope, Name name) const; // in this scope, a class with its bases
     Found look_up(const Parser& p, Name name) const;
     Found look_in(const Qualifier& q, Name name) const;
@@ -81,6 +84,8 @@ private:
     Scope* around(const Parser& p) const;                       // the innermost namespace, or the file
     static const ClassDeclaration* class_read(const Parser& p); // whose members are read just here
 
+    bool makes_object(const Parser& p,
+                      std::size_t ahead) const override; // the ( behind a type there: T(5), not T (*)(int)
     void read_operator(Parser& p, Declarator& d);
     void read_bases(Parser& p, ClassDeclaration& c);
     void read_class(Parser& p, ClassDeclaration& c);
@@ -134,11 +139,15 @@ private:
 
     void declare_new_and_delete(Parser& p);
     void read_used_bodies(Parser& p);
+    void make_implicit_body(Parser& p, FunctionDeclaration& f);
+    bool bring(Parser& p, FunctionDeclaration& f); // a body that was not needed so far; false: there is none
 
     Unit& unit_;
     std::string source_;
+    bool makes_c_;
     std::unique_ptr<Semantics> semantics_;
     Linkage linkage_ = Linkage::Cpp;
+    bool only_declares_ = false; // extern "C" without braces
 
     // Behind `A::` in a declarator names are looked up in A first.
     Scope* declared_in_ = nullptr;   // A's

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/cplusplus/lowering.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -19,6 +20,7 @@ void Cplusplus::declare_new_and_delete(Parser& p) {
         FunctionType type;
         type.result = result;
         type.parameters = {taken};
+        type.convention = Convention::Cdecl; // (whatever /Gd, /Gr or /Gz says)
         f->type = unit_.types.function(type);
         auto* const parameter = p.make<ParameterDeclaration>(Position{});
         parameter->type = parameter->written = taken;
@@ -51,8 +53,17 @@ void Cplusplus::read_used_bodies(Parser& p) {
     }
 }
 
+bool Cplusplus::bring(Parser& p, FunctionDeclaration& f) {
+    if (!f.is_defined && f.is_implicit && f.of != nullptr) make_implicit_body(p, f);
+    f.is_used = true;
+    read_used_bodies(p);
+    return f.is_defined;
+}
+
 void Cplusplus::end_of_unit(Parser& p) {
     read_used_bodies(p);
+    if (!makes_c_ || unit_.diagnostics.errors() != 0) return;
+    Lowering(unit_, means(p), source_, [&](FunctionDeclaration& f) { return bring(p, f); }).unit_ended();
 }
 
 } // namespace cb::build::front::cplusplus
