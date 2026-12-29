@@ -294,8 +294,9 @@ void join_short_jumps(std::vector<Piece>& pieces) {
         std::size_t first = n, last = n;
         for (const std::string& l : pieces[n].lines) {
             const std::string_view line = text::trim(without_comment(l));
-            if (!line.starts_with("jecxz ") && !line.starts_with("jcxz ") && !line.starts_with("loop")) continue;
-            const std::string label = std::string(line.substr(line.rfind(' ') + 1)) + ":";
+            const std::size_t bytes = line.starts_with("db ") ? line.find("-($+1)") : std::string_view::npos;   // (`db 0x74`, `db L1000-($+1)`: a short jump by its bytes)
+            if (bytes == std::string_view::npos && !line.starts_with("jecxz ") && !line.starts_with("jcxz ") && !line.starts_with("loop")) continue;
+            const std::string label = std::string(bytes == std::string_view::npos ? line.substr(line.rfind(' ') + 1) : text::trim(line.substr(3, bytes - 3))) + ":";
             const auto has = [&](const Piece& p) { return std::ranges::find(p.lines, label) != p.lines.end(); };
             if (has(pieces[n])) continue;
             for (std::size_t d = 1; d <= kNear; ++d) {
@@ -329,7 +330,7 @@ std::vector<Piece> pieces_of(std::string_view source) {
             code = true;
             continue;
         }
-        if (!code) continue;
+        if (!code || line.starts_with("group ")) continue;
         if (line.starts_with("global ")) {
             const std::string_view symbol = text::trim(line.substr(7));
             if (out.empty() || !symbol.starts_with("_codebreaker_at_")) {
@@ -382,12 +383,16 @@ bool is_register(std::string_view s) {
 }
 bool is_symbol(std::string_view s) { return !s.empty() && name_char(s[0]) && !std::isdigit(static_cast<unsigned char>(s[0])) && !is_register(s); }
 
-// `0x1f` as `1Fh`, NASM's own words that say how to encode a displacement left out, brackets of a sum taken off.
+// `0x1f` as `1Fh`, NASM's own words that say how to encode a displacement left out, brackets of a sum taken off (`L1000-($+1)` is `L1000-$-1`).
 std::string expression(std::string_view s) {
     std::string out;
+    std::vector<bool> turned = {false};   // (for each bracket still open: a minus stands in front of it)
     for (std::size_t i = 0; i < s.size();) {
         if (!name_char(s[i])) {
-            if (s[i] != '(' && s[i] != ')') out += s[i];
+            if (s[i] == '(') turned.push_back(turned.back() != text::rtrim(out).ends_with("-"));
+            else if (s[i] == ')') turned.resize(std::max<std::size_t>(1, turned.size() - 1));
+            else if (turned.back() && (s[i] == '+' || s[i] == '-')) out += s[i] == '+' ? '-' : '+';
+            else out += s[i];
             ++i;
             continue;
         }
@@ -567,11 +572,152 @@ std::optional<std::string> short_address(std::string_view code) {
 
 namespace {
 
+constexpr std::array<std::string_view, 8> kWords32 = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
+std::optional<int> number_of_register(std::string_view s) {
+    if (s.size() == 3 && s.starts_with("mm") && s[2] >= '0' && s[2] <= '7') return s[2] - '0';
+    const auto at = std::ranges::find(kWords32, s);
+    return at == kWords32.end() ? std::nullopt : std::optional(static_cast<int>(at - kWords32.begin()));
+}
+
+// The bytes of an instruction: the opcode's, this register field with this operand, a register or a place in memory, and the line `behind`. "" for an address
+// that is not read here.
+std::string by_bytes(std::vector<int> bytes, int field, std::string_view what, const std::string& behind = {}) {
+    std::string symbol;   // (an address the linker fills in)
+    if (const std::optional<int> r = number_of_register(what)) {
+        bytes.push_back(0xC0 | field << 3 | *r);
+    } else {
+        const std::size_t open = what.find('['), close = what.rfind(']');
+        if (open == std::string_view::npos || close == std::string_view::npos || what.find(':') != std::string_view::npos) return {};
+        const std::string_view inside = what.substr(open + 1, close - open - 1);
+        const std::string address = expression(inside);
+        int base = -1, index = -1, scale = 0;
+        std::int64_t away = 0;
+        for (std::size_t i = 0; i < address.size();) {
+            bool minus = false;
+            for (; i < address.size() && !name_char(address[i]); ++i) minus = minus != (address[i] == '-');
+            std::size_t end = i;
+            while (end < address.size() && (name_char(address[end]) || address[end] == '*')) ++end;
+            const std::string_view term = std::string_view(address).substr(i, end - i);
+            i = end;
+            if (term.empty()) continue;
+            const std::size_t star = term.find('*');
+            if (const std::optional<int> reg = number_of_register(term.substr(0, star)); reg && !minus) {
+                if (star == std::string_view::npos && base < 0) {
+                    base = *reg;
+                } else {
+                    if (index >= 0) return {};
+                    index = *reg;
+                    const std::string_view times = star == std::string_view::npos ? "1" : term.substr(star + 1);
+                    if (times != "1" && times != "2" && times != "4" && times != "8") return {};
+                    scale = times == "1" ? 0 : times == "2" ? 1 : times == "4" ? 2 : 3;
+                }
+            } else if (std::isdigit(static_cast<unsigned char>(term[0])) != 0) {
+                const bool hex = term.ends_with("h");
+                const auto value = text::parse_int<std::uint32_t>(term.substr(0, term.size() - (hex ? 1 : 0)), hex ? 16 : 10);
+                if (!value) return {};
+                away += minus ? -static_cast<std::int64_t>(*value) : static_cast<std::int64_t>(*value);
+            } else {
+                if (minus || !symbol.empty() || !is_symbol(term)) return {};
+                symbol = term;
+            }
+        }
+        if (index == 4 && base != 4 && scale == 0) std::swap(base, index);   // (ESP is no index)
+        if (index == 4) return {};
+        const auto distance = static_cast<std::int32_t>(static_cast<std::uint32_t>(away));
+        const bool wide = !symbol.empty() || base < 0 || inside.find("dword ") != std::string_view::npos || distance < -128 || distance > 127;
+        const bool none = !wide && distance == 0 && base != 5 && inside.find("byte ") == std::string_view::npos;
+        const int mode = base < 0 || none ? 0 : wide ? 2 : 1;
+        if (index >= 0 || base == 4) {
+            bytes.push_back(mode << 6 | field << 3 | 4);
+            bytes.push_back(scale << 6 | (index < 0 ? 4 : index) << 3 | (base < 0 ? 5 : base));
+        } else {
+            bytes.push_back(mode << 6 | field << 3 | (base < 0 ? 5 : base));
+        }
+        if (!symbol.empty()) symbol += distance == 0 ? "" : std::format("{}0{:X}h", distance < 0 ? "-" : "+", distance < 0 ? -static_cast<std::int64_t>(distance) : distance);
+        else if (!none)
+            for (int n = 0; n < (wide ? 4 : 1); ++n) bytes.push_back(static_cast<int>(static_cast<std::uint32_t>(distance) >> (8 * n) & 0xFF));
+    }
+    std::string out = "    db ";
+    for (std::size_t n = 0; n < bytes.size(); ++n) out += std::format("{}0{:02X}h", n == 0 ? "" : ", ", bytes[n]);
+    if (!symbol.empty()) out += "\r\n    dd OFFSET " + symbol;
+    if (!behind.empty()) out += "\r\n    " + behind;
+    return out;
+}
+
+// Arithmetic that MASM would write with other bytes of the same meaning: from register to register (`add bl, al` is 00 C3 to NASM, 02 D8 to MASM; what Microsoft's
+// compilers write is `add_`), and a small number NASM is told to give its full size. The bytes matter where numbers among the code read as it. "" for all others.
+std::string as_said(std::string_view mnemonic, const std::vector<std::string_view>& o) {
+    constexpr std::string_view kStrict = "strict ";
+    const auto number_behind = [&](std::string_view s, bool word) -> std::string {   // (a symbol has its full size with MASM too)
+        const std::string value = expression(s.substr(s.rfind(' ') + 1));
+        return !value.empty() && (std::isdigit(static_cast<unsigned char>(value[0])) != 0 || value[0] == '-') ? (word ? "dw " : "dd ") + value : std::string();
+    };
+    if (mnemonic == "push" && o.size() == 1 && o[0].starts_with("strict dword ")) {
+        const std::string value = number_behind(o[0], false);
+        return value.empty() ? std::string() : "    db 68h\r\n    " + value;
+    }
+    if (o.size() != 2) return {};
+    static constexpr std::array<std::string_view, 8> kArithmetic = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"};
+    static constexpr std::array<std::string_view, 8> kBytes = {"al", "cl", "dl", "bl", "ah", "ch", "dh", "bh"}, kWords = {"ax", "cx", "dx", "bx", "sp", "bp", "si", "di"};
+    const auto known = std::ranges::find(kArithmetic, mnemonic) - kArithmetic.begin();
+    if (known == 8 && mnemonic != "mov") return {};
+    const int kind = static_cast<int>(known);
+    for (const auto* registers : {&kBytes, &kWords, &kWords32}) {
+        const auto to = std::ranges::find(*registers, o[0]) - registers->begin(), by = std::ranges::find(*registers, o[1]) - registers->begin();
+        if (to == 8 || by == 8) continue;
+        const int opcode = (kind == 8 ? 0x88 : kind * 8) + (registers == &kBytes ? 0 : 1);
+        return std::format("    db {}0{:02X}h, 0{:02X}h", registers == &kWords ? "66h, " : "", opcode, 0xC0 | static_cast<int>(by) << 3 | static_cast<int>(to));
+    }
+    const bool word = o[1].starts_with("strict word ");
+    if (kind == 8 || !o[1].starts_with(kStrict) || (!word && !o[1].starts_with("strict dword "))) return {};
+    const std::string value = number_behind(o[1], word);
+    if (value.empty()) return {};
+    std::vector<int> bytes;
+    if (word) bytes.push_back(0x66);
+    if (o[0] == (word ? "ax" : "eax")) return std::format("    db {}0{:02X}h\r\n    {}", word ? "66h, " : "", kind * 8 + 5, value);
+    bytes.push_back(0x81);
+    const auto wide = std::ranges::find(kWords, o[0]) - kWords.begin();
+    return by_bytes(std::move(bytes), kind, wide < 8 ? kWords32[static_cast<std::size_t>(wide)] : o[0], value);
+}
+
+// MMX, which MASM knows from 6.12 on: "" for all others.
+std::string mmx(std::string_view mnemonic, const std::vector<std::string_view>& o) {
+    if (mnemonic == "emms") return "    db 0Fh, 77h";
+    const auto is_mm = [](std::string_view s) { return s.starts_with("mm") && number_of_register(s).has_value(); };
+    if (o.size() != 2 || (!is_mm(o[0]) && !is_mm(o[1]))) return {};
+    if (mnemonic == "movq" || mnemonic == "movd") {
+        const bool load = is_mm(o[0]);
+        return by_bytes({0x0F, (load ? 0x6E : 0x7E) + (mnemonic == "movq" ? 1 : 0)}, *number_of_register(o[load ? 0 : 1]), o[load ? 1 : 0]);
+    }
+    if (!is_mm(o[0])) return {};
+    if (std::isdigit(static_cast<unsigned char>(o[1][0])) != 0) {   // a shift by a number
+        static constexpr std::array<std::string_view, 3> kShifts = {"psrl", "psra", "psll"};
+        const auto shift = std::ranges::find(kShifts, mnemonic.substr(0, 4)) - kShifts.begin();
+        const std::size_t size = mnemonic.size() == 5 ? std::string_view("wdq").find(mnemonic[4]) : std::string_view::npos;
+        return shift == 3 || size == std::string_view::npos ? std::string() : by_bytes({0x0F, 0x71 + static_cast<int>(size)}, 2 + 2 * static_cast<int>(shift), o[0], "db " + expression(o[1]));
+    }
+    static constexpr std::array<std::pair<std::string_view, int>, 44> kMmx = {{
+        {"punpcklbw", 0x60}, {"punpcklwd", 0x61}, {"punpckldq", 0x62}, {"packsswb", 0x63}, {"pcmpgtb", 0x64}, {"pcmpgtw", 0x65}, {"pcmpgtd", 0x66},
+        {"packuswb", 0x67},  {"punpckhbw", 0x68}, {"punpckhwd", 0x69}, {"punpckhdq", 0x6A}, {"packssdw", 0x6B}, {"pcmpeqb", 0x74}, {"pcmpeqw", 0x75},
+        {"pcmpeqd", 0x76},   {"psrlw", 0xD1},     {"psrld", 0xD2},     {"psrlq", 0xD3},    {"pmullw", 0xD5},   {"psubusb", 0xD8}, {"psubusw", 0xD9},
+        {"pand", 0xDB},      {"paddusb", 0xDC},   {"paddusw", 0xDD},   {"pandn", 0xDF},    {"psraw", 0xE1},    {"psrad", 0xE2},   {"pmulhw", 0xE5},
+        {"psubsb", 0xE8},    {"psubsw", 0xE9},    {"por", 0xEB},       {"paddsb", 0xEC},   {"paddsw", 0xED},   {"pxor", 0xEF},    {"psllw", 0xF1},
+        {"pslld", 0xF2},     {"psllq", 0xF3},     {"pmaddwd", 0xF5},   {"psubb", 0xF8},    {"psubw", 0xF9},    {"psubd", 0xFA},   {"paddb", 0xFC},
+        {"paddw", 0xFD},     {"paddd", 0xFE},
+    }};
+    const auto known = std::ranges::find(kMmx, mnemonic, &std::pair<std::string_view, int>::first);
+    return known == kMmx.end() ? std::string() : by_bytes({0x0F, known->second}, *number_of_register(o[0]), o[1]);
+}
+
 // Instructions MASM 6.11 does not know or gives no such operands, by bytes in front of one it does: "" for all others.
 std::string by_another(std::string_view mnemonic, const std::vector<std::string_view>& o) {
+    if (std::string bytes = mmx(mnemonic, o); !bytes.empty()) return bytes;
     if ((mnemonic == "aam" || mnemonic == "aad") && o.size() == 1) return std::format("    db {}, {}", mnemonic == "aam" ? "0D4h" : "0D5h", expression(o[0]));   // (a base other than ten)
     if (mnemonic == "salc") return "    db 0D6h";   // (no manual has it; data among the code reads as it)
     if (o.size() != 2) return {};
+    // (MASM wants both operands of one size here, and the bytes say nothing of it)
+    if ((mnemonic == "lsl" || mnemonic == "lar") && o[0].size() == 3 && (o[1].starts_with("word ") || o[1].size() == 2))
+        return std::format("    {} {}, {}", mnemonic, o[0], o[1].size() == 2 ? "e" + std::string(o[1]) : operand(mnemonic, "d" + std::string(o[1])));
     if (mnemonic.starts_with("fcmov") && o[0] == "st0" && o[1].size() == 3 && o[1].starts_with("st") && o[1][2] >= '0' && o[1][2] <= '7') {   // (the Pentium Pro's)
         static constexpr std::array<std::string_view, 8> kWhen = {"b", "e", "be", "u", "nb", "ne", "nbe", "nu"};
         const auto when = std::ranges::find(kWhen, mnemonic.substr(5)) - kWhen.begin();
@@ -624,6 +770,7 @@ std::string masm_line(std::string_view line) {
     if (mnemonic == "org") return out + "org " + expression(rest);
     if (mnemonic == "int3") return out + "int 3";
     if (mnemonic.ends_with("_")) mnemonic.remove_suffix(1);   // (`mov_ eax, ecx`: the way round Microsoft's tools write it, which is MASM's own)
+    else if (const std::string bytes = as_said(mnemonic, operands_of(rest)); !bytes.empty() && text::trim(out).empty()) return bytes;
     if (const std::string other = by_another(mnemonic, operands_of(rest)); !other.empty()) return other;
     std::vector<std::string> operands;
     for (const std::string_view o : operands_of(rest)) operands.push_back(operand(mnemonic, o));
@@ -1000,10 +1147,16 @@ std::string c_name(std::string_view symbol) {
 struct Data {
     std::string text, description;
 };
-Data data_for(std::string_view source, const formats::pe::Image& original, const std::set<std::string>& used, bool has_int64) {
+Data data_for(std::string_view source, const formats::pe::Image& original, const std::set<std::string>& used, bool has_int64, std::string_view header) {
     std::string whole = c_text(source, has_int64);
     whole = text::replace_all(text::replace_all(whole, " __based(__segname(\"CODEBREAKER_SHARED\"))", ""), " __based(__segname(\"_CODE\"))", "");
     whole = text::replace_all(whole, "(void *)sub_", "(void *)&sub_");   // (one whose convention cannot be said is an object of no known type to these compilers)
+    constexpr std::string_view kUnsaid = "extern struct codebreaker_unsaid ";
+    for (const std::string_view line : text::lines(header))
+        if (line.starts_with(kUnsaid) && line.ends_with(";") && !line.substr(kUnsaid.size()).starts_with("sub_")) {
+            const std::string name(line.substr(kUnsaid.size(), line.size() - kUnsaid.size() - 1));
+            whole = replaced(whole, "(void *)" + name, "(void *)&" + name);
+        }
     Data out;
     std::vector<std::string> parts;
     for (std::size_t from = 0; from < whole.size();) {
@@ -1187,7 +1340,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     for (const auto& [name, i] : import_names.by_name) import_c_names.insert(name);
     const std::string header = internal::read_text_lossy(from / "m.h");
     const std::map<std::string, Convention> conventions = conventions_of(header);
-    fs::write_text(folder / "m.h", header_for(header, import_c_names, tools.has_int64));
+    const std::string their_header = header_for(header, import_c_names, tools.has_int64);
+    fs::write_text(folder / "m.h", their_header);
 
     // ---- what is to be made, each with its place in the original
     std::map<std::string, std::uint64_t> exported;
@@ -1234,9 +1388,20 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         order.emplace_back(last, items.size());
         items.push_back({"entry", "", std::nullopt, true, false, false, {}, {}});
     }
-    if (lines.files.contains("front")) made.problems.emplace_back("a module that begins with a table another module reads by number is not built here yet");
     std::vector<Piece> pieces;
     if (stdfs::is_regular_file(from / "asm.asm", ec)) pieces = pieces_of(internal::read_text_lossy(from / "asm.asm"));
+    // A table at the module's very beginning, which another module reads by number (KRNL386 KERNEL32's): the piece that is linked first.
+    const bool front = lines.files.contains("front");
+    if (front) {
+        std::string table = internal::read_text_lossy(from / "front.asm");
+        const std::size_t segment = table.find("segment ");
+        const std::size_t body = segment == std::string::npos ? segment : table.find('\n', segment);
+        if (body == std::string::npos || original.sections().empty()) throw Error(std::format("{}: the table at its beginning has no source", b.name));
+        table.insert(body + 1, "global _codebreaker_front\n_codebreaker_front:\n");
+        std::vector<Piece> first = pieces_of(table);
+        first.front().address = base + original.sections().front().virtual_address;
+        pieces.insert(pieces.begin(), std::make_move_iterator(first.begin()), std::make_move_iterator(first.end()));
+    }
     const std::size_t first_piece = items.size();
     last = 0;
     for (std::size_t n = 0; n < pieces.size(); ++n) {
@@ -1244,7 +1409,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         i.stem = std::format("a{:04}", n);
         if (pieces[n].address && *pieces[n].address >= base) i.place = *pieces[n].address - base;
         last = i.place.value_or(last);
-        order.emplace_back(last, items.size());
+        if (n == 0 && front) order.emplace(order.begin(), 0, items.size());
+        else order.emplace_back(last, items.size());
         items.push_back(std::move(i));
     }
     std::ranges::stable_sort(order, {}, &std::pair<std::uint64_t, std::size_t>::first);
@@ -1287,7 +1453,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         for (const std::string& l : p.lines)
             for (const std::string& symbol : symbols_of(without_comment(l)))
                 if (symbol.starts_with("_codebreaker_")) used.insert(symbol);
-    Data data = data_for(internal::read_text_lossy(from / "data.c"), original, used, tools.has_int64);
+    Data data = data_for(internal::read_text_lossy(from / "data.c"), original, used, tools.has_int64, their_header);
     if (wanted.contains("__fltused")) data.text += "\nint _fltused = 0x9875;\n";   // (the C library's sign that floating point is used)
     fs::write_text(folder / "data.c", data.text);
     if (const Ran r = run(tools.compiler / "CL.EXE", {"-nologo", "-c", "-W1", "-Gz", "-DCODEBREAKER_DATA", "data.c"}, folder, tools); r.ok) note_symbols(fs::read_file(folder / "data.obj"));
