@@ -1,4 +1,4 @@
-/* switches: /AM /G2s /Oxs; /AS /G0s /Ox; /AL /G3s /Oxs; /AC /G2s /Ox; /AH /G2s /Oxs; /AMw /G2s /Oxs; /AT /G2s /Oxs; /AM /G2s /Oxs /Gt4 */
+/* switches: /AM /G2s /Oxs; /AS /G0s /Ox; /AL /G3s /Oxs; /AC /G2s /Ox; /AH /G2s /Oxs; /AMw /G2s /Oxs; /AT /G2s /Oxs; /AM /G2s /Oxs /Gt4; /AM /G2s /Od; /AL /G0s /Od */
 /* Static variables of functions, with and without a first value, in blocks within blocks, of the same name, and of every size. */
 unsigned results[60]; int n; void _far put(unsigned v) { results[n++] = v; }
 struct pair { int a, b; };

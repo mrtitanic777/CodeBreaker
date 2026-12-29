@@ -166,6 +166,7 @@ writes; it has not been read. The tree is walked once, statement by statement. V
 registers until something else needs those, and then in new words of the frame, so it never runs out of registers. `quick_order.cpp` puts the test of a loop at its
 bottom; the front end gives each switch a label at its end, where its tests stand, and a jump past each `else`. `quick_frame.cpp` makes the frame, the entry and the
 exit and, for the 80386 alone, goes over the code once more. The machine code is written by the encoder of the other generator.
+What it refuses (floating point, entries for Windows, calls with rules of their own) the adapter makes as with optimization: right, but not Microsoft's bytes.
 
 Not as Microsoft's:
 

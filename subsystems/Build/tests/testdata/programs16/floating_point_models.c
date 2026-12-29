@@ -1,4 +1,4 @@
-/* switches: /AS /G2s /Oxs /Op; /AC /G0s /Ox /Op; /AL /G3s /Oxs /Op; /AH /G2s /Oxs /Op; /AMw /G2s /Oxs /Op; /AM /G2s /Oxs /FPi87 /Op */
+/* switches: /AS /G2s /Oxs /Op; /AC /G0s /Ox /Op; /AL /G3s /Oxs /Op; /AH /G2s /Oxs /Op; /AMw /G2s /Oxs /Op; /AM /G2s /Oxs /FPi87 /Op; /AM /G2s /Od /Op */
 /* Floating point under every model: places, arguments, results, conversions, comparisons, calls between. */
 unsigned results[200]; int n; void _far put(unsigned v) { results[n++] = v; } void _far putd(double v) { unsigned _far *p = (unsigned _far *)&v; put(p[3]); put(p[2]); put(p[1]); }
 struct shape { int kind; float w; double h; long double d; } shapes[3] = { { 1, 1.5f, 2.25, 4.0L }, { 2, -3.0f, 0.1, 100.0L }, { 3, 1e10f, 1e-10, -7.5L } }; float _far far_f[3]; double _huge big[4];
