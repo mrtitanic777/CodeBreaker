@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen16/allocate.hpp"
+#include "build/codegen16/gaps.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -1310,44 +1311,6 @@ void place_clears(std::vector<Ins>& code) {
     }
 }
 
-// The order that keeps the processor from waiting for a register memory is reached through: a number is put in another register meanwhile, and AX
-// is made 0 just before that is needed.
-void fill_gaps(std::vector<Ins>& code) {
-    const auto at = [&](std::size_t n) { return code.begin() + static_cast<std::ptrdiff_t>(n); };
-    const auto memory = [](const Ins& ins) -> const Operand* { return ins.a.is_memory() ? &ins.a : ins.b.is_memory() ? &ins.b : nullptr; };
-    // (two registers and no number beside them)
-    const auto is_pair = [](const Operand& m) { return m.base != kNoReg && m.index != kNoReg && m.value == 0 && m.symbol == 0 && m.local < 0; };
-    const auto is_zero = [](const Ins& ins) { return ins.op == Mop::Xor && ins.size == 2 && ins.a.is_register() && ins.a == ins.b; };
-    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
-        if (!is_zero(code[i]) || code[i].a.reg != AX) continue;
-        std::size_t use = i + 1;
-        while (use < code.size() && (code[use].op == Mop::Mov || code[use].op == Mop::Les) && !touches(code[use], AX)) ++use;
-        if (use == code.size() || code[use].op != Mop::Mov || !touches(code[use], AX)) continue;
-        if (const Operand* m = memory(code[use]); m && m->segment == ES && !is_pair(*m))
-            while (use > i + 1 && code[use - 1].a.is_register() && (code[use - 1].op == Mop::Les || code[use - 1].a.reg == ES || code[use - 1].a.reg == m->base)) --use;
-        std::rotate(at(i), at(i + 1), at(use));
-    }
-    for (std::size_t i = 0; i + 2 < code.size(); ++i) {
-        const Ins &load = code[i], &user = code[i + 1], &number = code[i + 2];
-        const bool doubles = load.op == Mop::Add && load.size == 2 && load.a.is_register() && load.b == load.a;
-        if (!doubles && ((load.op != Mop::Mov && load.op != Mop::Les) || !load.a.is_register() || !load.b.is_memory())) continue;
-        const Operand* m = memory(user);
-        if (!m || is_pair(*m) || (m->base != load.a.reg && m->index != load.a.reg) || (user.op != Mop::Mov && !is_arithmetic(user.op) && user.op != Mop::Inc && user.op != Mop::Dec)) continue;
-        if (user.op == Mop::Adc || user.op == Mop::Sbb || number.a.reg >= kFirstVirtual) continue;
-        if (!is_zero(number) && !(number.op == Mop::Mov && number.size == 2 && number.a.is_register() && number.b.is_constant())) continue;
-        if (touches(user, number.a.reg) || touches(load, number.a.reg)) continue;
-        // (the number a division is by stays beside it)
-        const auto next = std::find_if(at(i + 3), code.end(), [&](const Ins& ins) { return touches(ins, number.a.reg) || ins.op == Mop::Label; });
-        if (next != code.end() && (next->op == Mop::Idiv || next->op == Mop::Div)) continue;
-        if (i + 3 < code.size() && code[i + 3].op == Mop::Cwd) {   // (they no longer stand together)
-            if (number.a.reg != AX) continue;
-            const Operand dx = in(DX);
-            code[i + 3] = !is_zero(number) && number.b.value < 0 ? make(Mop::Mov, 2, dx, immediate(-1)) : make(Mop::Xor, 2, dx, dx);
-        }
-        std::swap(code[i + 1], code[i + 2]);
-    }
-}
-
 // What is done last on two ways that meet, when it is the same: there once, where they meet.
 void share_tails(Body& body) {
     std::vector<Ins>& code = body.code;
@@ -1702,7 +1665,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     }
     code = std::move(out);
     place_clears(code);
-    fill_gaps(code);
+    fill_gaps(code, body.labels);
 }
 
 }  // namespace cb::build::codegen16

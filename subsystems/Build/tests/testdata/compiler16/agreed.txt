@@ -761,6 +761,7 @@ compares.c	/AM /G2sw /Ox	w3
 compares.c	/AM /G2sw /Ox	w4
 compares.c	/AM /G2sw /Ox	w5
 compares.c	/AM /G2sw /Ox	w6
+compares.c	/AM /G2sw /Ox	w7
 compares.c	/AM /G2sw /Ox	w8
 compares.c	/AM /G2sw /Ox	w9
 compares.c	/AM /G2sw /Ox	x1
@@ -1660,6 +1661,7 @@ fastcall_far.c	/AM /G2s /Oxs	a4
 fastcall_far.c	/AM /G2s /Oxs	a5
 fastcall_far.c	/AM /G2s /Oxs	a6
 fastcall_far.c	/AM /G2s /Oxs	a7
+fastcall_far.c	/AM /G2s /Oxs	a8
 fastcall_far.c	/AM /G2s /Oxs	b1
 fastcall_far.c	/AM /G2s /Oxs	b2
 fastcall_far.c	/AL /G2s /Oxs	a1
@@ -1668,6 +1670,7 @@ fastcall_far.c	/AL /G2s /Oxs	a4
 fastcall_far.c	/AL /G2s /Oxs	a5
 fastcall_far.c	/AL /G2s /Oxs	a6
 fastcall_far.c	/AL /G2s /Oxs	a7
+fastcall_far.c	/AL /G2s /Oxs	a8
 fastcall_far.c	/AL /G2s /Oxs	b1
 fastcall_far.c	/AL /G2s /Oxs	b2
 fastcall_functions.c	/AM /G2sw /Ox	k2
@@ -1917,12 +1920,14 @@ fields_and_more_bytes.c	/AM /G2s /Oxs	c6
 fields_and_more_bytes.c	/AM /G2s /Oxs	c7
 fields_and_more_bytes.c	/AM /G2s /Oxs	c8
 fields_and_more_bytes.c	/AM /G2s /Oxs	c9
+fields_and_more_bytes.c	/AM /G2s /Oxs	d1
 fields_and_more_bytes.c	/AM /G2s /Oxs	d2
 fields_and_more_bytes.c	/AM /G2s /Oxs	d3
 fields_and_more_bytes.c	/AM /G2s /Oxs	d4
 filled_gaps.c	/AM /G2s /Oxs	a1
 filled_gaps.c	/AM /G2s /Oxs	a2
 filled_gaps.c	/AM /G2s /Oxs	a3
+filled_gaps.c	/AM /G2s /Oxs	a5
 filled_gaps.c	/AM /G2s /Oxs	a6
 filled_gaps.c	/AM /G2s /Oxs	a7
 filled_gaps.c	/AM /G2s /Oxs	a8
@@ -2350,7 +2355,9 @@ kept_by_calls.c	/AM /G2s /Oxs	i_spc
 kept_by_calls.c	/AM /G2s /Oxs	i_spp
 kept_by_calls.c	/AM /G2s /Oxs	i_a
 kept_by_calls.c	/AM /G2s /Oxs	i_aa
+kept_by_calls.c	/AM /G2s /Oxs	i_aax
 kept_by_calls.c	/AM /G2s /Oxs	i_aac
+kept_by_calls.c	/AM /G2s /Oxs	i_axc
 kept_by_calls.c	/AM /G2s /Oxs	i_ac
 kept_by_calls.c	/AM /G2s /Oxs	i_acs
 kept_by_calls.c	/AM /G2s /Oxs	i_acx
@@ -2372,6 +2379,7 @@ kept_by_calls.c	/AM /G2s /Oxs	i_csp
 kept_by_calls.c	/AM /G2s /Oxs	i_ca
 kept_by_calls.c	/AM /G2s /Oxs	i_cas
 kept_by_calls.c	/AM /G2s /Oxs	i_caa
+kept_by_calls.c	/AM /G2s /Oxs	i_cax
 kept_by_calls.c	/AM /G2s /Oxs	i_cac
 kept_by_calls.c	/AM /G2s /Oxs	i_cap
 kept_by_calls.c	/AM /G2s /Oxs	i_cx
@@ -2398,6 +2406,7 @@ kept_by_calls.c	/AM /G2s /Oxs	i_psp
 kept_by_calls.c	/AM /G2s /Oxs	i_pa
 kept_by_calls.c	/AM /G2s /Oxs	i_pas
 kept_by_calls.c	/AM /G2s /Oxs	i_paa
+kept_by_calls.c	/AM /G2s /Oxs	i_pax
 kept_by_calls.c	/AM /G2s /Oxs	i_pac
 kept_by_calls.c	/AM /G2s /Oxs	i_pap
 kept_by_calls.c	/AM /G2s /Oxs	i_px
@@ -5020,6 +5029,7 @@ longs_and_records_386.c	/AS /G3sw /Ox	e2
 longs_and_records_386.c	/AS /G3sw /Ox	e3
 longs_and_records_386.c	/AS /G3sw /Ox	e4
 longs_and_records_386.c	/AS /G3sw /Ox	e5
+longs_and_records_386.c	/AS /G3sw /Ox	e9
 longs_and_records_386.c	/AS /G3sw /Ox	h1
 longs_and_records_386.c	/AS /G3sw /Ox	h2
 longs_and_records_386.c	/AS /G3sw /Ox	h7
@@ -5341,6 +5351,7 @@ longs_by_routine_386.c	/AS /G3sw /Ox	k7
 longs_by_routine_386.c	/AS /G3sw /Ox	k8
 longs_by_routine_386.c	/AS /G3sw /Ox	k9
 longs_by_routine_386.c	/AS /G3sw /Ox	l2
+longs_by_routine_386.c	/AS /G3sw /Ox	l3
 longs_by_routine_386.c	/AS /G3sw /Ox	l4
 longs_by_routine_386.c	/AS /G3sw /Ox	l5
 longs_by_routine_386.c	/AS /G3sw /Ox	l6
@@ -5609,6 +5620,7 @@ longs_copied_386.c	/AM /G3s /Oxs	b4
 longs_copied_386.c	/AM /G3s /Oxs	b5
 longs_copied_386.c	/AM /G3s /Oxs	b6
 longs_copied_386.c	/AM /G3s /Oxs	b7
+longs_copied_386.c	/AM /G3s /Oxs	b8
 longs_copied_386.c	/AM /G3s /Oxs	b9
 longs_copied_386.c	/AM /G3s /Oxs	c2
 longs_copied_386.c	/AM /G3s /Oxs	c4
@@ -5646,6 +5658,7 @@ longs_copied_386.c	/AM /G3s /Ox	b4
 longs_copied_386.c	/AM /G3s /Ox	b5
 longs_copied_386.c	/AM /G3s /Ox	b6
 longs_copied_386.c	/AM /G3s /Ox	b7
+longs_copied_386.c	/AM /G3s /Ox	b8
 longs_copied_386.c	/AM /G3s /Ox	b9
 longs_copied_386.c	/AM /G3s /Ox	c2
 longs_copied_386.c	/AM /G3s /Ox	c4
@@ -5721,6 +5734,8 @@ longs_copied_386.c	/AS /G3sw /Ox	b4
 longs_copied_386.c	/AS /G3sw /Ox	b5
 longs_copied_386.c	/AS /G3sw /Ox	b6
 longs_copied_386.c	/AS /G3sw /Ox	b7
+longs_copied_386.c	/AS /G3sw /Ox	b8
+longs_copied_386.c	/AS /G3sw /Ox	b9
 longs_copied_386.c	/AS /G3sw /Ox	c2
 longs_copied_386.c	/AS /G3sw /Ox	c4
 longs_copied_386.c	/AS /G3sw /Ox	c5
@@ -5742,6 +5757,7 @@ longs_copied_386.c	/AS /G3sw /Ox	e6
 longs_copied_386.c	/AS /G3sw /Ox	e7
 longs_copied_386.c	/AS /G3sw /Ox	e8
 longs_copied_386.c	/AS /G3sw /Ox	e9
+longs_joined_386.c	/AM /G3s /Oxs	a1
 longs_joined_386.c	/AM /G3s /Oxs	a2
 longs_joined_386.c	/AM /G3s /Oxs	a4
 longs_joined_386.c	/AM /G3s /Oxs	a5
@@ -5762,6 +5778,7 @@ longs_joined_386.c	/AM /G3s /Oxs	c1
 longs_joined_386.c	/AM /G3s /Oxs	c2
 longs_joined_386.c	/AM /G3s /Oxs	c3
 longs_joined_386.c	/AM /G3s /Oxs	c4
+longs_joined_386.c	/AM /G3s /Oxs	c6
 longs_joined_386.c	/AM /G3s /Oxs	d1
 longs_joined_386.c	/AM /G3s /Oxs	d2
 longs_joined_386.c	/AM /G3s /Oxs	d3
@@ -5782,9 +5799,11 @@ longs_joined_386.c	/AM /G3s /Oxs	h5
 longs_joined_386.c	/AM /G3s /Oxs	h6
 longs_joined_386.c	/AM /G3s /Oxs	h7
 longs_joined_386.c	/AM /G3s /Oxs	h8
+longs_joined_386.c	/AM /G3s /Oxs	h9
 longs_joined_386.c	/AM /G3s /Oxs	k2
 longs_joined_386.c	/AM /G3s /Oxs	k5
 longs_joined_386.c	/AM /G3s /Oxs	k6
+longs_joined_386.c	/AM /G3s /Ox	a1
 longs_joined_386.c	/AM /G3s /Ox	a2
 longs_joined_386.c	/AM /G3s /Ox	a4
 longs_joined_386.c	/AM /G3s /Ox	a5
@@ -5805,6 +5824,7 @@ longs_joined_386.c	/AM /G3s /Ox	c1
 longs_joined_386.c	/AM /G3s /Ox	c2
 longs_joined_386.c	/AM /G3s /Ox	c3
 longs_joined_386.c	/AM /G3s /Ox	c4
+longs_joined_386.c	/AM /G3s /Ox	c6
 longs_joined_386.c	/AM /G3s /Ox	d1
 longs_joined_386.c	/AM /G3s /Ox	d2
 longs_joined_386.c	/AM /G3s /Ox	d3
@@ -5824,6 +5844,7 @@ longs_joined_386.c	/AM /G3s /Ox	h4
 longs_joined_386.c	/AM /G3s /Ox	h5
 longs_joined_386.c	/AM /G3s /Ox	h6
 longs_joined_386.c	/AM /G3s /Ox	h7
+longs_joined_386.c	/AM /G3s /Ox	h9
 longs_joined_386.c	/AM /G3s /Ox	k2
 longs_joined_386.c	/AM /G3s /Ox	k5
 longs_joined_386.c	/AM /G3s /Ox	k6
@@ -5867,9 +5888,11 @@ longs_joined_386.c	/AL /G3s /Oxs	h5
 longs_joined_386.c	/AL /G3s /Oxs	h6
 longs_joined_386.c	/AL /G3s /Oxs	h7
 longs_joined_386.c	/AL /G3s /Oxs	h8
+longs_joined_386.c	/AL /G3s /Oxs	h9
 longs_joined_386.c	/AL /G3s /Oxs	k2
 longs_joined_386.c	/AL /G3s /Oxs	k5
 longs_joined_386.c	/AL /G3s /Oxs	k6
+longs_joined_386.c	/AS /G3sw /Ox	a1
 longs_joined_386.c	/AS /G3sw /Ox	a2
 longs_joined_386.c	/AS /G3sw /Ox	a4
 longs_joined_386.c	/AS /G3sw /Ox	a5
@@ -5890,6 +5913,7 @@ longs_joined_386.c	/AS /G3sw /Ox	c1
 longs_joined_386.c	/AS /G3sw /Ox	c2
 longs_joined_386.c	/AS /G3sw /Ox	c3
 longs_joined_386.c	/AS /G3sw /Ox	c4
+longs_joined_386.c	/AS /G3sw /Ox	c6
 longs_joined_386.c	/AS /G3sw /Ox	d1
 longs_joined_386.c	/AS /G3sw /Ox	d2
 longs_joined_386.c	/AS /G3sw /Ox	d3
@@ -5908,6 +5932,7 @@ longs_joined_386.c	/AS /G3sw /Ox	h4
 longs_joined_386.c	/AS /G3sw /Ox	h5
 longs_joined_386.c	/AS /G3sw /Ox	h6
 longs_joined_386.c	/AS /G3sw /Ox	h7
+longs_joined_386.c	/AS /G3sw /Ox	h9
 longs_joined_386.c	/AS /G3sw /Ox	k2
 longs_joined_386.c	/AS /G3sw /Ox	k5
 longs_joined_386.c	/AS /G3sw /Ox	k6
@@ -7673,6 +7698,7 @@ numbers_stored.c	/AM /G3s /Oxs	k4
 numbers_stored.c	/AM /G3s /Oxs	k5
 numbers_stored.c	/AM /G3s /Oxs	k6
 numbers_stored.c	/AM /G3s /Oxs	k7
+numbers_stored.c	/AM /G3s /Oxs	k8
 numbers_stored.c	/AM /G3s /Oxs	k9
 numbers_stored.c	/AM /G3s /Oxs	m1
 numbers_stored.c	/AM /G3s /Oxs	m2
@@ -7723,6 +7749,7 @@ numbers_stored.c	/AM /G3s /Ox	k4
 numbers_stored.c	/AM /G3s /Ox	k5
 numbers_stored.c	/AM /G3s /Ox	k6
 numbers_stored.c	/AM /G3s /Ox	k7
+numbers_stored.c	/AM /G3s /Ox	k8
 numbers_stored.c	/AM /G3s /Ox	k9
 numbers_stored.c	/AM /G3s /Ox	m1
 numbers_stored.c	/AM /G3s /Ox	m2
@@ -7773,6 +7800,7 @@ numbers_stored.c	/AM /G2s /Oxs	k4
 numbers_stored.c	/AM /G2s /Oxs	k5
 numbers_stored.c	/AM /G2s /Oxs	k6
 numbers_stored.c	/AM /G2s /Oxs	k7
+numbers_stored.c	/AM /G2s /Oxs	k8
 numbers_stored.c	/AM /G2s /Oxs	k9
 numbers_stored.c	/AM /G2s /Oxs	m1
 numbers_stored.c	/AM /G2s /Oxs	m2
@@ -7900,6 +7928,7 @@ pointers_to_bytes.c	/AM /G2s /Oxs	a3
 pointers_to_bytes.c	/AM /G2s /Oxs	a5
 pointers_to_bytes.c	/AM /G2s /Oxs	a6
 pointers_to_bytes.c	/AM /G2s /Oxs	a7
+pointers_to_bytes.c	/AM /G2s /Oxs	a8
 pointers_to_bytes.c	/AM /G2s /Oxs	a9
 pointers_to_bytes.c	/AM /G2s /Oxs	b1
 pointers_to_bytes.c	/AM /G2s /Oxs	b2
@@ -8103,6 +8132,8 @@ products_by_numbers.c	/AM /G2s /Ox	a9
 products_by_numbers.c	/AM /G2s /Ox	b1
 products_by_numbers.c	/AM /G2s /Ox	b2
 products_by_numbers.c	/AM /G2s /Ox	b3
+products_by_numbers.c	/AM /G2s /Ox	b5
+products_by_numbers.c	/AM /G2s /Ox	b6
 products_by_numbers.c	/AM /G2s /Ox	b7
 products_by_numbers.c	/AM /G2s /Ox	b8
 products_by_numbers.c	/AM /G2s /Ox	c1
@@ -8175,6 +8206,8 @@ products_by_numbers.c	/AM /G3s /Ox	a9
 products_by_numbers.c	/AM /G3s /Ox	b1
 products_by_numbers.c	/AM /G3s /Ox	b2
 products_by_numbers.c	/AM /G3s /Ox	b3
+products_by_numbers.c	/AM /G3s /Ox	b5
+products_by_numbers.c	/AM /G3s /Ox	b6
 products_by_numbers.c	/AM /G3s /Ox	b7
 products_by_numbers.c	/AM /G3s /Ox	b8
 products_by_numbers.c	/AM /G3s /Ox	c1
@@ -8679,6 +8712,8 @@ quotients_and_sums.c	/AM /G2s /Ox	c7
 quotients_and_sums.c	/AM /G2s /Ox	c8
 quotients_and_sums.c	/AM /G2s /Ox	c9
 quotients_and_sums.c	/AM /G2s /Ox	d1
+quotients_and_sums.c	/AM /G2s /Ox	d2
+quotients_and_sums.c	/AM /G2s /Ox	d3
 quotients_and_sums.c	/AM /G2s /Ox	d4
 quotients_and_sums.c	/AM /G2s /Ox	d5
 quotients_and_sums.c	/AM /G2s /Ox	d6
