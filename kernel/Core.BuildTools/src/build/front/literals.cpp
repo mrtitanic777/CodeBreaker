@@ -79,7 +79,7 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
     }
     if (is_hex && i == first) return wrong(unit, at, 2153, "hex constants must have at least one hex digit");
     const Suffix suffix = read_suffix(text.substr(i));
-    if (suffix.is_wrong) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
+    if (suffix.is_wrong || (unit.target.is_16() && text.substr(i).find_first_of("iI") != std::string_view::npos)) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
     if (too_big || (value > UINT32_MAX && suffix.bits != 64)) return wrong(unit, at, 2177, "constant too big");
 
     Number n;

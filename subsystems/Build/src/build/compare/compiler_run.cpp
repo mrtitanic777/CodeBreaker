@@ -1258,9 +1258,16 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         };
         if (!microsoft.empty()) {
             std::vector<std::pair<std::string, RunResult>> made;
+            const std::string before = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
             for (const std::string& switches : all) {
                 made.emplace_back(switches, run(switches, MadeBy::Microsoft));
-                if (!made.back().second.failed.empty()) said[n].push_back(name + " " + switches + ": Microsoft's: " + made.back().second.failed);
+                RunResult& judged = made.back().second;
+                if (judged.failed.empty()) continue;
+                // (a judge that cannot make the program, for want of a library, says nothing about what is recorded)
+                std::optional<std::vector<std::uint16_t>> kept = results_in(before, switches);
+                const bool is_kept = kept && !kept->empty();
+                said[n].push_back(std::format("{} {}: Microsoft's: {}{}", name, switches, judged.failed, is_kept ? "; its record is kept as it was" : ""));
+                if (is_kept) judged.results = std::move(*kept);
             }
             fs::write_text(record, results_text(made));
         }
