@@ -43,8 +43,9 @@ struct RegisterPlaces {
     std::vector<int> words;
     bool upper_half = false;
 };
-// The place in `set` for a value of `size` bytes; none: it has no room there. Throws std::invalid_argument when the set leaves a choice.
-std::optional<RegisterPlaces> place_in_registers(RegisterSet set, int size);
+// The place in `set` for a value of `size` bytes, beside what `used` holds, which it is added to; none: it has no room there. Of several the first in
+// Open Watcom's order. Of 4 bytes only a pointer (`is_pointer`) has its upper half in a segment's register; 8 bytes are a floating number's.
+std::optional<RegisterPlaces> place_in_registers(RegisterSet set, int size, bool is_pointer, RegisterSet& used);
 
 struct CallRules {
     std::string name_pattern;                           // `_*`: the name in the object file, * being the one in C; empty: as its convention has it

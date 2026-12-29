@@ -153,13 +153,22 @@ private:
     struct Convention {
         bool callee_pops = false;
         bool fastcall = false;      // the first two arguments of 4 bytes and less in ECX and EDX
+        bool of_object = false;     // the first argument in ECX, when it is an integer: `parm [ecx] value [eax]`, as rebuilt modules have methods
+        int in_registers() const { return( fastcall ? 2 : of_object ? 1 : 0 ); }
     };
+    bool comes_in_eax( SYM_HANDLE handle )
+    {
+        const TYPEPTR typ = function_type( handle );
+        if( typ == NULL ) return( false );
+        const Type type = type_of( typ->object );
+        return( type == Type::Void || own::size_of( type ) <= 4 );
+    }
     Convention convention_of( SYM_HANDLE handle )
     {
         const auto cclass = static_cast<call_class>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS ) ) );
         const auto target = static_cast<call_class_target>( reinterpret_cast<pointer_uint>( FEAuxInfo( front_, handle, FEINF_CALL_CLASS_TARGET ) ) );
         if( target & ( FECALL_X86_INTERRUPT | FECALL_X86_GROW_STACK | FECALL_X86_TOUCH_STACK | FECALL_X86_PROLOG_HOOKS | FECALL_X86_EPILOG_HOOKS | FECALL_X86_THUNK_PROLOG
-          | FECALL_X86_EMIT_FUNCTION_NAME | FECALL_X86_FAR_CALL | FECALL_X86_LOAD_DS_ON_ENTRY | FECALL_X86_SPECIAL_RETURN | FECALL_X86_FAR16_CALL ) ) throw NotTaken( "a convention of its own" );
+          | FECALL_X86_EMIT_FUNCTION_NAME | FECALL_X86_FAR_CALL | FECALL_X86_LOAD_DS_ON_ENTRY | FECALL_X86_FAR16_CALL ) ) throw NotTaken( "a convention of its own" );
         if( cclass & ( FECALL_GEN_MAKE_CALL_INLINE | FECALL_GEN_PARMS_BY_ADDRESS | FECALL_GEN_SETJMP_KLUGE | FECALL_GEN_REVERSE_PARMS ) ) throw NotTaken( "a call of another kind" );
         SYM_ENTRY sym;
         const aux_info* inf = FindInfo( front_, &sym, handle );
@@ -167,14 +176,16 @@ private:
         const bool caller_pops = ( cclass & FECALL_GEN_CALLER_POPS ) != 0;
         const bool of_fastcall = inf == &FastcallInfo( front_ ) || ( inf == &DefaultInfo( front_ ) && front_.callinfo.DftCallConv == &FastcallInfo( front_ ) );
         const bool fastcall = of_fastcall && !VarFunc( front_, &sym );
-        if( !of_fastcall && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
+        const bool of_object = !of_fastcall && inf->parms != NULL && HW_CEqual( inf->parms[0], HW_ECX ) && HW_CEqual( inf->parms[1], HW_EMPTY ) && !VarFunc( front_, &sym );
+        if( !of_fastcall && !of_object && inf->parms != CdeclInfo( front_ ).parms ) throw NotTaken( "arguments in registers" );
+        if( ( target & FECALL_X86_SPECIAL_RETURN ) && ( !HW_CEqual( inf->returns, HW_EAX ) || !comes_in_eax( handle ) ) ) throw NotTaken( "a result of its own" );
         if( !HW_CSubset( inf->save, HW_EBX ) || !HW_CSubset( inf->save, HW_ESI ) || !HW_CSubset( inf->save, HW_EDI ) || !HW_CSubset( inf->save, HW_EBP ) )
             throw NotTaken( "a function that keeps fewer registers" );
         if( !HW_CSubset( inf->save, HW_ESP ) ) throw NotTaken( "a function that leaves ESP elsewhere" );
         if( handle == function_ && ( HW_COvlap( inf->save, HW_EAX ) || HW_COvlap( inf->save, HW_ECX ) || HW_COvlap( inf->save, HW_EDX ) ) ) throw NotTaken( "a function that keeps more registers" );
         if( HW_CSubset( inf->save, HW_SS ) && ( !HW_CSubset( inf->save, HW_DS ) || !HW_CSubset( inf->save, HW_ES ) ) ) throw NotTaken( "a function that leaves another segment" );
         if( target & ( FECALL_X86_NO_8087_RETURNS | FECALL_X86_NO_FLOAT_REG_RETURNS ) ) throw NotTaken( "a float in registers of its own" );
-        return( Convention{ !caller_pops, fastcall } );
+        return( Convention{ !caller_pops, fastcall, of_object } );
     }
 
     void about_the_function()
@@ -189,6 +200,7 @@ private:
         const Convention convention = convention_of( function_ );
         f_.processor = 4;
         f_.favour_size = ( front_.cvars.TargetSwitches & CGSW_X86_MSVC_SIZE ) != 0;
+        f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;      // (-oh)
         int at = 0, in_registers = 0;
         for( SYM_HANDLE h = sym.u.func.parms; h != SYM_NULL; ) {
             SYM_ENTRY p;
@@ -196,7 +208,8 @@ private:
             if( p.sym_type->decl_type == TYP_DOT_DOT_DOT ) break;
             own::Local& l = f_.locals[static_cast<std::size_t>( local( h, p ) )];
             l.parameter = true;
-            if( convention.fastcall && !l.is_record && in_registers < 2 ) l.passed = in_registers++ == 0 ? kECX : kEDX;
+            const bool is_first = at == 0;      // (of a method the first parameter, or none)
+            if( !l.is_record && in_registers < convention.in_registers() && ( convention.fastcall || ( is_first && l.size <= 4 ) ) ) l.passed = in_registers++ == 0 ? kECX : kEDX;
             else {
                 l.offset = at;
                 at += ( l.size + 3 ) & ~3;
@@ -506,8 +519,8 @@ private:
         widen( n->arguments, prototype, ( callee.flags & SYM_OLD_STYLE_FUNC ) != 0 );
         n->callee_pops = convention.callee_pops;
         if( convention.callee_pops && takes_more( prototype ) ) throw NotTaken( "a call with as many arguments as are given" );
-        if( convention.fastcall )
-            for( std::size_t i = 0; i < n->arguments.size(); ++i ) n->registers.push_back( i == 0 ? kECX : i == 1 ? kEDX : -1 );
+        if( convention.in_registers() != 0 )
+            for( int i = 0; i < static_cast<int>( n->arguments.size() ); ++i ) n->registers.push_back( i >= convention.in_registers() ? -1 : i == 0 ? kECX : kEDX );
         if( chain->op.opr == OPR_FUNCNAME ) {
             if( IsInLineFunc( front_, called ) ) throw NotTaken( "a call made in place" );
             n->a = f_.make( Op::CodeAddress, Type::U32 );

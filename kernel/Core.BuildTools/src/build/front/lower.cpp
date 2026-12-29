@@ -73,23 +73,15 @@ class NamedRegisters {
 public:
     explicit NamedRegisters(const std::vector<RegisterSet>& sets) : sets_(sets) {}
 
-    std::optional<RegisterPlaces> take(int size) {
-        if (has_half_left_ && size == 1) throw NotTaken("two arguments in one register");
-        while (next_ < sets_.size()) {
-            const RegisterSet set = sets_[next_++];
-            auto places = placed(set, size);
-            if (!places) continue;
-            has_half_left_ = size == 1 && set.has(RegisterSet::whole(places->words[0]));
-            return places;
-        }
+    // (one set may have room for several)
+    std::optional<RegisterPlaces> take(int size, bool is_pointer) {
+        for (; next_ < sets_.size(); ++next_)
+            if (auto places = place_in_registers(sets_[next_], size, is_pointer, used_)) return places;
         return std::nullopt;
     }
-    static std::optional<RegisterPlaces> placed(RegisterSet set, int size) {
-        try {
-            return place_in_registers(set, size);
-        } catch (const std::invalid_argument& e) {
-            throw NotTaken(e.what());
-        }
+    static std::optional<RegisterPlaces> placed(RegisterSet set, int size, bool is_pointer) {
+        RegisterSet used;
+        return place_in_registers(set, size, is_pointer, used);
     }
     // Whether the generator passes a value there itself: in one of AX, CX, DX and BX, or in DX:AX.
     static bool is_simple(const RegisterPlaces& p) { return !p.upper_half && (p.words.size() == 1 ? p.words[0] <= RegisterSet::kBX : p.words == std::vector{RegisterSet::kAX, RegisterSet::kDX}); }
@@ -99,7 +91,7 @@ public:
 private:
     const std::vector<RegisterSet>& sets_;
     std::size_t next_ = 0;
-    bool has_half_left_ = false;
+    RegisterSet used_;
 };
 
 // Thrown when a function turns out to have jumps between C and _asm: it is lowered once more, for the quick generator.
@@ -385,8 +377,13 @@ private:
         if (c.rules != nullptr) {
             const RegisterSet changes = c.rules->all_changes();
             RegisterSet result;
-            if (c.rules->result && result_ != Type16::Void) {
-                const auto places = NamedRegisters::placed(*c.rules->result, size_of(result_));
+            if (codegen16::is_float(result_) || result_ == Type16::Void) {
+                // (on the 8087's stack, or none)
+            } else if (!c.rules->result) {
+                result.add(RegisterSet::whole(RegisterSet::kAX));
+                if (size_of(result_) == 4) result.add(RegisterSet::whole(RegisterSet::kDX));
+            } else {
+                const auto places = NamedRegisters::placed(*c.rules->result, size_of(result_), result_ == Type16::Far);
                 if (!places || places->upper_half) throw NotTaken("a result in no register for it");
                 if (!NamedRegisters::is_usual_result(*places)) gives_in(f_, *places);
                 for (const int r : places->words) result.add(RegisterSet::whole(r));
@@ -428,20 +425,17 @@ private:
         to.gives_low = static_cast<std::int8_t>(places.words[0]);
         if (places.words.size() > 1) to.gives_high = static_cast<std::int8_t>(places.words[1]);
     }
-    static int size_in_registers(const Type* t, int bytes) {
-        if (t->is_floating()) throw NotTaken("a floating number in registers");
-        return t->is_class() ? 0 : bytes;
-    }
     // The parameters #pragma aux puts into registers; `on_stack` keeps the others. True: the registers are not those the generator has its
     // parameters in, so that their words are put away first, and the parameters are made of them.
     bool arrive(const std::vector<RegisterSet>& sets, std::vector<const ParameterDeclaration*>& on_stack) {
         NamedRegisters registers(sets);
         std::vector<std::optional<RegisterPlaces>> places;
+        bool all_simple = true;
         for (const ParameterDeclaration* p : on_stack) {
-            const int size = size_in_registers(p->type.type, bytes_of(p->type));
-            places.push_back(size == 0 ? std::nullopt : registers.take(size));
+            places.push_back(p->type->is_class() ? std::nullopt : registers.take(bytes_of(p->type), p->type->is_pointer()));
+            if (places.back() && p->type->is_floating()) all_simple = false;
         }
-        const bool all_simple = std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); });
+        all_simple = all_simple && std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); });
         std::vector<const ParameterDeclaration*> others;
         std::map<int, int> words;       // the local each register is put away in
         for (std::size_t i = 0; i < places.size(); ++i) {
@@ -621,7 +615,6 @@ private:
         }
         if (const auto* b = as<BinaryExpression>(pointer); b != nullptr && (b->op == BinaryOperator::Add || b->op == BinaryOperator::Subtract)) {
             Node* by = elements(b->right, static_cast<const PointerType*>(pointer->type.type)->to);
-            if (is_huge(pointer->type.type)) throw NotTaken("a huge pointer that is based");
             if (b->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? constant(word(), static_cast<std::uint64_t>(-static_cast<std::int64_t>(by->value))) : make(Op::Negate, word(), by);
             return add_to_address(led_to(b->left), by);
         }
@@ -1367,10 +1360,6 @@ private:
         }
         n->pushes_flags = function->is_interrupt || (called != nullptr && called->attributes.is_interrupt);
         const bool is_float_result = codegen16::is_float(type);
-        if (how.rules != nullptr) {
-            if (record != nullptr || is_float_result) throw NotTaken("such a result of a function with #pragma aux");
-            return call_by_rules(n, *how.rules, c, called);
-        }
         Answer answer;
         if (record != nullptr || is_float_result) {
             const int size = bytes_of(c->type);
@@ -1379,14 +1368,17 @@ private:
             if (answer.how == Given::InPlace) {     // (pushed last)
                 answer.place = trees_.record_variable(size);
                 if (how.in_registers) n->registers.insert(how.first_to_last ? n->registers.end() : n->registers.begin(), -1);
-                n->arguments.insert(how.first_to_last ? n->arguments.end() : n->arguments.begin(), answer.place);
+                if (how.rules == nullptr) n->arguments.insert(how.first_to_last ? n->arguments.end() : n->arguments.begin(), answer.place);
             }
             if (record != nullptr) *record = answer;
         }
-        if (called != nullptr) to_function(n, called);
+        const Type16 given = n->type;
+        Node* made = n;
+        if (how.rules != nullptr) made = call_by_rules(n, *how.rules, c, called, answer.place);
+        else if (called != nullptr) to_function(n, called);
         else to_address(n, c);
-        if (!is_float_result || !is_used || n->type == type) return n;
-        return answer.how == Given::InPlace ? trees_.after(n, trees_.load(place_of(answer.place->local, 0), type)) : trees_.load(n, type);
+        if (!is_float_result || !is_used || given == type) return made;
+        return answer.how == Given::InPlace ? trees_.after(made, trees_.load(place_of(answer.place->local, 0), type)) : trees_.load(made, type);
     }
     // A function of the mathematics that takes and gives its values on the 8087's stack; a null pointer: it is none.
     Node* mathematics(const FunctionDeclaration& called, const std::vector<Node*>& arguments) {
@@ -1406,8 +1398,8 @@ private:
     }
     void to_function(Node* n, const FunctionDeclaration* called) {
         n->a = code_address(called);
-        // (one that is defined further down is not known to be in this segment)
-        n->same_segment = is_defined_before(called) && called->segment == function_.segment;
+        // (one that is defined further down is not known to be in this segment, nor one the linker may place anywhere)
+        n->same_segment = is_defined_before(called) && called->segment == function_.segment && !target_.functions_apart && !called->attributes.is_common;
     }
     void to_address(Node* n, const CallExpression* c) {
         n->a = value(c->function);
@@ -1417,21 +1409,31 @@ private:
     }
 
     // ---- #pragma aux and _asm
-    Node* call_by_rules(Node* n, const CallRules& rules, const CallExpression* c, const FunctionDeclaration* called) {
+    // (`place`: where the caller wants the result, whose address is pushed last; else null)
+    Node* call_by_rules(Node* n, const CallRules& rules, const CallExpression* c, const FunctionDeclaration* called, Node* place) {
         const Type16 type = n->type;
         if (rules.has_code && n->arguments.empty())
             if (Node* const known = known_code(rules)) return cast(known, type);
         Node* first = nullptr;
-        if (rules.arguments) put_in_registers(*n, *rules.arguments, rules.has_code, first);
-        else if (rules.has_code && !n->arguments.empty()) throw NotTaken("arguments of code in place on the stack");
+        if (rules.arguments) {
+            std::vector<bool> pointers;
+            for (const Expression* a : c->arguments) pointers.push_back(a->type->is_pointer());
+            put_in_registers(*n, *rules.arguments, pointers, rules.has_code, first);
+        }
+        if (place != nullptr) {
+            std::size_t at = 0;
+            if (n->pascal)
+                for (at = n->arguments.size(); at > 0 && at <= n->registers.size() && n->registers[at - 1] >= 0;) --at;
+            if (!n->registers.empty()) n->registers.insert(n->registers.begin() + static_cast<std::ptrdiff_t>(at), std::int8_t{-1});
+            n->arguments.insert(n->arguments.begin() + static_cast<std::ptrdiff_t>(at), place);
+        }
         const RegisterSet changes = rules.all_changes();
         for (const int r : {RegisterSet::kBP, RegisterSet::kSI, RegisterSet::kDI, RegisterSet::kDS})
             if (changes.touches(r)) n->loses |= static_cast<std::uint16_t>(1U << r);
         if (changes.touches(RegisterSet::kSP) && !rules.has_code) f_.loses_sp = true;
         bool in_upper_half = false;
-        if (rules.result && type != Type16::Void) {
-            size_in_registers(c->type.type, 0);
-            const auto places = NamedRegisters::placed(*rules.result, size_of(type));
+        if (rules.result && type != Type16::Void && !codegen16::is_float(type)) {
+            const auto places = NamedRegisters::placed(*rules.result, size_of(type), type == Type16::Far);
             if (!places) throw NotTaken("a result in no register for it");
             in_upper_half = places->upper_half;
             if (!NamedRegisters::is_usual_result(*places)) gives_in(*n, *places);
@@ -1450,12 +1452,13 @@ private:
         Node* const made = in_upper_half ? cast(make(Op::Shr, Type16::U16, n, constant(Type16::U16, 8)), type) : n;
         return first == nullptr ? made : make(Op::Comma, made->type, first, made);
     }
-    void put_in_registers(Node& call, const std::vector<RegisterSet>& sets, bool by_stack, Node*& first) {
+    void put_in_registers(Node& call, const std::vector<RegisterSet>& sets, const std::vector<bool>& pointers, bool by_stack, Node*& first) {
         NamedRegisters registers(sets);
         std::vector<std::optional<RegisterPlaces>> places;
-        for (const Node* a : call.arguments) {
-            if (codegen16::is_float(a->type)) throw NotTaken("a floating number in registers");
-            places.push_back(a->op == Op::Record ? std::nullopt : registers.take(size_of(a->type)));
+        for (std::size_t i = 0; i < call.arguments.size(); ++i) {
+            const Node* const a = call.arguments[i];
+            places.push_back(a->op == Op::Record ? std::nullopt : registers.take(size_of(a->type), pointers[i]));
+            if (places.back() && codegen16::is_float(a->type)) by_stack = true;
         }
         if (!by_stack && std::ranges::all_of(places, [](const auto& p) { return !p || NamedRegisters::is_simple(*p); })) {
             for (const auto& p : places) call.registers.push_back(p ? static_cast<std::int8_t>(p->words[0]) : std::int8_t{-1});

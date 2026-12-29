@@ -12,7 +12,7 @@ namespace {
 
 enum class RecordType : std::uint8_t {
     Header = 0x80, Comment = 0x88, End = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C, Data = 0xA0, Commons = 0xB0,
-    CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4,
+    CommonExternals = 0xBC, CommonData = 0xC2, CommonLines = 0xC4, LocalNames = 0xCA,
 };
 
 // The classes of a comment.
@@ -111,16 +111,24 @@ private:
             name_number(s.class_name);
         }
         for (const ObjectFile::Symbol& s : file_.symbols)
-            if (is_common(s)) name_number(s.name);
-        Record r(RecordType::Names);
-        for (const std::string& s : in_order_) {
-            if (r.length() + s.size() > kMostData) {
-                r.write(out_);
-                r = Record(RecordType::Names);
+            if (is_common(s) && !s.is_local) name_number(s.name);
+        const std::size_t seen_by_all = in_order_.size();
+        for (const ObjectFile::Symbol& s : file_.symbols)
+            if (is_common(s) && s.is_local) name_number(s.name);
+        const auto write = [&](RecordType type, std::size_t from, std::size_t to) {
+            Record r(type);
+            for (; from < to; ++from) {
+                const std::string& s = in_order_[from];
+                if (r.length() + s.size() > kMostData) {
+                    r.write(out_);
+                    r = Record(type);
+                }
+                r.name(s);
             }
-            r.name(s);
-        }
-        r.write(out_);
+            if (r.length() != 0) r.write(out_);
+        };
+        write(RecordType::Names, 0, seen_by_all);
+        write(RecordType::LocalNames, seen_by_all, in_order_.size());
     }
 
     bool is_common(const ObjectFile::Symbol& s) const { return s.kind == ObjectFile::Symbol::Kind::Defined && file_.sections[static_cast<std::size_t>(s.section)].is_common; }
@@ -247,9 +255,9 @@ private:
     void common_start(Record& r, int number, std::uint32_t at) {
         const ObjectFile::Section& s = file_.sections[static_cast<std::size_t>(number)];
         const ObjectFile::Symbol& name = name_in(number);
-        constexpr unsigned kGoesOn = 1, kAnyOfThem = 0x10, kFarCode = 1, kInSegment = 0;
+        constexpr unsigned kGoesOn = 1, kLocal = 4, kNoOther = 0, kAnyOfThem = 0x10, kFarCode = 1, kInSegment = 0;
         const bool is_far = name.is_function && name.is_far;
-        r.byte(at == 0 ? 0 : kGoesOn).byte(kAnyOfThem | (is_far ? kFarCode : kInSegment)).byte(is_far ? 2 : 0).word(at).index(0);
+        r.byte((at == 0 ? 0 : kGoesOn) | (name.is_local ? kLocal : 0)).byte((s.is_alone ? kNoOther : kAnyOfThem) | (is_far ? kFarCode : kInSegment)).byte(is_far ? 2 : 0).word(at).index(0);
         if (!is_far) r.index(s.in_group ? 1 : 0).index(segment_[static_cast<std::size_t>(number)]);
         r.index(name_number(name.name));
     }

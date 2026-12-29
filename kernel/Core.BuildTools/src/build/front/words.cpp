@@ -19,7 +19,7 @@ constexpr Spelled kC[] = {
 };
 // With one underscore or two.
 constexpr Spelled kMicrosoft[] = {
-    {"cdecl", Word::Cdecl}, {"fastcall", Word::Fastcall}, {"asm", Word::Asm}, {"emit", Word::Emit}, {"inline", Word::Inline}, {"declspec", Word::Declspec}, {"based", Word::Based},
+    {"cdecl", Word::Cdecl}, {"fastcall", Word::Fastcall}, {"asm", Word::Asm}, {"emit", Word::Emit}, {"inline", Word::Inline}, {"based", Word::Based},
     {"try", Word::Try}, {"except", Word::Except}, {"finally", Word::Finally}, {"leave", Word::Leave}, {"stdcall", Word::Stdcall},
 };
 constexpr Spelled kMicrosoft16[] = {
@@ -28,7 +28,7 @@ constexpr Spelled kMicrosoft16[] = {
 };
 constexpr Spelled kMicrosoft32[] = {
     {"int8", Word::Int8}, {"int16", Word::Int16}, {"int32", Word::Int32}, {"int64", Word::Int64},
-    {"unaligned", Word::Unaligned}, {"forceinline", Word::ForceInline},
+    {"unaligned", Word::Unaligned}, {"forceinline", Word::ForceInline}, {"declspec", Word::Declspec},
 };
 constexpr Spelled kCpp[] = {
     {"asm", Word::Asm}, {"catch", Word::CatchCpp}, {"class", Word::Class}, {"delete", Word::Delete}, {"friend", Word::Friend}, {"inline", Word::Inline}, {"new", Word::New}, {"operator", Word::Operator},

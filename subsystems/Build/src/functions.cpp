@@ -243,6 +243,11 @@ bool with_wincompiler() {
     return wanted;
 }
 
+std::string made_by() {
+    if (own_front::wanted()) return " made by the own compiler " + std::string(own_front::identity());
+    return with_wincompiler() ? " made by the own generator " + std::string(x86cc::identity()) : std::string();
+}
+
 const std::vector<std::string>& cflags16() {
     static const std::vector<std::string> own = [] {
         // (not -bt=windows, which gives every far function the entry for Windows: in Microsoft's modules few have it, and those get -zW)
@@ -263,9 +268,8 @@ const std::vector<std::string>& cflags32() {
     static const std::vector<std::string> flags = [] {
         std::vector<std::string> out;
         for (const std::string_view f : decompile::c_text::cflags()) out.emplace_back(f);
-        // (the own front end reads wcc's switches as cl's, and knows none of these yet)
-        if (with_wincompiler() && !own_front::wanted())
-            for (const char* f : {"-4r", "-oilr", "-zmss"}) out.emplace_back(f);
+        if (with_wincompiler())
+            for (const char* f : {"-4r", "-zmss", "-oilr", "-oh"}) out.emplace_back(f);
         return out;
     }();
     return flags;

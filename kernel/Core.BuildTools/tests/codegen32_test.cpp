@@ -153,4 +153,26 @@ CB_TEST("codegen32.code_in_its_place_is_as_short_as_it_can_be", [] {
     CB_CHECK(holds(made(4).code, 6, {0x53, 0x8B, 0x5D, 0xF8, 0x8B, 0x5D, 0xF4}));
 });
 
+// The C of a stub, `{ import(); }`, for a rebuilt module: a jump, so that the import finds what the stub's caller gave. Microsoft's compiler makes a call.
+CB_TEST("codegen32.the_last_call_of_a_stub_is_a_jump_when_the_shortest_code_is_asked_for", [] {
+    const auto made = [](bool shortest, bool takes) {
+        Function f;
+        f.optimize = f.favour_size = true;
+        f.shortest = shortest;
+        Node* to = f.make(Op::GlobalAddress, Type::U32);
+        to->symbol = 7;
+        Node* n = f.make(Op::Call, Type::Void, to);
+        n->callee_pops = true;
+        if (takes) n->arguments.push_back(f.constant(Type::I32, 1));
+        f.body.push_back(step(Step::Kind::Evaluate, -1, n));
+        return generate(f).code;
+    };
+    const MachineCode stub = made(true, false);
+    CB_CHECK(holds(stub, 0, {0xE9}));
+    CB_CHECK_EQ(stub.fixups.size(), 1u);
+    CB_CHECK_EQ(stub.fixups.at(0).at, 1u);
+    CB_CHECK(holds(made(false, false), 0, {0xE8, 0, 0, 0, 0, 0xC3}));
+    CB_CHECK(holds(made(true, true), 0, {0x6A, 0x01, 0xE8, 0, 0, 0, 0, 0xC3}));      // (the argument is on the stack: it stays a call)
+});
+
 }  // namespace cb::build::codegen32::whole

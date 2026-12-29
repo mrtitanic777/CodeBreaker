@@ -165,6 +165,29 @@ int g(int a)
     CB_CHECK(lines_of(made({"/Od"})).empty());
 });
 
+// As Microsoft C 8 has them: no two modules may have one of a name, a static one's name is this module's alone, and where a far one goes is the linker's choice.
+CB_TEST("front_compile.functions_by_themselves", [] {
+    const Done d = run({"/c", "/AM", "/G2s", "/Ox", "/Gy", "a.c"}, {{"a.c", "static int s(int a) { return a + 2; }\nint f(int a) { return s(a) * 3; }\nint _near n(int a) { return f(a); }\n"}});
+    CB_CHECK_EQ(d.exit_code, 0);
+    const std::vector<Record> all = records(d.written.at("a.obj"));
+    CB_CHECK(!has(all, 0x90, "_f") && !has(all, 0x96, "_s"));
+    CB_CHECK(has(all, 0xCA, "_s"));                     // LLNAMES
+    const std::vector<std::string> apart = bodies(all, 0xC2);   // COMDAT
+    CB_CHECK_EQ(apart.size(), std::size_t{3});
+    CB_CHECK(apart.at(0).starts_with(std::string("\4\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(1).starts_with(std::string("\0\1\2\0\0\0", 6)));
+    CB_CHECK(apart.at(2).starts_with(std::string("\0\0\0\0\0\0\0\1", 8)));
+    // (a far function may be in another segment: it is called as such)
+    CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
+});
+
+CB_TEST("front_compile.what_microsoft_c_8_does_not_have", [] {
+    for (const char* text : {"__int64 a;", "_declspec(dllimport) int a;", "int __declspec(dllexport) f(void) { return 1; }", "int a = 1i64;", "long a = 4294967296;"})
+        CB_CHECK(run({"/c", "a.c"}, {{"a.c", std::string(text) + "\n"}}).exit_code != 0);
+    // (types the headers of rebuilt modules declare, which nothing uses)
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long uint8; int f(void) { return 1; }\n"}}).exit_code, 0);
+});
+
 CB_TEST("front_compile.an_object_file_of_32_bits", [] {
     const Done d = run({"/c", "a.c"}, {{"a.c", "int given = 5; int *at = &given; char open[100];\n"}}, Machine::Bits32);
     CB_CHECK_EQ(d.exit_code, 0);
@@ -223,4 +246,51 @@ CB_TEST("front_compile.memory_models_by_their_letters", [] {
     CB_CHECK(preprocessed("/GD").find('1') != std::string::npos);
     for (const char* o : {"/GA", "/Gw", "/GW"}) CB_CHECK(preprocessed(o).find('2') != std::string::npos);
     CB_CHECK(preprocessed("/GEf").find('2') == std::string::npos);
+});
+
+// (measured with Visual C++ 1.52c, 2.0 and 4.0; winnt.h asks for _INTEGRAL_MAX_BITS before it uses __int64)
+CB_TEST("front_compile.macros_that_are_there_already", [] {
+    const auto is_defined = [](const char* name, const std::vector<std::string>& switches, Machine m) {
+        std::vector<std::string> all{"/EP"};
+        all.insert(all.end(), switches.begin(), switches.end());
+        all.emplace_back("a.c");
+        return run(all, {{"a.c", "#ifdef " + std::string(name) + "\nyes\n#endif\n"}}, m).out.find("yes") != std::string::npos;
+    };
+    CB_CHECK(is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits32) && !is_defined("_INTEGRAL_MAX_BITS", {}, Machine::Bits16));
+    CB_CHECK(is_defined("M_I86TM", {"/AT"}, Machine::Bits16) && is_defined("M_I86SM", {"/AT"}, Machine::Bits16));
+    CB_CHECK(is_defined("_M_I86SM", {"/AT", "/Za"}, Machine::Bits16) && !is_defined("M_I86SM", {"/AT", "/Za"}, Machine::Bits16));
+    CB_CHECK(!is_defined("M_I86TM", {}, Machine::Bits16));
+});
+
+// A static or inline function nobody names is left out; one named by a function that is left out, or by itself, is not.
+CB_TEST("front_compile.unused_static_functions", [] {
+    const std::string source = "extern int ext(int);\nstatic int alone(int a) { return ext(a); }\nstatic int sized(int a) { return ext(a + 1); }\n"
+                               "static int self(int a) { return a ? self(a - 1) : 2; }\nstatic int leaf(int a) { return ext(a); }\nstatic int over(int a) { return leaf(a); }\n"
+                               "static int never(int a) { return ext(a); }\nstatic int tabled(int a) { return ext(a); }\nint (*table[])(int) = { tabled };\n"
+                               "__inline int in_place(int a) { return ext(a); }\nint main() { if (0) never(1); return sizeof(sized(1)); }\n";
+    const Done made = run({"/c", "/W4", "/Zi", "a.c"}, {{"a.c", source}});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto removed = [&](const std::string& name) { return made.out.find("'" + name + "' : unreferenced") != std::string::npos; };
+    CB_CHECK(removed("alone") && removed("sized") && removed("over") && removed("in_place"));
+    CB_CHECK(made.out.find("a.c(12) : warning C4505: 'alone'") != std::string::npos);
+    CB_CHECK(!removed("self") && !removed("leaf") && !removed("never") && !removed("tabled") && !removed("main"));
+});
+
+// (Microsoft's compilers do not take it either.)
+CB_TEST("front_compile.a_static_function_is_not_exported", [] {
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __export f() { return 1; }"}}).out.find("C2201") != std::string::npos);
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __declspec(dllexport) f() { return 1; }"}}, Machine::Bits32).out.find("C2201") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "int __export f() { return 1; }"}}).exit_code, 0);
+});
+
+// Data stays whether it is used or not; what only a function that is left out names stays, its strings do not.
+CB_TEST("front_compile.unused_static_data", [] {
+    const std::string source = "extern int ext(int);\nstatic int unused = 0x3344;\nstatic int inside = 0x5566;\nstatic char text[] = \"KEPT\";\n"
+                               "static int dead() { static int own = 0x7788; ext((int)\"GONE\"); return own + inside; }\nint main() { return 0; }\n";
+    const auto holds = [&](const char* file, const std::string& s) {
+        const Done made = run({"/c", file}, {{"a.c", source}});
+        const auto at = made.written.find("a.obj");
+        return at != made.written.end() && std::string(at->second.begin(), at->second.end()).find(s) != std::string::npos;
+    };
+    CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
 });
