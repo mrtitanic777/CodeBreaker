@@ -5,6 +5,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "build/front/expressions.hpp"
@@ -172,6 +174,9 @@ private:
     void next();                                        // to the next token, pragmas seen to
     void pragma(const Pragma& p);
     void end_of_unit();
+    Expression* converted(Expression* e, QualifiedType to, Expressions::For why);       // C++'s own conversions first
+    Expression* whole(Expression* e);                   // the end of a full expression
+    bool is_type_name(const Token& t) const;
 
     QualifiedType parse_record(ClassKey key, Position at, Specifiers& specifiers);
     void parse_members(ClassDeclaration* record);
@@ -183,10 +188,15 @@ private:
     QualifiedType parse_suffixes(QualifiedType type, Declarator& d, bool is_of_name);
     void parse_old_style_parameters(Declarator& d);
     void parse_function_definition(const Specifiers& specifiers, Declarator& declarator);
+    void parse_initializer_of(VariableDeclaration* variable);
     VariableDeclaration* declare_variable(const Specifiers& specifiers, const Declarator& declarator);
-    void check_redeclared(const Declaration* before, Name name, Position at);
+    // Whether a variable or function of the name that is there already goes with the new type; it says when not.
+    bool goes_with(const ValueDeclaration* before, QualifiedType type, Name name, Position at);
+    void place_in_segment(ValueDeclaration* d, Name wanted);
+    QualifiedType as_parameter(QualifiedType type);     // an array or a function: a pointer
     void parse_aggregate(QualifiedType& type, Initializer& into, bool has_braces);
-    Initializer* parse_element(QualifiedType type);
+    Initializer* parse_element(QualifiedType& type);
+    bool is_text_for(QualifiedType type) const;
 
     Expression* parse_binary(int above);
     Expression* parse_unary();
