@@ -1009,7 +1009,7 @@ std::string FunctionBuilder::compile(const Compiler& cc, std::span<const std::st
 void FunctionBuilder::note_compiled(const Compiler& cc, std::span<const std::string> flags, const stdfs::path& outdir, std::string_view stem,
                                     std::string_view text) {
     note_made(outdir / (std::string(stem) + ".obj"), {fs::to_text(cc.exe.stem()), std::vector<std::string>(flags.begin(), flags.end()),
-                                                     std::string(stem) + ".c", std::string(kHeaderInclude) + std::string(text) + "\n", outdir});
+                                                     std::string(stem) + ".c", std::string(kHeaderInclude) + std::string(text) + "\n", outdir, own_front::takes(cc.exe)});
 }
 
 void FunctionBuilder::note_made(const stdfs::path& object, MadeObject made) {

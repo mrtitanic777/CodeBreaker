@@ -140,6 +140,7 @@ struct RecoveryInput {
     std::map<std::string, std::string> import_of;   // build symbol of an import by number -> "MODULE.ordinal"
     std::map<std::string, std::string> sources;     // "MODULE.ordinal" / "seg:off" -> where its name is from
     std::map<std::string, std::string> headers;     // export -> the SDK header declaring it
+    bool own_front = false;                         // the C was compiled by WinCompiler's own compiler (own_front.hpp)
 };
 std::string recovery(const RecoveryInput& in, const SourceForm& form);
 

@@ -24,6 +24,8 @@ CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
                 "/c /NF /D_WINDOWS /AMw /Gz /Zl /w /Gs /G3 /Os /Oh /NTCODE3 /NCMCODE f0001.c");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zastd=c99", "-ecd", "f0001.c"}), "/c /NF /w /Gs /Gz f0001.c /J");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-s", "-ecd", "-4r", "-zmss", "-oilr", "f0001.c"}), "/c /NF /Gs /Gz /G4 /O1 /Oi f0001.c /J");
+    // (as the makefile of a module's source has them)
+    CB_CHECK_EQ(as_cl(x86cc::Target::i86, {"-mm", "-j", "-i=.", "-fo=s03\\ReadHeader.obj", "s03\\ReadHeader.c"}), "/c /NF /AM /I. /Fos03\\ReadHeader.obj s03\\ReadHeader.c");
 });
 
 // (each of them compiles: a switch that is written as one the compiler does not know refuses every file)
