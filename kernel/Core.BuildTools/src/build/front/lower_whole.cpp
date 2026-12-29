@@ -1,0 +1,818 @@
+#include "build/front/lower_whole.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <map>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "build/front/placing.hpp"
+
+namespace cb::build::front {
+namespace {
+
+using namespace codegen32::whole;       // Function, Node, Step, Type ...
+using codegen16::SymbolId;
+using front::Symbol;
+using WholeType = codegen32::whole::Type;
+using FrontType = front::Type;
+
+Op binary_of(BinaryOperator op) {
+    switch (op) {
+    case BinaryOperator::Multiply: return Op::Mul;
+    case BinaryOperator::Divide: return Op::Div;
+    case BinaryOperator::Remainder: return Op::Mod;
+    case BinaryOperator::Add: return Op::Add;
+    case BinaryOperator::Subtract: return Op::Sub;
+    case BinaryOperator::ShiftLeft: return Op::Shl;
+    case BinaryOperator::ShiftRight: return Op::Shr;
+    case BinaryOperator::And: return Op::And;
+    case BinaryOperator::Xor: return Op::Xor;
+    case BinaryOperator::Or: return Op::Or;
+    default: throw NotTaken("an operator of another kind");
+    }
+}
+
+// The functions of numbers that /Oi does without a call of their own.
+std::optional<Math> math_of(std::string_view name) {
+    static constexpr std::array<std::pair<std::string_view, Math>, 17> kAll{{{"fabs", Math::Fabs}, {"sqrt", Math::Sqrt}, {"sin", Math::Sin}, {"cos", Math::Cos}, {"tan", Math::Tan}, {"atan", Math::Atan},
+                                                                          {"atan2", Math::Atan2}, {"log", Math::Log}, {"log10", Math::Log10}, {"exp", Math::Exp}, {"pow", Math::Pow}, {"fmod", Math::Fmod},
+                                                                          {"acos", Math::Acos}, {"asin", Math::Asin}, {"cosh", Math::Cosh}, {"sinh", Math::Sinh}, {"tanh", Math::Tanh}}};
+    const auto at = std::ranges::find(kAll, name, &std::pair<std::string_view, Math>::first);
+    return at == kAll.end() ? std::nullopt : std::optional(at->second);
+}
+
+class WholeLowering {
+public:
+    WholeLowering(Unit& unit, const FunctionDeclaration& function)
+        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), out_(std::make_unique<LoweredWhole>()), f_(out_->function) {}
+
+    std::unique_ptr<LoweredWhole> run() {
+        about_the_function();
+        inner(function_.body);
+        if (f_.body.empty() || (f_.body.back().kind != Step::Kind::Return && f_.body.back().kind != Step::Kind::Jump)) {
+            step(Step::Kind::Return);
+            f_.body.back().line = static_cast<int>(function_.end.line);
+        }
+        if (!f_.scopes.empty()) leave_scopes();
+        f_.labels = labels_ + 1;
+        if (!f_.scopes.empty()) f_.scope_table = symbol({Symbol::Kind::ScopeTable, nullptr, nullptr, nullptr});
+        return std::move(out_);
+    }
+
+private:
+    struct Loop {
+        int break_label = 0;
+        int continue_label = 0;     // 0: a switch
+        Loop* outer = nullptr;
+    };
+
+    // ---- types
+    WholeType type_of(const FrontType* t) const {
+        if (t->is_void()) return WholeType::Void;
+        if (t->is_class() || t->kind == TypeKind::Array) return WholeType::Record;
+        if (t->is_pointer() || t->kind == TypeKind::Reference || t->is_function()) return WholeType::U32;
+        if (t->is_floating()) return types_.size_of(t) == 4 ? WholeType::F32 : WholeType::F64;
+        if (!t->is_integer()) throw NotTaken("a type of its own");
+        const bool is_unsigned = types_.is_unsigned(t);
+        switch (types_.size_of(t)) {
+        case 1: return is_unsigned ? WholeType::U8 : WholeType::I8;
+        case 2: return is_unsigned ? WholeType::U16 : WholeType::I16;
+        case 4: return is_unsigned ? WholeType::U32 : WholeType::I32;
+        default: return is_unsigned ? WholeType::U64 : WholeType::I64;
+        }
+    }
+    int bytes_of(QualifiedType t) const { return static_cast<int>(types_.size_of(t)); }
+
+    // ---- names
+    SymbolId symbol(const Symbol& s) {
+        return symbol_in(*out_, s);
+    }
+    static SymbolId symbol_in(LoweredWhole& in, const Symbol& s) {
+        std::vector<Symbol>& all = in.symbols;
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Symbol& known = all[i];
+            const bool same_text = s.text == known.text || (s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
+            if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.is_single == s.is_single &&
+                std::bit_cast<std::uint64_t>(known.number) == std::bit_cast<std::uint64_t>(s.number))
+                return static_cast<SymbolId>(i + 1);
+        }
+        all.push_back(s);
+        return static_cast<SymbolId>(all.size());
+    }
+    Node* global(const Symbol& s, Op op = Op::GlobalAddress) {
+        Node* const n = make(op, WholeType::U32);
+        n->symbol = symbol(s);
+        return n;
+    }
+
+    int local(const VariableDeclaration* v) {
+        const auto [known, is_new] = locals_.emplace(v, static_cast<int>(f_.locals.size()));
+        if (is_new) f_.locals.emplace_back().size = bytes_of(v->type);
+        return known->second;
+    }
+
+    // ---- the function
+    struct Calling {
+        bool callee_pops = false;
+        bool fastcall = false;
+        bool this_in_ecx = false;
+    };
+    static Calling calling(Convention how) {
+        switch (how) {
+        case Convention::Cdecl: return {};
+        case Convention::Stdcall: return {true, false, false};
+        case Convention::Fastcall: return {true, true, false};
+        case Convention::Thiscall: return {true, false, true};
+        default: throw NotTaken("a way of calling of its own");
+        }
+    }
+
+    void about_the_function() {
+        const FunctionType& type = *function_.function_type();
+        const Attributes& a = function_.attributes;
+        if (a.is_interrupt || a.saves_registers) throw NotTaken("a function of its own kind");
+        f_.result = type_of(type.result.type);
+        if (f_.result == WholeType::Record) f_.result_size = bytes_of(type.result);
+        f_.result_by_pointer = target_.is_cpp();
+        f_.naked = a.is_naked;
+        f_.optimize = function_.options.optimizes;
+        f_.framed = function_.options.keeps_frame;
+        f_.exact_floats = target_.exact_floats;
+        f_.favour_size = function_.options.favour_size;
+        LoweredWhole* const kept = out_.get();
+        f_.routine = [kept, &unit = unit_](const char* name) { return symbol_in(*kept, {Symbol::Kind::Routine, nullptr, nullptr, unit.arena.name("_" + std::string(name))}); };
+        f_.number = [kept](double value, bool is_single) {
+            Symbol s;
+            s.kind = Symbol::Kind::Number;
+            s.number = value;
+            s.is_single = is_single;
+            return symbol_in(*kept, s);
+        };
+        const Calling how = calling(convention_of(unit_, type, function_.name));
+        int at = 0, in_registers = 0;
+        for (const ParameterDeclaration* p : function_.parameters) {
+            Local& l = f_.locals[static_cast<std::size_t>(local(p))];
+            l.parameter = true;
+            const WholeType t = type_of(p->type.type);
+            const bool fits = t != WholeType::Record && !is_float(t) && !is_long(t);
+            if (fits && ((how.fastcall && in_registers < 2) || (how.this_in_ecx && in_registers < 1))) {
+                l.passed = static_cast<int>(in_registers++ == 0 ? codegen32::ECX : codegen32::EDX);
+            } else {
+                l.offset = at;
+                at += (l.size + 3) & ~3;
+            }
+        }
+        if (how.callee_pops) {
+            f_.pops = at;
+            f_.pops_pointer = true;
+        }
+    }
+
+    // ---- nodes
+    Node* make(Op op, WholeType type, Node* a = nullptr, Node* b = nullptr) { return f_.make(op, type, a, b); }
+    Node* constant(WholeType type, std::uint64_t value) {
+        switch (type) {
+        case WholeType::I8: return f_.constant(type, static_cast<std::int8_t>(value));
+        case WholeType::U8: return f_.constant(type, static_cast<std::uint8_t>(value));
+        case WholeType::I16: return f_.constant(type, static_cast<std::int16_t>(value));
+        case WholeType::U16: return f_.constant(type, static_cast<std::uint16_t>(value));
+        case WholeType::I32: case WholeType::U32: return f_.constant(type, static_cast<std::int32_t>(value));
+        default: return f_.constant(type, static_cast<std::int64_t>(value));
+        }
+    }
+    Node* cast(Node* n, WholeType type) {
+        if (type == WholeType::Void || type == WholeType::Record || n->type == type) return n;
+        if (n->type == WholeType::Record && n->op == Op::Load) return cast(n->a, type);
+        if (n->op == Op::Constant && !is_float(type)) return constant(type, static_cast<std::uint64_t>(n->type == WholeType::U32 ? n->value & 0xFFFF'FFFF : n->value));
+        return make(Op::Cast, type, n);
+    }
+    Node* load(Node* address, QualifiedType of) {
+        const WholeType type = type_of(of.type);
+        Node* const n = make(Op::Load, type, address);
+        if (type == WholeType::Record) n->size = bytes_of(of);
+        n->is_volatile = of.qualifiers.is_volatile;
+        return n;
+    }
+    Node* add_to_address(Node* address, Node* by) {
+        if (by->op == Op::Constant && by->value == 0) return address;
+        if (by->op == Op::Constant && (address->op == Op::LocalAddress || address->op == Op::GlobalAddress || address->op == Op::ThreadAddress)) {
+            address->value = static_cast<std::int32_t>(address->value + by->value);
+            return address;
+        }
+        return make(Op::Add, WholeType::U32, address, cast(by, WholeType::U32));
+    }
+    // A number of elements as a number of bytes.
+    Node* elements(const Expression* count, QualifiedType of) {
+        Node* const n = cast(value(count), WholeType::I32);
+        const int size = std::max(bytes_of(of), 1);
+        if (n->op == Op::Constant) return constant(WholeType::I32, static_cast<std::uint64_t>(n->value * size));
+        return size == 1 ? n : make(Op::Mul, WholeType::I32, n, constant(WholeType::I32, static_cast<std::uint64_t>(size)));
+    }
+
+    // ---- where something is
+    Node* address(const Expression* e) {
+        switch (e->kind) {
+        case ExpressionKind::Reference: {
+            const auto* d = as<ValueDeclaration>(static_cast<const ReferenceExpression*>(e)->declaration);
+            const auto* f = as<FunctionDeclaration>(d);
+            const auto* v = as<VariableDeclaration>(d);
+            if (f == nullptr && v == nullptr) throw NotTaken("a name of another kind");
+            if (v != nullptr && v->is_local && v->storage != Storage::Static) {
+                Node* const n = make(Op::LocalAddress, WholeType::U32);
+                n->local = local(v);
+                return n;
+            }
+            // (the name of what another module has is that of a pointer to it)
+            if (d->attributes.is_import && !(f != nullptr ? f->is_defined : v->is_defined)) return make(Op::Load, WholeType::U32, global({Symbol::Kind::Import, d, nullptr, nullptr}));
+            if (v != nullptr && v->attributes.is_thread) return global({Symbol::Kind::Thread, d, nullptr, nullptr}, Op::ThreadAddress);
+            return global({Symbol::Kind::Declaration, d, nullptr, nullptr});
+        }
+        case ExpressionKind::Text: return global({Symbol::Kind::Text, nullptr, static_cast<const TextExpression*>(e), nullptr});
+        case ExpressionKind::Unary: {
+            const auto* u = static_cast<const UnaryExpression*>(e);
+            if (u->op == UnaryOperator::Dereference) return led_to(u->operand);
+            break;
+        }
+        case ExpressionKind::Member: {
+            const auto* m = static_cast<const MemberExpression*>(e);
+            const auto* field = as<FieldDeclaration>(m->member);
+            if (field == nullptr) break;
+            Node* const at = add_to_address(m->through_pointer ? led_to(m->object) : address(m->object), constant(WholeType::U32, field->offset));
+            if (!field->is_bit_field) return at;
+            Node* const bits = make(Op::BitField, type_of(field->type.type), at);
+            bits->start = field->bit_offset;
+            bits->width = field->bit_width;
+            return bits;
+        }
+        case ExpressionKind::Cast: {
+            const auto* c = static_cast<const CastExpression*>(e);
+            if (c->cast == CastKind::LvalueToValue || c->cast == CastKind::Qualifiers) return address(c->operand);
+            break;
+        }
+        default: break;
+        }
+        // A record that is made on the way: where it was put.
+        if (e->type->is_class()) return make(Op::Cast, WholeType::U32, value(e));
+        throw NotTaken("a place of another kind");
+    }
+    static const Based* based_of(const FrontType* pointer) {
+        const auto* p = as<PointerType>(pointer);
+        return p != nullptr ? p->to.qualifiers.based : nullptr;
+    }
+    // What a pointer leads to; one that is based is a distance from another.
+    Node* led_to(const Expression* pointer) {
+        const Based* const based = based_of(pointer->type.type);
+        Node* const n = value(pointer);
+        if (based == nullptr) return n;
+        if (based->kind != Based::Kind::Pointer) throw NotTaken("a pointer based on another kind of thing");
+        return make(Op::Add, WholeType::U32, value(based->expression), n);
+    }
+
+    // ---- expressions
+    Node* value(const Expression* e, bool is_used = true) {
+        switch (e->kind) {
+        case ExpressionKind::Integer: return constant(type_of(e->type.type), static_cast<const IntegerExpression*>(e)->value);
+        case ExpressionKind::Floating: {
+            Node* const n = make(Op::Number, type_of(e->type.type));
+            n->number = static_cast<const FloatingExpression*>(e)->value;
+            return n;
+        }
+        case ExpressionKind::Cast: return cast_value(static_cast<const CastExpression*>(e), is_used);
+        case ExpressionKind::Unary: return unary_value(static_cast<const UnaryExpression*>(e));
+        case ExpressionKind::Binary: return binary_value(static_cast<const BinaryExpression*>(e), is_used);
+        case ExpressionKind::Assign: return assign_value(static_cast<const AssignExpression*>(e));
+        case ExpressionKind::Conditional: {
+            const auto* c = static_cast<const ConditionalExpression*>(e);
+            const WholeType type = type_of(e->type.type);
+            Node* const n = make(Op::Choose, type, value(c->test), cast(value(c->then, is_used), type));
+            n->c = cast(value(c->otherwise, is_used), type);
+            if (type == WholeType::Record) n->size = bytes_of(e->type);
+            return n;
+        }
+        case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e));
+        case ExpressionKind::Member:
+            if (!e->is_lvalue) return load(address(e), e->type);        // (of a record that is only a value: f().x)
+            break;
+        default: break;
+        }
+        // A place whose value nobody wants: it is read all the same when it is volatile.
+        if (!is_used && e->is_lvalue) return e->type.qualifiers.is_volatile || !e->type->is_scalar() ? load(address(e), e->type) : address(e);
+        throw NotTaken("an expression of another kind");
+    }
+
+    Node* cast_value(const CastExpression* c, bool is_used) {
+        const FrontType* const to = c->type.type;
+        switch (c->cast) {
+        case CastKind::LvalueToValue: return load(address(c->operand), {to, c->operand->type.qualifiers});
+        case CastKind::ArrayToPointer: case CastKind::FunctionToPointer: return address(c->operand);
+        case CastKind::ToVoid: return value(c->operand, false);
+        case CastKind::PointerBased:
+            if (based_of(to) != nullptr) throw NotTaken("a pointer made a based one");
+            return led_to(c->operand);
+        case CastKind::ToBoolean: {
+            Node* const n = value(c->operand);
+            Node* const not_nothing = make(Op::Compare, WholeType::I32, n, is_float(n->type) ? make(Op::Number, n->type) : constant(n->type, 0));
+            not_nothing->relation = codegen32::Relation::NotEqual;
+            return cast(not_nothing, type_of(to));
+        }
+        case CastKind::Integer: case CastKind::Pointer: case CastKind::PointerDistance: case CastKind::NullPointer: case CastKind::Qualifiers: case CastKind::PointerToInteger:
+        case CastKind::IntegerToPointer: case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating: case CastKind::Reinterpret:
+            return cast(value(c->operand, is_used), type_of(to));
+        default: throw NotTaken("a conversion of another kind");
+        }
+    }
+
+    Node* unary_value(const UnaryExpression* u) {
+        const WholeType type = type_of(u->type.type);
+        switch (u->op) {
+        case UnaryOperator::Plus: return value(u->operand);
+        case UnaryOperator::Minus: return make(Op::Negate, type, cast(value(u->operand), type));
+        case UnaryOperator::Complement: return make(Op::Complement, type, cast(value(u->operand), type));
+        case UnaryOperator::Not: return cast(make(Op::Not, WholeType::I32, value(u->operand)), type);
+        case UnaryOperator::AddressOf: return address(u->operand);
+        case UnaryOperator::Dereference: return led_to(u->operand);      // (nobody wants what is there)
+        default: break;
+        }
+        const bool adds = u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PostIncrement;
+        const auto* pointer = as<PointerType>(u->type.type);
+        Node* one = nullptr;
+        if (is_float(type)) {
+            one = make(Op::Number, type);
+            one->number = 1;
+        } else {
+            one = constant(type, pointer != nullptr ? types_.size_of(pointer->to) : 1);
+        }
+        Node* const n = update(type, type, u->operand, adds ? Op::Add : Op::Sub, one);
+        n->old_value = u->op == UnaryOperator::PostIncrement || u->op == UnaryOperator::PostDecrement;
+        return n;
+    }
+
+    static bool works_on_low_bits(Op op) { return op == Op::Add || op == Op::Sub || op == Op::And || op == Op::Or || op == Op::Xor || op == Op::Shl; }
+
+    // `to` `binary`= by, worked out as `wide`.
+    Node* update(WholeType type, WholeType wide, const Expression* to, Op binary, Node* by) {
+        const bool shifts = binary == Op::Shl || binary == Op::Shr;
+        const bool are_numbers = !is_float(type) && !is_float(wide);
+        // (in the place itself, when no bit is lost by that)
+        if (are_numbers && size_of(type) <= 4 && (works_on_low_bits(binary) || (binary == Op::Shr && size_of(wide) <= 4))) wide = type;
+        Node* const at = address(to);
+        Node* const n = make(Op::Update, type, at, cast(by, shifts ? WholeType::U32 : wide));
+        n->binary = binary;
+        n->wide = wide;
+        n->is_volatile = to->type.qualifiers.is_volatile;
+        return n;
+    }
+
+    Node* binary_value(const BinaryExpression* b, bool is_used) {
+        const WholeType type = type_of(b->type.type);
+        if (b->op == BinaryOperator::Comma) {
+            Node* const first = value(b->left, false);
+            Node* const n = make(Op::Comma, type, first, value(b->right, is_used));
+            if (type == WholeType::Record) n->size = bytes_of(b->type);
+            return n;
+        }
+        if (b->op == BinaryOperator::LogicalAnd || b->op == BinaryOperator::LogicalOr) {
+            Node* const left = value(b->left);
+            return cast(make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, WholeType::I32, left, value(b->right)), type);
+        }
+        if (const auto relation = relation_of(b->op)) {
+            const WholeType of = type_of(b->left->type.type);
+            Node* const left = cast(value(b->left), of);
+            Node* const n = make(Op::Compare, WholeType::I32, left, cast(value(b->right), of));
+            n->relation = *relation;
+            return cast(n, type);
+        }
+        const Op op = binary_of(b->op);
+        if (const auto* p = as<PointerType>(b->type.type)) {                    // a pointer and a number of elements
+            Node* const left = value(b->left);
+            Node* const by = elements(b->right, p->to);
+            if (op == Op::Add) return add_to_address(left, by);
+            if (by->op == Op::Constant) return add_to_address(left, constant(WholeType::I32, static_cast<std::uint64_t>(-by->value)));
+            return make(op, type, left, cast(by, type));
+        }
+        if (const auto* p = as<PointerType>(b->left->type.type)) {              // how far two are apart
+            Node* const left = cast(value(b->left), WholeType::I32);
+            Node* const bytes = make(Op::Sub, WholeType::I32, left, cast(value(b->right), WholeType::I32));
+            const int size = bytes_of(p->to);
+            return cast(size <= 1 ? bytes : make(Op::Div, WholeType::I32, bytes, constant(WholeType::I32, static_cast<std::uint64_t>(size))), type);
+        }
+        Node* const left = cast(value(b->left), type);
+        return make(op, type, left, cast(value(b->right), op == Op::Shl || op == Op::Shr ? WholeType::U32 : type));
+    }
+
+    Node* assign_value(const AssignExpression* a) {
+        const WholeType type = type_of(a->type.type);
+        if (a->has_operator) {
+            const auto* p = as<PointerType>(a->type.type);
+            return update(type, p != nullptr ? type : type_of(a->worked_out_as), a->to, binary_of(a->op), p != nullptr ? elements(a->value, p->to) : value(a->value));
+        }
+        Node* const at = address(a->to);
+        Node* const n = make(Op::Assign, type, at, cast(value(a->value), type));
+        if (type == WholeType::Record) n->size = bytes_of(a->type);
+        n->is_volatile = a->to->type.qualifiers.is_volatile;
+        return n;
+    }
+
+    // ---- calls
+    // What the compiler does itself whatever is said about it, or with /Oi.
+    Node* known_function(const CallExpression* c) {
+        const auto* r = as<ReferenceExpression>(c->function);
+        const auto* f = r != nullptr ? as<FunctionDeclaration>(r->declaration) : nullptr;
+        if (f == nullptr || f->storage == Storage::Static || f->is_defined) return nullptr;
+        const std::string_view name = *f->name;
+        const std::size_t count = c->arguments.size();
+        if ((name == "_alloca" || name == "alloca" || name == "__alloca") && count == 1) return make(Op::Alloca, WholeType::U32, cast(value(c->arguments[0]), WholeType::U32));
+        if (name == "_exception_code" && count == 0) {
+            if (handled_ < 0) throw NotTaken("an exception's code outside its handler");
+            return constant_of_scope(Op::ExceptionCode, type_of(c->type.type));
+        }
+        if (name == "_exception_info" && count == 0) {
+            if (!in_filter_) throw NotTaken("an exception's information outside its filter");
+            return make(Op::ExceptionInfo, WholeType::U32);
+        }
+        if (name == "_abnormal_termination" && count == 0) {        // (the library's, whatever the command line says of calls)
+            Node* const n = make(Op::Call, WholeType::I32, make(Op::GlobalAddress, WholeType::U32));
+            n->a->symbol = f_.routine("_abnormal_termination");
+            return cast(n, type_of(c->type.type));
+        }
+        if (!r->in_place) return nullptr;
+        const auto math = math_of(name);
+        if (!math || count == 0 || type_of(c->type.type) != WholeType::F64) return nullptr;
+        const bool takes_two = *math == Math::Atan2 || *math == Math::Pow || *math == Math::Fmod;
+        if (count != (takes_two ? 2u : 1u) || std::ranges::any_of(c->arguments, [&](const Expression* a) { return type_of(a->type.type) != WholeType::F64; })) return nullptr;
+        Node* const n = make(Op::Math, WholeType::F64, value(c->arguments[0]));
+        n->math = *math;
+        if (takes_two) n->b = value(c->arguments[1]);
+        return n;
+    }
+    Node* constant_of_scope(Op op, WholeType type) {
+        Node* const n = make(op, WholeType::I32);
+        n->value = handled_;
+        return cast(n, type);
+    }
+
+    Node* call(const CallExpression* c) {
+        if (c->is_virtual) throw NotTaken("a virtual call");
+        if (Node* const known = known_function(c)) return known;
+        const FrontType* of = c->function->type.type;
+        if (const auto* p = as<PointerType>(of)) of = p->to.type;
+        const auto* function = as<FunctionType>(of);
+        if (function == nullptr) throw NotTaken("a call of another form");
+        const auto* r = as<ReferenceExpression>(c->function);
+        const Calling how = calling(convention_of(unit_, *function, r != nullptr ? r->declaration->name : nullptr));
+        Node* const n = make(Op::Call, type_of(c->type.type));
+        if (n->type == WholeType::Record) {
+            n->size = bytes_of(c->type);
+            if (target_.is_cpp()) n->value = 1;        // (whatever its size, to the place it is given)
+        }
+        for (const Expression* a : c->arguments) {
+            Node* const v = value(a);
+            n->arguments.push_back(cast(v, type_of(a->type.type)));
+        }
+        n->callee_pops = how.callee_pops;
+        n->fastcall = how.fastcall;
+        n->this_in_ecx = how.this_in_ecx;
+        n->a = c->function->type->is_function() ? address(c->function) : value(c->function);
+        return n;
+    }
+
+    // ---- statements
+    Step& step(Step::Kind kind, int label = -1, Node* v = nullptr) {
+        Step& s = f_.body.emplace_back();
+        s.kind = kind;
+        s.label = label;
+        s.value = v;
+        s.line = std::exchange(line_, 0);
+        return s;
+    }
+    int new_label() { return ++labels_; }
+    // To `label` when the test is `when`.
+    void branch(const Expression* test, int label, bool when) {
+        if (const auto* i = as<IntegerExpression>(test)) {
+            if ((i->value != 0) == when) step(Step::Kind::Jump, label);
+            return;
+        }
+        Node* const v = value(test);
+        step(Step::Kind::Branch, label, v).when = when;
+    }
+    void loop_body(const Statement* s, Loop& loop) {
+        loop.outer = std::exchange(loops_, &loop);
+        inner(s);
+        loops_ = loop.outer;
+    }
+
+    void inner(const Statement* s) {
+        const auto evaluated = [&](const Expression* e) {
+            Node* const v = value(e, false);
+            step(Step::Kind::Evaluate, -1, v);
+        };
+        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = static_cast<int>(s->at.line);
+        switch (s->kind) {
+        case StatementKind::Empty: break;
+        case StatementKind::Expression: evaluated(static_cast<const ExpressionStatement*>(s)->expression); break;
+        case StatementKind::Declaration:
+            for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
+                if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) initialize(v);
+            break;
+        case StatementKind::Compound:
+            for (const Statement* one : static_cast<const CompoundStatement*>(s)->statements) inner(one);
+            break;
+        case StatementKind::If: {
+            const auto* i = static_cast<const IfStatement*>(s);
+            const int otherwise = new_label();
+            branch(i->test, otherwise, false);
+            inner(i->then);
+            if (i->otherwise == nullptr) {
+                step(Step::Kind::Label, otherwise);
+                break;
+            }
+            const int end = new_label();
+            step(Step::Kind::Jump, end);
+            step(Step::Kind::Label, otherwise);
+            inner(i->otherwise);
+            step(Step::Kind::Label, end);
+            break;
+        }
+        case StatementKind::While: case StatementKind::For: {
+            const auto* w = as<WhileStatement>(s);
+            const auto* f = as<ForStatement>(s);
+            if (f != nullptr && f->first != nullptr) inner(f->first);
+            Loop loop{new_label(), new_label(), nullptr};
+            const int top = f != nullptr && f->step != nullptr ? new_label() : loop.continue_label;
+            step(Step::Kind::Label, top);
+            if (const Expression* const test = w != nullptr ? w->test : f->test; test != nullptr) branch(test, loop.break_label, false);
+            loop_body(w != nullptr ? w->body : f->body, loop);
+            if (top != loop.continue_label) {
+                step(Step::Kind::Label, loop.continue_label);
+                line_ = static_cast<int>(s->at.line);
+                evaluated(f->step);
+            }
+            step(Step::Kind::Jump, top);
+            step(Step::Kind::Label, loop.break_label);
+            break;
+        }
+        case StatementKind::DoWhile: {
+            const auto* w = static_cast<const WhileStatement*>(s);
+            Loop loop{new_label(), new_label(), nullptr};
+            const int top = new_label();
+            step(Step::Kind::Label, top);
+            loop_body(w->body, loop);
+            step(Step::Kind::Label, loop.continue_label);
+            line_ = static_cast<int>(w->test->at.line);
+            branch(w->test, top, true);
+            step(Step::Kind::Label, loop.break_label);
+            break;
+        }
+        case StatementKind::Break: case StatementKind::Continue: {
+            const bool is_break = s->kind == StatementKind::Break;
+            const Loop* loop = loops_;
+            while (loop != nullptr && !is_break && loop->continue_label == 0) loop = loop->outer;
+            if (loop == nullptr) throw NotTaken("a break of another kind");
+            step(Step::Kind::Jump, is_break ? loop->break_label : loop->continue_label);
+            break;
+        }
+        case StatementKind::Switch: switch_statement(static_cast<const SwitchStatement*>(s)); break;
+        case StatementKind::Case: case StatementKind::Default: {
+            const auto known = cases_.find(static_cast<const CaseStatement*>(s));
+            if (known == cases_.end()) throw NotTaken("a case of another kind");
+            step(Step::Kind::Label, known->second);
+            inner(known->first->body);
+            break;
+        }
+        case StatementKind::Goto:
+            if (in_finally_) throw NotTaken("a goto in a __finally");
+            step(Step::Kind::Jump, label_of(static_cast<const GotoStatement*>(s)->label)); break;
+        case StatementKind::Label:
+            step(Step::Kind::Label, label_of(static_cast<const LabelStatement*>(s)->label));
+            inner(static_cast<const LabelStatement*>(s)->body);
+            break;
+        case StatementKind::Return: {
+            if (in_finally_) throw NotTaken("a return out of a __finally");
+            const auto* r = static_cast<const ReturnStatement*>(s);
+            Node* const v = r->value == nullptr ? nullptr : cast(value(r->value), f_.result);
+            step(Step::Kind::Return, -1, v).unwinds = scope_ >= 0;
+            break;
+        }
+        case StatementKind::TryExcept: try_except(static_cast<const TryExceptStatement*>(s)); break;
+        case StatementKind::TryFinally: try_finally(static_cast<const TryFinallyStatement*>(s)); break;
+        case StatementKind::Leave:
+            if (leave_label_ == 0) throw NotTaken("a __leave of another kind");
+            step(Step::Kind::Jump, leave_label_);
+            break;
+        case StatementKind::Assembly: throw NotTaken("_asm");
+        default: throw NotTaken("a statement of another kind");
+        }
+        line_ = 0;
+    }
+
+    int label_of(const LabelDeclaration* l) {
+        int& n = named_labels_[l];
+        if (n == 0) n = new_label();
+        return n;
+    }
+
+    void switch_statement(const SwitchStatement* s) {
+        Node* v = value(s->value);
+        if (size_of(v->type) < 4) v = cast(v, WholeType::I32);
+        Loop loop{new_label(), 0, nullptr};
+        const std::size_t at = f_.body.size();
+        step(Step::Kind::Switch, loop.break_label, v);
+        std::vector<Case> cases;
+        for (const CaseStatement* c : s->cases) {
+            const int label = cases_[c] = new_label();
+            if (c->value == nullptr) f_.body[at].label = label;
+            else cases.push_back({static_cast<std::int64_t>(static_cast<const IntegerExpression*>(c->value)->value), label});
+        }
+        const bool is_unsigned = !is_signed(v->type);
+        std::ranges::sort(cases, [&](const Case& a, const Case& b) { return is_unsigned ? static_cast<std::uint64_t>(a.value) < static_cast<std::uint64_t>(b.value) : a.value < b.value; });
+        f_.body[at].cases = std::move(cases);
+        loop_body(s->body, loop);
+        step(Step::Kind::Label, loop.break_label);
+    }
+
+    // ---- __try
+    // The body in a scope of its own; it ends in the one around it.
+    int try_body(const CompoundStatement* body, bool is_finally) {
+        const int scope = static_cast<int>(f_.scopes.size()), outer = std::exchange(scope_, scope);
+        f_.scopes.push_back({outer, is_finally});
+        const int leave = new_label(), leave_before = std::exchange(leave_label_, leave);
+        step(Step::Kind::SetScope, scope);
+        inner(body);
+        step(Step::Kind::Label, leave);
+        leave_label_ = leave_before;
+        scope_ = outer;
+        step(Step::Kind::SetScope, outer);
+        return scope;
+    }
+    void try_except(const TryExceptStatement* s) {
+        const int scope = try_body(s->body, false), end = new_label();
+        step(Step::Kind::Jump, end);
+        step(Step::Kind::Filter, scope);
+        const int handled = std::exchange(handled_, scope);
+        in_filter_ = true;
+        Node* const filter = cast(value(s->filter), WholeType::I32);
+        in_filter_ = false;
+        step(Step::Kind::FilterEnd, scope, filter);     // (the handler begins in the scope around it: the run-time library says so)
+        inner(s->handler);
+        handled_ = handled;
+        step(Step::Kind::Label, end);
+    }
+    void try_finally(const TryFinallyStatement* s) {
+        const int scope = try_body(s->body, true);
+        step(Step::Kind::Finally, scope);
+        const bool was_in = std::exchange(in_finally_, true);
+        Loop* const loops = std::exchange(loops_, nullptr);     // (a jump out of it is refused)
+        inner(s->handler);
+        loops_ = loops;
+        in_finally_ = was_in;
+        step(Step::Kind::EndFinally);
+    }
+    // A jump to a label of a scope further out leaves those between: their __finally blocks are done first.
+    void leave_scopes() {
+        std::map<int, int> scope_of;
+        int now = -1;
+        for (const Step& s : f_.body) {
+            if (s.kind == Step::Kind::SetScope) now = s.label;
+            if (s.kind == Step::Kind::Label) scope_of[s.label] = now;
+        }
+        std::vector<Step> body;
+        const auto add = [&](Step::Kind kind, int label) {
+            Step& s = body.emplace_back();
+            s.kind = kind;
+            s.label = label;
+        };
+        now = -1;
+        for (Step& s : f_.body) {
+            if (s.kind == Step::Kind::SetScope) now = s.label;
+            const bool jumps = s.kind == Step::Kind::Jump || s.kind == Step::Kind::Branch;
+            if (s.kind == Step::Kind::Switch && (scope_of.at(s.label) != now || std::ranges::any_of(s.cases, [&](const Case& c) { return scope_of.at(c.label) != now; }))) throw NotTaken("a switch around a __try with a case in it");
+            if (!jumps || scope_of.at(s.label) == now) {
+                body.push_back(std::move(s));
+                continue;
+            }
+            const int to = s.label, past = new_label();
+            const bool has_test = s.kind == Step::Kind::Branch;
+            if (has_test) {
+                s.when = !s.when;
+                s.label = past;
+                body.push_back(std::move(s));
+            }
+            add(Step::Kind::Unwind, scope_of.at(to));
+            add(Step::Kind::Jump, to);
+            if (has_test) add(Step::Kind::Label, past);
+        }
+        f_.body = std::move(body);
+    }
+
+    // ---- the first value of a variable in the frame
+    Node* in_variable(const VariableDeclaration* v, int offset) {
+        Node* const n = make(Op::LocalAddress, WholeType::U32);
+        n->local = local(v);
+        n->value = offset;
+        return n;
+    }
+    void put_there(Node* at, WholeType type, Node* v, bool is_volatile = false, int size = 0) {
+        Node* const n = make(Op::Assign, type, at, v);
+        n->is_volatile = is_volatile;
+        n->size = size;
+        step(Step::Kind::Evaluate, -1, n);
+    }
+    void initialize(const VariableDeclaration* v) {
+        const Initializer& i = *v->initializer;
+        if (v->type->is_scalar() || (v->type->is_class() && i.kind == Initializer::Kind::Value)) {
+            const WholeType type = type_of(v->type.type);
+            return put_there(in_variable(v, 0), type, cast(value(i.value), type), v->type.qualifiers.is_volatile, type == WholeType::Record ? bytes_of(v->type) : 0);
+        }
+        int done = 0;
+        put(v, v->type, i, 0, done);
+        zeroes(v, done, bytes_of(v->type));
+    }
+    void zeroes(const VariableDeclaration* v, int from, int to) {
+        constexpr int kMany = 32;
+        if (to - from > kMany) {
+            // rep stosd: EDI the place, ECX how many, EAX the 0
+            const int words = (to - from) / 4;
+            Node* const n = make(Op::InPlace, WholeType::Void);
+            n->code = &kStoreWords;
+            n->arguments = {in_variable(v, from), constant(WholeType::U32, static_cast<std::uint64_t>(words)), constant(WholeType::U32, 0)};
+            step(Step::Kind::Evaluate, -1, n);
+            from += words * 4;
+        }
+        while (from < to) {
+            const int piece = to - from >= 4 && from % 4 == 0 ? 4 : to - from >= 2 && from % 2 == 0 ? 2 : 1;
+            const WholeType type = piece == 4 ? WholeType::U32 : piece == 2 ? WholeType::U16 : WholeType::U8;
+            put_there(in_variable(v, from), type, constant(type, 0));
+            from += piece;
+        }
+    }
+    // `done`: the bytes before it have their values.
+    void put(const VariableDeclaration* v, QualifiedType type, const Initializer& i, int offset, int& done) {
+        zeroes(v, done, offset);
+        done = std::max(done, offset);
+        if (i.kind == Initializer::Kind::List) {
+            for (const Initializer::Element& e : i.elements) {
+                const QualifiedType element = e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
+                const int at = offset + (e.member != nullptr ? static_cast<int>(e.member->offset) : static_cast<int>(e.index) * bytes_of(element));
+                if (e.member == nullptr || !e.member->is_bit_field) {
+                    put(v, element, *e.value, at, done);
+                    continue;
+                }
+                const int end = at + bytes_of(element);
+                zeroes(v, done, end);
+                done = std::max(done, end);
+                const WholeType as_type = type_of(element.type);
+                Node* const bits = make(Op::BitField, as_type, in_variable(v, at));
+                bits->start = e.member->bit_offset;
+                bits->width = e.member->bit_width;
+                put_there(bits, as_type, cast(value(e.value->value), as_type));
+            }
+            return;
+        }
+        if (const auto* t = as<TextExpression>(i.value); t != nullptr && type->kind == TypeKind::Array) {
+            const int size = std::min(bytes_of(type), static_cast<int>(t->bytes.size()));
+            Node* const from = make(Op::Load, WholeType::Record, address(t));
+            from->size = size;
+            put_there(in_variable(v, offset), WholeType::Record, from, false, size);
+            done = offset + size;
+            return;
+        }
+        const WholeType as_type = type_of(type.type);
+        put_there(in_variable(v, offset), as_type, cast(value(i.value), as_type), false, as_type == WholeType::Record ? bytes_of(type) : 0);
+        done = offset + bytes_of(type);
+    }
+
+    static const InPlaceCode kStoreWords;
+
+    Unit& unit_;
+    const TypeTable& types_;
+    const Target& target_;
+    const FunctionDeclaration& function_;
+    std::unique_ptr<LoweredWhole> out_;
+    Function& f_;
+    std::map<const VariableDeclaration*, int> locals_;
+    std::map<const LabelDeclaration*, int> named_labels_;
+    std::map<const CaseStatement*, int> cases_;
+    Loop* loops_ = nullptr;
+    int labels_ = 0;
+    int line_ = 0;              // of the statement whose first step is not made yet
+    int scope_ = -1;            // the __try around this
+    int handled_ = -1;          // the one whose filter or handler this is
+    int leave_label_ = 0;
+    bool in_filter_ = false, in_finally_ = false;
+};
+
+const InPlaceCode WholeLowering::kStoreWords = [] {
+    InPlaceCode c;
+    c.bytes = {0xF3, 0xAB};
+    c.arguments = {codegen32::bit(codegen32::EDI), codegen32::bit(codegen32::ECX), codegen32::bit(codegen32::EAX)};
+    return c;
+}();
+
+}  // namespace
+
+std::unique_ptr<LoweredWhole> lower_whole(Unit& unit, const FunctionDeclaration& function) { return WholeLowering(unit, function).run(); }
+
+}  // namespace cb::build::front

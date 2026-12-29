@@ -18,7 +18,7 @@ struct Host {
     ReadFile read;
     std::function<bool(const std::string& path, const std::vector<std::uint8_t>& bytes)> write;
     std::vector<std::string> standard_folders;      // of INCLUDE
-    Generator generate_16, generate_32;             // one that is missing: that code is refused
+    Generators generators_16, generators_32;        // one that is missing: that code is refused
     std::function<std::unique_ptr<CppParts>(Unit&)> cpp;    // null: no C++
 };
 

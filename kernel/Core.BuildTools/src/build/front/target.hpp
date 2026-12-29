@@ -46,6 +46,7 @@ struct Target {
     bool optimizes = true;              // false: /Od
     bool favours_size = false;          // /Os, /O1
     bool is_shortest = false;           // /Oh, no switch of Microsoft's: shorter than its compiler makes it
+    bool exact_floats = false;          // /Op: a floating number that is kept has no more digits than its type
     bool intrinsics = false;            // /Oi: the library's functions in place
     bool checks_stack = true;           // /Ge; false: /Gs
     bool windows_entry = false;         // /Gw: far functions begin as Windows wants it

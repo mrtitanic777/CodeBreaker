@@ -11,6 +11,7 @@
 #include "build/codegen16/long_routines.hpp"
 #include "build/front/known_value.hpp"
 #include "build/front/lower.hpp"
+#include "build/front/lower_whole.hpp"
 #include "build/front/placing.hpp"
 
 namespace cb::build::front {
@@ -53,7 +54,7 @@ std::array<std::uint8_t, 10> as_ten_bytes(double v) {
 
 class Module {
 public:
-    Module(Unit& unit, const ModuleOptions& options, const Generator& generate) : unit_(unit), types_(unit.types), is_16_(unit.target.is_16()), options_(options), generate_(generate) {}
+    Module(Unit& unit, const ModuleOptions& options, const Generators& generators) : unit_(unit), types_(unit.types), is_16_(unit.target.is_16()), options_(options), generators_(generators) {}
 
     ObjectFile run() {
         out_.source = options_.source;
@@ -176,25 +177,73 @@ private:
             failed_.emplace(&f, true);
             unit_.diagnostics.error(f.at, 1001, "'" + *f.name + "' : not compiled: " + std::string(why));
         };
-        try {
-            Lowered l = lower(unit_, f);
-            const codegen16::Result made = generate_(l.function);
-            if (!made.made) return refuse(made.why);
-            const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
-            place(f, is_common ? common_section(in, at(in).alignment) : in, made.code, l.symbols);
-            if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
-        } catch (const NotTaken& e) {
-            refuse(e.what());
-        }
+        const bool is_common = f.attributes.is_common && f.storage != Storage::Static;
+        const auto its_section = [&] { return is_common ? common_section(in, at(in).alignment) : in; };
+        std::string why = optimized(f, its_section);
+        if (!why.empty() && !is_16_ && generators_.whole) why = whole(f, its_section);
+        if (!why.empty()) return refuse(why);
+        if (is_common && is_16_) out_.symbols[static_cast<std::size_t>(symbol_of(&f))].is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 
-    void place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
+    // The function made by one of the generators and put into its section; else why not.
+    template <class Where>
+    std::string optimized(const FunctionDeclaration& f, const Where& its_section) {
+        if (!generators_.optimizing) return "no generator for it";
+        if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
+        try {
+            Lowered l = lower(unit_, f);
+            const codegen16::Result made = generators_.optimizing(l.function);
+            if (!made.made) return made.why.empty() ? "not known" : made.why;
+            place(f, its_section(), made.code, l.symbols);
+            return {};
+        } catch (const NotTaken& e) {
+            return e.what();
+        }
+    }
+    template <class Where>
+    std::string whole(const FunctionDeclaration& f, const Where& its_section) {
+        try {
+            const std::unique_ptr<LoweredWhole> l = lower_whole(unit_, f);
+            const codegen32::whole::Result made = generators_.whole(l->function);
+            const int in = its_section();
+            const std::uint32_t start = place(f, in, made.code, l->symbols);
+            if (options_.line_numbers)
+                for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+            for (std::size_t i = 0; i < made.scopes.size(); ++i) scope_entry(f, made.scopes[i], i == 0);
+            return {};
+        } catch (const NotTaken& e) {
+            return e.what();
+        } catch (const std::logic_error& e) {
+            return std::string("the generator's own fault: ") + e.what();
+        }
+    }
+    // What the run-time library reads of a __try: the one around it, its filter, its handler.
+    void scope_entry(const FunctionDeclaration& f, const codegen32::whole::ScopeEntry& s, bool is_first) {
+        std::vector<std::uint8_t>& bytes = at(constants_).bytes;
+        if (is_first) {
+            align(bytes, 8, 0);
+            for (const std::uint32_t to : scope_tables_) write(at(code_section_).bytes, to, bytes.size(), 4);
+        }
+        const std::size_t start = bytes.size();
+        bytes.resize(start + 12);
+        write(bytes, start, static_cast<std::uint32_t>(s.parent), 4);
+        const auto code = [&](std::size_t where, std::uint32_t place) {
+            write(bytes, where, place, 4);
+            at(constants_).references.push_back({static_cast<std::uint32_t>(where), Reference::Kind::Offset32, symbol_of(&f), -1});
+        };
+        if (!s.is_finally) code(start + 4, s.filter);
+        code(start + 8, s.handler);
+    }
+
+    std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
         align(at(in).bytes, is_16_ ? 2 : f.options.favour_size ? 1 : 16, kNop);
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
         define(&f, in, start);
+        code_section_ = in;
+        scope_tables_.clear();
         std::map<std::string, Placed> texts;        // (the same text twice in a function is one)
         for (const codegen16::Fixup& x : code.fixups) {
             Reference r;
@@ -219,6 +268,20 @@ private:
                 case Symbol::Kind::Import: r.symbol = external("__imp_" + object_name(unit_, *s.declaration), false); break;
                 case Symbol::Kind::Routine: r.symbol = external(*s.name, true); break;
                 case Symbol::Kind::DataGroup: break;
+                case Symbol::Kind::Thread:
+                    r.symbol = symbol_of(s.declaration);
+                    r.kind = Reference::Kind::SectionOffset;
+                    break;
+                case Symbol::Kind::Number: {
+                    const Placed p = number(s.number, s.is_single);
+                    r.section = p.section;
+                    plus += p.offset;
+                    break;
+                }
+                case Symbol::Kind::ScopeTable:      // (it is written when the code is there)
+                    r.section = constants_;
+                    scope_tables_.push_back(r.at);
+                    break;
                 case Symbol::Kind::Segment: r.section = named_section(*s.name, false); break;
                 case Symbol::Kind::Text: {
                     auto known = texts.find(s.text->bytes);
@@ -233,6 +296,7 @@ private:
             write(at(in).bytes, r.at, static_cast<std::uint64_t>(plus), is_16_ ? 2 : 4);
             at(in).references.push_back(r);
         }
+        return start;
     }
 
     // ---- data
@@ -256,6 +320,20 @@ private:
         return p;
     }
 
+    Placed number(double v, bool is_single) {
+        const std::uint64_t bits = is_single ? std::bit_cast<std::uint32_t>(static_cast<float>(v)) : std::bit_cast<std::uint64_t>(v);
+        const auto [known, is_new] = numbers_.try_emplace({bits, is_single});
+        if (is_new) {
+            std::vector<std::uint8_t>& bytes = at(constants_).bytes;
+            const std::size_t size = is_single ? 4 : 8;
+            align(bytes, size, 0);
+            known->second = {constants_, static_cast<std::uint32_t>(bytes.size())};
+            bytes.resize(bytes.size() + size);
+            write(bytes, known->second.offset, bits, size);
+        }
+        return known->second;
+    }
+
     void variable(const VariableDeclaration& v) {
         const std::uint32_t size = types_.size_of(v.type);
         if (size == 0) {
@@ -264,8 +342,9 @@ private:
         }
         const Name given = segment_given(v);
         const bool far = is_far(unit_, v), is_static = v.storage == Storage::Static;
-        const bool is_common = v.attributes.is_common && !is_static;
-        if (v.initializer == nullptr && given == nullptr && !is_common) {
+        const bool is_common = v.attributes.is_common && !is_static, is_thread = v.attributes.is_thread;
+        if (is_thread && is_16_) return unit_.diagnostics.error(v.at, 1001, "'" + *v.name + "' : not compiled: a variable of a thread");
+        if (v.initializer == nullptr && given == nullptr && !is_common && !is_thread) {
             if (!is_static && !unit_.target.is_cpp()) {
                 ObjectSymbol& s = out_.symbols[static_cast<std::size_t>(symbol_of(&v))];
                 s.kind = ObjectSymbol::Kind::Common;
@@ -286,6 +365,7 @@ private:
         }
         const bool is_constant = v.type.qualifiers.is_const || (v.type->kind == TypeKind::Array && static_cast<const ArrayType*>(v.type.type)->element.qualifiers.is_const);
         int in = given != nullptr ? (*given == "_CODE" ? code_now_ < 0 ? code_ : code_now_ : named_section(*given, false))
+                       : is_thread ? section(".tls$", "", Section::Kind::Data, 8, false)
                        : far ? far_data()
                        : is_constant && (is_static || !is_16_) ? constants_
                                                                : data_;
@@ -380,13 +460,16 @@ private:
     const TypeTable& types_;
     const bool is_16_;
     const ModuleOptions& options_;
-    const Generator& generate_;
+    const Generators& generators_;
     ObjectFile out_;
     int code_ = 0, data_ = 0, constants_ = 0, zero_ = 0, far_data_ = -1;
     int code_now_ = -1;                                         // the segment of the function before
     std::map<const ValueDeclaration*, int> symbols_;
     std::vector<std::pair<int, const ValueDeclaration*>> in_order_;     // the same
     std::map<std::string, int> externals_;
+    std::map<std::pair<std::uint64_t, bool>, Placed> numbers_;  // the floating ones among the constants
+    std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
+    int code_section_ = 0;                                      // ... and its section
     std::map<std::string, Placed> pool_;                        // /Gf
     std::map<const ValueDeclaration*, bool> failed_;
     std::vector<std::uint8_t> value_;                           // the variable's that is made now
@@ -395,6 +478,6 @@ private:
 
 }  // namespace
 
-ObjectFile make_module(Unit& unit, const ModuleOptions& options, const Generator& generate) { return Module(unit, options, generate).run(); }
+ObjectFile make_module(Unit& unit, const ModuleOptions& options, const Generators& generators) { return Module(unit, options, generators).run(); }
 
 }  // namespace cb::build::front

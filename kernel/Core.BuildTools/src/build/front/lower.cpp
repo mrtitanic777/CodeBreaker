@@ -107,18 +107,6 @@ Op binary_of(BinaryOperator op) {
     }
 }
 
-std::optional<Relation> relation_of(BinaryOperator op) {
-    switch (op) {
-    case BinaryOperator::Less: return Relation::Less;
-    case BinaryOperator::LessEqual: return Relation::LessEqual;
-    case BinaryOperator::Greater: return Relation::Greater;
-    case BinaryOperator::GreaterEqual: return Relation::GreaterEqual;
-    case BinaryOperator::Equal: return Relation::Equal;
-    case BinaryOperator::NotEqual: return Relation::NotEqual;
-    default: return std::nullopt;
-    }
-}
-
 class Lowering {
 public:
     Lowering(Unit& unit, const FunctionDeclaration& function) : unit_(unit), types_(unit.types), target_(unit.target), function_(function), f_(out_.function) {}
@@ -210,13 +198,10 @@ private:
     }
 
     // ---- the function
-    Calling calling(const FunctionType& type) const {
+    Calling calling(const FunctionType& type, Name name) const {
         Calling c;
         c.is_far = target_.is_16() && target_.of_code(type.distance) == Distance::Far;
-        Convention how = type.convention == Convention::Default ? target_.convention : type.convention;
-        // (with `...` the caller alone knows how much there is)
-        if (type.variadic) how = Convention::Cdecl;
-        switch (how) {
+        switch (convention_of(unit_, type, name)) {
         case Convention::Pascal: c.first_to_last = c.callee_pops = true; break;
         case Convention::Stdcall: c.callee_pops = true; break;
         case Convention::Fastcall:
@@ -239,7 +224,7 @@ private:
         const Attributes& a = function_.attributes;
         if (a.is_naked || a.is_interrupt || a.saves_registers) throw NotTaken("a function of its own kind");
         if (!function_.options.optimizes) throw NotTaken("code that is not optimized");
-        const Calling c = calling(type);
+        const Calling c = calling(type, function_.name);
         far_ = c.is_far;
         const bool loads_ds = a.loads_ds || target_.loads_ds;
         if (c.in_registers && (loads_ds || a.is_export)) throw NotTaken("_fastcall of another kind");
@@ -490,6 +475,11 @@ private:
         Node* const at = address(e);
         if (changes(at)) throw NotTaken("a bit field in a place that changes");
         const bool is_volatile_field = e->type.qualifiers.is_volatile;
+        // (all its bits set or cleared in one instruction: the generator of whole programs knows how)
+        if (const Node* const given = cast(v, type); !target_.is_16() && given->op == Op::Constant) {
+            const std::uint64_t bits = static_cast<std::uint64_t>(static_cast<std::int64_t>(given->value)) & mask;
+            if (bits == 0 || bits == mask) throw NotTaken("a bit field set or cleared");
+        }
         Node* const others = make(Op::And, type, load(at, type, is_volatile_field), constant(type, ~(mask << f.bit_offset)));
         Node* own = cast(v, type);
         own = own->op == Op::Constant ? constant(type, (static_cast<std::uint64_t>(static_cast<std::int64_t>(own->value)) & mask) << f.bit_offset) : make(Op::And, type, own, constant(type, mask));
@@ -847,7 +837,7 @@ private:
         if (const auto* p = as<PointerType>(of)) of = p->to.type;
         const auto* function = as<FunctionType>(of);
         if (function == nullptr) throw NotTaken("a call of another form");
-        const Calling how = calling(*function);
+        const Calling how = calling(*function, called != nullptr ? called->name : nullptr);
         n->pascal = how.first_to_last;
         n->callee_pops = how.callee_pops;
         if (how.in_registers) {
@@ -1157,6 +1147,18 @@ private:
 };
 
 }  // namespace
+
+std::optional<Relation> relation_of(BinaryOperator op) {
+    switch (op) {
+    case BinaryOperator::Less: return Relation::Less;
+    case BinaryOperator::LessEqual: return Relation::LessEqual;
+    case BinaryOperator::Greater: return Relation::Greater;
+    case BinaryOperator::GreaterEqual: return Relation::GreaterEqual;
+    case BinaryOperator::Equal: return Relation::Equal;
+    case BinaryOperator::NotEqual: return Relation::NotEqual;
+    default: return std::nullopt;
+    }
+}
 
 Lowered lower(Unit& unit, const FunctionDeclaration& function) { return Lowering(unit, function).run(); }
 

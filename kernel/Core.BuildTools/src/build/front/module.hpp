@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "build/codegen16/codegen16.hpp"
+#include "build/codegen32/whole.hpp"
 #include "build/front/object_file.hpp"
 #include "build/front/unit.hpp"
 
@@ -18,10 +19,14 @@ struct ModuleOptions {
     std::vector<std::string> libraries;     // the ones the program is linked with when nothing else is said
 };
 
-// build/codegen16's or build/codegen32's `generate`.
-using Generator = std::function<codegen16::Result(codegen16::Function&)>;
+struct Generators {
+    // build/codegen16's or build/codegen32's `generate`.
+    std::function<codegen16::Result(codegen16::Function&)> optimizing;
+    // 32 bits: the one that takes every function, for what the other refuses, /Od and __try.
+    std::function<codegen32::whole::Result(codegen32::whole::Function&)> whole;
+};
 
 // What cannot be made is said among the unit's diagnostics.
-ObjectFile make_module(Unit& unit, const ModuleOptions& options, const Generator& generate);
+ObjectFile make_module(Unit& unit, const ModuleOptions& options, const Generators& generators);
 
 }  // namespace cb::build::front

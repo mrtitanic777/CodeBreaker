@@ -75,6 +75,7 @@ void optimizing_switch(Target& t, std::string_view letters) {
         switch (c) {
         case 'd': t.optimizes = false; break;
         case 'i': t.intrinsics = true; break;
+        case 'p': t.exact_floats = true; break;
         case 's': t.favours_size = true; break;
         case 't': t.favours_size = false; break;
         case 'h': t.is_shortest = true; break;
