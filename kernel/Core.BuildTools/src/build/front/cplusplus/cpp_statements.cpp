@@ -20,9 +20,17 @@ QualifiedType innermost(QualifiedType type) {
     return type;
 }
 
-// One whose members can be given values in { }.
+// One whose members can be given values in { }: a plain structure of plain ones. (A destructor or an operator = does
+// not matter. Measured with 1.52c, 2.0 and 4.0.)
 bool is_aggregate(const ClassDeclaration& c) {
-    return !c.has_constructor && c.bases.empty() && !c.has_virtual_functions && !needs_first_values(c);
+    if (c.has_constructor || !c.bases.empty() || c.has_virtual_functions || needs_first_values(c)) return false;
+    return std::ranges::all_of(c.in_order, [](const Declaration* d) {
+        const auto* const field = as<FieldDeclaration>(d);
+        if (field == nullptr) return true;
+        if (field->access == Access::Private || field->access == Access::Protected) return false;
+        const ClassDeclaration* const part = class_of(innermost(field->type));
+        return part == nullptr || is_aggregate(*part);
+    });
 }
 
 } // namespace
@@ -151,7 +159,8 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
         uses_destructor(p, element, v->at);
         return true;
     }
-    if (element.qualifiers.is_const && !v->leaves_const_out && !v->is_implicit && !v->type->is_error()) stays_without_value();
+    if (element.qualifiers.is_const && !v->leaves_const_out && !v->is_implicit && !v->type->is_error())
+        stays_without_value();
     return true;
 }
 
@@ -179,6 +188,11 @@ Initializer* Cplusplus::element(Parser& p, QualifiedType type) {
     }
     uses_destructor(p, type, p.peek().at);
     return first_value(p, means(p).convert(p.parse_assignment(), type.type, Expressions::For::Initializer));
+}
+
+Initializer* Cplusplus::left_out(Parser& p, QualifiedType type) {
+    Expression* const e = default_made(p, type, p.peek().at);
+    return e != nullptr && !is_error(e) ? first_value(p, e) : nullptr;
 }
 
 // ---- constructors

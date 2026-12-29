@@ -1,6 +1,7 @@
 #include "build/front/cplusplus/c_nodes.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 #include "build/front/cplusplus/class_members.hpp"
@@ -30,6 +31,12 @@ bool is_simple(const Expression* e) {
     }
     default: return false;
     }
+}
+
+bool is_bit_field(const Expression* place) {
+    const auto* const m = as<MemberExpression>(place);
+    const auto* const f = m != nullptr ? as<FieldDeclaration>(m->member) : nullptr;
+    return f != nullptr && f->is_bit_field;
 }
 
 // ---- types
@@ -144,6 +151,7 @@ Expression* CNodes::load(Expression* place) {
 Expression* CNodes::address(Expression* place) {
     if (auto* const u = as<UnaryExpression>(place); u != nullptr && u->op == UnaryOperator::Dereference)
         return u->operand;
+    if (is_bit_field(place)) throw std::logic_error("the address of a bit field");
     auto* const e = node<UnaryExpression>(make_.pointer_to(place));
     e->op = UnaryOperator::AddressOf;
     e->operand = place;
@@ -158,6 +166,14 @@ Expression* CNodes::address(Expression* place) {
         }
     }
     return e;
+}
+
+Expression* CNodes::behind(Expression* first, Expression* place) {
+    if (first == nullptr) return place;
+    if (!is_bit_field(place)) return at(comma(first, address(place)));
+    auto* const m = static_cast<MemberExpression*>(place);
+    m->object = at(comma(first, address(m->object)));
+    return m;
 }
 
 Expression* CNodes::at(Expression* pointer) {

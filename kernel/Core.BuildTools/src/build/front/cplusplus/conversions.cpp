@@ -331,6 +331,12 @@ Expression* Semantics::to_base(Expression* e, const ClassDeclaration& base, bool
 
 Expression* Semantics::as_lvalue(Expression* e) {
     if (e->is_lvalue || is_error(e)) return e;
+    // (one that must not be worked out twice: the lowering keeps where it is)
+    const auto same_place = [&](const Expression* place) {
+        e->type = place->type;
+        e->is_lvalue = true;
+        return e;
+    };
     const auto after = [&](Expression* place) {
         auto* const both = unit_.arena.make<BinaryExpression>();
         both->op = BinaryOperator::Comma;
@@ -341,12 +347,11 @@ Expression* Semantics::as_lvalue(Expression* e) {
         both->at = e->at;
         return both;
     };
-    if (const auto* const a = as<AssignExpression>(e); a != nullptr && is_quiet(a->to))
-        return after(copy_of(unit_.arena, a->to));
+    if (const auto* const a = as<AssignExpression>(e))
+        return is_quiet(a->to) ? after(copy_of(unit_.arena, a->to)) : same_place(a->to);
     if (const auto* const u = as<UnaryExpression>(e);
-        u != nullptr && (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement) &&
-        is_quiet(u->operand))
-        return after(copy_of(unit_.arena, u->operand));
+        u != nullptr && (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement))
+        return is_quiet(u->operand) ? after(copy_of(unit_.arena, u->operand)) : same_place(u->operand);
     if (auto* const b = as<BinaryExpression>(e); b != nullptr && b->op == BinaryOperator::Comma) {
         const auto* const held = as<CastExpression>(b->right);
         if (held != nullptr && held->cast == CastKind::LvalueToValue) {

@@ -300,6 +300,8 @@ public:
     virtual bool initialize(Parser& p, VariableDeclaration* variable) = 0;
     // The first value of an element or a member that is a class: A a[2] = { A(1), 2 };
     virtual Initializer* element(Parser& p, QualifiedType type) = 0;
+    // What makes each element a list leaves out; null: they are 0.
+    virtual Initializer* left_out(Parser& p, QualifiedType type) = 0;
 
     // Whether a statement is a declaration, where both could be.
     virtual bool is_declaration(Parser& p) = 0;

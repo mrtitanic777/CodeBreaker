@@ -746,6 +746,14 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
     case UnaryOperator::PostIncrement: e = overloaded(Operator::Increment, true); break;
     case UnaryOperator::PostDecrement: e = overloaded(Operator::Decrement, true); break;
     }
+    if (e == nullptr && is_object && (op == UnaryOperator::PostIncrement || op == UnaryOperator::PostDecrement)) {
+        const bool adds = op == UnaryOperator::PostIncrement;
+        e = overloaded(adds ? Operator::Increment : Operator::Decrement);
+        if (e != nullptr && !is_error(e))
+            unit_.diagnostics.warning(at, adds ? 4620 : 4621, 1,
+                                      std::string("no postfix form of 'operator ") + (adds ? "++" : "--") +
+                                          "' found for type '" + text_of(operand->type) + "', using prefix form");
+    }
     if (e != nullptr) return e;
     if (op >= UnaryOperator::PreIncrement) {
         if (is_object)

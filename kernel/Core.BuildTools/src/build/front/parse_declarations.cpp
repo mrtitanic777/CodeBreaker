@@ -1033,6 +1033,8 @@ void Parser::parse_aggregate(QualifiedType& type, Initializer& into, bool has_br
         if (!a->count) {
             if (!has_braces) unit_.diagnostics.error(into.at, 2133, "unknown size");
             type.type = unit_.types.array_of(a->element, taken);
+        } else if (cpp_ != nullptr && taken < *a->count) {
+            if (Initializer* const rest = cpp_->left_out(*this, a->element)) into.elements.push_back({taken, nullptr, rest, *a->count - taken});
         }
         return;
     }
