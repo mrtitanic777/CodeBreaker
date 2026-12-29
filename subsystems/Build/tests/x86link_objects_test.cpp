@@ -1,5 +1,6 @@
-// The linker and the 16-bit COMDATs whose segment it is to choose: Microsoft's C++ compiler and ours write the inline
-// functions of the medium and large models so. The objects are written here, record by record.
+// The linker and what is seldom in the objects of Open Watcom's compiler: COMDATs whose segment the linker is to choose
+// (Microsoft's C++ compiler and ours write the inline functions of the medium and large models so), and segments of a
+// part of an object. The objects are written here, record by record.
 #include "build/x86link/x86link.hpp"
 
 #include <cstdint>
@@ -211,6 +212,32 @@ CB_TEST("build.x86link.data_without_a_segment_is_far_data", [] {
     CB_CHECK(holds(made.image, data, 6, 0x22));
     CB_CHECK(code.first != data.first);
     CB_CHECK(made.map.find("FAR_DATA") != std::string::npos);
+});
+
+// Microsoft's compiler writes the two halves of a far address with a fixup each, both with the displacement of what is
+// addressed: the segment is that of the target all the same.
+CB_TEST("build.x86link.the_segment_of_a_part_of_an_object_is_the_objects", [] {
+    if (!x86link::available()) return;
+    Bytes object, header, names, start = {0, 1};
+    append_name(header, "one");
+    append_record(object, 0x80, header);
+    for (const std::string_view name : {"", "ONE_TEXT", "CODE", "ONE_DATA", "FAR_DATA"}) append_name(names, name);
+    append_record(object, 0x96, names);
+    append_record(object, 0x98, {0x68, 5, 0, 2, 3, 1});
+    append_record(object, 0x98, {0x68, 40, 0, 4, 5, 1});
+    append_name(start, "start");
+    start.insert(start.end(), {4, 0, 0});
+    append_record(object, 0x90, start);
+    append_record(object, 0xA0, {1, 0, 0, 0, 0, 0, 0, 0xC3});
+    // the offset and the segment of the second segment + 34
+    append_record(object, 0x9C, {0xC4, 0, 0x50, 2, 34, 0, 0xC8, 2, 0x50, 2, 34, 0});
+    Bytes data(43, std::uint8_t{0x55});
+    data[0] = 2, data[1] = data[2] = 0;
+    append_record(object, 0xA0, data);
+    append_record(object, 0x8A, {0});
+    const Linked made = link_dos(fresh("part"), {object});
+    CB_CHECK_EQ(made.exit_code, 0);
+    CB_CHECK(pointer(made.image, 0) == (std::pair<std::size_t, std::size_t>{1, 34}));
 });
 
 } // namespace
