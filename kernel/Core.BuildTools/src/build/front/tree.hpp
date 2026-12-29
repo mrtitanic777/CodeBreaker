@@ -33,6 +33,7 @@ enum class ExpressionKind : std::uint8_t {
     State,                  // from here on the function is in this state
     RunCleanup,             // the body of one of its cleanups
     FramePlace,             // where something of a function is, in a first value
+    ArgumentObject,         // an object made among the arguments of a call
 };
 
 enum class UnaryOperator : std::uint8_t { Plus, Minus, Not, Complement, AddressOf, Dereference, PreIncrement, PreDecrement, PostIncrement, PostDecrement };
@@ -235,6 +236,13 @@ struct FramePlaceExpression : Expression {
     const VariableDeclaration* local = nullptr;
     FramePlaceExpression() : Expression(ExpressionKind::FramePlace) {}
     static bool is(ExpressionKind k) { return k == ExpressionKind::FramePlace; }
+};
+// Only an argument of a call. `where`, a pointer variable of its own, is given the address of the room for the object; then `make` makes it there.
+struct ArgumentObjectExpression : Expression {
+    Expression* where = nullptr;
+    Expression* make = nullptr;
+    ArgumentObjectExpression() : Expression(ExpressionKind::ArgumentObject) {}
+    static bool is(ExpressionKind k) { return k == ExpressionKind::ArgumentObject; }
 };
 struct TypeIdExpression : Expression {
     QualifiedType of;

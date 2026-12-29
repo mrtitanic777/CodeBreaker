@@ -1448,6 +1448,15 @@ private:
         done();
         release(v);
     }
+    int make_argument(const Node& e) {
+        const int size = (e.value + 1) & ~1;
+        emit(Mop::Sub, 2, in(SP), immediate(size));
+        const Place to = place(*e.a);
+        emit(Mop::Mov, 2, ready(to), in(SP));
+        drop(to);
+        discard(*e.b);
+        return size;
+    }
     int push_record(const Node& e) {
         if (e.value == 4) {
             const Place from = place(*e.a);
@@ -1547,6 +1556,7 @@ private:
     }
     int push(const Node& e) {   // the bytes
         if (e.op == Op::Record) return push_record(e);
+        if (e.op == Op::MakeArgument) return make_argument(e);
         if (size_of(e.type) == 1 && e.op == Op::Cast && size_of(e.a->type) == 2) return push(*e.a);   // (the byte below is the one that is read)
         if (size_of(e.type) == 4) {
             if (is_direct(e)) {
@@ -1704,7 +1714,7 @@ private:
                 return;
             }
             break;
-        case Op::Fill: case Op::Move: case Op::Scan: case Op::Record: throw std::logic_error("no statement of this operator");
+        case Op::Fill: case Op::Move: case Op::Scan: case Op::Record: case Op::MakeArgument: throw std::logic_error("no statement of this operator");
         default: break;
         }
         for (const Node* k : {e.a, e.b, e.c})

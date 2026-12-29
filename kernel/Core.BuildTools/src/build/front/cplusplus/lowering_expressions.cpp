@@ -595,10 +595,27 @@ Expression* Lowering::argument(Expression* e) {
         return value(e);
     unwound(e->type);
     if (const auto* const call = as<CallExpression>(e)) keep_what_makes(*call, true);
+    if (unit_.target.is_16() && is_more_than_bytes(*class_of(e->type))) return argument_object(e);
     VariableDeclaration* const v = c_.temporary(e->type.type);
     const Again where = [this, v] { return c_.address(c_.name(v)); };
     Expression* const made = put(where, e->type.type, e);
     return c_.load(c_.at(c_.comma(made, where())));
+}
+
+// An object that may know its own address is made where the function called finds it.
+Expression* Lowering::argument_object(Expression* e) {
+    QualifiedType object = e->type.type;
+    if (unit_.target.stack_is_elsewhere || unit_.target.loads_ds) object.qualifiers.distance = Distance::Far;
+    QualifiedType pointer = c_.pointer_to(object);
+    pointer.qualifiers.is_volatile = true; // (nobody sees it being given its value)
+    VariableDeclaration* const v = c_.temporary(pointer);
+    v->has_address_taken = true;
+    auto* const made = unit_.arena.make<ArgumentObjectExpression>();
+    made->type = e->type.type;
+    made->at = e->at;
+    made->where = c_.name(v);
+    made->make = put([this, v] { return c_.load(c_.name(v)); }, e->type.type, e);
+    return made;
 }
 
 // All arguments of a call. When one of them is an object to destroy and another may throw, each is worked out before

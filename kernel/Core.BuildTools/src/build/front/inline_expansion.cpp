@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "build/front/cplusplus/c_nodes.hpp"
+#include "build/front/cplusplus/class_members.hpp"
 #include "build/front/cplusplus/tree_walk.hpp"
 #include "build/front/expressions.hpp"
 
@@ -443,6 +444,12 @@ private:
         return p != nullptr && p->to.qualifiers.based != nullptr && p->to.qualifiers.based->kind == Based::Kind::Pointer;
     }
 
+    // (measured: a function with a parameter that a constructor copies or a destructor ends is never expanded)
+    static bool is_object(const Type* t) {
+        const ClassDeclaration* const c = t->is_class() ? cplusplus::class_of(t) : nullptr;
+        return c != nullptr && cplusplus::is_more_than_bytes(*c);
+    }
+
     // Measured: `...`, __try, try and a function of 2.0's written the old way are never expanded; _asm is by 2.0 and 4.0 when they optimize. Those
     // that give back or save the stack of the function they stand in stay calls here, though Microsoft expands them.
     bool may_be_expanded(FunctionDeclaration& f) const {
@@ -452,7 +459,7 @@ private:
         if (type.rules != nullptr || unit_.call_rules.contains(f.name)) return false;
         if (f.old_style && unit_.target.version == 900) return false;
         for (const ParameterDeclaration* const p : f.parameters)
-            if (is_based_on_a_variable(p->type.type)) return false;
+            if (is_based_on_a_variable(p->type.type) || is_object(p->type.type)) return false;
         bool fits = true, has_assembly = false;
         for_all_in(*f.body, [&](Expression& e) {
             if (is_based_on_a_variable(e.type.type)) fits = false;
@@ -776,7 +783,8 @@ private:
 
     // Works an operand out now: something is put before the rest of its expression.
     void work_out(Expression*& e, Statements& before) {
-        if (is_fixed(e)) return;
+        // (an object made among the arguments has no other place; which argument comes first is the compiler's choice)
+        if (is_fixed(e) || e->kind == ExpressionKind::ArgumentObject) return;
         c_.at_ = e->at;
         if (e->type->is_void()) {
             add(e, before);
@@ -863,6 +871,15 @@ private:
             i->otherwise = b;
             before.push_back(i);
             return v == nullptr ? c_.nothing() : is_place ? c_.at(load(v)) : load(v);
+        }
+        case ExpressionKind::ArgumentObject: {
+            // (there is no room for it before the arguments are pushed)
+            auto* const a = static_cast<ArgumentObjectExpression*>(e);
+            Statements none;
+            const bool could = std::exchange(may_stand_before_, false);
+            a->make = expression(a->make, none, false);
+            may_stand_before_ = could;
+            return a;
         }
         case ExpressionKind::Call: {
             auto* const c = static_cast<CallExpression*>(e);

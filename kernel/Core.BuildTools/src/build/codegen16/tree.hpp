@@ -54,6 +54,8 @@ enum class Op : std::uint8_t {
     Move,             // c times `value` bytes, 1 or 2, from the address b on to the address a, the lowest first. It has no value
     Scan,             // the bytes from the far address a on are read up to and with the first 0, at most c: what is left of c then
     Record,           // the `value` bytes of a record at the address a, as an argument
+    MakeArgument,     // an argument of a call that is an object of `value` bytes, made where it is pushed: room for it is made on the stack, its near address is put
+                      // at the address a, and b, worked out for its effect, makes it there. It is volatile, and so is what reads that address
     Absolute,         // a without its sign
     RotateLeft, RotateRight,   // the bits of a moved round by b places, a word; of 2 or 4 bytes
     FloatStep,        // one instruction of the 8087 (`value`, floats.hpp), with what is at the address a if there is one. It has no value

@@ -640,3 +640,21 @@ CB_TEST("front_cplusplus.lowering.a_destructor_called_by_hand_and_virtual_bases"
         CB_CHECK_EQ(both, (version == 900 ? direct : whole) + direct);
     }
 });
+
+CB_TEST("front_cplusplus.lowering.objects_made_among_the_arguments", [] {
+    // An object that a constructor makes may know its own address: it is made where the function called finds it.
+    const auto call = [](const std::string& members, const std::string& argument) {
+        const Reading r("struct M { int k; " + members + " }; int take(int, M); int f(M& a) { return take(1, " +
+                            argument + "); }",
+                        target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        return made(r, "?f@@YAHAAUM@@@Z");
+    };
+    CB_CHECK_EQ(call("M(const M&);", "a"), "{ return (call take 1 (argument $T1 (call {constructor} (as 'const struct "
+                                           "M *' (value a)) (value $T1)))); }");
+    CB_CHECK_EQ(call("M(int); ~M();", "M(2)"),
+                "{ return (call take 1 (argument $T1 (call {constructor} 2 (value $T1)))); }");
+    // (bytes are enough)
+    CB_CHECK_EQ(call("~M();", "a").find("(argument "), std::string::npos);
+    CB_CHECK_EQ(call("M(int);", "M(2)").find("(argument "), std::string::npos);
+});
