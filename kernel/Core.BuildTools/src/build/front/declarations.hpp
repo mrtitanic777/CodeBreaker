@@ -62,6 +62,7 @@ struct ValueDeclaration : Declaration {
     Linkage linkage = Linkage::C;
     Attributes attributes;
     Name link_name = nullptr;           // the name in the object file, when it is another than its convention gives
+    int order = 0;                      // where it stands among all declarations
     Name segment = nullptr;             // #pragma data_seg, alloc_text, code_seg, _based(_segname(...)); null: where such things go
 
     using Declaration::Declaration;
@@ -73,7 +74,6 @@ struct VariableDeclaration : ValueDeclaration {
     bool is_defined = false;            // not only `extern int x;`
     bool is_local = false;              // in a function (a static one has storage Static)
     bool has_address_taken = false;
-    int order = 0;                      // where it stands among all declarations
     VariableDeclaration* first = nullptr;               // the declaration before it of the same variable; null: this is the first
 
     explicit VariableDeclaration(DeclarationKind k = DeclarationKind::Variable) : ValueDeclaration(k) {}
@@ -123,7 +123,6 @@ struct FunctionDeclaration : ValueDeclaration {
     CompoundStatement* body = nullptr;
     bool is_defined = false;
     bool is_inline = false;                 // inline, _inline, or defined in its class
-    bool is_intrinsic = false;              // #pragma intrinsic holds where it is called
     bool old_style = false;                 // int f(a, b) int a, b; { ... }
     FunctionDeclaration* first = nullptr;   // the declaration before it of the same function
     // the options that held where it is defined (#pragma optimize, check_stack, auto_inline)

@@ -267,6 +267,7 @@ Expression* Parser::parse_primary() {
                 f->type = unit_.types.function(type);
                 f->storage = Storage::Extern;
                 f->is_implicit = true;
+                f->order = ++order_;
                 unit_.file_scope->add(f);
                 unit_.diagnostics.warning(t.at, 4013, 3, "'" + *t.text + "' undefined; assuming extern returning int");
                 d = f;
@@ -278,9 +279,12 @@ Expression* Parser::parse_primary() {
             }
             if (ValueDeclaration::is(d->kind) || d->kind == DeclarationKind::Enumerator) {
                 next();
-                if (auto* f = as<FunctionDeclaration>(d))
-                    if (const auto it = intrinsics_.find(f->name); it != intrinsics_.end()) f->is_intrinsic = it->second;
-                return expressions_.reference(d, t.at);
+                Expression* const e = expressions_.reference(d, t.at);
+                if (auto* r = as<ReferenceExpression>(e); r != nullptr && d->kind == DeclarationKind::Function) {
+                    const auto it = intrinsics_.find(d->name);
+                    r->in_place = it != intrinsics_.end() ? it->second : unit_.target.intrinsics;
+                }
+                return e;
             }
         }
         break;

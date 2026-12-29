@@ -669,6 +669,7 @@ FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declara
         f->type = type;
         f->storage = s.storage;
         f->parameters = d.parameters;
+        f->order = ++order_;
         file->add(f);
     } else {
         // What the first declaration said of how it is called need not be said again.

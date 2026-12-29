@@ -13,6 +13,9 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
     end_ = static_cast<std::uint32_t>(tokens_.tokens.size() - 1);
     end_token_ = tokens_.tokens.back();
     if (end_ > 0) end_token_.at = tokens_.tokens[end_ - 1].at;
+    options_.favour_size = unit.target.favours_size;
+    options_.optimizes = unit.target.optimizes;
+    options_.checks_stack = unit.target.checks_stack;
     at_ = UINT32_MAX;
     next();
 }
@@ -183,7 +186,7 @@ void Parser::pragma(const Pragma& p) {
         for (const Token& t : given) intrinsics_[t.text] = name == "intrinsic";
     } else if (name == "check_stack") {
         // check_stack(on), check_stack(off), check_stack(), and + or - without parentheses
-        options_.checks_stack = p.tokens.size() > 1 && p.tokens[1].is(Mark::Plus) ? true : p.tokens.size() > 1 && p.tokens[1].is(Mark::Minus) ? false : given.empty() || is_on(0);
+        options_.checks_stack = p.tokens.size() > 1 && p.tokens[1].is(Mark::Plus) ? true : p.tokens.size() > 1 && p.tokens[1].is(Mark::Minus) ? false : given.empty() ? unit_.target.checks_stack : is_on(0);
     } else if (name == "optimize") {
         const std::string letters = text(0);
         if (letters.empty()) {
