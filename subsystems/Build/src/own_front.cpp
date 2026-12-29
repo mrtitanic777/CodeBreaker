@@ -83,6 +83,7 @@ x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::s
     std::vector<std::string> arguments;
     try {
         arguments = switches(target, wcc);
+        arguments.emplace_back("/D__WATCOMC__");   // (by that name the decompiler's C asks whether #pragma aux is understood)
     } catch (const Error& e) {   // (one function's own switch: that function is refused)
         x86cc::Run refused;
         refused.exit_code = 2;
