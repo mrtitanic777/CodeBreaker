@@ -1135,6 +1135,16 @@ private:
             never->b = f_.constant(compared, from);
             never->relation = opposite(until || (!with_sign && from == 0) ? Relation::NotEqual : swapped(through ? Relation::LessEqual : Relation::Less));
         }
+        if (!goes_on_at(back + 1, test.label)) {   // (the test that leads out goes: a case's code may have been moved behind the loop)
+            Step out;
+            out.kind = Step::Kind::Jump;
+            out.label = test.label;
+            body.insert(body.begin() + static_cast<std::ptrdiff_t>(back) + 1, out);
+            for (Enclosing& e : counted) {
+                if (e.from > back) ++e.from;
+                if (e.to > back) ++e.to;
+            }
+        }
         Local down;
         down.type = Type::I16;
         const int left = static_cast<int>(f_.locals.size());
