@@ -48,7 +48,10 @@ public:
             }
         }
         if( tree == NULL ) throw NotTaken( "no end" );
-        own::Result made = cb::build::codegen32::generate( f_ );
+        static const bool shows = std::getenv( "CB_OWN_CODE_SHOW" ) != nullptr;    // the instructions after each step
+        std::string steps;
+        own::Result made = cb::build::codegen32::generate( f_, shows ? &steps : nullptr );
+        if( shows ) std::fprintf( stderr, "== %s\n%s", SymGetPtr( front_, function_ )->name, steps.c_str() );
         if( !made.made ) throw NotTaken( made.why );
         write_own_code( *front_.back, function_, made.code, names_ );
         return( tree );
@@ -104,8 +107,14 @@ private:
         f_.declared.resize( names_.size() );
         return( static_cast<own::SymbolId>( names_.size() ) );
     }
-    // (the front end numbers what is declared)
-    static int declared( SYM_HANDLE handle ) { return( static_cast<int>( reinterpret_cast<pointer_uint>( handle ) ) ); }
+    // The number Microsoft's compiler gives a name.
+    int declared( SYM_HANDLE handle ) const
+    {
+        const int number = front_.csym.names.number_of( static_cast<unsigned>( reinterpret_cast<pointer_uint>( handle ) ) );
+        static const bool shows = std::getenv( "CB_OWN_CODE_NAMES" ) != nullptr;
+        if( shows ) std::fprintf( stderr, "name %s %d\n", SymGetPtr( front_, handle )->name == nullptr ? SymName( front_, SymGetPtr( front_, handle ), handle ) : SymGetPtr( front_, handle )->name, number );
+        return( number );
+    }
     own::SymbolId symbol( SYM_HANDLE handle )
     {
         const own::SymbolId id = name( { ObjectName::Kind::Symbol, handle, nullptr, 0 } );

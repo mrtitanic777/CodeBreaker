@@ -1,13 +1,42 @@
 #include "build/codegen32/codegen32.hpp"
 
 #include <exception>
-#include <stdexcept>
+
+#include "build/codegen32/colour.hpp"
+#include "build/codegen32/fold.hpp"
+#include "build/codegen32/frame.hpp"
+#include "build/codegen32/lower.hpp"
+#include "build/codegen32/schedule.hpp"
+#include "build/codegen32/simplify.hpp"
+#include "build/codegen32/tidy.hpp"
 
 namespace cb::build::codegen32 {
 
-Result generate(Function&) {
+Result generate(Function& function, std::string* steps) {
+    const auto show = [&](const char* step, const Unit& u) {
+        if (steps != nullptr) *steps += std::string("-- ") + step + "\n" + text_of(u.code);
+    };
     Result out;
-    out.why = "nothing is done yet";
+    try {
+        simplify(function);
+        Unit u = lower(function);
+        show("lowered", u);
+        tidy(u);
+        show("tidied", u);
+        colour(u);
+        show("coloured", u);
+        fold(u);
+        drop_jumps(u);
+        add_entry_and_exit(u);
+        show("folded", u);
+        schedule(u);
+        show("scheduled", u);
+        place_operands(u);
+        out.code = encode(u.code, u.labels);
+        out.made = true;
+    } catch (const std::exception& e) {
+        out.why = e.what();
+    }
     return out;
 }
 
