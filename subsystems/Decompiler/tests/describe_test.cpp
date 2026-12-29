@@ -518,6 +518,8 @@ CB_TEST("decompile.describe.the_argument_words_read_as_bytes", [] {
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8A, 0x4E, 0x08, 0xFF, 0x76, 0x08, 0xC9, 0xCB}), 0, true), 0u);
     // ... lea ax, [bp+6] / mov cl, [bp+8]
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8D, 0x46, 0x06, 0x8A, 0x4E, 0x08, 0xC9, 0xCB}), 0, true), 0u);
+    // ... mov [bp+di-20h], al: an array among the locals reaches no argument
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0x20, 0, 0, 0x8A, 0x46, 0x06, 0x88, 0x43, 0xE0, 0xC9, 0xCB}), 0, true), 1u);
     // no frame
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0x8A, 0x4E, 0x08, 0xCB}), 0, true), 0u);
 });
@@ -753,6 +755,36 @@ CB_TEST("decompile.describe.the_decoder", [] {
     const dsc::Code16 c = code_of({0x90, 0xC3});
     CB_CHECK(c.one(0) == c.one(0));
     CB_CHECK(c.one(5) == nullptr);
+});
+
+// Who removes a function's arguments, as its callers show it: a CS pushed for a near call and a register saved are no arguments, and `pop bx` takes one off.
+CB_TEST("decompile.describe.callers_say_nothing_of_a_call_without_arguments", [] {
+    Bytes code;
+    const auto put = [&](const Bytes& b) { code.insert(code.end(), b.begin(), b.end()); };
+    const auto call = [&](std::size_t target) {
+        const std::size_t by = target - (code.size() + 3);
+        put({0xE8, static_cast<std::uint8_t>(by), static_cast<std::uint8_t>(by >> 8)});
+    };
+    for (int i = 0; i < 2; ++i) {
+        put({0xC8, 2, 0, 0, 0x57, 0x56, 0x0E});   // enter 2, 0 / push di / push si / push cs
+        call(0xF0);
+        put({0x8B, 0xF0, 0x0E});                  // mov si, ax / push cs
+        call(0xF1);
+        put({0x56, 0x0E});                        // push si / push cs
+        call(0xF2);
+        put({0x5B, 0x56});                        // pop bx / push si
+        call(0xF3);
+        put({0x8B, 0xF8, 0x56});                  // mov di, ax / push si
+        call(0xF4);
+        put({0x83, 0xC4, 2, 0x5E, 0x5F, 0xC9, 0xC3});   // add sp, 2 / pop si / pop di / leave / ret
+    }
+    code.resize(0xF0, 0x90);
+    code.resize(0xF8, 0xC3);
+    dsc::NeDescription d;
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    const std::map<cb::core16::SegOff, dsc::Remover> expected{{{1, 0xF2}, dsc::Remover::Caller}, {{1, 0xF3}, dsc::Remover::Callee}, {{1, 0xF4}, dsc::Remover::Caller}};
+    CB_CHECK(dsc::callers_say(d) == expected);
 });
 
 CB_TEST("decompile.describe.ne_functions_of_a_library", [] {

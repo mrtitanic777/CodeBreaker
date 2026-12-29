@@ -17,8 +17,10 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
     std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800", "-fld"};
     std::string entries;   // how functions begin for Windows: letters behind -zmsc
     const auto put_away = [&](std::string_view one) { std::erase(out, std::string(one)); };
+    bool says_how_to_optimize = false;
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
+        says_how_to_optimize = says_how_to_optimize || f.starts_with('O');
         if (f.starts_with('A')) {
             // (/Alfw: the sizes of code and of data, and what is known of SS, each with a small letter; /AMw has the last of them beside a model)
             const auto has = [&](char c) { return f.find(c) != std::string_view::npos; };
@@ -65,6 +67,7 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
     }
+    if (!says_how_to_optimize) out.emplace_back("-od");   // (without any /O Visual C++ 1.52c does not optimize)
     if (!entries.empty()) {
         std::ranges::sort(entries);
         entries.erase(std::unique(entries.begin(), entries.end()), entries.end());

@@ -16,12 +16,12 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
         v.insert(v.end(), extra.begin(), extra.end());
         return v;
     };
-    CB_CHECK((compiler_arguments("") == base));
+    CB_CHECK((compiler_arguments("") == with({"-od"})));
     CB_CHECK((compiler_arguments("/AM /Gsw /Os") == with({"-mm", "-s", "-zW", "-os"})));
     CB_CHECK((compiler_arguments("-AL /G2 /Ox") == with({"-ml", "-2", "-obmilr", "-s"})));
     CB_CHECK((compiler_arguments("/Oxs") == with({"-obmilr", "-os", "-s"})));
     CB_CHECK((compiler_arguments("/Gs /Ox") == with({"-s", "-obmilr"})));
-    CB_CHECK((compiler_arguments("/AMw /G3") == with({"-mm", "-zu", "-3"})));   // (SS is not DS)
+    CB_CHECK((compiler_arguments("/AMw /G3") == with({"-mm", "-zu", "-3", "-od"})));   // (SS is not DS)
     CB_CHECK((compiler_arguments("/Od") == with({"-od"})));
     CB_CHECK((compiler_arguments("/Ot") == with({"-ot"})));
     // (how functions begin for Windows is one word with -zmsc)
@@ -30,11 +30,11 @@ CB_TEST("toolchain.microsoft_switches.as_our_compiler_takes_them", [] {
         std::ranges::replace(v, std::string("-zmsc"), "-zmsc" + letters);
         return v;
     };
-    CB_CHECK((compiler_arguments("/AM /GA") == entries("g", {"-mm", "-d_WINDOWS"})));
-    CB_CHECK((compiler_arguments("/GD /GEfm") == entries("dfm", {"-d_WINDOWS", "-d_WINDLL"})));
-    CB_CHECK((compiler_arguments("/GA /GEs") == entries("s", {"-d_WINDOWS"})));
-    CB_CHECK((compiler_arguments("/AMu") == entries("u", {"-mm", "-zu"})));
-    CB_CHECK((compiler_arguments("/Alnw /G1") == with({"-mm", "-zu", "-1"})));
-    CB_CHECK((compiler_arguments("/FPi87") == with({"-fpi87"})));
-    CB_CHECK((compiler_arguments("/AX /Zi /c") == with({"-mm"})));   // an unknown model is medium; other switches are not mapped
+    CB_CHECK((compiler_arguments("/AM /GA") == entries("g", {"-mm", "-d_WINDOWS", "-od"})));
+    CB_CHECK((compiler_arguments("/GD /GEfm") == entries("dfm", {"-d_WINDOWS", "-d_WINDLL", "-od"})));
+    CB_CHECK((compiler_arguments("/GA /GEs") == entries("s", {"-d_WINDOWS", "-od"})));
+    CB_CHECK((compiler_arguments("/AMu") == entries("u", {"-mm", "-zu", "-od"})));
+    CB_CHECK((compiler_arguments("/Alnw /G1") == with({"-mm", "-zu", "-1", "-od"})));
+    CB_CHECK((compiler_arguments("/FPi87") == with({"-fpi87", "-od"})));
+    CB_CHECK((compiler_arguments("/AX /Zi /c") == with({"-mm", "-od"})));   // an unknown model is medium; other switches are not mapped
 });

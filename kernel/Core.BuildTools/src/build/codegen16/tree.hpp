@@ -118,7 +118,7 @@ struct Node {
     int local = -1;                 // LocalAddress; Constant: the variable that has just been given this number
     SymbolId symbol = 0;            // FloatStep, FloatStatus: the library's routine that does it, or 0
     SymbolId far_symbol = 0;        // FloatStep: the routine for an address in ES:BX
-    Op binary = Op::Add;            // Update
+    Op binary = Op::Add;            // Update. Its Mul, Div and Mod are worked out as the type of b (Function::quick only)
     Relation relation = Relation::Equal;
     bool old_value = false;         // Update
     bool is_volatile = false;       // Load, Assign, Update
@@ -165,6 +165,7 @@ struct Step {
     bool counts = false;            // Evaluate: it gives how often a loop runs, which has a spare word of the frame
     bool leaves = false;            // Branch: it was `if (x) break;` or the like, a jump of its own; Jump: it is made as it stands
     std::vector<Case> cases;        // Switch
+    int end = -1;                   // Switch: the label after it; only for code that is not optimized
 };
 
 struct Local {
@@ -172,9 +173,11 @@ struct Local {
     Type type = Type::I16;          // Void: a record or an array
     bool parameter = false;
     int declared = 0;               // where its declaration stands among all others
+    int block = 0;                  // the block it is declared in (Function::blocks)
     int offset = 0;                 // a parameter: its place after the return address
     int passed = -1;                // ... or the register it arrives in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX); -1: the stack
     bool is_volatile = false;
+    bool wants_register = false;    // of the register class
     bool is_record = false;         // a record or an array
     bool is_given = false;          // no parameter, but read before anything is put in it: it has what its place in the frame holds
     bool has_address = false;       // its address is used as a value
@@ -205,6 +208,7 @@ struct Function {
     std::vector<Local> locals;      // the parameters too
     std::vector<int> declared;      // where the declaration of SymbolId n + 1 stands among all others
     std::vector<Step> body;
+    std::vector<int> blocks{-1};    // each block's surrounding one; 0 is the function (quick only)
     int labels = 0;                 // labels are numbers below this
     int spare_words = 0;            // words of the frame that nothing uses: Microsoft C leaves one for the times a loop is counted down
     Type result = Type::Void;
@@ -228,6 +232,7 @@ struct Function {
     SymbolId data_segment = 0;
     SymbolId stack_check = 0;       // the routine that makes room for the variables and checks that there is some (without /Gs); 0: none
     bool check_by_cx = false;       // ... it is given the size in CX, not in AX: a _fastcall function's
+    bool quick = false;             // without optimization (quick.hpp)
     bool favour_size = false;
     bool shortest = false;          // shorter than Microsoft C 8 makes it, where that does the same: for the C of rebuilt modules
     bool uses_originals = false;    // variables that copy a parameter or an address give way to it (originals.hpp)
@@ -235,6 +240,8 @@ struct Function {
     bool has_stepped = false;       // ... and one was
     bool tries_every_local = false; // any local may get a register that makes the code shorter
     bool in_small_steps = false;    // each value is worked out by itself and waits in the frame (small_steps.hpp)
+    std::uint32_t chains = 0;       // which chains of tests of one value become a switch, a bit for each (rebuilt_switches.hpp)
+    int chains_found = 0;           // ... and how many there were
     int processor = 2;              // 80286: 2, 80386: 3
     bool floating_stack = false;    // SS is not DS
     FloatCode floats = FloatCode::Emulated;

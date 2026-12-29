@@ -101,6 +101,7 @@ struct Ins {
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
     bool of_halves = false;         // Cmp, Or, Mov of a number to memory: one of the two that do a long's halves
     bool stays = false;             // Jump: what it leads to is not put in its place
+    bool full = false;              // Jump, JumpIf: with the distance in two bytes, however near it is; Sub and the like: a small number in two as well
     bool exchanges = false;         // a copy whose source holds nothing afterwards: xchg is a byte shorter
     bool at_entry = false;          // a parameter put into its register
     bool stores_argument = false;   // at the function's start: what a register holds of a parameter, put into the frame (a `push` in the end)

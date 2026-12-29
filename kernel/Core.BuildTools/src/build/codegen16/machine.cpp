@@ -1,5 +1,6 @@
 #include "build/codegen16/machine.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <stdexcept>
@@ -236,6 +237,7 @@ public:
     MachineCode run() {
         // Jumps start short and grow: no jump gets shorter by it, so this ends.
         long_.assign(code_.size(), false);
+        for (std::size_t i = 0; i < code_.size(); ++i) long_[i] = code_[i].full;
         for (bool again = true; again;) {
             again = false;
             pass();
@@ -389,7 +391,7 @@ private:
         const Operand &a = ins.a, &b = ins.b;
         if (b.is_immediate()) {
             // (the accumulator's own form is as long as the short one, and it is what Microsoft C writes, but for adc and sbb)
-            if (w && fits_byte(b, ins.size) && !(is_accumulator(a) && ins.op != Mop::Adc && ins.op != Mop::Sbb)) {
+            if (w && !ins.full && fits_byte(b, ins.size) && !(is_accumulator(a) && ins.op != Mop::Adc && ins.op != Mop::Sbb)) {
                 byte(0x83);
                 operand(n, a, ins);
                 byte(b.value);

@@ -115,6 +115,21 @@ std::optional<std::string> late_pointers(const std::string& text) {
     return text.substr(0, body_at) + copies + body;
 }
 
+std::vector<Checked> least_run_first(const std::map<std::string, std::string>& checked) {
+    static const Regex counted(R"(ran (\d+) of (\d+) instructions)");
+    std::vector<Checked> out;
+    for (const auto& [name, said] : checked) {
+        Checked c{name, 0, 0};
+        if (const auto m = counted.search(said)) {
+            c.ran = text::parse_int<std::uint64_t>(m->group(1)).value_or(0);
+            c.instructions = text::parse_int<std::uint64_t>(m->group(2)).value_or(0);
+        }
+        out.push_back(std::move(c));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Checked& a, const Checked& b) { return a.share() < b.share(); });
+    return out;
+}
+
 static std::string late_key(const std::string& name, const std::string& text) { return base::cache::key({"far pointers late 1", name, text}); }
 
 }  // namespace internal
@@ -170,7 +185,8 @@ std::optional<OrderedMap<std::string, std::string>> ModuleBuilder::gate_known(co
 
 OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& module, const stdfs::path& folder, const std::vector<std::string>& names,
                                                          const decompile::c_text::Module16& m,
-                                                         std::vector<std::pair<std::string, std::string>>* not_run) const {
+                                                         std::vector<std::pair<std::string, std::string>>* not_run,
+                                                         std::map<std::string, std::string>* told) const {
     if (not_run != nullptr) not_run->clear();
     const std::map<std::string, std::string> keys = internal::gate_keys(services_, module, names, m);
     OrderedMap<std::string, std::string> differ;
@@ -191,14 +207,15 @@ OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& modu
             run.push_back(n);
         } else if (!had->empty() && (*had)[0] == 'D') {
             differ.insert_or_assign(n, std::string(as_text(ByteView(*had).subspan(1))));
-        } else if (had->size() > 1) {
+        } else if (!had->empty()) {
             passed.insert_or_assign(n, std::string(as_text(ByteView(*had).subspan(1))));
         }
     }
     const auto write_passed = [&] {
+        if (told != nullptr) *told = passed;
         if (passed.empty()) return;
         std::string text;
-        for (const auto& [n, why] : passed) text += n + "\t" + why + "\n";
+        for (const internal::Checked& c : internal::least_run_first(passed)) text += c.name + "\t" + passed.at(c.name) + "\n";
         fs::write_text(folder / "checked.txt", text);
     };
     if (run.empty() || !services_.gate_check) {

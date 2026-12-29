@@ -94,7 +94,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
             const std::vector<std::string> c(c_functions.begin(), c_functions.end());
             say(log, std::format("{}: running {} functions rebuilt from C beside the original's", b.name, c.size()));
             std::vector<std::pair<std::string, std::string>> not_run;
-            OrderedMap<std::string, std::string> differ = gate(path, folder, c, *m16, &not_run);
+            OrderedMap<std::string, std::string> differ = gate(path, folder, c, *m16, &not_run, &b.checked);
             std::vector<std::pair<std::string, std::string>> failed;
             for (const auto& nw : not_run) {
                 if (nw.second.starts_with("the checker failed")) failed.push_back(nw);
@@ -106,7 +106,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                     if (some.size() < 12 && !why.starts_with("the checker failed")) some.push_back(name + " (" + why.substr(0, 80) + ")");
                 say(log, std::format("{}: {} functions have no verdict: rebuilt from their instructions: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
                 for (const auto& [name, why] : not_run)
-                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, "its C could not be judged: " + why);
+                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, std::string(internal::kNotJudged) + why);
             }
             if (!failed.empty()) {
                 b.gate_error = std::format("{} functions ({})", failed.size(), failed[0].second.substr(0, 120));
@@ -124,6 +124,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                     say(log, std::format("{}: the call-contract check FAILED: {}", b.name, *b.contract_error));
                 }
             }
+            for (const auto& [name, why] : differ) b.checked.erase(name);
             if (s.cache != nullptr) {
                 std::set<std::string> all(c.begin(), c.end());
                 if (gated) {

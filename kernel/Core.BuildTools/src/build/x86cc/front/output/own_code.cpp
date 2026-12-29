@@ -326,10 +326,12 @@ private:
         const auto known = locals_.find( handle );
         if( known != locals_.end() ) return( known->second );
         own::Local l;
+        l.block = block_;
         l.declared = declared( handle );
         TYPEPTR typ = sym.sym_type;
         SkipTypedefs( typ );
         l.size = static_cast<int>( SizeOfArg( front_, typ ) );   // (TypeSize gives how many elements an array has)
+        l.wants_register = sym.attribs.stg_class == SC_REGISTER;
         l.is_volatile = ( sym.mods & FLAG_VOLATILE ) != 0 || ( sym.flags & ( SYM_USED_IN_PRAGMA | SYM_TRY_VOLATILE ) ) != 0;
         l.type = l.size == 1 ? Type::U8 : l.size == 2 ? Type::U16 : Type::Void;
         if( typ->decl_type == TYP_POINTER && l.size == 4 && type_of( typ ) == Type::Far ) l.type = Type::Far;
@@ -491,6 +493,7 @@ private:
             f_.stack_check = library_routine( f_.check_by_cx ? ( big_code() ? "_aFrchkstk" : "_aNrchkstk" ) : big_code() ? "_aFchkstk" : "_aNchkstk" );
         }
         f_.windows_entry = windows_ || ( far_ && !in_registers && ( front_.cvars.TargetSwitches & CGSW_X86_WINDOWS ) != 0 );
+        f_.quick = ( front_.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) != 0;
         f_.processor = GetCpu( front_.cvars.ProcRevision );
         f_.favour_size = front_.cvars.OptSize > 50;   // (50: neither is asked for)
         f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;   // (-oh)
@@ -545,6 +548,18 @@ private:
         if( convention.first_to_last ) for( auto h = parms.rbegin(); h != parms.rend(); ++h ) place( *h );
         else for( const SYM_HANDLE h : parms ) place( h );
         if( convention.callee_pops ) f_.pops = at;
+        if( f_.quick ) declare( sym.u.func.locals );
+    }
+
+    // Without optimization every variable has its place, whether it is used or not.
+    void declare( SYM_HANDLE handle )
+    {
+        while( handle != SYM_NULL ) {
+            SYM_ENTRY sym;
+            SymGet( front_, &sym, handle );
+            if( is_automatic( sym ) && ( sym.flags & SYM_FUNC_RETURN_VAR ) == 0 ) local( handle, sym );
+            handle = sym.handle;
+        }
     }
 
     // A parameter that comes in any registers: their words are put away, and it is made of them. False: it comes on the stack.
@@ -913,7 +928,7 @@ private:
         const auto in_data = [&]( const Node* n ) {
             return( n->type != Type::Far && ( n->op == Op::GlobalAddress || ( n->op == Op::LocalAddress && !f_.floating_stack ) ) );
         };
-        if( !f_.favour_size && size <= 8 && whole_to && whole_from && in_data( to ) && in_data( from ) ) {
+        if( !f_.quick && !f_.favour_size && size <= 8 && whole_to && whole_from && in_data( to ) && in_data( from ) ) {
             Node* all = nullptr;
             for( int at = 0; at < size; ) {
                 const int piece = size - at >= 4 ? 4 : size - at >= 2 ? 2 : 1;
@@ -1094,6 +1109,12 @@ private:
             n->binary = binary;
             n->old_value = old_value;
             n->is_volatile = ( op.flags & OPFLAG_VOLATILE ) != 0;
+            return( n );
+        }
+        if( f_.quick ) {
+            Node* n = make( Op::Update, type, address, cast( by, wide ) );
+            n->binary = binary;
+            n->old_value = old_value;
             return( n );
         }
         if( old_value || changes( address ) || ( op.flags & OPFLAG_VOLATILE ) ) return( changed( op, address, old_value, [&]( Node* now ) { return( cast( make( binary, wide, cast( now, wide ), cast( by, shifts ? Type::U16 : wide ) ), type ) ); } ) );
@@ -1715,7 +1736,7 @@ private:
             if( Node* const segment = segment_given( chain->op.u2.sym_handle ) ) return( cast( segment, type ) );
         const bool far = far_, loads_ds = loads_ds_, windows = windows_;
         const SYM_HANDLE called = chain->op.u2.sym_handle;
-        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 )
+        if( chain->op.opr == OPR_FUNCNAME && ( chain->op.flags & OPFLAG_IN_PLACE ) && !records && record == 0 && !f_.quick )
             if( const auto in_place = library_function( called, n->arguments, type ) ) return( call_in_place( *in_place, n->arguments, type, result_is_used ) );
         const Convention convention = convention_of( called );
         const TYPEPTR prototype = function_type( called );
@@ -1867,7 +1888,15 @@ private:
         const OPNODE& op = t->op;
         switch( op.opr ) {
         case OPR_LABELCOUNT: f_.labels = static_cast<int>( op.u2.label_count ) + 1; break;
-        case OPR_NEWBLOCK: case OPR_ENDBLOCK: case OPR_NOP: break;
+        case OPR_NOP: break;
+        case OPR_NEWBLOCK:
+            if( f_.quick ) {
+                f_.blocks.push_back( block_ );
+                block_ = static_cast<int>( f_.blocks.size() ) - 1;
+                declare( op.u2.sym_handle );
+            }
+            break;
+        case OPR_ENDBLOCK: if( f_.quick && block_ > 0 ) block_ = f_.blocks[static_cast<std::size_t>( block_ )]; break;
         case OPR_LABEL: step( own::Step::Kind::Label ).label = op.u2.label_index; break;
         case OPR_CASE: if( op.u2.case_info->gen_label ) step( own::Step::Kind::Label ).label = op.u2.case_info->label; break;
         case OPR_JUMP: step( own::Step::Kind::Jump ).label = op.u2.label_index; break;
@@ -1895,12 +1924,13 @@ private:
             Node* value = expr( only( t ) );
             if( own::size_of( value->type ) == 1 ) value = cast( value, Type::I16 );
             const SWITCHPTR info = op.u2.switch_info;
-            if( own::size_of( value->type ) == 4 ) {
+            if( own::size_of( value->type ) == 4 && !f_.quick ) {
                 long_switch( value, *info );
                 break;
             }
             value_step( own::Step::Kind::Switch, value );
             f_.body.back().label = info->default_label;
+            if( f_.quick ) f_.body.back().end = info->end_label;
             for( CASEPTR c = info->case_list; c != NULL; c = c->next_case ) {
                 unsigned_64 v = c->value;
                 f_.body.back().cases.push_back( { static_cast<std::uint32_t>( U64Low( v ) ), c->label } );
@@ -1930,6 +1960,7 @@ private:
     BACK_HANDLE storage_ = NULL;                // (storage)
     Node* before_call_ = nullptr;               // what the records among a call's arguments need done before it
     std::map<SYM_HANDLE, int> locals_;
+    int block_ = 0;
     int entry_stack_ = -1;      // (entry_stack)
     std::vector<own::ObjectName> names_;
     bool far_ = false, loads_ds_ = false, windows_ = false;
@@ -1964,10 +1995,6 @@ TREEPTR generate_own_code( FrontRun& front, TREEPTR function )
     const bool alone = FEGetEnv( front, "CB_OWN_CODE_ALONE" ) != NULL;       // (a function that is not taken is an error)
     if( off || ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) == 0 ) return( NULL );
     const OPNODE& node = function->right->op;
-    if( front.cvars.GenSwitches & CGSW_GEN_NO_OPTIMIZATION ) {
-        refuse( front, function, "code that is not optimized" );
-        return( NULL );
-    }
     if( node.u2.func.flags & FUNC_USES_SEH ) return( NULL );
     try {
         return( Adapter( front, node.u2.func.sym_handle ).run( function ) );
