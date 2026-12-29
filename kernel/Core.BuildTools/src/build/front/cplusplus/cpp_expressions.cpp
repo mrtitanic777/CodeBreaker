@@ -473,7 +473,8 @@ Expression* Cplusplus::read_new(Parser& p, bool is_global) {
     // What gives it back when the constructor throws: only for a new that is told nothing more.
     if (e->placement.empty() && e->value != nullptr && element->is_class()) {
         const std::vector<FunctionDeclaration*> release = functions_of(functions(Operator::Delete).declaration);
-        if (!release.empty()) e->release = release.front();
+        // (before Visual C++ 4.0 the memory is not given back when the constructor throws)
+        if (!release.empty() && unit_.target.version >= 1000) e->release = release.front();
         if (e->release != nullptr && unit_.target.exceptions) e->release->is_used = true;
     }
     QualifiedType to = type;

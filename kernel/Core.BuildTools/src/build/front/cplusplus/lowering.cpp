@@ -271,7 +271,7 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
             continue;
         }
         const Again where = field_place(i.member);
-        first_value(where, i.member->type, i.value, out);
+        if (i.value != nullptr) first_value(where, i.member->type, i.value, out);
         if (unit_.target.exceptions && has_destructor(i.member->type))
             add_object({.place = where, .type = i.member->type.type, .only_unwound = true}, out);
     }
@@ -601,6 +601,7 @@ void Lowering::statement(Statement* s, Statements& out) {
     case StatementKind::Return: return_statement(static_cast<ReturnStatement*>(s), out); break;
     case StatementKind::TryExcept: {
         auto* const t = static_cast<TryExceptStatement*>(s);
+        structured_try(t->at);
         t->filter = whole(t->filter, As::Value);
         Statements inside;
         compound(t->body, inside);
@@ -610,6 +611,7 @@ void Lowering::statement(Statement* s, Statements& out) {
     }
     case StatementKind::TryFinally: {
         auto* const t = static_cast<TryFinallyStatement*>(s);
+        structured_try(t->at);
         Statements inside;
         compound(t->body, inside);
         compound(t->handler, inside);
@@ -791,9 +793,10 @@ void Lowering::lower_constants(Initializer& i, QualifiedType type) {
 void Lowering::local(VariableDeclaration& v, Statements& out) {
     c_.at_ = v.at;
     locals_.push_back(&v);
-    if (v.initializer == nullptr) return;
     const Again place = [this, &v] { return c_.address(c_.name(&v)); };
-    if (unit_.target.exceptions && needs_guards(v.initializer) && !now_.guards_state) {
+    if (v.initializer == nullptr) {
+        // (it begins with what is there, and is destroyed all the same)
+    } else if (unit_.target.exceptions && needs_guards(v.initializer) && !now_.guards_state) {
         // (as in a statement of its own: the variable lives when it is over)
         now_.guards_state = true;
         const std::vector<Guard> outer = std::exchange(now_.guards, {});
@@ -816,6 +819,7 @@ void Lowering::local(VariableDeclaration& v, Statements& out) {
         enter(state, out);
         out.insert(out.end(), inside.begin(), inside.end());
         enter(before, out);
+        v.initializer = nullptr;
     } else {
         keep_temporary(v, out);
         const QualifiedType as_c = c_.type(v.type);
@@ -841,8 +845,6 @@ void Lowering::local(VariableDeclaration& v, Statements& out) {
             out.push_back(s);
         }
     }
-    if (unit_.target.exceptions && v.initializer != nullptr && !c_.type(v.type)->is_scalar() && has_destructor(v.type))
-        v.initializer = nullptr;
     if (has_destructor(v.type)) add_object({.place = place, .type = v.type.type}, out);
     if (const auto kept = kept_.find(&v); kept != kept_.end() && has_destructor(kept->second->type))
         add_object(

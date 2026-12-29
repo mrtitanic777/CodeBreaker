@@ -89,6 +89,10 @@ void Lowering::try_statement(TryCatchStatement* s, Statements& out) {
         compound(s->body, out);
         return;
     }
+    if (now_.has_structured) {
+        now_.is_mixed = true;
+        unit_.diagnostics.error(s->at, 2713, "Only one form of exception handling permitted per function");
+    }
     const int before = now_.state;
     Now::Try made;
     made.low = new_state(before, nullptr);
@@ -141,7 +145,16 @@ void Lowering::try_statement(TryCatchStatement* s, Statements& out) {
     enter(before, out);
 }
 
+void Lowering::structured_try(Position at) {
+    now_.has_structured = true;
+    if (!now_.tries.empty())
+        unit_.diagnostics.error(at, 2713, "Only one form of exception handling permitted per function");
+}
+
 void Lowering::finish_frame(FunctionDeclaration& f) {
+    if (now_.has_frame && now_.has_structured && !now_.is_mixed)
+        unit_.diagnostics.error(f.body != nullptr ? f.body->end : f.at, 2712,
+                                "Cannot use __try in functions that require object unwinding");
     if (!now_.has_frame) {
         for (ExpressionStatement* const s : now_.state_changes) s->expression = c_.nothing();
         return;

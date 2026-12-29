@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/cplusplus/class_layout.hpp"
+#include "build/front/cplusplus/class_members.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 
 namespace cb::build::front::cplusplus {
@@ -254,19 +255,24 @@ void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
                                         "' : must be initialized in constructor base/member initializer list");
             return;
         }
-        if (type->is_class()) uses_destructor(p, type, at);
+        QualifiedType element = type;
+        while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+        if (element->is_class()) uses_destructor(p, element, at);
         // (a base that is abstract is no object of its own)
         ClassDeclaration* const made = base != nullptr ? class_of(base) : nullptr;
         const bool was_abstract = made != nullptr && std::exchange(made->is_abstract, false);
         Expression* const e =
             made_of(p, type, is_given ? std::move(it->arguments) : std::vector<Expression*>{}, is_given, at);
         if (made != nullptr) made->is_abstract = was_abstract;
-        if (e == nullptr || is_error(e)) return;
+        if (e != nullptr && is_error(e)) return;
+        // (a member nobody makes is still destroyed when the constructor throws)
+        if (e == nullptr && (field == nullptr || !element->is_class() || destructor_of(*class_of(element)) == nullptr))
+            return;
         MemberInitializer m;
         m.at = at;
         m.base = base;
         m.member = field;
-        m.value = first_value(p, e);
+        if (e != nullptr) m.value = first_value(p, e);
         f->initializers.push_back(m);
     };
     for (const VirtualBasePlace& b : c.virtual_bases) add(b.type->type, nullptr, b.type->type);

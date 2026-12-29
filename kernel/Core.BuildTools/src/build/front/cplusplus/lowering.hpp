@@ -124,6 +124,7 @@ private:
     void enter(int state, Statements& out);
 
     void finish_frame(FunctionDeclaration& f);
+    void structured_try(Position at);
     Expression* thrown(ThrowExpression* e);
     QualifiedType without_qualifiers(const PointerType& pointer);
     VariableDeclaration* type_descriptor(QualifiedType type);
@@ -232,6 +233,8 @@ private:
         std::unordered_map<const LabelDeclaration*, std::size_t> label_depths; // of those passed already
         // exceptions
         bool has_frame = false;
+        bool has_structured = false; // a __try, which no function with a frame can have
+        bool is_mixed = false;       // a try behind a __try: said already
         int state = -1;
         struct State {
             int to = -1;

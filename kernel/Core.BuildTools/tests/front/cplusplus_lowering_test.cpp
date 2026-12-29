@@ -288,3 +288,35 @@ CB_TEST("front_cplusplus.lowering.pragma_init_seg", [] {
     CB_CHECK_EQ(segments(1000, "\"MINE\""), ".CRT$XCU MINE ");
     CB_CHECK_EQ(Reading("#pragma init_seg(compiler)\n#pragma init_seg(lib)\n", target_of(900)).numbers(), "4074 2356");
 });
+
+CB_TEST("front_cplusplus.lowering.destroyed_without_constructor", [] {
+    // A class with a destructor and no constructor: its objects are destroyed all the same.
+    const std::string source = "struct D { int n; ~D(); }; void f();\n"
+                               "void none() { D a; f(); }\n"
+                               "void list() { D a = { 5 }; f(); }\n"
+                               "struct H { D d; H(); }; H::H() { f(); }\n";
+    for (const bool exceptions : {false, true}) {
+        Reading r(source, exceptions ? with_exceptions(1000) : target_of(1000), true);
+        CB_CHECK_EQ(r.numbers(), "");
+        CB_CHECK(made(r, "?none@@YAXXZ").find("??1D@@QAE@XZ") != std::string::npos);
+        const std::string list = made(r, "?list@@YAXXZ");
+        CB_CHECK(list.find("??1D@@QAE@XZ") != std::string::npos);
+        CB_CHECK(list.find('5') != std::string::npos);
+    }
+    const Reading r(source, with_exceptions(900), true);
+    for (const ValueDeclaration* const d : r.unit.defined)
+        if (d->link_name != nullptr && *d->link_name == "??0H@@QAE@XZ")
+            CB_CHECK(static_cast<const FunctionDeclaration*>(d)->frame != nullptr);
+});
+
+CB_TEST("front_cplusplus.lowering.two_kinds_of_exceptions", [] {
+    const auto numbers = [](const std::string& body, int version = 900) {
+        return Reading("void f(); struct A { A(); ~A(); };\n" + body, with_exceptions(version), true).numbers();
+    };
+    CB_CHECK_EQ(numbers("void g() { A a; __try { f(); } __finally { } }"), "2712");
+    CB_CHECK_EQ(numbers("void g() { try { f(); } catch (int) { } __try { f(); } __finally { } }"), "2713 2712");
+    CB_CHECK_EQ(numbers("void g() { __try { f(); } __finally { } try { f(); } catch (int) { } }"), "2713");
+    const std::string made = "A* g() { __try { f(); } __finally { } return new A; }";
+    CB_CHECK_EQ(numbers(made), "");
+    CB_CHECK_EQ(numbers(made, 1000), "2712");
+});
