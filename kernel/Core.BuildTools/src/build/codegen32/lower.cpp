@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
+#include "build/codegen32/products.hpp"
 #include "build/codegen32/simplify.hpp"
 #include "build/codegen32/switches.hpp"
 
@@ -240,6 +241,17 @@ private:
         return times_number(v, times, size);
     }
     Operand times_number(const Operand& v, std::int32_t times, int size) {
+        if (times < -1 && size == 4 && (!u_.favour_size || is_power(-times))) {
+            const Operand positive = is_power(-times) || steps_of_product(0U - static_cast<std::uint32_t>(times)).size() != 0 ? times_number(v, -times, size) : Operand{};
+            if (positive.is_register()) {
+                const Reg r = u_.make();
+                emit(Mop::Mov, in(r), positive);
+                emit(Mop::Neg, in(r), {});
+                return in(r);
+            }
+        }
+        if (!u_.favour_size && size == 4 && times > 0 && !is_power(times))
+            if (const std::optional<Operand> made = times_in_steps(v, static_cast<std::uint32_t>(times))) return *made;
         const Reg r = u_.make();
         if (is_power(times)) {
             emit(Mop::Mov, in(r), v, size);
@@ -249,6 +261,36 @@ private:
             i.c = number(times);
         }
         return in(r);
+    }
+    // For speed: by steps when a few of them do.
+    std::optional<Operand> times_in_steps(const Operand& v, std::uint32_t times) {
+        const std::vector<ProductStep> steps = steps_of_product(times);
+        if (steps.empty()) return std::nullopt;
+        const Reg one = in_register(v);
+        Reg so_far = one;
+        const auto address = [&](Reg base, int scale) {
+            so_far = lea(base, so_far, scale, 0);
+        };
+        const auto changed = [&](Reg first, Mop op, Reg second) {
+            const Reg r = u_.make();
+            emit(Mop::Mov, in(r), in(first));
+            emit(op, in(r), in(second));
+            so_far = r;
+        };
+        for (const ProductStep& s : steps) switch (s.kind) {
+            case ProductStep::Kind::Times: address(so_far, s.count - 1); break;
+            case ProductStep::Kind::Add: address(one, s.count); break;
+            case ProductStep::Kind::PlusOne: changed(one, Mop::Add, so_far); break;
+            case ProductStep::Kind::LessOne: changed(so_far, Mop::Sub, one); break;
+            case ProductStep::Kind::Shift: {
+                const Reg r = u_.make();
+                emit(Mop::Mov, in(r), in(so_far));
+                shift_by(r, s.count, 4);
+                so_far = r;
+                break;
+            }
+        }
+        return in(so_far);
     }
     void shift_by(Reg r, int count, int size) {
         if (count == 1) emit(Mop::Add, in(r), in(r), size);

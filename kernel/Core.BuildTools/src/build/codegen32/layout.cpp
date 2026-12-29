@@ -55,6 +55,17 @@ void move_to_jumps(Unit& u) {
     }
 }
 
+void return_in_place(Unit& u) {
+    std::vector<const Ins*> ends(static_cast<std::size_t>(u.labels), nullptr);
+    for (std::size_t i = u.code.size(); i-- > 0;) {
+        if (u.code[i].op != Mop::Label || i + 1 == u.code.size()) continue;
+        const Ins& next = u.code[i + 1];
+        ends[static_cast<std::size_t>(u.code[i].label)] = next.op == Mop::Return ? &next : next.op == Mop::Label ? ends[static_cast<std::size_t>(next.label)] : nullptr;
+    }
+    for (Ins& i : u.code)
+        if (i.op == Mop::Jump && ends[static_cast<std::size_t>(i.label)] != nullptr) i = Ins(*ends[static_cast<std::size_t>(i.label)]);
+}
+
 void share_ends(Unit& u) {
     std::vector<Ins>& code = u.code;
     for (bool again = true; again;) {

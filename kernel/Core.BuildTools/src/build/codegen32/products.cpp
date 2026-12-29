@@ -47,7 +47,7 @@ std::vector<Before> last_steps(std::uint32_t n) {
     std::erase_if(all, [](const Before& b) { return b.step.kind == Kind::Add && b.times == 1; });
     std::ranges::stable_partition(all, [](const Before& b) {
         const bool power = std::has_single_bit(b.times);
-        return power && (b.step.kind == Kind::PlusOne || b.step.kind == Kind::LessOne || (b.step.kind == Kind::Times && b.step.count == 3 && b.times >= 16));
+        return power && (b.step.kind == Kind::PlusOne || (b.step.kind == Kind::Times && b.step.count == 3 && b.times >= 16));
     });
     return all;
 }

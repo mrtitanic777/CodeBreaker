@@ -4,6 +4,7 @@
 
 #include "build/codegen32/colour.hpp"
 #include "build/codegen32/fold.hpp"
+#include "build/codegen32/for_speed.hpp"
 #include "build/codegen32/frame.hpp"
 #include "build/codegen32/layout.hpp"
 #include "build/codegen32/lower.hpp"
@@ -36,8 +37,13 @@ Result generate(Function& function, std::string* steps) {
         if (u.favour_size) {
             share_ends(u);
             drop_jumps(u);
+        } else {
+            return_in_place(u);
+            drop_jumps(u);
         }
+        if (!u.favour_size) shift_in_copying(u);
         take_turns(u);
+        if (!u.favour_size) widen_in_two_steps(u);
         add_entry_and_exit(u);
         show("folded", u);
         schedule(u);

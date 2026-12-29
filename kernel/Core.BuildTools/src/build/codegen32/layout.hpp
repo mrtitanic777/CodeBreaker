@@ -9,5 +9,7 @@ namespace cb::build::codegen32 {
 void move_to_jumps(Unit& u);
 // Pieces that go on at the same label and end in the same instructions have those once. (For size, when the registers are chosen.)
 void share_ends(Unit& u);
+// For speed: a jump to where the function returns is a return.
+void return_in_place(Unit& u);
 
 }  // namespace cb::build::codegen32

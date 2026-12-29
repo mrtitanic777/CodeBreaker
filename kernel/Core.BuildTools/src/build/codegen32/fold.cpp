@@ -63,13 +63,14 @@ private:
         return false;
     }
     // The load of `r` that instruction `at` is the only one to use, when it may as well be made there.
-    std::optional<std::size_t> load_for(const Block& b, std::size_t at, Reg r, int size) const {
+    // `widens`: of what it loads only the low part is taken.
+    std::optional<std::size_t> load_for(const Block& b, std::size_t at, Reg r, int size, bool widens = false) const {
         if (!dead_after(b, at, r) || count_is_loaded_next(b, at, r)) return std::nullopt;
         for (std::size_t k = at; k-- > b.begin;) {
             const Ins& i = u_.code[k];
             const Effects e = effects_of(i);
             if (std::ranges::find(e.writes, r) != e.writes.end()) {
-                if (i.op != Mop::Mov || !i.b.is_memory() || i.size != size) return std::nullopt;
+                if (i.op != Mop::Mov || !i.b.is_memory() || (widens ? i.size < size : i.size != size)) return std::nullopt;
                 for (std::size_t j = k + 1; j < at; ++j) {
                     const Ins& between = u_.code[j];
                     const Effects f = effects_of(between);
@@ -148,11 +149,11 @@ private:
                         int times = 0;
                         for (const Reg used : effects_of(i).reads) times += used == r;
                         if (times != 1) continue;
-                        const auto k = load_for(b, at, r, i.size);
+                        const auto k = load_for(b, at, r, i.size, i.op == Mop::MovZero || i.op == Mop::MovSign);
                         if (!k) continue;
                         const Operand m = u_.code[*k].b;
                         const bool direct = m.symbol != 0 && m.base == kNoReg && m.index == kNoReg;
-                        if (i.op == Mop::Push && direct) continue;
+                        if (i.op == Mop::Push && (direct || !u_.favour_size)) continue;
                         *o = m;
                         u_.code[*k] = {};
                         again = true;

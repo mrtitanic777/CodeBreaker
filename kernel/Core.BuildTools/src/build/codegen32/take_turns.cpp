@@ -35,7 +35,7 @@ public:
                 if (i.op == Mop::Label) written_ = {};
                 if ((i.op == Mop::Call || i.op == Mop::CallThrough) && gives_result(block, at)) written_[EAX] = static_cast<int>(at) + 1;
                 if (i.op == Mop::Call || i.op == Mop::CallThrough || !i.a.is_register() || !writes_first(i) || std::ranges::find(kTurns, i.a.reg) == kTurns.end()) continue;
-                if ((i.op == Mop::Mov || i.op == Mop::MovZero || i.op == Mop::MovSign) && i.b.is_memory()) give(blocks()[b], at);
+                if ((i.op == Mop::Mov || i.op == Mop::MovZero || i.op == Mop::MovSign || (i.op == Mop::Lea && !u_.favour_size)) && i.b.is_memory()) give(blocks()[b], at);
                 written_[u_.code[at].a.reg] = static_cast<int>(at) + 1;
             }
         }

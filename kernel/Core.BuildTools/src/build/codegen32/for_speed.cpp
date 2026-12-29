@@ -28,6 +28,23 @@ Ins make(Mop op, Operand a, Operand b, const Ins& like, int size = 4) {
 
 }  // namespace
 
+void shift_in_copying(Unit& u) {
+    for (std::size_t at = 0; at + 1 < u.code.size(); ++at) {
+        Ins& i = u.code[at];
+        const Ins& next = u.code[at + 1];
+        if (i.op != Mop::Mov || i.size != 4 || !i.a.is_register() || !i.b.is_register() || i.a.reg == i.b.reg || i.b.reg == ESP) continue;
+        const bool doubled = next.op == Mop::Add && next.b.is_register() && next.b.reg == i.a.reg;
+        const bool shifted = next.op == Mop::Shl && next.b.is_immediate() && next.b.value >= 1 && next.b.value <= 3;
+        if ((!doubled && !shifted) || next.size != 4 || !next.a.is_register() || next.a.reg != i.a.reg || flags_wanted(u.code, at + 1)) continue;
+        Operand m;
+        m.kind = Operand::Kind::Memory;
+        m.index = i.b.reg;
+        m.scale = doubled ? 2 : 1 << next.b.value;
+        i = make(Mop::Lea, i.a, m, i);
+        u.code.erase(u.code.begin() + static_cast<std::ptrdiff_t>(at) + 1);
+    }
+}
+
 void widen_in_two_steps(Unit& u) {
     std::vector<Ins> code;
     for (std::size_t at = 0; at < u.code.size(); ++at) {
