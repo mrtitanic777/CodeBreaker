@@ -309,8 +309,16 @@ that are not 0, two loops filled as one, and with `/AL` the shorter way to an ar
 
 ## 32-bit code
 
-`codegen32` makes the code of functions of integers and pointers for Visual C++ 2.0's `/O1`, and correct but less alike code for `/O2`. Records as values, bit fields,
-64-bit integers, floating point, volatile variables and jump tables are refused and go through Open Watcom's generator.
+`codegen32` holds two generators. The optimizing one (`codegen32.hpp`) takes functions of integers and pointers and makes the code of Visual C++ 2.0's `/O1`, and
+correct but less alike code for `/O2`. What it refuses goes to the complete one (`whole.hpp`), which takes every function and also makes all of `/Od` and every function
+with `__try`: records as values, floating point, 64-bit integers, bit fields, `cdecl`, `stdcall` and `fastcall`, thread variables, `_alloca`, naked functions, `__asm`, and
+the frames of C++ exceptions. Its shapes are those of `/Od`; it does little to be fast. Open Watcom's generator is left with far (16:16) pointers and `#pragma aux` functions
+that take arguments in registers.
+
+- `x86cc/front/output/own_code_386.cpp` chooses, `own_code_386_whole.cpp` turns the front end's tree into `whole::Function`.
+- `own_debug_386.cpp` writes `/Z7` as CodeView 4 (`.debug$S`, `.debug$T`) and the line numbers of `/Zd`. A function of the optimizing generator has no lines yet.
+- `_MSC_VER` below 900 gives the frame of `_except_handler2`, Visual C++ 1.10's.
+- `CB_OWN_CODE_WHOLE` gives every function to the complete generator.
 
 ### The comparison
 

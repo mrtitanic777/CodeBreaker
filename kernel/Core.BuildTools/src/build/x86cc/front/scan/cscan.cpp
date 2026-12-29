@@ -1707,6 +1707,13 @@ void SkipAhead( FrontRun& front )
 static TOKEN ScanNewline( FrontRun& front )
 /******************************/
 {
+#if _CPU == 386
+    /*
+     * CodeBreaker: the end of a line of an __asm is read once more, and counted then
+     */
+    if( ( front.cvars.PPControl & PPCTL_EOL ) && ( front.cvars.PPControl & PPCTL_ASM ) )
+        return( T_NULL );
+#endif
     NewLineStartPos( front.cvars.SrcFiles );
     front.cvars.SrcFileLoc = front.cvars.SrcFiles->src_loc;
     if( front.cvars.PPControl & PPCTL_EOL )
