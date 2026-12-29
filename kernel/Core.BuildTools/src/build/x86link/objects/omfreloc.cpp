@@ -37,6 +37,8 @@
 #include "build/x86link/fixups/reloc.h"
 #include <pcobj.h>
 #include <string.h>
+#include <cstddef>
+#include <vector>
 #include "build/x86link/fixups/obj2supp.h"
 #include "build/x86link/objects/objnode.h"
 #include "build/x86link/objects/objio.h"
@@ -66,6 +68,8 @@ struct OMFRelocState {
     bakpat_list     *BakPats = nullptr;
     frame_spec      FrameThreads[MAX_THREADS] = {};
     target_spec     TargThreads[MAX_THREADS] = {};
+    std::vector<byte> LIData;           /* CodeBreaker: the last LIDATA record */
+    bool            LIDataIs32 = false;
 };
 
 inline OMFRelocState &st() { return cb_wlink::RunState::part<OMFRelocState>(); }
@@ -76,6 +80,65 @@ void ResetOMFReloc( void )
 /************************/
 {
     st().BakPats = nullptr;
+}
+
+/* CodeBreaker: fixups on iterated data. The place of such a fixup is one in the record: it holds for each copy that the record gives of it. */
+
+namespace {
+
+class IteratedPlaces {
+public:
+    IteratedPlaces( const std::vector<byte> &data, bool is32bit, std::size_t place ) : data_( data ), is32_( is32bit ), place_( place ) {}
+
+    std::vector<offset> all() {
+        while( at_ < data_.size() ) block( true );
+        return( std::move( places_ ) );
+    }
+
+private:
+    unsigned number( std::size_t size ) {
+        unsigned value = 0;
+        for( std::size_t i = 0; i < size; ++i ) {
+            if( at_ < data_.size() ) value |= static_cast<unsigned>( data_[at_] ) << (8 * i);
+            ++at_;
+        }
+        return( value );
+    }
+    /* one block, as often as it says; only its length in the record counts when it is not `wanted` */
+    void block( bool wanted ) {
+        const unsigned repeats = number( is32_ ? 4 : 2 );
+        const unsigned blocks = number( 2 );
+        const std::size_t start = at_;
+        for( unsigned r = 0; r == 0 || (wanted && r < repeats && at_ <= data_.size()); ++r ) {
+            const bool gives = wanted && repeats != 0;
+            at_ = start;
+            if( blocks != 0 ) {
+                for( unsigned b = 0; b < blocks && at_ < data_.size(); ++b ) block( gives );
+                continue;
+            }
+            const std::size_t length = number( 1 );
+            if( gives ) {
+                if( place_ >= at_ && place_ < at_ + length ) places_.push_back( expanded_ + static_cast<offset>( place_ - at_ ) );
+                expanded_ += static_cast<offset>( length );
+            }
+            at_ += length;
+        }
+    }
+
+    const std::vector<byte> &data_;
+    bool                is32_;
+    std::size_t         place_;
+    std::size_t         at_ = 0;
+    offset              expanded_ = 0;
+    std::vector<offset> places_;
+};
+
+}
+
+void KeepLIData( const byte *data, size_t size, bool is32bit )
+{
+    st().LIData.assign( data, data + size );
+    st().LIDataIs32 = is32bit;
 }
 
 static void GetFrame(Link& link,  unsigned method, frame_spec *frame )
@@ -171,10 +234,6 @@ void DoRelocs(Link& link)
 
     if( link.ObjFormat & OBJ_FMT_IGNORE_FIXUPP )
         return;
-    if( link.ObjFormat & OBJ_FMT_IS_LIDATA ) {
-        LnkMsg(link,  WRN+LOC_REC+MSG_REL_IN_LIDATA, nullptr );
-        return;
-    }
     do {
         typ = *link.ObjBuff++;
         if( typ & FIXUPP_FIXUP ) {
@@ -259,7 +318,13 @@ void DoRelocs(Link& link)
             if( ( fixtype & (FIX_BASE | FIX_OFFSET_MASK) ) == FIX_BASE ) {
                 addend = 0;     // (it says which part of the target is meant: the segment is the same)
             }
-            StoreFixup(link,  location, fixtype, &frame, &target, addend );
+            if( link.ObjFormat & OBJ_FMT_IS_LIDATA ) {
+                for( const offset place : IteratedPlaces( state.LIData, state.LIDataIs32, location ).all() ) {
+                    StoreFixup(link,  place, fixtype, &frame, &target, addend );
+                }
+            } else {
+                StoreFixup(link,  location, fixtype, &frame, &target, addend );
+            }
         } else {
             /*
              * thread

@@ -65,6 +65,7 @@ void code_switch(Target& t, std::string_view letters) {
             case 'a': t.exports_ds = Target::ExportsDs::Ax; break;
             case 'd': t.exports_ds = Target::ExportsDs::DataGroup; break;
             case 's': t.exports_ds = Target::ExportsDs::Stack; break;
+            case 'e': t.names_exports = true; break;
             case 'f': t.all_exported = true; break;
             case 'm': t.marks_frames = true; break;
             case 'r': t.reduced_entry = true; break;

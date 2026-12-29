@@ -752,6 +752,14 @@ bool ProcModTrace(Link& link) {
     return process_list(link, AddModTrace, Want::file_name);
 }
 
+// CodeBreaker: the modules that are needed of a library come in the order they have in it, as LINK takes them, not in that of the names that are missing: the
+// pieces of a segment that Microsoft's C library is started with count on it. And pieces of a segment that lie over each other (COMMON) all put their data there,
+// not the first one alone; and every offset in a .com file is one in its only group.
+bool ProcLikeLink(Link& link) {
+    link.LikeLink = true;
+    return true;
+}
+
 bool ProcFarCalls(Link& link) {
     link.LinkFlags |= LF_FAR_CALLS_FLAG;
     DEBUG((DBG_OLD, "Far Calls optimization"));
@@ -1298,6 +1306,7 @@ constexpr Entry MainOptions[] = {
     {"OSName", ProcOSName, MK_ALL},
     {"ELiminate", ProcEliminate, MK_ALL},
     {"FARcalls", ProcFarCalls, MK_ALL},
+    {"LIKELink", ProcLikeLink, MK_ALL},
     {"MAXErrors", ProcMaxErrors, MK_ALL},
     {"NOCASEexact", ProcNoCaseExact, MK_ALL},
     {"NOCAChe", ProcNoCache, MK_ALL},

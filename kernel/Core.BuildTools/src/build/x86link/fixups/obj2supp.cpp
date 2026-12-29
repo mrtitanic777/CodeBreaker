@@ -1931,6 +1931,9 @@ static void BuildReloc(Link& link,  save_fixup *save, target_spec *target, frame
     std::memset( &fix, 0, sizeof( fix_relo_data ) );        // to get all bitfields 0
     GetTargetAddr( target, &fix.target_addr );
     GetFrameAddr(link,  frame, &frame_addr, &fix.target_addr, off );
+    if( link.LikeLink && (link.FmtData.type & MK_COM) && link.DataGroup != nullptr ) {
+        frame_addr.seg = link.DataGroup->addr.seg;      // (CodeBreaker: a .com file has one frame, whatever segment an object names)
+    }
     fix.type = fixtype;
     fix.loc_addr = link.CurrRec.addr;
     fix.loc_addr.off += off;
@@ -1950,7 +1953,9 @@ static void BuildReloc(Link& link,  save_fixup *save, target_spec *target, frame
         if( IS_SYM_IMPORTED( target->u.sym ) ) {
             if( FRAME_HAS_DATA( frame->type )
               && ( target->u.sym != frame->u.sym ) ) {
-                if( link.FmtData.type & (MK_NOVELL | MK_OS2_FLAT | MK_WIN_VXD | MK_PE) ) {
+                if( (link.FmtData.type & MK_WIN_NE) && (fixtype & FIX_REL) == 0 ) {
+                    // (CodeBreaker: Microsoft's library names its own segment as the frame of DOS3CALL; the loader fills in the whole address)
+                } else if( link.FmtData.type & (MK_NOVELL | MK_OS2_FLAT | MK_WIN_VXD | MK_PE) ) {
                     fix.target_addr.seg = frame_addr.seg;
                     fix.target_addr.off = 0;
                 } else {
@@ -1962,7 +1967,8 @@ static void BuildReloc(Link& link,  save_fixup *save, target_spec *target, frame
     }
     if( fixtype & FIX_BASE ) {
         if( link.FmtData.type & (MK_PROT_MODE & ~(MK_OS2_FLAT | MK_WIN_VXD | MK_PE)) ) {
-            if( frame_addr.seg != fix.target_addr.seg ) {
+            if( frame_addr.seg != fix.target_addr.seg
+              && !(fix.imported && (link.FmtData.type & MK_WIN_NE)) ) {
                 if( link.FmtData.type & MK_ID_SPLIT ) {
                     LnkMsg(link,  ERR+LOC+MSG_NOV_NO_CODE_DATA_RELOC, "a", &fix.loc_addr );
                 } else {

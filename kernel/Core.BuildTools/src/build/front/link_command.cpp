@@ -73,7 +73,10 @@ public:
         d.push_back("option rdata");
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
+        const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
+        if (version_.empty()) version_ = is_first ? "3.10" : "4.0";
         d.push_back("runtime " + subsystem_ + "=" + version_);
+        if (is_first) d.push_back("option osversion=1.0, linkversion=2.50");
         d.push_back("option heapsize=0x100000");
         d.push_back("commit stack=4096, heap=4096");      // (as LINK, unless /STACK or /HEAP say more)
         d.push_back("name " + in_marks(out_.program));
@@ -143,7 +146,7 @@ private:
             if (m != "ix86" && m != "i386" && m != "x86") error(1117, "syntax error in option '" + a.substr(1) + "'");
         } else if (name != "nologo" && name != "debug" && name != "debugtype" && name != "pdb" && name != "incremental" && name != "opt" && name != "verbose" && name != "release" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
-            error(1117, "option '" + a.substr(1) + "' is not known here");
+            out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
     }
 
@@ -189,49 +192,8 @@ private:
     void read_definitions() {
         const auto text = read_(definitions_);
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
-        // Lines as words; "..." and '...' are one, `=` hangs on what stands beside it, and ; begins a comment.
-        std::vector<std::vector<std::string>> lines(1);
-        std::string word;
-        bool has_word = false, joins = false;
-        char mark = 0;
-        const auto end_word = [&] {
-            if (!has_word) return;
-            if (joins && !lines.back().empty()) lines.back().back() += word;
-            else lines.back().push_back(word);
-            joins = has_word = false;
-            word.clear();
-        };
-        bool is_comment = false;
-        for (const char c : *text + "\n") {
-            if (c == '\n') {
-                end_word();
-                lines.emplace_back();
-                is_comment = joins = false;
-                mark = 0;
-            } else if (is_comment || c == '\r') {
-                continue;
-            } else if (mark != 0) {
-                if (c == mark) mark = 0;
-                else word += c;
-            } else if (c == '"' || c == '\'') {
-                mark = c;
-                has_word = true;
-            } else if (c == ';') {
-                is_comment = true;
-            } else if (c == '=') {
-                end_word();
-                if (lines.back().empty()) continue;
-                lines.back().back() += '=';
-                joins = true;
-            } else if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == ',') {
-                end_word();
-            } else {
-                word += c;
-                has_word = true;
-            }
-        }
         std::string part;
-        for (std::vector<std::string>& l : lines) {
+        for (std::vector<std::string>& l : lines_of_definitions(*text)) {
             if (l.empty()) continue;
             const std::string first = lower_case(l[0]);
             static const std::set<std::string> kParts = {"name", "library", "description", "stacksize", "heapsize", "exports", "sections", "segments", "imports", "version", "exetype", "code", "data", "stub", "subsystem", "protmode"};
@@ -314,7 +276,7 @@ private:
     const ReadFile& read_;
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
-    std::string program_, definitions_, resources_, entry_, subsystem_, version_ = "4.0";
+    std::string program_, definitions_, resources_, entry_, subsystem_, version_;
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
@@ -499,6 +461,50 @@ void put_member(Bytes& to, std::string name, const Bytes& bytes) {
 }
 
 }  // namespace
+
+std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text) {
+    std::vector<std::vector<std::string>> lines(1);
+    std::string word;
+    bool has_word = false, joins = false;
+    char mark = 0;
+    const auto end_word = [&] {
+        if (!has_word) return;
+        if (joins && !lines.back().empty()) lines.back().back() += word;
+        else lines.back().push_back(word);
+        joins = has_word = false;
+        word.clear();
+    };
+    bool is_comment = false;
+    for (const char c : std::string(text) + "\n") {
+        if (c == '\n') {
+            end_word();
+            lines.emplace_back();
+            is_comment = joins = false;
+            mark = 0;
+        } else if (is_comment || c == '\r') {
+            continue;
+        } else if (mark != 0) {
+            if (c == mark) mark = 0;
+            else word += c;
+        } else if (c == '"' || c == '\'') {
+            mark = c;
+            has_word = true;
+        } else if (c == ';') {
+            is_comment = true;
+        } else if (c == '=') {
+            end_word();
+            if (lines.back().empty()) continue;
+            lines.back().back() += '=';
+            joins = true;
+        } else if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == ',') {
+            end_word();
+        } else {
+            word += c;
+            has_word = true;
+        }
+    }
+    return lines;
+}
 
 LinkPlan plan_link(const CommandLine& command, const std::vector<std::string>& objects, const std::vector<std::string>& folders, const ReadFile& read) { return Planning(command, read).run(objects, folders); }
 

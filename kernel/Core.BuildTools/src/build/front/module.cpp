@@ -89,6 +89,7 @@ public:
             if (s.is_local && s.kind == ObjectSymbol::Kind::External && !failed_.contains(d))
                 unit_.diagnostics.error(d->at, 2129, "static function '" + *d->name + "' declared but not defined");
         }
+        if (has_floats_ && unit_.target.asks_for_floats) external("__fltused", false);      // (the library's printf and the like know floating numbers then)
         out_.is_32 = !is_16_;
         if (debug_) debug_sections();
         if (!is_16_ && !unit_.target.in_omf) directives();
@@ -196,7 +197,7 @@ private:
         s.kind = ObjectSymbol::Kind::Defined;
         s.section = in;
         s.offset = offset;
-        if (d->attributes.is_export) out_.exports.push_back(number);
+        if (d->attributes.is_export && (!is_16_ || !unit_.target.is_for_windows || unit_.target.is_library || unit_.target.windows_entry || unit_.target.reduced_entry || unit_.target.names_exports)) out_.exports.push_back(number);     // (not of a program made with /GA: it takes no entry of Windows')
     }
 
     static bool is_constant(QualifiedType type) {
@@ -248,11 +249,13 @@ private:
         if (f.frame != nullptr) return "objects to unwind";
         try {
             Lowered l = lower(unit_, f, may_be_quick);
+            const bool has_floats = std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return codegen16::is_float(n.type); });
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
             const codegen16::Result made = generators_.optimizing(l.function);
             if (!made.made) return made.why.empty() ? "not known" : made.why;
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
+            if (has_floats) has_floats_ = true;
             if (debug_) describe(f, l, made.code);
             if (options_.line_numbers)
                 for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
@@ -265,6 +268,7 @@ private:
     std::string whole(const FunctionDeclaration& f, const Where& its_section) {
         try {
             const std::unique_ptr<LoweredWhole> l = lower_whole(unit_, f);
+            has_floats_ |= std::ranges::any_of(l->function.pool, [](const codegen32::whole::Node& n) { return codegen32::whole::is_float(n.type); });
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l->symbols);
@@ -672,6 +676,7 @@ private:
     Unit& unit_;
     const TypeTable& types_;
     const bool is_16_;
+    bool has_floats_ = false;           // a function works with floating numbers
     const ModuleOptions& options_;
     const Generators& generators_;
     ObjectFile out_;
