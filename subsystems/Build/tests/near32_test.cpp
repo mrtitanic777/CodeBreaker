@@ -139,3 +139,10 @@ CB_TEST("build.x86cc.the_rest_of_an_unsigned_constant_is_that_of_32_bits", [] {
     if (!x86cc::available()) return;
     CB_CHECK(holds(compiled32("rest", "unsigned f(void) { int v = -1; return (unsigned)v % 11; }\n"), {0xB8, 3, 0, 0, 0}));   // mov eax,3
 });
+
+// (two conversions were made one, and the sign went all the way up)
+CB_TEST("build.x86cc.a_signed_char_made_an_unsigned_short_and_then_an_int_has_no_sign_above", [] {
+    if (!x86cc::available()) return;
+    const std::string object = compiled32("widened", "long f(signed char *p) { unsigned short v = *p; return v + 128; }\n");
+    CB_CHECK(holds(object, {0x66, 0x0F, 0xBE, 0x00, 0x0F, 0xB7, 0xC0}));   // movsx ax,byte ptr [eax] / movzx eax,ax
+});

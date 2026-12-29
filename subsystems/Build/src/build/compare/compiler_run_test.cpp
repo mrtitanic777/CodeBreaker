@@ -144,6 +144,32 @@ CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [
     }
 });
 
+// (Open Watcom's generator made one conversion of the two: 0xFFFFFFC8, not 0x0000FFC8)
+CB_TEST("compiler_run.a_signed_char_made_unsigned_and_then_long_has_no_sign_above", [] {
+    run::RandomProgram program;
+    program.source =
+        "int _huge x; int y = 3;\n"
+        "unsigned long _far widened(void) { signed char c; x = y; c = (signed char)(y - 59); return (unsigned long)(unsigned)c; }\n"
+        "unsigned long _far masked(void) { signed char c; x = y; c = (signed char)(y - 59); return (unsigned)c & 0xfffffff0UL; }\n"
+        "long _far both_signed(void) { signed char c; x = y; c = (signed char)(y - 59); return (long)(int)c; }\n"
+        "long _far both_unsigned(void) { unsigned char c; x = y; c = (unsigned char)(y - 59); return (long)(int)c; }\n"
+        "unsigned results[8] = { 1 };\n"
+        "void _far start(void) {\n"
+        "    unsigned long r;\n"
+        "    r = widened(); results[0] = (unsigned)r; results[1] = (unsigned)(r >> 16);\n"
+        "    r = masked(); results[2] = (unsigned)r; results[3] = (unsigned)(r >> 16);\n"
+        "    r = both_signed(); results[4] = (unsigned)r; results[5] = (unsigned)(r >> 16);\n"
+        "    r = both_unsigned(); results[6] = (unsigned)r; results[7] = (unsigned)(r >> 16);\n"
+        "}\n";
+    program.calls = {"widened() low", "widened() high", "masked() low", "masked() high", "both_signed() low", "both_signed() high", "both_unsigned() low", "both_unsigned() high"};
+    const std::vector<std::uint16_t> right{0xFFC8, 0, 0xFFC0, 0, 0xFFC8, 0xFFFF, 0x00C8, 0};
+    for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == right);
+    }
+});
+
 CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
     CB_CHECK(source.find("_aFlmul") != std::string::npos);

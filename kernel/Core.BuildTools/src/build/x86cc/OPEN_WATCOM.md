@@ -19,6 +19,8 @@ are CodeBreaker's own. From 2026-12-27 on `front/output/own_code.*` (reads a fun
 hand functions compiled with `-zmsc` to CodeBreaker's own code generator, `../codegen16`, which holds nothing of Open Watcom's.
 **Faults of the generator itself, corrected here** (each in a commit of its own, with a test; from 2026-12-28 on):
 `codegen/tree/treefold.cpp` (`FoldMod`): the rest of two constants without a sign was worked out with 64 bits, so that `(unsigned)-1 % 11` was that of a longer number.
+`codegen/optimize/peepopt.cpp` (`KeepsValue`): a `signed char` or `short` made a wider `unsigned` and then a longer one still was sign-extended all the way, as if the
+step between were not there (`(unsigned long)(unsigned)c` with a negative `c`).
 Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.
 
