@@ -5,7 +5,9 @@
 // lookup.cpp has the names, classes.cpp the classes and functions, cpp_expressions.cpp and cpp_statements.cpp the rest.
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,6 +35,8 @@ public:
     bool declarator_name(Parser& p, Declarator& d) override;
     void function_suffix(Parser& p, FunctionType& type) override;
     Declaration* find(const Parser& p, Name name) override;
+    Declaration* find_tag(const Parser& p, Name name) override;
+    Scope* scope_of_tag(Parser& p) override;
     FunctionDeclaration* declare_function(Parser& p, const Specifiers& s, const Declarator& d) override;
     VariableDeclaration* declare_variable(Parser& p, const Specifiers& s, const Declarator& d) override;
     void before_body(Parser& p, FunctionDeclaration* f) override;
@@ -78,6 +82,9 @@ private:
     void check_jumps();                             // past the first values of variables, in every function
     Found find_here(Scope* scope, Name name) const; // in this scope, a class with its bases
     Found look_up(const Parser& p, Name name) const;
+    // Calls visit for each scope whose names are in sight, the innermost first, until it says true.
+    void each_in_sight(const Parser& p, const std::function<bool(Scope*)>& visit) const;
+    Declaration* find_tag_here(Scope* scope, Name name) const; // the same for struct X, whatever else is named X
     Found look_in(const Qualifier& q, Name name) const;
     Qualifier read_qualifier(Parser& p);
     bool leads_on(const Parser& p, std::size_t ahead) const; // a name with :: behind it, or List<...>::
@@ -101,6 +108,7 @@ private:
 
     bool read_linkage(Parser& p);
     void read_namespace(Parser& p);
+    void read_declaration(Parser& p); // one in a scope that ends behind it or later
     void read_using(Parser& p);
     void read_template(Parser& p);
     std::vector<TemplateArgument*> read_template_arguments(Parser& p); // behind the <, with the >
@@ -135,6 +143,7 @@ private:
     Expression* default_made(Parser& p, QualifiedType type, Position at); // null: nothing is done
     Expression* made_of(Parser& p, QualifiedType type, std::vector<Expression*> arguments, bool is_given, Position at);
     Initializer* first_value(Parser& p, Expression* e);
+    bool read_first_value(Parser& p, VariableDeclaration* v); // false: the parser of C reads it
     void set_first_value(Parser& p, VariableDeclaration* v, Expression* e);
     void uses_destructor(Parser& p, QualifiedType type, Position at);
     Expression* wrong(Parser& p, Position at, int number, const std::string& text);
@@ -154,8 +163,10 @@ private:
     // Behind `A::` in a declarator names are looked up in A first.
     Scope* declared_in_ = nullptr;   // A's
     Scope* declared_from_ = nullptr; // where that is written
-    int classes_ = 0;                // begun and not ended
-    int makings_ = 0;                // of templates, one in the other
+    // The scope of A for the first value of A::x, while the parser of C reads it.
+    std::optional<Parser::InScope> in_first_value_;
+    int classes_ = 0; // begun and not ended
+    int makings_ = 0; // of templates, one in the other
     struct Waiting {
         FunctionDeclaration* function;
         TokenRange tokens;

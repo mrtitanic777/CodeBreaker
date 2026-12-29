@@ -89,28 +89,56 @@ Cplusplus::Found Cplusplus::find_here(Scope* scope, Name name) const {
     return {};
 }
 
-Cplusplus::Found Cplusplus::look_up(const Parser& p, Name name) const {
+Declaration* Cplusplus::find_tag_here(Scope* scope, Name name) const {
+    if (Declaration* const d = scope->find_tag(name)) return d;
+    const auto* const c = scope->kind() == ScopeKind::Class ? as<ClassDeclaration>(scope->owner()) : nullptr;
+    if (c == nullptr) return nullptr;
+    for (const BaseClass& base : c->bases)
+        if (const ClassDeclaration* const b = base.type != nullptr ? class_of({base.type, {}}) : nullptr;
+            b != nullptr && b->members != nullptr)
+            if (Declaration* const d = find_tag_here(b->members, name)) return d;
+    return nullptr;
+}
+
+void Cplusplus::each_in_sight(const Parser& p, const std::function<bool(Scope*)>& visit) const {
     // From a class or a namespace up to where all is in sight.
-    const auto from = [&](Scope* s) -> Found {
+    const auto from = [&](Scope* s) {
         for (; s != nullptr && s->kind() != ScopeKind::File; s = s->outer())
-            if (const Found f = find_here(s, name); f.declaration != nullptr) return f;
-        return {};
+            if (visit(s)) return true;
+        return false;
     };
     for (Scope* s = p.scope(); s != nullptr; s = s->outer()) {
-        if (declared_in_ != nullptr && s == declared_from_ && s != p.scope())
-            if (const Found f = from(declared_in_); f.declaration != nullptr) return f;
-        if (const Found f = find_here(s, name); f.declaration != nullptr) return f;
+        if (declared_in_ != nullptr && s == declared_from_ && from(declared_in_)) return;
+        if (visit(s)) return;
         const auto* const function = s->kind() == ScopeKind::Function ? as<FunctionDeclaration>(s->owner()) : nullptr;
-        if (function == nullptr) continue;
-        Scope* const in = function->of != nullptr ? function->of->members : function->scope;
-        if (in != nullptr)
-            if (const Found f = from(in); f.declaration != nullptr) return f;
+        if (function != nullptr && from(function->of != nullptr ? function->of->members : function->scope)) return;
     }
-    return {};
+}
+
+Cplusplus::Found Cplusplus::look_up(const Parser& p, Name name) const {
+    Found found;
+    each_in_sight(p, [&](Scope* s) {
+        found = find_here(s, name);
+        return found.declaration != nullptr;
+    });
+    return found;
 }
 
 Declaration* Cplusplus::find(const Parser& p, Name name) {
     return look_up(p, name).declaration;
+}
+
+Declaration* Cplusplus::find_tag(const Parser& p, Name name) {
+    Declaration* found = nullptr;
+    each_in_sight(p, [&](Scope* s) {
+        found = find_tag_here(s, name);
+        return found != nullptr;
+    });
+    return found;
+}
+
+Scope* Cplusplus::scope_of_tag(Parser& p) {
+    return p.at(Mark::Scope) || leads_on(p, 0) ? read_qualifier(p).scope : nullptr;
 }
 
 Cplusplus::Found Cplusplus::look_in(const Qualifier& q, Name name) const {
@@ -419,14 +447,18 @@ void Cplusplus::read_operator(Parser& p, Declarator& d) {
 }
 
 bool Cplusplus::declarator_name(Parser& p, Declarator& d) {
+    if (p.scope() == declared_from_) declared_in_ = declared_from_ = nullptr; // (int A::x, y;)
     const ClassDeclaration* c = class_read(p);
     const bool is_long = p.at(Mark::Scope) || leads_on(p, 0);
     if (is_long) {
         const Qualifier q = read_qualifier(p);
-        d.of = q.scope;
+        // (a class may name itself before its own members: struct A { A::A(); })
+        if (q.of == nullptr || q.of != c) {
+            d.of = q.scope;
+            declared_in_ = q.scope;
+            declared_from_ = p.scope();
+        }
         c = q.of;
-        declared_in_ = q.scope;
-        declared_from_ = p.scope();
     }
     if (p.at(Mark::Tilde) && c != nullptr) {
         p.take();

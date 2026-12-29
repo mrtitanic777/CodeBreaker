@@ -92,7 +92,7 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
     } else if (has_name && (defines || (p.at(Mark::Semicolon) && !specifiers.is_friend))) {
         known = in->find_tag(name.text);
     } else if (has_name) {
-        for (Scope* s = p.scope(); s != nullptr && known == nullptr; s = s->outer()) known = s->find_tag(name.text);
+        known = find_tag(p, name.text);
         if (known == nullptr) {
             const Found f = look_up(p, name.text);
             const auto* const t = as<TypedefDeclaration>(f.declaration);
@@ -509,6 +509,7 @@ bool Cplusplus::is_whole(Parser& p, QualifiedType type) {
 // ---- functions and variables
 
 FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s, const Declarator& d) {
+    in_first_value_.reset();
     Semantics& means = this->means(p);
     ClassDeclaration* of = nullptr;
     Scope* scope = nullptr;
@@ -654,6 +655,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
 }
 
 VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s, const Declarator& d) {
+    in_first_value_.reset();
     if (d.of == nullptr) return nullptr;
     Declaration* const known = find_here(d.of, d.name).declaration;
     auto* const v = as<VariableDeclaration>(known);
@@ -695,11 +697,11 @@ bool Cplusplus::read_linkage(Parser& p) {
         unit_.diagnostics.error(text.at, 2537, "'" + which + "' : illegal linkage specification");
     const Linkage before = std::exchange(linkage_, which == "C" ? Linkage::C : Linkage::Cpp);
     if (p.accept(Mark::LeftBrace)) {
-        while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
+        while (!p.at(Mark::RightBrace) && !p.peek().is_end()) read_declaration(p);
         p.expect(Mark::RightBrace);
     } else {
         const bool outer = std::exchange(only_declares_, true);
-        p.parse_external_declaration();
+        read_declaration(p);
         only_declares_ = outer;
     }
     linkage_ = before;
@@ -742,7 +744,7 @@ void Cplusplus::read_namespace(Parser& p) {
     }
     p.expect(Mark::LeftBrace);
     const Parser::InScope in(p, n->members);
-    while (!p.at(Mark::RightBrace) && !p.peek().is_end()) p.parse_external_declaration();
+    while (!p.at(Mark::RightBrace) && !p.peek().is_end()) read_declaration(p);
     p.expect(Mark::RightBrace);
 }
 
@@ -776,7 +778,13 @@ void Cplusplus::read_using(Parser& p) {
     if (!p.expect(Mark::Semicolon)) p.skip_to_end_of_declaration();
 }
 
+void Cplusplus::read_declaration(Parser& p) {
+    p.parse_external_declaration();
+    in_first_value_.reset();
+}
+
 bool Cplusplus::external_declaration(Parser& p) {
+    in_first_value_.reset();
     declared_in_ = declared_from_ = nullptr;
     means(p);
     if (read_linkage(p)) return true;

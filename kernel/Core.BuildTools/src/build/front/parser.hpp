@@ -277,6 +277,8 @@ public:
     // Behind a parameter list: const, throw(...).
     virtual void function_suffix(Parser& p, FunctionType& type) = 0;
     virtual Declaration* find(const Parser& p, Name name) = 0;
+    virtual Declaration* find_tag(const Parser& p, Name name) = 0;      // for struct X and enum X
+    virtual Scope* scope_of_tag(Parser& p) = 0;                         // reads the A:: of enum A::X; null: there is none
     // A name that is there already (overloads); null: it may not be.
     virtual FunctionDeclaration* declare_function(Parser& p, const Specifiers& specifiers, const Declarator& declarator) = 0;
     // int A::x; null: C's

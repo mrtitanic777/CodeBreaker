@@ -113,6 +113,7 @@ Declaration* Parser::find(Name name) const {
     return nullptr;
 }
 Declaration* Parser::find_tag(Name name) const {
+    if (cpp_ != nullptr) return cpp_->find_tag(*this, name);
     for (const Scope* s = scope_; s != nullptr; s = s->outer())
         if (Declaration* d = s->find_tag(name)) return d;
     return nullptr;

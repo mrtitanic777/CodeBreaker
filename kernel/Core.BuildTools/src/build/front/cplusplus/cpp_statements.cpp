@@ -77,12 +77,20 @@ void Cplusplus::set_first_value(Parser& p, VariableDeclaration* v, Expression* e
     v->initializer = first_value(p, e);
 }
 
+// (names in the first value of A::x are A's, and it may use what A may)
 bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
+    in_first_value_.reset();
+    if (v->scope != nullptr && v->scope->kind() == ScopeKind::Class) in_first_value_.emplace(p, v->scope);
+    const bool is_read = read_first_value(p, v);
+    if (is_read) in_first_value_.reset();
+    return is_read;
+}
+
+bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
     Semantics& means = this->means(p);
     const bool of_class = v->scope != nullptr && v->scope->kind() == ScopeKind::Class;
     if (!of_class && seen_.insert(v).second)
         v->linkage = v->is_local && p.function() != nullptr ? p.function()->linkage : linkage_;
-    const Parser::InScope in(p, of_class ? v->scope : p.scope()); // (names in the first value of A::x are A's)
     const QualifiedType element = innermost(v->type);
     const ClassDeclaration* const c = class_of(element);
     if (c != nullptr) complete(p, *c);

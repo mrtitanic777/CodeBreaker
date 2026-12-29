@@ -654,7 +654,9 @@ Expression* Cplusplus::call(Parser& p, Expression* function, std::vector<Express
                             const std::vector<TemplateArgument*>* given, bool is_direct) -> Expression* {
         FunctionDeclaration* const f = means.choose(functions, object, arguments, at, given);
         if (f == nullptr) return p.expressions().error(at);
-        if (f->of != nullptr) means.check_access(*f, f->of, object != nullptr ? class_of(object->type) : nullptr, at);
+        // (of a single function without an object the name was looked at when it was read)
+        if (f->of != nullptr && function->kind != ExpressionKind::Reference)
+            means.check_access(*f, f->of, object != nullptr ? class_of(object->type) : nullptr, at);
         return means.call(f, object, std::move(arguments), at, is_direct);
     };
     if (auto* const o = as<OverloadedExpression>(function))
