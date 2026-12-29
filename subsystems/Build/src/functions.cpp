@@ -243,6 +243,11 @@ bool with_wincompiler() {
     return wanted;
 }
 
+std::string made_by() {
+    if (own_front::wanted()) return " made by the own compiler " + std::string(own_front::identity());
+    return with_wincompiler() ? " made by the own generator " + std::string(x86cc::identity()) : std::string();
+}
+
 const std::vector<std::string>& cflags16() {
     static const std::vector<std::string> own = [] {
         // (not -bt=windows, which gives every far function the entry for Windows: in Microsoft's modules few have it, and those get -zW)

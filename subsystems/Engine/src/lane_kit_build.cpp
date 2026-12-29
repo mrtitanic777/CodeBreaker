@@ -392,6 +392,7 @@ build::module::Services LaneKit::module_services() {
         // never changes -- verdicts on objects the edited compiler no longer makes were served)
         text += " x86cc " + std::string(build::x86cc::identity());
         for (const std::string& flag : build::functions::cflags16()) text += " " + flag;
+        text += build::functions::made_by();
         text += " sizes " + sizes.win16_table_text();
         text += lifters != nullptr ? " lifter " + base::cache::tool_id(lifters->config().exe) : " no lifter";
         (void)kb;
