@@ -1868,9 +1868,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const auto& [name, published] : b.publics) symbols.insert(published.symbol);
         const std::vector<std::string> names = names_without_place(read_text_lossy(folder / "m.map"), symbols);
         if (!names.empty()) b.left_out.push_back(std::format("A PLACE FOR {} OF ITS NAMES (0000:0000 in the image): {}", names.size(), text::join(names, ", ")));
-        const std::vector<std::string> numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
-        if (!numbers.empty()) b.left_out.push_back(std::format("THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", numbers.size(), text::join(numbers, ", ")));
     }
+    std::error_code map_error;
+    b.moved_numbers.clear();   // (a module is made in rounds: the last one's count)
+    if (image && !b.kept_numbers.empty() && stdfs::is_regular_file(folder / "m.map", map_error))
+        b.moved_numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;
         std::error_code ec;

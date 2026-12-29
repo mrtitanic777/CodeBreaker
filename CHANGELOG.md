@@ -7,6 +7,21 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 16-bit module's own function addresses follow a function that moved, also at offset 0** (2026-12-29): instructions kept from the original that give a far address
+  named its segment but left an offset of 0 to 9 a number, so a callback could go to another function. `USER.EXE`, `MNMNET_.DLL` and `TYPELIB.DLL` of Windows 95 had
+  five such places. The report of a build says when an address could not be followed.
+- **`Build.cmd` says when a build of chosen targets failed** (2026-12-29): it came back as 0, a build that worked, to whatever had run it. The test programs of one
+  area each (`cb_tests_core` and others) link again.
+- **A conversion always says whether the program was compiled, and whether it is ready to run** (2026-12-29), in the window, on the command line and in the log: "Compiled: yes,
+  build/lz32.dll. Ready to run: ...", "Compiled: not attempted. ..." with why and what to do, or "Compiled: attempted, and it failed. ...". It said only how many files were
+  written, which for a 64-bit program or an Xbox 360 game left one to guess. A .NET program that is built again is kept, in the `build` folder; it was thrown away.
+- **An Xbox 360 game's `Build-` script says how it ended** (2026-12-29) and waits for a key. Without Visual Studio where it was converted, or without its Clang, its window
+  closed without a word. It looks for the Visual Studio of the computer it runs on, and `Play-` says when the game has not been built yet.
+- **CodeBreaker keeps a log of its runs, `codebreaker.log`** (2026-12-29), in the state folder (`work/state`, or the work folder's `codebreaker`): each start of the
+  window or a command, the files converted, warnings and errors, how the run ended and how long it took, and a crash with where it was. At 4 MB it becomes
+  `codebreaker.old.log`, in place of the one before. `CB_LOG_FILE`, or the setting `log_file`, puts it elsewhere; `0` keeps none.
+- **Checking a big 32-bit file no longer stops now and then with "the judge stopped before it answered"** (2026-12-29): `SHDOCVW.DLL`, `MSJAVA.DLL` and
+  `DECPSMW4.DLL` of Windows 95 did. A function that jumps back past address 0 made the emulator library read through what was left of a table. Such a run ends there now.
 - **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
   the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
@@ -21,6 +36,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`build --microsoft` links every 32-bit file of Windows 95 that was tried, 632 of 632** (2026-12-29): `KERNEL32.DLL`, whose first words
   the 16-bit kernel reads, and `IR41_32.AX`, whose MMX the assembler of the time does not know, were among the last. A short jump kept as its
   bytes no longer lands two bytes off, and numbers among the code that read as instructions keep their bytes.
+  Found in Windows 95: a word that is pushed stays a word (a double word was a blue screen in `KERNEL32.DLL`), and what all processes share is
+  a section of its own where a module has other data too (`SHELL32.DLL`, whose own data was shared as well).
+  Several numbers exported for one function are all there: the linker kept one, and `GDI32.DLL` could not load. The exports and the imports are compared after each link:
+  a function imported from a module with a dot in its name, `WINSPOOL.DRV`, had part of the module in its own, and `MFC30.DLL` did not load.
+  A C++ method whose declaration had a space before its bracket was called without its object, and Paint ended in `MFC30.DLL`'s status bar.
+- **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
+  exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
   middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
   in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as

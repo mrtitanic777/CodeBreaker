@@ -25,6 +25,7 @@ void WwApp::reset_to_idle(const std::string& status) {
     m.info_message.clear();
     m.output_path.clear();
     m.done_note.clear();
+    m.done_compiled.clear();
     m.stream.clear();
     m.stream_cursor = false;
     m.language_open = false;
@@ -324,8 +325,7 @@ void WwApp::present_item(const batch::Item& item, const std::string& stage, cons
             model_.output_path = narrow(item.output.wstring());
             model_.done_note = std::to_string(item.files) + (item.files == 1 ? " file written." : " files written.");
             if (!item.checked.empty()) model_.done_note += " Checked: " + item.checked;
-            if (std::error_code ec; stdfs::is_regular_file(item.output / "build" / item.file.filename(), ec))   // the program assembled from its source
-                model_.done_note += " Built: build\\" + narrow(item.file.filename().wstring()) + ".";
+            model_.done_compiled = item.compiled;   // (always: a person must not have to guess whether there is a program to run)
             if (queue_.total() == 1 && run_started_ != std::chrono::steady_clock::time_point{})   // one file: how long it took, counted from when the work began
                 model_.done_note += " Took " + took_words(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - run_started_)) + ".";
             model_.status_text = "Done";
@@ -404,6 +404,7 @@ void WwApp::on_finished() {
     ended.files = outcome->files;
     ended.message = outcome->message;
     ended.checked = outcome->checked;
+    ended.compiled = convert::compiled_words(outcome->compiled);
     ended.functions = outcome->functions;
     ended.can_recheck = outcome->can_recheck;
     batch::ItemState state = batch::ItemState::Failed;

@@ -17,6 +17,7 @@ exit: 0
  99%  Writing the source: lz32_runtime.c
 100%  Done
 8 files written to <work>/out/lz32
+Compiled: yes, build/lz32.dll. Ready to run: it is the original byte for byte. It needs the files the original has beside it (DLLs, data).
 --- files
 lz32/SOURCE_FILES.txt 576 a8aa8fc0143afd12fc4862bbe2867b76a61cb6d462fa4944b5cf056392f98262
 lz32/build/BUILD.txt 691 7a094c1d518ecc67578ff71236f51e0f9d18a24070517474ade7576f955606b9

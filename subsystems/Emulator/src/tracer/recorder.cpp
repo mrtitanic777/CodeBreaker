@@ -200,6 +200,7 @@ void code_step(Run *r, uint64_t address, uint32_t csize) {
 
 void hook_code(uc_engine *, uint64_t address, uint32_t size, void *user) {
     Run *r = static_cast<Run *>(user);
+    r->ran_to = address + size;
     if (r->fetching)
         lift_fence(r);
     if ((size == 1 || !r->fences.empty()) && at_fence(r, address, size))
@@ -213,6 +214,7 @@ void hook_code(uc_engine *, uint64_t address, uint32_t size, void *user) {
 // code_step one instruction at a time from there on (`switched`).
 void hook_block(uc_engine *uc, uint64_t address, uint32_t size, void *user) {
     Run *r = static_cast<Run *>(user);
+    r->ran_to = address + size;
     if (r->fetching)
         lift_fence(r);
     if (r->switched)

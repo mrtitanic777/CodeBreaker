@@ -18,6 +18,7 @@ exit: 0
 100%  Done
 4 files written to <work>/out/sieve
 Checked: The C# program and its C++17 translation printed the same output and exited with the same code.
+Compiled: yes. The translation was compiled and run to check it. That copy was not kept: compile the source to have a program to run.
 --- files
 sieve/BUILD.txt  (content not compared)
 sieve/Sieve.cpp  (content not compared)

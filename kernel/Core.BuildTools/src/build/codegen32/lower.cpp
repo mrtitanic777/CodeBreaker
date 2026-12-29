@@ -481,7 +481,8 @@ private:
             return in(r);
         }
         case Op::Mul: case Op::And: case Op::Or: case Op::Xor: return binary(n);
-        case Op::Shl: case Op::Shr: return shift(n);
+        case Op::Shl: case Op::Shr: case Op::RotateLeft: case Op::RotateRight: return shift(n);
+        case Op::Absolute: return without_sign(value(n->a));
         case Op::Div: case Op::Mod: return divide(n);
         case Op::Assign: return assign(n);
         case Op::Update: return update(n, true);
@@ -557,12 +558,12 @@ private:
     }
     Operand shift(Node* n) {
         const int size = size_of(n->type);
-        const Mop op = n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
+        const Mop op = n->op == Op::RotateLeft ? Mop::Rol : n->op == Op::RotateRight ? Mop::Ror : n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
         if (n->b->op == Op::Constant) {
             const Reg r = copy_of(value(n->a), size);
             const int count = n->b->value & 31;
             if (op == Mop::Shl) shift_by(r, count, size);
-            else emit(op, in(r), number(count), size);
+            else if (count != 0 || (op != Mop::Rol && op != Mop::Ror)) emit(op, in(r), number(count), size);
             return in(r);
         }
         Operand count;
@@ -1058,7 +1059,10 @@ private:
         const bool negative = c->relation == Relation::Less || c->relation == Relation::LessEqual;
         const Node *minus = negative ? n->b : n->c, *plain = negative ? n->c : n->b;
         if (minus->op != Op::Negate || !same_tree(minus->a, plain) || !same_tree(plain, c->a)) return std::nullopt;
-        emit(Mop::Mov, in(EAX), value(c->a));
+        return without_sign(value(c->a));
+    }
+    Operand without_sign(const Operand& v) {
+        emit(Mop::Mov, in(EAX), v);
         emit(Mop::Cdq);
         emit(Mop::Xor, in(EAX), in(EDX));
         emit(Mop::Sub, in(EAX), in(EDX));

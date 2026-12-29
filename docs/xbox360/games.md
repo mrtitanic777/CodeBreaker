@@ -35,7 +35,7 @@ one of those. CodeBreaker takes the volume with `default.xex` at its top and unp
 | `-o <folder>` | Where to write the project. Default: a [project folder](../development/not-in-repo.md#where-results-go) |
 | `--name N` | The project's name |
 | `--title-files <dir>` | A folder of the title's files to copy into `assets/` |
-| `--build` | Builds the program, four compiles at a time (`Build-<name>.bat` by hand uses `CB_BUILD_JOBS`) |
+| `--build` | Builds the program, four compiles at a time (`Build-<name>.bat` by hand uses `CB_BUILD_JOBS`; it says whether the game was built, and waits for a key unless `NOPAUSE` is set) |
 | `--check [seconds]` | Builds, then runs headless for that long (default 60) |
 | `--runtime x360` | The only runtime, and the default |
 

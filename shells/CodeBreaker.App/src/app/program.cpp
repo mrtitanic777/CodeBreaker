@@ -19,6 +19,7 @@
 
 #include "app/commands.hpp"
 #include "app/native_commands.hpp"
+#include "app/run_log.hpp"
 #include "app/window.hpp"
 #include "base/config.hpp"
 #include "build/capture.hpp"
@@ -83,6 +84,8 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
     cb::build::x86cc::install();     // and wcc / wcc386 (x86cc), not as wcc.exe / wcc386.exe
     cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)
+    // a process this program started writes to its log (a worker that crashes says so there); the first one settles where that is below
+    if (cb::env::is_set("CB_LOG_FILE")) cb::app::open_run_log(cb::config::current());
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit
 
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -93,9 +96,11 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
         break;
     }
     results_off_a_locked_disk();
+    cb::app::open_run_log(cb::config::current());   // (before state_beside_input: one log, not one beside every file)
+    const cb::app::RunRecord run(args);
     // no command: the window
-    if (!has_command && cb::app::window::available()) return cb::app::window::run({}, true);
+    if (!has_command && cb::app::window::available()) return run.finish(cb::app::window::run({}, true));
     // no command, help, or a word that is no command: the table prints the catalog or the usage
     state_beside_input(args);
-    return cb::app::run_native_command(args, add_commands);
+    return run.finish(cb::app::run_native_command(args, add_commands));
 }

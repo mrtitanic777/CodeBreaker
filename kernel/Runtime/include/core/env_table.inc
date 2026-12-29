@@ -172,6 +172,7 @@
 // ===== diagnostics: more output (logs, traces, dumps, kept files); the results are the same =============================
 {"CB_LOG", T, D, "Log level (error, warn, info, debug, trace); the game runtime: the log file"},
 {"CB_LOG_TIME", F, D, "Put a time on every log line"},
+{"CB_LOG_FILE", P, D, "The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none"},
 {"CB_PROFILE", F, D, "Print where the time went when the program exits; the game runtime: its profiler's output file"},
 {"CB_PROFILE_HOST", T, D, "Game runtime: the profiler's host option", "runtime"},
 {"CB_TRACE", F, D, "Decompiler engine: show what the analysis is doing, five times a second, on stderr", "engine"},
@@ -267,7 +268,7 @@
 {"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
-{"CB_OWN_FRONT", F, R, "16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators; 16-bit builds also use its own assembler and resource compiler (docs/development/own-compiler.md)"},
+{"CB_OWN_FRONT", F, R, "module builds: WinCompiler's own front end and generators compile the functions' C; in 16 bits its own assembler and resource compiler too (docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER", F, R, "16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER_OD", F, R, "with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od"},
 {"CB_OWN_CODE_ALONE", F, R, "WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests)"},

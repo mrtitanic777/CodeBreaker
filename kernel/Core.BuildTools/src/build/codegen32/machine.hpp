@@ -37,7 +37,7 @@ enum class Mop : std::uint8_t {
     Div, Idiv,        // EDX:EAX by a
     Cdq,
     ZeroEdx,          // EDX = 0, before Div
-    Shl, Shr, Sar,    // by b: a number or CL
+    Shl, Shr, Sar, Rol, Ror,    // by b: a number or CL
     MovZero, MovSign, // a = b, of `size` bytes, made wider without or with its sign
     Lea, Push,
     Call,             // of `symbol`
@@ -57,6 +57,7 @@ enum class Mop : std::uint8_t {
 enum class Condition : std::uint8_t {
     Overflow, NoOverflow, Below, AboveEqual, Equal, NotEqual, BelowEqual, Above, Sign, NoSign, Parity, NoParity, Less, GreaterEqual, LessEqual, Greater,
 };
+constexpr bool is_shift(Mop op) { return op == Mop::Shl || op == Mop::Shr || op == Mop::Sar || op == Mop::Rol || op == Mop::Ror; }
 constexpr Condition opposite(Condition c) { return static_cast<Condition>(static_cast<std::uint8_t>(c) ^ 1); }
 Condition condition_of(Relation r, bool with_sign);
 

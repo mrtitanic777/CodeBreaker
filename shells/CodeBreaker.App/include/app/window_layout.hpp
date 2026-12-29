@@ -286,6 +286,7 @@ struct Model {
     std::string info_message;
     std::string output_path;           // Done: the folder
     std::string done_note;             // Done: "12 files written."
+    std::string done_compiled;         // Done: whether there is a program to run (convert::compiled_words); empty for a folder opened from Recent
     std::string done_file_name;        // Done: the program that was converted (the Source card keeps it while it fades out for the next file)
     std::string status_text = "Ready";
     std::string platforms;             // the status bar's right side
@@ -430,6 +431,7 @@ struct Layout {
     // the idle group inside the drop area
     Rect plus, drop_line1, drop_line2, browse;
     // the working / done group inside the drop area
+    Rect compiled;   // Done: whether there is a program to run, two lines under the finished file; empty when nothing is said of it
     Rect file_icon, file_name, bar, bar_label, bar_percent, detail, elapsed, cancel;
     // the right card's group
     Rect language_label, language_combo, output_label, field, open_folder, copy_path, hint;
@@ -468,6 +470,7 @@ struct Extras {
     bool preview = false;
     bool queue = false;
     int tab = 0;                       // the Source card's tab (SourceTab): the Files tab has the path row, the others give its room to their view
+    bool compiled = false;             // Done: the line that says whether the source was compiled (two lines high) is shown
 };
 Extras extras_for(const Model& model, View view);
 

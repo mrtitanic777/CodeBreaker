@@ -22,6 +22,7 @@ exit: 0
 100%  Done
 11 files written to <work>/out/generators
 Checked: CPython and the C++17 translation gave the same answer for every run_* function of the module.
+Compiled: yes. The translation was compiled and run to check it. That copy was not kept: compile the source to have a program to run.
 --- files
 generators/BUILD.txt  (content not compared)
 generators/Generators.cpp  (content not compared)

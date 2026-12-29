@@ -103,7 +103,8 @@ std::string_view name(Rule rule) {
 
 const std::set<std::string>& known_names() {
     static const std::set<std::string> names = {
-        "analyze", "assembly_probes.json", "bootfloppy", "build", "build_cache", "cache", "coverage_corpus.json", "cxx",
+        "analyze", "assembly_probes.json", "bootfloppy", "build", "build_cache", "cache", "codebreaker.log",
+        "codebreaker.log.lock", "codebreaker.old.log", "coverage_corpus.json", "cxx",
         "db", "dll", "dos_source", "driver_build", "driver_judge", "driver_kit", "driver_source", "exact",
         "functions.sqlite", "golden", "goto_report", "idiomatic", "invert", "java", "l2c", "le_source", "match",
         "match16", "mcp", "mini", "module_names16.json", "msc6", "msvc152", "native-dos-mem", "ne_source", "origin", "oss",

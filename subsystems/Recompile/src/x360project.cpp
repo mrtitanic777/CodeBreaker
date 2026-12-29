@@ -117,23 +117,56 @@ x360_title({0} "${{CMAKE_CURRENT_SOURCE_DIR}}/src/ppc" "${{CMAKE_CURRENT_SOURCE_
                        name, runtime.generic_string(), codebreaker.generic_string(), kRuntimeContract);
 }
 
+// Both scripts are for a double click too: they say what they do and how it ended, and wait for a key before the window closes (not with NOPAUSE set).
 std::string build_script(std::string_view name, const stdfs::path& visual_studio) {
     const std::string vs = windows_path(visual_studio);
     std::string out;
     const auto line = [&](const std::string& s) { out += s + "\r\n"; };
     line("@echo off");
     line(std::format("rem Builds {0} with clang-cl and Ninja (written by CodeBreaker). Run: build\\{0}.exe assets", name));
-    line(std::format("call \"{}\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul 2>&1 || exit /b 1", vs));
-    line(std::format("set \"LLVM={}\\VC\\Tools\\Llvm\\x64\\bin\"", vs));
+    line("setlocal");
     line("cd /d \"%~dp0\"");
+    line(std::format("echo Building {}. The first time takes a while.", name));
+    line(std::format("set \"VS={}\"", vs));
+    line("if exist \"%VS%\\VC\\Auxiliary\\Build\\vcvars64.bat\" goto found");
+    line("rem (another computer than the one it was converted on: the newest Visual Studio here)");
+    line("set \"WHERE=%ProgramFiles(x86)%\\Microsoft Visual Studio\\Installer\\vswhere.exe\"");
+    line("if exist \"%WHERE%\" for /f \"usebackq delims=\" %%i in (`\"%WHERE%\" -latest -products * -property installationPath`) do set \"VS=%%i\"");
+    line("set \"WHY=Visual Studio with the C++ tools was not found on this computer.\"");
+    line("if not exist \"%VS%\\VC\\Auxiliary\\Build\\vcvars64.bat\" goto failed");
+    line(":found");
+    line("set \"WHY=Visual Studio's C++ tools could not be set up (vcvars64.bat).\"");
+    line("call \"%VS%\\VC\\Auxiliary\\Build\\vcvars64.bat\" >nul 2>&1 || goto failed");   // (what it says of itself is noise; WHY says it failed)
+    line("set \"LLVM=%VS%\\VC\\Tools\\Llvm\\x64\\bin\"");
+    line("set \"WHY=clang-cl was not found: add 'C++ Clang tools for Windows' in the Visual Studio Installer.\"");
+    line("if not exist \"%LLVM%\\clang-cl.exe\" goto failed");
+    line("set \"WHY=CMake could not set up the build; its messages are above.\"");
     line("if not exist build\\CMakeCache.txt cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \"-DCMAKE_C_COMPILER=%LLVM%\\clang-cl.exe\" "
-         "\"-DCMAKE_CXX_COMPILER=%LLVM%\\clang-cl.exe\" || exit /b 1");
-    line("if defined CB_BUILD_JOBS (cmake --build build -j %CB_BUILD_JOBS% || exit /b 1) else (cmake --build build || exit /b 1)");
+         "\"-DCMAKE_CXX_COMPILER=%LLVM%\\clang-cl.exe\" || goto failed");
+    line("set \"WHY=The compiler stopped; its messages are above.\"");
+    line("set \"JOBS=\"");
+    line("if defined CB_BUILD_JOBS set \"JOBS=-j %CB_BUILD_JOBS%\"");
+    line("cmake --build build %JOBS% || goto failed");
+    line("echo.");
+    line(std::format("echo Built: build\\{0}.exe. It is ready to run: start Play-{0}.bat.", name));
+    line("if not defined NOPAUSE pause");
+    line("exit /b 0");
+    line(":failed");
+    line("echo.");
+    line(std::format("echo NOT BUILT: {} is not ready to run.", name));
+    line("echo %WHY%");
+    line("if not defined NOPAUSE pause");
+    line("exit /b 1");
     return out;
 }
 
 std::string play_script(std::string_view name) {
     return std::format("@echo off\r\nrem Plays {0} (written by CodeBreaker): keyboard or controller; the log is assets\\{0}.log\r\n"
+                       "if exist \"%~dp0build\\{0}.exe\" goto play\r\n"
+                       "echo {0} has not been built yet: run Build-{0}.bat first.\r\n"
+                       "if not defined NOPAUSE pause\r\n"
+                       "exit /b 1\r\n"
+                       ":play\r\n"
                        "start \"\" \"%~dp0build\\{0}.exe\" \"%~dp0assets\"\r\n",
                        name);
 }
@@ -452,7 +485,7 @@ bool is_error_line(std::string_view line) {
 BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
     const process::ProcessResult r = process::run({.argv = {"cmd", "/c", preferred(out_dir / ("Build-" + std::string(name) + ".bat"))},
                                                    .cwd = out_dir,
-                                                   .env = {{"CB_BUILD_JOBS", std::to_string(jobs)}},
+                                                   .env = {{"CB_BUILD_JOBS", std::to_string(jobs)}, {"NOPAUSE", "1"}},
                                                    .err = process::Capture::Merge});
     const std::string all = output_text(r.out);
     std::vector<std::string> lines;

@@ -269,6 +269,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
+| `CB_LOG_FILE` | path | The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none |
 | `CB_LOG_TIME` | flag | Put a time on every log line |
 | `CB_MEMORY_DUMP` | text | Game runtime: dump guest memory (address:size) *(game runtime)* |
 | `CB_NET_DEBUG` | flag | Game runtime: log network traffic *(game runtime)* |

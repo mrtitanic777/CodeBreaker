@@ -26,6 +26,7 @@
 #include "formats/pe_functions.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
+#include "symbols/cpp_eh.hpp"
 
 namespace cb::build::module {
 
@@ -804,6 +805,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             b.assembly_refused["(the module)"] = failed;
         } else {
             asm_lines = made.link;
+            const std::set<std::uint64_t> cleanups = symbols::cpp_eh::x86::cleanups(pe);
             for (const auto& [start, symbol] : made.symbols) {
                 const auto name = at.find(start);
                 if (name == at.end()) continue;
@@ -811,7 +813,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 compiled.stems.erase(name->second);
                 compiled.dropped.erase(name->second);
                 const auto why = by_code.find(start);
-                b.assembled[name->second] = why != by_code.end() ? why->second : "another of them goes on into it";
+                std::string reason = why != by_code.end() ? why->second : "another of them goes on into it";
+                if (cleanups.contains(start)) {
+                    ++b.assembled_cleanups;
+                    reason.insert(0, "the compiler's own, it cleans up after a C++ exception: ");
+                }
+                b.assembled[name->second] = std::move(reason);
             }
         }
         // The front of a module that always lies at one address, when it is a table and no function: another module reads it there by number
