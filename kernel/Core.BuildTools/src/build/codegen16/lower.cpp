@@ -2198,7 +2198,8 @@ private:
             case End::Kind::Worked: written = place(to); break;
             case End::Kind::FarPlace:
                 written = place(to);
-                if (written.segment != ES) throw NotYet("a far record in a segment register");
+                // (a segment that is in a register anyway: `place` leaves out the one its address has by itself)
+                if (written.segment != ES) es = in(written.segment != kNoReg ? written.segment : written.local >= 0 ? SS : DS);
                 break;
             }
         }
@@ -2213,6 +2214,8 @@ private:
                 written.segment = kNoReg;
                 if (d.kind == End::Kind::FarPlace && written.base == kNoReg && written.index == kNoReg && written.local < 0)
                     move_word(DI, address_of(written.symbol, written.value));
+                else if (d.kind == End::Kind::FarPlace && written.index == kNoReg && written.local < 0 && written.symbol == 0 && written.value == 0)
+                    move_word(DI, in(written.base));
                 else emit(Mop::Lea, 2, in(DI), written);
             } else move_word(DI, di);
         }
@@ -2231,6 +2234,8 @@ private:
                     stack_is_set = true;
                 }
             }
+        } else if (es.is_register() && is_segment(es.reg)) {
+            if (!es_holds(es.reg)) push_pop(es.reg, ES);
         } else if (es.kind != Operand::Kind::None) move_word(ES, es);
         if (s.far) move_word(DS, r.ds);
         else if (stack_source && !stack_is_set) push_pop(SS, DS);
