@@ -1705,6 +1705,9 @@ private:
         return std::any_of(e.arguments.begin(), e.arguments.end(), [&](const Node* k) { return mentions(*k, local); });
     }
 
+    // What `a = b = c` puts in all of them.
+    static const Node& last_value(const Node& e) { return e.op == Op::Assign ? last_value(*e.b) : e; }
+
     Pair change_pair(const Node& e, bool wanted) {
         if (e.op == Op::Assign) {
             Pair v;
@@ -1718,16 +1721,21 @@ private:
                 v.high = from->a->op == Op::SegmentRegister ? in(static_cast<Reg>(from->a->value)) : value_is_number(*from->a) ? value(*from->a) : in_a_register(*from->a, is_variable(*from->b) ? AX : DX);
             } else if (numbered) v = {immediate(low_word(from->b->value)), value(*from->a->a)};
             else if (from->op == Op::Cast && !is_signed(from->a->type) && is_variable(*from->a)) v = {value(*from->a), immediate(0)};
-            else v = fresh_pair(*e.b);
+            else if (e.b->op == Op::Assign && !e.b->is_volatile && last_value(*e.b).op == Op::Constant && last_value(*e.b).value == 0) {
+                change_pair(*e.b, true);
+                v = {immediate(0), immediate(0)};
+            } else v = fresh_pair(*e.b);
             if (const auto halves = pair_at(*e.a)) {
-                emit(Mop::Mov, 2, halves->low, v.low);
-                emit(Mop::Mov, 2, halves->high, v.high);
+                const bool numbers = v.low.is_constant() && v.high.is_constant();
+                emit(Mop::Mov, 2, halves->low, v.low).of_halves = numbers;
+                emit(Mop::Mov, 2, halves->high, v.high).of_halves = numbers;
                 return *halves;
             }
-            if (e.b->op == Op::Constant && e.b->value == 0) {   // from the high half down
+            const bool nothing = v.low.is_constant() && v.high.is_constant() && v.low.value == 0 && v.high.value == 0;
+            if (nothing && (e.b->op == Op::Constant || e.b->op == Op::Assign) && !steps_old(*e.a)) {   // from the high half down
+                const Operand m = place(*e.a, e.is_volatile);
                 const Reg t = temp(kWords, AX);
                 emit(Mop::Sub, 2, in(t), in(t));
-                const Operand m = place(*e.a, e.is_volatile);
                 emit(Mop::Mov, 2, further(m, 2), in(t));
                 emit(Mop::Mov, 2, m, in(t));
                 return v;
@@ -1737,8 +1745,9 @@ private:
             const std::size_t loaded = out_.code.size();
             const Operand m = place(*e.a, e.is_volatile);
             if (between) std::rotate(out_.code.begin() + static_cast<std::ptrdiff_t>(loaded) - 1, out_.code.begin() + static_cast<std::ptrdiff_t>(loaded), out_.code.end());
-            emit(Mop::Mov, 2, m, v.low);
-            emit(Mop::Mov, 2, further(m, 2), v.high);
+            const bool numbers = v.low.is_constant() && v.high.is_constant();
+            emit(Mop::Mov, 2, m, v.low).of_halves = numbers;
+            emit(Mop::Mov, 2, further(m, 2), v.high).of_halves = numbers;
             return v;
         }
         const bool far = e.type == Type::Far;

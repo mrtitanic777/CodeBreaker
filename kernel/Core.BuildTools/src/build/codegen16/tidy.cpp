@@ -587,23 +587,13 @@ bool bring_nearer(Body& body) {
 // --- shorter forms ---
 
 // A number written to memory and needed again at once -- written, pushed, or in AX: from AX, when that is free, or its low byte.
-void share_number(Body& body, const std::vector<int>& place, bool joins) {
+// The halves of a long are one number of their own: two longs share it, or it goes with two other stores.
+void share_number(Body& body, const std::vector<int>& place) {
     std::vector<Ins>& code = body.code;
-    // (the halves of a long are one number, that the 80386 stores itself)
-    const auto is_half = [&](std::size_t i) {
-        const auto pair = [&](std::size_t low) {
-            if (low + 1 >= code.size() || code[low].op != Mop::Mov || code[low + 1].op != Mop::Mov || code[low].size != 2 || code[low + 1].size != 2) return false;
-            if (!code[low].a.is_memory() || !code[low].b.is_constant() || !code[low + 1].b.is_constant()) return false;
-            Operand next = code[low].a;
-            next.value += 2;
-            return next == code[low + 1].a;
-        };
-        return joins && (pair(i) || (i > 0 && pair(i - 1)));
-    };
     const auto place_of = [&](const Operand& m) { return m.local >= 0 ? place[static_cast<std::size_t>(m.local)] : m.local; };
     const auto stores = [](const Ins& ins) { return ins.op == Mop::Mov && ins.a.is_memory() && ins.b.is_constant() && ins.size <= 2; };
     for (std::size_t i = 0; i < code.size(); ++i) {
-        if (!stores(code[i]) || is_half(i)) continue;
+        if (!stores(code[i])) continue;
         const int size = code[i].size;
         const std::int32_t number = code[i].b.value;
         if (size == 1) {   // (a byte waits for the next one that the same number is stored in)
@@ -625,6 +615,7 @@ void share_number(Body& body, const std::vector<int>& place, bool joins) {
         const Operand ax = size == 1 ? in(AX, Operand::Part::Low) : in(AX);
         std::size_t last = i;
         bool in_place = false;   // the last use is the number in AX itself
+        int halves = code[i].of_halves ? 1 : 0, others = 1 - halves;
         for (std::size_t k = i + 1; k < code.size() && !in_place; ++k) {
             const Ins& ins = code[k];
             const bool loads = size == 2 && ins.size == 2 && ins.a == ax &&
@@ -632,19 +623,23 @@ void share_number(Body& body, const std::vector<int>& place, bool joins) {
             if (loads) {
                 last = k;
                 in_place = true;
+                ++others;
             } else if (ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || touches(ins, AX)) break;
-            else if ((stores(ins) && ins.size == size && ins.b.value == number && !is_half(k)) || (size == 2 && ins.op == Mop::Push && ins.a.is_constant() && ins.a.value == number)) last = k;
+            else if ((stores(ins) && ins.size == size && ins.b.value == number) || (size == 2 && ins.op == Mop::Push && ins.a.is_constant() && ins.a.value == number)) {
+                last = k;
+                ++(ins.of_halves ? halves : others);
+            }
         }
-        if (last == i) continue;
+        if (last == i || (halves > 0 && halves < 4 && others < 2)) continue;
         const Liveness live(code, body.labels, kFirstVirtual);
         if ((!in_place && live.after(last, AX)) || live.after(i, FLAGS) || (in_place && live.after(last, FLAGS))) continue;
         for (std::size_t k = i; k <= last; ++k) {
-            if (stores(code[k]) && code[k].size == size && code[k].b.value == number && !is_half(k)) code[k].b = ax;
+            if (stores(code[k]) && code[k].size == size && code[k].b.value == number) code[k].b = ax;
             else if (size == 2 && code[k].op == Mop::Push && code[k].a.is_constant() && code[k].a.value == number) code[k].a = ax;
         }
         if (in_place) code.erase(code.begin() + static_cast<std::ptrdiff_t>(last));
         std::size_t at = i;
-        while (number == 0 && size == 2 && at > 0 && (code[at - 1].op == Mop::Mov || code[at - 1].op == Mop::Les) && !touches(code[at - 1], AX)) --at;
+        while (size == 2 && at > 0 && ((number == 0 && (code[at - 1].op == Mop::Mov || code[at - 1].op == Mop::Les)) || (code[at - 1].op == Mop::Mov && code[at - 1].a == in(ES))) && !touches(code[at - 1], AX)) --at;
         Ins first = number == 0 ? make(Mop::Xor, size, ax, ax) : make(Mop::Mov, size, ax, immediate(number));
         first.whole = size == 1;
         code.insert(code.begin() + static_cast<std::ptrdiff_t>(at), first);
@@ -694,6 +689,10 @@ void use_known_numbers(Body& body) {
             Operand* const number = ins.op == Mop::Push && ins.a.is_constant() ? &ins.a : (ins.op == Mop::Mov || ins.op == Mop::Cmp) && ins.a.is_memory() && ins.b.is_constant() ? &ins.b : nullptr;
             if (number)
                 if (const Reg r = holds(number->value); r != kNoReg) *number = in(r);
+        }
+        if (ins.op == Mop::Sub && ins.size == 2 && word(ins.a) && ins.a == ins.b && std::ranges::find(known, std::pair{ins.a.reg, 0}) != known.end() && !Liveness(code, body.labels, kFirstVirtual).after(i, FLAGS)) {
+            code.erase(code.begin() + static_cast<std::ptrdiff_t>(i--));   // (it is 0 already)
+            continue;
         }
         for (const Reg r : effects_of(ins).writes) forget(r);
         if (ins.size == 2 && word(ins.a)) {
@@ -825,6 +824,8 @@ private:
     void put(std::size_t before, const Ins& ins) { code_.insert(code_.begin() + static_cast<std::ptrdiff_t>(before), ins); }
 
     // The load at `n`, further on.
+    static bool clears(const Ins& ins) { return ins.op == Mop::Sub && ins.size == 2 && ins.a == ins.b; }
+
     void sink(std::size_t n) {
         const Reg r = code_[n].a.reg;
         const Liveness live(code_, body_.labels, kFirstVirtual);
@@ -862,7 +863,10 @@ private:
         // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
         if ((r == SI || r == DI) && (to + 1 >= code_.size() || (code_[to + 1].op != Mop::Label && !enters_loop(to + 1))))
             while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && (!code_[to].at_entry || !code_[to - 1].at_entry)) --to;
-        if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && code_[to].op == Mop::Mov && !code_[to].at_entry) --to;
+        if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && (code_[to].op == Mop::Mov || clears(code_[to])) && !code_[to].at_entry) {
+            if (clears(code_[to]) && to > n + 1 && code_[to - 1].op == Mop::Mov && code_[to - 1].a == in(ES)) --to;   // (the segment stays beside it)
+            --to;
+        }
         // before the numbers other variables start with, when it is used straight after them
         if (to + 1 < code_.size() && touches(code_[to + 1], r) && (!favour_size_ || r == SI || r == DI))
             while (to > n && starts_variable(code_[to])) --to;
@@ -1455,7 +1459,7 @@ void tidy(Body& body, const LocalFacts& locals, bool favour_size, bool joins) {
     step_after(body);
     drop_tests(body);
     use_known_numbers(body);
-    share_number(body, locals.place, joins);
+    share_number(body, locals.place);
     share_nothing(body);
     LateLoads(body, locals.place, favour_size).run();
     join_two(body);
