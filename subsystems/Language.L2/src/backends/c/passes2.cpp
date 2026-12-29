@@ -1280,6 +1280,7 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
     }
     for (const X& p : stmts(now->doc.get("params"))) frame.insert(param_name(p));
     const auto star = [](const X& e) { return e.get("node") == "Unary" && e.get("op") == "*" && !py::truthy(e.get("postfix")); };
+    std::set<Id> here;   // the uses of a pointer that holds something else elsewhere, at which it holds a place in the frame
     // Whether `e` is a place in the frame, the pointers of `held` holding one.
     std::function<bool(const X&, const std::set<std::string>&)> placed = [&](const X& e, const std::set<std::string>& held) -> bool {
         const X node = e.is_none() ? X() : e.get("node");
@@ -1298,7 +1299,7 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
             const std::string t = cast_type(e);
             return ((py::endswith(t, "*") && (t.find("__") == std::string::npos || is_far(e.get("type")) || mark(e) == "_far")) || t == "int2" || t == "uint2") && placed(at(e, "x"), held);
         }
-        if (node == "Name") return !field_sym(e) && (held.count(name_of(e)) != 0 || arrays.count(name_of(e)) != 0);
+        if (node == "Name") return !field_sym(e) && (held.count(name_of(e)) != 0 || arrays.count(name_of(e)) != 0 || here.count(id(e)) != 0);
         if (node == "Binary" && e.get("op") == "+") return placed(at(e, "left"), held) || placed(at(e, "right"), held);
         if (node == "Binary" && e.get("op") == "-") return placed(at(e, "left"), held) && !placed(at(e, "right"), held);
         if (node != "Unary" || e.get("op") != "&" || py::truthy(e.get("postfix"))) return false;
@@ -1339,6 +1340,34 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         for (const std::string& n : std::set<std::string>(held))
             if (!std::all_of(sets[n].begin(), sets[n].end(), [&](const X& v) { return placed(v, held); })) more = held.erase(n) != 0;
     }
+    // One variable for several pointers, some to the data: asked of each use by the assignments that reach it. (NETDI's 36:3148 puts three texts together in its
+    // frame, and its C took the end of the first in DS: the variable had walked a text of the data before)
+    {
+        std::map<std::string, Reaching> reach;
+        for (const std::string& n : pointers)
+            if (held.count(n) == 0 && fars.count(n) == 0 && sets.count(n) != 0)
+                if (Reaching r = reaching(now->doc.get("body"), n); !r.escapes) reach.emplace(n, std::move(r));
+        std::map<Id, X> made;   // the assignments, with what each leaves: a value, or the variable itself moved on
+        for (const auto& np : nodes) {
+            const X& e = np.e;
+            const std::string kind = node_kind(e);
+            const X to = kind == "Assign" ? at(e, "target") : kind == "Unary" && (e.get("op") == "++" || e.get("op") == "--") ? at(e, "x") : X();
+            if (to.is_none() || to.get("node") != "Name" || field_sym(to) || reach.count(name_of(to)) == 0) continue;
+            made.emplace(id(e), kind == "Assign" && !py::truthy(e.get("op")) ? at(e, "value") : to);
+        }
+        for (const auto& [n, r] : reach)
+            for (const auto& [use, from] : r.uses) here.insert(use);
+        // (all of them to begin with, then without each one that something else reaches, until none goes: a pointer moved on in a loop is reached by itself)
+        for (bool more = true; more;) {
+            more = false;
+            std::set<Id> placed_by;
+            for (const auto& [e, value] : made)
+                if (placed(value, held)) placed_by.insert(e);
+            for (const auto& [n, r] : reach)
+                for (const auto& [use, from] : r.uses)
+                    if (here.count(use) != 0 && (from.empty() || !std::all_of(from.begin(), from.end(), [&](const Id d) { return placed_by.count(d) != 0; }))) more = here.erase(use) != 0;
+        }
+    }
     // (a place at a fixed distance from a local is the local's to the compiler, whatever the function; one at an index worked out is not, held or no:
     // SYSDETMG's 4:3096 reads `*(xunknown4 *)(&xStack_16 + iVar4 * 2)`, a table of two far pointers)
     const std::function<bool(const X&)> varies = [&](const X& x) -> bool {
@@ -1359,7 +1388,7 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
     // within their frames).
     // (one that was in a far pointer that holds places in the frame alone is one still: NETDI's 39:24C2 reads WININIT.INI's lines into its frame through
     // a far pointer, steps it as a near one and puts it back, and wrote the second character in DS at that offset)
-    const auto kept = [&](const X& x) { return x.get("node") == "Name" && !field_sym(x) && held.count(name_of(x)) != 0 && fars.count(name_of(x)) == 0; };
+    const auto kept = [&](const X& x) { return x.get("node") == "Name" && !field_sym(x) && (held.count(name_of(x)) != 0 || here.count(id(x)) != 0) && fars.count(name_of(x)) == 0; };
     // (a far one moved on, `pcVar13 + 1`, keeps its own segment)
     const std::function<bool(const X&)> own_segment = [&](const X& x) -> bool {
         const std::string kind = node_kind(x);
@@ -1398,10 +1427,10 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         X p;
         if (at(e, "node") == "Index") p = at(e, "arr");
         else if (e.is_dict() && star(e)) p = at(e, "x");
-        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name") || !placed(p, held) || (held.empty() && !varies(p))) continue;
+        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name") || !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
         // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
         const X base = p.get("node") == "Paren" ? at(p, "x") : p;
-        if (base.get("node") == "Name" && (held.count(name_of(base)) == 0 || fars.count(name_of(base)) != 0)) continue;
+        if (base.get("node") == "Name" && ((held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0)) continue;
         X up = parent_of(parent, e);
         while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
         if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
