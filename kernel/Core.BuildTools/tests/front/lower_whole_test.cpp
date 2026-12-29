@@ -193,3 +193,21 @@ CB_TEST("front_lower_whole.numbers_and_based_of_32_bits", [] {
     CB_CHECK(made_of("int q; int __based(q) *p;", {"/O2"}).said.find("a.c(1) : error C2213: 'q'") != std::string::npos);
     CB_CHECK_EQ(made_of("char *q; int __based(q) *p; int __based(void) *v; int f(void) { return *p; }", {"/O2"}).said, std::string("a.c\n"));
 });
+
+// Sizes as Visual C++ 2.0 has them.
+CB_TEST("front_lower_whole.pointers_to_members_in_their_own_class", [] {
+    const auto is = [](const std::string& classes, const std::string& type, int size) {
+        CB_CHECK_EQ(made_of("struct P { int x; }; struct Q { int y; };\n" + classes + "\nint t[sizeof(" + type + ") == " + std::to_string(size) + " ? 1 : -1];", {"/O2", "/TP"}).said, std::string("a.c\n"));
+    };
+    is("struct A { int A::*d; int (A::*f)(int); };", "A", 8);
+    is("struct A : P, Q { int A::*d; int (A::*f)(int); };", "A", 24);
+    is("struct A : virtual P { int (A::*f)(); };", "A", 28);
+    is("struct A : virtual P { int A::*d; };", "A", 20);
+    // a table's pointer before the base: it makes the pointer longer, unless one was made before that was known
+    is("struct A : P { virtual void v(); };", "int (A::*)()", 8);
+    is("struct A : P { virtual void v(); int (A::*f)(); };", "A", 12);
+    is("struct A : P { virtual void v(); void f(int (A::*p)()); };", "int (A::*)()", 4);
+    is("struct A : virtual P { }; struct B { int c; int (A::*f[2])(); int d; };", "B", 40);
+    is("class __multiple_inheritance G; struct B { int c; int (G::*f)(); };", "B", 16);
+    CB_CHECK(made_of("struct F; int F::*d;", {"/O2", "/TP"}).said.find("error C2644") != std::string::npos);
+});

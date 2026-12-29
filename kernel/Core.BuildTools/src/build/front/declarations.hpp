@@ -234,7 +234,8 @@ struct ClassDeclaration : Declaration {
     int vbase_pointer = -1;                 // the offset of its own pointer to where its virtual bases are
     std::vector<VirtualBasePlace> virtual_bases;    // all of them, in the order of the table at vbase_pointer (from its second entry on)
     std::vector<FunctionDeclaration*> vtable;   // of its first base's and its own virtual functions
-    Inheritance inheritance = Inheritance::Unspecified;
+    Inheritance inheritance = Inheritance::Unspecified;     // in the body: as its bases are listed
+    bool inheritance_is_fixed = false;      // it was said, or a pointer to a member of it was made in its body
     Distance distance = Distance::Default;  // class _far C: what leads to one without a word of its own is far
 
     // What it has, for the members that are made when nobody writes them.
