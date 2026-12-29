@@ -41,5 +41,7 @@ extern void             BurnLibs(Link& link);
 extern char             *GetARName(Link& link,  const ar_header *, const file_list *, unsigned long * );
 extern unsigned long    GetARValue( const char *, size_t );
 extern bool             LibFind(Link& link,  const char *, bool );
+extern void             TakeInLibraryOrder(Link& link);
+extern bool             LibPosition(Link& link,  file_list *, const char *, unsigned long * );
 extern bool             ModNameCompare( const char *, const char * );
 extern file_list        *AddObjLib(Link& link,  const char *, lib_priority );

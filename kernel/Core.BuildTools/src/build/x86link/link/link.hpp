@@ -55,6 +55,7 @@ struct Link {
     mod_entry      * LibModules;   /* library modules (for processing)         */
     char           * LibPath;   /* LIB environment path                     */
     linkflag LinkFlags;   /* flags to indicate presence of parms      */
+    bool LikeLink = false;   /* CodeBreaker: see OPTION LIKELINK */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */
     FILE           * MapFile;   /* handle of map file                       */
