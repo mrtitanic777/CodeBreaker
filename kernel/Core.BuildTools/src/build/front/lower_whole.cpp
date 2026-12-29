@@ -57,6 +57,7 @@ public:
             f_.body.back().line = static_cast<int>(function_.end.line);
         }
         if (!f_.scopes.empty()) leave_scopes();
+        if (function_.frame != nullptr) bodies_of_the_frame(*function_.frame);
         f_.labels = labels_ + 1;
         if (!f_.scopes.empty()) f_.scope_table = symbol({Symbol::Kind::ScopeTable, nullptr, nullptr, nullptr});
         return std::move(out_);
@@ -109,7 +110,7 @@ private:
     }
 
     int local(const VariableDeclaration* v) {
-        const auto [known, is_new] = locals_.emplace(v, static_cast<int>(f_.locals.size()));
+        const auto [known, is_new] = out_->locals.emplace(v, static_cast<int>(f_.locals.size()));
         if (is_new) f_.locals.emplace_back().size = bytes_of(v->type);
         return known->second;
     }
@@ -293,6 +294,11 @@ private:
             return n;
         }
         case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e));
+        case ExpressionKind::State: {
+            const auto* s = static_cast<const StateExpression*>(e);
+            return numbered(Op::State, s->state, s->is_whole ? 4 : 1);
+        }
+        case ExpressionKind::RunCleanup: return numbered(Op::RunCleanup, static_cast<const RunCleanupExpression*>(e)->index, 0);
         case ExpressionKind::Member:
             if (!e->is_lvalue) return load(address(e), e->type);        // (of a record that is only a value: f().x)
             break;
@@ -591,6 +597,7 @@ private:
             break;
         case StatementKind::Return: {
             if (in_finally_) throw NotTaken("a return out of a __finally");
+            if (apart_) throw NotTaken("a return out of a handler");
             const auto* r = static_cast<const ReturnStatement*>(s);
             Node* const v = r->value == nullptr ? nullptr : cast(value(r->value), f_.result);
             step(Step::Kind::Return, -1, v).unwinds = scope_ >= 0;
@@ -602,6 +609,7 @@ private:
             if (leave_label_ == 0) throw NotTaken("a __leave of another kind");
             step(Step::Kind::Jump, leave_label_);
             break;
+        case StatementKind::EndCatch: step(Step::Kind::EndCatch, label_of(static_cast<const EndCatchStatement*>(s)->target)); break;
         case StatementKind::Assembly: throw NotTaken("_asm");
         default: throw NotTaken("a statement of another kind");
         }
@@ -631,6 +639,33 @@ private:
         f_.body[at].cases = std::move(cases);
         loop_body(s->body, loop);
         step(Step::Kind::Label, loop.break_label);
+    }
+
+    // ---- C++
+    void bodies_of_the_frame(const CppFrame& frame) {
+        if (!f_.scopes.empty()) throw NotTaken("a __try in a function that unwinds objects");
+        f_.cpp_frame = true;
+        f_.cpp_catches = !frame.handlers.empty();
+        f_.self = symbol({Symbol::Kind::Declaration, &function_, nullptr, nullptr});
+        f_.cpp_table = symbol({Symbol::Kind::Declaration, frame.table, nullptr, nullptr});
+        apart_ = true;
+        for (std::size_t i = 0; i < frame.cleanups.size(); ++i) {
+            step(Step::Kind::Cleanup, static_cast<int>(i));
+            inner(frame.cleanups[i]);
+            step(Step::Kind::EndCleanup);
+        }
+        for (std::size_t i = 0; i < frame.handlers.size(); ++i) {
+            step(Step::Kind::Catch, static_cast<int>(i)).has_try = frame.handlers[i].has_try;
+            inner(frame.handlers[i].body);
+            if (f_.body.back().kind != Step::Kind::EndCatch) throw NotTaken("a handler without an end");
+        }
+    }
+    Node* numbered(Op op, int n, int size) {
+        if (function_.frame == nullptr) throw NotTaken("a state of a function without any");
+        Node* const v = make(op, WholeType::Void);
+        v->value = n;
+        v->size = size;
+        return v;
     }
 
     // ---- __try
@@ -792,7 +827,6 @@ private:
     const FunctionDeclaration& function_;
     std::unique_ptr<LoweredWhole> out_;
     Function& f_;
-    std::map<const VariableDeclaration*, int> locals_;
     std::map<const LabelDeclaration*, int> named_labels_;
     std::map<const CaseStatement*, int> cases_;
     Loop* loops_ = nullptr;
@@ -802,6 +836,7 @@ private:
     int handled_ = -1;          // the one whose filter or handler this is
     int leave_label_ = 0;
     bool in_filter_ = false, in_finally_ = false;
+    bool apart_ = false;        // in a body of the CppFrame
 };
 
 const InPlaceCode WholeLowering::kStoreWords = [] {

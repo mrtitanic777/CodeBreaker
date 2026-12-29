@@ -191,6 +191,7 @@ private:
     std::string optimized(const FunctionDeclaration& f, const Where& its_section) {
         if (!generators_.optimizing) return "no generator for it";
         if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
+        if (f.frame != nullptr) return "objects to unwind";
         try {
             Lowered l = lower(unit_, f);
             const codegen16::Result made = generators_.optimizing(l.function);
@@ -210,6 +211,12 @@ private:
             const std::uint32_t start = place(f, in, made.code, l->symbols);
             if (options_.line_numbers)
                 for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+            if (f.frame != nullptr) {
+                Frame& frame = frames_[&f];
+                frame.cleanups = made.cleanups;
+                frame.handlers = made.catches;
+                for (const auto& [v, number] : l->locals) frame.places[v] = made.places.at(static_cast<std::size_t>(number));
+            }
             for (std::size_t i = 0; i < made.scopes.size(); ++i) scope_entry(f, made.scopes[i], i == 0);
             return {};
         } catch (const NotTaken& e) {
@@ -403,6 +410,7 @@ private:
             std::copy_n(t->bytes.begin(), std::min<std::size_t>(size, t->bytes.size()), value_.begin() + offset);
             return;
         }
+        if (const auto* p = as<FramePlaceExpression>(i.value)) return put_place(*p, offset);
         const auto v = known_value(unit_, i.value);
         if (!v || type->is_class()) return not_known(i.at);
         if (v->of == KnownValue::Of::Real) return put_real(type, v->real, offset);
@@ -422,6 +430,21 @@ private:
         else r.kind = Reference::Kind::Offset32;
         write(value_, offset, v->segment_only ? 0 : plus, is_16_ ? 2 : 4);
         references_.push_back(r);
+    }
+
+    // Where something of a function with objects to unwind is: known once its code is made.
+    void put_place(const FramePlaceExpression& p, std::uint32_t offset) {
+        const auto known = frames_.find(p.function);
+        if (known == frames_.end()) return not_known(p.at);
+        const Frame& frame = known->second;
+        if (p.of == FramePlaceExpression::Of::Local) {
+            const auto place = frame.places.find(p.local);
+            if (place == frame.places.end()) return not_known(p.at);
+            return write(value_, offset, static_cast<std::uint64_t>(static_cast<std::int64_t>(place->second)), 4);
+        }
+        const std::vector<std::uint32_t>& bodies = p.of == FramePlaceExpression::Of::Cleanup ? frame.cleanups : frame.handlers;
+        write(value_, offset, bodies.at(static_cast<std::size_t>(p.index)), 4);
+        references_.push_back({offset, Reference::Kind::Offset32, symbol_of(p.function), -1});
     }
 
     void put_bits(const FieldDeclaration& f, const Initializer& i, std::uint32_t offset) {
@@ -468,6 +491,11 @@ private:
     std::vector<std::pair<int, const ValueDeclaration*>> in_order_;     // the same
     std::map<std::string, int> externals_;
     std::map<std::pair<std::uint64_t, bool>, Placed> numbers_;  // the floating ones among the constants
+    struct Frame {
+        std::vector<std::uint32_t> cleanups, handlers;          // in the function's code
+        std::map<const VariableDeclaration*, int> places;       // from EBP
+    };
+    std::map<const FunctionDeclaration*, Frame> frames_;        // of the functions with objects to unwind
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
     std::map<std::string, Placed> pool_;                        // /Gf

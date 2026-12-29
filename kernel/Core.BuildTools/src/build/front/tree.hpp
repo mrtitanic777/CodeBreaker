@@ -29,6 +29,10 @@ enum class ExpressionKind : std::uint8_t {
     Temporary,              // an object of its own for a value, until the full expression ends
     WithTemporaries,        // a full expression; the temporaries made in it are destroyed at its end
     Dependent,              // it hangs on a template's parameter: its name, or its tokens
+    // the tree of C++ made C's, for a function with a CppFrame
+    State,                  // from here on the function is in this state
+    RunCleanup,             // the body of one of its cleanups
+    FramePlace,             // where something of a function is, in a first value
 };
 
 enum class UnaryOperator : std::uint8_t { Plus, Minus, Not, Complement, AddressOf, Dereference, PreIncrement, PreDecrement, PostIncrement, PostDecrement };
@@ -212,6 +216,26 @@ struct ThrowExpression : Expression {
     ThrowExpression() : Expression(ExpressionKind::Throw) {}
     static bool is(ExpressionKind k) { return k == ExpressionKind::Throw; }
 };
+struct StateExpression : Expression {
+    int state = -1;
+    bool is_whole = true;                       // false: the one before and this one are known and 0 to 255, so that a byte of it is enough
+    StateExpression() : Expression(ExpressionKind::State) {}
+    static bool is(ExpressionKind k) { return k == ExpressionKind::State; }
+};
+struct RunCleanupExpression : Expression {
+    int index = 0;                              // CppFrame::cleanups
+    RunCleanupExpression() : Expression(ExpressionKind::RunCleanup) {}
+    static bool is(ExpressionKind k) { return k == ExpressionKind::RunCleanup; }
+};
+struct FramePlaceExpression : Expression {
+    enum class Of : std::uint8_t { Cleanup, Handler, Local };       // the address of a body; how far a variable is from EBP
+    Of of = Of::Cleanup;
+    const FunctionDeclaration* function = nullptr;
+    int index = 0;
+    const VariableDeclaration* local = nullptr;
+    FramePlaceExpression() : Expression(ExpressionKind::FramePlace) {}
+    static bool is(ExpressionKind k) { return k == ExpressionKind::FramePlace; }
+};
 struct TypeIdExpression : Expression {
     QualifiedType of;
     Expression* expression = nullptr;
@@ -270,6 +294,7 @@ enum class StatementKind : std::uint8_t {
     Error, Empty, Expression, Declaration, Compound, If, While, DoWhile, For, Switch, Case, Default, Break, Continue, Goto, Label, Return, Assembly,
     TryExcept, TryFinally, Leave,   // __try, __except, __finally, __leave
     TryCatch,                       // C++
+    EndCatch,                       // ... made C's: a handler of a CppFrame is left
 };
 
 struct Statement {
@@ -380,6 +405,11 @@ struct CatchClause {
     VariableDeclaration* variable = nullptr;    // (with the type, also without a name)
     bool catches_all = false;                   // catch (...)
     CompoundStatement* handler = nullptr;
+};
+struct EndCatchStatement : Statement {
+    LabelDeclaration* target = nullptr;         // where the function goes on
+    EndCatchStatement() : Statement(StatementKind::EndCatch) {}
+    static bool is(StatementKind k) { return k == StatementKind::EndCatch; }
 };
 struct TryCatchStatement : Statement {
     CompoundStatement* body = nullptr;

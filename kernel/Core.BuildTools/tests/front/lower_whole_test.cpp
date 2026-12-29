@@ -4,6 +4,9 @@
 
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
+#include "build/front/module.hpp"
+#include "build/front/parser.hpp"
+#include "build/front/preprocessor.hpp"
 #include "core/testing.hpp"
 
 using namespace cb::build::front;
@@ -60,4 +63,67 @@ CB_TEST("front_lower_whole.try_has_its_table", [] {
 
 CB_TEST("front_lower_whole.what_is_not_taken_is_an_error", [] {
     CB_CHECK(made_of("int f(int n) { __try { n++; } __finally { return n; } }", {"/O2"}).said.find("error C1001") != std::string::npos);
+});
+
+// A function with a cleanup and a handler, as the C++ part leaves it, and the table that says where they are.
+CB_TEST("front_lower_whole.a_frame_of_cpp_and_its_table", [] {
+    Unit unit(Target::of_switches("/O2", Machine::Bits32));
+    Preprocessor before(unit, [](const std::string&) { return std::nullopt; });
+    Parser parser(unit, before.run("int f(void) { int x; x = 1; { x = 0x22; } { x = 0x33; } end: return x; }\nint table[3] = { 1, 2, 3 };\n", "a.c"));
+    parser.parse_unit();
+    CB_CHECK_EQ(unit.defined.size(), 2U);
+    auto* const f = static_cast<FunctionDeclaration*>(unit.defined[0]);
+    auto* const table = static_cast<VariableDeclaration*>(unit.defined[1]);
+    std::vector<Statement*>& body = f->body->statements;
+    CB_CHECK_EQ(body.size(), 5U);
+
+    auto* const frame = unit.arena.make<CppFrame>();
+    frame->table = table;
+    frame->cleanups = {static_cast<CompoundStatement*>(body[2])};
+    frame->handlers = {{static_cast<CompoundStatement*>(body[3]), false}};
+    auto* const left = unit.arena.make<EndCatchStatement>();
+    left->target = static_cast<LabelStatement*>(body[4])->label;
+    frame->handlers[0].body->statements.push_back(left);
+    f->frame = frame;
+    for (const int n : {0, 1}) {
+        auto* const state = unit.arena.make<StateExpression>();
+        state->state = n - 1;
+        state->type = {unit.types.basic(TypeKind::Void), {}};
+        auto* const s = unit.arena.make<ExpressionStatement>();
+        s->expression = state;
+        body[static_cast<std::size_t>(2 + n)] = s;
+    }
+    using Of = FramePlaceExpression::Of;
+    const Declaration* const x = static_cast<DeclarationStatement*>(body[0])->declarations.at(0);
+    std::size_t at = 0;
+    for (const Of of : {Of::Cleanup, Of::Handler, Of::Local}) {
+        auto* const place = unit.arena.make<FramePlaceExpression>();
+        place->of = of;
+        place->function = f;
+        place->local = as<VariableDeclaration>(x);
+        table->initializer->elements.at(at++).value->value = place;
+    }
+
+    Generators generators;
+    generators.optimizing = [](cb::build::codegen16::Function& g) { return cb::build::codegen32::generate(g); };
+    generators.whole = [](cb::build::codegen32::whole::Function& g) { return cb::build::codegen32::whole::generate(g); };
+    ModuleOptions options;
+    options.source = "a.c";
+    const ObjectFile made = make_module(unit, options, generators);
+    CB_CHECK_EQ(unit.diagnostics.all().size(), 0U);
+    const auto section = [&](std::string_view name) -> const ObjectFile::Section& {
+        for (const ObjectFile::Section& s : made.sections)
+            if (s.name == name) return s;
+        throw std::runtime_error("no such section");
+    };
+    const std::vector<std::uint8_t>&code = section(".text").bytes, &data = section(".data").bytes;
+    const auto number = [&](std::size_t from) { return data.at(from) | data.at(from + 1) << 8 | data.at(from + 2) << 16 | static_cast<std::uint32_t>(data.at(from + 3)) << 24; };
+    // mov dword ptr [ebp-20],0x22 (0x33): the bodies are where the table says, and x where it says
+    for (const std::size_t n : {0U, 1U}) {
+        const std::size_t to = number(4 * n);
+        CB_CHECK_EQ(int{code.at(to)}, 0xC7);
+        CB_CHECK_EQ(int{code.at(to + 2)}, static_cast<int>(number(8) & 0xFF));
+        CB_CHECK_EQ(int{code.at(to + 3)}, n == 0 ? 0x22 : 0x33);
+    }
+    CB_CHECK_EQ(section(".data").references.size(), 2U);
 });

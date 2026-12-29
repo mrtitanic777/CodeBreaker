@@ -122,6 +122,13 @@ std::string text_of(const Expression* e) {
     case ExpressionKind::Temporary: return "(temporary " + text_of(static_cast<const TemporaryExpression*>(e)->value) + ")";
     case ExpressionKind::WithTemporaries: return "(with " + text_of(static_cast<const WithTemporariesExpression*>(e)->value) + ")";
     case ExpressionKind::Dependent: return "(dependent)";
+    case ExpressionKind::State: return "(state " + std::to_string(static_cast<const StateExpression*>(e)->state) + ")";
+    case ExpressionKind::RunCleanup: return "(cleanup " + std::to_string(static_cast<const RunCleanupExpression*>(e)->index) + ")";
+    case ExpressionKind::FramePlace: {
+        const auto* p = static_cast<const FramePlaceExpression*>(e);
+        if (p->of == FramePlaceExpression::Of::Local) return "(place " + name_of(p->local) + ")";
+        return std::string(p->of == FramePlaceExpression::Of::Cleanup ? "(place cleanup " : "(place handler ") + std::to_string(p->index) + ")";
+    }
     }
     return "";
 }
@@ -190,6 +197,7 @@ std::string text_of(const Statement* s) {
     }
     case StatementKind::TryFinally: return "try " + text_of(static_cast<const TryFinallyStatement*>(s)->body) + " finally " + text_of(static_cast<const TryFinallyStatement*>(s)->handler);
     case StatementKind::Leave: return "leave;";
+    case StatementKind::EndCatch: return "endcatch " + name_of(static_cast<const EndCatchStatement*>(s)->target) + ";";
     case StatementKind::TryCatch: {
         const auto* t = static_cast<const TryCatchStatement*>(s);
         std::string out = "try " + text_of(t->body);
