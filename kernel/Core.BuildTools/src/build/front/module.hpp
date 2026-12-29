@@ -17,6 +17,8 @@ struct ModuleOptions {
     std::string code_segment;               // /NT; empty: _TEXT, or NAME_TEXT where each module has its own
     std::string code_class = "CODE";        // /NC, no switch of Microsoft's: the class of 16-bit segments of code
     bool line_numbers = false;              // /Zd
+    bool symbols = false;                   // /Z7, /Zi: names, types and places for a debugger
+    std::string object;                     // the object file's name, which stands among them
     std::vector<std::string> libraries;     // the ones the program is linked with when nothing else is said
 };
 

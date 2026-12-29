@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "build/codegen16/long_routines.hpp"
+#include "build/front/code_view.hpp"
 #include "build/front/known_value.hpp"
 #include "build/front/lower.hpp"
 #include "build/front/lower_whole.hpp"
@@ -65,6 +66,10 @@ public:
             else out_.comments.push_back(c.text);
         }
         usual_sections();
+        if (options_.symbols) {
+            debug_.emplace(unit_, options_.object, [this](const std::string& name) { return named_section(name, false); });
+            find_statics();
+        }
         std::vector<const VariableDeclaration*> waiting;    // made when something names them
         for (const ValueDeclaration* d : unit_.defined) {
             if (const auto* f = as<FunctionDeclaration>(d)) function(*f);
@@ -84,7 +89,9 @@ public:
             if (s.is_local && s.kind == ObjectSymbol::Kind::External && !failed_.contains(d))
                 unit_.diagnostics.error(d->at, 2129, "static function '" + *d->name + "' declared but not defined");
         }
-        if (!is_16_) directives();
+        out_.is_32 = !is_16_;
+        if (debug_) debug_sections();
+        if (!is_16_ && !unit_.target.in_omf) directives();
         return std::move(out_);
     }
 
@@ -123,6 +130,11 @@ private:
             data_ = section("_DATA", "DATA", Section::Kind::Data, 2, true);
             constants_ = section("CONST", "CONST", Section::Kind::Constants, 2, true);
             zero_ = section("_BSS", "BSS", Section::Kind::Zero, 2, true);
+        } else if (unit_.target.in_omf) {
+            code_ = section(options_.code_segment.empty() ? "_TEXT" : options_.code_segment, "CODE", Section::Kind::Code, unit_.target.favours_size ? 1 : 16, false);
+            data_ = section("_DATA", "DATA", Section::Kind::Data, 4, true);
+            constants_ = section("CONST", "DATA", Section::Kind::Constants, 4, true);
+            zero_ = section("_BSS", "BSS", Section::Kind::Zero, 4, true);
         } else {
             code_ = section(options_.code_segment.empty() ? ".text" : options_.code_segment, "", Section::Kind::Code, 16, false);
             data_ = section(".data", "", Section::Kind::Data, 8, false);
@@ -134,8 +146,10 @@ private:
         if (name == "_CODE") return code_;
         if (name == "_DATA") return data_;
         if (name == "_CONST" || name == "CONST") return constants_;
-        if (is_16_ && name == "XIFU") return section(name, "DATA", Section::Kind::Data, 2, true);      // (the start-up code's table of constructors)
+        // (the start-up code's tables of constructors: a program's own, and those of `#pragma init_seg(lib)` and `(compiler)`)
+        if (is_16_ && (name == "XIFU" || name == "XIFL" || name == "XIFM")) return section(name, "DATA", Section::Kind::Data, 2, true);
         if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
+        if (unit_.target.in_omf) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
         return section(name, "", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? 16 : 8, false);
     }
     // The segment of this module's own for far data.
@@ -150,8 +164,8 @@ private:
         while (bytes.size() % to != 0) bytes.push_back(with);
     }
 
-    // (with 32 bits Microsoft gives each variable a place that begins at 4 at least)
-    std::uint32_t alignment_of(const VariableDeclaration& v) const { return std::max<std::uint32_t>(types_.alignment_of(v.type), is_16_ ? 1 : 4); }
+    // (with 32 bits Microsoft gives each variable a place that begins at 4 at least; a rebuilt module's stand as close as the original's)
+    std::uint32_t alignment_of(const VariableDeclaration& v) const { return std::max<std::uint32_t>(types_.alignment_of(v.type), is_16_ || unit_.target.in_omf ? 1 : 4); }
 
     // ---- symbols
     int external(const std::string& name, bool is_function) {
@@ -200,6 +214,9 @@ private:
         return unit_.target.is_cpp() && v.storage == Storage::Static && v.initializer != nullptr && !v.is_implicit && !v.attributes.is_export && is_constant(v.type) && segment_given(v) == nullptr;
     }
 
+    // (to be told of does not count as being named)
+    bool is_there(const VariableDeclaration& v) const { return !is_left_out_unused(v) || symbols_.contains(&v); }
+
     // ---- functions
     void function(const FunctionDeclaration& f) {
         const int in = f.segment != nullptr ? named_section(*f.segment, true) : code_;
@@ -236,6 +253,7 @@ private:
             if (!made.made) return made.why.empty() ? "not known" : made.why;
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
+            if (debug_) describe(f, l, made.code);
             if (options_.line_numbers)
                 for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
@@ -250,8 +268,11 @@ private:
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l->symbols);
-            if (options_.line_numbers)
+            if (debug_) describe(f, *l, made);
+            if (options_.line_numbers) {
+                if (made.lines.empty() || made.lines.front().at != 0) at(in).lines.push_back({start, f.body->at.line});       // (the way in)
                 for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+            }
             if (f.frame != nullptr) {
                 Frame& frame = frames_[&f];
                 frame.cleanups = made.cleanups;
@@ -266,6 +287,83 @@ private:
             return std::string("the generator's own fault: ") + e.what();
         }
     }
+    // ---- for a debugger
+    // The static variables of each function, by the scope of its body.
+    void find_statics() {
+        for (const ValueDeclaration* d : unit_.defined) {
+            const auto* v = as<VariableDeclaration>(d);
+            if (v == nullptr || !v->is_local || v->name == nullptr) continue;
+            const Scope* outermost = nullptr;
+            for (const Scope* s = v->scope; s != nullptr && (s->kind() == ScopeKind::Block || s->kind() == ScopeKind::Function); s = s->outer()) outermost = s;
+            statics_[outermost].push_back(v);
+        }
+    }
+    CodeView::Function described(const FunctionDeclaration& f, std::size_t size) {
+        CodeView::Function d;
+        d.declaration = &f;
+        d.symbol = symbol_of(&f);
+        d.size = static_cast<std::uint32_t>(size);
+        if (const auto known = statics_.find(f.body->scope); known != statics_.end())
+            for (const VariableDeclaration* v : known->second)
+                if (is_there(*v)) d.statics.push_back({v, symbol_of(v)});
+        return d;
+    }
+    // The variables in the order they were met: the parameters first.
+    static std::vector<std::pair<int, const VariableDeclaration*>> by_number(const std::map<const VariableDeclaration*, int>& locals) {
+        std::vector<std::pair<int, const VariableDeclaration*>> all;
+        for (const auto& [v, number] : locals) all.emplace_back(number, v);
+        std::ranges::sort(all);
+        return all;
+    }
+    void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
+        CodeView::Function d = described(f, code.bytes.size());
+        d.body = code.body;
+        d.end = std::max(code.body, code.end);
+        for (const auto& [number, v] : by_number(l.locals)) {
+            if (static_cast<std::size_t>(number) >= code.homes.size()) continue;
+            using Home = codegen16::MachineCode::Home;
+            const Home& h = code.homes[static_cast<std::size_t>(number)];
+            if (h.kind == Home::Kind::Nowhere) continue;
+            d.variables.push_back({v, {h.kind == Home::Kind::Frame ? CodeView::Place::Kind::Frame : CodeView::Place::Kind::Register, h.at}});
+        }
+        if (!code.blocks.empty()) {
+            const std::vector<int>& outer = l.function.blocks;
+            for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], outer.at(i), 0, 0});
+            for (const codegen16::MachineCode::Block& b : code.blocks) {
+                // (a block reaches as far as those in it)
+                for (int n = b.number; n > 0; n = outer.at(static_cast<std::size_t>(n))) {
+                    CodeView::Block& to = d.blocks.at(static_cast<std::size_t>(n));
+                    to.begin = to.end == 0 ? b.begin : std::min(to.begin, b.begin);
+                    to.end = std::max(to.end, b.end);
+                }
+            }
+        }
+        debug_->function(d);
+    }
+    void describe(const FunctionDeclaration& f, const LoweredWhole& l, const codegen32::whole::Result& made) {
+        CodeView::Function d = described(f, made.code.bytes.size());
+        d.body = made.body;
+        d.end = made.end;
+        for (const auto& [number, v] : by_number(l.locals))
+            if (static_cast<std::size_t>(number) < made.places.size()) d.variables.push_back({v, {CodeView::Place::Kind::Frame, made.places[static_cast<std::size_t>(number)]}});
+        debug_->function(d);
+    }
+    void debug_sections() {
+        for (const ValueDeclaration* d : unit_.defined) {
+            // (the compiler's own names begin with a mark of theirs)
+            const auto* v = as<VariableDeclaration>(d);
+            if (v != nullptr && !v->is_local && v->name != nullptr && !v->name->starts_with('?') && !v->name->starts_with('$') && is_there(*v)) debug_->variable(*v, symbol_of(v));
+        }
+        CodeView::Parts made = debug_->finish();
+        const auto put = [&](std::string_view name, std::string_view class_name, CodeView::Part& part) {
+            Section& s = at(section(name, class_name, Section::Kind::Debug, 1, false));
+            s.bytes = std::move(part.bytes);
+            s.references = std::move(part.references);
+        };
+        put(is_16_ ? "$$SYMBOLS" : ".debug$S", "DEBSYM", made.symbols);
+        put(is_16_ ? "$$TYPES" : ".debug$T", "DEBTYP", made.types);
+    }
+
     // What the run-time library reads of a __try: the one around it, its filter, its handler.
     void scope_entry(const FunctionDeclaration& f, const codegen32::whole::ScopeEntry& s, bool is_first) {
         std::vector<std::uint8_t>& bytes = at(constants_).bytes;
@@ -426,7 +524,7 @@ private:
         const Name given = segment_given(v);
         const bool far = is_far(unit_, v), is_static = v.storage == Storage::Static;
         const bool is_common = v.attributes.is_common && !is_static, is_thread = v.attributes.is_thread;
-        if (is_thread && is_16_) return unit_.diagnostics.error(v.at, 1001, "'" + *v.name + "' : not compiled: a variable of a thread");
+        if (is_thread && (is_16_ || unit_.target.in_omf)) return unit_.diagnostics.error(v.at, 1001, "'" + *v.name + "' : not compiled: a variable of a thread");
         if (v.initializer == nullptr && given == nullptr && !is_common && !is_thread) {
             if (!is_static && !unit_.target.is_cpp()) {
                 ObjectSymbol& s = out_.symbols[static_cast<std::size_t>(symbol_of(&v))];
@@ -588,6 +686,8 @@ private:
     int code_section_ = 0;                                      // ... and its section
     std::map<std::string, Placed> pool_;                        // /Gf
     std::map<const ValueDeclaration*, bool> failed_;
+    std::optional<CodeView> debug_;                             // /Z7, /Zi
+    std::map<const Scope*, std::vector<const VariableDeclaration*>> statics_;
     std::vector<std::uint8_t> value_;                           // the variable's that is made now
     std::vector<Reference> references_;                         // ... its offsets from its own start
 };

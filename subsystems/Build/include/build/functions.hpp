@@ -62,6 +62,9 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // CB_OWN_FRONT=1 has them compiled by its own front end too (own_front.hpp).
 const std::vector<std::string>& cflags16();
 bool with_wincompiler();
+// For the settings a kept verdict depends on: which of our compilers makes the code, and a digest of its sources, " made by ...". Empty without either
+// variable, so that the verdicts on Open Watcom's code stay as they are.
+std::string made_by();
 // Those of 32-bit builds, for the C as the decompiler means it (c_text::cflags). With CB_WINCOMPILER=1 our own generator takes the functions here
 // too, for size (-zmss: build/codegen32), and library_routines32_source's routines are linked in.
 const std::vector<std::string>& cflags32();

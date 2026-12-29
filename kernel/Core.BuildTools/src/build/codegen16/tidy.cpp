@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <map>
 #include <optional>
 #include <span>
@@ -1473,6 +1474,38 @@ std::vector<int> uses_in_memory(const Body& body, std::size_t locals) {
     return out;
 }
 
+// Where each variable is that the function was given: the one register or the one place in the frame of all that hold its values.
+static std::vector<MachineCode::Home> homes_of(const Body& body, const std::vector<Local>& locals, const std::vector<std::int32_t>& places, const std::vector<int>& used, bool has_frame) {
+    using Home = MachineCode::Home;
+    struct Found {
+        Home home;
+        bool is_one = true;
+    };
+    std::vector<Found> found;
+    const auto is_at = [&](int variable, const Home& h) {
+        Found& f = found[static_cast<std::size_t>(variable)];
+        if (f.home.kind == Home::Kind::Nowhere) f.home = h;
+        else if (f.home != h) f.is_one = false;
+    };
+    for (const Local& l : locals)
+        if (l.variable >= static_cast<int>(found.size())) found.resize(static_cast<std::size_t>(l.variable) + 1);
+    for (std::size_t i = 0; i < locals.size(); ++i) {
+        const Local& l = locals[i];
+        if (l.variable < 0) continue;
+        const std::size_t home = l.home >= 0 ? static_cast<std::size_t>(l.home) : i;
+        const RegSet registers = i < body.in_registers.size() ? body.in_registers[i] : RegSet{0};
+        if (registers != 0) {
+            if (std::has_single_bit(registers)) is_at(l.variable, {Home::Kind::Register, std::countr_zero(registers)});
+            else found[static_cast<std::size_t>(l.variable)].is_one = false;
+        } else if (has_frame && (used[home] > 0 || (l.parameter && l.passed < 0))) {
+            is_at(l.variable, {Home::Kind::Frame, places[home]});
+        }
+    }
+    std::vector<Home> homes;
+    for (const Found& f : found) homes.push_back(f.is_one ? f.home : Home{});
+    return homes;
+}
+
 void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     std::vector<Ins>& code = body.code;
     // (what arrives in registers is pushed where the function begins, not stored)
@@ -1731,6 +1764,8 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         load_ds();
     }
 
+    body.homes = homes_of(body, locals, places, used, frame || saves_all);
+    const std::size_t way_in = out.size();
     for (std::size_t i = 0; i < code.size(); ++i) {
         Ins& ins = code[i];
         ins.even_table = ins.op == Mop::JumpTable && !f.favour_size;
@@ -1739,7 +1774,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             const std::size_t first_out = out.size();
             if (f.end_line != 0) ins.line = static_cast<std::uint16_t>(f.end_line);
             after(out, ins);
-            if (first_out < out.size()) out[first_out].line = ins.line;
+            if (first_out < out.size()) {
+                out[first_out].line = ins.line;
+                out[first_out].begins_way_out = true;
+            }
         } else {
             for (Operand* o : {&ins.a, &ins.b})
                 if (o->is_memory() && o->local >= 0) {
@@ -1760,6 +1798,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         }
         if (aligned) out.push_back(make(Mop::Align));
     }
+    if (way_in < out.size()) out[way_in].after_way_in = true;
     code = std::move(out);
     // (BP is slow to use at once: a number goes into its register meanwhile)
     if (!body.load_order.empty())

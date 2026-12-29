@@ -200,6 +200,7 @@ Statement* Parser::parse_statement_alone() {
         auto* s = make<IfStatement>(t.at);
         numbered();
         s->test = parse_test();
+        s->head_end = last_token();
         s->then = parse_statement();
         const Position at_else = peek().at;
         if (accept(Word::Else)) {
@@ -214,6 +215,7 @@ Statement* Parser::parse_statement_alone() {
         auto* s = make<WhileStatement>(t.at);
         numbered(3);
         s->test = parse_test();
+        s->head_end = last_token();
         s->body = body_of_loop();
         return s;
     }
@@ -224,6 +226,7 @@ Statement* Parser::parse_statement_alone() {
         s->body = body_of_loop();
         if (!accept(Word::While)) syntax_error();
         s->test = parse_test(true);
+        s->head_end = last_token();
         accept(Mark::Semicolon);        // (Microsoft C does without)
         return s;
     }
@@ -252,6 +255,7 @@ Statement* Parser::parse_statement_alone() {
         expect(Mark::Semicolon);
         if (!at(Mark::RightParenthesis)) s->step = whole(parse_expression());
         expect(Mark::RightParenthesis);
+        s->head_end = last_token();
         s->body = body_of_loop();
         return s;
     }
@@ -262,6 +266,7 @@ Statement* Parser::parse_statement_alone() {
         expect(Mark::LeftParenthesis);
         s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->test(*this, parse_expression()) : parse_expression()));
         expect(Mark::RightParenthesis);
+        s->head_end = last_token();
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
         switches_.push_back(s);
         ++breaks_;

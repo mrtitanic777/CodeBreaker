@@ -84,6 +84,11 @@ CB_TEST("verify.gate16.contract16.what_the_caller_takes_off", [] {
         CB_CHECK_EQ(calls_of("55" "8bec" "50" "e8" "0400" "5b" "5d" "cb", with), "[nearb 2 2 -]");
         // the frame's LEAVE follows: SP is set back from BP whatever was taken off
         CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "9a" "10" "00" "00" "e0" "c9" "cb", with), "[GlobalAlloc 0 2 leave]");
+        // however many instructions are between the two, if none of them touches the stack; and not past a push
+        std::string far_off;
+        for (int k = 0; k < 60; ++k) far_off += "8bc2";   // mov ax, dx
+        CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "9a100000e0" + far_off + "c9" "cb", with), "[GlobalAlloc 0 2 leave]");
+        CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "9a100000e0" + far_off + "50" "c9" "cb", with).ends_with(" -]"), true);
         // a join: a jump lands after the pushes of two paths, and a path's pushes are not all known
         CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "74" "03" "6a02" "50" "9a" "00" "00" "00" "e0" "83c406" "cb", with),
                     "[GlobalSize 6 null -]");
@@ -226,6 +231,33 @@ CB_TEST("verify.gate16.contract16.the_build_pushes_fewer_arguments", [] {
     CB_CHECK_EQ(found.size(), 1u);
     CB_CHECK_EQ(found.at("caller"), "it pushes [2] argument bytes for callee, the original [4]");
 }) ;
+
+CB_TEST("verify.gate16.contract16.arguments_left_far_from_the_end_are_told_by_how_the_frame_ends", [] {
+    // callee at 0 (`ret`), caller behind it: push bp / mov bp, sp / push 1 / call callee / [add sp, 2] / sixty instructions / its end
+    const auto module = [](std::string_view after_call, std::string_view end) {
+        Bytes image = hex("c3" "909090" "55" "8bec" "6a01" "e8f4ff" + std::string(after_call));
+        for (int k = 0; k < 60; ++k) image.insert(image.end(), {0x8B, 0xC2});   // mov ax, dx
+        const Bytes last = hex(end);
+        image.insert(image.end(), last.begin(), last.end());
+        Described d;
+        d.names[address_of(1, 0)] = "callee";
+        d.names[address_of(1, 4)] = "caller";
+        d.description = "F\t10000000\tcallee\nF\t10000004\tcaller\n";
+        d.images[1] = std::move(image);
+        d.returns = [](ByteView, std::uint32_t offset, bool) { return offset == 0 ? std::optional<std::int64_t>(0) : std::nullopt; };
+        return d;
+    };
+    const std::string map = "0001:0000       _callee\r\n0001:0004       caller\r\n";
+    const Described takes_off = module("83c402", "5dc3");
+    // LEAVE, `mov sp, bp` and `lea sp, [bp-2]` set the stack right
+    for (const std::string_view end : {"c9c3", "8be55dc3", "8d66fe1f5dc3"}) CB_CHECK(mismatches(takes_off, module("", end), map, kNames).empty());
+    // a frame that ends by popping BP alone returns to a wrong place; so does one that jumps, whose end is not seen here
+    for (const std::string_view end : {"5dc3", "1f5dc3", "eb005dc3"}) {
+        const auto found = mismatches(takes_off, module("", end), map, kNames);
+        CB_CHECK_EQ(found.size(), 1u);
+        if (found.contains("caller")) CB_CHECK_EQ(found.at("caller"), "after calling callee the original takes off [2] bytes, ours [0]");
+    }
+});
 
 CB_TEST("verify.gate16.contract16.a_number_pushed_first_is_an_argument", [] {
     // mov ax, 2042h / push ax / mov ax, 28h / push ax (unoptimized Microsoft C: SETUPX's 36:0270): two words, not a prologue's

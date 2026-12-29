@@ -461,8 +461,8 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             // (and then the frame's LEAVE, nothing touching the stack before it: SP is set back from BP whatever was taken
             // off -- Microsoft C 8 itself leaves a call's arguments there when the function ends next (SETUPX's 2:5A3C,
             // `lcall _SUFORMATMESSAGEBOX / xor ax, ax / leave`), OpenWatcom takes them off: the same. Told here; compared as
-            // the same.)
-            for (std::size_t q = rest; q < std::min(ins.size(), rest + 40); ++q) {
+            // the same. However far away it is: LZEXPAND's 5:00D0 has forty instructions between the call and it.)
+            for (std::size_t q = rest; q < ins.size(); ++q) {
                 const Insn& s = ins[q];
                 if (s.mnemonic == "leave" || (s.mnemonic == "mov" && s.op_str == "sp, bp") ||
                     (s.mnemonic == "lea" && s.op_str.starts_with("sp, [bp"))) {   // (OpenWatcom's, before its pops)

@@ -16,6 +16,7 @@ public:
         std::vector<Ins> code = std::move(f_.code);
         out_.reserve(code.size() + 16);
         for (Ins& ins : code) {
+            line_ = ins.line;
             const bool shifts = ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar || ins.op == Mop::Rol || ins.op == Mop::Ror;
             if (ins.op == Mop::Push && ins.a.is_immediate()) push(ins);
             else if (shifts && ins.b.is_constant() && ins.b.value != 1) shift(ins);
@@ -32,6 +33,7 @@ private:
         ins.size = size;
         ins.a = a;
         ins.b = b;
+        ins.line = line_;
         return ins;
     }
     Operand temp(Reg like) {
@@ -110,6 +112,7 @@ private:
     Lowered& f_;
     bool favour_size_;
     std::vector<Ins> out_;
+    std::uint16_t line_ = 0;        // that of the instruction that is taken apart
 };
 
 }  // namespace

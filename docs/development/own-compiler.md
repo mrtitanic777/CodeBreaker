@@ -73,8 +73,10 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
 - `--front` reads the C with WinCompiler's own front end instead of Open Watcom's, for the comparison and for `--programs`. `testdata/front/programs16` has programs only that one takes.
-- `/Zd` with our own front end writes line numbers (LINNUM). At `/Od` they are Microsoft's but for three things: the jump over an `else` has the line of the statement
-  before it, a statement of several lines has its first line and not its last, and Microsoft's line 0 at each `ret` is not written. With optimization they follow our own order of the code.
+- `/Zd` with our own front end writes line numbers (LINNUM; in 32 bits COFF's). At `/Od` they are Microsoft's, but its line 0 at each `ret` is not written: a statement has the line
+  where it ends, one with others in it where its head ends, an `else` its own. With optimization they follow our own order of the code.
+- `/Z7` and `/Zi` write CodeView 4 as well (`front/code_view.cpp`, one description of types and symbols for 16 and 32 bits); with `/Zi` the types are in the object too, there is no
+  `.pdb`. Optimized code tells the place of a variable only when it has one place all through. Not told: labels, virtual functions and virtual bases of C++, blocks in 32 bits.
 - 16 bits have no `__int64` and no `_declspec`, as Microsoft C 8. `long long` can be declared, for the headers of rebuilt modules do, but a value of it is refused.
 - `/Gy` gives each 16-bit function a COMDAT of its own, as Microsoft C 8 does.
 - `--judge` keeps the record of a program that Microsoft's compiler, or the linker, cannot make there, and says so.

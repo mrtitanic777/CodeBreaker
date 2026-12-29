@@ -73,7 +73,7 @@ CB_TEST("codegen16.a_number_stays_beside_its_cwd_when_the_flags_are_asked_for", 
     const auto widens = [](bool asks) {
         Body body;
         body.labels = 1;
-        body.code = {ins(Mop::Mov, in(BX), variable()), ins(Mop::Cmp, through_bx(), in(CX)), ins(Mop::Mov, in(AX), immediate(5)), ins(Mop::Cwd)};
+        body.code = {ins(Mop::Mov, in(BX), variable()), ins(Mop::Sub, through_bx(), in(CX)), ins(Mop::Mov, in(AX), immediate(5)), ins(Mop::Cwd)};
         if (asks) body.code.insert(body.code.end(), {jump_if(Condition::Equal, 0), ins(Mop::Mov, in(AX), immediate(6)), at(0)});
         body.code.push_back(gives_back(bit(AX) | bit(DX)));
         Function f;

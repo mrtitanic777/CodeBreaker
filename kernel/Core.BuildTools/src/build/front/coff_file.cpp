@@ -1,8 +1,10 @@
 // The object file of 32-bit code: COFF as Visual C++ writes it.
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "build/front/object_file.hpp"
 
@@ -15,7 +17,7 @@ constexpr std::uint32_t kHeader = 20, kSectionHeader = 40, kRelocation = 10, kLi
 constexpr std::uint32_t kCode = 0x20, kInitialized = 0x40, kUninitialized = 0x80, kInfo = 0x200, kRemove = 0x800, kComdat = 0x1000, kMoreRelocations = 0x01000000, kDiscardable = 0x02000000,
                         kExecute = 0x20000000, kRead = 0x40000000, kWrite = 0x80000000;
 
-constexpr std::uint8_t kClassExternal = 2, kClassStatic = 3, kClassFile = 103;
+constexpr std::uint8_t kClassExternal = 2, kClassStatic = 3, kClassFunction = 101, kClassFile = 103;
 
 class Out {
 public:
@@ -32,6 +34,9 @@ public:
     void short_name(std::string_view s) {
         for (std::size_t i = 0; i < 8; ++i) byte(i < s.size() ? static_cast<unsigned char>(s[i]) : 0);
     }
+    void set(std::size_t at, std::uint32_t v) {
+        for (std::size_t i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(v >> 8 * i);
+    }
     std::vector<std::uint8_t> bytes;
 };
 
@@ -41,6 +46,7 @@ public:
 
     std::vector<std::uint8_t> run() {
         const std::size_t n = file_.sections.size();
+        find_lines();
         symbols();
         std::uint32_t at = kHeader + kSectionHeader * static_cast<std::uint32_t>(n);
         std::vector<std::uint32_t> data(n), relocations(n), lines(n);
@@ -48,8 +54,12 @@ public:
             const ObjectFile::Section& s = file_.sections[i];
             if (s.kind != ObjectFile::Section::Kind::Zero && !s.bytes.empty()) data[i] = at, at += s.size();
             if (!s.references.empty()) relocations[i] = at, at += kRelocation * relocation_count(s);
-            if (!s.lines.empty()) lines[i] = at, at += kLine * static_cast<std::uint32_t>(s.lines.size());
+            if (!lines_[i].empty()) lines[i] = at, at += kLine * static_cast<std::uint32_t>(lines_[i].size());
         }
+        for (const auto& [place, f] : line_places_) table_.set(place, lines[static_cast<std::size_t>(file_.symbols[static_cast<std::size_t>(f->symbol)].section)] + kLine * f->first);
+        for (std::size_t i = 0; i < n; ++i)
+            for (Line& l : lines_[i])
+                if (l.line == 0) l.at = symbol_entry_[l.at];
         constexpr unsigned kI386 = 0x14C;
         out_.word(kI386);
         out_.word(static_cast<unsigned>(n));
@@ -68,13 +78,14 @@ public:
             out_.dword(relocations[i]);
             out_.dword(lines[i]);
             out_.word(static_cast<unsigned>(std::min<std::size_t>(s.references.size(), 0xFFFF)));
-            out_.word(static_cast<unsigned>(std::min<std::size_t>(s.lines.size(), 0xFFFF)));
+            out_.word(static_cast<unsigned>(std::min<std::size_t>(lines_[i].size(), 0xFFFF)));
             out_.dword(marks(s));
         }
-        for (const ObjectFile::Section& s : file_.sections) {
+        for (std::size_t i = 0; i < n; ++i) {
+            const ObjectFile::Section& s = file_.sections[i];
             if (s.kind != ObjectFile::Section::Kind::Zero) out_.bytes.insert(out_.bytes.end(), s.bytes.begin(), s.bytes.end());
             relocate(s);
-            for (const ObjectFile::Line& l : s.lines) {
+            for (const Line& l : lines_[i]) {
                 out_.dword(l.at);
                 out_.word(l.line);
             }
@@ -142,7 +153,7 @@ private:
             entry(s.name, 0, static_cast<int>(i) + 1, 0, kClassStatic, 1);
             table_.dword(s.size());
             table_.word(static_cast<unsigned>(std::min<std::size_t>(s.references.size(), 0xFFFF)));
-            table_.word(static_cast<unsigned>(std::min<std::size_t>(s.lines.size(), 0xFFFF)));
+            table_.word(static_cast<unsigned>(std::min<std::size_t>(lines_[i].size(), 0xFFFF)));
             table_.dword(0);
             table_.word(0);
             constexpr unsigned kAnyOfThem = 2;
@@ -150,13 +161,85 @@ private:
             table_.byte(0);
             table_.word(0);
         }
-        for (const ObjectFile::Symbol& s : file_.symbols) {
+        auto described = functions_.begin();
+        std::optional<std::size_t> next_function, next_begin;     // the places in the table where the last one that has lines names the next
+        for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
+            const ObjectFile::Symbol& s = file_.symbols[i];
             constexpr unsigned kFunction = 0x20;
             symbol_entry_.push_back(entries_);
+            const FunctionLines* f = described != functions_.end() && described->symbol == static_cast<int>(i) ? &*described++ : nullptr;
             using Kind = ObjectFile::Symbol::Kind;
             entry(s.name, s.kind == Kind::Common ? s.size : s.kind == Kind::Defined ? s.offset : 0, s.kind == Kind::Defined ? s.section + 1 : 0, s.is_function ? kFunction : 0,
-                  s.is_local ? kClassStatic : kClassExternal, 0);
+                  s.is_local ? kClassStatic : kClassExternal, f != nullptr ? 1 : 0);
+            if (f == nullptr) continue;
+            // Behind the function's name: its size and where its lines are, then three names for its first line, the number of its lines and its end.
+            if (next_function) table_.set(*next_function, symbol_entry_.back());
+            table_.dword(entries_);
+            table_.dword(f->end - s.offset);
+            line_places_.emplace_back(table_.bytes.size(), f);
+            table_.dword(0);
+            next_function = table_.bytes.size();
+            table_.dword(0);
+            table_.word(0);
+            if (next_begin) table_.set(*next_begin, entries_);
+            const auto line_of = [&](std::uint32_t line) {
+                table_.dword(0);
+                table_.word(line);
+                table_.word(0);
+                table_.dword(0);
+            };
+            entry(".bf", s.offset, s.section + 1, 0, kClassFunction, 1);
+            line_of(f->first_line);
+            next_begin = table_.bytes.size();
+            table_.dword(0);
+            table_.word(0);
+            entry(".lf", f->count, s.section + 1, 0, kClassFunction, 0);
+            entry(".ef", f->end, s.section + 1, 0, kClassFunction, 1);
+            line_of(f->last_line);
+            table_.dword(0);
+            table_.word(0);
         }
+    }
+
+    // The lines of a function: the first one has 0, and in the place of the offset the function itself; the others are counted from the first.
+    struct Line {
+        std::uint32_t at = 0;
+        unsigned line = 0;
+    };
+    struct FunctionLines {
+        int symbol = 0;
+        std::uint32_t first = 0, count = 0;     // among its section's
+        std::uint32_t end = 0;
+        std::uint32_t first_line = 0, last_line = 0;
+    };
+    void find_lines() {
+        lines_.resize(file_.sections.size());
+        for (std::size_t i = 0; i < file_.sections.size(); ++i) {
+            const ObjectFile::Section& s = file_.sections[i];
+            if (s.lines.empty()) continue;
+            std::vector<int> functions;
+            for (std::size_t n = 0; n < file_.symbols.size(); ++n)
+                if (const ObjectFile::Symbol& f = file_.symbols[n]; f.kind == ObjectFile::Symbol::Kind::Defined && f.is_function && f.section == static_cast<int>(i)) functions.push_back(static_cast<int>(n));
+            const auto offset = [&](int symbol) { return file_.symbols[static_cast<std::size_t>(symbol)].offset; };
+            std::ranges::sort(functions, {}, offset);
+            for (std::size_t n = 0; n < functions.size(); ++n) {
+                FunctionLines f;
+                f.symbol = functions[n];
+                f.first = static_cast<std::uint32_t>(lines_[i].size());
+                f.end = n + 1 < functions.size() ? offset(functions[n + 1]) : s.size();
+                for (const ObjectFile::Line& l : s.lines) {
+                    if (l.at < offset(f.symbol) || l.at >= f.end) continue;
+                    if (f.count == 0) f.first_line = l.line;
+                    f.last_line = l.line;
+                    // (one ahead of the first line, of a macro or another file, has no number)
+                    if (f.count != 0 && l.line <= f.first_line) continue;
+                    lines_[i].push_back(f.count == 0 ? Line{static_cast<std::uint32_t>(f.symbol), 0} : Line{l.at, l.line - f.first_line});
+                    ++f.count;
+                }
+                if (f.count != 0) functions_.push_back(f);
+            }
+        }
+        std::ranges::sort(functions_, {}, &FunctionLines::symbol);
     }
 
     void relocate(const ObjectFile::Section& s) {
@@ -188,6 +271,9 @@ private:
     std::vector<char> texts_;               // the names that are longer than eight letters
     std::uint32_t entries_ = 0;
     std::vector<std::uint32_t> section_entry_, symbol_entry_;
+    std::vector<std::vector<Line>> lines_;                  // of each section
+    std::vector<FunctionLines> functions_;                  // those with lines, in the order of the symbols
+    std::vector<std::pair<std::size_t, const FunctionLines*>> line_places_;     // where the table names the place of their lines in the file
 };
 
 }  // namespace
