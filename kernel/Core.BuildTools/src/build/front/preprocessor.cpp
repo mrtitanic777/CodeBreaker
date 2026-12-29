@@ -219,6 +219,7 @@ void Preprocessor::define_predefined() {
     if (t.char_is_unsigned) define("_CHAR_UNSIGNED=1");
     if (!t.is_16()) {
         define("_WIN32=1");
+        define("_INTEGRAL_MAX_BITS=64");
         define(std::format("_M_IX86={}", std::max(t.processor, 3) * 100));
         if (t.exceptions && t.is_cpp()) define("_CPPUNWIND=1");
         if (t.type_information && t.is_cpp()) define("_CPPRTTI=1");
@@ -231,9 +232,10 @@ void Preprocessor::define_predefined() {
         define("_M_" + n + "=1");
         if (t.extensions) define("M_" + n + "=1");
     }
-    if (t.model == Model::Huge) {       // (the huge model is the large one too)
-        define("_M_I86LM=1");
-        if (t.extensions) define("M_I86LM=1");
+    if (t.model == Model::Huge || t.model == Model::Tiny) {     // (the huge model is the large one too, the tiny one the small one)
+        const std::string other = t.model == Model::Huge ? "M_I86LM=1" : "M_I86SM=1";
+        define("_" + other);
+        if (t.extensions) define(other);
     }
     if (t.is_for_windows) define("_WINDOWS=1");
     if (t.is_library) define("_WINDLL=1");
