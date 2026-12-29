@@ -94,6 +94,21 @@ bool has(const std::vector<Record>& all, int kind, const std::string& text) {
 
 }  // namespace
 
+// Every switch a module's rebuild gives (subsystems/Build/src/own_front.cpp makes them of wcc's).
+CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
+    const auto said = [](Machine machine, std::vector<std::string> more) {
+        std::vector<std::string> all = {"/c", "/Zl", "/w", "/Gs", "/J", "/D__WATCOMC__", "a.c"};
+        all.insert(all.end(), more.begin(), more.end());
+        std::string out;
+        for (const std::string& s : CommandLine::parse(all, machine, [](const std::string&) { return std::optional<std::string>(); }).said) out += s + "\n";
+        return out;
+    };
+    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
+        CB_CHECK_EQ(said(Machine::Bits16, {s}), "");
+    for (const char* s : {"/NF", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/G3", "/G4", "/G5"}) CB_CHECK_EQ(said(Machine::Bits32, {s}), "");
+    CB_CHECK(CommandLine::parse({"/c", "/Gz", "a.c"}, Machine::Bits16, [](const std::string&) { return std::optional<std::string>(); }).target.convention == Convention::Stdcall);
+});
+
 CB_TEST("front_compile.the_command_line", [] {
     const auto read = [](const std::string& name) -> std::optional<std::string> { return name == "more" ? std::optional<std::string>("/DB#2 \"/Ia b\"\n/W3 y.cpp") : std::nullopt; };
     const CommandLine c = CommandLine::parse({"/c", "/AM", "-G2s", "/Oxs", "/D", "A", "@more", "/UC", "/Foout\\", "/Zi", "x.c", "/link", "/NOD"}, Machine::Bits16, read);
@@ -373,7 +388,7 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
     const auto taken = [](const std::string& s, Machine m) { return run({"/Zs", s, "a.c"}, {{"a.c", "int a;"}}, m).exit_code == 0; };
     for (const char* s : {"/Zip1", "/Oxs", "/Ob2g", "/Op-", "/Ow", "/Zp2", "/vmb", "/nologo", "/W3", "/H", "/MD"}) CB_CHECK(taken(s, Machine::Bits16) == (std::string(s) != "/H") && taken(s, Machine::Bits32) == (std::string(s) != "/H"));
     for (const char* s : {"/Gws", "/G2s", "/GEf", "/AMw", "/Oq-", "/FPi87", "/Lr", "/OV3", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits32) || std::string(s) == "/Zp8");
-    for (const char* s : {"/G5", "/GX", "/GR-", "/MTd", "/Gs4096", "/FAcs", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits16) && taken(s, Machine::Bits32));
+    for (const char* s : {"/GB", "/GX", "/GR-", "/MTd", "/Gs4096", "/FAcs", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits16) && taken(s, Machine::Bits32));
     for (const char* s : {"/Q", "/ZiZ7", "/Ox-", "/O3", "/G6", "/J-", "/Zz", "/nologox", "/Yz", "/Fz", "/wd4100"}) CB_CHECK(!taken(s, Machine::Bits16) && !taken(s, Machine::Bits32));
     CB_CHECK(run({"/Zs", "/W7", "a.c"}, {{"a.c", "int a;"}}).out.find("D4014") != std::string::npos);
     CB_CHECK(run({"/c", "/Foq.obj", "a.c", "b.c"}, {{"a.c", ""}, {"b.c", ""}}).out.find("D2036") != std::string::npos);
