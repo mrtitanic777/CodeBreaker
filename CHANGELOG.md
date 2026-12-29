@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
+  the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
   take a structure or an 8-byte value by value were too small or missing), and a call that fills a structure, such as `GetClientRect` or `GetTextMetrics`, does so in every
   run, where a function had read what earlier calls left in memory. Of `COMCTL32.DLL`'s 1,119 functions 723 are verified, 692 before. Of 643 functions broken on
@@ -16,6 +18,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **C no longer calls a function without the object it takes in a register** (2026-12-29): `MSHTML.DLL` of Windows 95 has a small function that takes its object in ECX
   and ends in a jump through a table, so nothing said that it takes one. Its caller became C that gave it none, and typing in a form on a page ended Internet Explorer.
   A 32-bit function that calls such a one stays assembly now. `build --microsoft` links `MSVCRT20.DLL`, which has a `_setjmp` of its own, and `MSHTML.DLL`.
+- **`build --microsoft` links every 32-bit file of Windows 95 that was tried, 632 of 632** (2026-12-29): `KERNEL32.DLL`, whose first words
+  the 16-bit kernel reads, and `IR41_32.AX`, whose MMX the assembler of the time does not know, were among the last. A short jump kept as its
+  bytes no longer lands two bytes off, and numbers among the code that read as instructions keep their bytes.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
   middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
   in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as
