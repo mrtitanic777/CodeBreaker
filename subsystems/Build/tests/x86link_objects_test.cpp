@@ -240,5 +240,67 @@ CB_TEST("build.x86link.the_segment_of_a_part_of_an_object_is_the_objects", [] {
     CB_CHECK(pointer(made.image, 0) == (std::pair<std::size_t, std::size_t>{1, 34}));
 });
 
+// A file that ends too early is refused by a message, at whatever byte it ends and whatever it was to be.
+struct Refused {
+    int exit_code = -1;
+    std::string said;
+};
+Refused link_piece(const stdfs::path& folder, const std::string& format, const Bytes& whole, std::size_t length,
+                   bool is_library) {
+    // (a library is only looked at when a name is missing)
+    const std::vector<std::string_view> wanted(is_library ? 1 : 0, "name");
+    const Bytes main = object_of("MAIN_TEXT", wanted, true, {});
+    fs::write_file(folder / "main.obj", main);
+    const std::string name = is_library ? "cut.lib" : "cut.obj";
+    fs::write_file(folder / name, Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(length)));
+    std::vector<std::string> arguments = {"format", format};
+    if (format == "windows") arguments.push_back("nt");
+    arguments.insert(arguments.end(), {"option", "quiet,start=start", "name", "t.exe", "file", "main.obj",
+                                       is_library ? "library" : "file", name});
+    const x86link::Run run = x86link::link(arguments, folder, {});
+    return {run.exit_code, run.out + run.err};
+}
+
+// An archive with one index and one member, the index saying that it has `count` names.
+Bytes archive_of(std::uint32_t count, std::string_view names) {
+    Bytes out;
+    const auto put = [&](std::string text, std::size_t size) {
+        text.resize(size, ' ');
+        out.insert(out.end(), text.begin(), text.end());
+    };
+    put("!<arch>\n", 8);
+    put("/", 48);
+    put(std::to_string(4 + names.size()), 10);
+    put("`\n", 2);
+    for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(count >> shift));
+    out.insert(out.end(), names.begin(), names.end());
+    return out;
+}
+
+CB_TEST("build.x86link.a_file_that_ends_too_early_is_refused", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("cut");
+    const Bytes whole = object_of("CUT_TEXT", {"one"}, false, {{"one", far_code, {5}, 0x22}});
+    for (std::size_t length = 1; length < whole.size(); ++length)
+        for (const bool is_library : {false, true}) {
+            const Refused cut = link_piece(folder, "dos", whole, length, is_library);
+            CB_CHECK(!cut.said.empty() || cut.exit_code == 0);
+        }
+    CB_CHECK(link_piece(folder, "dos", whole, 8, false).exit_code != 0);
+    CB_CHECK_EQ(link_piece(folder, "dos", whole, whole.size(), false).exit_code, 0);
+});
+
+CB_TEST("build.x86link.an_archive_with_a_wrong_index_is_refused", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("archive");
+    for (const Bytes& archive : {archive_of(0x40000000, "abcd"), archive_of(1, {"\0\0\0\x08name", 8}), archive_of(2, {"\0\0\0\x08name", 9})}) {
+        const Refused made = link_piece(folder, "windows", archive, archive.size(), true);
+        CB_CHECK(made.exit_code != 0);
+        CB_CHECK(made.said.find("cut.lib") != std::string::npos);
+    }
+    const Bytes whole = archive_of(1, {"\0\0\0\x08name", 9});
+    for (std::size_t length = 1; length < whole.size(); ++length) link_piece(folder, "windows", whole, length, true);
+});
+
 } // namespace
 } // namespace cb::build

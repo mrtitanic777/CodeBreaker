@@ -413,12 +413,18 @@ orl_return CoffLoadFileStructure( coff_file_handle coff_file_hnd )
     orl_file_offset     PEoffset = 0;
     auto                *exe_hdr = static_cast<const exe_header *>( _ClientRead( coff_file_hnd, 2 ) );
 
+    if( exe_hdr == nullptr )            // (a file that ends too early)
+        return ORL_ERROR;
     _ClientSeek( coff_file_hnd, SEEK_POSBACK( 2 ), SEEK_CUR );
     if( exe_hdr->MZ[0] == 'M' && exe_hdr->MZ[1] == 'Z' ) {
         exe_hdr = static_cast<const exe_header *>( _ClientRead( coff_file_hnd, sizeof( exe_header ) ) );
+        if( exe_hdr == nullptr )
+            return ORL_ERROR;
         _ClientSeek( coff_file_hnd, exe_hdr->ne_header_off - sizeof( exe_header ), SEEK_CUR );
         const char  *PE = static_cast<const char *>( _ClientRead( coff_file_hnd, 4 ) );
 
+        if( PE == nullptr )
+            return ORL_ERROR;
         if( PE[0] == 'P' && PE[1] == 'E' && PE[2] == '\0' && PE[3] == '\0' ) {
             PEoffset = exe_hdr->ne_header_off + 4;
         } else {
@@ -453,6 +459,8 @@ orl_return CoffLoadFileStructure( coff_file_handle coff_file_hnd )
     if( f_hdr->opt_hdr_size > 0 ) {     // skip/process optional header
         const pe_opt_hdr    *opt_hdr = static_cast<const pe_opt_hdr *>( _ClientRead( coff_file_hnd, f_hdr->opt_hdr_size ) );
 
+        if( opt_hdr == nullptr )
+            return ORL_ERROR;
         switch( opt_hdr->magic ) {
         case COFF_IMAGE_NT_OPTIONAL_HDR32_MAGIC:
             /*
@@ -547,10 +555,12 @@ orl_return CoffLoadFileStructure( coff_file_handle coff_file_hnd )
         coff_sec_handle     coff_sec_hnd = coff_file_hnd->coff_sec_hnd[i];
 
         if( ( coff_sec_hnd->size > 0 || coff_sec_hnd->type == ORL_SEC_TYPE_STR_TABLE ) && coff_sec_hnd->offset != 0 ) {
+            if( coff_sec_hnd->offset < coff_file_hnd->initial_size && ( coff_sec_hnd->flags & ORL_SEC_FLAG_UNINITIALIZED_DATA ) == 0 )
+                return ORL_ERROR;
             coff_sec_hnd->contents = coff_file_hnd->rest_of_file_buffer + coff_sec_hnd->offset - coff_file_hnd->initial_size;
         }
     }
-    if( last_sec_hnd != coff_file_hnd->string_table ) {
+    if( last_sec_hnd != coff_file_hnd->string_table && coff_file_hnd->string_table->contents != nullptr ) {
         memcpy( &( coff_file_hnd->string_table->size ), coff_file_hnd->string_table->contents, sizeof( coff_sec_size ) );
         if( coff_file_hnd->string_table->size != 0 ) {
             coff_file_hnd->string_table->size -= sizeof( coff_sec_size );
@@ -565,6 +575,8 @@ orl_return CoffLoadFileStructure( coff_file_handle coff_file_hnd )
             // change pointer to point into string table
             const coff_sec_offset   string_table_index = static_cast<coff_sec_offset>( atoi( coff_sec_hnd->name + 1 ) - sizeof( coff_sec_size ) );
 
+            if( coff_file_hnd->string_table->contents == nullptr || string_table_index >= coff_file_hnd->string_table->size )
+                return ORL_ERROR;
             coff_sec_hnd->name = reinterpret_cast<char *>( coff_file_hnd->string_table->contents + string_table_index );
         }
     }
