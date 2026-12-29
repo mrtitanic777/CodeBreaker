@@ -175,6 +175,8 @@ public:
     // code reached only through a table). Opens a decoder of its own: it is called once per function, and only for one
     // with holes.
     std::map<std::string, std::uint32_t> raw_calls_into_holes();
+    // The first jump, in code only such bytes call, into the middle of a function rebuilt from C: {where it is, where it goes}.
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> raw_jump_into_a_hole() const;
 
     // The offsets of the instructions to write as mnemonics; the rest are written as bytes. nullopt: every instruction
     // (a symbolic one then stays as its bytes and its fix-up sites).

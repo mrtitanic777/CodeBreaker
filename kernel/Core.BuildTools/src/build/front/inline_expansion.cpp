@@ -1167,6 +1167,10 @@ private:
 
 }  // namespace
 
+void for_every_expression(Statement& s, const std::function<void(Expression&)>& visit) {
+    for_all_in(s, visit, [](Statement&) {});
+}
+
 void expand_inline(Unit& unit) {
     if (unit.target.inline_level != 0) InlineExpansion(unit).run();
 }

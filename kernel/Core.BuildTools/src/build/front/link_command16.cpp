@@ -112,6 +112,7 @@ public:
         libraries_ = link.libraries;
         stack_ = link.stack;
         map_ = link.map;
+        is_exact_ = !link.is_called_itself;     // (cl gives it /NOIGNORECASE)
         for (const std::string& a : link.arguments) argument(a);
         definitions_ = !link.definitions.empty() ? link.definitions : definitions_;
         std::ranges::copy(link.system_libraries, std::back_inserter(libraries_));
@@ -127,6 +128,11 @@ public:
                 error(1093, objects_[i] + " : object file not found");
                 continue;
             }
+            // (OMF, a library of it, or what a compiler of 32 bits made: anything else is not for the linker)
+            if (bytes->empty() || (*bytes)[0] == '\0' || std::string_view("\x80\xF0\x4C").find((*bytes)[0]) == std::string_view::npos) {
+                out_.said.push_back(objects_[i] + " : fatal error L1101: invalid object module");
+                continue;
+            }
             const ObjectFacts facts = facts_of(*bytes);
             is_windows |= facts.is_segmented;
             if (facts.has_text && !first_code) first_code = i;
@@ -136,6 +142,7 @@ public:
         for (std::string& l : libraries_) {
             if (extension(l).empty()) l += ".lib";
             const auto bytes = find(l, folders);
+            if (!bytes) error(4051, l + " : cannot find library");
             is_windows |= bytes && facts_of(*bytes).is_segmented;
         }
         for (const std::string& l : asked_for) {
@@ -151,7 +158,7 @@ public:
         out_.is_one_segment = is_tiny;
 
         std::vector<std::string> d;
-        d.push_back("option quiet, caseexact, nodefaultlibs, noredefsok, likelink" + std::string(translates_ || is_tiny ? "" : ", nofarcalls"));
+        d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {
@@ -164,7 +171,9 @@ public:
             const std::string_view shared = is_library_ && auto_data_ != "manyautodata" ? "shared" : "nonshared";
             d.push_back("segment type data " + in_full(code_, "", "nonshared"));
             d.push_back("segment type code " + in_full(data_, "", shared));
-            for (const auto& s : segments_) d.push_back("segment " + in_marks(s.name) + " " + (s.is_code ? in_full(s.attributes, code_, "nonshared") : in_full(s.attributes, data_, shared)));
+            // (LINK takes no notice of what SEGMENTS says of _DATA: only DATA counts)
+            for (const auto& s : segments_)
+                if (upper_case(s.name) != "_DATA") d.push_back("segment " + in_marks(s.name) + " " + (s.is_code ? in_full(s.attributes, code_, "nonshared") : in_full(s.attributes, data_, shared)));
         }
         if (is_windows && !has_description_) d.push_back("option description " + in_marks(base_name(out_.program) + ".exe"));
         if (!order_.empty()) {
@@ -246,15 +255,20 @@ private:
         if (word.empty() || option.empty()) return warning(4017, given + " : unrecognized option name; option ignored");
         const auto number = [&] {
             const auto n = number_of(value);
-            if (!n) error(1003, given + " : invalid numeric value");
+            if (!n) error(1004, given.substr(1) + " : invalid numeric value");
             return n.value_or(0);
         };
-        if (option == "STACK") stack_ = number();
+        if (option == "STACK") {
+            constexpr std::uint32_t kMost = 0xFFFE;
+            stack_ = value.empty() ? kMost + 1 : number();
+            if (stack_ > kMost) error(1006, given.substr(1) + " : stack size exceeds 64K-2");
+        }
         else if (option == "ALIGNMENT") alignment_ = number();
         else if (option == "MAP") map_ = map_ ? map_ : std::string();
         else if (option == "TINY") is_tiny_ = true;
         else if (option == "NODEFAULTLIBRARYSEARCH" && value.empty()) without_all_ = true;
         else if (option == "NODEFAULTLIBRARYSEARCH") without_.insert(library_name(value));
+        else if (option == "NOIGNORECASE") is_exact_ = true;
         else if (option == "FARCALLTRANSLATION") translates_ = true;
         else if (option == "PACKCODE") {
             says_packing_ = true;
@@ -417,7 +431,7 @@ private:
     std::string order_, definitions_, code_, data_, auto_data_, starts_;
     std::optional<std::string> map_;
     std::uint32_t stack_ = 0, alignment_ = 512;
-    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true, says_packing_ = false, has_description_ = false, translates_ = false;
+    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true, says_packing_ = false, has_description_ = false, translates_ = false, is_exact_ = true;
 };
 
 }  // namespace

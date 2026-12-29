@@ -43,6 +43,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     std::optional<OrderedMap<std::string, std::string>> gated = options.gated;
     if (gated) b.gated = *gated;
     const WorkingFolder working(s.build_folder(b.name), path, [&](std::string_view line) { say(log, line); });
+    b.only_c = options.only_c;
     b.folder = working.path();   // (the working files live here; `outdir` is given the image alone)
     const stdfs::path folder = *b.folder;
     std::error_code ec;
@@ -320,8 +321,8 @@ cli::Command ModuleBuilder::command() const {
                     microsoft::Made second = microsoft::build(b, tools, folder, at_once);
                     if (!second.refused_c.empty()) {
                         // (C OpenWatcom takes and this compiler does not: those functions as their instructions, which takes the build before it again)
-                        const fs::ScopedEnv keep("CB_ASM_KEEP_C", second.kept_c.empty() ? std::string("-") : text::join(second.kept_c, ","));
                         BuildOptions again;
+                        again.only_c.emplace(second.kept_c.begin(), second.kept_c.end());
                         again.call = false;
                         again.outdir = folder.parent_path() / "first";
                         const Built split = build(name, again);

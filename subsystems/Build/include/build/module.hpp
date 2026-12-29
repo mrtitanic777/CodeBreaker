@@ -129,6 +129,7 @@ struct Built {
     std::string name;                                  // the file's name, lower case
     std::optional<std::string> kind;                   // the corpus's lane of the original: "pe", "ne" ...
     std::optional<std::filesystem::path> folder;       // where the build was made
+    std::optional<std::set<std::string>> only_c;       // BuildOptions::only_c
     std::optional<std::filesystem::path> image;        // the linked file (nullopt: not linked)
     std::string error;
     std::size_t functions = 0;                         // in the module
@@ -409,6 +410,8 @@ struct BuildOptions {
     // unless `gate` says so (it is how a build is repeated).
     std::optional<OrderedMap<std::string, std::string>> gated;
     bool gate = false;
+    // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
+    std::optional<std::set<std::string>> only_c;
     bool check_source = false;                          // 16-bit: make the source form with wmake in a copy and compare the image
 };
 

@@ -2,6 +2,7 @@
 // texts in testdata/ were recorded on the same functions and read over by hand: the segment's
 // instructions, the places the loader fixes written as symbols, the labels where a jump goes.
 #include "build/asm16.hpp"
+#include "build/module_internal.hpp"
 
 #include <format>
 
@@ -693,4 +694,52 @@ CB_TEST("build.asm16.a_hole_of_no_length_is_no_hole", [] {
     const asm16::Function f = make(r);
     CB_CHECK(f.holes().empty());
     CB_CHECK_EQ(*f.text(), *make(request(1, 182, 278)).text());
+});
+
+CB_TEST("build.module.a_call_that_passes_a_register_c_cannot_name_is_found", [] {
+    // 0: mov bx, 6 / call 8 / ret      8: mov [0], bx / ret          (USER's sub_1_80CD and the hook caller)
+    // 0D: mov ebx, [68h] / call 16h / ret      16: or ebx, ebx / ret   (WINOA386's sub_2_25C8 and sub_1_1F90)
+    const Bytes code{0xBB, 0x06, 0x00, 0xE8, 0x02, 0x00, 0xC3, 0x90, 0x89, 0x1E, 0x00, 0x00, 0xC3, 0x66, 0x8B, 0x1E, 0x68, 0x00, 0xE8, 0x01, 0x00, 0xC3, 0x66, 0x0B, 0xDB, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    namespace internal = cb::build::module::internal;
+    const internal::Segments segments{{1, m.segments().at(0)}};
+    const internal::Places at{{{1, 0}, "caller"}, {{1, 8}, "callee"}, {{1, 0x0D}, "wide_caller"}, {{1, 0x16}, "wide_callee"}};
+    const std::map<std::string, std::string> texts{{"caller", "int2 caller()\n{\n  callee();\n}"},
+                                                   {"callee", "int2 callee()\n{\n  int2 in_BX;\n  g = in_BX;\n}"},
+                                                   {"wide_caller", "int2 wide_caller()\n{\n  wide_callee();\n}"},
+                                                   {"wide_callee", "int2 wide_callee()\n{\n}"}};
+    const std::map<std::string, std::string> found = internal::registers_c_cannot_carry(m, segments, at, {}, texts);
+    CB_CHECK(found.contains("caller") && has(found.at("caller"), "it passes BX to callee in a register"));
+    CB_CHECK(found.contains("wide_caller") && has(found.at("wide_caller"), "it passes a 32-bit register"));
+    CB_CHECK(found.contains("wide_callee"));
+    CB_CHECK(!found.contains("callee"));
+    // or bx, bx / jz / call: a test (USER's 6:5760)
+    const Bytes tested{0x0B, 0xDB, 0x74, 0x03, 0xE8, 0x01, 0x00, 0xC3, 0x89, 0x1E, 0x00, 0x00, 0xC3};
+    const ne::Module t = ne::Module::open(tiny_ne(tested, {}));
+    CB_CHECK(internal::registers_c_cannot_carry(t, {{1, t.segments().at(0)}}, {{{1, 0}, "caller"}, {{1, 8}, "callee"}}, {}, texts).empty());
+    // mov bx, 6 / push bx / call: on the stack (NETDI's 5:0C22)
+    const Bytes pushed{0xBB, 0x06, 0x00, 0x53, 0xE8, 0x01, 0x00, 0xC3, 0x89, 0x1E, 0x00, 0x00, 0xC3};
+    const ne::Module p = ne::Module::open(tiny_ne(pushed, {}));
+    CB_CHECK(internal::registers_c_cannot_carry(p, {{1, p.segments().at(0)}}, {{{1, 0}, "caller"}, {{1, 8}, "callee"}}, {}, texts).empty());
+});
+
+CB_TEST("build.asm16.a_jump_from_bytes_kept_into_the_middle_of_c_is_told", [] {
+    // 0: ret / 1: call 5 / ret / 5: push ax / push dx / jmp 0Ch / 9: (rebuilt from C) call far .. / 0Ch: pop cx / ret -- WINOA386's 2:4670 and 2:4687
+    const auto run = [](std::uint8_t jump) {
+        const Bytes code{0xC3, 0xE8, 0x01, 0x00, 0xC3, 0x50, 0x52, 0xEB, jump, 0x33, 0xC0, 0x40, 0x59, 0xC3, 0xC3};
+        const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+        asm16::Request r;
+        r.seg = 1;
+        r.start = 0;
+        r.end = static_cast<std::uint32_t>(code.size());
+        r.publics = {{0, "_f"}};
+        r.whole = true;
+        r.holes = {{9, 14, "_c"}};
+        platforms::DecoderSet decoders;
+        const asm16::Function f(m, r, answer_symbols, decoders);
+        return std::pair{f.why(), f.reaches()};
+    };
+    CB_CHECK(has(run(0x03).first, "into the middle of a function rebuilt from C"));
+    CB_CHECK(run(0x03).second == std::optional<std::uint32_t>(0x0C));
+    CB_CHECK_EQ(run(0x05).first, std::string());   // (past the function rebuilt from C: nothing of it)
 });

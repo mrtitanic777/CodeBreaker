@@ -211,6 +211,39 @@ CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_on
     stdfs::remove_all(folder, ec);
 });
 
+// A far call within one segment becomes a near one, unless the near one would reach its target only across the end of the 64 KB: QEMU without a
+// hypervisor pushes a wrong return address there, and the Setup of Windows 95 stopped in SYSDETMG.
+CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
+    if (!x86cc::available() || !x86link::available()) return;
+    std::error_code ec;
+    const stdfs::path folder = fresh("ln-wrap");
+    const std::vector<std::pair<std::string, std::string>> sources = {
+        {"first", "int __far first(int a) { return a + 1; }\n"},
+        {"pad", "char __based(__segname(\"_CODE\")) pad[60000] = {1};\n"},
+        {"near", "int __far beside(int a) { return a + 2; }\n"},
+        {"last", "extern int __far first(int); extern int __far beside(int);\nint __far last(int a) { return first(a) ^ beside(a); }\n"}};
+    std::string script = "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=first_\n";
+    for (const auto& [name, text] : sources) {
+        fs::write_text(folder / (name + ".c"), text);
+        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-nt=CODE1", "-fo=" + name + ".obj", name + ".c"},
+                                   folder).exit_code, 0);
+        script += "file " + name + ".obj\n";
+    }
+    fs::write_text(folder / "t.lnk", script);
+    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    const Bytes image = fs::read_file(folder / "t.dll");
+    const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
+    CB_CHECK(made.segments()[0].length > 60000);
+    const auto count = [&](std::string_view bytes) {
+        std::size_t n = 0;
+        for (std::size_t at = 0; (at = as_text(image).find(bytes, at)) != std::string_view::npos; ++at) ++n;
+        return n;
+    };
+    CB_CHECK_EQ(count("\x9A"), 1u);                      // (the call of first)
+    CB_CHECK_EQ(count("\x0E\xE8") + count("\x0E\x3E\xE8"), 1u);   // (the call of beside)
+    stdfs::remove_all(folder, ec);
+});
+
 // The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
 // make changes these too, on every system alike.)
 CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {

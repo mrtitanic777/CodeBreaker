@@ -141,8 +141,13 @@ How many run at once goes by `parallel::fitting_engines` and `process_megabytes`
   the program (`engine/decompile_many.hpp`) read them once and take one program after the other; one that holds too much memory ends and another goes on.
 - **What a module's calls and structures are read from is worked out once** (`KitEnvironment::method_names`, `recover_structures`), and an instruction of a
   16-bit program is decoded once (`Code16::decode`).
-- **The engine is compiled by a record of itself at work** in a GCC build with `tools/Scripts/src/speed/tuned_engine.sh`: 5 to 9% less for a bigger program,
-  nothing for a tiny one.
+- **Compiling the engine by a record of itself at work gains nothing to count on.** With Visual C++ and a real record (332 functions), 662 other functions took
+  as long as before in three runs each. `tools/Scripts/src/speed/tuned_engine.sh` does it for a GCC build; it now stops when nothing was written down, which
+  is what happens today: the engine's processes are ended with the program that started them, before they write their record.
+- **All of Windows 95 on a small computer's terms** (2026-12-29; the 32-bit program, `CB_LITTLE_MEMORY=1`, `CB_JOBS=1`, on a 64-bit PC): 1,352 files, 2 hours 16 minutes
+  of processor time, 293,148 of 294,983 functions. About 1,440 of the others are the C runtime's, called by name.
+- **A big program starts in a new process when memory is little** (`engine/decompile_many.cpp`): MSJT3032.DLL behind five others took 314 MB for all processes together,
+  239 MB so.
 - **A profile without the program's private symbols misleads:** it gave the time of unnamed functions to the nearest exported name (`Regex::match`, 60%
   of a 16-bit file's), which describing such a file does not use.
 

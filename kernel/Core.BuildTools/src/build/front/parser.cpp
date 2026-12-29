@@ -20,6 +20,16 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
     options_.optimizes = unit.target.optimizes;
     options_.keeps_frame = unit.target.keeps_frame;
     options_.checks_stack = unit.target.checks_stack;
+    if (!unit.target.is_cpp() && !unit.target.is_16()) {       // (the compiler knows void *_alloca() without a declaration)
+        FunctionType type;
+        type.result = unit.types.pointer_to(unit.types.basic(TypeKind::Void));
+        type.has_prototype = false;
+        auto* const f = make<FunctionDeclaration>(Position{});
+        f->name = unit.arena.name("_alloca");
+        f->type = unit.types.function(type);
+        f->storage = Storage::Extern;
+        unit.file_scope->add(f);
+    }
     at_ = UINT32_MAX;
     next();
 }

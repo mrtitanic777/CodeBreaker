@@ -175,6 +175,12 @@ not with the original. Bugs found only by reading the output against the origina
   far pointer of the SDK prototype.
 - **`MK_FP(0, n)` is folded by Watcom to the near pointer `n`**, which it makes far with DS, so `MAKEINTRESOURCE` arguments came out
   as `DS:n`. Such calls keep their form (`calls16.cpp`, `globals16.cpp`).
+- **Code no list names jumps into a function that became C** (`Function::raw_jump_into_a_hole`, `subsystems/Build/src/asm16.cpp`). Bytes no known
+  function reaches are kept as they are, so a jump in them goes where it always went: into the filler left where the C was. WINOA386's 2:4670 does this
+  to 2:4687, and every DOS window that closed fast crashed.
+- **A 32-bit register passed as its lower half** (`registers_c_cannot_carry`, `subsystems/Build/src/module_scan.cpp`). The callee reads EAX, the C passes AX.
+- **A rule that finds nothing says nothing.** The rules on calls in `module_scan.cpp` read instructions decoded without their operands, so no call had a
+  target and none of them ever fired. When a rule's count over the corpus is 0, find out why; give each rule a test that must fire.
 
 When a pass changes how code is *written* without changing a byte, prove the image is unchanged. When it changes code, run the gate
 and `regress all15`, and read the diff against the original for functions the boot never reaches.

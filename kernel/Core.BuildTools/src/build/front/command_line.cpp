@@ -202,6 +202,13 @@ private:
     }
 
     void one(std::string_view o) {
+        // (/G2sA is /G2s /GA: these two capitals may stand among the letters of the others)
+        if (is_16() && o.size() > 2 && o[0] == 'G' && o[1] != 'E') {
+            if (const std::size_t at = o.find_first_of("AD", 1); at != std::string_view::npos) {
+                one("G" + std::string(1, o[at]));
+                return one(std::string(o.substr(0, at)) + std::string(o.substr(at + 1)));
+            }
+        }
         if (!is_known(o, is_16())) return error(2021, "unknown switch '/" + std::string(o) + "'");
         if (is_beyond(o, is_16())) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
         if (o == "vmb" || o == "vd1" || o == "help" || o == "HELP" || o == "batch") return;       // (what is done without them)

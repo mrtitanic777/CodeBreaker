@@ -59,6 +59,18 @@ CB_TEST("front_assembler.instructions_have_microsofts_bytes", [] {
     }
 });
 
+// (measured with Visual C++ 1.52c and 2.0: what is true is -1, and the marks bind as MASM's words do)
+CB_TEST("front_assembler.constants_take_the_operators_of_c", [] {
+    for (const auto& [text, value] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"(7 << 8) | ' '", "20 07"}, {"3 >> 1", "01 00"}, {"5 ^ 3", "06 00"}, {"~5", "FA FF"}, {"~1 + 2", "00 00"}, {"not 1 + 2", "00 00"}, {"~1 & 7", "06 00"}, {"9 / 2 % 3", "01 00"},
+             {"5 < 6", "FF FF"}, {"6 lt 5", "00 00"}, {"5 ge 5", "FF FF"}, {"5 > 5", "00 00"}, {"5 ne 5", "00 00"}, {"5 == 5", "FF FF"}, {"6 & 3 == 3", "06 00"}, {"1 | 2 << 3", "11 00"}, {"1 + 2 << 3", "11 00"},
+             {"1 ^ 3 | 2", "02 00"}, {"-7 >> 1", "FC FF"}, {"-7 % 4", "FD FF"}, {"1 << 2 + 1", "05 00"}, {"high 1234h", "12 00"}, {"low 1234h", "34 00"}, {"1 << 17 >> 16", "02 00"}}) {
+        const auto [ours, said] = made(std::string("mov ax, ") + text);
+        CB_CHECK_EQ(std::string(text) + ": " + ours + said, std::string(text) + ": 66 B8 " + value);
+    }
+    CB_CHECK(!made("mov eax, !5").second.empty());
+});
+
 CB_TEST("front_assembler.the_size_of_a_class_is_asked_for_by_its_name", [] {
     for (const auto& [name, bytes] : std::initializer_list<std::pair<const char*, const char*>>{{"SIZE R", "B8 0C 00 00 00"}, {"TYPE R", "B8 0C 00 00 00"}, {"LENGTH R", "B8 01 00 00 00"}, {"SIZE T", "B8 14 00 00 00"}, {"TYPE T", "B8 04 00 00 00"}, {"LENGTH T", "B8 05 00 00 00"}, {"SIZE E", "B8 04 00 00 00"}, {"SIZE R.m", "B8 14 00 00 00"}, {"SIZE R + 2", "B8 0E 00 00 00"}})
         CB_CHECK_EQ(std::string(name) + ": " + made(std::string("mov eax, ") + name, true, "a.cpp").first, std::string(name) + ": " + bytes);

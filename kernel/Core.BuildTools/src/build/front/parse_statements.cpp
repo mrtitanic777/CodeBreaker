@@ -25,8 +25,8 @@ bool is_register(const std::string& text) {
 
 // The words of _asm's operands: they are never names of C.
 bool is_operator(const std::string& text) {
-    static constexpr std::array<std::string_view, 24> kOperators{"ptr", "byte", "word", "dword", "fword", "qword", "tbyte", "offset", "seg", "short", "near", "far", "type", "size", "length", "mod", "and", "or", "xor", "not", "shl", "shr",
-                                                                 "cr0", "cr3"};
+    static constexpr std::array<std::string_view, 32> kOperators{"ptr", "byte", "word", "dword", "fword", "qword", "tbyte", "offset", "seg", "short", "near", "far", "type", "size", "length", "mod", "and", "or", "xor", "not", "shl", "shr",
+                                                                 "eq", "ne", "lt", "le", "gt", "ge", "high", "low", "cr0", "cr3"};
     std::string lower = text;
     for (char& c : lower)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -55,6 +55,9 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     auto labels = std::exchange(labels_, {});
     const int blocks = std::exchange(blocks_, 0);
     const int loops = std::exchange(loops_, 0), breaks = std::exchange(breaks_, 0), tries = std::exchange(tries_, 0);
+    // Whether it calls _alloca.
+    Declaration* const alloca = unit_.target.is_16() ? nullptr : unit_.file_scope->find(unit_.arena.name("_alloca"));
+    const bool was_called = alloca != nullptr && std::exchange(alloca->is_used, false);
     // The parameters and what is declared outermost are in one scope.
     Scope* const scope = new_scope(ScopeKind::Function, f);
     for (ParameterDeclaration* p : f->parameters) {
@@ -66,6 +69,10 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
         if (cpp_ != nullptr) cpp_->before_body(*this, f);
         if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
         else expect(Mark::LeftBrace);
+    }
+    if (alloca != nullptr) {
+        f->options.moves_stack = alloca->is_used;
+        alloca->is_used |= was_called;
     }
     if (f->body != nullptr) {
         f->end = f->body->end;

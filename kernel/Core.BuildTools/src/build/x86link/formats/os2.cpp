@@ -246,6 +246,34 @@ static void AssignAsLink(Link& link)
     *place = nullptr;
 }
 
+static void AssignAsLink32(Link& link)
+/*************************************
+ * CodeBreaker: as Microsoft's LINK for 32 bits: those without a number come after the highest one that is given, in the order of their names
+ */
+{
+    std::vector<entry_export *> all;
+    ordinal_t                   last = 0;
+
+    for( entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        exp->isresident = exp->ordinal == 0;        /* (the import library asks for the others by their numbers) */
+        last = std::max( last, exp->ordinal );
+        all.push_back( exp );
+    }
+    std::ranges::stable_sort( all, [](const entry_export *a, const entry_export *b) { return strcmp( a->name.u.ptr, b->name.u.ptr ) < 0; } );
+    for( entry_export *exp : all ) {
+        if( exp->ordinal == 0 ) {
+            exp->ordinal = ++last;
+        }
+    }
+    std::ranges::stable_sort( all, {}, &entry_export::ordinal );
+    entry_export **place = &link.FmtData.u.os2fam.exports;
+    for( entry_export *exp : all ) {
+        *place = exp;
+        place = &exp->next;
+    }
+    *place = nullptr;
+}
+
 static void AssignOrdinals(Link& link)
 /*********************************
  * assign ordinal values to entries in the export list
@@ -262,6 +290,10 @@ static void AssignOrdinals(Link& link)
         }
         if( link.FmtData.u.os2fam.upper_exports ) {
             AssignAsLink(link);
+            return;
+        }
+        if( link.LikeLink32 ) {
+            AssignAsLink32(link);
             return;
         }
         prev = link.FmtData.u.os2fam.exports;
@@ -657,7 +689,7 @@ unsigned long ImportProcTable(Link& link,  unsigned long *count )
 unsigned long ImportModTable(Link& link,  unsigned long *count )
 /**************************************************/
 {
-    return( WriteTabList(link,  link.FmtData.u.os2fam.mod_ref_list, count, false ) );
+    return( WriteTabList(link,  link.FmtData.u.os2fam.mod_ref_list, count, link.LikeLink && (link.LinkFlags & LF_CASE_FLAG) == 0 ) );
 }
 
 static unsigned long ImportNameTable(Link& link)
@@ -734,7 +766,7 @@ unsigned long ResNonResNameTable(Link& link,  bool dores )
          * for 16-bit NE and VxD format module name is truncated to 8 characters
          */
         if( (link.FmtData.type & MK_NE )
-          && len > 8 ) {
+          && len > 8 && !link.LikeLink ) {     // (CodeBreaker: LINK cuts nothing off)
             len = 8;
         } else if( link.FmtData.type & MK_WIN_VXD ) {
             /*

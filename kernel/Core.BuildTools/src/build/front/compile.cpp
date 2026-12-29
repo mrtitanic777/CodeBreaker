@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/inline_expansion.hpp"
+#include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
 #include "build/front/link_words.hpp"
 #include "build/front/uninitialized.hpp"
@@ -18,15 +19,16 @@ public:
     Compiled run() {
         for (const std::string& s : command_.said) {
             say(s);
-            if (s.starts_with("Command line error")) result_.exit_code = 2;
+            if (s.starts_with("Command line error") || (s.starts_with("LINK : ") && s.find("error L") != std::string::npos)) result_.exit_code = 2;
         }
         if (result_.exit_code != 0) return std::move(result_);
-        if (command_.sources.empty() && (command_.link.pieces.empty() || command_.only_compiles)) {
+        if (command_.sources.empty() && !command_.link.is_called_itself && (command_.link.pieces.empty() || command_.only_compiles)) {
             say("Command line error D2003 : missing source filename");
             result_.exit_code = 2;
         }
         for (const CommandLine::Source& s : command_.sources) one(s);
         if (result_.exit_code == 0 && !command_.only_compiles && command_.action == CommandLine::Action::Compile) link();
+        if (result_.exit_code != 0 && command_.link.is_called_itself && !command_.target.is_16()) result_.exit_code = exit_code_of_link(result_.out);
         return std::move(result_);
     }
 
@@ -46,13 +48,17 @@ private:
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
         const auto [exit_code, said] = host_.link(plan.directives, plan.files);
-        result_.out += in_words_of_link(said, plan.program, command_.target.is_16());
-        if (exit_code != 0) result_.exit_code = 2;
+        const std::string words = in_words_of_link(said, plan.program, command_.target.is_16());
+        result_.out += words;
+        // (LINK makes nothing without a library that an object asks for)
+        const bool has_failed = exit_code != 0 || words.starts_with("LINK : error LNK1104") || words.find("LINK : fatal error L4") != std::string::npos;
+        if (has_failed) result_.exit_code = 2;
+        if (has_failed && exit_code == 0 && host_.remove) host_.remove(plan.program);
         if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
         const std::string list = host_.read(plan.import_list).value_or("");
         if (host_.remove) host_.remove(plan.import_list);
-        if (exit_code != 0) return;
+        if (has_failed) return;
         const std::vector<std::uint8_t> library = import_library(list);
         if (!library.empty()) write(plan.import_library, library);
     }
@@ -120,6 +126,7 @@ private:
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         warn_of_uninitialized(unit);
         expand_inline(unit);
+        leave_out_unreachable(unit);
         const Generators& generators = unit.target.is_16() ? host_.generators_16 : host_.generators_32;
         if (!generators.optimizing && !generators.whole) unit.diagnostics.fatal({}, 1001, "code for this processor is not built into this compiler");
         ModuleOptions options = command_.module;

@@ -610,7 +610,12 @@ void SetStkSize(Link& link)
  */
 {
     link.StackSegPtr = StackSegment(link);
-    if( link.FmtData.dll ) {
+    if( link.LikeLink32 && (link.FmtData.type & MK_PE) ) {
+        if( (link.LinkFlags & LF_STK_SIZE_FLAG) == 0 ) {
+            link.StackSize = 0x100000;      // (CodeBreaker: a DLL says so as well)
+            link.LinkFlags |= LF_STK_SIZE_FLAG;
+        }
+    } else if( link.FmtData.dll ) {
         link.StackSize = 0;  // DLLs don't have their own stack
     } else {
         if( link.LinkFlags & LF_STK_SIZE_FLAG ) {

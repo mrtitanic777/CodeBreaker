@@ -364,7 +364,6 @@ std::string describe_vector(const Vector& v) {
     if (v.ecx) out += std::format(" ecx {:x}", *v.ecx);
     if (v.edx) out += std::format(" edx {:x}", *v.edx);
     if (v.memory) out += " memory";
-    if (v.structures) out += " structures";
     if (v.given_back) {
         out += " gives back";
         for (const auto& [place, value] : *v.given_back) out += std::format(" {}={:x}", place, value);
@@ -391,7 +390,9 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.stub_ret = v.stub_ret.value_or(0);
     o.answers = v.answers;
     if (v.given_back) o.given_back = emulate::native_trace::GivenBack{Win32Lane::kSafe, *v.given_back};
-    if (v.structures) o.fills = [](const emulate::native_trace::ImportName& n, std::int64_t argument) { return Win32Lane::fills(n.name, argument); };
+    // (every run: a structure left as it was holds what earlier calls left on the stack, which each compiler lays out its own way. Each call gives
+    // other values, so C that reads a field after a later call, where the original kept it from an earlier one, differs. MPLAYER's two white lines.)
+    o.fills = [](const emulate::native_trace::ImportName& n, std::int64_t argument) { return Win32Lane::fills(n.name, argument); };
     o.counted_by_call = [](const emulate::native_trace::ImportName& n) { return n.dll == kHandsOn; };
     o.uncounted = [](const emulate::native_trace::ImportName& n) { return Win32Lane::is_noise(n.dll + "!" + n.name); };
     if (v.memory)

@@ -209,6 +209,9 @@ static void TraceFixup(Link& link,  fix_type type, target_spec *target )
                 }
             }
         } else if( target->type == FIX_TARGET_EXT ) {
+            if( link.OnlyComdats && ( link.NamesWanted.empty() || link.NamesWanted.back() != std::pair( link.CurrRec.seg, target->u.sym ) ) ) {
+                link.NamesWanted.emplace_back( link.CurrRec.seg, target->u.sym );
+            }
             if( link.LinkFlags & LF_STRIP_CODE ) {
                 DCERelocRef(link,  target->u.sym, !MayBeLeftOut( link, link.CurrRec.seg ) );
             }
@@ -1147,7 +1150,7 @@ static void PatchData(Link& link,  fix_relo_data *fix )
             }
         }
         if( !( (link.FmtData.type & MK_WIN_NE)
-          && ( (fix->type & FIX_LOADER_RES)
+          && ( (fix->type & FIX_LOADER_RES) && !link.LikeLink   /* (LINK writes the offset of a function of the module in) */
           || link.FmtData.u.os2fam.entry_offsets && !fix->additive && MovableExportAt(link, fix->target_addr ) ) ) ) {
             /* (an additive one left as it is -- a jump table's `dw offset label`, the segment and the label's offset -- is not an export's
              * entry, even where an export begins the segment: CARDFILE's) */
@@ -1269,6 +1272,19 @@ static bool FarCallOpt(Link& link,  fix_relo_data *fix )
     instruction = MGET_U8( code );
     if( ( instruction == FAR_CALL_ID )
       || ( instruction == FAR_JMP_ID ) ) {
+        if( !is32bit ) {
+            /*
+             * a near call or jump that reaches its target only across the end of the 64K segment stays a far one:
+             * a processor carries it out, an emulator may not (QEMU without a hypervisor pushes a wrong return address)
+             */
+            unsigned_16 to = MGET_U16_UN( code + 1 );
+            if( link.FmtData.type & (MK_NE | MK_OS2_FLAT | MK_WIN_VXD) )
+                to = static_cast<unsigned_16>( to + fix->target_addr.off );
+            int distance = static_cast<int>( to ) - static_cast<int>( static_cast<unsigned_16>( fix->loc_addr.off ) );
+            if( distance > 0x7FF0 || distance < -0x7FF0 ) {
+                return( false );
+            }
+        }
         fix->done = true;
         if( is32bit ) {
             temp32 = MGET_U32_UN( code + 1 );
@@ -1457,6 +1473,12 @@ static bool formatBaseReloc(Link& link,  fix_relo_data *fix, target_spec *target
                 /* CodeBreaker: by the segment's number; a far pointer's offset written in */
                 os2item->put.internal.grp_num = target_addr.seg;
                 os2item->put.internal.off = 0;
+                /* (what the place holds is added as LINK does it, where that is an offset alone) */
+                const bool adds_offset = link.LikeLink && fix->additive && os2item->fixtype == OSF_SOURCE_PTR_32 && MGET_U16_UN( fixptr + 2 ) == 0;
+                if( adds_offset ) {
+                    target_addr.off += fix->value;
+                    fix->additive = false;
+                }
                 if( os2item->fixtype == OSF_SOURCE_PTR_32 && !fix->additive ) {
                     MPUT_16_UN( fixptr, target_addr.off );
                     fixptr += 2;

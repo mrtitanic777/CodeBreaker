@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "build/front/link_command.hpp"
@@ -18,6 +20,7 @@ namespace {
 namespace stdfs = std::filesystem;
 using cb::build::tools::Bits;
 using cb::build::tools::compile_c;
+using cb::build::tools::link_c;
 
 struct Folder {
     explicit Folder(std::string_view name) : path(cb::testing::work_path("front-link-test") / name) {
@@ -49,6 +52,18 @@ std::uint32_t kind_of_section(const std::string& program, std::string name) {
     for (std::size_t i = 0; i < number(program, header + 6, 2); ++i)
         if (program.compare(sections + 40 * i, 8, name) == 0) return number(program, sections + 40 * i + 36);
     return 0;
+}
+
+// The names and kinds of all of them, in their order.
+std::string sections_of(const std::string& program) {
+    const std::size_t header = number(program, 0x3C);
+    const std::size_t sections = header + 24 + number(program, header + 20, 2);
+    std::string out;
+    for (std::size_t i = 0; i < number(program, header + 6, 2); ++i) {
+        const std::string name = program.substr(sections + 40 * i, 8);
+        out += std::format("{}{} {:X}", out.empty() ? "" : ", ", name.c_str(), number(program, sections + 40 * i + 36));
+    }
+    return out;
 }
 
 }  // namespace
@@ -149,6 +164,119 @@ CB_TEST("front_link.a_name_defined_twice_is_an_error", [] {
     CB_CHECK(both.find("b.obj : error L2025: _twice : symbol defined more than once\n") != std::string::npos);
 });
 
+// (measured with LINK 2.50: what a section says of reading, writing and running takes the place of its own; CODE and DATA change nothing)
+CB_TEST("front_link.sections_have_the_attributes_they_are_given", [] {
+    const Folder f("sections");
+    f.write("a.c", "#pragma data_seg(\".shared\")\nint counter = 5;\n#pragma data_seg()\nint other = 6;\nint __stdcall start(void *h, int r, void *p) { return counter + other; }\n");
+    const auto kinds = [&](const std::string& definitions, std::vector<std::string> more = {}) {
+        f.write("a.def", "LIBRARY a\n" + definitions);
+        std::vector<std::string> all = {"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"};
+        all.insert(all.end(), more.begin(), more.end());
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        const std::string library = f.read("a.dll");
+        return std::vector<std::uint32_t>{kind_of_section(library, ".text"), kind_of_section(library, ".data"), kind_of_section(library, ".shared")};
+    };
+    CB_CHECK(kinds("CODE EXECUTE\nDATA SHARED\nSECTIONS\n .shared READ WRITE SHARED\n .data READ WRITE\n") == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    CB_CHECK(kinds("SECTIONS .shared SHARED\n") == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    CB_CHECK(kinds("SEGMENTS\n .shared CLASS 'x' READ\n .text READ WRITE EXECUTE\n") == std::vector<std::uint32_t>{0xE0000020, 0xC0000040, 0x40000040});
+    CB_CHECK(kinds("", {"/section:.shared,RWS"}) == std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0xD0000040});
+    f.write("b.def", "LIBRARY b\nSECTIONS\n .shared FOO\n");
+    CB_CHECK(f.run({"/LD", "/Zl", "a.c", "b.def", "/link", "/entry:start"}, 2).find("LNK1118: syntax error in \"SECTIONS\" statement") != std::string::npos);
+    CB_CHECK(f.run({"/LD", "/Zl", "a.c", "nix.lib", "/link", "/entry:start"}, 2).find("LINK : error LNK1104: cannot open file \"nix.lib\"") != std::string::npos);
+});
+
+// (measured with LINK 2.50: the numbers go on after the highest one given, in the order of the names; what has a number is asked for by it)
+CB_TEST("front_link.exports_have_the_numbers_of_LINK", [] {
+    const Folder f("exports32");
+    f.write("a.c", "__declspec(dllexport) int zz(void) { return 1; }\nint a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\nint d(void) { return 4; }\nint __stdcall start(void *h, int r, void *p) { return 1; }\n");
+    f.write("a.def", "LIBRARY a\nEXPORTS\n d\n b @1 NONAME\n a @2\n");
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n"));
+    const std::string library = f.read("a.dll");
+    const auto raw = [&](std::uint32_t address) {
+        const std::size_t pe = number(library, 0x3C);
+        for (std::size_t s = pe + 24 + (number(library, pe + 20) & 0xFFFF);; s += 40)
+            if (address >= number(library, s + 12) && address < number(library, s + 12) + number(library, s + 16)) return address - number(library, s + 12) + number(library, s + 20);
+    };
+    const std::size_t table = raw(number(library, number(library, 0x3C) + 24 + 96));
+    CB_CHECK_EQ(number(library, table + 16), 1u);
+    CB_CHECK_EQ(number(library, table + 20), 4u);
+    std::string said;
+    for (std::uint32_t i = 0; i < number(library, table + 24); ++i) {
+        const std::size_t name = raw(number(library, raw(number(library, table + 32)) + 4 * i));
+        said += library.substr(name, library.find('\0', name) - name) + "@" + std::to_string(1 + (number(library, raw(number(library, table + 36)) + 2 * i) & 0xFFFF)) + " ";
+    }
+    CB_CHECK_EQ(said, std::string("a@2 d@3 zz@4 "));
+
+    f.write("u.c", "int a(void); int b(void); int d(void); int start(void) { return a() + b() + d(); }\n");
+    CB_CHECK_EQ(f.run({"/Zl", "/Gy", "u.c", "a.lib", "/link", "/entry:start", "/subsystem:console"}), std::string("u.c\n"));
+    const std::string program = f.read("u.exe");
+    CB_CHECK(program.find(std::string("\1\0\0\x80", 4)) != std::string::npos && program.find(std::string("\2\0\0\x80", 4)) != std::string::npos);
+    CB_CHECK(program.find(std::string("\0d\0", 3)) != std::string::npos);
+
+    // (what only code that was left out asks for is not taken from the DLL)
+    f.write("w.c", "int a(void); int zz(void); int never(void) { return zz(); }\nint start(void) { return a(); }\n");
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console"});
+    CB_CHECK(f.read("w.exe").find("zz") == std::string::npos);
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console", "/opt:noref"});
+    CB_CHECK(f.read("w.exe").find("zz") != std::string::npos);
+    f.run({"/Zl", "/Gy", "w.c", "a.lib", "/link", "/entry:start", "/subsystem:console", "/incremental:yes"});
+    CB_CHECK(f.read("w.exe").find("zz") != std::string::npos);
+});
+
+// (measured with Visual C++ 1.52c)
+CB_TEST("front_link.pascal_variables_have_pascal_names", [] {
+    const Folder f("pascal");
+    f.write("a.c", "extern int _pascal One; int plain; int _cdecl withc; int * _pascal ptr; int (_pascal *fp)(int); int _pascal far Two = 3; int _pascal arr[3];\nint f(void) { return One + plain + withc + *ptr + fp(1) + Two + arr[1]; }\n");
+    const auto has = [&](const std::string& name) { return f.read("a.obj").find(static_cast<char>(name.size()) + name) != std::string::npos; };
+    f.run({"/c", "a.c"}, 0, Bits::Sixteen);
+    for (const char* n : {"ONE", "_plain", "_withc", "PTR", "_fp", "TWO", "ARR", "_f"}) CB_CHECK(has(n));
+    f.run({"/c", "/Gc", "a.c"}, 0, Bits::Sixteen);
+    for (const char* n : {"ONE", "PLAIN", "_withc", "PTR", "FP", "TWO", "ARR", "F"}) CB_CHECK(has(n));
+    f.write("b.c", "extern int _pascal One; extern int One;\n");
+    CB_CHECK(f.run({"/c", "b.c"}, 2, Bits::Sixteen).find("C2373: 'One' : redefinition; different type modifiers") != std::string::npos);
+});
+
+CB_TEST("front_link.an_inline_function_may_be_in_every_object", [] {
+    const Folder f("inline");
+    f.write("a.c", "int _acrtused; _inline int common(int a) { return a + 0x1234; }\nint other(int (*)(int));\nint start(void) { return common(1) + other(common); }\n");
+    f.write("b.c", "_inline int common(int a) { return a + 0x1234; }\nint other(int (*f)(int)) { return f(1) + common(2) + (f == common); }\n");
+    for (const char* how : {"/Od", "/Ox", "/Gy"}) CB_CHECK_EQ(f.run({"/Zl", how, "a.c", "b.c", "/link", "/entry:start", "/subsystem:console"}), std::string("a.c\nb.c\n"));
+    f.write("c.def", "LIBRARY c\nEXETYPE WINDOWS\n");
+    for (const char* how : {"/Od", "/Ox"}) {
+        f.run({"/c", "/Zl", "/Gs", how, "a.c", "b.c"}, 0, Bits::Sixteen);
+        CB_CHECK_EQ(link_c(Bits::Sixteen, {"a+b,c.dll,nul,,c;"}, f.path).out, std::string());
+    }
+});
+
+CB_TEST("front_link.link_is_called_without_cl", [] {
+    const Folder f("line");
+    const auto linked = [&](Bits bits, const std::vector<std::string>& arguments, int expected = 0) {
+        const auto run = link_c(bits, arguments, f.path);
+        CB_CHECK_EQ(run.exit_code, expected);
+        return run.out;
+    };
+    f.write("a.c", "int BAR(void);\nint start(void) { return BAR(); }\n");
+    f.write("b.c", "int BAR(void) { return 2; }\n");
+    f.run({"/c", "/Zl", "a.c", "b.c"});
+    f.write("a.rsp", "a.obj b.obj\r\n/entry:start /subsystem:console\r\n/out:\"c.exe\"\r\n");
+    CB_CHECK_EQ(linked(Bits::ThirtyTwo, {"/nologo", "@a.rsp"}), std::string());
+    CB_CHECK(f.has("c.exe"));
+
+    // (LINK 5.60 takes no notice of case unless it is told to, as cl tells it)
+    f.write("d.c", "int far pascal __export WndProc(int a) { return a; }\nint bar(void);\nint _acrtused;\nint main(void) { return bar(); }\n");
+    f.write("d.def", "LIBRARY d\nEXETYPE WINDOWS\nEXPORTS WndProc @1\n\x1A");
+    f.run({"/c", "/Zl", "/Gs", "d.c", "b.c"}, 0, Bits::Sixteen);
+    CB_CHECK_EQ(linked(Bits::Sixteen, {"/NOLOGO", "d", "+b,p.dll,nul,,d;", "what comes now is not read"}), std::string());
+    CB_CHECK(f.has("p.dll"));
+    const std::string first = f.read("p.dll");
+    f.write("d.rsp", "d+\r\nb /NOE\r\np.dll\r\n\r\n\r\nd.def;\r\nmore\r\n");
+    CB_CHECK_EQ(linked(Bits::Sixteen, {"@d.rsp"}), std::string());
+    CB_CHECK_EQ(f.read("p.dll"), first);
+    const std::string said = linked(Bits::Sixteen, {"/NOI", "d+b,r.dll,,,d;"}, 2);
+    CB_CHECK(said.find("LINK : error L2022: WndProc : export undefined\n") != std::string::npos && said.find(" : error L2029: '_bar' : unresolved external\n") != std::string::npos);
+    CB_CHECK(linked(Bits::Sixteen, {"d+b,s.exe;"}, 2).find("LINK : fatal error L4038: program has no starting address\n") != std::string::npos);
+});
+
 // (the numbers LINK 2.50 of Visual C++ 2.0 writes)
 CB_TEST("front_link.the_versions_in_a_program", [] {
     const Folder f("versions");
@@ -175,7 +303,8 @@ CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
     const Folder f("numbers16");
     f.write("a.c", "#define F(n) int __far __pascal __export n(void) { return 1; }\nF(Zeta) F(Alpha) F(Mid) F(Beta) F(Gamma) F(Aaa) F(Third) F(Other)\n");
     f.write("a.def", "LIBRARY T\nEXETYPE WINDOWS\nCODE MOVEABLE DISCARDABLE\nSEGMENTS\n A_TEXT PRELOAD\n NOSUCH FIXED\nEXPORTS\n THIRD\n OTHER @2\n NN=BETA @9\n");
-    f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def"}, 0, Bits::Sixteen);
+    f.run({"/c", "/Zl", "/GD", "/ALw", "/Gs", "a.c"}, 0, Bits::Sixteen);
+    CB_CHECK_EQ(link_c(Bits::Sixteen, {"/NOI", "a,a.dll,nul,,a;"}, f.path).out, std::string());
     const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
     const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
     const auto names = [&](const std::string& from) {
@@ -197,9 +326,11 @@ CB_TEST("front_link.a_library_of_16_bits", [] {
     const Folder f("library16");
     f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");
     f.write("a.def", "LIBRARY Lib16\nDESCRIPTION 'a test'\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE DISCARDABLE\nDATA PRELOAD MOVEABLE SINGLE\nHEAPSIZE 1024\nIMPORTS\n TICK=KERNEL.13\nEXPORTS\n OTHER @4\n _Third @2 RESIDENTNAME ; a comment\n");
-    // (Microsoft's libraries are not there: that is a warning, and nothing here needs them)
-    const std::string said = f.run({"/Zl", "/GD", "/ALw", "/Gs", "a.c", "a.def", "/link", "/NOSUCH"}, 0, Bits::Sixteen);
-    CB_CHECK(said.starts_with("a.c\nLINK : warning L4017: /NOSUCH : unrecognized option name; option ignored\n"));
+    f.run({"/c", "/Zl", "/GD", "/ALw", "/Gs", "a.c"}, 0, Bits::Sixteen);
+    const std::string said = link_c(Bits::Sixteen, {"/NOI", "/NOSUCH", "a,a.dll,nul,,a;"}, f.path).out;
+    CB_CHECK_EQ(said, std::string("LINK : warning L4017: /NOSUCH : unrecognized option name; option ignored\n"));
+    // (cl gives Microsoft's libraries, which are not there)
+    CB_CHECK(f.run({"/GD", "/ALw", "/Gs", "a.c", "a.def"}, 2, Bits::Sixteen).find("LINK : fatal error L4051: ") != std::string::npos);
     const std::string all = f.read("a.dll"), ne = all.substr(number(all, 0x3C) & 0xFFFF);
     const auto word = [&](std::size_t at) { return number(ne, at) & 0xFFFF; };
     CB_CHECK_EQ(ne.substr(0, 2), "NE");
@@ -216,4 +347,227 @@ CB_TEST("front_link.a_library_of_16_bits", [] {
     CB_CHECK(all.find(std::string("\6a test\0\0", 9)) != std::string::npos && all.find(std::string("\5OTHER\4\0", 8)) != std::string::npos);
     CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/DOS"}, 2, Bits::Sixteen).find("L1001: DOS : option name ambiguous") != std::string::npos);
     CB_CHECK(f.run({"/Zl", "/GD", "a.c", "/link", "/HIGH"}, 2, Bits::Sixteen).find("L1002") != std::string::npos);
+});
+
+// (measured with Visual C++ 2.0 and 4.0: C knows _alloca without a declaration, with /Za too, C++ does not)
+CB_TEST("front_link._alloca_is_done_in_the_function", [] {
+    const Folder f("alloca");
+    for (const char* declared : {"", "void *_alloca(unsigned);", "extern void *__cdecl _alloca(unsigned);"}) {
+        f.write("a.c", std::string(declared) + "int u(char *, int);\nint f(int n) { char *p; if (p = _alloca(n)) return u(p, n); return 0; }\n");
+        for (const char* how : {"/Od", "/O1", "/O2", "/Ox"}) {
+            CB_CHECK(f.run({"/c", "/W3", how, "a.c"}).find("C4013") == std::string::npos);
+            CB_CHECK(f.read("a.obj").find("__alloca_probe") != std::string::npos);
+        }
+    }
+});
+
+// (measured with Visual C++ 2.0, C and C++ the same: the texts that stay; what is left out has no room for its variables either)
+// (its room would be taken again with each turn of the caller's loop, and given back at the caller's end only)
+CB_TEST("front_link.a_function_with__alloca_is_not_put_into_its_caller", [] {
+    const Folder f("alloca-expanded");
+    const std::string caller = "int many(int n) { int i, sum = 0; for (i = 0; i < n; ++i) sum += work(i); return sum; }\n";
+    f.write("a.c", "void *_alloca(unsigned);\nstatic int __inline work(int n) { char *p = _alloca(n + 1); p[n] = 3; return p[n]; }\n" + caller);
+    f.write("b.c", "static int __inline work(int n) { return n * 3 + 1; }\n" + caller);
+    for (const char* const expands : {"/Ob1", "/Ob2"}) {
+        f.run({"/c", "/O2", expands, "a.c", "b.c"});
+        CB_CHECK(f.read("a.obj").find("_work") != std::string::npos);
+        CB_CHECK(f.read("b.obj").find("_work") == std::string::npos);
+    }
+});
+
+// (measured with 1.52c: it makes far what it stands directly before)
+CB_TEST("front_link._export_is_far_in_16_bits", [] {
+    const Folder f("export-16");
+    const auto returns_far = [&](const std::string& source) {
+        f.write("a.c", source + "\n");
+        f.run({"/c", "/Zl", "/Od", "/f-", "a.c"}, 0, Bits::Sixteen);
+        const std::string object = f.read("a.obj");
+        return object.find("\xC9\xCB") != std::string::npos || object.find("\x5D\xCB") != std::string::npos;
+    };
+    CB_CHECK(returns_far("int _export f(int a) { return a; }"));
+    CB_CHECK(returns_far("char * _export f(char *a) { return a; }"));
+    CB_CHECK(returns_far("int _export _pascal f(void) { return 1; }\nint _export g(int a) { return a; }"));
+    CB_CHECK(!returns_far("char _export *f(char *a) { return a; }"));
+    CB_CHECK(!returns_far("int f(int a) { return a; }"));
+    f.write("b.c", "int _near _export f(int a) { return a; }\n");
+    CB_CHECK(f.run({"/c", "b.c"}, 2, Bits::Sixteen).find("C2217") != std::string::npos);
+    // (what is said once must be said each time)
+    for (const char* const word : {"_export", "_far", "_pascal"})
+        for (const bool is_first : {true, false}) {
+            f.write("c.c", std::string("int ") + (is_first ? word : "") + " f(int a);\nint " + (is_first ? "" : word) + " f(int a) { return a; }\n");
+            CB_CHECK(f.run({"/c", "c.c"}, 2, Bits::Sixteen).find("c.c(2) : error C2373: 'f' : redefinition; different type modifiers") != std::string::npos);
+        }
+    f.write("e.c", "int __stdcall f(int a);\nint f(int a) { return a; }\n");
+    CB_CHECK(f.run({"/c", "e.c"}, 2).find("C2373") != std::string::npos);
+    f.write("d.c", "int _far f(int a);\nint _export f(int a) { return a; }\nint g(int a);\nint _cdecl g(int a) { return f(a); }\n");
+    f.run({"/c", "d.c"}, 0, Bits::Sixteen);
+});
+
+CB_TEST("front_link.what_nothing_comes_to_is_left_out", [] {
+    const Folder f("never");
+    const auto made = [&](std::string body, const char* how, const std::string& name, Bits bits) {
+        for (std::size_t at = 0; (at = body.find('#', at)) != std::string::npos;) body.replace(at, 2, "\"seen" + body.substr(at + 1, 1) + "\"");
+        f.write(name.c_str(), std::string(name == "a.cpp" ? "extern \"C\"" : "extern") + " int N(char *);\nint v;\nint k(void) { " + body + " return 0; }\n");
+        f.run({"/c", how, name}, 0, bits);
+        const std::string object = f.read("a.obj");
+        std::string out;
+        for (const char* text : {"seenA", "seenB", "seenC"})
+            if (object.find(text) != std::string::npos) out += text[4];
+        return out;
+    };
+    const std::vector<std::pair<std::string, std::string>> measured = {
+        {"while (0) { N(#A); }", ""},
+        {"for (; 0; ) { N(#A); }", ""},
+        {"for (N(#A); 0; N(#B)) { N(#C); }", "A"},
+        {"do { N(#A); } while (0);", "A"},
+        {"if (0 && N(#A)) N(#B);", ""},
+        {"if (1 || N(#A)) N(#B); else N(#C);", "B"},
+        {"if (N(#A) && 0) N(#B);", "A"},
+        {"if (v && 0) N(#B);", ""},
+        {"if (v || 1) N(#A); else N(#B);", "A"},
+        {"return 1; N(#A);", ""},
+        {"goto x; N(#A); x: N(#B);", "B"},
+        {"switch (2) { case 1: N(#A); break; case 2: N(#B); }", "AB"},
+        {"switch (v) { N(#A); case 1: N(#B); break; N(#C); }", "B"},
+        {"for (;;) { N(#A); } N(#B);", "A"},
+        {"while (1) { if (v) break; } N(#B);", "B"},
+        {"if (0) { while (v) N(#A); } else N(#B);", "B"},
+        {"if (0) { static char *t = #A; N(t); }", "A"},
+        {"if (!\"x\") N(#A);", "A"},
+        {"{ const int c = 0; if (c) N(#A); }", ""},
+        {"while (v) { continue; N(#A); }", ""},
+        {"if (0) { q: N(#A); }", ""},
+        {"if (0) { q: N(#A); } if (v) goto q;", "A"},
+        {"switch (v) { case 1: if (0) { case 2: N(#A); } }", "A"},
+        {"if (0) switch (v) { case 1: N(#A); }", ""},
+    };
+    for (const auto& [body, stays] : measured) {
+        CB_CHECK_EQ(body + made(body, "/O2", "a.c", Bits::ThirtyTwo), body + stays);
+        CB_CHECK_EQ(body + made(body, "/O2", "a.cpp", Bits::ThirtyTwo), body + stays);
+        made(body, "/Ox", "a.c", Bits::Sixteen);
+    }
+    CB_CHECK_EQ(made("if (0) N(#A);", "/Od", "a.c", Bits::ThirtyTwo), "A");
+    // (1.52c keeps the texts, in the order they are written)
+    CB_CHECK_EQ(made("if (0) { N(#A); while (v) N(#B); } N(#C);", "/Ox", "a.c", Bits::Sixteen), "ABC");
+    CB_CHECK_EQ(made("return 1; N(#A);", "/Ox", "a.c", Bits::Sixteen), "A");
+    CB_CHECK_EQ(made("if (0 && N(#A)) N(#B);", "/Ox", "a.c", Bits::Sixteen), "B");
+});
+
+// (as LINK 2.50 makes them of the same sources)
+CB_TEST("front_link.sections_are_in_the_order_of_LINK", [] {
+    const Folder f("order");
+    f.write("a.c", "__declspec(dllexport) int __stdcall twice(int a) { return a * 2; }\n__declspec(dllexport) int __stdcall thrice(int a) { return a * 3; }\n"
+                   "int __stdcall start(void *h, int why, void *r) { return 1; }\n");
+    f.write("b.c", "#pragma data_seg(\"AA\")\nint aa = 1;\n#pragma data_seg(\"zz\")\nint zz = 2;\n#pragma data_seg()\nint one = 5, big[100];\nconst int k = 7;\n"
+                   "#pragma code_seg(\"CODE2\")\nint second(int a) { return a + aa; }\n#pragma code_seg()\nint __stdcall twice(int);\n"
+                   "__declspec(dllimport) int __stdcall thrice(int);\nint start(void) { return twice(one) + thrice(k) + second(zz) + big[one]; }\n");
+    f.write("c.c", "int start(void) { return 3; }\n");
+    f.run({"/LD", "/Zl", "a.c", "/link", "/entry:start"});
+    f.run({"/Zl", "b.c", "a.lib", "/link", "/entry:start", "/subsystem:console"});
+    f.run({"/Zl", "c.c", "/link", "/entry:start", "/subsystem:console"});
+    CB_CHECK_EQ(sections_of(f.read("a.dll")), std::string(".text 60000020, .edata 40000040, .reloc 42000040"));
+    CB_CHECK_EQ(sections_of(f.read("c.exe")), std::string(".text 60000020, .reloc 42000040"));
+    const std::string program = f.read("b.exe");
+    CB_CHECK_EQ(sections_of(program), std::string("CODE2 60000020, .text 60000020, .bss C0000080, .rdata 40000040, .data C0000040, .idata C0000040, zz C0000040, AA C0000040, .reloc 42000040"));
+    // Sizes of data with and without a value, the start of the data; and a jump only for the function that is called by its own name.
+    const std::size_t header = number(program, 0x3C) + 24;
+    CB_CHECK_EQ(number(program, header + 8), 0xC00u);
+    CB_CHECK_EQ(number(program, header + 12), 0x200u);
+    CB_CHECK_EQ(number(program, header + 24), 0x3000u);
+    std::size_t jumps = 0;
+    for (std::size_t at = 0; (at = program.find("\xFF\x25", at)) != std::string::npos; ++at) ++jumps;
+    CB_CHECK_EQ(jumps, std::size_t{1});
+});
+
+// (LINK 2.50's words and what it ends with, each measured)
+CB_TEST("front_link.link_ends_with_the_number_of_its_last_error", [] {
+    const Folder f("exit-codes");
+    f.write("a.c", "int nowhere(int);\nint start(void) { return nowhere(1); }\n");
+    f.write("b.c", "int start(void) { return 0; }\n");
+    f.write("c.c", "int start(void) { return 1; }\n");
+    f.run({"/c", "/Zl", "a.c", "b.c", "c.c"});
+    f.write("text.obj", "garbage\n");
+    f.write("short.obj", f.read("b.obj").substr(0, 40));
+    f.write("bad.def", "EXPORTS\n start FUNNY\n");
+    f.write("odd.def", "RUBBISH\n");
+    const auto link = [&](std::vector<std::string> arguments, int exit_code, std::string_view said) {
+        arguments.insert(arguments.begin(), {"/nologo", "/entry:start", "/subsystem:console", "/out:t.exe"});
+        std::error_code error;
+        stdfs::remove(f.path / "t.exe", error);
+        const auto run = link_c(Bits::ThirtyTwo, arguments, f.path);
+        CB_CHECK_EQ(run.exit_code, exit_code);
+        CB_CHECK_EQ(run.out.substr(0, said.empty() ? std::string::npos : said.size()), std::string(said));
+        CB_CHECK_EQ(f.has("t.exe"), exit_code == 0);
+    };
+    link({"b.obj"}, 0, "");
+    link({"a.obj"}, 24, "a.obj : error LNK2001: unresolved external symbol \"_nowhere\"\nt.exe : error LNK1120: 1 unresolved externals\n");
+    link({"a.obj", "/force"}, 0, "a.obj : error LNK2001: unresolved external symbol \"_nowhere\"\n");
+    link({"a.obj", "/force:unresolved"}, 0, "a.obj : error LNK2001");
+    link({"a.obj", "/force:multiple"}, 24, "a.obj : error LNK2001");
+    link({"b.obj", "c.obj"}, 64, "c.obj : error LNK2005: _start already defined in b.obj\nt.exe : error LNK1169");
+    link({"b.obj", "c.obj", "/force"}, 0, "c.obj : warning LNK4006");
+    link({"b.obj", "c.obj", "/force:unresolved"}, 64, "c.obj : error LNK2005");
+    link({"none.obj"}, 9, "LINK : error LNK1104: cannot open file \"none.obj\"\n");
+    link({"b.obj", "none.lib"}, 9, "LINK : error LNK1104: cannot open file \"none.lib\"\n");
+    link({"text.obj"}, 34, "text.obj : error LNK1136: invalid or corrupt file\n");
+    link({"short.obj"}, 10, "short.obj : error LNK1106: invalid file or disk full: cannot seek to 0x");
+    link({"b.obj", "/base:zz"}, 43, "LINK : error LNK1147: invalid number specified with option \"/base:zz\"\n");
+    link({"b.obj", "/stack:zz"}, 43, "LINK : error LNK1147");
+    link({"b.obj", "/opt:zz"}, 21, "LINK : error LNK1117: syntax error in option \"opt:zz\"\n");
+    link({"b.obj", "/force:zz"}, 21, "LINK : error LNK1117");
+    link({"b.obj", "/incremental:zz"}, 21, "LINK : error LNK1117");
+    link({"b.obj", "/section:"}, 21, "LINK : error LNK1117: syntax error in option \"section:\"\n");
+    link({"b.obj", "/section:.data,Q"}, 35, "LINK : error LNK1137: invalid argument specified with /SECTION\n");
+    link({"b.obj", "/def:none.def"}, 38, "LINK : error LNK1104: cannot open file \"none.def\"\nLINK : error LNK1141: failure during build of exports file\n");
+    link({"b.obj", "/def:bad.def"}, 38, "bad.def : error LNK1122: invalid keyword \"FUNNY\"\nLINK : error LNK1141");
+    link({"b.obj", "/def:odd.def"}, 0, "odd.def : warning LNK4017: RUBBISH statement not supported; ignored\n");
+    link({"b.obj", "/align:3"}, 0, "LINK : warning LNK4043: invalid /ALIGN value 3 (must be power of 2); assumed default\n");
+    link({"b.obj", "/version:zz"}, 0, "LINK : warning LNK4010: invalid version number zz; default version assumed\n");
+    link({"b.obj", "/machine:zz"}, 0, "LINK : warning LNK4012: invalid value \"zz\", must be IX86, MIPS, or M68K; option ignored\n");
+    link({"b.obj", "/subsystem:strange"}, 0, "LINK : warning LNK4011: unknown subsystem strange; default assumed\n");
+    // (LINK of 16 bits ends with 2 whatever it was)
+    f.write("text16.obj", "garbage\n");
+    const auto of_16 = link_c(Bits::Sixteen, {"/NOLOGO", "text16,t16.exe,nul,;"}, f.path);
+    CB_CHECK_EQ(of_16.exit_code, 2);
+    CB_CHECK_EQ(of_16.out, std::string("text16.obj : fatal error L1101: invalid object module\n"));
+    // cl ends with 2 whatever LINK did
+    f.run({"/Zl", "a.obj", "/link", "/entry:start", "/subsystem:console"}, 2);
+});
+
+// (measured with LINK 2.50)
+CB_TEST("front_link.the_description_is_among_the_constants", [] {
+    const Folder f("description");
+    f.write("a.c", "int start(void) { return 0; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto constants = [&](std::string_view line) {
+        f.write("a.def", line);
+        CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", "/def:a.def", "/out:a.exe", "a.obj"}, f.path).exit_code, 0);
+        const std::string program = f.read("a.exe");
+        const std::size_t header = number(program, 0x3C), sections = header + 24 + number(program, header + 20, 2);
+        for (std::size_t at = sections; at < sections + 40 * number(program, header + 6, 2); at += 40)
+            if (program.compare(at, 7, std::string(".rdata\0", 7)) == 0) return program.substr(number(program, at + 20), number(program, at + 8));
+        return std::string("none");
+    };
+    CB_CHECK_EQ(constants("DESCRIPTION 'abc def'\nEXPORTS\n start\n"), std::string("abc def"));
+    CB_CHECK_EQ(constants("DESCRIPTION \"abc\"\n"), std::string("\"abc\""));
+    CB_CHECK_EQ(constants("DESCRIPTION abc def ; more\n"), std::string("abc def "));
+    CB_CHECK_EQ(constants("DESCRIPTION 'it''s' more\n"), std::string("it''s"));
+    CB_CHECK_EQ(constants("DESCRIPTION 'one'\nDESCRIPTION 'two'\n"), std::string("two"));
+    CB_CHECK_EQ(constants("DESCRIPTION\n"), std::string("none"));
+});
+
+// What LINK does and this one can't yet is refused.
+CB_TEST("front_link.options_that_are_not_done_are_errors", [] {
+    const Folder f("refused");
+    f.write("c.c", "int start(void) { return 3; }\n");
+    for (const char* const option : {"/merge:.rdata=.text", "/order:@list", "/stub:stub.exe"})
+        CB_CHECK(f.run({"/Zl", "c.c", "/link", "/entry:start", option}, 2).find("is not supported") != std::string::npos);
+    CB_CHECK(f.run({"/Zl", "c.c", "/link", "/entry:start", "/unknown"}).find("LNK4044") != std::string::npos);
+});
+
+CB_TEST("front_link.an_object_that_is_not_there_is_said_in_links_words", [] {
+    const Folder f("missing");
+    f.write("a.c", "int start(void) { return 0; }\n");
+    CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj", "/link", "/entry:start", "/subsystem:console"}, 2).find("LINK : error LNK1104: cannot open file \"nothere.obj\"") != std::string::npos);
+    CB_CHECK(f.run({"/Zl", "a.c", "nothere.obj"}, 2, Bits::Sixteen).find("LINK : fatal error L1093: nothere.obj : object file not found") != std::string::npos);
 });
