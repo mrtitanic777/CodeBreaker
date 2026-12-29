@@ -235,6 +235,13 @@ void Parser::pragma(const Pragma& p) {
                 if (c == 'p' && is_on(1) && !unit_.target.exact_floats && !unit_.target.is_16()) refused();
             }
         }
+    } else if (name == "auto_inline") {
+        options_.expands_by_itself = given.empty() || is_on(0);
+    } else if (name == "inline_recursion") {
+        options_.expands_recursion = !given.empty() && is_on(0);
+    } else if (name == "inline_depth") {
+        const bool is_given = !given.empty() && given[0].kind == TokenKind::Number;
+        options_.inline_depth = is_given ? static_cast<int>(std::min<std::uint64_t>(read_number(unit_, *given[0].text, p.at).integer, 255)) : FunctionDeclaration::Options{}.inline_depth;
     } else if (name == "aux") {
         parse_call_rules(p);
     } else if (name == "comment") {
@@ -270,7 +277,7 @@ void Parser::pragma(const Pragma& p) {
         unit_.diagnostics.warning(p.at, 4143, 1, "pragma 'same_seg' not supported; use __based allocation");
     } else {
         // Those of listings, and of how much is optimized, change nothing the program does.
-        static constexpr std::array<std::string_view, 15> kHarmless{"linesize", "page", "pagesize", "skip", "subtitle", "title", "hdrstop", "component", "auto_inline", "inline_depth", "inline_recursion", "loop_opt", "native_caller", "setlocale", "message"};
+        static constexpr std::array<std::string_view, 12> kHarmless{"linesize", "page", "pagesize", "skip", "subtitle", "title", "hdrstop", "component", "loop_opt", "native_caller", "setlocale", "message"};
         if (std::ranges::find(kHarmless, name) == kHarmless.end()) unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
     }
 }

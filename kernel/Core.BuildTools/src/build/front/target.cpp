@@ -1,6 +1,7 @@
 #include "build/front/target.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace cb::build::front {
 
@@ -96,21 +97,29 @@ void code_switch(Target& t, std::string_view letters) {
 
 // Nothing is optimized until a switch asks for it. For 16 bits that is any that names a way to optimize, but not beside /Od; for 32 bits /Og.
 // /Ox, /O1 and /O2 ask for it everywhere.
-// For 32 bits /O1 and /O2 are /Gy and /Gf as well, unless /Od comes behind them.
-void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, bool& is_for_linker) {
+// For 32 bits /O1 and /O2 are /Gy and /Gf as well, unless /Od comes behind them. Inline functions are expanded with /Ox, /O1 and /O2, for 16 bits
+// with any that optimizes, unless /Od comes behind them; what /Ob says holds wherever it stands.
+void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, bool& is_for_linker, std::optional<int>& inline_level) {
+    // (/Ob2, or among others: /Oxb2)
+    if (const std::size_t b = letters.find('b'); b != std::string_view::npos && b + 1 < letters.size() && letters[b + 1] >= '0' && letters[b + 1] <= '2') inline_level = letters[b + 1] - '0';
     if (letters == "1" || letters == "2") {
         is_for_linker = !t.is_16();
         t.favours_size = letters == "1";
         t.intrinsics = letters == "2";
         t.checks_stack = false;
         t.optimizes = true;
+        t.inline_level = 1;
     }
     for (const char c : letters) {
         if (c == 'g' && !t.is_16()) t.optimizes = true;
-        if (t.is_16() && !is_forbidden && std::string_view("acegilstwz").find(c) != std::string_view::npos) t.optimizes = true;
+        if (t.is_16() && !is_forbidden && std::string_view("acegilstwz").find(c) != std::string_view::npos) {
+            t.optimizes = true;
+            t.inline_level = 1;
+        }
         switch (c) {
         case 'd':
             t.optimizes = is_for_linker = false;
+            t.inline_level = 0;
             is_forbidden = true;
             break;
         case 'i': t.intrinsics = true; break;
@@ -122,6 +131,7 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, 
         case 'x':
             t.optimizes = t.intrinsics = true;
             t.checks_stack = false;
+            t.inline_level = 1;
             break;
         default: break;
         }
@@ -135,6 +145,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
     t.optimizes = false;
     bool is_forbidden = false;      // /Od was there
     bool is_for_linker = false;        // /O1 or /O2 was
+    std::optional<int> inline_level;    // /Ob was
     bool is_rebuild = false;        // /NF was: the functions of a module keep their order
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
@@ -147,7 +158,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         switch (word[1]) {
         case 'A': model_switch(t, rest); break;
         case 'G': code_switch(t, rest); break;
-        case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker); break;
+        case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker, inline_level); break;
         case 'N': is_rebuild |= rest == "F"; break;
         case 'F':
             if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
@@ -164,6 +175,7 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         }
     }
     if (is_for_linker && !is_rebuild) t.functions_apart = t.pools_texts = true;
+    t.inline_level = is_rebuild ? 0 : inline_level.value_or(t.inline_level);
     return t;
 }
 

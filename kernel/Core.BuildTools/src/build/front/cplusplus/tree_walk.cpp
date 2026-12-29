@@ -63,8 +63,6 @@ void for_each_part(Expression& e, const std::function<void(Expression*&)>& visit
     }
 }
 
-namespace {
-
 Expression* node_again(Arena& arena, const Expression* e) {
     const auto again = [&]<class T>(const T* node) -> Expression* { return arena.make<T>(*node); };
     switch (e->kind) {
@@ -101,8 +99,6 @@ Expression* node_again(Arena& arena, const Expression* e) {
     }
     return nullptr;
 }
-
-} // namespace
 
 Expression* copy_of(Arena& arena, const Expression* e) {
     if (e == nullptr) return nullptr;
