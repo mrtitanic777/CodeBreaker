@@ -590,7 +590,16 @@ private:
         return size == 1 ? n : make(Op::Mul, Type16::I32, n, f_.constant(Type16::I32, size));
     }
     // (64 KB further on, the segment is one more shifted left by a number the library's name has for its address)
-    Node* moved_huge(Node* pointer, Node* by) { return trees_.moved_huge(cast(pointer, Type16::Far), cast(by, Type16::I32), routine("__AHSHIFT")); }
+    Node* moved_huge(Node* pointer, Node* by) {
+        if (const auto step = trees_.small_step(*by)) return trees_.stepped_huge(cast(pointer, Type16::Far), *step, routine("__AHINCR"));
+        return trees_.moved_huge(cast(pointer, Type16::Far), cast(by, Type16::I32), routine("__AHSHIFT"));
+    }
+    // The huge pointer at the address moved; its new value, or the old one.
+    Node* huge_changed(Type16 type, bool is_volatile_place, Node* at, bool old_value, Node* by) {
+        const auto step = trees_.small_step(*by);
+        if (step && !is_volatile_place) return trees_.step_huge_at(at, type, *step, routine("__AHINCR"), old_value);
+        return changed(type, is_volatile_place, at, old_value, [&](Node* now) { return moved_huge(now, by); });
+    }
     // A floating number: 0 and 1 the 8087 has itself, any other is among the constants.
     Node* float_number(Type16 type, double v) {
         if (f_.floats != codegen16::FloatCode::Calls && (v == 1.0 || (v == 0.0 && !std::signbit(v)))) return f_.constant(type, static_cast<std::int32_t>(v));
@@ -1318,7 +1327,7 @@ private:
         const bool is_volatile_place = u->operand->type.qualifiers.is_volatile;
         if (is_huge(u->type.type)) {
             Node* const at = address(u->operand);
-            return changed(type, is_volatile_place, at, is_after && is_used, [&](Node* now) { return moved_huge(now, f_.constant(Type16::I32, adds ? by : -by)); });
+            return huge_changed(type, is_volatile_place, at, is_after && is_used, f_.constant(Type16::I32, adds ? by : -by));
         }
         if (codegen16::is_float(type)) return update(type, type, is_volatile_place, adds ? Op::Add : Op::Sub, address(u->operand), float_number(type, 1), is_after && is_used);
         return update(type, type, is_volatile_place, adds ? Op::Add : Op::Sub, address(u->operand), constant(word(), static_cast<std::uint64_t>(by)), is_after);
@@ -1432,7 +1441,7 @@ private:
             if (is_huge(p)) {
                 Node* by = huge_elements(a->value, p->to);
                 if (a->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? f_.constant(Type16::I32, -by->value) : make(Op::Negate, Type16::I32, by);
-                return changed(type, is_volatile_place, at, false, [&](Node* now) { return moved_huge(now, by); });
+                return huge_changed(type, is_volatile_place, at, false, by);
             }
             Node* const by = p == nullptr ? value(a->value) : is_near32(p) ? huge_elements(a->value, p->to) : elements(a->value, p->to);
             return update(type, type_of(a->worked_out_as), is_volatile_place, binary_of(a->op), at, by, false);

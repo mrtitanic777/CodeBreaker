@@ -267,6 +267,12 @@ private:
             effects(*e.a);
             return value(*e.b);
         case Op::Cast: return as(operand(*e.a), e.type);
+        case Op::HugeStep: {
+            Node* n = copy(e);
+            n->a = operand(*e.a);
+            if (n->a->op == Op::Constant) n->a = kept(n->a);
+            return kept(n);
+        }
         case Op::MakeFar: {
             Node* segment = operand(*e.a);
             Node* offset = operand(*e.b);
