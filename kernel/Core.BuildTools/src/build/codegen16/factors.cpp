@@ -107,9 +107,10 @@ private:
         return nullptr;
     }
 
-    // x * 6 / 3. (Not without a sign: there the product may have lost its upper bits, and x * 2 is another value.)
+    // x * 6 / 3. (Not where the product may have lost its upper bits, x * 2 being another value then: without a sign, or in the C of a rebuilt module,
+    // whose machine code did just that. An int's product has all of its bits in C.)
     Node* quotient() {
-        if (type_ != Type::I16 || !is_constant(e_.b) || e_.b->value < 2 || e_.a->op != Op::Mul || e_.a->type != type_) return nullptr;
+        if (f_.shortest || type_ != Type::I16 || !is_constant(e_.b) || e_.b->value < 2 || e_.a->op != Op::Mul || e_.a->type != type_) return nullptr;
         const auto a = product_in(e_.a);
         return a && a->by % e_.b->value == 0 ? multiplied(a->of, a->by / e_.b->value) : nullptr;
     }

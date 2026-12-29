@@ -755,6 +755,9 @@ private:
         return same_tree(a, b) && !has_effect(a) && !changes(changes, a);
     }
 
+    // Whether C has it that no int is too large for its bits. (The C of a rebuilt module is what machine code did: there -(-32768) is -32768.)
+    bool int_never_overflows() const { return !f_.shortest; }
+
     Node* comparison(Node* e) {
         if (is_constant(e->a) && !is_constant(e->b)) {
             std::swap(e->a, e->b);
@@ -766,7 +769,7 @@ private:
         const bool of_words = is_word(type) && is_word(e->b->type);
         if (of_words && !is_constant(e->b) && is_same_value(*e->a, *e->b))
             return f_.constant(e->type, e->relation == Relation::Equal || e->relation == Relation::LessEqual || e->relation == Relation::GreaterEqual);
-        if (of_words && (equality || is_signed(type)) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
+        if (of_words && (equality || (is_signed(type) && int_never_overflows())) && e->a->op == Op::Negate && e->b->op == Op::Negate) {   // -a < -b: b < a
             e->a = convert(e->a->a, type);   // (what is negated may be unsigned, the comparison not)
             e->b = convert(e->b->a, e->b->type);
             e->relation = swapped(e->relation);
@@ -774,7 +777,7 @@ private:
         }
         if (!is_constant(e->b)) return e;
         std::int32_t v = e->b->value;
-        if (of_words && (equality || (is_signed(type) && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
+        if (of_words && (equality || (is_signed(type) && int_never_overflows() && v != as_type(0x8000, Type::I16))) && e->a->op == Op::Negate) {   // -a < 5: a > -5
             e->a = convert(e->a->a, type);
             e->b = f_.constant(e->b->type, as_type(-v, e->b->type));
             e->relation = swapped(e->relation);
@@ -982,7 +985,7 @@ private:
         case Op::Mod: {
             if (v == 1 && e->op == Op::Div) return e->a;
             if (e->op == Op::Mod) e->b = positive_divisor(e->b);
-            if (e->op == Op::Div && e->type == Type::I16 && e->a->op == Op::Negate && e->a->type == e->type && v > 2 && !std::has_single_bit(static_cast<std::uint32_t>(v))) {   // -x / 7
+            if (int_never_overflows() && e->op == Op::Div && e->type == Type::I16 && e->a->op == Op::Negate && e->a->type == e->type && v > 2 && !std::has_single_bit(static_cast<std::uint32_t>(v))) {   // -x / 7
                 e->a = e->a->a;
                 e->b = f_.constant(e->type, -v);
                 return e;
