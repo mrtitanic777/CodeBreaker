@@ -38,12 +38,15 @@ void ask_at_the_bottom(Function& f) {
         while (back + 1 < body.size() && !(body[back].kind == Step::Kind::Jump && body[back].label == label && is_label(body[back + 1], question.label))) ++back;
         if (back + 1 >= body.size() || back == top + 2) continue;   // (one with nothing in it stays as it is)
         const int inside = f.labels++;
+        const int asked_at = body[back].line, line = body[top].line;
         body[top] = made(Step::Kind::Jump, label);
+        body[top].line = line;
         body[top + 1] = made(Step::Kind::Label, inside);
         body[back] = made(Step::Kind::Label, label);
         Step again = question;
         again.label = inside;
         again.when = !question.when;
+        again.line = asked_at;
         body.insert(body.begin() + static_cast<std::ptrdiff_t>(back) + 1, std::move(again));
     }
 }

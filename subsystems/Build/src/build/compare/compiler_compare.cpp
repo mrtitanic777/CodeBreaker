@@ -4,6 +4,7 @@
 #include <chrono>
 #include <format>
 
+#include "build/own_compiler.hpp"
 #include "build/tools.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
@@ -194,16 +195,24 @@ std::vector<std::string> switches_of(std::string_view source, std::string_view f
     return out;
 }
 
-Compiled compile_ours(const stdfs::path& folder, std::string_view source_name, std::string_view switches, Lane::Bits bits) {
-    const bool is_32 = bits == Lane::Bits::ThirtyTwo;
+Compiled compile_ours(const stdfs::path& folder, std::string_view source_name, std::string_view switches, const Lane& lane) {
+    const bool is_32 = lane.is_32();
     const fs::ScopedTempDir work("cbcc");
     copy_sources(folder, source_name, work.path());
+    Compiled out{std::string(switches), {}, {}};
+    if (lane.own_front) {
+        std::vector<std::string> own{"/c", "/Zl", "/Foo.obj", std::string(source_name)};
+        for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
+        const tools::Run run = tools::compile_c(is_32 ? tools::Bits::ThirtyTwo : tools::Bits::Sixteen, own, work.path());
+        if (run.exit_code == 0) out.functions = functions_of(fs::read_file(work.path() / "o.obj"), lane.bits);
+        else out.refused = first_error(run.out);
+        return out;
+    }
     std::vector<std::string> args = is_32 ? toolchain::compiler_arguments_32(switches) : toolchain::compiler_arguments(switches);
     args.push_back("-fo=o.obj");
     args.emplace_back(source_name);
     const tools::Run run = tools::compile(is_32 ? tools::Compiler::I386 : tools::Compiler::I86, args, work.path());
-    Compiled out{std::string(switches), {}, {}};
-    if (run.exit_code == 0) out.functions = functions_of(fs::read_file(work.path() / "o.obj"), bits);
+    if (run.exit_code == 0) out.functions = functions_of(fs::read_file(work.path() / "o.obj"), lane.bits);
     else out.refused = first_error(run.out + run.err);
     return out;
 }
@@ -244,7 +253,7 @@ std::vector<Row> compare_folder(const stdfs::path& folder, std::size_t jobs, con
         const std::string name = fs::to_text(files[i].filename());
         for (const Compiled& expected : parse_expected(fs::read_text(lane.record_of(files[i])))) {
             if (!expected.refused.empty()) continue;
-            const Compiled ours = compile_ours(folder, name, expected.switches, lane.bits);
+            const Compiled ours = compile_ours(folder, name, expected.switches, lane);
             for (const auto& [function, code] : expected.functions) {
                 Row row{name, expected.switches, function, code, std::nullopt, ours.refused, false};
                 if (const FunctionCode* made = ours.functions.find(function)) {

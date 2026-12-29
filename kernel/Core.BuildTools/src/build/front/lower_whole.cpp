@@ -660,11 +660,15 @@ private:
         InPlaceCode& code = out_->assembled.emplace_back();
         code.bytes = made.bytes;
         for (const AssembledCode::Label& l : made.labels) code.labels.push_back({l.at, label_of(l.label)});
+        code.writes = made.writes;
         for (const AssembledCode::Patch& p : made.patches) {
             using Kind = AssembledCode::Patch::Kind;
             InPlaceCode::Patch& x = code.patches.emplace_back();
             x.at = p.at;
             x.plus = p.plus;
+            x.size = p.size == 1 ? 1 : 4;
+            x.modrm = p.modrm;
+            x.shortens = p.shortens;
             switch (p.kind) {
             case Kind::Address: case Kind::Relative: x.symbol = symbol({Symbol::Kind::Declaration, p.declaration, nullptr, nullptr}); break;
             case Kind::Import: x.symbol = symbol({Symbol::Kind::Import, p.declaration, nullptr, nullptr}); break;

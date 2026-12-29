@@ -49,6 +49,7 @@ public:
 
 std::optional<codegen16::Relation> relation_of(BinaryOperator op);
 
-Lowered lower(Unit& unit, const FunctionDeclaration& function);
+// `may_be_quick`: a function that is not to be optimized is for the generator for those (codegen16/quick.hpp), else it is made as any other.
+Lowered lower(Unit& unit, const FunctionDeclaration& function, bool may_be_quick = true);
 
 }  // namespace cb::build::front

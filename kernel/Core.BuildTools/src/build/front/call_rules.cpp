@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <stdexcept>
 
 #include "build/front/literals.hpp"
 #include "build/front/parser.hpp"
@@ -28,34 +27,33 @@ std::optional<RegisterSet> RegisterSet::named(std::string_view name, bool is_16)
     return word[1] == 'l' ? lower_byte(static_cast<int>(r)) : upper_byte(static_cast<int>(r));
 }
 
-std::optional<RegisterPlaces> place_in_registers(RegisterSet set, int size) {
+std::optional<RegisterPlaces> place_in_registers(RegisterSet set, int size, bool is_pointer, RegisterSet& used) {
     using R = RegisterSet;
-    std::vector<int> words;     // general ones, then segments
-    int segments = 0;
-    for (int r = 0; r <= R::kDS; ++r) {
-        if (!set.has(R::whole(r))) continue;
-        words.push_back(r);
-        segments += r >= R::kES ? 1 : 0;
-    }
-    const auto unclear = [] { return std::invalid_argument("registers that leave a choice"); };
+    std::vector<RegisterPlaces> choices;
     if (size == 1) {
-        // (one of a whole word is in its lower half)
-        std::optional<RegisterPlaces> found;
-        for (int r = 0; r <= R::kBX; ++r) {
-            if (!set.touches(r)) continue;
-            if (found) throw unclear();
-            found = RegisterPlaces{{r}, !set.has(R::lower_byte(r))};
-        }
-        return found;
+        for (const int r : {R::kAX, R::kDX, R::kBX, R::kCX})
+            for (const bool upper : {false, true}) choices.push_back({{r}, upper});
+    } else if (size == 2) {
+        for (const int r : {R::kAX, R::kDX, R::kBX, R::kCX, R::kSI, R::kDI, R::kES, R::kDS}) choices.push_back({{r}, false});
+    } else if (size == 4) {
+        constexpr std::array<std::array<int, 2>, 15> kPairs{{      // the high one first
+            {R::kDX, R::kAX}, {R::kCX, R::kBX}, {R::kCX, R::kAX}, {R::kCX, R::kSI}, {R::kDX, R::kBX}, {R::kDI, R::kAX}, {R::kCX, R::kDI}, {R::kDX, R::kSI},
+            {R::kDI, R::kBX}, {R::kSI, R::kAX}, {R::kCX, R::kDX}, {R::kDX, R::kDI}, {R::kDI, R::kSI}, {R::kSI, R::kBX}, {R::kBX, R::kAX}}};
+        for (const auto& [high, low] : kPairs) choices.push_back({{low, high}, false});
+        if (is_pointer)
+            for (const int segment : {R::kDS, R::kES})
+                for (const int r : {R::kCX, R::kDX, R::kDI, R::kSI, R::kBX, R::kAX}) choices.push_back({{r, segment}, false});
+    } else if (size == 8) {
+        choices.push_back({{R::kDX, R::kCX, R::kBX, R::kAX}, false});
     }
-    if (size == 2) {
-        if (words.size() > 1) throw unclear();
-        return words.empty() ? std::nullopt : std::optional(RegisterPlaces{words});
+    for (RegisterPlaces& c : choices) {
+        RegisterSet wanted;
+        for (const int r : c.words) wanted.add(size != 1 ? R::whole(r) : c.upper_half ? R::upper_byte(r) : R::lower_byte(r));
+        if (wanted.touches(used) || !set.has(wanted)) continue;
+        used.add(wanted);
+        return std::move(c);
     }
-    if (size != 4 || words.size() < 2) return std::nullopt;
-    if (words.size() > 2) throw unclear();
-    if (segments == 1 || words == std::vector{R::kAX, R::kDX}) return RegisterPlaces{words};
-    throw unclear();
+    return std::nullopt;
 }
 
 RegisterSet CallRules::all_changes() const {
@@ -178,7 +176,9 @@ void Parser::parse_call_rules(const Pragma& p) {
             while (is(Mark::LeftBracket) && !is_wrong) rules.arguments->push_back(set());
         } else if (accept_word("value")) {
             if (!is(Mark::LeftBracket)) return refuse();
-            rules.result = set();
+            // (a floating result is on the 8087's stack in any case)
+            if (i + 2 < end && p.tokens[i + 1].kind == TokenKind::Number && *p.tokens[i + 1].text == "8087" && p.tokens[i + 2].is(Mark::RightBracket)) i += 3;
+            else rules.result = set();
         } else if (accept_word("modify")) {
             rules.changes_exactly = accept_word("exact");
             if (!is(Mark::LeftBracket)) return refuse();

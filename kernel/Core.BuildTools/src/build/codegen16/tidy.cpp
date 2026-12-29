@@ -129,16 +129,20 @@ private:
         for (int& v : registers_) v = next_++;
     }
     // Where a label is, AX is known by one name only: the first variable in memory it was stored to, else the register it was copied to.
+    bool has_more_names() const { return first_store_ && first_store_->value == registers_[AX] && registers_[AX] != settled_; }
     void keep_one_name() {
-        if (first_store_ && first_store_->value == registers_[AX] && registers_[AX] != settled_) {
-            const int v = registers_[AX];
-            for (const Reg r : {SI, DI})
-                if (registers_[r] == v) registers_[r] = next_++;
-            std::erase_if(places_, [&](const Held& h) { return h.value == v && !same(h.place, first_store_->place); });
-        }
+        const int v = registers_[AX];
+        for (const Reg r : {SI, DI})
+            if (registers_[r] == v) registers_[r] = next_++;
+        std::erase_if(places_, [&](const Held& h) { return h.value == v && !same(h.place, first_store_->place); });
     }
     static bool same_values(const Place& a, const Place& b) { return same(a, b) && a.size == b.size; }
     void leave_for(int label) {
+        if (!takes_ways(label)) return;
+        if (!has_more_names()) {
+            add_way(label);
+            return;
+        }
         const Registers registers = registers_;
         const std::vector<Held> places = places_;
         keep_one_name();
@@ -146,9 +150,9 @@ private:
         registers_ = registers;
         places_ = places;
     }
+    bool takes_ways(int label) const { return reached_ && !ways_[static_cast<std::size_t>(label)].is_known; }
     void add_way(int label) {
         Ways& to = ways_[static_cast<std::size_t>(label)];
-        if (!reached_ || to.is_known) return;
         if (!to.met) {
             to.met = true;
             to.registers = registers_;
@@ -637,8 +641,7 @@ void share_number(Body& body, const std::vector<int>& place) {
             }
         }
         if (last == i || (halves > 0 && halves < 4 && others < 2)) continue;
-        const Liveness live(code, body.labels, kFirstVirtual);
-        if ((!in_place && live.after(last, AX)) || live.after(i, FLAGS) || (in_place && live.after(last, FLAGS))) continue;
+        if ((!in_place && is_wanted_after(code, last, AX)) || is_wanted_after(code, i, FLAGS) || (in_place && is_wanted_after(code, last, FLAGS))) continue;
         for (std::size_t k = i; k <= last; ++k) {
             if (stores(code[k]) && code[k].size == size && code[k].b.value == number) code[k].b = ax;
             else if (size == 2 && code[k].op == Mop::Push && code[k].a.is_constant() && code[k].a.value == number) code[k].a = ax;
@@ -696,7 +699,7 @@ void use_known_numbers(Body& body) {
             if (number)
                 if (const Reg r = holds(number->value); r != kNoReg) *number = in(r);
         }
-        if (ins.op == Mop::Sub && ins.size == 2 && word(ins.a) && ins.a == ins.b && std::ranges::find(known, std::pair{ins.a.reg, 0}) != known.end() && !Liveness(code, body.labels, kFirstVirtual).after(i, FLAGS)) {
+        if (ins.op == Mop::Sub && ins.size == 2 && word(ins.a) && ins.a == ins.b && std::ranges::find(known, std::pair{ins.a.reg, 0}) != known.end() && !is_wanted_after(code, i, FLAGS)) {
             code.erase(code.begin() + static_cast<std::ptrdiff_t>(i--));   // (it is 0 already)
             continue;
         }
@@ -1036,7 +1039,7 @@ void address_from_original(Body& body) {
             if (before.op == Mop::Mov && before.size == 2 && before.a == in(r) && before.b.is_register() && (kPointers & bit(before.b.reg))) {
                 const Reg from = before.b.reg;
                 const bool changed = std::any_of(code.begin() + static_cast<std::ptrdiff_t>(k) + 1, code.begin() + static_cast<std::ptrdiff_t>(i), [&](const Ins& x) {
-                    const std::vector<Reg> written = effects_of(x).writes;
+                    const Registers written = effects_of(x).writes;
                     return std::find(written.begin(), written.end(), from) != written.end();
                 });
                 if (!changed) {
@@ -1326,7 +1329,7 @@ void place_clears(std::vector<Ins>& code) {
             continue;
         }
         if (!clears(code[i]) || load.op != Mop::Mov || !low_only(load) || load.a.reg != code[i].a.reg || !load.b.is_memory() || load.b.base == kNoReg) continue;
-        const std::vector<Reg> given = effects_of(code[i - 1]).writes;
+        const Registers given = effects_of(code[i - 1]).writes;
         const auto gives = [&](Reg r) { return r != kNoReg && std::ranges::find(given, r) != given.end(); };
         if (load.b.index != kNoReg || code[i - 1].op == Mop::Enter || (!gives(load.b.base) && !gives(load.b.index))) std::swap(code[i], code[i + 1]);
     }
@@ -1733,7 +1736,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         ins.even_table = ins.op == Mop::JumpTable && !f.favour_size;
         const bool aligned = !f.favour_size && (ins.op == Mop::Return || ins.op == Mop::Jump) && i + 1 < code.size();
         if (ins.op == Mop::Return) {
+            const std::size_t first_out = out.size();
+            if (f.end_line != 0) ins.line = static_cast<std::uint16_t>(f.end_line);
             after(out, ins);
+            if (first_out < out.size()) out[first_out].line = ins.line;
         } else {
             for (Operand* o : {&ins.a, &ins.b})
                 if (o->is_memory() && o->local >= 0) {
@@ -1763,10 +1769,12 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
             if (code[i - 1].op == Mop::Mov && code[i - 1].a == in(BP) && load.at_entry && is_number && number.size == 2 && number.a.is_register() && number.a != load.a) std::swap(code[i], code[i + 1]);
         }
     place_clears(code);
-    fill_gaps(code, body.labels);
+    fill_gaps(code);
 }
 
 void count_with_loop(Body& body) {
+    const auto may_count = [](const Ins& ins, const Ins& next) { return ins.op == Mop::Dec && ins.a == in(CX) && next.op == Mop::JumpIf; };
+    if (std::ranges::adjacent_find(body.code, may_count) == body.code.end()) return;
     const Liveness live(body.code, body.labels, kFirstVirtual);
     std::vector<int> before;   // the labels up to here
     std::vector<Ins> out;

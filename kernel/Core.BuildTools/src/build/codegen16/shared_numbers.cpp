@@ -14,7 +14,7 @@ namespace cb::build::codegen16 {
 
 namespace {
 
-bool among(const std::vector<Reg>& some, Reg r) { return std::ranges::find(some, r) != some.end(); }
+bool among(const Registers& some, Reg r) { return std::ranges::find(some, r) != some.end(); }
 // Where another instruction may come to, or where registers are used that are not told of one by one.
 bool ends_block(const Ins& ins) {
     return ins.op == Mop::Label || ins.op == Mop::Jump || ins.op == Mop::JumpIf || ins.op == Mop::JumpTable || ins.op == Mop::Return || ins.op == Mop::Call ||
@@ -81,25 +81,24 @@ public:
     Sharer(Body& body, int processor) : code_(body.code), labels_(body.labels), processor_(processor) {}
 
     void run() {
-        std::optional<Liveness> known;   // (worked out anew when the code has changed: a function may have hundreds of numbers)
         std::array<std::optional<UpperHalves>, 4> upper;
         for (std::size_t i = 0; i < code_.size(); ++i) {
             const Operand* const n = code_[i].size >= 2 ? number_of(code_[i]) : nullptr;
             if (!n) continue;
             const Operand number = *n;
-            if (!known) known.emplace(code_, labels_, kFirstVirtual);
-            const Liveness& live = *known;
-            const bool flags_free = !live.after(i, FLAGS) || among(effects_of(code_[i]).writes, FLAGS);
+            const bool flags_free = among(effects_of(code_[i]).writes, FLAGS) || !is_wanted_after(code_, i, FLAGS);
             const bool clears = number.is_constant() && number.value == 0 && flags_free;
             Shared best;
             for (const Reg r : {AX, DX, CX, BX}) {
-                if (live.after(i, r)) continue;
+                std::optional<bool> wanted;
                 for (const int size : {2, 4}) {
                     if (size < code_[i].size) continue;
                     if (size == 4 && (processor_ < 3 || !number.is_constant())) continue;
                     Shared s = from(i, r, size, number);
                     s.saved -= size == 4 ? (clears ? 3 : 6) : clears ? 2 : 3;
                     if (s.saved <= best.saved) continue;
+                    if (!wanted) wanted = is_wanted_after(code_, i, r);
+                    if (*wanted) break;
                     if (size == 4) {
                         std::optional<UpperHalves>& half = upper[r];
                         if (!half) half.emplace(code_, labels_, r);
@@ -117,7 +116,6 @@ public:
             load.b = clears ? in(best.reg) : best.size == 2 ? as_word(number) : number;
             code_.insert(code_.begin() + static_cast<std::ptrdiff_t>(i), std::move(load));
             ++i;
-            known.reset();
             upper = {};
         }
     }

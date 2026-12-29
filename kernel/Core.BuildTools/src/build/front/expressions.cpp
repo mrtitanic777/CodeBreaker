@@ -561,7 +561,11 @@ Expression* Expressions::folded(BinaryExpression* e) {
         }
         case BinaryOperator::ShiftLeft: case BinaryOperator::ShiftRight: {
             const std::uint32_t bits = unit_.types.size_of(of) * 8;
-            if (b >= bits) return e;        // (what the machine makes of it)
+            if (b >= bits) {        // (measured: Visual C++ 1.52c takes the count of a long by its lowest five bits)
+                if (bits == 64) return e;
+                if (unit_.target.is_16() && (b & 31) < bits) return integer(type, e->op == BinaryOperator::ShiftLeft ? a << (b & 31) : is_unsigned ? a >> (b & 31) : static_cast<std::uint64_t>(sa >> (b & 31)), e->at);
+                return integer(type, e->op == BinaryOperator::ShiftRight && !is_unsigned && sa < 0 ? ~std::uint64_t{0} : 0, e->at);
+            }
             if (e->op == BinaryOperator::ShiftLeft) return integer(type, a << b, e->at);
             return integer(type, is_unsigned ? a >> b : static_cast<std::uint64_t>(sa >> b), e->at);
         }
