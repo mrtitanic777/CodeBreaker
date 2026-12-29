@@ -2124,6 +2124,40 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
     return named;
 }
 
+std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& ne, const std::set<SegOff>& at) {
+    std::map<SegOff, std::set<SegOff>> out;
+    std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
+    for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
+    const ByteView file = ne.data();
+    for (const formats::ne::Segment& s : ne.segments()) {
+        const auto own = starts.find(s.index);
+        if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
+        std::map<std::int64_t, std::uint32_t> selectors;   // (where a segment's selector alone is written: a fix-up's place is told as two bytes before)
+        for (const formats::ne::InternalPlace& p : ne.internal_places(s))
+            if (p.source == 2) selectors[static_cast<std::int64_t>(p.site) + 2] = p.segment;
+        if (selectors.empty()) continue;
+        const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
+        const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
+        const Code16 code(Bytes(bytes.begin(), bytes.end()));
+        std::vector<std::uint32_t>& offs = own->second;
+        std::sort(offs.begin(), offs.end());
+        for (std::size_t k = 0; k < offs.size(); ++k) {
+            const std::vector<Insn> ins = code.decode(offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true);
+            const auto number = [](const Insn& i) { return eq_any(i.mn, {"mov", "push"}) && !i.operands.empty() && i.operands.back().kind == OperandKind::Immediate; };
+            for (std::size_t q = 0; q < ins.size(); ++q) {
+                const auto selector = number(ins[q]) ? selectors.find(ins[q].end() - 2) : selectors.end();
+                if (selector == selectors.end()) continue;
+                for (const std::size_t beside : {q - 1, q + 1}) {
+                    if (beside >= ins.size() || !number(ins[beside]) || selectors.contains(ins[beside].end() - 2)) continue;
+                    const SegOff place{selector->second, static_cast<std::uint32_t>(ins[beside].operands.back().imm & 0xFFFF)};
+                    if (place.off != 0 && at.contains(place)) out[SegOff{s.index, offs[k]}].insert(place);
+                }
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<FaultRange> fault_ranges(const formats::ne::Module& ne) {
     std::vector<FaultRange> out;
     std::optional<std::uint32_t> ordinal;

@@ -537,6 +537,8 @@ NearCodeTables near_code_tables(const formats::ne::Module& module, const std::se
 // The functions the code of their own segment gives by their offset as a number (`push 973Ah`, a routine to call for each object: GDI's 1:9710), and that
 // nothing calls, jumps to, exports or has a fix-up of: that number is the only way to them.
 std::set<SegOff> named_by_number(const formats::ne::Module& module, const std::set<SegOff>& starts);
+// {a function: the functions of `starts` it names by an offset beside a segment's selector (`mov ax, 6642h / mov dx, seg 1`)}: a far pointer in two moves.
+std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& module, const std::set<SegOff>& starts);
 // The places of its code where a module of Windows 95 takes a fault itself: KERNEL looks a faulting address up in the table the module exports as __GP
 // (rows of a selector, two offsets and the place to go on at) before it ends the program.
 struct FaultRange {

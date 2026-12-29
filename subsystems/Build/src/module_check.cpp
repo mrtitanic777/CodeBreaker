@@ -524,7 +524,41 @@ std::string name_function_numbers(std::string_view text,
             return std::format("({})({})(void __far *)&{}", where.second ? "WORD" : "uint2", where.second ? "DWORD" : "uint4", *f);
         });
     }
-    return out;
+    // ... and one stored beside the segment, set before that in the branches of an if (DEFRAG's sub_3_48DE: `in_AX = 0x6888;` or `in_AX = 0x6642;`, then
+    // `*(WORD *)0x826 = in_AX;` and the segment in the word after it. sub_1_6642 stood elsewhere, and the folders of the disk were written by other code)
+    if (out.find(">> 16));") == std::string::npos) return out;
+    std::vector<std::string> lines;
+    for (std::string_view l : text::split(out, '\n')) lines.emplace_back(l);
+    static const Regex stores_segment(" = \\(\\((uint2|WORD)\\)\\(\\((uint4|DWORD)\\)\\(void __far \\*\\)&(\\w+) >> 16\\)\\);$");
+    static const Regex stores_variable("^\\s*[^=;]*[^=;!<>\\s] = ([A-Za-z_]\\w*);$");
+    const auto names = [](std::string_view line, std::string_view variable) {
+        for (std::size_t at = line.find(variable); at != std::string_view::npos; at = line.find(variable, at + 1)) {
+            const std::size_t end = at + variable.size();
+            if ((at == 0 || !text::is_word(line[at - 1])) && (end == line.size() || !text::is_word(line[end]))) return true;
+        }
+        return false;
+    };
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto store = stores_variable.search(lines[i]);
+        if (!store) continue;
+        const std::string variable(store->group(1));
+        for (const std::size_t beside_it : {i + 1, i - 1}) {
+            if (beside_it >= lines.size()) continue;   // (before the first line too)
+            const auto selector = stores_segment.search(lines[beside_it]);
+            if (!selector) continue;
+            const std::string anchor(selector->group(3)), word_type(selector->group(1)), long_type(selector->group(2));
+            const Regex sets("^(\\s*" + variable + " = )" + number + ";$");
+            for (std::size_t j = i; j-- > 0;) {
+                if (const auto set = sets.search(lines[j])) {
+                    if (const auto f = function_at(anchor, set->group(2))) lines[j] = std::format("{}({})({})(void __far *)&{};", set->group(1), word_type, long_type, *f);
+                } else if (names(lines[j], variable)) {
+                    break;   // (what was set before this is for this)
+                }
+            }
+            break;
+        }
+    }
+    return text::join(lines, "\n");
 }
 
 void whole_file_image(const stdfs::path& original, const stdfs::path& image) {

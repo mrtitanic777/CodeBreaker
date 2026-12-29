@@ -243,7 +243,8 @@ std::string keep_parameter_block(std::string text);
 std::string name_near_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint16_t word, std::uint16_t offset)>& lookup);
 // A function's place left as a number where its segment is known, named (`lookup` as for name_segment_function_pointers): a variable set to it and passed beside the
 // segment (USER's INITAPP: `iVar2 = 0x100d; ... KERNEL_67(iVar2,((WORD)((DWORD)(void __far *)&F >> 16)),3,0,a1)`), the number beside a copy of its own CS
-// (`f(0x2293,unaff_CS)`), and one compared with a comparison of the segment next to it (`p->f_20 != 0x6ca0 || (p->f_22 != <segment>)`).
+// (`f(0x2293,unaff_CS)`), one compared with a comparison of the segment next to it (`p->f_20 != 0x6ca0 || (p->f_22 != <segment>)`), and a variable set to it and
+// stored beside the segment (DEFRAG's sub_3_48DE: `*(WORD *)0x826 = in_AX;`).
 std::string name_function_numbers(std::string_view text,
                                   const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
 // `WORD unaff_DS = codebreaker_ds();` (and SS) kept from the top of a function: read where it is used instead, as `((WORD)codebreaker_ds())`, unless
