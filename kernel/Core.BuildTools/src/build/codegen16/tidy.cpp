@@ -863,7 +863,9 @@ private:
         // (SI and DI, which calls keep, are loaded where the part of the code begins that uses them)
         if ((r == SI || r == DI) && (to + 1 >= code_.size() || (code_[to + 1].op != Mop::Label && !enters_loop(to + 1))))
             while (to > n && code_[to].op != Mop::Label && code_[to].op != Mop::JumpIf && (!code_[to].at_entry || !code_[to - 1].at_entry)) --to;
-        if (to > n && to + 1 < code_.size() && addresses_with(code_[to + 1], r) && (code_[to].op == Mop::Mov || clears(code_[to])) && !code_[to].at_entry) {
+        // (not before the number the memory is multiplied by)
+        const bool multiplied = to + 1 < code_.size() && (code_[to + 1].op == Mop::Imul || code_[to + 1].op == Mop::Mul);
+        if (to > n && to + 1 < code_.size() && !multiplied && addresses_with(code_[to + 1], r) && (code_[to].op == Mop::Mov || clears(code_[to])) && !code_[to].at_entry) {
             if (clears(code_[to]) && to > n + 1 && code_[to - 1].op == Mop::Mov && code_[to - 1].a == in(ES)) --to;   // (the segment stays beside it)
             --to;
         }
