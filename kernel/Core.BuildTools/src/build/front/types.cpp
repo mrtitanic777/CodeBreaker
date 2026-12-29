@@ -242,6 +242,8 @@ const ReferenceType* TypeTable::reference_to(QualifiedType to) {
     return known;
 }
 const MemberPointerType* TypeTable::member_pointer(const Type* of, QualifiedType to) {
+    // (Visual C++ 4.0 waits until it asks for the size of one)
+    if (const auto* c = as<ClassType>(of); c != nullptr && target_.version < 1000) c->declaration->inheritance_is_fixed |= c->declaration->is_being_defined;
     const MemberPointerType*& known = member_pointers_[{of, key(to)}];
     if (known == nullptr) known = arena_.make<MemberPointerType>(of, to);
     return known;
@@ -313,12 +315,14 @@ Layout TypeTable::layout_of(QualifiedType t) const {
     case TypeKind::MemberPointer: {
         const auto* m = static_cast<const MemberPointerType*>(t.type);
         const auto* c = as<ClassType>(m->of);
+        if (c != nullptr) c->declaration->inheritance_is_fixed |= c->declaration->is_being_defined;
         const Inheritance how = c != nullptr ? c->declaration->inheritance : Inheritance::Unspecified;
         // The words beside the address of a function; a member's offset is a word itself, and the first of those takes no more.
         const int more = how == Inheritance::Single ? 0 : how == Inheritance::Multiple ? 1 : how == Inheritance::Virtual ? 2 : 3;
         const int first = m->to->is_function() ? target_.code_pointer_size() : target_.int_size();
         const int beside = m->to->is_function() ? more : std::max(more - 1, 0);
-        return {static_cast<std::uint32_t>(first + beside * target_.int_size()), static_cast<std::uint32_t>(target_.int_size())};
+        const int size = first + beside * target_.int_size();
+        return {static_cast<std::uint32_t>(size), target_.is_16() ? 1u : size > 4 ? 8u : 4u};
     }
     case TypeKind::Array: {
         const auto* a = static_cast<const ArrayType*>(t.type);

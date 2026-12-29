@@ -658,7 +658,10 @@ private:
     void directives() {
         std::string text;
         for (const std::string& s : out_.libraries) text += "-defaultlib:" + s + " ";
-        for (const int s : out_.exports) text += "-export:" + out_.symbols[static_cast<std::size_t>(s)].name.substr(1) + " ";
+        for (const int s : out_.exports) {
+            const ObjectFile::Symbol& e = out_.symbols[static_cast<std::size_t>(s)];
+            text += "-export:" + e.name + (e.is_function ? " " : ",data ");
+        }
         for (const std::string& s : out_.linker_options) text += s + " ";
         if (text.empty()) return;
         const int in = section(".drectve", "", Section::Kind::Directives, 1, false);

@@ -68,6 +68,7 @@
 #include "build/x86link/fixups/toc.h"
 #include "build/x86link/debuginfo/dbgall.h"
 #include "build/x86link/symbols/objpass1.h"
+#include "build/x86link/symbols/impexp.h"
 #include "build/x86link/fixups/obj2supp.h"
 #include "build/x86link/directives/cmdall.h"
 #include "build/x86link/fixups/reloc.h"
@@ -377,12 +378,14 @@ static void DoLink(Link& link,  const char *cmdline )
     ProcObjFiles(link); /* ObjPass1 */
     CheckErr(link);
     DoDefaultSystem(link);
+    MatchExports(link);
     if( link.LinkState & LS_LIBRARIES_ADDED ) {
         FindLibPaths(link);
         link.LinkState |= LS_SEARCHING_LIBRARIES;
         ResolveUndefined(link);
         link.LinkState &= ~LS_SEARCHING_LIBRARIES;
         link.LinkState |= LS_GENERATE_LIB_LIST;
+        MatchExports(link);
     }
     ProcLocalImports(link);
     DecideFormat(link);

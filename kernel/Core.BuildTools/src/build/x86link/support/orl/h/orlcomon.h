@@ -62,6 +62,7 @@ typedef struct {
     callback_export_fn  *export_fn;
     callback_deflib_fn  *deflib_fn;
     callback_entry_fn   *entry_fn;
+    callback_entry_fn   *include_fn;    /* CodeBreaker: -include:symbol */
     callback_scantab_fn *scantab_fn;
 } orl_note_callbacks;
 

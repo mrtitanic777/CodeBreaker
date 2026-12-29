@@ -105,9 +105,25 @@ CB_TEST("front_compile.the_command_line", [] {
     CB_CHECK_EQ(c.sources.size(), std::size_t{2});
     CB_CHECK(c.sources[0].language == Language::Cpp && c.sources[1].language == Language::C);
     CB_CHECK_EQ(c.object_of(c.sources[1]), std::string("out\\x.obj"));
-    CB_CHECK(c.linker_arguments == std::vector<std::string>{"/NOD"});
+    CB_CHECK(c.link.arguments == std::vector<std::string>{"/NOD"} && c.only_compiles);
+    CB_CHECK(c.link.arguments == std::vector<std::string>{"/NOD"});
     CB_CHECK(c.module.libraries == (std::vector<std::string>{"MLIBCE", "OLDNAMES.LIB"}));
     CB_CHECK(CommandLine::parse({"/Zl", "x.c"}, Machine::Bits16, read).module.libraries.empty());
+});
+
+// The variable CL stands before the arguments; what is linked keeps its order; the libraries follow the switches.
+CB_TEST("front_compile.the_command_line_of_a_link", [] {
+    const auto nothing = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+    const CommandLine c = CommandLine::parse({"b.c", "x.obj", "u.lib", "a.cpp", "p.def", "/Feprog", "/MTd", "/F", "8192", "/DA=2"}, Machine::Bits32, nothing, "/DA /W4");
+    CB_CHECK(c.definitions == (std::vector<std::string>{"_MT=1", "_DEBUG=1", "A=1", "A=2"}));
+    CB_CHECK_EQ(c.warning_level, 4);
+    CB_CHECK(!c.only_compiles && c.link.pieces.size() == 3 && c.link.pieces[1].path == "x.obj" && !c.link.pieces[1].source && c.link.pieces[2].source == std::size_t{1});
+    CB_CHECK(c.link.libraries == std::vector<std::string>{"u.lib"} && c.link.definitions == "p.def" && c.link.program == "prog" && c.link.stack == 8192);
+    CB_CHECK(c.module.libraries == (std::vector<std::string>{"LIBCMTD", "OLDNAMES"}));
+    const auto libraries = [&](const std::vector<std::string>& a) { return CommandLine::parse(a, Machine::Bits16, nothing).module.libraries; };
+    CB_CHECK(libraries({"/AM", "/FPi87", "a.c"}) == (std::vector<std::string>{"MLIBC7", "OLDNAMES.LIB"}));
+    CB_CHECK(libraries({"/AH", "/FPa", "a.c"}) == (std::vector<std::string>{"LLIBCA", "OLDNAMES.LIB"}));
+    CB_CHECK(libraries({"/MT", "a.c"}) == (std::vector<std::string>{"OLDNAMES.LIB", "LLIBCMT.LIB"}) && libraries({"/MD", "a.c"}).empty());
 });
 
 CB_TEST("front_compile.preprocesses_only", [] {
@@ -352,6 +368,19 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
 });
 
 // (measured with Visual C++ 1.52c, 2.0 and 4.0)
+// Exactly the switches of the compiler: 16 and 32 bits have their own.
+CB_TEST("front_compile.switches_of_each_machine", [] {
+    const auto taken = [](const std::string& s, Machine m) { return run({"/Zs", s, "a.c"}, {{"a.c", "int a;"}}, m).exit_code == 0; };
+    for (const char* s : {"/Zip1", "/Oxs", "/Ob2g", "/Op-", "/Ow", "/Zp2", "/vmb", "/nologo", "/W3", "/H", "/MD"}) CB_CHECK(taken(s, Machine::Bits16) == (std::string(s) != "/H") && taken(s, Machine::Bits32) == (std::string(s) != "/H"));
+    for (const char* s : {"/Gws", "/G2s", "/GEf", "/AMw", "/Oq-", "/FPi87", "/Lr", "/OV3", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits32) || std::string(s) == "/Zp8");
+    for (const char* s : {"/G5", "/GX", "/GR-", "/MTd", "/Gs4096", "/FAcs", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits16) && taken(s, Machine::Bits32));
+    for (const char* s : {"/Q", "/ZiZ7", "/Ox-", "/O3", "/G6", "/J-", "/Zz", "/nologox", "/Yz", "/Fz", "/wd4100"}) CB_CHECK(!taken(s, Machine::Bits16) && !taken(s, Machine::Bits32));
+    CB_CHECK(run({"/Zs", "/W7", "a.c"}, {{"a.c", "int a;"}}).out.find("D4014") != std::string::npos);
+    CB_CHECK(run({"/c", "/Foq.obj", "a.c", "b.c"}, {{"a.c", ""}, {"b.c", ""}}).out.find("D2036") != std::string::npos);
+    CB_CHECK(run({"/EP", "/u", "/DQ", "a.c"}, {{"a.c", "_MSC_VER Q __LINE__"}}).out.find("_MSC_VER 1 1") != std::string::npos);
+    CB_CHECK(run({"/EP", "/u", "/MT", "/D", "Q", "a.cpp"}, {{"a.cpp", "_MT Q __cplusplus"}}).out.find("_MT 1 1") != std::string::npos);
+});
+
 CB_TEST("front_compile.what_asks_for_optimization", [] {
     const auto optimizes = [](const char* o, Machine m) { return Target::of_switches(o, m).optimizes; };
     for (const char* o : {"", "/G2", "/Op", "/Od /Os", "/Os /Od", "/Ox /Od", "/Od /Oe"}) CB_CHECK(!optimizes(o, Machine::Bits16));

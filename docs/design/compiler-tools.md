@@ -129,6 +129,10 @@ x86cc took the same first step.
 `longjmp`); each module has tests in area `x86link`. The entry is `x86link::link(args, folder, environment)`, returning the exit code
 and `wlink`'s output. Linking from memory (inputs through a callback) and a typed error were designed and not built.
 
+**More than `wlink`, for objects of Microsoft's 32-bit compilers:** `-export:` directives with all they say (`name=internal,@ordinal,DATA`),
+`-include:`, objects for any processor (OLDNAMES.LIB), exports of a definition file that name a function as the source does, and `option rdata`,
+which keeps sections that are only read apart from the data that is written. Without them a link is what `wlink` makes.
+
 **Proof.** With `CB_WLINK_CAPTURE=<folder>` (`subsystems/Build/src/capture.cpp`) every `wlink` run saves its arguments, scripts, every
 object and library it reads, the environment it reads, and its messages, exit code and output, inputs kept once by content.
 

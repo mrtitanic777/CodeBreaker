@@ -134,26 +134,12 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
 
 namespace {
 
-std::vector<std::string> IncludeFolders(const tools::Environment& variables) {
-    std::vector<std::string> folders;
-    const auto given = variables.find("INCLUDE");
-    std::string_view rest = given == variables.end() ? std::string_view() : std::string_view(given->second);
-    while (!rest.empty()) {
-        const std::size_t end = std::min(rest.find(';'), rest.size());
-        if (end != 0) {
-            folders.emplace_back(rest.substr(0, end));
-        }
-        rest.remove_prefix(std::min(end + 1, rest.size()));
-    }
-    return folders;
-}
-
 CbStatus CompileWithOwn(tools::Bits bits, CbToolRun* run, const CbBodySource* bodies) {
     if (!IsRun(run) || bodies != nullptr || run->fileCount != 0 || run->wrote != nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
-        return tools::compile_c(bits, arguments, folder, IncludeFolders(variables));
+        return tools::compile_c(bits, arguments, folder, variables);
     });
 }
 

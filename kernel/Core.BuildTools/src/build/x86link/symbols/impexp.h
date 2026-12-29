@@ -53,6 +53,7 @@ typedef struct entry_export {
 extern ordinal_t        FindEntryOrdinal(Link& link,  addr_type, group_entry * );
 extern void             FreeExportList(Link& link);
 extern void             AddToExportList(Link& link,  entry_export * );
+extern void             MatchExports(Link& link);
 extern void             MSExportKeyword(Link& link,  const length_name *, const length_name *, unsigned, ordinal_t );
 extern void             MSImportKeyword(Link& link,  symbol *, const length_name *, const length_name *, ordinal_t );
 extern dll_sym_info     *AllocDLLInfo(Link& link);
