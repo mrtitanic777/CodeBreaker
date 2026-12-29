@@ -284,6 +284,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
 MachineCode finished(Body body, const Function& f, const std::vector<Local>& locals) {
     finish(body, f, locals);
     if (f.processor >= 3) join_pushes(body.code);
+    if (f.favour_size) count_with_loop(body.code);
     return encode(body.code, body.labels, f.processor);
 }
 

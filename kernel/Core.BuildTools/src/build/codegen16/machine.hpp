@@ -88,6 +88,7 @@ struct Ins {
     bool far_call = false;          // Call, CallThrough, Return
     bool push_cs = false;           // Call
     bool whole = false;             // a byte is written and the register's other half holds nothing (its old value is not needed)
+    bool counts_down = false;       // JumpIf not equal: takes 1 off CX first, and asks whether that is 0 (`loop`)
     bool lazy = false;              // a copy that is made as late as it can be
     bool at_once = false;           // 2 is added by one instruction, not by two inc
     bool of_variable = false;       // Cmp: what is compared is a variable in its register
@@ -108,6 +109,9 @@ struct Effects {
     bool reads_memory = false, writes_memory = false;
 };
 Effects effects_of(const Ins& ins);
+
+// `dec cx; jnz` back to where a loop begins is one instruction, a byte shorter. (The last step: nothing asks after it what is read and written.)
+void count_with_loop(std::vector<Ins>& code);
 
 // The code's bytes. Every register is the processor's own by now, and every memory operand's place is known.
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor);

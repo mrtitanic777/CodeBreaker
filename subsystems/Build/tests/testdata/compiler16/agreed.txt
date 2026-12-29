@@ -5935,6 +5935,7 @@ records.c	/AM /G2s /Oxs	ret4
 records.c	/AM /G2s /Oxs	lm4
 records.c	/AM /G2s /Oxs	la4
 records.c	/AM /G2s /Oxs	lop4
+records.c	/AM /G2s /Oxs	idx4
 records.c	/AM /G2s /Oxs	ll5
 records.c	/AM /G2s /Oxs	lg5
 records.c	/AM /G2s /Oxs	gl5
@@ -6152,6 +6153,7 @@ registers_in_loops.c	/AM /G2s /Oxs	d9
 registers_in_loops.c	/AM /G2s /Oxs	e1
 registers_in_loops.c	/AM /G2s /Oxs	f4
 registers_in_loops.c	/AM /G2s /Oxs	f5
+registers_in_loops.c	/AM /G2s /Oxs	f6
 registers_in_loops.c	/AM /G2s /Oxs	h1
 registers_in_loops.c	/AM /G2s /Oxs	h2
 registers_in_loops.c	/AM /G2s /Oxs	h3
@@ -6214,6 +6216,7 @@ registers_in_loops.c	/AS /G3s /Oxs	d9
 registers_in_loops.c	/AS /G3s /Oxs	e1
 registers_in_loops.c	/AS /G3s /Oxs	f4
 registers_in_loops.c	/AS /G3s /Oxs	f5
+registers_in_loops.c	/AS /G3s /Oxs	f6
 registers_in_loops.c	/AS /G3s /Oxs	h1
 registers_in_loops.c	/AS /G3s /Oxs	h2
 registers_in_loops.c	/AS /G3s /Oxs	h3
@@ -6233,6 +6236,10 @@ registers_in_order.c	/AM /G2s /Oxs	a4
 registers_in_order.c	/AM /G2s /Oxs	a6
 registers_in_order.c	/AM /G2s /Oxs	a7
 registers_in_order.c	/AM /G2s /Oxs	b1
+registers_in_order.c	/AM /G2s /Oxs	b3
+registers_in_order.c	/AM /G2s /Oxs	b4
+registers_in_order.c	/AM /G2s /Oxs	b5
+registers_in_order.c	/AM /G2s /Oxs	b6
 registers_in_order.c	/AM /G2s /Oxs	b7
 registers_in_order.c	/AM /G2s /Oxs	b8
 registers_in_order.c	/AM /G2s /Oxs	c2
