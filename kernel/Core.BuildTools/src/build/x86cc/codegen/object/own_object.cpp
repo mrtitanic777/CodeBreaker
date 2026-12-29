@@ -38,6 +38,19 @@ fix_class class_of( Fixup::Kind kind )
     }
 }
 
+// (the segment registers by their numbers, ES first: codegen16/machine.hpp)
+fp_patches patch_of( std::int32_t segment )
+{
+    switch( segment ) {
+    case Fixup::kWaits: return( FPP_WAIT );
+    case 8: return( FPP_ES );
+    case 9: return( FPP_CS );
+    case 10: return( FPP_SS );
+    case 11: return( FPP_DS );
+    default: return( FPP_NORMAL );
+    }
+}
+
 void put_label_fixup( BackRun& back, label_handle label, segment_id segid, const Fixup& f )
 {
     TellKeepLabel( back, label );
@@ -105,6 +118,10 @@ void write_own_code( BackRun& back, void* function, const MachineCode& code, con
     for( const Fixup& f : fixups ) {
         plain( f.at );
         SetUpObj( back, false );
+        if( f.kind == Fixup::Kind::Emulator ) {     // (its bytes stay as they are)
+            OutFPPatch( back, patch_of( f.plus ) );
+            continue;
+        }
         put_fixup( back, self, f, names );
         at += f.kind == Fixup::Kind::FarPointer ? 4 : 2;
     }

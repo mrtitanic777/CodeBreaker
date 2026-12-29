@@ -158,6 +158,32 @@ std::string stack_check(std::string_view name) {
     return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", far_code ? "_far" : "_near", name.substr(1), body);
 }
 
+// The distance of two huge pointers, in bytes: the segments' distance is one of 64 KB for each 1 shifted left by __AHSHIFT.
+constexpr std::string_view kHugeDistances[] = {"__aNahdiff", "__aFahdiff"};
+
+std::string huge_distance(std::string_view name) {
+    const bool far_code = name[3] == 'F';
+    const int at = far_code ? 6 : 4;
+    return std::format("extern int _cdecl _near _AHSHIFT;\nvoid __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        mov dx, [bp+{}]\n        sub dx, [bp+{}]\n        sbb bx, bx\n"
+                       "        mov cx, offset _AHSHIFT\n        jcxz shifted\n    next:\n        sar bx, 1\n        rcr dx, 1\n        loop next\n    shifted:\n"
+                       "        mov ax, [bp+{}]\n        sub ax, [bp+{}]\n        sbb dx, 0\n        pop bp\n        {} 8\n    }}\n}}\n",
+                       far_code ? "_far" : "_near", name.substr(1), at + 2, at + 6, at, at + 4, far_code ? "retf" : "ret");
+}
+
+// A floating value made a whole number of 4 bytes, towards 0: from the 8087's stack to DX:AX.
+constexpr std::string_view kFloatToLong[] = {"__aNftol", "__aFftol"};
+
+std::string float_to_long(std::string_view name) {
+    const bool far_code = name[3] == 'F';
+    return std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 12\n        fstcw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        or ah, 0Ch\n"
+                       "        mov [bp-4], ax\n        fldcw [bp-4]\n        fistp qword ptr [bp-12]\n        fldcw [bp-2]\n        fwait\n        mov ax, [bp-12]\n        mov dx, [bp-10]\n        mov sp, bp\n        pop bp\n"
+                       "        {}\n    }}\n}}\n",
+                       far_code ? "_far" : "_near", name.substr(1), far_code ? "retf" : "ret");
+}
+
+// Where a function leaves a float or a double that it gives back.
+constexpr std::string_view kFloatResult = "__fac";
+
 }  // namespace
 
 std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
@@ -171,6 +197,11 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
             if (externals.contains(std::string(name))) called.emplace(name);
         for (const std::string_view name : kWatcomRoutines)
             if (externals.contains(std::string(name))) called.emplace(name);
+        for (const std::string_view name : kHugeDistances)
+            if (externals.contains(std::string(name))) called.emplace(name);
+        for (const std::string_view name : kFloatToLong)
+            if (externals.contains(std::string(name))) called.emplace(name);
+        if (externals.contains(std::string(kFloatResult))) called.emplace(kFloatResult);
         for (const auto& [name, same] : kOtherNames)
             if (externals.contains(std::string(name))) called.emplace(name);
     }
@@ -184,6 +215,11 @@ std::string long_routines_source(const std::set<std::string>& names, bool far_co
         if (names.contains(std::string(name))) out += stack_check(name);
     for (const std::string_view name : kWatcomRoutines)
         if (names.contains(std::string(name))) out += watcom_routine(name, far_code);
+    for (const std::string_view name : kHugeDistances)
+        if (names.contains(std::string(name))) out += huge_distance(name);
+    for (const std::string_view name : kFloatToLong)
+        if (names.contains(std::string(name))) out += float_to_long(name);
+    if (names.contains(std::string(kFloatResult))) out += "double _near _fac;\n";
     for (std::size_t i = 0; i < codegen16::kLongRoutineNames.size(); ++i) {
         const std::string_view name = codegen16::kLongRoutineNames[i];
         if (names.contains(std::string(name))) out += routine(i, name);

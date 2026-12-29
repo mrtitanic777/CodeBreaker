@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "build/codegen16/floats.hpp"
+
 namespace cb::build::codegen16 {
 
 Condition condition_of(Relation r, bool with_sign) {
@@ -76,6 +78,17 @@ Effects effects_of(const Ins& ins) {
         write(ins.a);
         break;
     case Mop::Les: read(ins.b); write(ins.a); e.writes.push_back(ES); break;
+    case Mop::X87:
+        if (ins.a.is_memory()) {   // (written or read: it does not matter which)
+            read(ins.a);
+            write(ins.a);
+        }
+        if (ins.x87 == x87::kStatusInAx) e.writes.push_back(AX);
+        break;
+    case Mop::Lahf:
+        e.reads.push_back(FLAGS);
+        e.writes.push_back(AX);
+        break;
     case Mop::Lds: read(ins.b); write(ins.a); e.writes.push_back(DS); break;
     case Mop::InPlace: {
         // ES:DI: what is searched for its end; DS:SI: the other one. AX: 0
@@ -137,10 +150,12 @@ Effects effects_of(const Ins& ins) {
     case Mop::Xchg: change(ins.a); change(ins.b); break;
     case Mop::CallThrough: read(ins.a); [[fallthrough]];
     case Mop::Call:
-        for (const Reg r : {AX, CX, DX, BX})
+        for (const Reg r : {AX, CX, DX, BX, ES, SI, DI, DS})
             if (ins.takes & bit(r)) e.reads.push_back(r);
         for (const Reg r : {AX, CX, DX, BX, ES})
             if (r != ES || !ins.keeps_segment) e.writes.push_back(r);
+        for (const Reg r : {SI, DI})
+            if (ins.loses & bit(r)) e.writes.push_back(r);
         e.writes.push_back(FLAGS);
         e.reads_memory = e.writes_memory = true;
         break;
@@ -269,6 +284,22 @@ private:
         if (!o.is_memory() || o.segment == kNoReg) return;
         const Reg usual = o.base == BP ? SS : DS;
         if (o.segment != usual) byte(0x26 + 8 * (o.segment - ES));
+    }
+    // The 8087 waits for the last instruction by itself only from the 80287 on; an emulator needs the byte for its interrupt.
+    void floating(const Ins& ins) {
+        const bool waits = ins.x87 == x87::kWait;
+        if (ins.emulated) {
+            const Operand& o = ins.a;
+            const bool over = o.is_memory() && o.segment != kNoReg && o.segment != (o.base == BP ? SS : DS);
+            out_.fixups.push_back({static_cast<std::uint32_t>(here()), Fixup::Kind::Emulator, 0, waits ? Fixup::kWaits : over ? static_cast<std::int32_t>(o.segment) : 0});
+            if (waits) byte(0x90);
+        }
+        if (waits || ins.emulated || processor_ < 2) byte(0x9B);
+        if (waits) return;
+        prefix(ins.a);
+        byte(ins.x87 >> 8);
+        if (ins.a.is_memory()) operand(ins.x87 & 7, ins.a, ins);
+        else byte(ins.x87);
     }
     // The ModRM byte and what follows it: the register field and the operand.
     void operand(int field, const Operand& o, const Ins& ins) {
@@ -471,6 +502,7 @@ private:
                 }
             } else if (ins.a.is_register()) {
                 if (is_segment(ins.a.reg)) byte(0x06 + 8 * (ins.a.reg - ES));
+                else if (ins.a.reg == FLAGS) byte(0x9C);
                 else byte(0x50 + ins.a.reg);
             } else {
                 byte(0xFF);
@@ -494,6 +526,15 @@ private:
             }
             break;
         case Mop::Call:
+            if (ins.code) {
+                const auto from = static_cast<std::uint32_t>(here());
+                for (Fixup f : ins.code->fixups) {
+                    f.at += from;
+                    out_.fixups.push_back(f);
+                }
+                out_.bytes.insert(out_.bytes.end(), ins.code->bytes.begin(), ins.code->bytes.end());
+                break;
+            }
             if (ins.push_cs) byte(0x0E);
             if (ins.far_call && !ins.push_cs) {
                 byte(0x9A);
@@ -582,6 +623,8 @@ private:
             byte(0xF2);
             byte(0xAE);
             break;
+        case Mop::X87: floating(ins); break;
+        case Mop::Lahf: byte(0x9F); break;
         case Mop::Nothing: byte(0x90); break;
         case Mop::Align:
             if (here() & 1) byte(0x90);
@@ -623,10 +666,10 @@ std::string text_of(const Operand& o) {
 MachineCode encode(const std::vector<Ins>& code, int labels, int processor) { return Encoder(code, labels, processor).run(); }
 
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr std::array<std::string_view, 52> kNames{
+    static constexpr std::array<std::string_view, 54> kNames{
         "mov", "add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "test", "inc", "dec", "neg", "not", "mul", "imul", "div", "idiv", "imulby",
         "shl", "shr", "sar", "rcl", "rcr", "cbw", "cwd", "movsx", "cdq", "cmc", "push", "pop", "lea", "les", "xchg", "call", "callthrough", "jump", "jumpif", "jumptable",
-        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "nothing", "align"};
+        "label", "return", "enter", "leave", "movs", "repmovs", "stos", "repstos", "repnescas", "lds", "inplace", "x87", "lahf", "nothing", "align"};
     std::string out;
     for (const Ins& ins : code) {
         out += kNames[static_cast<std::size_t>(ins.op)];

@@ -15,15 +15,6 @@ inline constexpr SymbolId kThisFunction = 0xFFFFFFFF;
 // The routines of long_routines.hpp: this and their place in the table.
 inline constexpr SymbolId kFirstLongRoutine = 0xFFFFFF00;
 
-// A place in the code the linker fills in.
-struct Fixup {
-    enum class Kind : std::uint8_t { Offset, Segment, FarPointer, NearCall };
-    std::uint32_t at = 0;
-    Kind kind = Kind::Offset;
-    SymbolId symbol = 0;
-    std::int32_t plus = 0;
-};
-
 struct MachineCode {
     std::vector<std::uint8_t> bytes;
     std::vector<Fixup> fixups;

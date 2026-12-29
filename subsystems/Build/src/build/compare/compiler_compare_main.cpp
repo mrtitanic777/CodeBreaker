@@ -3,6 +3,7 @@
 // cb_compiler_compare <folder> --record <Visual C++ 1.52c's folder> [--switches "/AM /G2s /Ox"]     that record made
 // cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] [--judge <Visual C++ 1.52c's folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
 // ... --run <seed> 1 --judge <folder> --reduce [--keep <file>]      that program with the lines left out that its fault does not need (the file: what is left so far)
+// cb_compiler_compare --programs <folder> [--judge <Visual C++ 1.52c's folder>]   the programs there run, and their results beside those of Microsoft's (recorded anew with --judge)
 // ... --32 vc20                                                     32-bit code, beside the record NAME.vc20.expected of Visual C++ 2.0's (vc40: 4.0's)
 //
 // --list prints every function: file, switches, name, "same" / "differs" / "refused", Microsoft's code, ours (or why there is none), tabs between.
@@ -164,7 +165,7 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
 
 int main(int argc, char** argv) {
     namespace compare = cb::build::compare;
-    std::string folder, microsoft, keep, judge, switches = "/AM /G2s /Ox";
+    std::string folder, microsoft, keep, judge, programs, switches = "/AM /G2s /Ox";
     compare::Lane lane;
     bool list = false, agree = false, shorten = false, usage = argc < 2;
     std::uint32_t first = 0, count = 0;
@@ -176,6 +177,7 @@ int main(int argc, char** argv) {
         else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i]};
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
         else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
+        else if (word == "--programs" && i + 1 < argc) programs = argv[++i];
         else if (word == "--run" && i + 2 < argc) {
             first = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
             count = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -187,6 +189,12 @@ int main(int argc, char** argv) {
     }
     if (!usage && shorten && count == 1 && !judge.empty()) return reduce(first, switches, keep, judge);
     if (!usage && count != 0) return run_random(first, count, switches, keep, judge, 4);
+    if (!usage && !programs.empty()) {
+        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), 4);
+        for (const std::string& line : ran.wrong) std::printf("%s\n", line.c_str());
+        std::printf("%zu programs run, %zu lines of what is wrong\n", ran.programs, ran.wrong.size());
+        return ran.wrong.empty() ? 0 : 1;
+    }
     if (usage || folder.empty()) {
         std::fprintf(stderr, "usage: cb_compiler_compare <folder> [--32 vc20] [--list | --agree] [--record <Visual C++ 1.52c's folder> [--switches \"/AM /G2s /Ox\"]]\n");
         return 2;

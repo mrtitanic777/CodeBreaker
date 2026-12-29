@@ -46,6 +46,8 @@ C source -> front (Open Watcom's) -> the function's typed tree -> codegen16 (our
   its code into the object file.
 - It takes a function whole or not at all. A function that uses something it does not know yet goes to the old generator, so every program
   compiles at every stage and each step can be measured alone.
+- A function that has too few registers for its values is made again in small steps (`small_steps.cpp`): each value waits in the frame. It is longer, and right.
+- Floating point is taken apart before anything else (`floats.cpp`) into steps on the 8087's stack, or calls of the library's routines (/FPa).
 - It is used only with `-zmsc`; without it the compiler is Open Watcom's, unchanged.
 
 **Whose code it is.** Open Watcom's files keep their licence (Sybase Open Watcom Public License 1.0), their notices and their entry in
@@ -70,6 +72,8 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - The functions are in `subsystems/Build/tests/testdata/compiler16`, all our own C. Microsoft's result for each is recorded beside them (`*.expected`), so
   neither the comparison nor the test needs Microsoft's compiler. `--record <folder of Visual C++ 1.52c>` makes the records again after the C changed.
 - `agreed.txt` there names every result that is the same. The test `compiler_compare.` fails when one of them no longer is. `--agree` writes the list.
+- `--programs <folder>` runs the programs of `tests/testdata/programs16`, each with the switches its first line names, both the usual way and in small steps,
+  and compares what they put into `results` with what Microsoft's did (`*.results`; `--judge <folder of Visual C++ 1.52c>` makes those records again).
 - `--run <first seed> <how many>` makes random C programs, compiles each with our generator and with Open Watcom's (which does not optimize then),
   runs both in the emulator and compares every result. The test `compiler_run.` does it with 40 programs and four sets of switches.
   `--judge <folder of Visual C++ 1.52c>` lets Microsoft's compiler decide where the two differ: Open Watcom's is wrong now and then, or does what

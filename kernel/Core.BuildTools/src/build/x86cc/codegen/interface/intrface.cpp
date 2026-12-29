@@ -70,6 +70,10 @@
 
 #include "backrun.hpp"
 
+#include <string_view>
+
+#include "build/codegen16/extended.hpp"
+
 
 #define MAX_BCK_INFO    1000    // number of bck_info's per carve block
 
@@ -946,6 +950,11 @@ void _CGAPI     DGFloat( BackRun& back, cchar_ptr value, cg_type tipe )
     float_handle    cf;
     flt             buff;
 
+    if( TypeLength( back, tipe ) == 10 ) {      // CodeBreaker: a long double
+        const cb::build::codegen16::Extended bytes = cb::build::codegen16::extended_of( std::string_view( value ) );
+        DGBytes( back, 10, bytes.data() );
+        return;
+    }
     cf = CFCnvSF( back, &back.cfloat.cgh, value );
     CFCnvTarget( cf, &buff, TypeLength( back, tipe ) );
     CFFree( back, &back.cfloat.cgh, cf );

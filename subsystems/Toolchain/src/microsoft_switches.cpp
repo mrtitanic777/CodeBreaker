@@ -8,28 +8,55 @@ namespace cb::toolchain {
 
 bool has_own_stack_segment(std::string_view microsoft_switches) {
     for (const std::string_view word : text::split_ws(microsoft_switches))
-        if (word.size() == 4 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && (word[3] == 'w' || word[3] == 'u')) return true;
+        if (word.size() >= 3 && word.size() <= 5 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && (word.back() == 'w' || word.back() == 'u')) return true;
     return false;
 }
 
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW; no __WATCOMC__: headers ask it for what Microsoft C has a word for, such as _fastcall)
-    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800"};
+    std::vector<std::string> out = {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-j", "-ei", "-zastd=c99", "-u__WATCOMC__", "-d_MSC_VER=800", "-fld"};
+    std::string entries;   // how functions begin for Windows: letters behind -zmsc
+    const auto put_away = [&](std::string_view one) { std::erase(out, std::string(one)); };
     for (const std::string_view word : text::split_ws(microsoft_switches)) {
         const std::string_view f = text::ltrim(word.substr(std::min(word.size(), word.find_first_not_of("/-"))));
         if (f.starts_with('A')) {
+            // (/Alfw: the sizes of code and of data, and what is known of SS, each with a small letter; /AMw has the last of them beside a model)
+            const auto has = [&](char c) { return f.find(c) != std::string_view::npos; };
+            const bool sizes = f.size() >= 3 && (f[1] == 's' || f[1] == 'l');
             const std::string_view model = f.substr(0, 2);
-            out.push_back(model == "AS" ? "-ms" : model == "AM" ? "-mm" : model == "AC" ? "-mc" : model == "AL" ? "-ml" : "-mm");
-            if (has_own_stack_segment(word)) out.push_back("-zu");
-        } else if (f.starts_with('G')) {
+            if (sizes) out.push_back(has('h') ? "-mh" : f[1] == 's' ? (has('f') ? "-mc" : "-ms") : (has('f') ? "-ml" : "-mm"));
+            else if (f.size() < 2 || f[1] < 'a') out.push_back(model == "AS" ? "-ms" : model == "AM" ? "-mm" : model == "AC" ? "-mc" : model == "AL" ? "-ml" : model == "AH" ? "-mh" : model == "AT" ? "-ms" : "-mm");
+            if (has('w') || has('u')) out.push_back("-zu");
+            if (has('u')) entries += 'u';
+        } else if (f.starts_with("GA") || f.starts_with("GD")) {
+            entries += f[1] == 'A' ? 'g' : 'd';
+            out.push_back("-d_WINDOWS");
+            if (f[1] == 'D') out.push_back("-d_WINDLL");
+        } else if (f.starts_with("GE")) {
+            for (const char c : f.substr(2)) {
+                if (c == 'a' || c == 's' || c == 'd') std::erase_if(entries, [](char e) { return e == 'a' || e == 's' || e == 'd' || e == 'g'; });
+                if (c != 'e') entries += c;
+            }
+        } else if (f.starts_with("Gt")) out.push_back("-zt" + (f.size() > 2 ? "=" + std::string(f.substr(2)) : std::string()));
+        else if (f == "Gc" || f == "Gr") {
+            put_away("-ecc");
+            out.push_back(f == "Gc" ? "-ecp" : "-ecf");
+        } else if (f == "J") put_away("-j");
+        else if (f.starts_with("Zp")) out.push_back("-zp=" + (f.size() > 2 ? std::string(f.substr(2)) : std::string("1")));
+        else if (f.starts_with('G')) {
             for (const char c : f.substr(1)) {
-                if (c == '2') out.push_back("-2");
+                if (c == '1') out.push_back("-1");
+                else if (c == '2') out.push_back("-2");
                 else if (c == '3') out.push_back("-3");
                 else if (c == 's') out.push_back("-s");
                 else if (c == 'e') std::erase(out, "-s");
                 else if (c == 'w') out.push_back("-zW");
+                else if (c == 'W') entries += 'r';
+                else if (c == 'q') entries += 'm';
             }
-        } else if (f.starts_with('O')) {
+        } else if (f == "FPi87" || f == "FPc87") out.push_back("-fpi87");
+        else if (f == "FPa" || f == "FPc") out.push_back("-fpc");
+        else if (f.starts_with('O')) {
             const std::string_view opts = f.substr(1);
             const bool has_x = opts.find('x') != std::string_view::npos;
             out.push_back(opts == "d" ? "-od" : has_x ? "-obmilr" : "-o" + std::string(opts));
@@ -37,6 +64,11 @@ std::vector<std::string> compiler_arguments(std::string_view microsoft_switches)
             if (has_x && opts.find('h') != std::string_view::npos) out.push_back("-oh");   // (no switch of Microsoft's: code shorter than its compiler makes)
             if (has_x && std::find(out.begin(), out.end(), "-s") == out.end()) out.push_back("-s");   // (/Ox: no stack checks, as with /Gs)
         }
+    }
+    if (!entries.empty()) {
+        std::ranges::sort(entries);
+        entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+        std::ranges::replace(out, std::string("-zmsc"), "-zmsc" + entries);
     }
     return out;
 }

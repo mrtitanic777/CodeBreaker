@@ -858,6 +858,9 @@ static void addDefaultImports( FrontRun& front )
             control = CM_NULL;
         }
     }
+    if( ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) && front.cvars.CompFlags.float_used ) {      // (Microsoft C's library is asked for its floating point by this)
+        AddExtRefN( front, "__fltused" );
+    }
     if( front.cvars.CompFlags.emit_library_names ) {
         if( front.cvars.CompFlags.float_used ) {
             if( front.cvars.CompFlags.use_long_double ) {

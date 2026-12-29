@@ -83,7 +83,8 @@ static void GetAsmLine( FrontRun& front )
             break;
         if(( LastToken != T_DOT ) && ( LastToken != T_BAD_CHAR ) && ( front.cvars.CurToken != T_XOR ))
             strncat( buf, " ", MAX_ASM_LINE_LEN );
-        strncat( buf, front.cvars.Buffer, MAX_ASM_LINE_LEN );
+        /* CodeBreaker: "far" and "near" are macros of C, and words of the assembler's own behind them */
+        strncat( buf, front.cvars.CurToken == T___FAR ? "far" : front.cvars.CurToken == T___NEAR ? "near" : front.cvars.Buffer, MAX_ASM_LINE_LEN );
         LastToken = front.cvars.CurToken;
         NextToken(front);
     }

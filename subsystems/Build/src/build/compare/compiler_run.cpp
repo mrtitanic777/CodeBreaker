@@ -2,6 +2,7 @@
 #include "build/compare/compiler_run.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -15,8 +16,10 @@
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
+#include "formats/omf.hpp"
 #include "toolchain/microsoft_switches.hpp"
 
 namespace cb::build::compare {
@@ -858,6 +861,66 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
     return std::nullopt;
 }
 
+// The routines of Microsoft C's library for floating point without an 8087 (/FPa), and those that work on its stack: here the processor's own 8087 does it.
+// What a routine works with is at DS:BX ("f") or at ES:BX ("e").
+std::string float_routines(const std::set<std::string>& wanted) {
+    static const std::map<std::string_view, std::string_view> kFromMemory = {
+        {"lds", "fld dword"}, {"ldd", "fld qword"}, {"ldt", "fld tbyte"}, {"ldw", "fild word"}, {"ldl", "fild dword"}, {"ldq", "fild qword"},
+        {"sts", "fst dword"}, {"std", "fst qword"}, {"stsp", "fstp dword"}, {"stdp", "fstp qword"}, {"sttp", "fstp tbyte"},
+        {"adds", "fadd dword"}, {"addd", "fadd qword"}, {"muls", "fmul dword"}, {"muld", "fmul qword"}, {"subs", "fsub dword"}, {"subd", "fsub qword"},
+        {"subsr", "fsubr dword"}, {"subdr", "fsubr qword"}, {"divs", "fdiv dword"}, {"divd", "fdiv qword"}, {"divsr", "fdivr dword"}, {"divdr", "fdivr qword"}};
+    static const std::map<std::string_view, std::string_view> kOnStack = {
+        {"fadd", "faddp st(1), st"}, {"fmul", "fmulp st(1), st"}, {"fsub", "fsubp st(1), st"}, {"fsubr", "fsubrp st(1), st"}, {"fdiv", "fdivp st(1), st"}, {"fdivr", "fdivrp st(1), st"},
+        {"fchs", "fchs"}, {"fabs", "fabs"}, {"fdup", "fld st(0)"}, {"fstp", "fstp st(0)"}, {"dcvt", "nop"}, {"fld1", "fld1"}, {"fldz", "fldz"}, {"fcompp", "fcompp\n        fstsw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        mov sp, bp\n        sahf"},
+        {"CIsqrt", "fsqrt"}, {"CIsin", "fsin"}, {"CIcos", "fcos"}, {"CItan", "fptan\n        fstp st(0)"}, {"CIatan", "fld1\n        fpatan"}, {"CIatan2", "fpatan"},
+        {"CIlog", "fldln2\n        fxch st(1)\n        fyl2x"}, {"CIlog10", "fldlg2\n        fxch st(1)\n        fyl2x"},
+        {"CIfmod", "fxch st(1)\n    again:\n        fprem\n        fstsw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        sahf\n        jp again\n        fstp st(1)"}};
+    std::string out;
+    for (const std::string& name : wanted) {
+        if (!name.starts_with("__aN") && !name.starts_with("__aF")) continue;
+        const std::string_view what = std::string_view(name).substr(4);
+        std::string body;
+        if (const auto on = kOnStack.find(what); on != kOnStack.end()) body = on->second;
+        else if (const auto from = kFromMemory.find(what.substr(1)); (what[0] == 'f' || what[0] == 'e') && from != kFromMemory.end())
+            body = std::format("{} ptr {}[bx]\n        fwait", from->second, what[0] == 'e' ? "es:" : "");
+        else continue;
+        out += std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 2\n        {}\n        mov sp, bp\n        pop bp\n        {}\n    }}\n}}\n", name[3] == 'F' ? "_far" : "_near",
+                           std::string_view(name).substr(1), body, name[3] == 'F' ? "retf" : "ret");
+    }
+    return out;
+}
+
+// An object with the names of Microsoft C's library that are numbers: how far apart the segments of 64 KB of a huge object are, and what is added to a
+// floating instruction for an emulator (nothing: the processor runs it).
+Bytes numbers_of_the_library() {
+    constexpr std::pair<std::string_view, unsigned> kNumbers[] = {{"__AHSHIFT", 12}, {"__AHINCR", 0x1000}, {"__fltused", 0x9876}, {"__ldused", 0x9876}, {"FIARQQ", 0}, {"FICRQQ", 0}, {"FIDRQQ", 0},
+                                                                  {"FIERQQ", 0}, {"FISRQQ", 0}, {"FIWRQQ", 0}, {"FJARQQ", 0}, {"FJCRQQ", 0}, {"FJSRQQ", 0}};
+    Bytes out;
+    const auto record = [&](std::uint8_t kind, const Bytes& body) {
+        const std::size_t start = out.size(), length = body.size() + 1;
+        out.insert(out.end(), {kind, static_cast<std::uint8_t>(length), static_cast<std::uint8_t>(length >> 8)});
+        out.insert(out.end(), body.begin(), body.end());
+        unsigned sum = 0;
+        for (std::size_t i = start; i < out.size(); ++i) sum += out[i];
+        out.push_back(static_cast<std::uint8_t>(0u - sum));
+    };
+    const auto text = [](Bytes& to, std::string_view s) {
+        to.push_back(static_cast<std::uint8_t>(s.size()));
+        to.insert(to.end(), s.begin(), s.end());
+    };
+    Bytes name;
+    text(name, "numbers");
+    record(0x80, name);
+    Bytes publics = {0, 0, 0, 0};   // (of no group and no segment, in the frame 0)
+    for (const auto& [n, value] : kNumbers) {
+        text(publics, n);
+        publics.insert(publics.end(), {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8), 0});
+    }
+    record(0x90, publics);
+    record(0x8A, {0});
+    return out;
+}
+
 }  // namespace
 
 RandomProgram random_program(std::uint32_t seed, bool own_stack) { return Maker(seed, own_stack).run(); }
@@ -877,22 +940,30 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
         if (const std::string why = microsoft_object(microsoft, folder, "r.c", switches); !why.empty()) return {{}, "not compiled: " + why};
         std::filesystem::rename(folder / "O.OBJ", folder / "r.obj");
     } else {
-        const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder);
+        tools::Environment environment;
+        if (program.ours_alone) environment["CB_OWN_CODE_ALONE"] = "1";
+        if (program.in_small_steps) environment["CB_OWN_CODE_SMALL_STEPS"] = "1";
+        const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder, maker == MadeBy::Own ? environment : tools::Environment{});
         if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};
     }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
     const Bytes object = fs::read_file(folder / "r.obj");
     const std::set<std::string> missing = long_routines_missing({&object, 1});
-    if (!missing.empty() || maker == MadeBy::Microsoft) {
-        const bool far_code = switches.find("/AM") != std::string_view::npos || switches.find("/AL") != std::string_view::npos;
+    const std::string floats = float_routines(formats::omf::names_of(object).second);
+    if (!missing.empty() || !floats.empty() || maker == MadeBy::Microsoft) {
+        const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
         // (every object of Microsoft's compiler asks for _acrtused, which is its library's)
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + (maker == MadeBy::Microsoft ? "int _acrtused;\n" : ""));
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats + (maker == MadeBy::Microsoft ? "int _acrtused;\n" : ""));
         args.back() = "longs.c";
+        std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
+        args.insert(args.end() - 2, "-fp3");
         args[args.size() - 2] = "-fo=longs.obj";
         const tools::Run made = tools::compile(tools::Compiler::I86, args, folder);
         if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
         link.insert(link.end(), {"file", "longs.obj"});
     }
+    fs::write_file(folder / "numbers.obj", numbers_of_the_library());
+    link.insert(link.end(), {"file", "numbers.obj"});
     const tools::Run linked = tools::link(link, folder);
     if ((linked.out + linked.err).find("undefined") != std::string::npos) return {{}, "not linked: " + linked.out + linked.err};
     if (linked.exit_code != 0) return {{}, "not linked: " + linked.out + linked.err};
@@ -976,6 +1047,98 @@ Verdict difference(const RandomProgram& program, std::string_view switches, cons
     for (std::size_t i = 0; i < program.calls.size(); ++i)
         if (theirs.results[i] != ours.results[i]) out += std::format("{}: {} is {:04x}, not {:04x}\n", i, program.calls[i], ours.results[i], theirs.results[i]);
     return {std::move(out), {}};
+}
+
+namespace {
+
+// "# /AM /G2s /Ox" and a line of numbers for each set of switches.
+std::string results_text(const std::vector<std::pair<std::string, RunResult>>& of) {
+    std::string out;
+    for (const auto& [switches, run] : of) {
+        out += "# " + switches + "\n";
+        for (std::size_t i = 0; i < run.results.size(); ++i) out += std::format("{}{:04x}", i == 0 ? "" : " ", run.results[i]);
+        out += "\n";
+    }
+    return out;
+}
+std::optional<std::vector<std::uint16_t>> results_in(std::string_view record, std::string_view switches) {
+    bool here = false;
+    for (const std::string_view line : text::lines(record)) {
+        if (line.starts_with("# ")) {
+            here = line.substr(2) == switches;
+            continue;
+        }
+        if (!here) continue;
+        std::vector<std::uint16_t> out;
+        for (const std::string_view word : text::split_ws(line)) out.push_back(text::parse_int<std::uint16_t>(word, 16).value_or(0));
+        return out;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs) {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+        if (entry.path().extension() == ".c") files.push_back(entry.path());
+    std::ranges::sort(files);
+    std::vector<std::vector<std::string>> said(files.size());
+    std::vector<std::size_t> programs(files.size());
+    parallel::ThreadPool pool(jobs);
+    parallel::parallel_for(pool, files.size(), [&](std::size_t n) {
+        const std::string name = fs::to_text(files[n].filename());
+        RandomProgram program;
+        program.source = fs::read_text(files[n]);
+        program.ours_alone = true;
+        constexpr std::string_view kResults = "unsigned results[";
+        const std::size_t at = program.source.find(kResults);
+        const std::string_view rest = at == std::string::npos ? std::string_view{} : std::string_view(program.source).substr(at + kResults.size());
+        const std::size_t count = text::parse_int<unsigned>(rest.substr(0, rest.find(']')), 10).value_or(0);
+        for (std::size_t i = 0; i < count; ++i) program.calls.push_back(std::format("results[{}]", i));
+        const std::vector<std::string> all = switches_of(program.source, "/AM /G2s /Ox");
+        const std::filesystem::path record = std::filesystem::path(files[n]).replace_extension(".results");
+        const auto run = [&](const std::string& switches, MadeBy maker, bool in_small_steps = false) {
+            program.in_small_steps = in_small_steps;
+            try {
+                return run_program(program, switches, maker, fs::ScopedTempDir("cbprog").path(), microsoft);
+            } catch (const std::exception& e) {
+                return RunResult{{}, e.what()};
+            }
+        };
+        if (!microsoft.empty()) {
+            std::vector<std::pair<std::string, RunResult>> made;
+            for (const std::string& switches : all) {
+                made.emplace_back(switches, run(switches, MadeBy::Microsoft));
+                if (!made.back().second.failed.empty()) said[n].push_back(name + " " + switches + ": Microsoft's: " + made.back().second.failed);
+            }
+            fs::write_text(record, results_text(made));
+        }
+        const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
+        for (const std::string& switches : all)
+            for (const bool in_small_steps : {false, true}) {
+                ++programs[n];
+                const std::string which = name + " " + switches + (in_small_steps ? " in small steps: " : ": ");
+                const RunResult ours = run(switches, MadeBy::Own, in_small_steps);
+                if (!ours.failed.empty()) {
+                    said[n].push_back(which + ours.failed);
+                    continue;
+                }
+                const auto expected = results_in(recorded, switches);
+                if (!expected || expected->size() != ours.results.size()) {
+                    said[n].push_back(which + "there is no record of it");
+                    continue;
+                }
+                for (std::size_t i = 0; i < ours.results.size(); ++i)
+                    if (ours.results[i] != (*expected)[i]) said[n].push_back(std::format("{}results[{}] is {:04x}, not {:04x}", which, i, ours.results[i], (*expected)[i]));
+            }
+    });
+    ProgramsRun out;
+    for (std::size_t n = 0; n < files.size(); ++n) {
+        out.programs += programs[n];
+        out.wrong.insert(out.wrong.end(), said[n].begin(), said[n].end());
+    }
+    return out;
 }
 
 }  // namespace cb::build::compare

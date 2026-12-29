@@ -321,6 +321,7 @@ static void setIntelArchitecture( FrontRun& front, OPT_STORAGE *data )
 #if _CPU == 8086
     if( data->zmsc ) {
         front.cvars.TargetSwitches |= CGSW_X86_MSC8;
+        front.cvars.FunctionEntries = data->zmsc_entries;
     }
 #endif
     switch( data->fp_rounding ) {

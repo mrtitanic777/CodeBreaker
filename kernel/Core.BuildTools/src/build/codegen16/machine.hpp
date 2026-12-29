@@ -44,6 +44,8 @@ enum class Mop : std::uint8_t {
     RepneScas,        // AL is looked for from ES:DI on, in at most CX bytes; DI moves past the one found
     Lds,
     InPlace,          // one of the library's functions (`library`): all it takes is in the registers (library_reads), and no instruction may come between its own
+    X87,              // the 8087's instruction `x87` (floats.hpp), with the memory a if there is one
+    Lahf,             // the flags put into AH
     Nothing, Align,   // Align: a `nop` where the place after it would be odd
 };
 
@@ -109,9 +111,13 @@ struct Ins {
     bool divides_late = false;      // Call: of a routine that divides: what it divides by is not looked for where it was pushed
     bool keeps_segment = false;     // Call: ES is the same afterwards
     RegSet takes = 0;               // Call: the registers it is given values in
+    int x87 = 0;                    // X87
+    bool emulated = false;          // ... an emulator may do it
     Library library = Library::None;   // InPlace
     bool crosses = false;           // InPlace: ES and DS change places with DI and SI
     int pops = 0;                   // Return, Call, CallThrough: the bytes of arguments the function called takes off the stack
+    RegSet loses = 0;               // Call, CallThrough: the registers that are not the same afterwards beside AX, BX, CX, DX and ES
+    std::shared_ptr<const InlineCode> code;   // Call: this is there in the place of the call
 };
 
 // The registers an instruction reads and writes.
