@@ -1,0 +1,61 @@
+// A function on its way from the tree to the processor's instructions.
+#pragma once
+
+#include <vector>
+
+#include "build/codegen16/tree.hpp"
+#include "build/codegen32/machine.hpp"
+
+namespace cb::build::codegen32 {
+
+using codegen16::Function;
+using codegen16::Node;
+using codegen16::Op;
+using codegen16::Type;
+
+// A value waiting for a register.
+struct Value {
+    int name = -1;          // a variable as it is: the number of its name; -1: a value that was worked out
+    int local = -1;         // it is the variable `local`, which may have more than one
+    bool no_spill = false;  // it was made to take a value to or from memory
+};
+
+// A place on the stack: the function's locals first, by their numbers, then those made here.
+struct Slot {
+    int size = 4;
+    bool parameter = false;
+    int offset = 0;         // a parameter: after the return address; else, when `placed`, in the frame
+    bool is_array = false;
+};
+
+struct Unit {
+    std::vector<Ins> code;
+    std::vector<Value> values;      // of the register kFirstVirtual + n
+    std::vector<Slot> slots;
+    int labels = 0;
+    bool favour_size = false;
+    bool calls = false;
+    bool framed = false;    // EBP points at the frame
+    int entry = 0;          // the bytes on the stack below the return address between statements
+
+    Reg make(Value v = {}) {
+        values.push_back(v);
+        return kFirstVirtual + static_cast<Reg>(values.size()) - 1;
+    }
+    Value& value(Reg r) { return values[r - kFirstVirtual]; }
+    const Value& value(Reg r) const { return values[r - kFirstVirtual]; }
+};
+
+// The operand registers of an instruction, those of its addresses too.
+template <class F>
+void each_register(Ins& i, F&& f) {
+    for (Operand* o : {&i.a, &i.b, &i.c}) {
+        if (o->is_register()) f(o->reg);
+        if (o->is_memory()) {
+            if (o->base != kNoReg) f(o->base);
+            if (o->index != kNoReg) f(o->index);
+        }
+    }
+}
+
+}  // namespace cb::build::codegen32

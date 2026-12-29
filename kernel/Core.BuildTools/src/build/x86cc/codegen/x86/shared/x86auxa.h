@@ -50,7 +50,9 @@ typedef enum {
     #undef pick_fp
     FIX_SYM_OFFSET,     /* followed by a long */
     FIX_SYM_SEGMENT,    /* .. */
-    FIX_SYM_RELOFF      /* .. */
+    FIX_SYM_RELOFF,     /* .. */
+    FIX_OWN_JUMP,       /* CodeBreaker's 32-bit generator: followed by a label of the function's (unsigned), whose distance it is */
+    FIX_OWN_LABEL       /* .. and one that stands here */
 } cg_fixups;
 
 typedef unsigned    byte_seq_len;

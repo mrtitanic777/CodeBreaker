@@ -5,6 +5,7 @@
 #include "caux.h"
 #include "cmacadd.h"
 #include "roundmac.h"
+#include "namenumbers.hpp"
 
 #define SYM_BUF_SIZE_DEF    _1K
 #define SYM_SEG_SIZE_DEF    _32K
@@ -38,4 +39,5 @@ struct CsymState {
     unsigned NextSymHandle;
     SEGADDR_T SymBufSegment;   /* segment # for symbol table buffers */
     seg_info SymBufSegs[SYM_SEG_MAX];   /* segments for symbols */
+    NameNumbers names;          /* those Microsoft's compiler gives */
 };

@@ -197,6 +197,13 @@ extern void OWLENTRY OWLDebugFuncLine( owl_func_handle, owl_line_num, owl_offset
 extern void OWLENTRY OWLDebugFuncFile( owl_func_handle func, char const *name  );
 extern void OWLENTRY OWLDebugFuncEnd( owl_func_handle, owl_line_num, owl_offset );
 
+#ifdef __cplusplus
+#include <utility>
+#include <vector>
+/* the lines of a function that is defined: where each begins in its section */
+extern void OWLFunctionLines( BackRun& back, owl_section_handle section, owl_symbol_handle symbol, owl_offset end, unsigned first, unsigned last, const std::vector<std::pair<owl_offset, unsigned>>& lines );
+#endif
+
 extern void OWLENTRY OWLLogEnable( owl_file_handle file, owl_client_file client_file );
 extern void OWLENTRY OWLLog( owl_file_handle file, char *fmt, ... );
 #endif

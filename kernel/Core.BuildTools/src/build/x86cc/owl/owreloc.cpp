@@ -93,8 +93,8 @@
 /* OWL_RELOC_BRANCH_ABS */      I386_RELOC( 0,                              R_386_NONE ) \
 /* OWL_RELOC_JUMP_REL */        I386_RELOC( 0,                              R_386_NONE ) \
 /* OWL_RELOC_JUMP_ABS */        I386_RELOC( 0,                              R_386_NONE ) \
-/* OWL_RELOC_SECTION_INDEX */   I386_RELOC( COFF_IMAGE_REL_I386_SECTION,    R_386_32 ) \
 /* OWL_RELOC_SECTION_OFFSET */  I386_RELOC( COFF_IMAGE_REL_I386_SECREL,     R_386_32 ) \
+/* OWL_RELOC_SECTION_INDEX */   I386_RELOC( COFF_IMAGE_REL_I386_SECTION,    R_386_32 ) \
 /* OWL_RELOC_TOC_OFFSET */      I386_RELOC( 0,                              R_386_GOT32 ) \
 /* OWL_RELOC_GLUE */            I386_RELOC( 0,                              R_386_NONE )
 
