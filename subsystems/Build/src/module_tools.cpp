@@ -62,6 +62,21 @@ bool has_identifier(std::string_view text, std::string_view word) {
     return false;
 }
 
+std::vector<std::string> numbers_of_moved(const std::vector<Built::KeptNumber>& kept, std::string_view map_text) {
+    static const Regex line_re(R"(^([0-9a-fA-F]{4}):([0-9a-fA-F]{4})[+*]?\s+(\S+)$)");
+    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> places;
+    for (const std::string_view raw : text::lines(map_text)) {
+        const auto m = line_re.match(text::trim(raw));
+        if (m) places.try_emplace(std::string(m->group(3)), text::parse_int<std::uint32_t>(m->group(1), 16).value_or(0), text::parse_int<std::uint32_t>(m->group(2), 16).value_or(0));
+    }
+    std::vector<std::string> out;
+    for (const Built::KeptNumber& k : kept) {
+        const auto now = places.find(k.symbol);
+        if (now == places.end() || now->second != std::pair(k.segment, k.offset)) out.push_back(k.text);
+    }
+    return out;
+}
+
 bool reads_code_data(std::string_view text, std::int64_t segment) { return has_identifier(text, "codebreaker_code_" + std::to_string(segment)); }
 
 // ---- running the tools ----------------------------------------------------------------------------------------------------

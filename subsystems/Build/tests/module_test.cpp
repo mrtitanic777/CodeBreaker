@@ -49,6 +49,11 @@ void mt_write(const std::filesystem::path& p, const Bytes& bytes) { fs::write_fi
 
 }  // namespace
 
+CB_TEST("build.module.a_far_address_kept_as_a_number_is_right_only_while_its_function_is_there", [] {
+    const std::vector<Built::KeptNumber> kept{{"1:0004 to 6:0000", "_sub_6_0000", 6, 0}, {"1:0014 to 6:0010", "_sub_6_0010", 6, 0x10}};
+    CB_CHECK(internal::numbers_of_moved(kept, "0006:70ec*      _sub_6_0000\n0006:0010       _sub_6_0010\n") == std::vector<std::string>{"1:0004 to 6:0000"});
+});
+
 CB_TEST("build.module.name_function_pointer_stores_writes_the_two_words_as_the_functions_address", [] {
     const auto lookup = [](std::uint64_t va) -> std::optional<std::string> {
         if (va == 0x10481587) return "BEAR306";

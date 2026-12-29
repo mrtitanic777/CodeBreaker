@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 16-bit module's own function addresses follow a function that moved, also at offset 0** (2026-12-29): instructions kept from the original that give a far address
+  named its segment but left an offset of 0 to 9 a number, so a callback could go to another function. `USER.EXE`, `MNMNET_.DLL` and `TYPELIB.DLL` of Windows 95 had
+  five such places. The report of a build says when an address could not be followed.
 - **`Build.cmd` says when a build of chosen targets failed** (2026-12-29): it came back as 0, a build that worked, to whatever had run it. The test programs of one
   area each (`cb_tests_core` and others) link again.
 - **A conversion always says whether the program was compiled, and whether it is ready to run** (2026-12-29), in the window, on the command line and in the log: "Compiled: yes,

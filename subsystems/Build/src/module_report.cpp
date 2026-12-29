@@ -42,6 +42,8 @@ std::string Built::report() const {
         out.push_back(std::format("  data        {} bytes as C, {} pointers written as pointers, {} left as numbers, {} addresses used by the code not placed",
                                   data->size, data->pointers, data->unresolved.size(), lost_addresses));
     }
+    if (!moved_numbers.empty())
+        out.push_back(std::format("  WITHOUT THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", moved_numbers.size(), first_of(moved_numbers, 12)));
     if (!code_data.empty()) {
         std::vector<std::string> parts;
         for (const CodeDataSegment& s : code_data) parts.push_back(std::format("{} (for {})", s.segment, first_of(s.readers, 4)));

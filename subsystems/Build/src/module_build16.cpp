@@ -1738,6 +1738,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const auto place = m.where.find(static_cast<core16::Va>(va));
         if (b.rejected.contains(name) && place != m.where.end()) b.stand_in_addresses.insert(Address(place->second));
     }
+    std::error_code map_error;
+    b.moved_numbers.clear();   // (a module is made in rounds: the last one's count)
+    if (image && !b.kept_numbers.empty() && stdfs::is_regular_file(folder / "m.map", map_error))
+        b.moved_numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;
         std::error_code ec;

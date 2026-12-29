@@ -1190,8 +1190,8 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 35008,
-      "publicHeaderLines": 2730,
+      "lines": 35229,
+      "publicHeaderLines": 2752,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1267,7 +1267,7 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 43907,
+      "lines": 43909,
       "publicHeaderLines": 4047,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -1464,8 +1464,8 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69250,
-      "publicHeaderLines": 8556,
+      "lines": 69290,
+      "publicHeaderLines": 8572,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2018
     },
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31377,
-      "publicHeaderLines": 5063,
+      "lines": 31378,
+      "publicHeaderLines": 5064,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1681
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1656027,
+    "lines": 1656291,
     "exports": 114
   }
 }
