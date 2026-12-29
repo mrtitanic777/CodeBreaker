@@ -132,7 +132,7 @@ private:
         default: throw NotTaken("a way of calling of its own");
         }
     }
-    Calling calling(const FunctionType& type, Name name) const {
+    Calling calling(const FunctionType& type, Name name, const std::vector<Expression*>* given = nullptr) const {
         Calling c = calling(convention_of(unit_, type, name));
         const CallRules* const rules = rules_of(unit_, type, name);
         if (rules == nullptr || !rules->says_how()) return c;
@@ -140,7 +140,7 @@ private:
         const auto plain = as_plain(*rules);
         if (!plain) {
             c.fastcall = c.this_in_ecx = false;
-            c.passing = passing_of(*rules, type);
+            c.passing = passing_of(*rules, type, given);
         } else if (rules->arguments) {
             c.fastcall = plain->in_registers > 1;
             c.this_in_ecx = plain->in_registers == 1;
@@ -148,8 +148,11 @@ private:
         return c;
     }
 
-    // Each argument in the next register that was named, the rest on the stack.
-    const codegen32::whole::Passing* passing_of(const CallRules& rules, const FunctionType& type) const {
+    // Each argument in the next register that was named, the rest on the stack. (Of a function declared with () the call tells what they are.)
+    const codegen32::whole::Passing* passing_of(const CallRules& rules, const FunctionType& type, const std::vector<Expression*>* given) const {
+        std::vector<QualifiedType> arguments(type.parameters.begin(), type.parameters.end());
+        if (arguments.empty() && given != nullptr)
+            for (const Expression* a : *given) arguments.push_back(a->type);
         const auto refused = [] { return NotTaken("#pragma aux with rules of its own"); };
         // One whole register, or EDX:EAX.
         const auto parts_of = [&](RegisterSet set) {
@@ -164,15 +167,15 @@ private:
             if (parts.empty() || !(all == set)) throw refused();
             return parts;
         };
-        if (rules.has_code || !rules.changes || type.parameters.empty()) throw refused();
+        if (rules.has_code || !rules.changes || (arguments.empty() && given == nullptr)) throw refused();
         codegen32::whole::Passing passing;
         RegisterSet lost = *rules.changes;
         for (const RegisterSet& set : rules.arguments.value_or(std::vector<RegisterSet>{})) {
             const std::size_t i = passing.arguments.size();
-            if (i == type.parameters.size()) break;
-            const Type* const of = type.parameters[i].type;
+            if (i == arguments.size()) break;
+            const Type* const of = arguments[i].type;
             passing.arguments.push_back(parts_of(set));
-            if (passing.arguments.back().size() != 1 || of->is_floating() || of->is_class() || bytes_of(type.parameters[i]) > 4) throw refused();
+            if (passing.arguments.back().size() != 1 || of->is_floating() || of->is_class() || bytes_of(arguments[i]) > 4) throw refused();
             if (!rules.changes_exactly) lost.add(set);
         }
         if (rules.result) {
@@ -538,7 +541,7 @@ private:
         const auto* function = as<FunctionType>(of);
         if (function == nullptr) throw NotTaken("a call of another form");
         const auto* r = as<ReferenceExpression>(c->function);
-        const Calling how = calling(*function, r != nullptr ? r->declaration->name : nullptr);
+        const Calling how = calling(*function, r != nullptr ? r->declaration->name : nullptr, &c->arguments);
         Node* const n = make(Op::Call, type_of(c->type.type));
         if (n->type == WholeType::Record) {
             n->size = bytes_of(c->type);

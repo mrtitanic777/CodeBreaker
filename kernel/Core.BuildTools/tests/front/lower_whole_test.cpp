@@ -177,6 +177,7 @@ CB_TEST("front_lower_whole.arguments_in_registers_of_their_own", [] {
         CB_CHECK(has(m, {0x8B, 0x55}) || has(m, {0x8B, 0x54, 0x24}));
         CB_CHECK(!has(m, {0xFF, 0x75}) && !has(m, {0xFF, 0x74, 0x24}));
         CB_CHECK_EQ(made_of(shift + "int shift(int a, int n, int b) { while (n--) a = a >> 1 | (b & 1) << 31; return a; }", {how}).said, std::string("a.c\n"));
+        CB_CHECK_EQ(made_of("#pragma aux g parm caller [eax] [ecx] value [eax] modify exact [eax ecx];\nint g();\nint f(int a) { return g(a, 5); }", {how}).said, std::string("a.c\n"));
         // ECX alone is `this`, the rest on the stack
         const Made method = made_of("#pragma aux m parm routine [ecx];\nint m(void *, int);\nint f(void *p) { return m(p, 5); }", {how});
         CB_CHECK_EQ(method.said, std::string("a.c\n"));
