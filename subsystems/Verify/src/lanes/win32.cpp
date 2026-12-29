@@ -128,7 +128,7 @@ Profile Win32Lane::profile(const stdfs::path&) const {
     settings += " confirm";
     for (const Vector& v : confirm_vectors()) settings += " [" + win32::vector_text(v) + "]";
     settings += " cflags";
-    for (const std::string_view flag : decompile::c_text::cflags()) settings += std::format(" {}", flag);
+    for (const std::string& flag : build::functions::cflags32()) settings += std::format(" {}", flag);
     settings += " runtime";
     for (const std::string& line : services_.tools.runtime_lines) settings += std::format(" {}", line);
     // (not the decompiler's revision: a verdict is for a text, whichever revision wrote it)
