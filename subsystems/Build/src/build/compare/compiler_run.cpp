@@ -1008,6 +1008,14 @@ std::string float_routines(const std::set<std::string>& wanted) {
     return out;
 }
 
+// _fmemcpy and _fmemset of its library: without optimization Microsoft C calls them for a record that is copied or cleared.
+std::string memory_routines(const std::set<std::string>& wanted) {
+    std::string out;
+    if (wanted.contains("__fmemcpy")) out += "void _far * _far _cdecl _fmemcpy(void _far *d, const void _far *s, unsigned n) { char _far *t = d; const char _far *f = s; while (n--) *t++ = *f++; return d; }\n";
+    if (wanted.contains("__fmemset")) out += "void _far * _far _cdecl _fmemset(void _far *d, int c, unsigned n) { char _far *t = d; while (n--) *t++ = (char)c; return d; }\n";
+    return out;
+}
+
 // An object with the names of Microsoft C's library that are numbers: what asks for its start and its floating point, how far apart the segments of 64 KB of a huge object are, and what is added to a
 // floating instruction for an emulator (nothing: the processor runs it).
 Bytes numbers_of_the_library() {
@@ -1080,11 +1088,17 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
     const Bytes object = fs::read_file(folder / "r.obj");
-    const std::set<std::string> missing = long_routines_missing({&object, 1});
-    const std::string floats = float_routines(formats::omf::names_of(object).second);
-    if (!missing.empty() || !floats.empty()) {
-        const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + floats);
+    std::set<std::string> missing = long_routines_missing({&object, 1});
+    const auto outside = formats::omf::names_of(object).second;
+    const std::string others = float_routines(outside) + (maker == MadeBy::Microsoft ? memory_routines(outside) : "");
+    const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
+    if (maker == MadeBy::OwnFront && !missing.empty()) {   // (as module builds do with it: by our assembler)
+        fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
+        link.insert(link.end(), {"file", "assembled.obj"});
+        missing.clear();
+    }
+    if (!missing.empty() || !others.empty()) {
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + others);
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
         args.insert(args.end() - 2, "-fp3");
@@ -1241,11 +1255,15 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         program.source = fs::read_text(files[n]);
         program.ours_alone = true;
         program.is_cpp = files[n].extension() == ".cpp";
-        constexpr std::string_view kResults = "unsigned results[";
+        constexpr std::string_view kResults = " results[";      // (`unsigned results[40];`, or of int)
         const std::size_t at = program.source.find(kResults);
         const std::string_view rest = at == std::string::npos ? std::string_view{} : std::string_view(program.source).substr(at + kResults.size());
         const std::size_t count = text::parse_int<unsigned>(rest.substr(0, rest.find(']')), 10).value_or(0);
         for (std::size_t i = 0; i < count; ++i) program.calls.push_back(std::format("results[{}]", i));
+        if (count == 0) {
+            said[n].push_back(name + ": it has no results[...]");
+            return;
+        }
         const std::vector<std::string> all = switches_of(program.source, "/AM /G2s /Ox");
         const std::filesystem::path record = std::filesystem::path(files[n]).replace_extension(".results");
         const auto run = [&](const std::string& switches, MadeBy by, bool in_small_steps = false) {

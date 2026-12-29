@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <exception>
 #include <optional>
+#include <stdexcept>
+#include <string>
 
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/arriving.hpp"
@@ -22,6 +24,7 @@
 #include "build/codegen16/small_steps.hpp"
 #include "build/codegen16/spill.hpp"
 #include "build/codegen16/tidy.hpp"
+#include "build/codegen16/ungiven.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -236,7 +239,7 @@ struct Attempt {
 
 // `with_frame`: values may go into the frame when registers run out. `stays`: the register each parameter that arrives in one is left in.
 // `by_ranges`: the registers of the locals, when they are known already (ranges.hpp).
-Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept,
+Attempt attempt(Function& f, const std::vector<int>& wanted, const std::vector<Reg>& stays, bool with_frame, std::vector<bool> is_private, const std::vector<Use>& uses, const Kept& kept,
                 const RangeRegisters* by_ranges = nullptr) {
     std::vector<bool> in_register(f.locals.size(), false);
     for (const int l : wanted) in_register[static_cast<std::size_t>(l)] = true;
@@ -260,6 +263,8 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
     }
     std::vector<Local> locals = f.locals;
     constexpr int kMostInFrame = 200;
+    constexpr std::size_t kRest = 12;       // (all else that is done with the code takes as long as so many rounds; measured)
+    f.looked_at += low.code.size() * (kRest + 1);
     Allocated a = allocate(low, wanted, kept);
     for (int n = 0; !a.done && with_frame && !a.for_frame.empty() && n < kMostInFrame; ++n) {
         Local place;
@@ -267,6 +272,7 @@ Attempt attempt(const Function& f, const std::vector<int>& wanted, const std::ve
         locals.push_back(place);
         is_private.push_back(true);
         put_in_frame(low, a.for_frame.front(), static_cast<int>(locals.size()) - 1);
+        f.looked_at += low.code.size();
         a = allocate(low, wanted, kept);
     }
     if (!a.done) return {};
@@ -325,7 +331,7 @@ void stores_whole(Function& f) {
 }
 
 // A function with loops that calls nothing: its variables have the registers Microsoft C 8 gives them. Nothing: the other way has to do.
-Attempt with_ranges(const Function& f, const std::vector<bool>& may, const std::vector<bool>& is_private, const std::vector<Use>& uses, const Kept& kept) {
+Attempt with_ranges(Function& f, const std::vector<bool>& may, const std::vector<bool>& is_private, const std::vector<Use>& uses, const Kept& kept) {
     if (std::ranges::any_of(f.locals, [](const Local& l) { return l.passed >= 0 || l.is_given; })) return {};
     if (std::ranges::any_of(f.body, [](const Step& s) { return s.value && has_call(*s.value); })) return {};
     const std::optional<RangeRegisters> registers = registers_by_ranges(f, may);
@@ -340,7 +346,20 @@ Attempt with_ranges(const Function& f, const std::vector<bool>& may, const std::
     return {};
 }
 
+// What the generator did wrong, found before it did harm.
+class Fault : public std::logic_error {
+public:
+    using std::logic_error::logic_error;
+};
+
+void note_fault(Result& out, const std::exception& e) {
+    if (dynamic_cast<const Fault*>(&e) && out.fault.empty()) out.fault = e.what();
+}
+
 MachineCode code_of(Attempt a, const Function& f) {
+    // (the code in small steps is what is left then: it moves nothing)
+    if (const std::optional<int> local = read_before_given(*a.body, a.locals); local && !f.in_small_steps)
+        throw Fault("fault of the generator: local " + std::to_string(*local) + " is read before anything is put in it");
     Body body = finished(std::move(*a.body), f, a.locals);
     if (f.processor >= 3) join_words(body, f.favour_size);
     if (f.favour_size) count_with_loop(body);
@@ -502,7 +521,6 @@ std::optional<MachineCode> choose_registers(Function& f, Search& search) {
         }
         if (next < 0) break;
         wanted.push_back(next);
-        f.looked_at += best.body->code.size();
         Attempt now;
         try {
             now = attempt(f, wanted, stays, with_frame, is_private, uses, over_calls);
@@ -549,7 +567,6 @@ void try_every_local(Function& f, Search& search) {
         std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) { return left[a] > left[b]; });
         for (const std::size_t i : order) {
             effort += best.body->code.size();
-            f.looked_at += best.body->code.size();
             if (effort > kEffort) break;
             if (!may[i] || f.locals[i].stays || (f.locals[i].passed >= 0 && stays[i] == kNoReg)) continue;
             std::vector<int> other = wanted;
@@ -592,7 +609,7 @@ Result shortest(const Function& function) {
         bool had_choice = false;
     };
     std::optional<Chosen> chosen;
-    constexpr std::size_t kMostLookedAt = 1'000'000;   // (a function of thousands of statements is not made in every way)
+    constexpr std::size_t kMostLookedAt = 20'000'000;   // (a function of thousands of statements is not made in every way: some 5 seconds)
     std::size_t looked_at = 0;
     std::uint32_t chains = 0;
     int chains_found = 0;
@@ -615,10 +632,11 @@ Result shortest(const Function& function) {
             chains_found = f.chains_found;
             has_stepped = has_stepped || f.has_stepped;
             if (!is_shorter(*made)) return false;
-            best = {true, *std::move(made), {}};
+            best = {true, *std::move(made), {}, std::move(best.fault)};
             chosen = std::move(now);
             return true;
         } catch (const std::exception& e) {
+            note_fault(best, e);
             if (!best.made) best.why = e.what();
             return false;
         }
@@ -646,7 +664,8 @@ Result shortest(const Function& function) {
                 MachineCode made = code_of(chosen->search, f);
                 looked_at += f.looked_at;
                 if (is_shorter(made)) best.code = std::move(made);
-            } catch (const std::exception&) {   // (what there is stays)
+            } catch (const std::exception& e) {   // (what there is stays)
+                note_fault(best, e);
             }
         }
         if (has_stepped) attempt_with(true, originals, true, false);   // (an index may do with less)
@@ -668,23 +687,28 @@ Result made_of(Function& function) {
         }
     }
     Function f = copy_of(function);
+    Result plain;
     if (function.shortest && !function.in_small_steps) {
         Result made = shortest(function);
         if (made.made) return made;
+        plain.fault = std::move(made.fault);
     } else {
         try {
             return {true, make_code(function), {}};
         } catch (const std::exception& e) {
             if (function.in_small_steps) return {false, {}, e.what()};
+            note_fault(plain, e);
         }
     }
     try {
         f.in_small_steps = true;
         f.shortest = false;
-        return {true, make_code(f), {}};
+        plain.code = make_code(f);
+        plain.made = true;
     } catch (const std::exception& e) {
-        return {false, {}, e.what()};
+        plain.why = e.what();
     }
+    return plain;
 }
 }  // namespace
 

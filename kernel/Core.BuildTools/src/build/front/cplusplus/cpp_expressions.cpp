@@ -473,7 +473,8 @@ Expression* Cplusplus::read_new(Parser& p, bool is_global) {
     // What gives it back when the constructor throws: only for a new that is told nothing more.
     if (e->placement.empty() && e->value != nullptr && element->is_class()) {
         const std::vector<FunctionDeclaration*> release = functions_of(functions(Operator::Delete).declaration);
-        if (!release.empty()) e->release = release.front();
+        // (before Visual C++ 4.0 the memory is not given back when the constructor throws)
+        if (!release.empty() && unit_.target.version >= 1000) e->release = release.front();
         if (e->release != nullptr && unit_.target.exceptions) e->release->is_used = true;
     }
     QualifiedType to = type;
@@ -654,7 +655,9 @@ Expression* Cplusplus::call(Parser& p, Expression* function, std::vector<Express
                             const std::vector<TemplateArgument*>* given, bool is_direct) -> Expression* {
         FunctionDeclaration* const f = means.choose(functions, object, arguments, at, given);
         if (f == nullptr) return p.expressions().error(at);
-        if (f->of != nullptr) means.check_access(*f, f->of, object != nullptr ? class_of(object->type) : nullptr, at);
+        // (of a single function without an object the name was looked at when it was read)
+        if (f->of != nullptr && function->kind != ExpressionKind::Reference)
+            means.check_access(*f, f->of, object != nullptr ? class_of(object->type) : nullptr, at);
         return means.call(f, object, std::move(arguments), at, is_direct);
     };
     if (auto* const o = as<OverloadedExpression>(function))

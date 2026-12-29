@@ -199,6 +199,9 @@ public:
         f_.in_small_steps = own_code_flag( front_, "CB_OWN_CODE_SMALL_STEPS" );      // (to test what takes over when nothing better does)
         own::Result made = own::generate( f_ );
         if( !made.made ) throw NotTaken( made.why );
+        if( !made.fault.empty() && own_code_flag( front_, "CB_OWN_CODE_WHY" ) ) {
+            std::fprintf( stderr, "%s: %s\n", SymGetPtr( front_, function_ )->name, made.fault.c_str() );
+        }
         write_own_code( *front_.back, function_, made.code, names_ );
         return( tree );
     }

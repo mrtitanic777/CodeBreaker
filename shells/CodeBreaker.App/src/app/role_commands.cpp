@@ -3,6 +3,7 @@
 //     codebreaker disassemble FILE [--at ADDR] [--count N]               any program: a DOS/Windows module through the analyses, a
 //     codebreaker disassemble FILE --cpu NAME [--offset N] [--base A]    ROM or raw bytes as the processor it names (--list: them all)
 //     codebreaker assemble SOURCE --cpu NAME [-o OUT]                    source for any processor to its bytes
+//     codebreaker assemble SOURCE -f obj [-o OUT]                        x86 source to an object file for `link`
 //     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (OpenWatcom's wcc / wcc386, in this program)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
 //     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
@@ -48,6 +49,7 @@
 #include "knowledge/package.hpp"
 #include "source/isa.hpp"
 #include "source/processors.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 #include "engine/code_reader.hpp"
 
 namespace cb::app::roles {
@@ -231,10 +233,25 @@ int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
     return kExitOk;
 }
 
+int assemble_object(const stdfs::path& src, const std::optional<std::string>& wanted) {
+    stdfs::path out = src;
+    out.replace_extension(".obj");
+    if (wanted) out = *wanted;
+    const std::string name = fs::to_text(src.filename());
+    build::x86asm::Request request;
+    request.cwd = "C:/source";
+    request.args = {"-f", "obj", "-w-all", "-o", "out.obj", name};
+    request.files["C:/source/" + name] = fs::read_file(src);
+    const build::x86asm::Result made = build::x86asm::assemble(request);
+    if (made.exit != 0 || made.files.size() != 1) throw Error(made.messages.empty() ? "the assembler failed" : made.messages);
+    fs::write_file(out, made.files.begin()->second);
+    return kExitOk;
+}
+
 int assemble(std::span<const std::string> args) {
-    const Words w = take(args, {"--cpu", "--out", "-o"}, {"--list", "--help", "--sleigh"});
+    const Words w = take(args, {"--cpu", "--out", "-o", "-f"}, {"--list", "--help", "--sleigh"});
     if (w.flags.contains("--list")) return list_processors();
-    constexpr const char* usage = "assemble SOURCE --cpu NAME [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)";
+    constexpr const char* usage = "assemble SOURCE --cpu NAME [-o OUT] | assemble SOURCE -f obj [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
         return kExitOk;
@@ -242,6 +259,10 @@ int assemble(std::span<const std::string> args) {
     if (w.rest.size() != 1) throw UsageError(usage);
     const stdfs::path src = w.rest[0];
     if (!stdfs::is_regular_file(src)) throw NotFoundError(src, 0);
+    if (const auto format = value(w, "-f")) {   // an object file (OMF), as the module builds' own pieces are made
+        if (*format != "obj" || w.values.contains("--cpu")) throw UsageError(usage);
+        return assemble_object(src, value(w, "--out", "-o"));
+    }
     std::string cpu_name;
     if (auto c = value(w, "--cpu")) cpu_name = *c;
     else {

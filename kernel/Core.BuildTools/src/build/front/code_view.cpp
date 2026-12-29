@@ -301,7 +301,7 @@ CodeView::Index CodeView::type(QualifiedType t) {
 CodeView::Index CodeView::pointer(QualifiedType to, unsigned mode, const Type* member_of) {
     const Target& target = unit_.target;
     const Distance distance = to->is_function() ? target.of_code(static_cast<const FunctionType*>(to.type)->distance) : target.of_data(to.qualifiers.distance);
-    const unsigned how = !is_16_ ? kNear32 : distance == Distance::Huge ? kHuge16 : distance == Distance::Far ? kFar16 : kNear16;
+    const unsigned how = !is_16_ || distance == Distance::Near32 ? kNear32 : distance == Distance::Huge ? kHuge16 : distance == Distance::Far ? kFar16 : kNear16;
     // (what it leads to has no const when it has a number of its own, nor when it is a pointer)
     const Index own = number_of(to.type), t = own != kNoType ? own : type(to);
     if (t == kNoType) return kNoType;

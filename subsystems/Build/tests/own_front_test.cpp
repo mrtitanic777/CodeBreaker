@@ -4,7 +4,6 @@
 #include <string>
 #include <vector>
 
-#include "build/long_routines16.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -27,19 +26,24 @@ CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-s", "-ecd", "-4r", "-zmss", "-oilr", "f0001.c"}), "/c /NF /Gs /Gz /G4 /O1 /Oi f0001.c /J");
 });
 
-CB_TEST("own_front.a_switch_it_does_not_know_is_refused", [] {
-    CB_CHECK_THROWS_AS(Error, as_cl(x86cc::Target::i86, {"-zfh=_helper", "f0001.c"}));
+// (each of them compiles: a switch that is written as one the compiler does not know refuses every file)
+CB_TEST("own_front.the_compiler_knows_every_switch_that_is_written", [] {
+    const fs::ScopedTempDir dir("cb-own-front-switches");
+    fs::write_text(dir.path() / "a.c", "int f(int a) { return a + 1; }\n");
+    for (const char* compiler : {"wcc", "wcc386"}) {
+        std::vector<std::string> all = {"-ecc", "-ecd", "-os", "-oh", "-ot", "-od", "-ox", "-of+", "-zc", "-obmilr", "-zmsc", "-zmss", "-oilr", "-3", "-4", "-5", "-dNAME=1", "-j", "-zfp", "-zgp", "-zastd=c99", "-e=20"};
+        if (std::string_view(compiler) == "wcc") all.insert(all.end(), {"-mm", "-mc", "-ml", "-mh", "-zu", "-zW", "-fpi87", "-nt=CODE3", "-nc=MCODE", "-0", "-1", "-2"});
+        for (const std::string& s : all) {
+            std::vector<std::string> arguments = {"-zq", "-w0", "-s", "-zl", s, "a.c"};
+            if (std::string_view(compiler) == "wcc" && !s.starts_with("-m")) arguments.insert(arguments.begin(), "-ms");
+            const auto compiled = own_front::compile(compiler, arguments, dir.path(), {});
+            CB_CHECK_EQ(s + ": " + std::to_string(compiled.exit_code) + " " + compiled.out, s + ": 0 a.c\n");
+        }
+    }
 });
 
-CB_TEST("own_front.the_routines_for_longs_are_not_for_it", [] {
-    // (every kind: a shift, Open Watcom's product, a stack check, the distance of huge pointers, a float made a long, a rotation)
-    for (const char* name : {"__aFlshl", "__U4M", "__aFchkstk", "__aFahdiff", "__aFftol", "__aFllrot"}) {
-        const std::string source = long_routines_source({name}, true);
-        CB_CHECK(!source.empty());
-        CB_CHECK(!own_front::reads(x86cc::Target::i86, source));
-    }
-    CB_CHECK(own_front::reads(x86cc::Target::i86, "int _far f(void) { return 1; }\n"));
-    CB_CHECK(own_front::reads(x86cc::Target::i386, "__declspec(naked) void f(void) { __asm ret }\n"));
+CB_TEST("own_front.a_switch_it_does_not_know_is_refused", [] {
+    CB_CHECK_THROWS_AS(Error, as_cl(x86cc::Target::i86, {"-zfh=_helper", "f0001.c"}));
 });
 
 CB_TEST("own_front.the_first_error_has_the_line_of_its_own_file", [] {

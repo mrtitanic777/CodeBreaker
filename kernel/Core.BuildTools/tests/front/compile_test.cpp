@@ -94,6 +94,21 @@ bool has(const std::vector<Record>& all, int kind, const std::string& text) {
 
 }  // namespace
 
+// Every switch a module's rebuild gives (subsystems/Build/src/own_front.cpp makes them of wcc's).
+CB_TEST("front_compile.the_switches_of_a_rebuild_are_known", [] {
+    const auto said = [](Machine machine, std::vector<std::string> more) {
+        std::vector<std::string> all = {"/c", "/Zl", "/w", "/Gs", "/J", "/D__WATCOMC__", "a.c"};
+        all.insert(all.end(), more.begin(), more.end());
+        std::string out;
+        for (const std::string& s : CommandLine::parse(all, machine, [](const std::string&) { return std::optional<std::string>(); }).said) out += s + "\n";
+        return out;
+    };
+    for (const char* s : {"/AS", "/AM", "/AC", "/AL", "/AH", "/AMw", "/ALw", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/Gw", "/FPi87", "/NTCODE3", "/NCMCODE", "/G0", "/G1", "/G2", "/G3", "/G4", "/G5"})
+        CB_CHECK_EQ(said(Machine::Bits16, {s}), "");
+    for (const char* s : {"/NF", "/Gd", "/Gz", "/Os", "/Oh", "/Ot", "/Od", "/Ox", "/O1", "/Oi", "/Oy-", "/G3", "/G4", "/G5"}) CB_CHECK_EQ(said(Machine::Bits32, {s}), "");
+    CB_CHECK(CommandLine::parse({"/c", "/Gz", "a.c"}, Machine::Bits16, [](const std::string&) { return std::optional<std::string>(); }).target.convention == Convention::Stdcall);
+});
+
 CB_TEST("front_compile.the_command_line", [] {
     const auto read = [](const std::string& name) -> std::optional<std::string> { return name == "more" ? std::optional<std::string>("/DB#2 \"/Ia b\"\n/W3 y.cpp") : std::nullopt; };
     const CommandLine c = CommandLine::parse({"/c", "/AM", "-G2s", "/Oxs", "/D", "A", "@more", "/UC", "/Foout\\", "/Zi", "x.c", "/link", "/NOD"}, Machine::Bits16, read);
@@ -403,7 +418,7 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
     const auto taken = [](const std::string& s, Machine m) { return run({"/Zs", s, "a.c"}, {{"a.c", "int a;"}}, m).exit_code == 0; };
     for (const char* s : {"/Zip1", "/Oxs", "/Ob2g", "/Op-", "/Ow", "/Zp2", "/vmb", "/nologo", "/W3", "/H", "/MD"}) CB_CHECK(taken(s, Machine::Bits16) == (std::string(s) != "/H") && taken(s, Machine::Bits32) == (std::string(s) != "/H"));
     for (const char* s : {"/Gws", "/G2s", "/GEf", "/AMw", "/Oq-", "/FPi87", "/Lr", "/OV3", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits32) || std::string(s) == "/Zp8");
-    for (const char* s : {"/G5", "/GX", "/GR-", "/MTd", "/Gs4096", "/FAcs", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits16) && taken(s, Machine::Bits32));
+    for (const char* s : {"/GB", "/GX", "/GR-", "/MTd", "/Gs4096", "/FAcs", "/Zp8"}) CB_CHECK(!taken(s, Machine::Bits16) && taken(s, Machine::Bits32));
     for (const char* s : {"/Q", "/ZiZ7", "/Ox-", "/O3", "/G6", "/J-", "/Zz", "/nologox", "/Yz", "/Fz", "/wd4100"}) CB_CHECK(!taken(s, Machine::Bits16) && !taken(s, Machine::Bits32));
     CB_CHECK(run({"/Zs", "/W7", "a.c"}, {{"a.c", "int a;"}}).out.find("D4014") != std::string::npos);
     CB_CHECK(run({"/c", "/Foq.obj", "a.c", "b.c"}, {{"a.c", ""}, {"b.c", ""}}).out.find("D2036") != std::string::npos);
@@ -476,4 +491,27 @@ CB_TEST("front_compile.unused_static_data", [] {
         return at != made.written.end() && std::string(at->second.begin(), at->second.end()).find(s) != std::string::npos;
     };
     CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
+});
+
+// What a cast makes larger is no place, nor a cast of a cast that is smaller; the others are in programs16/casts_as_places.c.
+CB_TEST("front_compile.a_cast_is_a_place_when_it_is_no_larger", [] {
+    const auto takes = [](const char* text, Machine machine) { return run({"/c", "a.c"}, {{"a.c", "int i; long l; char c; char *p; void f(void) { " + std::string(text) + " }"}}, machine).out.find("error") == std::string::npos; };
+    CB_CHECK(takes("(char)i = 5; (int)l = 1; (int)i = 2; (long *)p += 1; *(&(int)l) = 3;", Machine::Bits16));
+    for (const char* wrong : {"(int)c = 5;", "(long)i = 5;", "(unsigned)(char)i = 7;", "*(&(long)i) = 3;", "(char)(i + 1) = 2;"}) CB_CHECK(!takes(wrong, Machine::Bits16));
+});
+
+CB_TEST("front_compile.what_is_not_taken_behind_a_near32_pointer", [] {
+    const auto made = [](const char* switches, const std::string& text) { return run({"/c", switches, "a.c"}, {{"a.c", "struct s { int a, b, c; unsigned d : 3; } g; " + text}}); };
+    CB_CHECK_EQ(made("/G3", "int f(struct s __near32 *p) { return p->b; }").exit_code, 0);
+    CB_CHECK(made("/G2", "int f(struct s __near32 *p) { return p->b; }").exit_code != 0);          // (its instructions are the 80386's)
+    for (const char* wrong : {"void f(struct s __near32 *p) { g = *p; }", "void f(struct s __near32 *p) { *p = g; }", "int f(struct s __near32 *p) { return p->d; }", "void f(struct s __near32 *p) { p->d = 1; }",
+                              "float f(float __near32 *p) { return *p; }"})
+        CB_CHECK(made("/G3", wrong).exit_code != 0);
+});
+
+CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
+    const auto made = [](const std::string& text) { return run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long U8; unsigned long a, b; U8 w; unsigned long f(void) { return (unsigned long)(" + text + "); }"}}).exit_code == 0; };
+    CB_CHECK(made("((U8)a * b & 0xffffffff) / 10"));
+    CB_CHECK(made("w >> 7"));
+    for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
 });

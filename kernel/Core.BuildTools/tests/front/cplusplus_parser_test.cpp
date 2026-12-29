@@ -183,3 +183,64 @@ CB_TEST("front_cplusplus.classes_nobody_can_make", [] {
     CB_CHECK_EQ(numbers("struct A { const int k; A(int n) : k(n) {} static const int s; }; A a(3);", 800), "");
     CB_CHECK_EQ(numbers("struct A { const int k[2]; A(); }; A::A() {}", 800), "");
 });
+
+CB_TEST("front_cplusplus.names_of_a_class_before_and_in_its_members", [] {
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(numbers("struct A { int k; A::A() { k = 1; } A::~A() {} int A::f() { return k; } };", version), "");
+        const std::string a = "struct A { enum K { a, b }; struct D { int n; }; int f(D& d); int g(enum K k); "
+                              "enum K h(); static int t[]; private: static int s(); };\n";
+        CB_CHECK_EQ(numbers(a + "int A::f(D& d) { return d.n; }", version), "");
+        CB_CHECK_EQ(numbers(a + "int A::g(enum K k) { enum K l = b; return k + l; }", version), "");
+        CB_CHECK_EQ(numbers(a + "enum A::K A::h() { return a; }", version), "");
+        CB_CHECK_EQ(numbers(a + "int A::t[] = { s(), b };", version), "");
+        CB_CHECK_EQ(numbers(a + "int t[] = { A::s() };", version), "2248");
+        CB_CHECK_EQ(numbers("struct N { int z; }; struct A { struct N { int n; }; int f(struct N* p); };\n"
+                            "int A::f(struct N* p) { return p->n; }",
+                            version),
+                    "");
+    }
+});
+
+CB_TEST("front_cplusplus.a_function_s_address_as_a_pointer_to_void", [] {
+    const std::string f = "int g(void*); long h(int); long (*f)(int);\n";
+    CB_CHECK_EQ(numbers(f + "int x(void* p) { p = f; p = h; return g(f) + g(&h); } void* y() { return f; }"), "");
+    CB_CHECK_EQ(numbers(f + "void x(void* p) { f = p; }"), "2446");
+    CB_CHECK_EQ(numbers("long (__far* f)(int); void x() { void __near* p = f; }", 800), "2440");
+    CB_CHECK_EQ(numbers("long (__near* f)(int); void x() { void __far* p = f; }", 800), "");
+});
+
+CB_TEST("front_cplusplus.casts_of_pointers_to_members", [] {
+    const std::string c = "struct T { int t; }; struct U { int u; };\n"
+                          "struct W : T { int w; void f(); void g(int); void o(int); void o(); };\n"
+                          "typedef void (T::*H)(); typedef void (T::*I)(int);\n";
+    // The class or the type of the member, not both.
+    CB_CHECK_EQ(numbers(c + "H a = (H)&W::f; I b = (I)&W::g; H d = (H)(I)&W::g;"), "");
+    CB_CHECK_EQ(numbers(c + "H a = (H)&W::g;"), "2642");
+    CB_CHECK_EQ(numbers(c + "int U::*p; void f() { int T::*q = (int T::*)p; }"), "2642");
+    CB_CHECK_EQ(numbers(c + "int T::*p; void f() { long T::*q = (long T::*)p; H h = (H)p; }"), "2642");
+    // (a member that says nothing of how it is called is _pascal in 16 bits)
+    const std::string p = "struct T { int t; }; struct W : T { void p(); void _cdecl c(); };\n"
+                          "typedef void (_pascal T::*H)();\n";
+    CB_CHECK_EQ(numbers(p + "H a = (H)&W::p;", 800), "");
+    CB_CHECK_EQ(numbers(p + "H a = (H)&W::c;", 800), "2642");
+    // (a function's const is part of its type)
+    CB_CHECK_EQ(numbers("struct T { void c() const; }; void (T::*a)() = &T::c; void (T::*b)() const = &T::c;"), "2440");
+    CB_CHECK_EQ(numbers("struct T { void c() const; }; int f(void (T::*)()); int f(void (T::*)() const);\n"
+                        "int x() { return f(&T::c); }"),
+                "");
+    // Of several functions the one of the type that is written, of a class that has T as a base.
+    CB_CHECK_EQ(numbers(c + "H a = (H)&W::o; I b = (I)&W::o;"), "");
+    CB_CHECK_EQ(numbers(c + "H a = &W::o;"), "2563");
+    CB_CHECK_EQ(numbers(c + "typedef void (T::*L)(long); L a = (L)&W::o;"), "2563");
+});
+
+CB_TEST("front_cplusplus.a_declaration_behind_the_definition_leaves_its_parameters", [] {
+    Reading r("int g(int n, int m) { return n - m; } int g(int, int other = 7); int h() { return g(9); }");
+    CB_CHECK_EQ(r.said(), "");
+    const auto* const g = as<FunctionDeclaration>(r.find("g"));
+    CB_CHECK(g != nullptr && g->parameters.size() == 2);
+    if (g == nullptr || g->parameters.size() != 2) return;
+    CB_CHECK(g->parameters[0]->name != nullptr && *g->parameters[0]->name == "n");
+    CB_CHECK(g->parameters[1]->name != nullptr && *g->parameters[1]->name == "m");
+    CB_CHECK(g->parameters[1]->default_value != nullptr);
+});

@@ -123,6 +123,7 @@ public:
         const auto known = wholes_.find(field);
         return known != wholes_.end() ? known->second : nullptr;
     }
+    bool same_member(QualifiedType a, QualifiedType b) const; // with the const and volatile of a function
     bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = false) const {
         return make_.same(a, b, with_qualifiers);
     }

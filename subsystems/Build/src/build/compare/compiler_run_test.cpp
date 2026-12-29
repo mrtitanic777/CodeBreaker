@@ -538,3 +538,17 @@ CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
     CB_CHECK(source.find("_aFlshl") == std::string::npos);
     CB_CHECK(cb::build::long_routines_missing({}).empty());
 });
+
+// (a program whose results were declared another way counted as one without any, and passed whatever it did)
+CB_TEST("compiler_run.results_of_any_type_are_compared", [] {
+    const cb::fs::ScopedTempDir folder("cbresults");
+    cb::fs::write_text(folder.path() / "a.c", "/* switches: /AM /G2s /Ox */\nint results[2]; void _far start(void) { results[1] = 7; }\n");
+    cb::fs::write_text(folder.path() / "a.results", "# /AM /G2s /Ox\n0000 0008\n");
+    cb::fs::write_text(folder.path() / "b.c", "void _far start(void) {}\n");
+    const run::ProgramsRun done = run::run_folder(folder.path(), {}, 1, run::MadeBy::OwnFront);
+    CB_CHECK_EQ(done.programs, std::size_t{2});
+    CB_CHECK_EQ(done.wrong.size(), std::size_t{3});
+    if (done.wrong.size() != 3) return;
+    CB_CHECK_EQ(done.wrong[0], "a.c /AM /G2s /Ox: results[1] is 0007, not 0008");
+    CB_CHECK_EQ(done.wrong[2], "b.c: it has no results[...]");
+});

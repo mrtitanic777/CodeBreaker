@@ -100,7 +100,7 @@ Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) 
     if (farther && far(to) == Distance::Near) return w; // (that must be written)
     if (same(from, to)) {
         w.fit = farther ? Fit::Standard : Fit::Exact;
-    } else if (to->is_void() && !from->is_function()) {
+    } else if (to->is_void()) { // (a function too)
         w.fit = Fit::Standard;
         w.to_void = true;
     } else if (const ClassDeclaration* const a = class_of(from), * const b = class_of(to);
@@ -113,6 +113,25 @@ Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) 
     return w;
 }
 
+// The type of a member as a pointer to it has it: a function's const and volatile belong to that, and one that says
+// nothing of how it is called is called as members are, not as other functions.
+bool Semantics::same_member(QualifiedType a, QualifiedType b) const {
+    const auto *const f = as<FunctionType>(a.type), *const g = as<FunctionType>(b.type);
+    if (f != nullptr && g != nullptr &&
+        (f->of_this.is_const != g->of_this.is_const || f->of_this.is_volatile != g->of_this.is_volatile))
+        return false;
+    if (f == nullptr || g == nullptr) return same(a, b);
+    const auto as_member = [&](const FunctionType* one) -> const Type* {
+        if (one->convention != Convention::Default) return one;
+        FunctionType type = *one;
+        type.convention = one->variadic          ? Convention::Cdecl
+                          : unit_.target.is_16() ? Convention::Pascal
+                                                 : Convention::Thiscall;
+        return unit_.types.function(type);
+    };
+    return same(as_member(f), as_member(g));
+}
+
 Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool functions_too) {
     // A name of several functions fits the one type one of them has.
     if (const auto* const several = as<OverloadedExpression>(e)) {
@@ -122,7 +141,12 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
                                    : member != nullptr ? member->to.type
                                                        : nullptr;
         for (const FunctionDeclaration* f : functions_of(several->functions))
-            if (wanted != nullptr && same(f->type, wanted)) return {.fit = Fit::Exact};
+            if (wanted != nullptr && (member != nullptr ? same_member(f->type, wanted) : same(f->type, wanted))) {
+                const ClassDeclaration* const of = member != nullptr ? class_of(member->of) : f->of;
+                if (of == f->of) return {.fit = Fit::Exact};
+                if (of != nullptr && f->of != nullptr && is_base(*f->of, *of))
+                    return {.fit = Fit::Standard, .steps = 1};
+            }
         return {};
     }
     if (const ClassDeclaration* const target = class_of(to)) {
@@ -147,6 +171,8 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
     } else if (from->is_function()) {
         from = unit_.types.pointer_to(from);
     }
+    const auto *const a = as<MemberPointerType>(from), *const b = as<MemberPointerType>(to);
+    if (a != nullptr && b != nullptr && !same_member(a->to, b->to)) return {};
     if (from == to || same(from, to)) return {.fit = Fit::Exact};
     if (to->is_arithmetic() && from->is_arithmetic()) {
         if (to->kind == TypeKind::Enum) return {};
@@ -159,8 +185,7 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
         return way_of_pointers(static_cast<const PointerType*>(from)->to, static_cast<const PointerType*>(to)->to);
     if (to->kind == TypeKind::Bool && (from->is_pointer() || from->kind == TypeKind::MemberPointer))
         return {.fit = Fit::Standard};
-    if (const auto *const a = as<MemberPointerType>(from), *const b = as<MemberPointerType>(to);
-        a != nullptr && b != nullptr && same(a->to, b->to)) {
+    if (a != nullptr && b != nullptr) {
         // (the other way round than an object: what every base has, the class has)
         const ClassDeclaration *const base = class_of(a->of), *const derived = class_of(b->of);
         if (base == derived) return {.fit = Fit::Exact};
@@ -423,8 +448,10 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w) 
                                          : type->kind == TypeKind::MemberPointer
                                              ? static_cast<const MemberPointerType*>(type)->to
                                              : QualifiedType();
-            if (!wanted || !same(f->type, wanted)) continue;
-            return pointer != nullptr ? make_.value(make_.reference(f, e->at)) : member(nullptr, f, f->of, e->at, true);
+            if (!wanted || !(pointer != nullptr ? same(f->type, wanted) : same_member(f->type, wanted))) continue;
+            if (pointer != nullptr) return make_.value(make_.reference(f, e->at));
+            Expression* const made = member(nullptr, f, f->of, e->at, true);
+            return is_error(made) || same(made->type, to) ? made : make_.cast_node(CastKind::MemberPointer, type, made);
         }
         return make_.error(e->at);
     }
@@ -469,6 +496,10 @@ Expression* Semantics::convert(Expression* e, QualifiedType to, For why) {
     if (r != nullptr && !e->is_lvalue && !r->to.qualifiers.is_const && same(e->type, r->to))
         return wrong(e->at, 2607, "'initializing' : cannot implicitly convert a value to a non-const reference");
     const char* const place = why == For::Return ? "return" : why == For::Assignment ? "=" : "initializing";
+    const auto *const from_pointer = as<PointerType>(e->type.type), *const to_pointer = as<PointerType>(to.type);
+    if (why == For::Assignment && from_pointer != nullptr && to_pointer != nullptr && from_pointer->to->is_void() &&
+        to_pointer->to->is_function())
+        return wrong(e->at, 2446, std::format("'=' : no conversion from '{}' to '{}'", text_of(e->type), text_of(to)));
     return wrong(e->at, 2440,
                  std::format("'{}' : cannot convert from '{}' to '{}'", place, text_of(e->type), text_of(to)));
 }
@@ -496,8 +527,20 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
         if (const Way w = way(e, to); w.is_possible() && !w.is_ambiguous) return written(converted(e, to, w));
         if (ClassDeclaration* const c = class_of(to)) return construct({c->type, {}}, {e}, at);
     }
-    if (e->kind == ExpressionKind::Overloaded)
-        return wrong(at, 2440, "'type cast' : a name of several functions has no type of its own");
+    // What a pointer to a member is made into may have another class or another type of member, not both.
+    const auto* const to_member = as<MemberPointerType>(to.type);
+    if (auto* const several = as<OverloadedExpression>(e)) {
+        const std::vector<FunctionDeclaration*> all = functions_of(several->functions);
+        const auto f = std::ranges::find_if(all, [&](const FunctionDeclaration* one) {
+            return to_member != nullptr && same_member(one->type, to_member->to);
+        });
+        if (f == all.end())
+            return wrong(at, 2563,
+                         "mismatch in formal parameter list: none of the functions of this name has the type '" +
+                             text_of(to) + "'");
+        e = member(nullptr, *f, (*f)->of, e->at, true);
+        if (is_error(e)) return e;
+    }
     if (e->type->is_class())
         return wrong(at, 2440,
                      std::format("'type cast' : cannot convert from '{}' to '{}'", text_of(e->type), text_of(to)));
@@ -537,6 +580,14 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
         if (to->kind != TypeKind::MemberPointer || (e->type->kind != TypeKind::MemberPointer && !is_null(e)))
             return wrong(at, 2440,
                          std::format("'type cast' : cannot convert from '{}' to '{}'", text_of(e->type), text_of(to)));
+        if (const auto* const before = as<MemberPointerType>(e->type.type);
+            before != nullptr && how != CastWord::Reinterpret) {
+            const ClassDeclaration *const a = class_of(before->of), *const b = class_of(to_member->of);
+            const bool fits = a == b ? before->to->is_function() == to_member->to->is_function()
+                                     : a != nullptr && b != nullptr && (is_base(*a, *b) || is_base(*b, *a)) &&
+                                           same_member(before->to.type, to_member->to.type);
+            if (!fits) return wrong(at, 2642, "cast to pointer to member must be from related pointer to member");
+        }
         CastExpression* const c =
             make_.cast_node(is_null(e) ? CastKind::NullPointer : CastKind::MemberPointer, to.type, e);
         c->is_written = true;

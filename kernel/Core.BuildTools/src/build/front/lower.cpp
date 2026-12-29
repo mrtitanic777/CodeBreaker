@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -203,7 +204,12 @@ private:
         if (!target_.is_16()) return Type16::U32;
         if (to.qualifiers.based != nullptr) return Type16::U16;
         const Distance d = distance_of(to);
-        return d == Distance::Far || d == Distance::Huge ? Type16::Far : Type16::U16;
+        return d == Distance::Near32 ? Type16::U32 : d == Distance::Far || d == Distance::Huge ? Type16::Far : Type16::U16;
+    }
+    // A pointer whose offset is one of 32 bits.
+    bool is_near32(const Type* t) const {
+        const auto* p = as<PointerType>(t);
+        return p != nullptr && target_.is_16() && p->to.qualifiers.based == nullptr && !p->to->is_function() && distance_of(p->to) == Distance::Near32;
     }
     // A pointer whose segment moves on when its offset runs over.
     bool is_huge(const Type* t) const {
@@ -262,7 +268,7 @@ private:
         l.is_record = !is_scalar;
         l.type = !is_scalar || l.size > 4 ? Type16::Void : l.size == 1 ? Type16::U8 : l.size == 2 ? Type16::U16 : Type16::Void;
         if (is_scalar && l.size <= 4 && !target_.is_16()) l.type = type_of(v->type.type);
-        if (v->type->is_pointer() && l.size == 4 && target_.is_16()) l.type = Type16::Far;
+        if (v->type->is_pointer() && target_.is_16() && type_of(v->type.type) == Type16::Far) l.type = Type16::Far;
         f_.locals.push_back(l);
         const int n = static_cast<int>(f_.locals.size()) - 1;
         locals_.emplace(v, n);
@@ -519,7 +525,38 @@ private:
         if (type == Type16::Void) throw NotTaken("the value of nothing");
         Node* first = nullptr;
         address = trees_.without_comma(address, first);
-        return trees_.after(first, trees_.load(address, type, is_volatile));
+        return trees_.after(first, read_at(address, type, is_volatile));
+    }
+    // What is behind a __near32 pointer is read and written by a piece of code: it takes the address off the stack, and the value from below it.
+    bool is_near32(const Node* address) const { return target_.is_16() && address->type == Type16::U32; }
+    Node* behind_near32(Type16 type, std::vector<Node*> arguments, std::vector<std::uint8_t> bytes) {
+        if (target_.processor < 3) throw NotTaken("a __near32 pointer without a 80386");
+        if (type == Type16::Void || size_of(type) > 4 || codegen16::is_float(type)) throw NotTaken("what a __near32 pointer leads to, of this type");
+        Node* const n = f_.make(Op::Call, type);
+        n->a = f_.make(Op::CodeAddress, Type16::U16);
+        n->callee_pops = true;
+        n->arguments = std::move(arguments);
+        InlineCode code;
+        code.bytes = std::move(bytes);
+        n->code = std::make_shared<const InlineCode>(std::move(code));
+        return n;
+    }
+    Node* read_at(Node* address, Type16 type, bool is_volatile) {
+        if (!is_near32(address)) return trees_.load(address, type, is_volatile);
+        std::vector<std::uint8_t> bytes{0x66, 0x5A};                                                     // pop edx
+        if (size_of(type) == 1) bytes.insert(bytes.end(), {0x67, 0x8A, 0x02});                          // mov al,[edx]
+        else bytes.insert(bytes.end(), {0x67, 0x8B, 0x02});                                             // mov ax,[edx]
+        if (size_of(type) == 4) bytes.insert(bytes.end(), {0x67, 0x8B, 0x52, 0x02});                    // mov dx,[edx+2]
+        return behind_near32(type, {address}, std::move(bytes));
+    }
+    // (the piece of code leaves the value where a function gives it)
+    Node* put_at(Node* address, Type16 type, Node* value, bool is_volatile) {
+        if (!is_near32(address)) return trees_.store(address, type, value, is_volatile);
+        std::vector<std::uint8_t> bytes{0x66, 0x5A, 0x58};                                              // pop edx / pop ax
+        if (size_of(type) == 1) bytes.insert(bytes.end(), {0x67, 0x88, 0x02});                          // mov [edx],al
+        else bytes.insert(bytes.end(), {0x67, 0x89, 0x02});                                             // mov [edx],ax
+        if (size_of(type) == 4) bytes.insert(bytes.end(), {0x59, 0x67, 0x89, 0x4A, 0x02, 0x8B, 0xD1});  // pop cx / mov [edx+2],cx / mov dx,cx
+        return behind_near32(type, {address, cast(value, type)}, std::move(bytes));
     }
     Node* add_to_address(Node* address, Node* by) {
         if (address->op == Op::Comma) return trees_.after(address->a, add_to_address(address->b, by));
@@ -533,7 +570,7 @@ private:
             address->value += by->value;
             return address;
         }
-        Node* const n = make(Op::Add, address->type, address, cast(by, address_word()));
+        Node* const n = make(Op::Add, address->type, address, cast(by, is_near32(address) ? Type16::U32 : address_word()));
         n->of_address = true;
         return n;
     }
@@ -752,6 +789,7 @@ private:
         if (target_.is_16()) {
             Node* first = nullptr;
             Node* const at = trees_.without_comma(address(e), first);
+            if (is_near32(at)) throw NotTaken("a bit field behind a __near32 pointer");
             return trees_.after(first, trees_.field(at, place_of_bits(f), e->type.qualifiers.is_volatile));
         }
         const Type16 whole = codegen16::is_signed(type) ? (size_of(type) == 1 ? Type16::U8 : size_of(type) == 2 ? Type16::U16 : Type16::U32) : type;
@@ -844,6 +882,7 @@ private:
     Node* record_place(Node* at, Node*& first) {
         if (!target_.is_16()) return at;
         at = trees_.without_comma(at, first);
+        if (is_near32(at)) throw NotTaken("a record behind a __near32 pointer");
         return changes(at) || at->op == Op::Choose ? trees_.kept(at, first) : at;
     }
     Node* record_of_call(const CallExpression* c) {
@@ -940,9 +979,9 @@ private:
     Node* changed(Type16 type, bool is_volatile_place, Node* at, bool old_value, const Work& work) {
         Node* first = nullptr;
         at = trees_.steady(trees_.without_comma(at, first), first);
-        Node* now = trees_.load(trees_.clone(at), type, is_volatile_place);
+        Node* now = read_at(trees_.clone(at), type, is_volatile_place);
         if (old_value) now = trees_.kept(now, first);
-        Node* const put = trees_.store(at, type, work(now), is_volatile_place);
+        Node* const put = put_at(at, type, work(now), is_volatile_place);
         if (!old_value) return trees_.after(first, put);
         return trees_.after(trees_.after(first, put), trees_.clone(now));
     }
@@ -950,8 +989,8 @@ private:
     Node* update(Type16 type, Type16 wide, bool is_volatile_place, Op binary, Node* at, Node* by, bool old_value) {
         const bool shifts = binary == Op::Shl || binary == Op::Shr;
         if (at->op == Op::Comma) return trees_.after(at->a, update(type, wide, is_volatile_place, binary, at->b, by, old_value));
-        if (codegen16::is_float(type) || codegen16::is_float(wide))
-            return changed(type, is_volatile_place, at, old_value, [&](Node* now) { return cast(make(binary, wide, cast(now, wide), cast(by, wide)), type); });
+        if (codegen16::is_float(type) || codegen16::is_float(wide) || is_near32(at))
+            return changed(type, is_volatile_place, at, old_value, [&](Node* now) { return cast(make(binary, wide, cast(now, wide), cast(by, shifts ? address_word() : wide)), type); });
         if (works_on_low_bits(binary) || (binary == Op::Shr && size_of(type) >= size_of(wide)) || binary == Op::Shr || (size_of(type) == 4 && type == wide)) {
             if (type == Type16::Far && binary != Op::Add && binary != Op::Sub) throw NotTaken("a change of a far pointer");
             Node* const n = make(Op::Update, type, at, cast(by, shifts || type == Type16::Far ? address_word() : type));
@@ -996,10 +1035,180 @@ private:
         }
         return e->kind == ExpressionKind::Reference ? constant(Type16::U16, 0) : address(e);
     }
+    // ---- 16 bits: numbers of 8 bytes. Microsoft C 8 has none; C made from machine code has, for what `mul` gives and `div` takes. They are
+    // worked out in 4 bytes, where only the low half is asked for or the high one is known.
+    bool is_wide(const Type* t) const { return target_.is_16() && t->is_integer() && types_.size_of(t) == 8; }
+    bool is_wide(const Expression* e) const { return is_wide(e->type.type); }
+    // How many of the low bits a number has at most, the others being 0; 64: it may be negative, or nothing is known.
+    int bits_of(const Expression* e) const {
+        if (!e->type->is_integer()) return 64;
+        const int all = static_cast<int>(types_.size_of(e->type)) * 8;
+        const bool is_unsigned = types_.is_unsigned(e->type.type);
+        const auto at_most = [&](int bits) { return bits <= (is_unsigned ? all : all - 1) ? bits : is_unsigned ? all : 64; };
+        const auto number = [](const Expression* n) -> std::optional<int> {
+            const auto* i = as<IntegerExpression>(n);
+            return i != nullptr && i->value < 64 ? std::optional(static_cast<int>(i->value)) : std::nullopt;
+        };
+        if (const auto* i = as<IntegerExpression>(e)) return at_most(static_cast<int>(std::bit_width(i->value)));
+        if (const auto* c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::Integer) return at_most(bits_of(c->operand));
+        const auto* b = as<BinaryExpression>(e);
+        if (b == nullptr) return at_most(64);
+        switch (b->op) {
+        case BinaryOperator::And: return at_most(std::min(bits_of(b->left), bits_of(b->right)));
+        case BinaryOperator::Or: case BinaryOperator::Xor: return at_most(std::max(bits_of(b->left), bits_of(b->right)));
+        case BinaryOperator::Add: return at_most(std::max(bits_of(b->left), bits_of(b->right)) + 1);
+        case BinaryOperator::Multiply: return at_most(bits_of(b->left) + bits_of(b->right));
+        case BinaryOperator::Divide: return at_most(bits_of(b->right) < 64 || is_unsigned ? bits_of(b->left) : 64);
+        case BinaryOperator::Remainder: return at_most(bits_of(b->right) < 64 || is_unsigned ? std::min(bits_of(b->left), bits_of(b->right)) : 64);
+        case BinaryOperator::ShiftLeft: {
+            const auto n = number(b->right);
+            return at_most(n ? bits_of(b->left) + *n : 64);
+        }
+        case BinaryOperator::ShiftRight: {
+            const auto n = number(b->right);
+            const int bits = bits_of(b->left);
+            return at_most(!n || (bits == 64 && !is_unsigned) ? bits : std::max(bits - *n, 0));
+        }
+        default: return at_most(64);
+        }
+    }
+    Node* low_number(std::uint64_t v) { return constant(Type16::U32, v & 0xFFFFFFFFU); }
+    // By how much a number of 8 bytes is shifted.
+    static int wide_count(const BinaryExpression* b) {
+        const auto* n = as<IntegerExpression>(b->right);
+        if (n == nullptr || n->value > 63) throw NotTaken("a number of 8 bytes shifted by a variable");
+        return static_cast<int>(n->value);
+    }
+    Node* shifted_half(Op op, Type16 type, Node* half, int by) { return by == 0 ? half : cast(make(op, type, cast(half, type), constant(Type16::U16, static_cast<std::uint64_t>(by))), Type16::U32); }
+    // Two halves of one number, or of two, worked out one after the other: neither may change anything.
+    static void work_out_twice(const Node* a, const Node* b) {
+        if (a->op != Op::Constant && b->op != Op::Constant && (changes(a) || changes(b))) throw NotTaken("a number of 8 bytes that is changed on the way");
+    }
+    // The low half.
+    Node* wide_low(const Expression* e) {
+        if (!is_wide(e)) {
+            const Type16 type = type_of(e->type.type);
+            if (codegen16::is_float(type)) throw NotTaken("a floating number made one of 8 bytes");
+            Node* const n = value(e);
+            return cast(cast(n, codegen16::is_signed(type) ? Type16::I32 : Type16::U32), Type16::U32);
+        }
+        if (const auto* i = as<IntegerExpression>(e)) return low_number(i->value);
+        if (const auto* c = as<CastExpression>(e)) {
+            switch (c->cast) {
+            case CastKind::LvalueToValue: return load(address(c->operand), Type16::U32, c->operand->type.qualifiers.is_volatile);
+            case CastKind::Integer: case CastKind::Qualifiers: case CastKind::PointerToInteger: return wide_low(c->operand);
+            default: break;
+            }
+        }
+        if (const auto* u = as<UnaryExpression>(e)) {
+            if (u->op == UnaryOperator::Minus) return make(Op::Negate, Type16::U32, wide_low(u->operand));
+            if (u->op == UnaryOperator::Complement) return make(Op::Complement, Type16::U32, wide_low(u->operand));
+        }
+        if (const auto* c = as<ConditionalExpression>(e)) {
+            Node* const n = make(Op::Choose, Type16::U32, test(value(c->test)), nullptr);
+            n->b = wide_low(c->then);
+            n->c = wide_low(c->otherwise);
+            return n;
+        }
+        if (const auto* b = as<BinaryExpression>(e)) {
+            switch (b->op) {
+            case BinaryOperator::Comma: {
+                Node* const first = value(b->left, false);
+                return make(Op::Comma, Type16::U32, first, wide_low(b->right));
+            }
+            case BinaryOperator::Add: case BinaryOperator::Subtract: case BinaryOperator::Multiply: case BinaryOperator::And: case BinaryOperator::Or: case BinaryOperator::Xor: {
+                // (a mask of all the low bits does nothing to them)
+                if (const auto* mask = as<IntegerExpression>(b->right); b->op == BinaryOperator::And && mask != nullptr && (mask->value & 0xFFFFFFFFU) == 0xFFFFFFFFU) return wide_low(b->left);
+                Node* const left = wide_low(b->left);
+                return make(binary_of(b->op), Type16::U32, left, wide_low(b->right));
+            }
+            case BinaryOperator::Divide: case BinaryOperator::Remainder: {
+                if (bits_of(b->left) > 32 || bits_of(b->right) > 32) break;
+                Node* const left = wide_low(b->left);
+                return make(binary_of(b->op), Type16::U32, left, wide_low(b->right));
+            }
+            case BinaryOperator::ShiftLeft: {
+                const int by = wide_count(b);
+                Node* const low = wide_low(b->left);
+                if (by < 32) return shifted_half(Op::Shl, Type16::U32, low, by);
+                work_out_twice(low, low);
+                return low_number(0);
+            }
+            case BinaryOperator::ShiftRight: {
+                const int by = wide_count(b);
+                if (by >= 32) return shifted_half(Op::Shr, types_.is_unsigned(b->type.type) ? Type16::U32 : Type16::I32, wide_high(b->left), by - 32);
+                Node* const low = shifted_half(Op::Shr, Type16::U32, wide_low(b->left), by);
+                if (by == 0 || bits_of(b->left) <= 32) return low;
+                Node* const high = shifted_half(Op::Shl, Type16::U32, wide_high(b->left), 32 - by);
+                work_out_twice(low, high);
+                return make(Op::Or, Type16::U32, low, high);
+            }
+            default: break;
+            }
+        }
+        throw NotTaken("a number of 8 bytes");
+    }
+    // The high half.
+    Node* wide_high(const Expression* e) {
+        if (bits_of(e) <= 32) return low_number(0);
+        if (const auto* i = as<IntegerExpression>(e)) return low_number(i->value >> 32);
+        if (!is_wide(e)) {      // (its sign)
+            if (!e->type->is_integer()) throw NotTaken("a number of 8 bytes");
+            Node* const n = cast(value(e), Type16::I32);
+            work_out_twice(n, n);
+            return shifted_half(Op::Shr, Type16::I32, n, 31);
+        }
+        if (const auto* c = as<CastExpression>(e)) {
+            if (c->cast == CastKind::LvalueToValue) return load(add_to_address(address(c->operand), constant(word(), 4)), Type16::U32, c->operand->type.qualifiers.is_volatile);
+            if (c->cast == CastKind::Integer || c->cast == CastKind::Qualifiers) return wide_high(c->operand);
+        }
+        if (const auto* b = as<BinaryExpression>(e)) {
+            const bool is_unsigned = types_.is_unsigned(b->type.type);
+            switch (b->op) {
+            case BinaryOperator::And: case BinaryOperator::Or: case BinaryOperator::Xor: {
+                Node* const left = wide_high(b->left);
+                return make(binary_of(b->op), Type16::U32, left, wide_high(b->right));
+            }
+            case BinaryOperator::ShiftRight:
+                if (const int by = wide_count(b); by < 32) return shifted_half(Op::Shr, is_unsigned ? Type16::U32 : Type16::I32, wide_high(b->left), by);
+                else if (is_unsigned) return low_number(0);
+                return shifted_half(Op::Shr, Type16::I32, wide_high(b->left), 31);
+            case BinaryOperator::ShiftLeft: {
+                const int by = wide_count(b);
+                if (by >= 32) return shifted_half(Op::Shl, Type16::U32, wide_low(b->left), by - 32);
+                Node* const high = shifted_half(Op::Shl, Type16::U32, wide_high(b->left), by);
+                if (by == 0) return high;
+                Node* const low = shifted_half(Op::Shr, Type16::U32, wide_low(b->left), 32 - by);
+                work_out_twice(low, high);
+                return make(Op::Or, Type16::U32, high, low);
+            }
+            default: break;
+            }
+        }
+        throw NotTaken("the high half of a number of 8 bytes");
+    }
+    // Both halves put at the address: worked out before either is there, for it may be read on the way.
+    Node* wide_put(Node* at, const Expression* e) {
+        Node* first = nullptr;
+        at = trees_.steady(trees_.without_comma(at, first), first);
+        Node* const high = wide_high(e);
+        Node* low = wide_low(e);
+        work_out_twice(low, high);
+        if (high->op != Op::Constant) low = trees_.kept(low, first);
+        Node* const upper = put_at(add_to_address(trees_.clone(at), constant(word(), 4)), Type16::U32, high, false);
+        Node* const lower = put_at(at, Type16::U32, low, false);
+        return trees_.after(first, high->op == Op::Constant ? make(Op::Comma, Type16::U32, lower, upper) : make(Op::Comma, Type16::U32, upper, lower));
+    }
+
     Node* value(const Expression* e, bool is_used = true) {
         if (target_.is_16() && e->type->is_class()) {
             const auto* a = as<AssignExpression>(e);
             return a != nullptr && !is_used ? assign_value(a, false) : record_address(e);
+        }
+        if (is_wide(e)) {
+            if (const auto* a = as<AssignExpression>(e); a != nullptr && !is_used && !a->has_operator) return wide_put(address(a->to), a->value);
+            if (bits_of(e) > 32) throw NotTaken("a number of 8 bytes");
+            return wide_low(e);
         }
         if (!is_used && (e->is_lvalue || e->type->is_function()))
             if (Node* const n = unwanted_place(e)) return n;
@@ -1052,6 +1261,7 @@ private:
             if (c->operand->type->is_class() && !target_.is_16()) throw NotTaken("a record as a value");
             return value(c->operand, false);
         case CastKind::PointerToInteger:
+            if (is_wide(c)) return wide_low(c);
             if (to->kind == TypeKind::Segment) return segment_part(cast(led_to(c->operand), Type16::Far));
             return cast(value(c->operand), type_of(to));
         case CastKind::IntegerToPointer:
@@ -1066,7 +1276,14 @@ private:
             if (!target_.is_16()) return made_based(c->operand, based_of(to));
             if (based_of(to) == nullptr) return cast(led_to(c->operand), type_of(to));
             return cast(value(c->operand), Type16::U16);
-        case CastKind::Integer: case CastKind::Pointer: case CastKind::PointerDistance: case CastKind::NullPointer: case CastKind::Qualifiers: return cast(value(c->operand, is_used), type_of(to));
+        case CastKind::PointerDistance:
+            if (is_near32(to)) return cast(cast(value(c->operand), Type16::U16), Type16::U32);      // (an offset in the data segment, as it is)
+            if (is_near32(c->operand->type.type)) return cast(cast(value(c->operand), Type16::U16), type_of(to));
+            return cast(value(c->operand, is_used), type_of(to));
+        case CastKind::Integer:
+            if (is_wide(c->operand)) return cast(wide_low(c->operand), type_of(to));
+            return cast(value(c->operand, is_used), type_of(to));
+        case CastKind::Pointer: case CastKind::NullPointer: case CastKind::Qualifiers: return cast(value(c->operand, is_used), type_of(to));
         case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating:
             return cast(value(c->operand), type_of(to));
         default: throw NotTaken("a conversion of another kind");
@@ -1119,7 +1336,7 @@ private:
             return make(b->op == BinaryOperator::LogicalAnd ? Op::AndAnd : Op::OrOr, word(), left, test(value(b->right)));
         }
         if (const auto relation = relation_of(b->op)) {
-            Type16 type = type_of(b->left->type.type);
+            Type16 type = is_wide(b->left) ? Type16::U32 : type_of(b->left->type.type);
             Node* left = cast(value(b->left), type);
             Node* right = cast(value(b->right), type);
             // Two bytes of one kind are compared as bytes.
@@ -1148,6 +1365,7 @@ private:
                 Node* const far = huge_elements(b->right, p->to);
                 return moved_huge(left, op == Op::Add ? far : far->op == Op::Constant ? f_.constant(Type16::I32, -far->value) : make(Op::Negate, Type16::I32, far));
             }
+            if (is_near32(p)) return cast(make(op, type, cast(left, type), cast(huge_elements(b->right, p->to), type)), type);
             Node* const by = elements(b->right, p->to);
             if (left->op == Op::MakeFar || left->op == Op::GlobalAddress || left->op == Op::LocalAddress) {
                 if (op == Op::Add) return cast(add_to_address(left, by), type);
@@ -1168,11 +1386,12 @@ private:
                 const int size = bytes_of(p->to);
                 return cast(size == 1 ? n : make(Op::Div, Type16::I32, n, f_.constant(Type16::I32, size)), type);
             }
-            const auto offset = [&](const Expression* e) { return cast(value(e), word()); };
+            const Type16 number = is_near32(p) ? Type16::I32 : word();
+            const auto offset = [&](const Expression* e) { return cast(value(e), number); };
             Node* const left = offset(b->left);
-            Node* const bytes = make(Op::Sub, word(), left, offset(b->right));
+            Node* const bytes = make(Op::Sub, number, left, offset(b->right));
             const int size = bytes_of(p->to);
-            return cast(size == 1 ? bytes : make(Op::Div, word(), bytes, constant(word(), static_cast<std::uint64_t>(size))), type);
+            return cast(size == 1 ? bytes : make(Op::Div, number, bytes, constant(number, static_cast<std::uint64_t>(size))), type);
         }
         const bool shifts = op == Op::Shl || op == Op::Shr;
         Node* const left = cast(value(b->left), type);
@@ -1190,6 +1409,7 @@ private:
             if (!a->has_operator) {
                 Node* first = nullptr;
                 Node* const at = trees_.without_comma(address(a->to), first);
+                if (is_near32(at)) throw NotTaken("a bit field behind a __near32 pointer");
                 return trees_.after(first, trees_.put_field(at, place_of_bits(*f), value(a->value), is_volatile_place));
             }
             Node* const by = value(a->value);
@@ -1214,11 +1434,12 @@ private:
                 if (a->op == BinaryOperator::Subtract) by = by->op == Op::Constant ? f_.constant(Type16::I32, -by->value) : make(Op::Negate, Type16::I32, by);
                 return changed(type, is_volatile_place, at, false, [&](Node* now) { return moved_huge(now, by); });
             }
-            Node* const by = p != nullptr ? elements(a->value, p->to) : value(a->value);
+            Node* const by = p == nullptr ? value(a->value) : is_near32(p) ? huge_elements(a->value, p->to) : elements(a->value, p->to);
             return update(type, type_of(a->worked_out_as), is_volatile_place, binary_of(a->op), at, by, false);
         }
         Node* first = nullptr;
         Node* const to = trees_.without_comma(at, first);
+        if (is_near32(to)) return trees_.after(first, put_at(to, type, cast(value(a->value), type), is_volatile_place));
         Node* const n = make(Op::Assign, type, to, cast(value(a->value), type));
         n->is_volatile = is_volatile_place;
         return trees_.after(first, n);
@@ -1948,6 +2169,7 @@ private:
             return n;
         };
         const Initializer& i = *v->initializer;
+        if (is_wide(v->type.type)) return evaluate(wide_put(at(0), i.value));
         if (v->type->is_scalar()) {
             const Type16 type = type_of(v->type.type);
             local(v);
