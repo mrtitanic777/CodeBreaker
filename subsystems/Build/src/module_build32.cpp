@@ -274,11 +274,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const std::uint64_t a : uses.data)
                 if (!std::ranges::binary_search(starts, a) && (!pieces->code(a) || !pieces->holder(a))) read_only.wanted.insert(a);
         }
-        if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C")) {
-            std::set<std::string> kept;
-            for (const std::string_view name : text::split(*keep_c, ',')) kept.emplace(name);
+        std::optional<std::set<std::string>> only_c = b.only_c;
+        if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C"); keep_c && !only_c)
+            for (only_c.emplace(); const std::string_view name : text::split(*keep_c, ',')) only_c->emplace(name);
+        if (only_c) {
             for (const std::uint64_t start : starts)
-                if (const auto name = at.find(start); name == at.end() || !kept.contains(name->second)) by_code.try_emplace(start, "asked for (CB_ASM_KEEP_C)");
+                if (const auto name = at.find(start); name == at.end() || !only_c->contains(name->second)) by_code.try_emplace(start, "asked for (CB_ASM_KEEP_C)");
         } else if (env_value("CB_ASM_ONLY") == "all") {
             for (const std::uint64_t start : starts) by_code.try_emplace(start, "asked for (CB_ASM_ONLY)");
         } else if (s.unproven32 && !env::flag("CB_NO_GATE"))

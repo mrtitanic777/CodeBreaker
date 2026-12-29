@@ -570,7 +570,13 @@ namespace {
 // Instructions MASM 6.11 does not know or gives no such operands, by bytes in front of one it does: "" for all others.
 std::string by_another(std::string_view mnemonic, const std::vector<std::string_view>& o) {
     if ((mnemonic == "aam" || mnemonic == "aad") && o.size() == 1) return std::format("    db {}, {}", mnemonic == "aam" ? "0D4h" : "0D5h", expression(o[0]));   // (a base other than ten)
+    if (mnemonic == "salc") return "    db 0D6h";   // (no manual has it; data among the code reads as it)
     if (o.size() != 2) return {};
+    if (mnemonic.starts_with("fcmov") && o[0] == "st0" && o[1].size() == 3 && o[1].starts_with("st") && o[1][2] >= '0' && o[1][2] <= '7') {   // (the Pentium Pro's)
+        static constexpr std::array<std::string_view, 8> kWhen = {"b", "e", "be", "u", "nb", "ne", "nbe", "nu"};
+        const auto when = std::ranges::find(kWhen, mnemonic.substr(5)) - kWhen.begin();
+        if (when < 8) return std::format("    db 0{}h, 0{:X}h", when < 4 ? "DA" : "DB", 0xC0 + 8 * (when % 4) + (o[1][2] - '0'));
+    }
     // A segment register to or from memory: MASM puts the prefix 66h in front of the word's, which changes nothing but the length; the double word's has none.
     constexpr std::array<std::string_view, 6> kSegments = {"es", "cs", "ss", "ds", "fs", "gs"};
     for (const std::size_t n : {0, 1})

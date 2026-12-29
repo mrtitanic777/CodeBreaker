@@ -9,7 +9,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 - **C no longer calls a function without the object it takes in a register** (2026-12-29): `MSHTML.DLL` of Windows 95 has a small function that takes its object in ECX
   and ends in a jump through a table, so nothing said that it takes one. Its caller became C that gave it none, and typing in a form on a page ended Internet Explorer.
-  A 32-bit function that calls such a one stays assembly now. `build --microsoft` links `MSVCRT20.DLL`, which has a `_setjmp` of its own.
+  A 32-bit function that calls such a one stays assembly now. `build --microsoft` links `MSVCRT20.DLL`, which has a `_setjmp` of its own, and `MSHTML.DLL`.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
   middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
   in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as
