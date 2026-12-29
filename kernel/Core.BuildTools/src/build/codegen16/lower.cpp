@@ -2266,10 +2266,8 @@ private:
                 } else where = place(*memory.a, memory.is_volatile);
             } else {   // (after the arguments, and the high word first)
                 Pair p = pair(target);
-                if (p.high.is_immediate()) {
-                    p.low = kept_word(p.low, AX);
-                    p.high = kept_word(p.high, DX);
-                }
+                if (!p.high.is_register()) p.high = kept_word(p.high, DX);
+                if (!p.low.is_register()) p.low = kept_word(p.low, AX);
                 where = local(e.b->local, 0);
                 emit(Mop::Mov, 2, further(where, 2), p.high);
                 emit(Mop::Mov, 2, where, p.low);

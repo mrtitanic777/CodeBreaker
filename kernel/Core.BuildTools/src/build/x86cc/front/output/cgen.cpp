@@ -1102,6 +1102,38 @@ static void EmitSym( FrontRun& front, SYMPTR sym, SYM_HANDLE sym_handle )
     }
 }
 
+/*
+ * CodeBreaker: room for the static variables without a first value that a list of declarations has
+ */
+static void EmitStatics( FrontRun& front, SYM_HANDLE sym_handle )
+{
+    SYM_ENTRY           sym;
+
+    for( ; sym_handle != SYM_NULL; sym_handle = sym.handle ) {
+        SymGet( front, &sym, sym_handle );
+        if( sym.attribs.stg_class == SC_STATIC && ( sym.flags & SYM_EMITTED ) == 0 && sym.sym_type->decl_type != TYP_VOID ) {
+            EmitSym( front, &sym, sym_handle );
+            SymGet( front, &sym, sym_handle );
+            sym.flags |= SYM_EMITTED;
+            SymReplace( front, &sym, sym_handle );
+        }
+    }
+}
+
+/*
+ * CodeBreaker: those of the function that starts here. Its own code generators need their places before they write the code.
+ */
+static void EmitStaticsOfFunction( FrontRun& front, TREEPTR tree )
+{
+    for( ; tree != NULL && tree->right->op.opr != OPR_FUNCEND; tree = tree->left ) {
+        if( tree->right->op.opr == OPR_FUNCTION ) {
+            EmitStatics( front, SymGetPtr( front, tree->right->op.u2.func.sym_handle )->u.func.locals );
+        } else if( tree->right->op.opr == OPR_NEWBLOCK ) {
+            EmitStatics( front, tree->right->op.u2.sym_handle );
+        }
+    }
+}
+
 static void CDoAutoDecl( FrontRun& front, SYM_HANDLE sym_handle )
 {
     TYPEPTR             typ;
@@ -1677,6 +1709,13 @@ static TREEPTR GenOptimizedCode( FrontRun& front, TREEPTR tree )
              * CodeBreaker: its own code generator takes the function, if it can (build/codegen16, build/codegen32)
              */
             if( front.cgen.InLineDepth == 0 ) {
+#if _CPU == 8086
+                if( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) {
+#else
+                if( front.cvars.TargetSwitches & CGSW_X86_MSVC ) {
+#endif
+                    EmitStaticsOfFunction( front, tree );
+                }
                 TREEPTR last = generate_own_code( front, tree );
                 if( last != NULL ) {
                     tree = last;
