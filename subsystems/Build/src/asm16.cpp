@@ -1147,13 +1147,24 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
         }
         run.clear();
     };
-    std::uint32_t at = lo;
+    std::uint32_t at = lo, last = lo;   // (last: where the item before began)
+    // A symbol inside what was written as one item -- a table's entry, a far address -- gets its label there. Without a label the assembler gives a public
+    // the value 0 and says nothing: SUWIN's sub_2_6801 stood at 0000:0000.
+    const auto names_passed = [&] {
+        for (auto e = entry.upper_bound(last); e != entry.end() && e->first < at; ++e) {
+            out.push_back(std::format("        org  $-{}", at - e->first));
+            for (const std::string& name : e->second) out.push_back(name + ":");
+            out.push_back(std::format("        org  $+{}", at - e->first));
+        }
+        last = at;
+    };
     while (at < hi) {
+        names_passed();
         const auto hole = std::find_if(holes_.begin(), holes_.end(), [&](const Hole& h) { return h.start == at; });
         if (hole != holes_.end()) {
             flush();
             out.push_back(std::format("        db   {} dup (0CCh)                         ; {}, rebuilt from C, is placed after this", hole->end - hole->start, hole->symbol));
-            at = hole->end;
+            last = at = hole->end;
             continue;
         }
         if (const auto e = entry.find(at); e != entry.end()) {
@@ -1237,6 +1248,7 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
         }
     }
     flush();
+    names_passed();
     out.push_back(std::format("CODE{} ends", seg_));
     out.push_back("end");
     out.push_back("");
