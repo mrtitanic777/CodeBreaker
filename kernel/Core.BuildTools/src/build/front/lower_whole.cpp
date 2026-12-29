@@ -201,7 +201,8 @@ private:
         f_.framed = function_.options.keeps_frame;
         f_.exact_floats = target_.exact_floats;
         f_.favour_size = function_.options.favour_size;
-        f_.shortest = f_.favour_size && target_.is_shortest;
+        f_.gives_registers = target_.gives_registers;
+        f_.shortest = f_.gives_registers && f_.favour_size;
         LoweredWhole* const kept = out_.get();
         f_.routine = [kept, &unit = unit_](const char* name) { return symbol_in(*kept, {Symbol::Kind::Routine, nullptr, nullptr, unit.arena.name("_" + std::string(name))}); };
         f_.number = [kept](double value, bool is_single) {
@@ -414,7 +415,8 @@ private:
         case UnaryOperator::Complement: return make(Op::Complement, type, cast(value(u->operand), type));
         case UnaryOperator::Not: return cast(make(Op::Not, WholeType::I32, value(u->operand)), type);
         case UnaryOperator::AddressOf: return address(u->operand);
-        case UnaryOperator::Dereference: return led_to(u->operand);      // (nobody wants what is there)
+        case UnaryOperator::Dereference:     // (nobody wants what is there: it is read all the same when it is volatile)
+            return u->type.qualifiers.is_volatile && u->type->is_scalar() ? load(led_to(u->operand), u->type) : led_to(u->operand);
         default: break;
         }
         const bool adds = u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PostIncrement;

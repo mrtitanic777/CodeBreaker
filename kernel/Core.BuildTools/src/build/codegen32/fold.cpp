@@ -78,6 +78,7 @@ private:
                         if (w == i.b.base || w == i.b.index) return std::nullopt;
                     if (i.b.is_volatile && (between.a.is_volatile || between.b.is_volatile || between.op == Mop::Call || between.op == Mop::CallThrough)) return std::nullopt;
                     if (!f.writes_memory) continue;
+                    if (u_.loads_may_fault && may_fault(i)) return std::nullopt;
                     if (between.op == Mop::Call || between.op == Mop::CallThrough || between.op == Mop::Raw) {
                         if (i.b.local < 0 || i.b.base != kNoReg || i.b.index != kNoReg || u_.slots[static_cast<std::size_t>(i.b.local)].is_array) return std::nullopt;
                     } else if (between.op != Mop::Push && may_overlap(u_, between.a, between.size, i.b, i.size)) return std::nullopt;
@@ -200,6 +201,7 @@ private:
         const std::vector<Block> all = blocks();
         for (const Block& b : all) {
             if (b.before.size() != 1) continue;
+            if (const Ins& i = u_.code[b.begin]; i.op == Mop::Label && std::ranges::find(u_.ways_in, i.label) != u_.ways_in.end()) continue;
             const Block& p = all[static_cast<std::size_t>(b.before[0])];
             if (&p == &b || p.end - p.begin < 2 || u_.code[p.end - 1].op != Mop::JumpIf || u_.code[p.end - 2].op != Mop::Cmp) continue;
             const Ins& first = u_.code[p.end - 2];

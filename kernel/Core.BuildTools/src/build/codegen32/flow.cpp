@@ -45,7 +45,7 @@ std::vector<Block> blocks_of(const std::vector<Ins>& code, std::size_t registers
         std::ranges::sort(to);
         to.erase(std::ranges::unique(to).begin(), to.end());
         for (const int t : to) leads(t);
-        if (last.op != Mop::Jump && last.op != Mop::Return && last.op != Mop::JumpTable && b + 1 < blocks.size()) leads(static_cast<int>(b) + 1);
+        if (last.op != Mop::Jump && last.op != Mop::Return && last.op != Mop::ReturnPart && last.op != Mop::JumpTable && b + 1 < blocks.size()) leads(static_cast<int>(b) + 1);
     }
     for (bool again = true; again;) {
         again = false;
