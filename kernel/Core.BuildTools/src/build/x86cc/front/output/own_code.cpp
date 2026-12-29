@@ -421,6 +421,9 @@ private:
                     if( HwSubset( *p, register_of( r ) ) ) c.loses |= 1u << r;
         for( const int r : c.gives.words ) c.loses |= ( 1u << r ) & ( 1u << 6 | 1u << 7 | 1u << 11 );
         if( loses( 4 ) && handle != function_ && c.code == nullptr ) f_.loses_sp = true;
+        SYM_ENTRY called_one;
+        SymGet( front_, &called_one, handle );
+        if( std::string_view( SymName( front_, &called_one, handle ) ) == "_alloca" ) f_.moves_stack = true;
         if( !fastcall && !cdecl_like )
             for( const int r : { 0, 1, 2, 3, 8 } )
                 if( !loses( r ) ) c.keeps |= 1u << r;
@@ -839,7 +842,7 @@ private:
         case OPR_DOT: case OPR_ARROW: {
             bool left_whole = false;
             Node* a = is_made_record( t->left ) ? record_address( t->left, left_whole ) : expr( t->left );
-            return( add_to_address( a, expr( t->right ) ) );
+            return( member_address( t, a ) );
         }
         case OPR_INDEX:
             return( element_address( t ) );
@@ -967,6 +970,13 @@ private:
         n->value = size;
         n->is_volatile = is_volatile;
         return( n );
+    }
+    // ... of a member of the record at `a`; or, as the front end has it, of an element of an array by a number, which a huge one has in a later segment.
+    Node* member_address( TREEPTR t, Node* a )
+    {
+        Node* const by = expr( t->right );
+        if( by->op == Op::Constant && by->value > 0xFFFF && is_huge( t->op.flags ) ) return( moved_huge( a, by ) );
+        return( add_to_address( a, by ) );
     }
     // The address of an element of an array.
     Node* element_address( TREEPTR t )
@@ -1461,7 +1471,7 @@ private:
         case OPR_DOT: case OPR_ARROW: {
             bool whole = false;
             Node* a = is_made_record( t->left ) ? record_address( t->left, whole ) : expr( t->left );
-            return( lvalue( op, add_to_address( a, expr( t->right ) ) ) );
+            return( lvalue( op, member_address( t, a ) ) );
         }
         case OPR_INDEX:
             return( lvalue( op, element_address( t ) ) );
@@ -1761,14 +1771,15 @@ private:
     }
     Node* call_made( TREEPTR t, Node* n, Type& type, bool result_is_used, int record, RecordResult* how, Node** place )
     {
-        std::vector<bool> pointers;
+        std::vector<bool> pointers, records_given;
         bool records = false;
         for( TREEPTR parm = t->right; parm != NULL; parm = parm->left ) {      // from the first argument to the last
             if( parm->op.opr != OPR_PARM ) throw NotTaken( "a call of another form" );
             if( is_record( parm->op.u2.result_type ) ) n->arguments.push_back( record_argument( parm ) );
             else n->arguments.push_back( cast( expr( parm->right ), type_of( parm->op.u2.result_type ) ) );
             pointers.push_back( is_pointer( parm->op.u2.result_type ) );
-            records = records || is_record( parm->op.u2.result_type );
+            records_given.push_back( is_record( parm->op.u2.result_type ) );
+            records = records || records_given.back();
         }
         const TREEPTR chain = t->left;
         if( chain == NULL ) throw NotTaken( "a call of another form" );
@@ -1798,7 +1809,8 @@ private:
         if( convention.in_registers() ) {
             Registers registers( convention );
             for( std::size_t i = 0; i < n->arguments.size(); ++i )
-                n->registers.push_back( n->arguments[i]->op == Op::Record ? static_cast<std::int8_t>( -1 ) : registers.take( n->arguments[i]->type, pointers[i] ) );
+                // (a _fastcall function finds every record on the stack, one of a byte or a word too, which is a number here)
+                n->registers.push_back( n->arguments[i]->op == Op::Record || ( convention.fastcall && records_given[i] ) ? static_cast<std::int8_t>( -1 ) : registers.take( n->arguments[i]->type, pointers[i] ) );
             if( registers.others() || convention.code != nullptr ) put_in_registers( *n, convention.registers, pointers );
         }
         n->loses = static_cast<std::uint16_t>( convention.loses );
@@ -2039,6 +2051,21 @@ bool own_code_flag( FrontRun& front, const char* name )
 {
     const char* const value = FEGetEnv( front, name );
     return( value != NULL && *value != '\0' && std::strcmp( value, "0" ) != 0 );
+}
+
+bool own_code_gives_records( FrontRun& front )
+{
+    for( auto h = static_cast<pointer_uint>( front.csym.NextSymHandle ); h > 0; --h ) {
+        const SYMPTR sym = SymGetPtr( front, reinterpret_cast<SYM_HANDLE>( h ) );
+        if( sym->level != 0 || ( sym->flags & SYM_FUNCTION ) == 0 || ( sym->flags & SYM_DEFINED ) == 0 ) continue;
+        TYPEPTR typ = sym->sym_type;
+        SkipTypedefs( typ );
+        if( typ->decl_type != TYP_FUNCTION ) continue;
+        typ = typ->object;
+        SkipTypedefs( typ );
+        if( typ->decl_type == TYP_STRUCT || typ->decl_type == TYP_UNION ) return( true );
+    }
+    return( false );
 }
 
 TREEPTR generate_own_code( FrontRun& front, TREEPTR function )

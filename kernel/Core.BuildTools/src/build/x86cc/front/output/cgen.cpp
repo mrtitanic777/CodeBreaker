@@ -2012,6 +2012,11 @@ void DoCompile( FrontRun& front )
                     front.cvars.FunctionProfileSegId = AddSegName( front, TS_SEG_TI, "DATA", SEGTYPE_INITFINI );
                 }
 #endif
+#if _CPU == 8086
+                if( ( front.cvars.TargetSwitches & CGSW_X86_MSC8 ) != 0 && own_code_gives_records( front ) ) {     /* CodeBreaker */
+                    front.cvars.CompFlags.bss_segment_used = true;
+                }
+#endif
                 SetSegs(front);
                 BEStart(*front.back);
                 EmitSegLabels(front);

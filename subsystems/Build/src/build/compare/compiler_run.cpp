@@ -22,6 +22,7 @@
 #include "core/unicorn_api.hpp"
 #include "formats/omf.hpp"
 #include "toolchain/microsoft_switches.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 
 namespace cb::build::compare {
 
@@ -1013,6 +1014,10 @@ std::string memory_routines(const std::set<std::string>& wanted) {
     std::string out;
     if (wanted.contains("__fmemcpy")) out += "void _far * _far _cdecl _fmemcpy(void _far *d, const void _far *s, unsigned n) { char _far *t = d; const char _far *f = s; while (n--) *t++ = *f++; return d; }\n";
     if (wanted.contains("__fmemset")) out += "void _far * _far _cdecl _fmemset(void _far *d, int c, unsigned n) { char _far *t = d; while (n--) *t++ = (char)c; return d; }\n";
+    // (and of near data, as the model has them)
+    if (wanted.contains("_memcpy")) out += "void * _cdecl memcpy(void *d, const void *s, unsigned n) { char *t = d; const char *f = s; while (n--) *t++ = *f++; return d; }\n";
+    if (wanted.contains("_memset")) out += "void * _cdecl memset(void *d, int c, unsigned n) { char *t = d; while (n--) *t++ = (char)c; return d; }\n";
+    if (wanted.contains("_strcpy")) out += "char * _cdecl strcpy(char *d, const char *s) { char *t = d; while ((*t++ = *s++) != 0) ; return d; }\n";
     return out;
 }
 
@@ -1043,8 +1048,32 @@ Bytes numbers_of_the_library() {
         publics.insert(publics.end(), {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8), 0});
     }
     record(0x90, publics);
+    // The huge arrays of random programs (random_kinds.cpp), each at the start of a segment, far above all else.
+    constexpr std::pair<std::string_view, int> kHuge[] = {{"_hb", 0xA0}, {"_hl", 0xC0}};
+    for (const auto& [n, segment] : kHuge) {
+        Bytes one = {0, 0, 0, static_cast<std::uint8_t>(segment)};
+        text(one, n);
+        one.insert(one.end(), {0, 0, 0});
+        record(0x90, one);
+    }
     record(0x8A, {0});
     return out;
+}
+
+// _alloca, which 16-bit code calls as any function: room on the stack under what the caller keeps there, which is put below it once more, for it is taken off from there.
+Bytes room_from_the_stack(bool far_code) {
+    std::string source = "segment A_TEXT align=2 class=CODE use16\nglobal __alloca\n__alloca:\n    pop cx\n";
+    if (far_code) source += "    pop dx\n";
+    source += "    pop ax\n    inc ax\n    and al, 0FEh\n    mov bx, sp\n    sub bx, ax\n    xchg bx, sp\n    mov ax, sp\n";
+    for (int i = 14; i >= 0; i -= 2) source += std::format("    push word [ss:bx+{}]\n", i);
+    source += far_code ? "    mov bx, dx\n    mov dx, ss\n    push ax\n    push bx\n    push cx\n    retf\n" : "    mov dx, ss\n    push ax\n    push cx\n    ret\n";
+    x86asm::Request request;
+    request.cwd = "C:/library";
+    request.args = {"-f", "obj", "-w-all", "-o", "room.obj", "room.asm"};
+    request.files["C:/library/room.asm"] = Bytes(source.begin(), source.end());
+    x86asm::Result made = x86asm::assemble(request);
+    if (made.exit != 0 || made.files.size() != 1) throw Error("the routine for room from the stack: " + made.messages);
+    return std::move(made.files.begin()->second);
 }
 
 // Microsoft's library for the memory model of the switches.
@@ -1090,7 +1119,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const Bytes object = fs::read_file(folder / "r.obj");
     std::set<std::string> missing = long_routines_missing({&object, 1});
     const auto outside = formats::omf::names_of(object).second;
-    const std::string others = float_routines(outside) + (maker == MadeBy::Microsoft ? memory_routines(outside) : "");
+    const std::string others = float_routines(outside) + memory_routines(outside);
     const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
     if (maker == MadeBy::OwnFront && !missing.empty()) {   // (as module builds do with it: by our assembler)
         fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
@@ -1101,6 +1130,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
         fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + others);
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
+        std::erase_if(args, [](const std::string& a) { return a.starts_with("-o"); });   // (each of its lines does one thing only)
         args.insert(args.end() - 2, "-fp3");
         args[args.size() - 2] = "-fo=longs.obj";
         const tools::Run made = tools::compile(tools::Compiler::I86, args, folder);
@@ -1109,6 +1139,10 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     }
     if (const std::filesystem::path library = library_of(microsoft, switches); program.is_cpp && maker == MadeBy::Microsoft && std::filesystem::is_regular_file(library))
         link.insert(link.end(), {"library", fs::to_text(library)});
+    if (outside.contains("__alloca")) {
+        fs::write_file(folder / "room.obj", room_from_the_stack(far_code));
+        link.insert(link.end(), {"file", "room.obj"});
+    }
     fs::write_file(folder / "numbers.obj", numbers_of_the_library());
     link.insert(link.end(), {"file", "numbers.obj"});
     const tools::Run linked = tools::link(link, folder);
@@ -1173,21 +1207,21 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     return out;
 }
 
-Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft) {
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by) {
     const auto run = [&](MadeBy maker, std::size_t most = kMostInstructions) {
         if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, most);
-        const std::filesystem::path folder = keep / (maker == MadeBy::Own ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
+        const std::filesystem::path folder = keep / (maker == made_by ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
         std::filesystem::create_directories(folder);
         return run_program(program, switches, maker, folder, microsoft, most);
     };
     RunResult theirs = run(MadeBy::OpenWatcom);
-    RunResult ours = run(MadeBy::Own);
+    RunResult ours = run(made_by);
     if (!microsoft.empty() && (!theirs.failed.empty() || !ours.failed.empty() || theirs.results != ours.results)) {
         theirs = run(MadeBy::Microsoft);
         if (!theirs.failed.empty()) return {{}, "Microsoft's: " + theirs.failed + "\n"};
     }
     // (the other one ended, so ours may only be longer)
-    if (theirs.failed.empty() && ours.failed.starts_with(kNoEnd)) ours = run(MadeBy::Own, 10 * kMostInstructions);
+    if (theirs.failed.empty() && ours.failed.starts_with(kNoEnd)) ours = run(made_by, 10 * kMostInstructions);
     if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
     if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
     std::string out;

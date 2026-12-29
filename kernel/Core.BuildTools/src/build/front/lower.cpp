@@ -1650,6 +1650,7 @@ private:
     }
     void to_function(Node* n, const FunctionDeclaration* called) {
         n->a = code_address(called);
+        if (*called->name == "_alloca") f_.moves_stack = true;
         // (also one defined further down; not one the linker may place anywhere)
         n->same_segment = is_defined_here(called) && called->segment == function_.segment && !target_.functions_apart && !called->attributes.is_common;
     }

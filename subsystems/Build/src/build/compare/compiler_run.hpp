@@ -47,7 +47,8 @@ struct Verdict {
 };
 // `keep`: a folder the files of both are left in (own, watcom, microsoft); empty: nowhere.
 // `microsoft`: Visual C++ 1.52c's folder, when there is one: where the two are not the same, or one of them fails, what its program does is right.
-Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {});
+// `ours`: Own, or OwnFront.
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {}, MadeBy ours = MadeBy::Own);
 
 // The programs of a folder, each NAME.c or NAME.cpp (our own front end compiles that) with the switches its first line names (compiler_compare.hpp), `unsigned results[N]` and `void _far start(void)`:
 // what each puts there beside NAME.results, where what Microsoft's compiler makes of it did (`microsoft`: its folder; that record is made anew first).
