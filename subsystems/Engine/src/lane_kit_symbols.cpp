@@ -531,7 +531,8 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
         for (const formats::pe::Import& imported : carve.image().imports()) m.import_slots[imported.slot_va] = imported.name;
         std::lock_guard hold(impl_->lock);
         platforms::DecoderSet decoders;
-        for (const auto& [va, found] : symbols::runtime_library::identify_pe(symbols::signature_table(impl_->kb, "win32"), m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
+        const auto signatures = symbols::signature_table_for_one(impl_->kb, "win32");
+        for (const auto& [va, found] : symbols::runtime_library::identify_pe(*signatures, m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
         impl_->identified = Impl::Identified32{module, size, changed, out};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
         out.clear();

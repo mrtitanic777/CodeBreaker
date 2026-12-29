@@ -160,7 +160,8 @@ public:
     const HeaderFolders& header_folders() const;
     // Something a layer above makes from this base once and keeps for as long as the base lives (the prototypes read from the headers,
     // the signature tables), by name: `make` runs at the first ask, under the base's lock, and its result is the answer to every ask.
-    std::shared_ptr<void> cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make);
+    // `keep` false: what is made now is the asker's alone (one already kept is given as ever), for something large that is wanted once.
+    std::shared_ptr<void> cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make, bool keep = true);
 
 private:
     struct Impl;

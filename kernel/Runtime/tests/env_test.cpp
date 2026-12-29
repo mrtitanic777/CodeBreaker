@@ -77,6 +77,7 @@ using cb::text::is_word;
 const std::map<std::string, std::string>& env_test_own_readers() {
     static const std::map<std::string, std::string> files = {
         {"app/Windows/allocator_main.cpp", "the allocator test program: no libraries"},
+        {"app/Windows/allocator32_main.cpp", "the 32-bit program's allocator: it runs before anything else, and may not allocate"},
         {"app/Windows/exe_gate_main.cpp", "the exe gate: dependency-free so it can test the built program"},
         {"app/Windows/memcap_main.cpp", "the memory-cap helper program: no libraries"},
         {"build/swift_program.cpp", "only the name of a function that the Swift programs it makes import"},

@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25547,
-      "publicHeaderLines": 8469,
+      "lines": 25592,
+      "publicHeaderLines": 8474,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -782,8 +782,8 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4741,
-      "publicHeaderLines": 988,
+      "lines": 4760,
+      "publicHeaderLines": 989,
       "largestFile": "src/store.cpp",
       "largestFileLines": 692
     },
@@ -1267,7 +1267,7 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 43769,
+      "lines": 43771,
       "publicHeaderLines": 4044,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3642
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31568,
+      "lines": 31569,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1602,7 +1602,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 30984,
+      "lines": 31014,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27907,
+      "lines": 27925,
       "publicHeaderLines": 3843,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2779
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16744,
-      "publicHeaderLines": 2832,
+      "lines": 16756,
+      "publicHeaderLines": 2834,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1653484,
+    "lines": 1653611,
     "exports": 114
   }
 }

@@ -93,9 +93,10 @@ Knowledge::~Knowledge() = default;
 
 const HeaderFolders& Knowledge::header_folders() const { return impl_->folders; }
 
-std::shared_ptr<void> Knowledge::cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make) {
+std::shared_ptr<void> Knowledge::cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make, bool keep) {
     const std::lock_guard lock(impl_->mutex);
     auto it = impl_->made.find(key);
+    if (it == impl_->made.end() && !keep) return make();
     if (it == impl_->made.end()) it = impl_->made.emplace(std::string(key), make()).first;
     return it->second;
 }

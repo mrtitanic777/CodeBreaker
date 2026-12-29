@@ -1306,6 +1306,8 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     }
     if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
     if (l2.unit == nullptr) return false;
+    c_texts.clear();   // (the unit has its own)
+    raw_out.notes.clear();
     {
         NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
         p.unchecked = made.unchecked;

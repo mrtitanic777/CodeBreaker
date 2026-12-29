@@ -740,6 +740,36 @@ CB_TEST("translate.l2.cil.only_uses_that_say_the_same_are_one_symbol", [] {
     CB_CHECK(l2::to_json(*back) == doc);
 });
 
+// Each call says the whole type of what it calls. Read back, those that say the same are one type, in every document; another is its own.
+CB_TEST("translate.l2.function_types_that_say_the_same_are_one", [] {
+    const auto type = [](std::int64_t pops) {
+        ir::FnType t;
+        t.pops = pops;
+        t.params.push_back(ir::FnParam{.type = ir::i32_type()});
+        t.result.type = ir::i32_type();
+        return ir::make_type(ir::FnPtrType{.space = ir::AddressSpace::Near, .fn = ir::make_type(std::move(t))});
+    };
+    const auto document = [&] {
+        Arena arena;
+        const auto use = [&](std::int64_t pops) { return ir::make(arena, ir::ExprStmt{.expr = ir::make(arena, ir::Name{.sym = ir::make_sym(ir::SymKind::Local, "f")}, type(pops))}); };
+        return l2::to_json(*ir::make(arena, ir::Block{.stmts = {use(4), use(4), use(8)}}));
+    }();
+    const auto types = [&](Arena& arena) {
+        ir::Node* back = l2::from_json(arena, document);
+        CB_CHECK(l2::to_json(*back) == document);
+        std::vector<const ir::Type*> out;
+        for (const ir::Node* n : ir::walk(back))
+            if (ir::is<ir::Name>(n)) out.push_back(n->type.get());
+        return out;
+    };
+    Arena first, second;
+    const auto a = types(first), b = types(second);
+    CB_CHECK_EQ(a.size(), std::size_t{3});
+    CB_CHECK(a[0] == a[1] && a[0] != a[2]);
+    CB_CHECK(!(*a[0] == *a[2]));
+    CB_CHECK(a == b);
+});
+
 // Every new kind and slot that is not in the method above.
 CB_TEST("translate.l2.cil.the_new_kinds_round_trip", [] {
     Arena arena;

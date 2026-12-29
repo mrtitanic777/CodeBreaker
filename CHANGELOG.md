@@ -20,8 +20,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Decompiling writes far less often to the disk** (2026-12-28): a program's functions are saved together, not one by one, and the database keeps
   its undo copies in memory. `COMCTL32.DLL` of Windows 95 took 35,300 writes and takes 14,500, with the same C.
 - **The heaviest files of Windows 95 decompile in under 256 MB** (2026-12-28), every process counted, on a computer with little memory: `MSJT3032.DLL` took
-  371 MB and takes 247, `MFC40.DLL` 309, `IR41_32.AX` 283 and `MSHTML.DLL` 277. A function's text waits deflated until the program is put together, the engine ends
-  before that, a variable is held once and not at each of its uses, and looking one fact up no longer reads its whole table. The C is the same.
+  371 MB and takes 235, `MFC40.DLL` 309, `IR41_32.AX` 283 and `MSHTML.DLL` 277. A function's text waits deflated until the program is put together, the engine ends
+  before that, a variable and a function's type are held once and not at each of their uses, and looking one fact up no longer reads its whole table. The C is the same.
   `MCIVISCA.DRV`, a 16-bit driver of 93 KB, took 217 MB and takes 112: a program's data is no longer read as code to find who calls a function.
 - **CodeBreaker takes far less of the computer** (2026-12-27): decompiling a file again that has not changed takes half a second and about 30 MB, for the
   finished source is saved until the file, CodeBreaker, its data or a setting changes; a first run of a Windows program holds up to 47% less memory. How much runs at once
