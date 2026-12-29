@@ -246,6 +246,17 @@ const Based* Parser::parse_based() {
     } else if (is_cast && word(3) == Word::Self) {
         for (int i = 0; i < 4; ++i) next();
         b.kind = Based::Kind::Self;
+    } else if (!unit_.target.is_16() && at_name()) {
+        // (with 32 bits the name of a pointer, and nothing else)
+        const Token t = take();
+        const Declaration* const d = find(t.text);
+        const auto* const v = as<ValueDeclaration>(d);
+        if (d == nullptr) unit_.diagnostics.error(t.at, 2065, "'" + *t.text + "' : undeclared identifier");
+        else if (v == nullptr || !v->type->is_pointer()) unit_.diagnostics.error(t.at, 2213, "'" + *t.text + "' : illegal argument to __based");
+        else {
+            b.kind = Based::Kind::Pointer;
+            b.expression = expressions_.value(expressions_.reference(find(t.text), t.at));
+        }
     } else {
         Expression* const e = expressions_.value(parse_expression());
         if (const auto* s = as<SegmentNameExpression>(e)) {
@@ -668,15 +679,18 @@ Declaration* Parser::declare(const Specifiers& s, const Declarator& d) {
         scope_->add(t);
         return t;
     }
-    if (d.type->is_function()) {
-        if (cpp_ != nullptr)
-            if (FunctionDeclaration* f = cpp_->declare_function(*this, s, d)) return f;
-        return declare_function(s, d);
-    }
-    return declare_variable(s, d);
+    return d.type->is_function() ? static_cast<ValueDeclaration*>(declare_function(s, d)) : declare_variable(s, d);
 }
 
 FunctionDeclaration* Parser::declare_function(const Specifiers& s, const Declarator& d) {
+    FunctionDeclaration* f = cpp_ != nullptr ? cpp_->declare_function(*this, s, d) : nullptr;
+    if (f == nullptr) f = declare_plain_function(s, d);
+    if (f->attributes.is_export && f->storage == Storage::Static && !f->is_static_member)
+        unit_.diagnostics.error(d.at, 2201, "'" + *f->name + (unit_.target.is_16() ? "' : cannot export static declarations" : "' : must have external linkage in order to be exported/imported"));
+    return f;
+}
+
+FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const Declarator& d) {
     // A function is one for the whole file, wherever it is declared.
     Scope* const file = unit_.file_scope;
     Declaration* const known = file->find(d.name);
@@ -748,6 +762,10 @@ VariableDeclaration* Parser::declare_variable(const Specifiers& s, const Declara
     v->name = d.name;
     v->type = d.type;
     v->storage = s.storage;
+    // In C++ a constant outside functions is the file's own, unless extern was said.
+    QualifiedType element = d.type;
+    while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+    if (unit_.target.is_cpp() && !in_function && s.storage == Storage::None && (d.type.qualifiers.is_const || element.qualifiers.is_const)) v->storage = Storage::Static;
     v->attributes = s.modifiers.attributes;
     add(v->attributes, d.modifiers.attributes);
     v->is_local = in_function && s.storage != Storage::Extern;
@@ -827,8 +845,7 @@ void Parser::parse_old_style_parameters(Declarator& d) {
 
 void Parser::parse_function_definition(const Specifiers& s, Declarator& d) {
     if (d.old_style) parse_old_style_parameters(d);
-    FunctionDeclaration* f = cpp_ != nullptr ? cpp_->declare_function(*this, s, d) : nullptr;
-    if (f == nullptr) f = declare_function(s, d);
+    FunctionDeclaration* const f = declare_function(s, d);
     if (f->is_defined) unit_.diagnostics.error(d.at, 2084, "function '" + *f->name + "' already has a body");
     f->is_defined = true;
     f->at = d.at;

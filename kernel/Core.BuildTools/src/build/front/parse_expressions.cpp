@@ -155,7 +155,10 @@ Expression* Parser::parse_unary() {
             expect(Mark::RightParenthesis);
             return expressions_.size_of(of, t.at);
         }
+        // (a function named only here is not needed)
+        const bool was = expressions_.set_only_measures(true);
         Expression* const e = parse_unary();
+        expressions_.set_only_measures(was);
         return e->kind == ExpressionKind::Error ? e : expressions_.size_of(e->type, t.at);
     }
     return parse_postfix(parse_primary());

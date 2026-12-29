@@ -102,6 +102,8 @@ bool finds_overrides(ClassDeclaration& c) {
     return adds;
 }
 
+} // namespace
+
 Inheritance inheritance_of(const ClassDeclaration& c) {
     // (a base behind a table's pointer has another address than the object, as a second base has)
     const bool moved = std::ranges::any_of(c.bases, [](const BaseClass& b) { return b.offset != 0; });
@@ -110,8 +112,6 @@ Inheritance inheritance_of(const ClassDeclaration& c) {
         how = std::max(how, b.is_virtual ? Inheritance::Virtual : inheritance_of(*class_of(b)));
     return how;
 }
-
-} // namespace
 
 bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& base) {
     if (&function == &base || !base.is_virtual || function.is_static_member) return false;
@@ -309,7 +309,7 @@ void lay_out(ClassDeclaration& c, const TypeTable& types) {
     c.layout = {std::max(end, 1u), alignment};
     // (as a base it is aligned as with its virtual bases)
     c.without_virtual_bases.alignment = alignment;
-    if (c.inheritance == Inheritance::Unspecified) c.inheritance = inheritance_of(c);
+    if (!c.inheritance_is_fixed) c.inheritance = inheritance_of(c);
 
     // Its place in the table of the class that declared it first.
     const Class first =

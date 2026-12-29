@@ -261,3 +261,36 @@ CB_TEST("front_compile.macros_that_are_there_already", [] {
     CB_CHECK(is_defined("_M_I86SM", {"/AT", "/Za"}, Machine::Bits16) && !is_defined("M_I86SM", {"/AT", "/Za"}, Machine::Bits16));
     CB_CHECK(!is_defined("M_I86TM", {}, Machine::Bits16));
 });
+
+// A static or inline function nobody names is left out; one named by a function that is left out, or by itself, is not.
+CB_TEST("front_compile.unused_static_functions", [] {
+    const std::string source = "extern int ext(int);\nstatic int alone(int a) { return ext(a); }\nstatic int sized(int a) { return ext(a + 1); }\n"
+                               "static int self(int a) { return a ? self(a - 1) : 2; }\nstatic int leaf(int a) { return ext(a); }\nstatic int over(int a) { return leaf(a); }\n"
+                               "static int never(int a) { return ext(a); }\nstatic int tabled(int a) { return ext(a); }\nint (*table[])(int) = { tabled };\n"
+                               "__inline int in_place(int a) { return ext(a); }\nint main() { if (0) never(1); return sizeof(sized(1)); }\n";
+    const Done made = run({"/c", "/W4", "/Zi", "a.c"}, {{"a.c", source}});
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto removed = [&](const std::string& name) { return made.out.find("'" + name + "' : unreferenced") != std::string::npos; };
+    CB_CHECK(removed("alone") && removed("sized") && removed("over") && removed("in_place"));
+    CB_CHECK(made.out.find("a.c(12) : warning C4505: 'alone'") != std::string::npos);
+    CB_CHECK(!removed("self") && !removed("leaf") && !removed("never") && !removed("tabled") && !removed("main"));
+});
+
+// (Microsoft's compilers do not take it either.)
+CB_TEST("front_compile.a_static_function_is_not_exported", [] {
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __export f() { return 1; }"}}).out.find("C2201") != std::string::npos);
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __declspec(dllexport) f() { return 1; }"}}, Machine::Bits32).out.find("C2201") != std::string::npos);
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "int __export f() { return 1; }"}}).exit_code, 0);
+});
+
+// Data stays whether it is used or not; what only a function that is left out names stays, its strings do not.
+CB_TEST("front_compile.unused_static_data", [] {
+    const std::string source = "extern int ext(int);\nstatic int unused = 0x3344;\nstatic int inside = 0x5566;\nstatic char text[] = \"KEPT\";\n"
+                               "static int dead() { static int own = 0x7788; ext((int)\"GONE\"); return own + inside; }\nint main() { return 0; }\n";
+    const auto holds = [&](const char* file, const std::string& s) {
+        const Done made = run({"/c", file}, {{"a.c", source}});
+        const auto at = made.written.find("a.obj");
+        return at != made.written.end() && std::string(at->second.begin(), at->second.end()).find(s) != std::string::npos;
+    };
+    CB_CHECK(holds("a.c", "\x44\x33") && holds("a.c", "\x66\x55") && holds("a.c", "\x88\x77") && holds("a.c", "KEPT") && !holds("a.c", "GONE"));
+});

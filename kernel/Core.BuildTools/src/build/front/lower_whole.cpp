@@ -121,6 +121,7 @@ private:
         bool callee_pops = false;
         bool fastcall = false;
         bool this_in_ecx = false;
+        const codegen32::whole::Passing* passing = nullptr;     // of #pragma aux: in place of the two above
     };
     static Calling calling(Convention how) {
         switch (how) {
@@ -135,12 +136,55 @@ private:
         Calling c = calling(convention_of(unit_, type, name));
         const CallRules* const rules = rules_of(unit_, type, name);
         if (rules == nullptr || !rules->says_how()) return c;
+        if (rules->callee_pops) c.callee_pops = *rules->callee_pops;
         const auto plain = as_plain(*rules);
-        // (the generator knows EDX beside ECX only, and gives both to who has them)
-        if (!plain || (rules->arguments && plain->in_registers == 1 && !c.this_in_ecx && type.parameters.size() > 1)) throw NotTaken("#pragma aux with rules of its own");
-        if (rules->arguments) c.fastcall = plain->in_registers != 0;
-        if (plain->callee_pops) c.callee_pops = *plain->callee_pops;
+        if (!plain) {
+            c.fastcall = c.this_in_ecx = false;
+            c.passing = passing_of(*rules, type);
+        } else if (rules->arguments) {
+            c.fastcall = plain->in_registers > 1;
+            c.this_in_ecx = plain->in_registers == 1;
+        }
         return c;
+    }
+
+    // Each argument in the next register that was named, the rest on the stack.
+    const codegen32::whole::Passing* passing_of(const CallRules& rules, const FunctionType& type) const {
+        const auto refused = [] { return NotTaken("#pragma aux with rules of its own"); };
+        // One whole register, or EDX:EAX.
+        const auto parts_of = [&](RegisterSet set) {
+            codegen32::whole::Parts parts;
+            for (int r = RegisterSet::kAX; r <= RegisterSet::kDI; ++r) {
+                if (!set.touches(r)) continue;
+                if (!set.has(RegisterSet::whole(r)) || r == RegisterSet::kSP) throw refused();
+                parts.push_back({static_cast<codegen32::Reg>(r), 4, false});
+            }
+            RegisterSet all;
+            for (const codegen32::whole::Part& p : parts) all.add(RegisterSet::whole(static_cast<int>(p.reg)));
+            if (parts.empty() || !(all == set)) throw refused();
+            return parts;
+        };
+        if (rules.has_code || !rules.changes || type.parameters.empty()) throw refused();
+        codegen32::whole::Passing passing;
+        RegisterSet lost = *rules.changes;
+        for (const RegisterSet& set : rules.arguments.value_or(std::vector<RegisterSet>{})) {
+            const std::size_t i = passing.arguments.size();
+            if (i == type.parameters.size()) break;
+            const Type* const of = type.parameters[i].type;
+            passing.arguments.push_back(parts_of(set));
+            if (passing.arguments.back().size() != 1 || of->is_floating() || of->is_class() || bytes_of(type.parameters[i]) > 4) throw refused();
+            if (!rules.changes_exactly) lost.add(set);
+        }
+        if (rules.result) {
+            passing.result = parts_of(*rules.result);
+            const bool is_edx_eax = passing.result.size() == 2 && passing.result[0].reg == codegen32::EAX && passing.result[1].reg == codegen32::EDX;
+            if ((passing.result.size() != 1 && !is_edx_eax) || type.result->is_floating() || type.result->is_class()) throw refused();
+            if (!rules.changes_exactly) lost.add(*rules.result);
+        }
+        for (int r = RegisterSet::kAX; r <= RegisterSet::kDI; ++r)
+            if (!lost.touches(r)) passing.keeps |= static_cast<codegen32::RegSet>(1U << r);
+        out_->passings.push_back(std::move(passing));
+        return &out_->passings.back();
     }
 
     void about_the_function() {
@@ -164,13 +208,18 @@ private:
             return symbol_in(*kept, s);
         };
         const Calling how = calling(type, function_.name);
+        f_.passing = how.passing;
+        std::size_t number = 0;
         int at = 0, in_registers = 0;
         for (const ParameterDeclaration* p : function_.parameters) {
             Local& l = f_.locals[static_cast<std::size_t>(local(p))];
             l.parameter = true;
             const WholeType t = type_of(p->type.type);
             const bool fits = t != WholeType::Record && !is_float(t) && !is_long(t);
-            if (fits && ((how.fastcall && in_registers < 2) || (how.this_in_ecx && in_registers < 1))) {
+            const std::size_t i = number++;
+            if (how.passing != nullptr && i < how.passing->arguments.size()) {
+                l.parts = how.passing->arguments[i];
+            } else if (fits && ((how.fastcall && in_registers < 2) || (how.this_in_ecx && in_registers < 1))) {
                 l.passed = static_cast<int>(in_registers++ == 0 ? codegen32::ECX : codegen32::EDX);
             } else {
                 l.offset = at;
@@ -501,6 +550,7 @@ private:
         n->callee_pops = how.callee_pops;
         n->fastcall = how.fastcall;
         n->this_in_ecx = how.this_in_ecx;
+        n->passing = how.passing;
         n->a = c->function->type->is_function() ? address(c->function) : value(c->function);
         return n;
     }

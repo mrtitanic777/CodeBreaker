@@ -90,6 +90,8 @@ bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
 bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
     Semantics& means = this->means(p);
     const bool of_class = v->scope != nullptr && v->scope->kind() == ScopeKind::Class;
+    // (extern "C" const int x = 1; says extern as well)
+    if (only_declares_ && !v->is_local && !of_class && v->storage == Storage::Static) v->storage = Storage::None;
     if (!of_class && seen_.insert(v).second)
         v->linkage = v->is_local && p.function() != nullptr ? p.function()->linkage : linkage_;
     const QualifiedType element = innermost(v->type);

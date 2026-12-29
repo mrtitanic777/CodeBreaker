@@ -123,7 +123,10 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
         }
         p.numbered();
     }
-    if (inheritance != Inheritance::Unspecified && !c->is_defined) c->inheritance = inheritance;
+    if (inheritance != Inheritance::Unspecified && !c->is_defined) {
+        c->inheritance = inheritance;
+        c->inheritance_is_fixed = true;
+    }
     if (m.qualifiers.distance != Distance::Default) c->distance = m.qualifiers.distance;
     add(c->attributes, m.attributes);
     specifiers.defined = c;
@@ -188,6 +191,7 @@ void Cplusplus::read_class(Parser& p, ClassDeclaration& c) {
     Scope* const declared_from = std::exchange(declared_from_, nullptr);
     // (the bases are looked for with the class itself in sight, but without its members)
     if (p.accept(Mark::Colon)) read_bases(p, c);
+    if (!c.inheritance_is_fixed) c.inheritance = inheritance_of(c);
     c.members = p.new_scope(ScopeKind::Class, &c);
     {
         const Parser::InScope in(p, c.members);
