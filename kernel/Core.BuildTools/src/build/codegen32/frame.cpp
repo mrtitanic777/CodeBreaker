@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <utility>
 
 #include "build/codegen32/lower.hpp"
 
@@ -22,10 +23,17 @@ void each_slot(Unit& u, F&& f) {
 int lay_out(Unit& u) {
     std::vector<bool> used(u.slots.size(), false);
     each_slot(u, [&](Operand& o, Slot&) { used[static_cast<std::size_t>(o.local)] = true; });
+    std::vector<std::size_t> order;      // from the lowest up
+    for (std::size_t i = u.slots.size(); i-- > 0;)
+        if (!u.slots[i].parameter && used[i]) order.push_back(i);
+    if (u.shortest) {      // the small ones, and of these the most used, are nearest to ESP
+        std::vector<int> times(u.slots.size(), 0);
+        each_slot(u, [&](Operand& o, Slot&) { ++times[static_cast<std::size_t>(o.local)]; });
+        std::ranges::stable_sort(order, {}, [&](std::size_t i) { return std::pair{u.slots[i].size, -times[i]}; });
+    }
     int size = 0;
-    for (std::size_t i = u.slots.size(); i-- > 0;) {      // (the first is the highest)
+    for (const std::size_t i : order) {
         Slot& s = u.slots[i];
-        if (s.parameter || !used[i]) continue;
         s.offset = size;
         size += (s.size + 3) & ~3;
     }
@@ -108,8 +116,12 @@ void place_operands(Unit& u) {
         for (Operand* o : {&i.a, &i.b, &i.c}) {
             if (!o->is_memory() || o->local < 0) continue;
             const Slot& s = u.slots[static_cast<std::size_t>(o->local)];
-            const Reg base = framed ? EBP : ESP;
-            if (framed) o->value += s.parameter ? 8 + s.offset : s.offset - room;
+            const std::int32_t from_ebp = o->value + (s.parameter ? 8 + s.offset : s.offset - room), from_esp = o->value + depth - room - 4 + s.offset;
+            const auto is_near = [](std::int32_t v) { return v >= -128 && v <= 127; };
+            const bool by_esp = u.shortest && framed && !s.parameter && !is_near(from_ebp) && is_near(from_esp) && (o->index == kNoReg || o->scale == 1 || o->base == kNoReg);
+            const Reg base = framed && !by_esp ? EBP : ESP;
+            if (by_esp) o->value = from_esp;
+            else if (framed) o->value += s.parameter ? 8 + s.offset : s.offset - room;
             else o->value += s.parameter ? depth + 4 + s.offset : depth - room - (u.framed ? 4 : 0) + s.offset;
             o->local = -1;
             if (o->base != kNoReg && o->index != kNoReg) throw std::logic_error("an address of three registers");

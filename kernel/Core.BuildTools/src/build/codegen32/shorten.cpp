@@ -1,0 +1,273 @@
+#include "build/codegen32/shorten.hpp"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <utility>
+
+#include "build/codegen32/colour.hpp"
+#include "build/codegen32/flow.hpp"
+#include "build/codegen32/fold.hpp"
+#include "build/codegen32/frame.hpp"
+#include "build/codegen32/layout.hpp"
+#include "build/codegen32/lower.hpp"
+#include "build/codegen32/tidy.hpp"
+
+namespace cb::build::codegen32 {
+
+namespace {
+
+constexpr std::array<Reg, 4> kHolding{EAX, ECX, EDX, EBX};
+
+bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
+bool is_shift(const Ins& i) { return i.op == Mop::Shl || i.op == Mop::Shr || i.op == Mop::Sar; }
+
+// The code with values in place of registers, but where an instruction asks for one by its number.
+class Freed {
+public:
+    explicit Freed(FramedCode& made) : made_(made) {}
+
+    // An instruction whose registers are not known.
+    bool has_unknown() const {
+        return std::ranges::any_of(made_.code, [](const Ins& i) {
+            return (i.op == Mop::Raw && i.changes == 0) || i.op == Mop::CallLabel || i.op == Mop::MakeFrame || i.op == Mop::DropFrame || i.op == Mop::Return
+                   || (i.a.is_register() && i.a.reg == EBP) || (i.b.is_register() && i.b.reg == EBP);
+        });
+    }
+
+    Unit run() {
+        u_.labels = made_.labels;
+        u_.favour_size = u_.shortest = true;
+        for (const FramedCode::Place& p : made_.places) u_.slots.push_back({.size = p.size, .parameter = p.parameter, .offset = p.parameter ? p.at - 8 : 0});
+        name_places();
+        choose_parts();
+        for (Reg& r : now_) r = u_.make();
+        entry();
+        for (Ins& i : made_.code) instruction(i);
+        for (const Reg r : kHolding)
+            if (made_.result & bit(r)) copy(r, now_[r]);
+        Ins end;
+        end.op = Mop::Return;
+        end.pops = made_.pops;
+        end.takes = made_.result;
+        u_.code.push_back(end);
+        return std::move(u_);
+    }
+
+private:
+    using Part = std::pair<int, int>;       // a place, and which four bytes of it
+    struct Known {
+        int written = 0, read = 0;          // the most bytes at once
+        bool whole = true;                  // always from its first byte, and written in one size
+        Reg value = kNoReg;
+        bool never_set = false;
+    };
+
+    // [EBP+n] becomes a place and what is added to where it begins.
+    void name_places() {
+        for (Ins& i : made_.code)
+            for (Operand* o : {&i.a, &i.b, &i.c}) {
+                if (!o->is_memory()) continue;
+                if (o->base != EBP) {
+                    o->local = -1;
+                    continue;
+                }
+                if (o->local < 0) o->local = place_at(o->value);
+                o->value -= made_.places[static_cast<std::size_t>(o->local)].at;
+                o->base = kNoReg;
+            }
+    }
+    int place_at(int at) const {
+        for (std::size_t p = 0; p < made_.places.size(); ++p)
+            if (at >= made_.places[p].at && at < made_.places[p].at + made_.places[p].size) return static_cast<int>(p);
+        throw NotYet("a place of the frame that nothing has");
+    }
+
+    // Four bytes that are only read and written, and never by an address, are a value.
+    void choose_parts() {
+        for (const Ins& i : made_.code)
+            for (const Operand* o : {&i.a, &i.b, &i.c}) {
+                if (!o->is_memory() || o->local < 0) continue;
+                if (i.op == Mop::Lea || o->index != kNoReg || o->symbol != 0 || i.op == Mop::Raw) {
+                    u_.slots[static_cast<std::size_t>(o->local)].is_array = true;
+                    continue;
+                }
+                const int size = i.op == Mop::Push || i.op == Mop::CallThrough ? 4 : i.size, first = o->value & 3;
+                Known& k = parts_[{o->local, o->value - first}];
+                if (first != 0) k.whole = false;
+                if (first + size > 4) parts_[{o->local, o->value - first + 4}].whole = false;
+                if (o == &i.a && writes_first(i)) {
+                    if (k.written != 0 && k.written != size) k.whole = false;
+                    k.written = size;
+                } else k.read = std::max(k.read, size);
+            }
+        for (auto& [part, k] : parts_) {
+            const auto place = static_cast<std::size_t>(part.first);
+            if (!k.whole || u_.slots[place].is_array || (k.written != 0 && k.read > k.written)) continue;
+            k.value = u_.make({.local = u_.slots[place].parameter ? part.first : -1});
+            k.never_set = k.written == 0 && !u_.slots[place].parameter && made_.places[place].passed == kNoReg;
+        }
+    }
+    void put(Mop op, Operand a, Operand b, int size = 4) {
+        Ins i;
+        i.op = op;
+        i.a = a;
+        i.b = b;
+        i.size = size;
+        u_.code.push_back(std::move(i));
+    }
+    void copy(Reg to, Reg from) { put(Mop::Mov, in(to), in(from)); }
+    static Operand part_of(int place, int at) {
+        Operand o;
+        o.kind = Operand::Kind::Memory;
+        o.local = place;
+        o.value = at;
+        return o;
+    }
+
+    void entry() {
+        for (std::size_t p = 0; p < made_.places.size(); ++p) {
+            const Reg passed = made_.places[p].passed;
+            if (passed == kNoReg) continue;
+            const auto part = parts_.find({static_cast<int>(p), 0});
+            if (part != parts_.end() && part->second.value != kNoReg) copy(part->second.value, passed);
+            else if (part != parts_.end() || u_.slots[p].is_array) put(Mop::Mov, part_of(static_cast<int>(p), 0), in(passed));
+        }
+        for (const auto& [part, k] : parts_)
+            if (k.value != kNoReg && u_.slots[static_cast<std::size_t>(part.first)].parameter) put(Mop::Mov, in(k.value), part_of(part.first, part.second), std::max(k.read, k.written));
+    }
+
+    void instruction(Ins& i) {
+        for (Operand* o : {&i.a, &i.b, &i.c}) {
+            if (!o->is_memory() || o->local < 0) continue;
+            const auto part = parts_.find({o->local, o->value});
+            if (part == parts_.end() || part->second.value == kNoReg) continue;
+            // What the C never sets is 0 where it is asked for: it would keep a register from the beginning of the function.
+            if (part->second.never_set) put(Mop::Mov, in(part->second.value), number(0));
+            *o = in(part->second.value);
+        }
+        each_register(i, [&](Reg& r) {
+            if (r <= EBX) r = now_[r];
+        });
+        RegSet given = 0, made = 0;
+        if (i.op == Mop::Cdq) {
+            given = bit(EAX);
+            made = bit(EDX);
+        } else if (i.op == Mop::Div || i.op == Mop::Idiv) given = made = bit(EAX) | bit(EDX);
+        else if (is_call(i)) {
+            given = i.takes;
+            made = bit(EAX) | bit(EDX) | i.changes;
+            i.pops = std::exchange(i.pushed, 0);
+        } else if (i.op == Mop::Raw) {
+            given = i.takes;
+            made = i.changes;
+        } else if (is_shift(i) && i.b.is_register()) {
+            given = bit(ECX);
+            i.b = in(ECX);
+        }
+        for (const Reg r : kHolding)
+            if (given & bit(r)) copy(r, now_[r]);
+        u_.code.push_back(std::move(i));
+        for (const Reg r : kHolding)
+            if (made & bit(r)) copy(now_[r], r);
+    }
+
+    FramedCode& made_;
+    Unit u_;
+    std::map<Part, Known> parts_;
+    std::array<Reg, 4> now_{};          // the value that stands for each of kHolding
+};
+
+}  // namespace
+
+// A byte or two that are loaded to be compared, or to have their bits looked at, are looked at where they are.
+void test_in_memory(Unit& u) {
+    for (const Block& b : blocks_of(u.code, u.values.size() + kFirstVirtual, u.labels)) {
+        if (b.end - b.begin < 3 || u.code[b.end - 1].op != Mop::JumpIf) continue;
+        if (b.end < u.code.size() && u.code[b.end].op == Mop::JumpIf) continue;      // (it looks at the same flags)
+        Ins &load = u.code[b.end - 3], &look = u.code[b.end - 2], &jump = u.code[b.end - 1];
+        if (load.op != Mop::MovZero || !load.b.is_memory() || load.b.is_volatile || !look.a.is_register() || look.a != load.a || b.live_out.has(load.a.reg)) continue;
+        const bool with_itself = look.op == Mop::Test && look.b == look.a, with_number = look.b.is_number() && look.b.value >= 0 && look.b.value < (load.size == 1 ? 0x100 : 0x10000);
+        if (look.size != 4 || (!with_itself && !(with_number && (look.op == Mop::Cmp || look.op == Mop::And)))) continue;
+        const bool equal = jump.condition == Condition::Equal || jump.condition == Condition::NotEqual;
+        if (look.op == Mop::And && !equal) continue;
+        // (both were numbers without a sign in 4 bytes)
+        switch (jump.condition) {
+        case Condition::Less: jump.condition = Condition::Below; break;
+        case Condition::LessEqual: jump.condition = Condition::BelowEqual; break;
+        case Condition::Greater: jump.condition = Condition::Above; break;
+        case Condition::GreaterEqual: jump.condition = Condition::AboveEqual; break;
+        case Condition::Equal: case Condition::NotEqual: case Condition::Below: case Condition::BelowEqual: case Condition::Above: case Condition::AboveEqual: break;
+        default: continue;
+        }
+        int value = with_itself ? 0 : look.b.value;
+        int size = load.size;
+        if (look.op == Mop::And && value < 0x100) size = 1;
+        look.op = look.op == Mop::And ? Mop::Test : Mop::Cmp;
+        look.size = size;
+        look.a = load.b;
+        look.b = number(size == 1 ? static_cast<std::int8_t>(value) : static_cast<std::int16_t>(value));
+        load = {};
+    }
+    std::erase_if(u.code, [](const Ins& i) { return i.op == Mop::Nothing; });
+}
+
+void say_shorter(std::vector<Ins>& code) {
+    const auto of_stack = [](const Ins& i) { return i.a.is_register() && i.a.reg == ESP; };
+    std::vector<Ins> now;
+    for (std::size_t at = 0; at < code.size(); ++at) {
+        Ins& i = code[at];
+        // what a call was given is taken off into ECX, which the call has lost
+        if (i.op == Mop::Add && of_stack(i) && i.b.is_number() && (i.b.value == 4 || i.b.value == 8) && !now.empty() && is_call(now.back())) {
+            Ins pop;
+            pop.op = Mop::Pop;
+            pop.a = in(ECX);
+            now.insert(now.end(), static_cast<std::size_t>(i.b.value / 4), pop);
+            continue;
+        }
+        if (i.op == Mop::Mov && of_stack(i) && i.b.is_register() && i.b.reg == EBP && at + 1 < code.size() && code[at + 1].op == Mop::Pop && code[at + 1].a.reg == EBP) {
+            Ins leave;
+            leave.op = Mop::Raw;
+            leave.bytes = {0xC9};
+            now.push_back(std::move(leave));
+            ++at;
+            continue;
+        }
+        now.push_back(std::move(i));
+    }
+    code = std::move(now);
+}
+
+std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
+    const auto show = [&](const char* step, const Unit& u) {
+        if (steps != nullptr) *steps += std::string("-- ") + step + "\n" + text_of(u.code);
+    };
+    try {
+        Freed freed(made);
+        if (freed.has_unknown()) throw NotYet("floats, or an instruction of its own");
+        Unit u = freed.run();
+        show("freed", u);
+        move_to_jumps(u);
+        tidy(u);
+        show("tidied", u);
+        colour(u);
+        reload_less(u);
+        fold(u);
+        drop_jumps(u);
+        test_in_memory(u);
+        share_ends(u);
+        drop_jumps(u);
+        add_entry_and_exit(u);
+        show("folded", u);
+        place_operands(u);
+        jump_to_last_calls(u.code, &Ins::pops);
+        say_shorter(u.code);
+        made.labels = u.labels;
+        return std::move(u.code);
+    } catch (const NotYet& e) {
+        if (steps != nullptr) *steps += std::string("-- not shortened: ") + e.what() + "\n";
+        return std::nullopt;
+    }
+}
+
+}  // namespace cb::build::codegen32

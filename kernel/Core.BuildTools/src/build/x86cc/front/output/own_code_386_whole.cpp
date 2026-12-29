@@ -429,6 +429,7 @@ private:
         f_.exact_floats = front_.cvars.CompFlags.op_switch_used;
         f_.favour_size = ( front_.cvars.TargetSwitches & CGSW_X86_MSVC_SIZE ) != 0;
         f_.shortest = f_.favour_size && ( front_.cvars.GenSwitches & CGSW_GEN_SUPER_OPTIMAL ) != 0;      // (-oh)
+        f_.traced = ( front_.cvars.GenSwitches & ( CGSW_GEN_DBG_NUMBERS | CGSW_GEN_DBG_LOCALS ) ) != 0;
         f_.routine = [this]( const char* id ) { return( routine( id ) ); };
         f_.number = [this]( double value, bool single ) { return( number( value, single ) ); };
         int at = 0, in_registers = 0;
@@ -840,6 +841,7 @@ private:
         const aux_info* inf = FindInfo( front_, &callee, called );
         widen( n->arguments, prototype, ( callee.flags & SYM_OLD_STYLE_FUNC ) != 0 );
         const char* id = callee.name;
+        if( id != NULL && std::strstr( id, "setjmp" ) != NULL ) f_.returns_twice = true;
         if( chain->op.opr == OPR_FUNCNAME && id != NULL && ( std::strcmp( id, "_alloca" ) == 0 || std::strcmp( id, "alloca" ) == 0 ) && n->arguments.size() == 1 )
             return( make( Op::Alloca, Type::U32, cast( n->arguments[0], Type::U32 ) ) );
         std::vector<Type> given;

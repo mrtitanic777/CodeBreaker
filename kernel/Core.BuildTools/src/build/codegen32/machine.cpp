@@ -400,11 +400,20 @@ Effects effects_of(const Ins& i) {
     case Mop::ZeroEdx: e.writes.push_back(EDX); break;
     case Mop::Call: case Mop::CallThrough:
         e.writes.insert(e.writes.end(), {EAX, ECX, EDX});
+        for (const Reg r : {EBX, ESI, EDI})
+            if (i.changes & bit(r)) e.writes.push_back(r);
         e.reads_memory = e.writes_memory = true;
         [[fallthrough]];
     case Mop::Return:
         for (Reg r = EAX; r < kFirstVirtual; ++r)
             if (i.takes & bit(r)) e.reads.push_back(r);
+        break;
+    case Mop::Raw:
+        for (Reg r = EAX; r < kFirstVirtual; ++r) {
+            if (i.takes & bit(r)) e.reads.push_back(r);
+            if (i.changes & bit(r)) e.writes.push_back(r);
+        }
+        e.reads_memory = e.writes_memory = true;
         break;
     case Mop::Push: e.writes_memory = true; break;
     default: break;
