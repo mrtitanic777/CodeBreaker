@@ -1949,13 +1949,23 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     {"memcpy", "ppn"}, {"memmove", "ppn"}, {"memset", "pnn"}, {"memcmp", "ppn"}, {"memchr", "mnn"}, {"strlen", "s"}, {"strcpy", "ss"}, {"strncpy", "ssn"}, {"strcmp", "ss"},
                     {"strncmp", "ssn"}, {"strcat", "ss"}, {"strncat", "ssn"}, {"strchr", "sn"}, {"strrchr", "sn"}, {"strstr", "ss"}, {"puts", "s"}, {"fputs", "sp"}, {"fputc", "np"},
                     {"fflush", "p"}, {"fclose", "p"}, {"fopen", "ss"}, {"fread", "pnnp"}, {"fwrite", "pnnp"}, {"free", "p"}, {"realloc", "pn"}, {"atoi", "s"}, {"atol", "s"}, {"strtol", "spn"},
-                    {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}, {"atexit", "F"}};
+                    {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}, {"atexit", "F"},
+                    {"printf", "s"}, {"fprintf", "ps"}, {"sprintf", "ss"}, {"scanf", "s"}, {"fscanf", "ps"}, {"sscanf", "ss"}};
                 if (const auto lib = library_arguments.find(nm->sym->name); lib != library_arguments.end() && !c->args.empty()) {
                     std::string adapted;
                     const std::string& kinds = lib->second;
+                    // (text of the program given where the function only reads: the text itself. A first argument of two is a place to write or one the result points into)
+                    const auto plain_text = [&](std::size_t i) -> const std::string* {
+                        if (i >= kinds.size() || kinds[i] != 's' || c_mode_ || !(i > 0 || kinds.size() == 1 || nm->sym->name == "strcmp" || nm->sym->name == "strncmp")) return nullptr;
+                        const Node* v = c->args[i];
+                        while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+                        const auto* lit = ir::get<ir::Lit>(v);
+                        return lit != nullptr ? std::get_if<std::string>(&lit->value) : nullptr;
+                    };
                     for (std::size_t i = 0; i < std::max(c->args.size(), kinds.size()); ++i) {
                         std::string one;
                         if (i >= c->args.size()) one = "0";
+                        else if (const std::string* words = plain_text(i)) one = string_literal(*words);
                         else if (i < kinds.size() && (kinds[i] == 'p' || kinds[i] == 's' || kinds[i] == 'm') && !c_mode_) one = (kinds[i] == 's' ? "static_cast<char *>(cb_ptr(" : kinds[i] == 'm' ? "static_cast<void *>(cb_ptr(" : "cb_ptr(") + expr(c->args[i]) + (kinds[i] == 'p' ? ")" : "))");
                         else if (i < kinds.size() && kinds[i] == 'F' && !c_mode_) one = "cb_cast<void (*)()>(" + expr(c->args[i]) + ")";
                         else if (i < kinds.size() && kinds[i] == 'n' && !c_mode_ && [&] { const TypeP at = type_of(c->args[i]); return at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)); }()) one = "cb_num(" + expr(c->args[i]) + ")";   // (a pointer the engine kept where a number goes)
