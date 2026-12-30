@@ -369,6 +369,42 @@ std::uint64_t remove_tree(const stdfs::path& p) {
     return remove_entry(p, attributes);
 }
 
+namespace {
+
+bool remove_entry_while(const stdfs::path& p, DWORD attributes, const std::function<bool()>& goes_on) {
+    if (!goes_on()) return false;
+    const bool is_dir = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    if (is_dir && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+        bool is_empty = true;
+        WIN32_FIND_DATAW data{};
+        HANDLE find = FindFirstFileExW(native(p / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        if (find != INVALID_HANDLE_VALUE) {
+            do {
+                const std::wstring_view name = data.cFileName;
+                if (name != L"." && name != L"..") is_empty = remove_entry_while(p / data.cFileName, data.dwFileAttributes, goes_on) && is_empty;
+            } while (goes_on() && FindNextFileW(find, &data));
+            FindClose(find);
+        }
+        if (!is_empty || !goes_on()) return false;
+    }
+    if ((attributes & FILE_ATTRIBUTE_READONLY) != 0) SetFileAttributesW(native(p).c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+    if (is_dir ? RemoveDirectoryW(native(p).c_str()) : DeleteFileW(native(p).c_str())) return true;
+    const DWORD code = GetLastError();
+    return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND;
+}
+
+}  // namespace
+
+bool remove_tree_while(const stdfs::path& p, const std::function<bool()>& goes_on) {
+    const DWORD attributes = GetFileAttributesW(native(p).c_str());
+    return attributes == INVALID_FILE_ATTRIBUTES || remove_entry_while(p, attributes, goes_on);
+}
+
+bool is_link(const stdfs::path& p) {
+    const DWORD attributes = GetFileAttributesW(native(p).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
 // ---- MappedFile ---------------------------------------------------------------------------------------
 
 MappedFile::MappedFile(const stdfs::path& p) {
