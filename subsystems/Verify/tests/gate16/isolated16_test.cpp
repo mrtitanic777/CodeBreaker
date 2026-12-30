@@ -830,3 +830,60 @@ CB_TEST("verify.isolated16.a_loop_with_no_end_is_not_the_same", [] {
     CB_CHECK(judge(module_of("longer", {0xB9, 0, 0, 0xE2, 0xFE, 0xB8, 0x07, 0})).verdict == store::Verdict::Equivalent);      // mov cx, 0: 65,536 rounds
     CB_CHECK(judge(module_of("longer_wrong", {0xB9, 0, 0, 0xE2, 0xFE, 0xB8, 0x08, 0})).verdict == store::Verdict::Divergent);
 });
+
+// A loop over the memory behind a pointer comes to the place of the frame in the data segment, ours a few instructions sooner: a run cut off between the two said
+// that ours used its frame through DS (MSACM's 4:0832). A function that does use its frame so, with a long loop after it, is wrong as before; and where the original
+// is cut off once more before it could come there, nothing is known.
+CB_TEST("verify.isolated16.a_loop_that_comes_to_the_frames_place_later_is_no_difference", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& body) {
+        // enter 4, 0 / the body / mov ax, 7 / leave / retf 4
+        Bytes code{0xC8, 4, 0, 0};
+        code.insert(code.end(), body.begin(), body.end());
+        const Bytes leave{0xB8, 7, 0, 0xC9, 0xCA, 4, 0};
+        code.insert(code.end(), leave.begin(), leave.end());
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _text\n");
+        return file;
+    };
+    const auto judge = [&](const sfs::path& retail, const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("text", IsolatedTables::Function{4, true});
+        options.tables->place["text"] = {4, 0x13A};
+        return gate.check(retail, ours.parent_path(), {"text"}, options).at(0);
+    };
+    // mov bx, from / mov cx, passes / again: mov al, [bx] / inc bx / the nops / loop again
+    const auto walk = [](std::uint16_t from, std::uint16_t passes, std::size_t nops) {
+        Bytes body{0xBB, static_cast<std::uint8_t>(from), static_cast<std::uint8_t>(from >> 8), 0xB9, static_cast<std::uint8_t>(passes), static_cast<std::uint8_t>(passes >> 8), 0x8A, 0x07, 0x43};
+        body.insert(body.end(), nops, 0x90);
+        body.insert(body.end(), {0xE2, static_cast<std::uint8_t>(0xFB - nops)});
+        return body;
+    };
+    const sfs::path original = module_of("original", walk(0xEC00, 0x2000, 1));   // (four instructions a pass: 20,000 of them end before the frame's place)
+    CB_CHECK(judge(original, original).verdict == store::Verdict::Equivalent);
+    CB_CHECK(judge(original, module_of("sooner", walk(0xEC00, 0x2000, 0))).verdict == store::Verdict::Equivalent);
+    CB_CHECK(judge(original, module_of("elsewhere", walk(0xEC01, 0x2000, 0))).verdict == store::Verdict::Divergent);
+    // mov word ptr [bp-4], 0 / lea bx, [bp-4] / mov al, [bx], and a loop of 40,000 instructions the original has too
+    const Bytes long_loop = walk(0x1000, 0x2800, 1);
+    const Bytes used{0xC7, 0x46, 0xFC, 0, 0, 0x8D, 0x5E, 0xFC, 0x8A, 0x07};
+    Bytes frame = used;
+    frame.insert(frame.end(), long_loop.begin(), long_loop.end());
+    const Isolated16Answer wrong = judge(module_of("long", long_loop), module_of("frame", frame));
+    CB_CHECK(wrong.verdict == store::Verdict::Divergent);
+    CB_CHECK(wrong.why.find("uses its frame through DS") != std::string::npos);
+    // jmp $: the original never comes there and never ends
+    Bytes frame_endless = used;
+    frame_endless.insert(frame_endless.end(), {0xEB, 0xFE});
+    const Isolated16Answer unknown = judge(module_of("endless", {0xEB, 0xFE}), module_of("frame_endless", frame_endless));
+    CB_CHECK(unknown.verdict == store::Verdict::Inconclusive);
+    CB_CHECK(unknown.why.starts_with("not judged: cut off"));
+});

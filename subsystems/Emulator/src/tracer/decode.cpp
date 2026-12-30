@@ -76,9 +76,10 @@ static bool starts(const char *s, const char *prefix) {
 }
 
 // What the pushes before a call come to: all of them, those that save a register if a function begins `entry` bytes before the return address, and that (0: no
-// function can). `before`: what the function had put on the stack before them, its room for variables and the pushes above it.
+// function can). `replaced`: of them all, those of a register that gets another value before the call, so that the function gives it back later. `before`: what
+// the function had put on the stack before them, its room for variables and the pushes above it.
 struct Pushes {
-    int64_t all = 0, saved = 0, before = 0;
+    int64_t all = 0, saved = 0, replaced = 0, before = 0;
     uint64_t entry = 0;
 };
 static Pushes callee_pops_at(const uint8_t *before, uint64_t ret);
@@ -150,7 +151,7 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     if (known.size() > 20000)
         known.clear();
     const int64_t given = p.saved && entered(r, ret - p.entry, p.all + p.before) ? p.all - p.saved : p.all;
-    if (given > 64 || given == popped_at_once(r, ret) || (removes_none && caller_removes(r, ret, given)))
+    if (given > 64 || given == popped_at_once(r, ret) || (removes_none && (caller_removes(r, ret, given) || caller_removes(r, ret, p.all - p.replaced))))
         return 0;
     return given;
 }
@@ -193,17 +194,25 @@ static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
             }
         }
         // A register it keeps for its caller, pushed before it has a value of its own there, is saved, not given (LZ32's LZRead saves four).
-        bool own[4] = {false, false, false, false};
+        bool own[4] = {false, false, false, false}, kept_here[4] = {false, false, false, false};
         static const char *const kept[4] = {"ebx", "esi", "edi", "ebp"};
-        for (size_t k = entry; k + 1 < got; k++) {
+        for (size_t k = entry < got ? entry : 0; k + 1 < got; k++) {
             const bool push = strcmp(insn[k].mnemonic, "push") == 0;
             for (int r = 0; r < 4; r++) {
                 if (!starts(insn[k].op_str, kept[r]))
                     continue;
-                if (!push)
-                    own[r] = own[r] || (strcmp(insn[k].mnemonic, "cmp") != 0 && strcmp(insn[k].mnemonic, "test") != 0);
-                else if (!own[r] && k >= first)
-                    out.saved += 4;
+                if (!push) {
+                    const bool changes = strcmp(insn[k].mnemonic, "cmp") != 0 && strcmp(insn[k].mnemonic, "test") != 0;
+                    if (changes && kept_here[r])
+                        out.replaced += 4;
+                    if (changes)
+                        kept_here[r] = false;
+                    own[r] = own[r] || changes;
+                } else if (!own[r] && k >= first) {
+                    if (entry < got)
+                        out.saved += 4;
+                    kept_here[r] = true;
+                }
             }
         }
         if (entry < got)

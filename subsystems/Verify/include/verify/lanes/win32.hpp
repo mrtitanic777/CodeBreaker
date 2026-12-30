@@ -75,7 +75,8 @@ public:
     // 64: a run ends where it goes to the last page of the addresses (a jump back past address 0 ended it or not, by the time of day).
     // 65: C that gives no value where a caller reads the original's is wrong (it was a limit of the verdict).
     // 66: registers saved below a function's variables are no arguments of an import, and what is popped directly after a call is its caller's to remove.
-    static constexpr int kRev = 66;
+    // 67: ... nor are those a function saves whose beginning is not known, where its caller removes the rest a few instructions later (MMSYS 7C481080).
+    static constexpr int kRev = 67;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

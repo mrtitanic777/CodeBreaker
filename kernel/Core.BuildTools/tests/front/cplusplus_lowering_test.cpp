@@ -315,6 +315,35 @@ CB_TEST("front_cplusplus_lowering.pointers_to_members_as_results_in_16_bits", []
     for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
 });
 
+// (as with 1.52c: this is pushed last, with a place for a pointer to a member before it, and the others are in AX and DX alone)
+CB_TEST("front_cplusplus_lowering.fastcall_member_functions_in_16_bits", [] {
+    const std::string classes = "struct R { int a, b, c; }; struct S { int s; }; struct V : virtual S { int k(int); }; typedef int (V::*Three)(int); "
+                                "struct P { int a; _fastcall P(int); int _fastcall m(int, char*); virtual int _fastcall v(int, int, int); static int _fastcall s(int, int); R _fastcall r(int); "
+                                "Three _fastcall t(int); }; ";
+    // The parameters' names, and how many of the last ones are on the stack.
+    const auto parameters = [&](const std::string& declared) {
+        const Reading r(classes + declared, target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        std::string out;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d)) {
+                for (const ParameterDeclaration* const p : f->parameters) out += *p->name + " ";
+                out += std::to_string(f->function_type()->last_on_stack);
+            }
+        return out;
+    };
+    CB_CHECK_EQ(parameters("int P::m(int n, char* p) { return n; }"), "n p this 1");
+    CB_CHECK_EQ(parameters("int P::s(int n, int m) { return n; }"), "n m 0");
+    CB_CHECK_EQ(parameters("int _fastcall usual(int n, int m) { return n; }"), "n m 0");
+    CB_CHECK_EQ(parameters("R P::r(int n) { R r; return r; }"), "$result n this 1");
+    CB_CHECK_EQ(parameters("Three P::t(int n) { return 0; }"), "n $result this 2");
+    CB_CHECK_EQ(parameters("struct D { int _fastcall d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
+    CB_CHECK_EQ(parameters("struct D { int _pascal d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
+    const std::string all = classes + "P::P(int n) { a = n; } int P::m(int n, char* p) { return a + n + *p; } int P::v(int x, int y, int z) { return a + x + y + z; } "
+                                      "int use(P* p, char* q) { P b(1); int (_fastcall P::*g)(int, int, int) = &P::v; return p->m(1, q) + p->v(1, 2, 3) + (p->*g)(4, 5, 6) + P::s(7, 8) + b.a; }\n";
+    for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
+});
+
 CB_TEST("front_cplusplus_lowering.only_what_is_used_is_made", [] {
     const Reading r("struct A { int x; int f() { return x; } int g() { return 1; } }; inline int h() { return 2; } "
                     "int k(A* a) { return a->g(); }",

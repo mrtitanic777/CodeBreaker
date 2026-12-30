@@ -2,9 +2,12 @@
 // from the corpus and the knowledge base (see lane_kit.hpp).
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <mutex>
 
 #include "store/knowledge_proposals.hpp"
+#include "build/library_routines32.hpp"
+#include "build/own_front.hpp"
 #include "analyze/call_graph.hpp"
 #include "analyze/classes.hpp"
 #include "analyze/conventions.hpp"
@@ -432,7 +435,13 @@ std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(c
         std::lock_guard hold(impl_->lock);
         if (const auto it = impl_->numbered.find(module); it != impl_->numbered.end()) numbered = it->second;
     }
-    return [this, map, numbered = std::move(numbered), used, module](ByteView object) {
+    std::vector<std::string> named = used;
+    if (build::own_front::wanted()) {
+        std::vector<std::string> all;
+        for (const auto& [name, dll] : *map) all.push_back(name);
+        std::ranges::move(build::imported_routines32(all), std::back_inserter(named));
+    }
+    return [this, map, numbered = std::move(numbered), used = std::move(named), module](ByteView object) {
         const std::vector<std::string> externs = formats::omf::externs(object);
         const std::string text = toolchain::import_lines(externs, used, *map, impl_->imports, &numbered);
         std::vector<std::string> lines;

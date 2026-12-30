@@ -126,7 +126,8 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
         self = of->type;
         self.qualifiers.distance = type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance;
     }
-    h.self_last = h.for_object && is_16 && h.convention == Convention::Pascal;
+    // (with ... the function would not know where the last argument is; 1.52c refuses that)
+    h.self_last = h.for_object && is_16 && !type.variadic && (h.convention == Convention::Pascal || h.convention == Convention::Fastcall);
     if (special == SpecialMember::Constructor) made.result = c_.pointer_to(self);
     // (as C does it: in registers, in a static place, or where a near pointer says; not a class whose copies are its own business)
     h.hidden = is_by_hidden_pointer(made.result, h.for_object) && !(type.record_as_in_c && !is_more_than_bytes(*class_of(made.result)));
@@ -153,6 +154,7 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
         made.parameters.insert(h.self_last ? made.parameters.end() : made.parameters.begin(),
                                QualifiedType(c_.pointer_to(self)));
     }
+    if (h.self_last && h.convention == Convention::Fastcall) made.last_on_stack = h.hidden_before_self ? 2 : 1;
     h.type = static_cast<const FunctionType*>(unit_.types.function(made));
     return h;
 }
