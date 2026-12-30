@@ -39,6 +39,7 @@ int assumed_place(int reg) {
 
 Assembler::Assembler(Settings settings, FileReader read_file)
     : settings_(std::move(settings)), read_file_(std::move(read_file)), encoder_(std::make_unique<InstructionEncoder>()) {
+    if (settings_.listing.is_made) listing_.emplace(settings_.listing);
     const auto add = [&](std::string_view name, Type::Kind kind, std::uint32_t size, Distance distance = Distance::None) {
         auto type = std::make_unique<Type>();
         type->kind = kind;
@@ -62,6 +63,7 @@ Assembler::~Assembler() = default;
 void Assembler::one_pass(const std::vector<std::string>& lines) {
     has_ended_ = false;
     source_ = nullptr;
+    if (listing_) listing_->begin();
     conditions_.clear();
     comment_until_ = 0;
     segment_ = nullptr;
@@ -170,6 +172,7 @@ void Assembler::define_label(std::string_view name, const Type* type, std::uint3
     }
     const bool was_soft = s.is_soft && s.pass == pass_;
     if (s.kind != Symbol::Kind::Label || s.segment != &in || s.value != in.at || !are_alike(s.type, type) || s.count != count) has_moved_ = true;
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Label;
     s.is_soft = false;
     s.name = std::string(name);
@@ -190,6 +193,7 @@ void Assembler::define_number(std::string_view name, std::int64_t value, bool is
     if (s.pass == pass_ && s.kind != Symbol::Kind::None && s.kind != Symbol::Kind::Number && !s.is_soft) throw Fault{2005, std::string(name)};
     if (s.pass == pass_ && s.kind == Symbol::Kind::Number && !s.is_changeable && s.value != value) throw Fault{2005, std::string(name)};
     if (!is_changeable && (s.kind != Symbol::Kind::Number || s.value != value)) has_moved_ = true;
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Number;
     s.name = std::string(name);
     s.pass = pass_;
@@ -207,16 +211,25 @@ void Assembler::define_value(const std::string& name, const Value& v, bool is_ch
         return;
     }
     if (v.kind != Value::Kind::Address || v.segment == nullptr || v.has_registers() || v.is_segment_itself || v.external != nullptr) throw Fault{2026, ""};
+    Symbol& s = symbol(name);
+    const bool had_moved = has_moved_;
+    if (is_changeable && s.is_changeable && s.pass == pass_) {      // given again with `=`
+        s.kind = Symbol::Kind::None;
+        s.is_changed = true;
+    }
     Segment* const now = std::exchange(segment_, v.segment);
     const std::uint32_t at = std::exchange(v.segment->at, static_cast<std::uint32_t>(v.number));
     define_label(name, v.type, 1, false);
     v.segment->at = at;
     segment_ = now;
+    s.is_changeable = is_changeable;
+    if (s.is_changed) has_moved_ = had_moved;                       // (its values differ in every pass)
 }
 
 void Assembler::define_text(std::string_view name, std::string text) {
     Symbol& s = symbol(name);
     if (s.pass == pass_ && s.kind != Symbol::Kind::None && s.kind != Symbol::Kind::Text) throw Fault{2005, std::string(name)};
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Text;
     s.name = std::string(name);
     s.pass = pass_;
@@ -740,9 +753,12 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     if (c.peek().kind != Word::Kind::Name) return false;
     const std::string name = c.peek().small;
     // (a name of the source's own that is called like one: `name proc`, `page equ`)
-    if (is_among(kSaidOnly, std::string_view(name))) return true;
-    if (no_keywords_.contains(name)) return false;
     const std::string_view rest = trimmed(std::string_view(line).substr(c.peek().end));
+    if (is_among(kSaidOnly, std::string_view(name))) {
+        if (listing_) listing_directive(name, rest);
+        return true;
+    }
+    if (no_keywords_.contains(name)) return false;
     const auto done = [&] {
         if (!c.is_end()) throw Fault{2008, c.peek().text};
         return true;
@@ -760,7 +776,9 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
         if (is_among(kSimpleSegments, std::string_view(name))) {
             std::string full = name;
             if ((name == ".data" || name == ".fardata") && c.take_mark("?")) full += '?';
+            const Listing::Silence silence(full == ".stack" ? told() : nullptr);
             simple_segment(full, c);
+            list_place();
             return done();
         }
         if (name == ".model") {
@@ -889,6 +907,7 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     }
     if (name == "align" || name == "even") {
         c.take();
+        const Listing::Silence silence(told());
         align(name == "even" ? 2 : c.is_end() ? 1u << here().alignment : static_cast<std::uint32_t>(number(c)));
         return done();
     }
@@ -953,12 +972,16 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
     if (how == "segment") {
         c.at += 2;
         segment_statement(name, c);
+        list_place();
         return done();
     }
     if (how == "ends") {
         c.at += 2;
         if (open_.empty() || !same_name(open_.back()->name, name)) throw Fault{1010, name};
+        const Segment& closed = *open_.back();
         close_segment();
+        if (segment_ != nullptr) list_place();
+        else if (listing_) listing_->place(closed.at, are_places_wide());
         return done();
     }
     if (how == "group") {
@@ -977,10 +1000,12 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
     if (how == "proc") {
         c.at += 2;
         procedure_statement(name, c);
+        list_place();
         return done();
     }
     if (how == "endp") {
         c.at += 2;
+        list_place();
         end_procedure(name);
         return done();
     }
@@ -995,6 +1020,7 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
         if (type == nullptr) throw Fault{2008, c.peek().text};
         if (type->kind == Type::Kind::Code && type->name == "proc") type = is_far(usual_distance()) ? &kFar : &kNear;
         define_label(name == "@@" ? "@@" + std::to_string(++unnamed_) : name, type, 1, false);
+        list_place();
         return done();
     }
     if (how == "struc" || how == "struct" || how == "union") {
@@ -1047,6 +1073,7 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
 void Assembler::warn(int number, const std::string& about) {
     const std::string file = known_text("@filecur").value_or(settings_.source_name);
     messages_.push_back({file, source_ != nullptr ? source_->line : 0, number, about});
+    if (listing_) listing_->message(messages_.size() - 1);
 }
 
 void Assembler::report(const Fault& f) {
@@ -1059,6 +1086,7 @@ void Assembler::report(const Fault& f) {
         break;
     }
     messages_.push_back({file, line, f.number, f.about});
+    if (listing_) listing_->message(messages_.size() - 1);
 }
 
 }  // namespace cb::build::own_masm

@@ -24,6 +24,7 @@ public:
     struct Encoded {
         std::vector<std::uint8_t> bytes;
         std::vector<Reference> references;
+        std::vector<Reference> numbers;     // distances and values, those of the references among them
         std::string refusal;                // why there is none; else empty
     };
 

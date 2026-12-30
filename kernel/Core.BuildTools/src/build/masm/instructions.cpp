@@ -26,7 +26,7 @@ public:
     std::string_view fullname() const override { return "kept"; }
     std::string_view shortname() const override { return "bin"; }
     std::string_view extension() const override { return ""; }
-    unsigned flags() const override { return 0; }
+    unsigned flags() const override { return OFMT_KEEP_ADDR; }      // (numbers come as such, not as bytes)
     int maxbits() const override { return 32; }
     const std::vector<std::string>& stdmac() const override {
         static const std::vector<std::string> kNone;
@@ -39,8 +39,15 @@ public:
             out.bytes.insert(out.bytes.end(), bytes, bytes + d.size);
             return;
         }
-        if (d.type == OUT_ADDRESS || d.type == OUT_SEGMENT || d.type == OUT_RELADDR)
-            out.references.push_back({static_cast<std::uint32_t>(out.bytes.size()), static_cast<std::uint32_t>(d.size), static_cast<int>(d.tsegment)});
+        const InstructionEncoder::Reference one{static_cast<std::uint32_t>(out.bytes.size()), static_cast<std::uint32_t>(d.size), static_cast<int>(d.tsegment)};
+        const bool is_relative = d.type == OUT_RELADDR;
+        out.numbers.push_back(one);
+        if ((d.type == OUT_ADDRESS && d.tsegment == NO_SEG) || (is_relative && d.tsegment == d.loc.segment)) {
+            const std::uint64_t number = d.toffset - (is_relative ? static_cast<std::uint64_t>(d.relbase) : 0);
+            for (std::uint64_t i = 0; i < d.size; ++i) out.bytes.push_back(static_cast<std::uint8_t>(i < 8 ? number >> (8 * i) : 0));
+            return;
+        }
+        if (d.type == OUT_ADDRESS || d.type == OUT_SEGMENT || is_relative) out.references.push_back(one);
         out.bytes.insert(out.bytes.end(), d.size, 0);
     }
     void symdef(std::string_view, std::int32_t, std::int64_t, int, std::string_view) override {}
@@ -204,6 +211,7 @@ void Assembler::refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool i
         if (kind == Fixup::Kind::Offset16 && !is_relative && v.part != Part::LowWord && (in != nullptr ? in->is_32 : s.is_32)) throw Fault{2071, ""};
     }
     s.fixups.push_back(fixup_of(v, at, kind, is_relative));
+    list_reference(s.fixups.back());
     keep_whole(at, at + s.fixups.back().width());
     if (v.external != nullptr) use_external(const_cast<Symbol&>(*v.external));
 }
@@ -301,6 +309,7 @@ bool Assembler::jump_to_name(const std::string& name, const Value& to) {
         if (is_here || to.is_unknown) {
             if ((by < -128 || by > 127) && !to.is_unknown && !has_moved_) throw Fault{2075, std::to_string(by > 0 ? by - 127 : -128 - by)};
             s.bytes[s.at - 1] = static_cast<std::uint8_t>(by);
+            if (listing_) listing_->correct(s.at - 1, s.bytes[s.at - 1]);
         } else {
             refer(to, s.at - 1, Fixup::Kind::Low8, true);
         }
@@ -682,7 +691,14 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
     if (is_emulated && name == "fwait") put_number(0x90, 1);
     else if (is_coprocessor && (encoder_->waits() || is_emulated) && !has_wait) put_number(0x9B, 1);
     const std::uint32_t start = s.at;
-    put_bytes(made.bytes);
+    // (each number by itself: the listing shows it whole)
+    std::uint32_t done = 0;
+    for (const InstructionEncoder::Reference& r : made.numbers) {
+        put_bytes(std::span(made.bytes).subspan(done, r.at - done));
+        put_bytes(std::span(made.bytes).subspan(r.at, r.size), true);
+        done = r.at + r.size;
+    }
+    put_bytes(std::span(made.bytes).subspan(done));
     if (is_emulated) mark_for_emulator(name, before);
     for (const InstructionEncoder::Reference& r : made.references) {
         const std::size_t which = static_cast<std::size_t>(r.target) / 2;
