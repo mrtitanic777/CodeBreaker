@@ -115,6 +115,10 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
 // declared -- the function a call to an undeclared name assumes.
 std::optional<std::string> stand_in_from_header(std::string_view header, std::string_view symbol);
 
+// The functions that the linked image lacks, each with the reason: refused by the compiler with nothing in their place, called but in no object, or
+// left unresolved. "" when it lacks none.
+std::string missing_functions(const Built& b);
+
 // The original's DOS part (the bytes before its NE header) as a stub for the linker: its MZ header made to say just that much.
 // -> the file's name in `folder`, or nullopt.
 std::optional<std::string> write_dos_stub(const stdfs::path& original, const stdfs::path& folder);

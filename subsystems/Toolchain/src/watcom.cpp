@@ -1,6 +1,7 @@
 #include "toolchain/watcom.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -20,6 +21,10 @@ namespace stdfs = std::filesystem;
 namespace {
 
 using cb::text::is_word;
+
+constexpr std::array<std::string_view, 4> kReplaced = {"wcc", "wcc386", "wlink", "wasm"};
+
+bool is_of_ours(std::string_view name) { return std::ranges::find(kReplaced, name) != kReplaced.end(); }
 
 // `identifier@digits`, the decoration of a __stdcall name.
 bool is_stdcall_name(std::string_view s) {
@@ -65,6 +70,16 @@ stdfs::path scratch_dir(std::span<const std::string_view> parts) {
     return p;
 }
 
+bool is_replaced() {
+    static const bool is = env::flag("CB_OWN_FRONT");
+    return is;
+}
+
+bool can_start(const stdfs::path& program) {
+    std::error_code ec;
+    return stdfs::is_regular_file(program, ec) || (is_replaced() && !program.has_parent_path() && is_of_ours(fs::to_text(program.stem())));
+}
+
 OpenWatcom OpenWatcom::from_settings(std::string_view settings_root) {
     const std::optional<std::string> env = env::get("CB_OPENWATCOM");
     return OpenWatcom(fs::from_text(env && !env->empty() ? std::string_view(*env) : settings_root));
@@ -84,8 +99,9 @@ stdfs::path OpenWatcom::bin_dir() const {
 }
 
 stdfs::path OpenWatcom::tool(std::string_view name) const {
-    if (root_.empty()) return {};
     const std::string stem(text::iends_with(name, ".exe") ? name.substr(0, name.size() - 4) : name);
+    if (is_replaced() && is_of_ours(stem)) return stem + ".exe";
+    if (root_.empty()) return {};
     const stdfs::path bin = bin_dir();
     std::error_code ec;
     if (!sys::kWindows && stdfs::is_regular_file(bin / stem, ec)) return bin / stem;

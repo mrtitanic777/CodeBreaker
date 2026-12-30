@@ -1582,6 +1582,45 @@ double x87_pow(double x, double y);
 #pragma aux x87_pow = SW_WIDE "fyl2x" SW_POWER SW_BACK parm [8087] [8087] value [8087] modify [8087];
 double x87_mod(double x, double y);
 #pragma aux x87_mod = "again: fprem" "fnstsw ax" "sahf" "jp again" "fstp st(1)" parm [8087] [8087] value [8087] modify [ax 8087];
+#elif defined(_MSC_VER)
+/* (WinCompiler: the same, with the numbers in memory) */
+#define SW_WIDE __asm { sub esp, 8 } __asm { fnstcw [esp] } __asm { fnstcw [esp+4] } __asm { or word ptr [esp+4], 0300h } __asm { fldcw [esp+4] }
+#define SW_BACK __asm { fldcw [esp] } __asm { add esp, 8 } __asm { fstp r }
+static const double half_pi_1 = 1.57079632673412561417e+00, half_pi_2 = 6.07710050630396597660e-11, half_pi_3 = 2.02226624879595063154e-21;
+/* x - n * pi / 2, with pi / 2 in three parts */
+#define SW_REDUCE                                                       \
+    __asm { fld x }                                                     \
+    __asm { fld n }                                                     \
+    __asm { fld st(0) } __asm { fmul half_pi_1 } __asm { fsubp st(2), st } \
+    __asm { fld st(0) } __asm { fmul half_pi_2 } __asm { fsubp st(2), st } \
+    __asm { fmul half_pi_3 } __asm { fsubp st(1), st }
+/* 2 to the st(0) */
+#define SW_POWER                                                                      \
+    __asm { fld st(0) } __asm { frndint } __asm { fsub st(1), st } __asm { fxch st(1) } \
+    __asm { f2xm1 } __asm { fld1 } __asm { faddp st(1), st } __asm { fscale } __asm { fstp st(1) }
+static double x87_sqrt(double x) { double r; __asm { fld x } __asm { fsqrt } __asm { fstp r } return r; }
+static double x87_sin(double n, double x) { double r; SW_WIDE SW_REDUCE __asm { fsin } SW_BACK return r; }
+static double x87_cos(double n, double x) { double r; SW_WIDE SW_REDUCE __asm { fcos } SW_BACK return r; }
+static double x87_tan(double n, double x) { double r; SW_WIDE SW_REDUCE __asm { fptan } __asm { fstp st(0) } SW_BACK return r; }
+static double x87_atan2(double x, double y) { double r; SW_WIDE __asm { fld y } __asm { fld x } __asm { fpatan } SW_BACK return r; }
+static double x87_log(double x) { double r; SW_WIDE __asm { fldln2 } __asm { fld x } __asm { fyl2x } SW_BACK return r; }
+static double x87_exp(double x) { double r; SW_WIDE __asm { fld x } __asm { fldl2e } __asm { fmulp st(1), st } SW_POWER SW_BACK return r; }
+static double x87_pow(double x, double y) { double r; SW_WIDE __asm { fld y } __asm { fld x } __asm { fyl2x } SW_POWER SW_BACK return r; }
+static double x87_mod(double x, double y) {
+    double r;
+    __asm {
+        fld y
+        fld x
+    again:
+        fprem
+        fnstsw ax
+        sahf
+        jp again
+        fstp st(1)
+        fstp r
+    }
+    return r;
+}
 #else
 #define x87_sqrt __builtin_sqrt
 static double reduced(double x, double n) { return x - n * 1.57079632679489661923; }
@@ -1768,6 +1807,14 @@ void sw_exit(int code) { stop((unsigned)code); }
 #ifdef __WATCOMC__
 void set_precision(void);
 #pragma aux set_precision = "push 027fh" "fninit" "fldcw [esp]" "add esp, 4" modify [8087];
+#elif defined(_MSC_VER)
+static void set_precision(void) {
+    static const unsigned short control = 0x027f;
+    __asm {
+        fninit
+        fldcw control
+    }
+}
 #else
 static void set_precision(void) {}
 #endif

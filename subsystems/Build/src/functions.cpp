@@ -1160,9 +1160,7 @@ struct ReleaseMemory {
 };
 
 void require_tool(const stdfs::path& exe, const char* what) {
-    std::error_code ec;
-    if (own_front::wanted() && exe.has_filename() && !exe.has_parent_path()) return;   // (own_front::tool: this program does its work)
-    if (exe.empty() || !stdfs::exists(exe, ec)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
+    if (!toolchain::watcom::can_start(exe)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
 }
 
 bool contains_name(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
@@ -1414,13 +1412,17 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     Built32 built;
     built.objects = impl_->note_objects(outdir, stems, dropped, labels, gone);
     // undefsok: a call to a function that is not there is left unresolved (it then fails its test)
-    std::vector<std::string> lines = {"system nt_dll", "name m.dll", "option quiet", "option undefsok"};
+    std::vector<std::string> lines = {"name m.dll", "option quiet", "option undefsok"};
+    if (own_front::wanted()) lines.insert(lines.begin(), {"format windows nt dll", "runtime windows=4.0"});
+    else lines.insert(lines.begin(), "system nt_dll");   // (from Open Watcom's wlink.lnk: the same, with its libraries)
     lines.insert(lines.end(), tools.link_head.begin(), tools.link_head.end());
     for (const std::string& n : in.order)
         if (stems.contains(n)) lines.push_back("file " + stems.at(n) + ".obj");
-    for (const std::string& x : tools.runtime_lines)
-        if (!x.empty()) lines.push_back(x);
-    lines.push_back("library math387r.lib");   // sin, sqrt ... for a function that uses them
+    if (!own_front::wanted()) {   // (else the routines our code calls are ours: library_routines32)
+        for (const std::string& x : tools.runtime_lines)
+            if (!x.empty()) lines.push_back(x);
+        lines.push_back("library math387r.lib");   // sin, sqrt ... for a function that uses them
+    }
     std::set<std::string> seen;
     std::vector<std::string> exports;
     std::vector<std::string> lacking;   // ( the module's own functions its C calls and the build does not have)

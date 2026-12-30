@@ -5,9 +5,12 @@
 #include <format>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <system_error>
 
+#include "build/library_routines32.hpp"
+#include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/bytes.hpp"
@@ -22,16 +25,15 @@ namespace front = translate::frontends::swift;
 
 namespace {
 
-// The object of `text`, or what the compiler said. Nothing is written to the disk.
-std::optional<Bytes> swift_object(std::string_view text, const stdfs::path& folder, std::string& log) {
-    MemoryFiles files;
-    files.given.emplace_back("program.c", as_bytes(text));
-    files.given.emplace_back("runtime.h", as_bytes(front::runtime_h()));
-    files.given.emplace_back("swift/runtime.h", as_bytes(front::runtime_h()));
-    files.keep_object = true;
-    // (Windows; no banner; optimised; no C library; no stack checks; cdecl calls; no warnings, which are about C nobody wrote)
-    const x86cc::Run r = x86cc::compile(x86cc::Target::i386, {"program.c", "-bt=nt", "-zq", "-ox", "-zl", "-s", "-ecc", "-w0", "-fo=program.obj"}, folder, {}, nullptr, &files);
-    if (r.exit_code == 0 && files.object) return std::move(files.object);
+// The object of `text`, or what the compiler said. `folder` is the build's own; `name` is the C file's there.
+std::optional<Bytes> swift_object(std::string_view text, const std::string& name, const stdfs::path& folder, std::string& log) {
+    fs::make_dirs(folder / "swift");
+    fs::write_text(folder / (name + ".c"), text);
+    fs::write_text(folder / "runtime.h", front::runtime_h());
+    fs::write_text(folder / "swift" / "runtime.h", front::runtime_h());
+    // (an object that x86link takes; optimised; no C library; no stack checks; a char has no sign; no warnings, which are about C nobody wrote)
+    const x86cc::Run r = own_front::compile_as_cl(x86cc::Target::i386, {"/c", "/NF", "/O2", "/Zl", "/Gs", "/J", "/w", "/vc40", "/Fo" + name + ".obj", name + ".c"}, folder);
+    if (r.exit_code == 0) return fs::read_file(folder / (name + ".obj"));
     log = r.out + r.err;
     return std::nullopt;
 }
@@ -41,7 +43,7 @@ const Bytes* swift_runtime(const stdfs::path& folder, std::string& log) {
     static std::mutex mutex;
     static std::optional<Bytes> made;
     const std::lock_guard lock(mutex);
-    if (!made) made = swift_object(front::runtime_c(), folder, log);
+    if (!made) made = swift_object(front::runtime_c(), "runtime", folder, log);
     return made ? &*made : nullptr;
 }
 
@@ -79,7 +81,7 @@ struct SwiftFolder {
     explicit SwiftFolder(const stdfs::path& exe) : path(stdfs::path(exe).concat(".building")) { fs::make_dirs(path); }
     ~SwiftFolder() {
         std::error_code ec;
-        for (const char* name : {"program.lnk", "manifest.res", "program.exe"}) stdfs::remove(path / name, ec);
+        for (const char* name : {"program.c", "program.obj", "runtime.c", "runtime.obj", "swift/runtime.h", "swift", "runtime.h", "program.lnk", "manifest.res", "program.exe"}) stdfs::remove(path / name, ec);
         stdfs::remove(path, ec);
     }
     SwiftFolder(const SwiftFolder&) = delete;
@@ -101,7 +103,7 @@ Built build(const std::vector<SourceText>& sources, const stdfs::path& exe, cons
     }
     const SwiftFolder folder(stdfs::absolute(exe));
     std::string log;
-    const std::optional<Bytes> program = swift_object(c, folder.path, log);
+    const std::optional<Bytes> program = swift_object(c, "program", folder.path, log);
     if (!program) return {.log = "the C made of the program does not compile:\n" + log};
     const Bytes* runtime = swift_runtime(folder.path, log);
     if (runtime == nullptr) return {.log = "the Swift runtime does not compile:\n" + log};
@@ -109,9 +111,17 @@ Built build(const std::vector<SourceText>& sources, const stdfs::path& exe, cons
     std::string lines = "format windows nt\nruntime console\noption quiet\noption start=_sw_start\noption stack=8m\noption resource=manifest.res\n";
     for (const std::string_view f : kImports) lines += std::format("import '_{}' 'kernel32.dll'.'{}'\n", f, f.substr(0, f.find('@')));
     lines += "file program.obj\nfile runtime.obj\nname program.exe\n";
+    MemoryFiles files;
+    // (integers of 8 bytes and the like, which the C does not name)
+    const Bytes both[] = {*program, *runtime};
+    Bytes library;
+    if (const std::set<std::string> wanted = library_routines32_missing(both); !wanted.empty()) {
+        library = library_routines32_object(wanted);
+        lines += "file library.obj\n";
+        files.given.emplace_back("library.obj", ByteView(library));
+    }
     fs::write_text(folder.path / "program.lnk", lines);
     fs::write_text(folder.path / "manifest.res", manifest_resource());
-    MemoryFiles files;
     files.given.emplace_back("program.obj", ByteView(*program));
     files.given.emplace_back("runtime.obj", ByteView(*runtime));
     const x86link::Run r = x86link::link({"@program.lnk"}, folder.path, {}, &files);

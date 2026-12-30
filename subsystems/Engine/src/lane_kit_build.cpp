@@ -16,7 +16,6 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "naming/workbench.hpp"
-#include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "toolchain/asm/assembly.hpp"
 #include "verify/gate16/contract16.hpp"
@@ -404,7 +403,7 @@ build::module::Services LaneKit::module_services() {
         // 5 only for real-mode modules; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
         std::string text = "gate16 checker 56, emulators 16, explorers; compiler ";
-        text += base::cache::tool_id(build::own_front::tool(i.openwatcom(), "wcc"));
+        text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
         // never changes -- verdicts on objects the edited compiler no longer makes were served)
         text += " x86cc " + std::string(build::x86cc::identity());

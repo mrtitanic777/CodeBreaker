@@ -144,7 +144,7 @@ std::string trimmed_line(std::string_view line) {
 // ---- the tools -------------------------------------------------------------------------------------------------
 
 stdfs::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name) {
-    if (!open_watcom.root().empty()) {
+    if (!open_watcom.root().empty() && !toolchain::watcom::is_replaced()) {
         const stdfs::path exe = open_watcom.root() / "binnt" / (std::string(name) + ".exe");
         if (is_file(exe))
             return exe;
