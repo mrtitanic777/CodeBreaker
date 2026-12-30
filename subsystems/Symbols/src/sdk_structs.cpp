@@ -1,7 +1,7 @@
 // symbols/sdk_structs.cpp -- structure layouts from the SDK headers (see sdk_structs.hpp).
 //
-// The headers' text is scanned for `typedef struct [tag] { ... } Name, *PName;` with the scanners below (what a regular
-// expression engine would do, without one); each structure's fields are then laid out at the offsets the headers'
+// The headers' text is scanned for `typedef struct [tag] { ... } Name, *PName;` with the scanners below (faster than a regular
+// expression over whole headers); each structure's fields are then laid out at the offsets the headers'
 // packing gives them.
 #include "symbols/sdk_structs.hpp"
 
@@ -12,6 +12,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "knowledge/reads.hpp"
 
@@ -23,7 +24,6 @@ using std::string_view;
 
 bool is_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
-bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
 
 // ---- the sizes of the types the headers use ---------------------------------------------------------------------------
 
@@ -42,12 +42,15 @@ bool is_four_bytes(string_view t) {
     static const std::set<string_view> four = {"LONG", "DWORD", "UINT", "INT", "int", "BOOL", "ULONG", "COLORREF", "WPARAM", "LPARAM",
                                                "LRESULT", "FARPROC", "WNDPROC", "DLGPROC", "HOOKPROC", "float", "FLOAT", "long",
                                                "SIZE_T", "LCID", "LCTYPE", "ACCESS_MASK", "REGSAM", "HRESULT", "UINT_PTR", "LONG_PTR",
-                                               "DWORD_PTR", "unsigned", "TIMERPROC"};
-    if (four.contains(t)) return true;
-    // handles (HWND), long and near pointers (LPSTR, NPSTR), pointers to constants (PCSTR), pointers (PRECT)
-    if (t.size() >= 2 && t[0] == 'H' && is_upper(t[1])) return true;
-    if (t.starts_with("LP") || t.starts_with("PC") || t.starts_with("NP")) return true;
-    return t.size() >= 2 && t[0] == 'P' && is_upper(t[1]);
+                                               "DWORD_PTR", "unsigned", "TIMERPROC",
+                                               // handles and pointers of windef.h, winnt.h and wtypes.h
+                                               "HANDLE", "HWND", "HDC", "HMENU", "HINSTANCE", "HMODULE", "HICON", "HCURSOR", "HBITMAP", "HBRUSH",
+                                               "HFONT", "HPEN", "HPALETTE", "HRGN", "HGDIOBJ", "HGLOBAL", "HLOCAL", "HRSRC", "HKEY", "HACCEL", "HHOOK",
+                                               "HMETAFILE", "HENHMETAFILE", "HDWP", "PVOID", "LPVOID", "LPCVOID", "PSTR", "LPSTR", "PCSTR", "LPCSTR",
+                                               "PWSTR", "LPWSTR", "PCWSTR", "LPCWSTR", "PTSTR", "LPTSTR", "PCTSTR", "LPCTSTR", "PCHAR", "PWCHAR", "PBYTE",
+                                               "LPBYTE", "PWORD", "LPWORD", "PDWORD", "LPDWORD", "PLONG", "LPLONG", "PULONG", "PINT", "LPINT", "PUINT",
+                                               "PBOOL", "LPBOOL", "PHANDLE", "LPHANDLE", "PSID", "PSECURITY_DESCRIPTOR"};
+    return four.contains(t);
 }
 
 bool is_signed_type(string_view t) {
@@ -58,9 +61,16 @@ bool is_signed_type(string_view t) {
 
 // ---- reading the headers --------------------------------------------------------------------------------------------
 
+// What the headers' typedefs say of a name that is no structure: a pointer or handle, or another name of a type.
+struct Named {
+    std::set<string, std::less<>> pointers;
+    std::map<string, string, std::less<>> aliases;
+};
+
 struct RawStruct {
     string body;   // between the braces
     int pack = 8;  // the packing in force where the structure is
+    bool readable = true;   // false: it has a union, a structure inside or lines under #if, and is not laid out
 };
 
 // The text with every run of the words in `drop` (whole words) replaced by a space.
@@ -149,13 +159,14 @@ std::optional<string> declarator_name(string_view declarator) {
     return string(last);
 }
 
-// `typedef struct [tag] { body } declarators;` at or after `from`; the match's start and end are set.
+// `typedef struct|union [tag] { body } declarators;` at or after `from`; the match's start and end are set.
 struct Typedef {
     size_t start = 0;
     size_t end = 0;
     string tag;
     string body;
     string declarators;
+    bool plain = true;   // a structure without braces inside
 };
 
 std::optional<Typedef> next_struct_typedef(const string& text, size_t from) {
@@ -166,11 +177,13 @@ std::optional<Typedef> next_struct_typedef(const string& text, size_t from) {
         size_t p = start + 7;
         size_t q = p;
         while (q < text.size() && text::is_space(text[q])) ++q;
-        if (q == p || text.compare(q, 6, "struct") != 0) continue;
-        p = q + 6;
+        if (q == p) continue;
+        const bool is_union = text.compare(q, 5, "union") == 0;
+        if (!is_union && text.compare(q, 6, "struct") != 0) continue;
+        p = q + (is_union ? 5 : 6);
         q = p;
         while (q < text.size() && text::is_space(text[q])) ++q;
-        if (q == p) continue;
+        if (q == p && (q >= text.size() || text[q] != '{')) continue;
         p = q;
         while (q < text.size() && is_word(text[q])) ++q;
         string tag = text.substr(p, q - p);
@@ -178,13 +191,21 @@ std::optional<Typedef> next_struct_typedef(const string& text, size_t from) {
         if (q >= text.size() || text[q] != '{') continue;
         const size_t body_start = q + 1;
         size_t body_end = body_start;
-        while (body_end < text.size() && text[body_end] != '}' && text[body_end] != '{') ++body_end;
-        if (body_end >= text.size() || text[body_end] != '}') continue;   // a brace inside: not a plain structure
+        bool plain = !is_union;
+        for (int depth = 1; body_end < text.size(); ++body_end) {
+            if (text[body_end] == '{') {
+                ++depth;
+                plain = false;
+            } else if (text[body_end] == '}' && --depth == 0) {
+                break;
+            }
+        }
+        if (body_end >= text.size()) continue;
         size_t d = body_end + 1;
         while (d < text.size() && text::is_space(text[d])) ++d;
         const size_t semi = text.find(';', d);
         if (semi == string::npos || semi == d) continue;
-        return Typedef{start, semi + 1, std::move(tag), text.substr(body_start, body_end - body_start), text.substr(d, semi - d)};
+        return Typedef{start, semi + 1, std::move(tag), text.substr(body_start, body_end - body_start), text.substr(d, semi - d), plain};
     }
     return std::nullopt;
 }
@@ -244,12 +265,44 @@ std::optional<PointerTypedef> next_pointer_typedef(const string& text, size_t fr
     return std::nullopt;
 }
 
+// Adds the names of every `typedef ...;` without braces and of every DECLARE_HANDLE(...) to `named`; the first declaration of a name counts.
+void read_names(const string& text, Named& named) {
+    const auto met = [&](string_view name) { return named.pointers.contains(name) || named.aliases.contains(name); };
+    static const Regex handle(R"(\bDECLARE_HANDLE(?:32)?\s*\(\s*(\w+)\s*\))");
+    handle.for_each_match(text, [&](const RegexMatch& m) {
+        if (!met(m.group(1))) named.pointers.emplace(m.group(1));
+        return true;
+    });
+    static const Regex plain(R"(\btypedef\s+([^;{}#]+);)");
+    static const Regex called(R"(\(\s*(?:\w+\s+)*\w*\s*\*+\s*(\w+)\s*\)\s*\()");   // result (CALLBACK* NAME)(...)
+    plain.for_each_match(text, [&](const RegexMatch& m) {
+        const string body(m.group(1));
+        if (const auto f = called.search(body)) {
+            if (!met(f->group(1))) named.pointers.emplace(f->group(1));
+            return true;
+        }
+        if (body.find('(') != string::npos || body.find('[') != string::npos) return true;
+        const auto parts = text::split(body, ',');
+        for (size_t k = 0; k < parts.size(); ++k) {
+            const auto name = declarator_name(parts[k]);
+            if (!name || name->empty() || met(*name)) continue;
+            if (parts[k].find('*') != string_view::npos) {
+                named.pointers.insert(*name);
+            } else if (k == 0) {
+                const auto words = text::split_ws(parts[0]);
+                if (words.size() == 2) named.aliases.emplace(*name, string(words[0]));
+            }
+        }
+        return true;
+    });
+}
+
 // ---- laying a structure out ----------------------------------------------------------------------------------------------
 
 class Builder {
 public:
-    Builder(const OrderedMap<string, RawStruct>& raw, const Constants& constants, Structs known)
-        : raw_(raw), constants_(constants), structs_(std::move(known)) {}
+    Builder(const OrderedMap<string, RawStruct>& raw, const Named& named, const Constants& constants, Structs known)
+        : raw_(raw), named_(named), constants_(constants), structs_(std::move(known)) {}
 
     Structs run() {
         for (const auto& [name, r] : raw_) build(name, 0);
@@ -262,16 +315,27 @@ private:
         if (const auto* known = structs_.find(name)) return known;
         structs_.try_emplace(name, std::nullopt);   // (while it is being laid out: a structure inside itself stays unknown)
         const auto raw = raw_.find(name);
-        if (raw == nullptr || depth > 6) return structs_.find(name);
+        if (raw == nullptr || !raw->readable || depth > 6) return structs_.find(name);
         std::optional<Layout> layout = lay_out(*raw, depth);
         *structs_.find(name) = std::move(layout);
         return structs_.find(name);
     }
 
+    // The type a name stands for: itself, or what the headers' typedefs say it is another name of.
+    string plain_name(string name) const {
+        for (int depth = 0; depth < 8; ++depth) {
+            if (known_size(name) || is_four_bytes(name) || raw_.contains(name) || structs_.contains(name)) break;
+            const auto other = named_.aliases.find(name);
+            if (other == named_.aliases.end()) break;
+            name = other->second;
+        }
+        return name;
+    }
+
     std::optional<std::uint32_t> size_of(string_view type) const {
         const string_view t = text::trim(type);
         if (const auto s = known_size(t)) return s;
-        if (is_four_bytes(t)) return 4;
+        if (is_four_bytes(t) || named_.pointers.contains(t)) return 4;
         if (const auto* l = structs_.find(string(t)); l != nullptr && l->has_value()) return (*l)->size;
         return std::nullopt;
     }
@@ -287,7 +351,7 @@ private:
             size_t i = 0;
             while (i < decl.size() && is_word(decl[i])) ++i;
             if (i == 0) return std::nullopt;
-            const string base = decl.substr(0, i);
+            const string base = plain_name(decl.substr(0, i));
             while (i < decl.size() && text::is_space(decl[i])) ++i;
             size_t stars_end = i;
             while (stars_end < decl.size() && decl[stars_end] == '*') ++stars_end;
@@ -379,6 +443,7 @@ private:
     }
 
     const OrderedMap<string, RawStruct>& raw_;
+    const Named& named_;
     const Constants& constants_;
     Structs structs_;
 };
@@ -388,6 +453,8 @@ private:
 HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const Constants& constants, HeaderStructs known) {
     OrderedMap<string, RawStruct> raw;   // in the order the structures were met: the order they are laid out in
     Pointers pointers = std::move(known.pointers);
+    Named named;
+    for (const auto& [name, target] : pointers) named.pointers.insert(name);
     for (const std::filesystem::path& folder : folders) {
         std::error_code ec;
         if (!std::filesystem::is_directory(folder, ec)) continue;
@@ -416,6 +483,7 @@ HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const
                 }
                 return current;
             };
+            read_names(text, named);
             size_t pos = 0;
             while (const auto decl = next_struct_typedef(text, pos)) {
                 pos = decl->end;
@@ -425,13 +493,22 @@ HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const
                     if (const auto name = declarator_name(part)) names.push_back(*name);
                 }
                 if (names.empty()) continue;
-                if (decl->body.find("union") != string::npos || decl->body.find('#') != string::npos) continue;
-                const string& main_name = names[0];
+                const bool readable = decl->plain && decl->body.find("union") == string::npos && decl->body.find('#') == string::npos;
+                // (the first name may be a pointer's: the structure has only its tag then)
+                const bool only_pointers = parts[0].find('*') != string_view::npos;
+                if (only_pointers && decl->tag.empty()) {
+                    for (const string& name : names) named.pointers.insert(name);
+                    continue;
+                }
+                const string& main_name = only_pointers ? decl->tag : names[0];
                 if (raw.contains(main_name) || known.structs.contains(main_name)) continue;
-                raw.try_emplace(main_name, RawStruct{decl->body, pack_at(decl->start)});
-                for (size_t k = 1; k < parts.size(); ++k) {
+                raw.try_emplace(main_name, RawStruct{decl->body, pack_at(decl->start), readable});
+                for (size_t k = only_pointers ? 0 : 1; k < parts.size(); ++k) {
                     if (parts[k].find('*') == string_view::npos) continue;
-                    if (const auto name = declarator_name(parts[k])) pointers.insert_or_assign(*name, main_name);
+                    if (const auto name = declarator_name(parts[k])) {
+                        pointers.insert_or_assign(*name, main_name);
+                        named.pointers.insert(*name);
+                    }
                 }
                 if (!decl->tag.empty()) raw.try_emplace(decl->tag, *raw.find(main_name));
             }
@@ -442,7 +519,7 @@ HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const
             }
         }
     }
-    return {Builder(raw, constants, std::move(known.structs)).run(), std::move(pointers)};
+    return {Builder(raw, named, constants, std::move(known.structs)).run(), std::move(pointers)};
 }
 
 // ---- the table ------------------------------------------------------------------------------------------------------------
