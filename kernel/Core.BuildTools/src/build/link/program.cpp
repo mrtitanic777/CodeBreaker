@@ -468,7 +468,7 @@ void Program::load() {
     std::uint32_t next = plan_.section_alignment;
     for (LoadedSegment& l : loaded_) {
         l.address = next;
-        next = up_to(next + std::max(l.size, 1u), plan_.section_alignment);
+        next = up_to(next + l.size, plan_.section_alignment);
     }
 }
 

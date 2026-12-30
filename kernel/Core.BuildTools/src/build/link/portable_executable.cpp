@@ -60,6 +60,7 @@ public:
             add(std::nullopt, ".desc", 0, std::move(text));
         }
         if (!resources_.empty()) add(Part::Resources, ".rsrc", 0, resource_tree(resources_, next_address(), time_));
+        std::erase_if(sections_, [](const Section& s) { return s.size == 0 && s.bytes.empty(); });
         return file();
     }
 
