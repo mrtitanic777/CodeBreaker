@@ -105,6 +105,7 @@ struct Cls {
     std::map<std::int64_t, Field> fields;   // by offset, this class's own
     std::vector<Node*> members;
     bool has_ctor = false;
+    bool plain = false;                     // no table: known by the methods the program calls on its objects
     std::int64_t size = 0;
     std::int64_t align = 0;   // (its largest member's: what its size is a multiple of)
     std::int64_t room = 0;                  // the least room a function's frame gives an object of it (0: none seen): no object is bigger
@@ -396,6 +397,7 @@ private:
     void outline_inlined_constructors();
     void local_objects();
     void adopt_methods();
+    void plain_classes(const std::set<Va>& candidates);
     void return_nothing();
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_params_;   // parameters (besides `this`) of each virtual function's slot
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_weight_;   // how many classes declare it
@@ -1241,7 +1243,7 @@ Node* Recoverer::raw_access(std::int64_t off, const TypeP& type) {
 // The member of the class at `off`, read as `type`: declared on first use (a table pointer is no member).
 Node* Recoverer::field_access(Ctx& c, std::int64_t off, const TypeP& type, bool vptr_ok) {
     const std::int64_t bytes = ptr_of(type) ? pointer_ : scalar_bytes(type);
-    if (off < pointer_ || bytes == 0 || (bytes > 8)) {
+    if ((off < pointer_ && !c.cls->plain) || off < 0 || bytes == 0 || (bytes > 8)) {
         (void)vptr_ok;
         return raw_access(off, type);
     }
@@ -1253,7 +1255,7 @@ Node* Recoverer::field_access(Ctx& c, std::int64_t off, const TypeP& type, bool 
             owner = b;
             rel = off - mdisp;
         }
-    if (rel < pointer_) {   // the table pointer of a base's sub-object
+    if (rel < pointer_ && !c.cls->plain) {   // the table pointer of a base's sub-object
         ir::SymP at = ir::make_sym(ir::SymKind::Field, "f_0", std::string("?vptr2"), false, ir::class_type("xunknown8"));
         at->index = static_cast<std::int32_t>(off);   // (where the base's table pointer is, for a use of it that stays)
         return mk_.select(make_this(), at, ir::class_type("xunknown8"));
@@ -1351,10 +1353,18 @@ std::optional<std::pair<std::int64_t, TypeP>> Recoverer::this_offset(Node* lv, C
 
 Node* Recoverer::this_access(Node* n, Ctx& c) {
     if (c.this_sym == nullptr) return nullptr;
+    // (`&self->field_0x104` in a class without a table: a place no structure names, so the byte there and no member)
+    if (const auto* sel = ir::get<ir::Select>(strip(n)); sel != nullptr && c.cls->plain && sel->sym && sel->sym->name.starts_with("field_0x"))
+        if (const auto* u = ir::get<ir::Unary>(strip(sel->obj)); u != nullptr && u->op == "*" && !u->postfix)
+            if (const auto at = this_offset(strip(sel->obj), c); at && at->first == 0) {
+                char* end = nullptr;
+                const auto off = std::strtoll(sel->sym->name.c_str() + 8, &end, 16);
+                if (end != nullptr && *end == '\0') return raw_access(off, ir::class_type("uint1"));
+            }
     const auto r = this_offset(n, c);
     if (!r) return nullptr;
     const auto& [off, type] = *r;
-    if (off < pointer_) {   // the table pointer: a store of it is dropped with its statement
+    if (off < pointer_ && !c.cls->plain) {   // the table pointer: a store of it is dropped with its statement (a class without a table has a member there)
         if (!vptr_sym_) vptr_sym_ = ir::make_sym(ir::SymKind::Field, "f_0", std::string("?vptr"), false, ir::class_type("xunknown8"));
         return mk_.select(make_this(), vptr_sym_, ir::class_type("xunknown8"));
     }
@@ -1708,6 +1718,12 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
         const auto it = fn_at_.find(*va);
         if (it != fn_at_.end()) {
             Fn& target = fns_[it->second];
+            const auto own_object = [&](const Node* object, std::size_t cls) {   // (the function's own object, and one of that class: it needs no word)
+                if (!ir::is<ir::This>(object) || c.cls == nullptr) return false;
+                for (std::optional<std::size_t> k = static_cast<std::size_t>(c.cls - classes_.data()); k; k = classes_[*k].base)
+                    if (*k == cls) return true;
+                return false;
+            };
             if (target.role == Role::Ctor || target.role == Role::Init) {
                 if (call->args.empty() && c.this_sym != nullptr) call->args.push_back(make_this(class_ptr(static_cast<std::size_t>(c.cls - classes_.data()))));   // (the object is still in its register)
                 if (call->args.empty()) return nullptr;
@@ -1721,10 +1737,10 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                     nw.args = rest;
                     nw.outer = mk_.cast(self, ir::pointer_to(ir::void_type()));
                     Node* made = mk_.make(std::move(nw), ct);
-                    return n->type && !ptr_of(n->type) ? mk_.cast(made, n->type) : made;
+                    return n->type && !ptr_of(n->type) && !std::holds_alternative<ir::ArrayType>(n->type->body) ? mk_.cast(made, n->type) : made;
                 }
                 Node* made = self;
-                if (!ir::is<ir::This>(self)) {
+                if (!own_object(self, target.cls)) {
                     ir::New nw;
                     nw.sym = ir::make_sym(ir::SymKind::Ctor, classes_[target.cls].leaf, cpp, false);
                     nw.outer = mk_.cast(self, ir::pointer_to(ir::void_type()));
@@ -1748,7 +1764,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
             if (target.role == Role::Virtual || target.role == Role::Dtor || target.role == Role::Method) {
                 if (call->args.empty()) return nullptr;
                 ir::Call m;
-                m.target = ir::is<ir::This>(call->args[0]) && target.role != Role::Method ? call->args[0] : mk_.cast(call->args[0], class_ptr(target.cls));
+                m.target = own_object(call->args[0], target.cls) ? call->args[0] : mk_.cast(call->args[0], class_ptr(target.cls));
                 m.sym = ir::make_sym(ir::SymKind::Method, target.member, classes_[target.cls].cpp, false);
                 m.args.assign(call->args.begin() + 1, call->args.end());
                 m.form = ir::CallForm::Direct;
@@ -3438,6 +3454,31 @@ void Recoverer::adopt_methods() {
             if (calls == 1 && others == 0) not_one.insert(f.va), grew = true;
         }
     }
+    // (nor one that ends its own object: a destructor of a class no table tells of)
+    std::set<Va> ends;
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Handed& h : handed) {
+            const Fn& by = fns_[h.by];
+            const auto to = fn_at_.find(h.to);
+            if (by.role != Role::Free || ends.contains(by.va) || to == fn_at_.end() || ir::get<ir::MethodDecl>(by.tree)->params.size() != 1) continue;
+            if (fns_[to->second].role == Role::Dtor || ends.contains(h.to)) ends.insert(by.va), grew = true;
+        }
+    }
+    const auto writable = [](const Fn& f) {   // (a loop whose step or test is statements is written in C)
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* loop = ir::get<ir::For>(n)) {
+                std::vector<Node*> parts = loop->update;
+                if (loop->cond != nullptr) parts.push_back(loop->cond);
+                for (Node* part : parts)
+                    for (const Node* x : ir::walk(part))
+                        if (ir::is<ir::Block>(x)) return false;
+            }
+        return true;
+    };
+    std::set<Va> candidates;
+    for (const Fn& f : fns_)
+        if (!not_one.contains(f.va) && !ends.contains(f.va) && (f.name.starts_with("sub_") || f.name.find("__vf_") != std::string::npos) && writable(f)) candidates.insert(f.va);
     std::size_t adopted = 0;
     for (std::size_t round = 0; round < 64; ++round) {
         std::map<Va, std::optional<std::size_t>> of;
@@ -3468,6 +3509,77 @@ void Recoverer::adopt_methods() {
     for (const Fn& f : fns_)
         if (f.role == Role::Method) ++adopted;
     if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu functions are methods of the class whose functions hand them their object\n", adopted);
+    plain_classes(candidates);
+}
+
+// The methods whose class no table tells of: the functions called on one and the same object are methods of one class, which has no name but the address of
+// its first method (`Class_0084A0`).
+void Recoverer::plain_classes(const std::set<Va>& candidates) {
+    if (classes_.empty()) return;   // (a program of functions, whose objects are the library's)
+    const auto bare = [](const Node* x) {
+        x = strip(x);
+        while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    std::map<Va, Va> group;   // a function -> another of its class (itself: the class's first)
+    for (const Va va : candidates)
+        if (fns_[fn_at_.at(va)].role == Role::Free) group[va] = va;
+    const auto first = [&](Va va) {
+        while (group.at(va) != va) va = group.at(va);
+        return va;
+    };
+    const auto join = [&](Va a, Va b) {
+        a = first(a);
+        b = first(b);
+        group[std::max(a, b)] = std::min(a, b);
+    };
+    for (const Fn& f : fns_) {
+        std::map<std::string, std::size_t> given;   // (a variable given a second value may be a second object)
+        std::map<std::string, Va> on;
+        for (const Node* n : ir::walk(f.tree)) {
+            if (const auto* a = ir::get<ir::Assign>(n))
+                if (const auto* nm = ir::get<ir::Name>(bare(a->target)); nm != nullptr && nm->sym) ++given[nm->sym->name];
+            if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init != nullptr) ++given[l->sym->name];
+        }
+        const auto* m = ir::get<ir::MethodDecl>(f.tree);
+        if (group.contains(f.va) && m != nullptr && !m->params.empty())
+            if (const auto* p = ir::get<ir::Param>(m->params[0]); p != nullptr && p->sym && given[p->sym->name] == 0) on[p->sym->name] = f.va;
+        for (const Node* n : ir::walk(f.tree)) {
+            const auto* c = ir::get<ir::Call>(n);
+            if (c == nullptr || c->target == nullptr || c->args.empty()) continue;
+            const auto to = callee(c->target);
+            if (!to || !group.contains(*to)) continue;
+            const Node* object = bare(c->args[0]);
+            const auto* at = ir::get<ir::Unary>(object);
+            const auto* nm = ir::get<ir::Name>(at != nullptr && at->op == "&" ? bare(at->x) : object);
+            if (nm == nullptr || !nm->sym || (at == nullptr && given[nm->sym->name] > 1)) continue;
+            const auto [seen, fresh] = on.try_emplace((at != nullptr ? "&" : "") + nm->sym->name, *to);
+            if (!fresh) join(seen->second, *to);
+        }
+    }
+    std::map<Va, std::size_t> made;
+    std::size_t methods = 0;
+    std::map<std::size_t, std::size_t> sizes;
+    for (const auto& [va, next] : group) {
+        const Va of = first(va);
+        const auto [at, fresh] = made.try_emplace(of, classes_.size());
+        if (fresh) {
+            Cls k;
+            k.leaf = k.cpp = k.name = std::format("Class_{:06X}", static_cast<std::uint64_t>(of) - base_);
+            k.decorated = "." + k.name;
+            k.plain = true;
+            classes_.push_back(std::move(k));
+        }
+        Fn& f = fns_[fn_at_.at(va)];
+        f.role = Role::Method;
+        f.cls = at->second;
+        f.member = f.name;
+        ++methods;
+        ++sizes[f.cls];
+    }
+    std::size_t biggest = 0;
+    for (const auto& [cls, n] : sizes) biggest = std::max(biggest, n);
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu methods of %zu classes without a table, the biggest of %zu\n", methods, made.size(), biggest);
 }
 
 namespace {
@@ -4155,8 +4267,8 @@ Recovered Recoverer::layout_and_unit() {
     std::set<const ir::Sym*> raw;
     for (std::size_t i = 0; i < classes_.size(); ++i) {
         Cls& k = classes_[i];
-        std::int64_t cur = pointer_;
-        std::int64_t align = pointer_;
+        std::int64_t cur = k.plain ? 0 : pointer_;
+        std::int64_t align = k.plain ? 1 : pointer_;
         if (k.base) {
             cur = classes_[*k.base].size;
             align = std::max(align, classes_[*k.base].align);

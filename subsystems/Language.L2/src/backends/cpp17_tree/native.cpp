@@ -14,6 +14,8 @@
 #include <set>
 #include <variant>
 
+#include "core/big_stack.hpp"
+
 namespace cb::translate::cpp17tree::native {
 
 namespace {
@@ -398,6 +400,11 @@ private:
             "strcspn", "strdup", "strerror", "strlen", "strncat", "strncmp", "strncpy", "strpbrk", "strrchr", "strspn", "strstr", "strtod", "strtok", "strtol", "strtoul", "system", "tolower", "toupper", "vfprintf",
             "vsprintf", "wcscat", "wcschr", "wcscmp", "wcscpy", "wcslen", "wcsncmp", "wcsncpy", "wcsrchr", "wcstombs", "wctomb"};
         return old() && names.contains(name);
+    }
+    // the end of a function that gives a value and gives none there: before 1998 the compiler wants a return (what is in the result's register stays)
+    std::string unset_result() {
+        if (!old() || !ret_type_ || std::holds_alternative<ir::VoidType>(ret_type_->body) || !(is_ptr(ret_type_) || is_prim(ret_type_) || is_scalar_class(ret_type_))) return ";";
+        return " { " + type_text(ret_type_) + " as_it_is; return as_it_is; }";
     }
     std::string outside() const { return c_mode_ || options_.before_1998 ? "" : "cbx::"; }   // (where what the program names and does not hold is declared)
     // the same for a call of `name`: a method of that name (MFC's CDC::SaveDC, whose code calls Windows' SaveDC) would be found first
@@ -851,16 +858,17 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
     bool declined = false;
     (void)declined;
     try {
-        if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();   // no source was recovered for this virtual function");
+        if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();" + (old() ? unset_result() : std::string()) + "   // no source was recovered for this virtual function");
         used_end_label_ = false;
         block_body(stmts);
-        if (used_end_label_) line("result_as_it_is_:;");
+        if (used_end_label_) line("result_as_it_is_:" + unset_result());
     } catch (const Declined& d) {
         out_.resize(mark);
         counted_to_ = counted_lines_ = 0;   // (the lines are counted again)
         depth_ = mark_depth;
         declined_.push_back(where_ + ": " + d.what);
         line("/* not recovered: " + d.what + " */");
+        if (old() && unset_result() != ";") line(unset_result());
         declined = true;
     }
     --depth_;
@@ -945,7 +953,7 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         used_end_label_ = false;
         for (const auto& [label, tr] : label_try_) line("bool cb_go_" + label + " = false;");
         block_body(ir::statements(m.body));
-        if (used_end_label_) line("result_as_it_is_:;");
+        if (used_end_label_) line("result_as_it_is_:" + unset_result());
         --depth_;
         line("}");
         if (c_mode_) {   // (the allocator's names in C)
@@ -2798,6 +2806,9 @@ Output Writer::run() {
 
 }  // namespace
 
-Output write(std::span<Node* const> units, const Options& options) { return Writer(units, options).run(); }
+// (on a large stack: the writer goes as deep as an expression is nested, and each step takes 10 KB of it)
+Output write(std::span<Node* const> units, const Options& options) {
+    return run_on_big_stack([&] { return Writer(units, options).run(); });
+}
 
 }  // namespace cb::translate::cpp17tree::native

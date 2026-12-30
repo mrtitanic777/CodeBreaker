@@ -1266,11 +1266,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 122,
-      "lines": 45386,
+      "files": 123,
+      "lines": 45583,
       "publicHeaderLines": 4079,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 4568
+      "largestFileLines": 4680
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31716,
+      "lines": 31738,
       "publicHeaderLines": 3459,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28247,
+      "lines": 28258,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2826
@@ -2129,7 +2129,7 @@
       "exports": [],
       "linked": true,
       "files": 279,
-      "lines": 108251,
+      "lines": 108332,
       "publicHeaderLines": 0,
       "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
       "largestFileLines": 6594
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1667892,
+    "lines": 1668203,
     "exports": 114
   }
 }
