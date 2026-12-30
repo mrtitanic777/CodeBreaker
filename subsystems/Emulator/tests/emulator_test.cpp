@@ -52,7 +52,8 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 // The functions of the module, as offsets in its code section.
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
                         kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170, kPassedOn = 0xBC,
-                        kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B;
+                        kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B,
+                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -96,6 +97,12 @@ Bytes emu_main_text() {
     emu_place(t, kGivenBehindRoom, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5B, 0x83, 0xC4, 0x04, 0x5D, 0xC3});
     // ... / push 1 / call [Sleep slot] / pop ecx / inc eax / ...: the caller removes it
     emu_place(t, kPoppedAtOnce, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x40, 0x5D, 0xC3});
+    // Three faulty ones. ... / push ebx / xor ebx,ebx / push 1 / call [Sleep slot] / pop ecx, ecx / ...: EBX is not given back
+    emu_place(t, kLosesSaved, {0x55, 0x8B, 0xEC, 0x53, 0x33, 0xDB, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x59, 0x5D, 0xC3});
+    // ... / push 1 / call [Sleep slot] / pop ecx, ecx / ...: it removes more than it gave
+    emu_place(t, kRemovesTwice, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x59, 0x5D, 0xC3});
+    // ... / push 1 / call [Sleep slot] / pop ecx / pop ebp / ret 8: it takes off arguments that it has not
+    emu_place(t, kReturnsWrong, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x5D, 0xC2, 0x08, 0x00});
     // writes `xor eax,eax ; jz -46h` 10h bytes into the page at 0 and goes there: the jump is to FFFFFFCEh
     emu_place(t, kBackward, {0x55, 0x8B, 0xEC, 0xC7, 0x05, 0x10, 0x00, 0x00, 0x00, 0x31, 0xC0, 0x74, 0xBA, 0x6A, 0x10, 0xC3});
     return t;
@@ -441,6 +448,11 @@ CB_TEST("emulate.emulator.what_an_import_was_given_when_nothing_says_it", [] {
         CB_CHECK(t.exit == Exit::Returned);
         CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
         CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+    for (const std::uint32_t function : {kLosesSaved, kRemovesTwice, kReturnsWrong}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK_EQ(t.func_off, function);
+        CB_CHECK(t.exit != Exit::Returned || t.esp_delta.value_or(0) != 4u || t.saved_regs != kSavedSentinels);
     }
 });
 
