@@ -108,13 +108,13 @@ Bytes packed(const Bytes& image, const std::vector<Command>& commands) {
 
 // A list for each 64 KB of the program: how many, then their offsets.
 std::optional<Bytes> relocation_lists(std::span<const std::uint8_t> program, std::size_t image_size) {
-    constexpr std::size_t kLists = 16;
+    constexpr std::size_t kLists = 16, kReach = kLists << 16;
     std::array<std::vector<std::size_t>, kLists> lists;
     const std::size_t table = word(program, Header::Table), count = word(program, Header::Relocations);
     if (table + 4 * count > program.size()) return std::nullopt;
     for (std::size_t i = 0; i < count; ++i) {
         const std::size_t at = word(program, table + 4 * i) + kParagraph * word(program, table + 4 * i + 2);
-        if (at + 2 > image_size) return std::nullopt;
+        if (at + 2 > std::min(image_size, kReach)) return std::nullopt;
         lists[at >> 16].push_back(at & 0xFFFF);
     }
     Bytes out;
