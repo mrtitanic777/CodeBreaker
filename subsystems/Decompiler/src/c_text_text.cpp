@@ -17,7 +17,7 @@ namespace {
 
 #include "decompile/c_text_consts.inc"
 
-constexpr std::string_view kCtCFlags[] = {"-bt=nt", "-zq", "-w0", "-s", "-zastd=c99", "-ecd"};
+constexpr std::string_view kCtCFlags[] = {"-bt=nt", "-zq", "-w0", "-s", "-zastd=c99", "-ecd", "-j"};   // (-j: char has a sign here, as in case -1)
 constexpr std::string_view kCtInterruptRegisters[] = {"ax", "bx", "cx", "dx", "si", "di", "ds", "es"};
 constexpr std::string_view kCtLibm[] = {"sqrt", "sin", "cos", "tan", "atan2", "pow", "ldexp", "log", "floor", "fmod"};
 

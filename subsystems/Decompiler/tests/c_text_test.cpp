@@ -13,6 +13,7 @@
 #include "decompile/c_text_internal.hpp"
 #include "l2/backends/c/ctree.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -285,7 +286,8 @@ CB_TEST("decompile.c_text.call_counts", [] {
 });
 
 CB_TEST("decompile.c_text.constants", [] {
-    CB_CHECK_EQ(ct::cflags().size(), std::size_t(6));
+    CB_CHECK_EQ(ct::cflags().size(), std::size_t(7));
+    CB_CHECK(std::ranges::find(ct::cflags(), "-j") != ct::cflags().end());   // (its C has char for a byte with a sign)
     CB_CHECK(ct::header16().starts_with("typedef long long int8;"));
     CB_CHECK(ct::seg_ptr().starts_with("#define SEG_PTR(T, s)"));
     CB_CHECK_EQ(ct::interrupt_registers().size(), std::size_t(8));
