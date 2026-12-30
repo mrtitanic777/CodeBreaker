@@ -670,3 +670,17 @@ CB_TEST("front_cplusplus.lowering.objects_made_among_the_arguments", [] {
     CB_CHECK_EQ(call("~M();", "a").find("(argument "), std::string::npos);
     CB_CHECK_EQ(call("M(int);", "M(2)").find("(argument "), std::string::npos);
 });
+
+// The object is made in the variable that stands for the parameter; no such argument may be left without its call.
+CB_TEST("front_cplusplus_lowering.objects_for_inline_functions", [] {
+    const char* const source =
+        "struct M { M* me; int k; M(int); M(const M&); }; M now(); int out(int, M);\n"
+        "inline int one(M m) { return m.me == &m; } inline int more(M m, int n) { while (n--) m.k++; return one(m); }\n"
+        "int a(M& m) { return one(m) || one(now()) || one(M(3)); }\n"
+        "int b(M& m, int n) { return n ? more(m, n) : out(one(m), now()); }\n";
+    for (const int version : {800, 900, 1000})
+        for (const char* const optimizing : {"/Od", "/O1", "/Ox", "/Oxb2"}) {
+            if (version == 800 && std::string(optimizing) == "/O1") continue; // (1.52c has no such switch)
+            CB_CHECK_EQ(through_the_generators(source, version, nullptr, optimizing), "a.cpp\n");
+        }
+});

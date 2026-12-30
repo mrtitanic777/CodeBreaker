@@ -1006,6 +1006,14 @@ private:
             Expression** const argument = arguments[at_argument];
             const auto i = static_cast<std::size_t>(argument - call->arguments.data());
             const VariableDeclaration* const p = k->parameters[i];
+            // (an object made for the parameter is made in the variable that stands for it)
+            if (auto* const object = as<ArgumentObjectExpression>(*argument)) {
+                VariableDeclaration* const v = copy.variable(p);
+                v->has_address_taken = true;
+                Expression* const start = c_.assign(object->where, c_.pointer(c_.address(c_.name(v)), object->where->type.type));
+                firsts.push_back(c_.statement(c_.comma(start, effect(object->make))));
+                continue;
+            }
             const auto known = k->reads.find(p);
             const int reads = known != k->reads.end() ? known->second : 0;
             const bool is_same = (*argument)->type.type == p->type.type || (p->type->is_pointer() && !is_based_on_a_variable((*argument)->type.type));
