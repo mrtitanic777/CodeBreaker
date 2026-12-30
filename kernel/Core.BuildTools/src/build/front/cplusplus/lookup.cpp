@@ -539,6 +539,7 @@ bool Cplusplus::declarator_name(Parser& p, Declarator& d) {
 void Cplusplus::function_suffix(Parser& p, FunctionType& type) {
     const Modifiers m = p.parse_modifiers();
     type.of_this = m.qualifiers;
+    type.record_as_in_c = unit_.target.is_16() && linkage_ == Linkage::C;
     if (!p.accept(Word::Throw)) return;
     type.throws_listed = true;
     p.expect(Mark::LeftParenthesis);

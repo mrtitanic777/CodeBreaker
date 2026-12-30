@@ -18,7 +18,7 @@ bool is_unsigned_kind(TypeKind k) {
 
 bool same(const FunctionType& a, const FunctionType& b) {
     return a.result == b.result && a.parameters == b.parameters && a.has_prototype == b.has_prototype && a.variadic == b.variadic && a.convention == b.convention && a.distance == b.distance && a.is_interrupt == b.is_interrupt &&
-           a.of_this == b.of_this && a.throws_listed == b.throws_listed && a.throws == b.throws && a.rules == b.rules;
+           a.of_this == b.of_this && a.throws_listed == b.throws_listed && a.throws == b.throws && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c;
 }
 
 const char* name_of(TypeKind k) {
