@@ -25,7 +25,8 @@ that no object names as an external one is left out; and a named backpatch recor
 `debuginfo/dbgall.cpp`, `link/link.hpp`). CodeView's list of lines
 names every source file that a module's code comes from, each with its runs of code, for all segments of the module (`debuginfo/dbgcv.cpp`,
 `debuginfo/dbgcv.h`, `debuginfo/dbgcomm.h`, `debuginfo/dbgall.cpp`, `link/objstruc.h`, `objects/objorl.cpp`, `support/orl/coff/c/cofflwlv.cpp`), and an element asked for
-empty is cleared whole, whatever its size (`base/carve.cpp`). Every individual change, with its date and author,
+empty is cleared whole, whatever its size (`base/carve.cpp`). The names of the jumps to functions of DLLs stand in the place that is
+counted for them, not over the names of the modules after it (`debuginfo/dbgcv.cpp`, `formats/pe.cpp`). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence
