@@ -252,6 +252,10 @@ CB_TEST("verify.gate16.contract16.each_branch_gives_a_callee_its_own_bytes", [] 
     };
     // enter 4, 0 / cmp word ptr [bp+6], 0Ch; add sp, what was pushed; nothing; leave / ret
     const auto ours = [&](std::uint8_t first, std::uint8_t second) {
+        return branches({0xC8, 4, 0, 0, 0x83, 0x7E, 6, 0x0C}, first, {0x83, 0xC4, static_cast<std::uint8_t>(2 * first)}, second, {0x83, 0xC4, static_cast<std::uint8_t>(2 * second)}, {0xC9, 0xC3});
+    };
+    // the second call's left to the LEAVE
+    const auto left = [&](std::uint8_t first, std::uint8_t second) {
         return branches({0xC8, 4, 0, 0, 0x83, 0x7E, 6, 0x0C}, first, {0x83, 0xC4, static_cast<std::uint8_t>(2 * first)}, second, {}, {0xC9, 0xC3});
     };
     const auto why = [](const Described& o, const Described& u) {
@@ -261,8 +265,68 @@ CB_TEST("verify.gate16.contract16.each_branch_gives_a_callee_its_own_bytes", [] 
     CB_CHECK_EQ(why(theirs(0x0C), theirs(0x0C)), "");
     CB_CHECK_EQ(why(theirs(0x0C), ours(6, 7)), "");
     CB_CHECK_EQ(why(theirs(0x0C), ours(7, 6)), "");   // (the branches the other way round: each compiler has its own order)
-    CB_CHECK_EQ(why(theirs(0x0C), ours(7, 7)), "it pushes [14, 14] argument bytes for callee, the original [12, 14]");
-    CB_CHECK_EQ(why(theirs(0x0C), ours(6, 6)), "it pushes [12, 12] argument bytes for callee, the original [12, 14]");
+    CB_CHECK_EQ(why(theirs(0x0C), ours(7, 7)), "it pushes [14] argument bytes for callee, the original [12, 14]");
+    CB_CHECK_EQ(why(theirs(0x0C), left(6, 7)), "");
+    CB_CHECK_EQ(why(theirs(0x0C), left(7, 7)), "it pushes [14] argument bytes for callee, the original [12, 14]");
+    CB_CHECK_EQ(why(theirs(0x0C), ours(6, 6)), "it pushes [12] argument bytes for callee, the original [12, 14]");
+});
+
+// SYSDM's 3:1CE0: branches that push twelve, sixteen and ten bytes jump back to the calls they share, the frame's end takes them off. Its C passed the buffer alone
+// in some of them. Read once down the code, the first call had the twelve only.
+CB_TEST("verify.gate16.contract16.branches_of_different_depth_share_a_call", [] {
+    // push bp / mov bp, sp / cmp word ptr [bp+4], 1 / jne +4 / push ax, twice / 0Bh: push ax / call callee / leave / ret / 11h: push ax, four times / jmp 0Bh
+    const Bytes shared = module_image({0x55, 0x8B, 0xEC, 0x83, 0x7E, 4, 1, 0x75, 8, 0x50, 0x50, 0x50, 0xE8, 0x31, 0, 0xC9, 0xC3, 0x50, 0x50, 0x50, 0x50, 0xEB, 0xF4});
+    // the same, a call in each branch: ... / push ax, `first` words / call callee / leave / ret / push ax, `second` words / call callee / leave / ret
+    const auto apart = [](std::size_t first, std::size_t second) {
+        Bytes code{0x55, 0x8B, 0xEC, 0x83, 0x7E, 4, 1, 0x75, static_cast<std::uint8_t>(first + 5)};
+        for (const std::size_t words : {first, second}) {
+            code.insert(code.end(), words, 0x50);
+            const Bytes call{0xE8, static_cast<std::uint8_t>(0x40 - (code.size() + 3)), 0, 0xC9, 0xC3};
+            code.insert(code.end(), call.begin(), call.end());
+        }
+        Bytes image = module_image({});
+        std::copy(code.begin(), code.end(), image.begin());
+        return image;
+    };
+    CB_CHECK(mismatches(described(shared), described(shared), kMap, kNames).empty());
+    CB_CHECK(mismatches(described(shared), described(apart(3, 5)), kMap, kNames).empty());
+    CB_CHECK_EQ(mismatches(described(shared), described(apart(3, 2)), kMap, kNames).at("caller"), "it pushes [4, 6] argument bytes for callee, the original [6, 10]");
+});
+
+// Right functions of Windows 95 that were refused. What a function of another module removes was a guess from the pushes, the original's and the build's each by itself,
+// and the two guesses were compared. Each row: the original and its guess, the build and its guess.
+CB_TEST("verify.gate16.contract16.what_a_function_of_another_module_removes_is_one_number", [] {
+    const auto module = [](std::string_view code, std::string_view guess) {
+        Bytes image = module_image({});
+        const Bytes body = hex(code);
+        std::copy(body.begin(), body.end(), image.begin());
+        return described(image, "X\te0000100\tFAR\t" + std::string(guess) + "\nX\te0000200\tTAKES_NONE\t0\nX\te0000300\tTAKES_FOUR\t4\n");
+    };
+    const auto why = [&](std::string_view original, std::string_view guess_o, std::string_view build, std::string_view guess_u) {
+        const std::map<std::string, std::string> found = mismatches(module(original, guess_o), module(build, guess_u), kMap, kNames);
+        return found.contains("caller") ? found.at("caller") : std::string();
+    };
+    const std::string far = "9a000100e0", none = "9a000200e0", four = "9a000300e0";
+    const std::string frame = "558bec", two = "6a016a02", end = "0bc0c9cb";
+    // room for a local, `push ax` behind the loading of DS (MNMTDDN's 1:0F26)
+    CB_CHECK_EQ(why(frame + two + far + end, "4", "5589e51eb83c048ed850" + two + far + end, "6"), "");
+    // a register put away at the entry, its return not seen (MNMSHCO's 3:0B44), and behind a call at the start (TELEPHON's 1:2B08)
+    CB_CHECK_EQ(why(frame + "56" + two + far + end, "4", frame + "56" + two + far + end, "6"), "");
+    CB_CHECK_EQ(why(frame + none + "56" + two + far + "0bc05ec9cb", "6", frame + two + far + end, "4"), "");
+    // a loop between the pushes (MNMFT's 2:0C12): push 1 / mov cx, 4 / shr dx, 1 / rcr ax, 1 / loop / push ax
+    CB_CHECK_EQ(why(frame + "6a01b90400d1ead1d8e2fa50" + far + end, "4", frame + "6a01b90400d1ead1d8e2fa50" + far + end, "2"), "");
+    // a jump into the pushes (MNMNET's 8:00C2): je +4 / push 1 / jmp +2 / push 3 / push 2 / call
+    CB_CHECK_EQ(why(frame + "74046a01eb026a036a02" + far + end, "4", frame + two + far + end, "2"), "");
+    CB_CHECK_EQ(why(frame + "74046a01eb026a036a02" + far + end, "6", frame + "74046a01eb026a036a02" + far + "c9cb", "-1"), "");
+    // the first argument pushed before the call that gives the second (SETUP4's DIGETCLASSIMAGELIST)
+    CB_CHECK_EQ(why(frame + "6a01" + none + "50" + far + end, "2", frame + none + two + far + end, "4"), "");
+    // the first argument of a later call pushed before this one: push 1 / push 2 / call FAR / push ax / call TAKES_FOUR
+    CB_CHECK_EQ(why(frame + two + far + "50" + four + end, "4", frame + "6a02" + far + "6a0150" + four + end, "2"), "");
+    // the first call's arguments among what the entry pushes (COMMDLG's 3:0A38): push si / mov ax, 170h / push ds / push ax / sub ax, ax / call TAKES_FOUR, and again behind it
+    CB_CHECK_EQ(why(frame + "83ec0456b870011e502bc0" + four + two + four + "5ec9cb", "4", frame + two + four + two + four + end, "4"), "");
+    // but fewer pushed is fewer, whatever was guessed: a pointer's segment lost
+    CB_CHECK_EQ(why(frame + two + far + end, "4", frame + "6a01" + far + end, "2"), "it pushes [2] argument bytes for FAR, the original [4]");
+    CB_CHECK_EQ(why(frame + two + far + end, "4", frame + "6a01" + far + end, "4"), "it pushes [2] argument bytes for FAR, the original [4]");
 });
 
 // The number of a register is known only on the way the comparison leaves open.
