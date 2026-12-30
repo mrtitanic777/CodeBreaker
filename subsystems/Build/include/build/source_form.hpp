@@ -1,12 +1,12 @@
-// build/source_form.hpp -- a built module's source form: its sources alone, in one folder, with OpenWatcom's recipe.
+// build/source_form.hpp -- a built module's source form: its sources alone, in one folder, with a makefile.
 //
 //     SourceForm f = source_form::write(input);            <build folder>/source: every source the link used, m.lnk, makefile
-//     std::string why = source_form::check(f, ow, scratch, image);   "" when `wmake` in a copy of it links `image`, byte for byte
+//     std::string why = source_form::check(f, ow, scratch, image);   "" when a copy of it makes `image`, byte for byte
 //
 // The build's folder is its working area: trial compiles, the error listings of what did not compile, the cache's objects, the
 // probes. The source form holds only what the image is made from -- each object's source as it was when that object was made
 // (the build compiles some functions more than once), the header, the definition and resource files, the DOS stub carried from
-// the original -- and a `makefile` for wmake that makes each object with the tool and the options the build used, and links them
+// the original -- and a `makefile` (for wmake, or for our nmake where our own compiler built the module) that makes each object with the tool and the options the build used, and links them
 // with `codebreaker link` (x86link, the linker the build used). No path in it is absolute: the libraries are found under %WATCOM%.
 //
 // The names a person reads replace the build's placeholders where they are known and free: an import the module calls by number
@@ -70,6 +70,7 @@ struct Input {
 
 struct SourceForm {
     std::filesystem::path folder;
+    bool own_front = false;                       // built by CodeBreaker's own compiler: the makefile is for our nmake
     std::size_t c_files = 0, asm_files = 0;
     std::map<std::string, std::string> renamed;   // build symbol -> written name
     std::size_t named_parameters = 0;             // a<N> placeholders given the SDK's parameter name
@@ -120,7 +121,7 @@ std::string sdk_type_definitions(const std::set<std::string>& types, const std::
 // Write the source form into <build folder>/source (made afresh).
 SourceForm write(const Input& in);
 
-// Make the form with wmake in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
+// Make the form with wmake, or with our nmake (own_front), in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
 // they are the same bytes, else what differed.
 std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& ow, const std::filesystem::path& scratch,
                   const std::filesystem::path& image);
@@ -171,6 +172,7 @@ struct Rule {
     std::vector<std::string> needs;  // its sources
     std::string command;
 };
-std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath);
+// For wmake; `own_front`: for our nmake, and with no library folder (such a build links none of OpenWatcom's libraries).
+std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath, bool own_front = false);
 
 }  // namespace cb::build::source_form
