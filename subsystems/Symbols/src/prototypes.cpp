@@ -12,10 +12,12 @@
 #include <set>
 #include <string_view>
 
+#include "core/crypto.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "knowledge/reads.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::symbols::prototypes {
 namespace {
@@ -435,10 +437,12 @@ std::vector<std::filesystem::path> header_files(const std::filesystem::path& dir
     return files;
 }
 
-PrototypeMap read_folders(const std::vector<std::filesystem::path>& folders) {
-    PrototypeMap table;
-    for (size_t rank = 0; rank < folders.size(); ++rank) {
-        for (const auto& file : header_files(folders[rank])) {
+// `table`: the declarations there are already.
+PrototypeMap read_folders(const std::vector<std::filesystem::path>& folders, PrototypeMap table = {}) {
+    const size_t first = table.empty() ? 0 : 1;
+    for (size_t k = 0; k < folders.size(); ++k) {
+        const size_t rank = first + k;
+        for (const auto& file : header_files(folders[k])) {
             const string header = text::lower(fs::to_text(file.filename()));
             for (auto& [name, proto] : read_header(file, header)) {
                 const auto [it, fresh] = table.try_emplace(name, proto);
@@ -449,7 +453,7 @@ PrototypeMap read_folders(const std::vector<std::filesystem::path>& folders) {
                 const bool named = std::any_of(known.parameters.begin(), known.parameters.end(),
                                                [](const Parameter& p) { return !p.name.empty(); });
                 if (named) continue;
-                for (size_t k = 0; k < known.parameters.size(); ++k) known.parameters[k].name = proto.parameters[k].name;
+                for (size_t i = 0; i < known.parameters.size(); ++i) known.parameters[i].name = proto.parameters[i].name;
             }
         }
     }
@@ -476,6 +480,12 @@ std::string stamp(const HeaderFolders& folders) {
             parts.push_back(std::format("{}:{}:{}", fs::to_text(d), count, seconds));
         }
     };
+    if (!folders.declarations.empty()) {
+        for (const auto& list : {windows_declarations::list16(folders.declarations), windows_declarations::list32(folders.declarations)}) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(list, ec)) parts.push_back(crypto::to_hex(crypto::sha256(fs::read_file(list))).substr(0, 16));
+        }
+    }
     add(folders.w16);
     add(folders.w32);
     return text::join(parts, "|");
@@ -488,7 +498,11 @@ std::string stamp64(const HeaderFolders& folders) {
 }
 
 Headers read_headers(const HeaderFolders& folders) {
-    return {read_folders(folders.w32), read_folders(folders.w16), {}};
+    namespace list = windows_declarations;
+    if (folders.declarations.empty()) return {read_folders(folders.w32), read_folders(folders.w16), {}};
+    return {read_folders(folders.w32, list::read(list::list32(folders.declarations)).functions),
+            read_folders(folders.w16, list::read(list::list16(folders.declarations)).functions),
+            {}};
 }
 
 PrototypeMap read_headers64(const HeaderFolders& folders) { return read_folders(folders.w64); }

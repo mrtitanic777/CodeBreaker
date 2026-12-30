@@ -1,0 +1,68 @@
+// symbols/windows_declarations.hpp -- the list of what Windows declares that CodeBreaker carries: functions, structures, pointer
+// types and constants (config/knowledge/windows/declarations: windows32.txt and windows16.txt).
+//
+//     const Declarations list = windows_declarations::read(folder / "windows32.txt");
+//     list.functions.find("GetDlgItem")   the same Prototype a header gives (symbols/prototypes)
+//
+// Text, an entry a line, its cells apart by tabs; the first cell says what it is:
+//
+//     F  name  result  convention  marker  header  dll  note  then for each parameter: type  name
+//     S  name  size  alignment  then for each field: offset  size  p (a pointer) or -  name  C type
+//     S  name  -                                      a structure whose layout is not known
+//     D  name  then for each field: type  name  count   a 16-bit structure by its declared types
+//     P  pointer type  the structure it points at
+//     C  name  number  header
+//
+// The order of the entries is the order the readers go through them in.
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "symbols/prototypes.hpp"
+#include "symbols/sdk_structs.hpp"
+
+namespace cb::symbols::windows_declarations {
+
+struct Constant {
+    std::string name;
+    std::uint32_t value = 0;
+    std::string header;   // the header's file name, lower case
+    friend bool operator==(const Constant&, const Constant&) = default;
+};
+
+// A structure as it is declared, for the 16-bit source form: its fields follow one another without gaps.
+struct DeclaredField {
+    std::string type;
+    std::string name;
+    int count = 1;
+    friend bool operator==(const DeclaredField&, const DeclaredField&) = default;
+};
+struct DeclaredStructure {
+    std::string name;
+    std::vector<DeclaredField> fields;
+    friend bool operator==(const DeclaredStructure&, const DeclaredStructure&) = default;
+};
+
+struct Declarations {
+    prototypes::PrototypeMap functions;
+    sdk_structs::HeaderStructs structures;
+    std::vector<DeclaredStructure> declared;
+    std::vector<Constant> constants;
+};
+
+// The two lists of a folder.
+std::filesystem::path list32(const std::filesystem::path& folder);
+std::filesystem::path list16(const std::filesystem::path& folder);
+
+// The entries of a list's text. Throws FormatError for a line that is none (at: the line's number).
+Declarations parse(std::string_view text);
+// A list's file; an empty path or a file that is not there has no entries.
+Declarations read(const std::filesystem::path& file);
+// The text parse() reads.
+std::string write(const Declarations& list);
+
+}  // namespace cb::symbols::windows_declarations

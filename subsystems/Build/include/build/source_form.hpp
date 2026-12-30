@@ -19,12 +19,14 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "build/functions.hpp"
 #include "toolchain/watcom.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::build::source_form {
 
@@ -55,7 +57,7 @@ struct Input {
     std::map<std::string, std::map<std::string, std::string>> local_types;
     // an import declared __pascal by the SDK's types ({build symbol: (result type, parameters' types)}: decompile Module16::import_sdk)
     std::map<std::string, std::pair<std::string, std::vector<std::string>>> import_sdk;
-    // the SDK's structures (sdk_structures of the 16-bit windows.h): a local byte array of one is declared so (structure_locals)
+    // the SDK's structures (sdk_structures of the list of Windows' declarations): a local byte array of one is declared so (structure_locals)
     std::map<std::string, SdkStructure> sdk_structures;
     // the imports declared __pascal (decompile/calls16): their link symbol is the written name in capitals
     std::set<std::string> pascal_imports;
@@ -99,8 +101,8 @@ std::size_t sdk_import_declarations(std::string& header, const std::map<std::str
 // The functions of `symbols` a C text calls other than as a statement of its own (its result read), added to `read`. The decompiler
 // writes each statement on a line of its own.
 void valued_calls(std::string_view text, const std::set<std::string>& symbols, std::set<std::string>& read);
-// The structures of a header's text whose every field has a size this knows (a word type, a far pointer, another such structure).
-std::map<std::string, SdkStructure> sdk_structures(std::string_view header);
+// The declared structures whose every field has a size this knows (a word type, a far pointer, another such structure before it).
+std::map<std::string, SdkStructure> sdk_structures(std::span<const symbols::windows_declarations::DeclaredStructure> declared);
 // The definition the source form's header writes of one (`typedef _Packed struct tagRECT { int left; ... } RECT;`); `used` gathers
 // the SDK's type names its fields are written with.
 std::string sdk_structure_definition(const SdkStructure& s, const std::map<std::string, SdkStructure>& structures, std::set<std::string>* used);

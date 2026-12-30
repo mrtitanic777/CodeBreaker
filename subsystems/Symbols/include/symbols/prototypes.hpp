@@ -1,6 +1,6 @@
 // symbols/prototypes.hpp -- how the Windows headers declare a function: result, convention, parameters.
 //
-//     PrototypeTable table(read_headers(HeaderFolders::standard(openwatcom, reference, checkout)));
+//     PrototypeTable table(read_headers(HeaderFolders::standard(reference, checkout)));
 //     table.of("GetDlgItem")             {returns "HWND", convention "stdcall", marker "WINAPI",
 //                                         parameters [{"HWND","hDlg"}, {"int","nIDDlgItem"}], header "winuser.h"}
 //     table.of("GETDLGITEM", Bits::W16)  the 16-bit declaration (found whatever the capitals)
@@ -11,10 +11,9 @@
 // exporting module's code. This is the rest of the declaration, for reading: what the function returns and what each
 // parameter is.
 //
-// Read from the headers reconstructions are compiled against (OpenWatcom's h/nt and h/win, or what CodeBreaker carries of
-// them where it is not installed), so a declaration given here is one the compiler accepts. Those headers leave parameters unnamed; where Microsoft's own headers of the time
-// are at hand (the corpus's reference folder) and declare the same number of parameters, their parameter names are
-// added, and functions only they declare are taken from them.
+// Read from the list CodeBreaker carries (symbols/windows_declarations); where Microsoft's own headers of the time are at hand
+// (the corpus's reference folder), functions only they declare are taken from them, and the names of parameters the list leaves
+// unnamed.
 //
 // Reading the headers (`read_headers`) is the slow part; the caller keeps what it makes in the knowledge base (platforms
 // win32 and win16, kind "prototype"), made again when `stamp()` of the folders changes. A PrototypeTable answers from
@@ -37,7 +36,7 @@
 
 namespace cb::symbols::prototypes {
 
-// How many bits the headers are for: Win32 (h/nt, MSTOOLS/INCLUDE, INC32), Win16 (h/win, INC16) or Win64 (the Windows SDK of
+// How many bits the headers are for: Win32 (the list, MSTOOLS/INCLUDE, INC32), Win16 (the list, INC16) or Win64 (the Windows SDK of
 // this computer: its um and shared folders, where the x64 declarations are -- the period headers declare some functions as
 // the Alpha and MIPS had them, RtlVirtualUnwind with six arguments where x64's has eight).
 enum class Bits { W16 = 16, W32 = 32, W64 = 64 };
@@ -72,15 +71,15 @@ struct Headers {
 };
 
 // A change of the reader, to be part of every stamp.
-inline constexpr int kReaderRevision = 7;
+inline constexpr int kReaderRevision = 8;
 
-// Text that differs whenever the reader or a header folder (its .h count and its modification time) does.
+// Text that differs whenever the reader, the list or a header folder (its .h count and its modification time) does.
 std::string stamp(const HeaderFolders& folders);
 // The same for the Win64 folders alone.
 std::string stamp64(const HeaderFolders& folders);
 
-// Every header of every folder: `<result> <CONVENTION> name(...);` and COM's `STDAPI_(type) name(...);`. The first
-// folder's declaration is kept; a later folder's declaration names the parameters a first one left unnamed (when it
+// The list's declarations, then every header of every folder: `<result> <CONVENTION> name(...);` and COM's `STDAPI_(type) name(...);`. The first
+// declaration is kept; a later folder's declaration names the parameters a first one left unnamed (when it
 // declares as many), and adds the functions only it declares. Unreadable folders and files are skipped.
 Headers read_headers(const HeaderFolders& folders);
 // The Win64 folders' declarations.

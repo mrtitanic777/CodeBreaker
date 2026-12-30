@@ -63,8 +63,8 @@ struct HeaderStructs {
 // The values of the headers' #defines (array lengths are often one).
 using Constants = std::unordered_map<std::string, std::int64_t>;
 
-// Every .h of the folders, in the order of the names (the first declaration of a name is kept).
-HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const Constants& constants);
+// Every .h of the folders, in the order of the names (the first declaration of a name is kept), after what is `known` already.
+HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const Constants& constants, HeaderStructs known = {});
 
 class StructTable {
 public:

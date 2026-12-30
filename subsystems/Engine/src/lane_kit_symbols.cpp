@@ -262,8 +262,7 @@ decompile::describe::Knowledge& KitEnvironment::knowledge() {
     if (!impl_->describing)
         impl_->describing = std::make_unique<KitKnowledge>(
             impl_->sizes, impl_->kb, impl_->corpus, impl_->imports, *this,
-            symbols::prototypes::HeaderFolders::standard(toolchain::watcom::OpenWatcom::from_settings(impl_->config.text("openwatcom")).root(),
-                                                         impl_->corpus.reference(), impl_->config.checkout_root()));
+            symbols::prototypes::HeaderFolders::standard(impl_->corpus.reference(), impl_->config.checkout_root()));
     return *impl_->describing;
 }
 

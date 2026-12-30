@@ -248,7 +248,8 @@ std::optional<PointerTypedef> next_pointer_typedef(const string& text, size_t fr
 
 class Builder {
 public:
-    Builder(const OrderedMap<string, RawStruct>& raw, const Constants& constants) : raw_(raw), constants_(constants) {}
+    Builder(const OrderedMap<string, RawStruct>& raw, const Constants& constants, Structs known)
+        : raw_(raw), constants_(constants), structs_(std::move(known)) {}
 
     Structs run() {
         for (const auto& [name, r] : raw_) build(name, 0);
@@ -335,7 +336,7 @@ private:
                     ctype = "uint4";
                     pointer = true;
                     alignment = n;
-                } else if (raw_.contains(base) && !known_size(base) && !is_four_bytes_exact(base)) {
+                } else if ((raw_.contains(base) || structs_.contains(base)) && !known_size(base) && !is_four_bytes_exact(base)) {
                     const auto* inner = build(base, depth + 1);
                     if (inner == nullptr || !inner->has_value()) return std::nullopt;
                     n = (*inner)->size;
@@ -384,9 +385,9 @@ private:
 
 }  // namespace
 
-HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const Constants& constants) {
+HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const Constants& constants, HeaderStructs known) {
     OrderedMap<string, RawStruct> raw;   // in the order the structures were met: the order they are laid out in
-    Pointers pointers;
+    Pointers pointers = std::move(known.pointers);
     for (const std::filesystem::path& folder : folders) {
         std::error_code ec;
         if (!std::filesystem::is_directory(folder, ec)) continue;
@@ -426,7 +427,7 @@ HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const
                 if (names.empty()) continue;
                 if (decl->body.find("union") != string::npos || decl->body.find('#') != string::npos) continue;
                 const string& main_name = names[0];
-                if (raw.contains(main_name)) continue;
+                if (raw.contains(main_name) || known.structs.contains(main_name)) continue;
                 raw.try_emplace(main_name, RawStruct{decl->body, pack_at(decl->start)});
                 for (size_t k = 1; k < parts.size(); ++k) {
                     if (parts[k].find('*') == string_view::npos) continue;
@@ -441,7 +442,7 @@ HeaderStructs read_headers(std::span<const std::filesystem::path> folders, const
             }
         }
     }
-    return {Builder(raw, constants).run(), std::move(pointers)};
+    return {Builder(raw, constants, std::move(known.structs)).run(), std::move(pointers)};
 }
 
 // ---- the table ------------------------------------------------------------------------------------------------------------

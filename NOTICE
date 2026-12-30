@@ -25,8 +25,6 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                changes, is in those folders of the repository, in the "Source code" of every release, and at
                                https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
                                changed and when: OPEN_WATCOM.md in each folder.
-  - config/knowledge/windows/openwatcom    declarations from Open Watcom's Windows headers, read as data and compiled into nothing
-                               (Sybase Open Watcom Public License 1.0; LICENSE.txt and README.md beside them)
   - subsystems/DotNet/src/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; subsystems/DotNet/src/decompiler/NOTICE)
   - subsystems/DotNet/src/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
                                subsystems/DotNet/src/metadata/NOTICE)
@@ -84,6 +82,8 @@ The versions, licences and hashes of everything in thirdparty/Bundled are in the
 thirdparty/Bundled/README.md.
 
 Data shipped in config/:
+  - config/knowledge/windows/declarations
+                               names, types and numbers from the headers of Microsoft's Windows SDK
   - config/nids/vita.nids      from VitaSDK's vita-headers database (MIT, Copyright 2017 vitasdk;
                                config/nids/LICENSE-vitasdk.txt)
   - config/nids/ps3.nids       from PSL1GHT's headers (MIT, Copyright (c) 2011 PSL1GHT Development Team;

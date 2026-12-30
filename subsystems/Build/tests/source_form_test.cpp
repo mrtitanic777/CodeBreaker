@@ -50,9 +50,12 @@ CB_TEST("build.source_form.retype_declarations", [] {
     sf::sdk_import_declarations(read_void, {{"USER_42", {"void", {"HWND"}}}}, nullptr, &read_42);
     CB_CHECK_EQ(read_void, std::string("extern DWORD __far __pascal USER_42(HWND);\r\n"));
     // the SDK's structures, and a byte array declared as one
-    const auto structures = sf::sdk_structures("typedef struct tagRECT {\n  int left; /* x */\n  int top;\n  int right;\n  int bottom;\n} RECT;\n"
-                                               "typedef struct tagPAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore; BOOL fIncUpdate; "
-                                               "BYTE rgbReserved[16]; } PAINTSTRUCT;\ntypedef struct tagX { int (*f)(void); } X;\n");
+    using symbols::windows_declarations::DeclaredStructure;
+    const std::vector<DeclaredStructure> declared = {
+        {"RECT", {{"int", "left"}, {"int", "top"}, {"int", "right"}, {"int", "bottom"}}},
+        {"PAINTSTRUCT", {{"HDC", "hdc"}, {"BOOL", "fErase"}, {"RECT", "rcPaint"}, {"BOOL", "fRestore"}, {"BOOL", "fIncUpdate"}, {"BYTE", "rgbReserved", 16}}},
+        {"X", {{"Unknown", "f"}}}};
+    const auto structures = sf::sdk_structures(declared);
     CB_CHECK_EQ(structures.size(), std::size_t(2));
     CB_CHECK_EQ(structures.at("RECT").size, 8);
     CB_CHECK_EQ(structures.at("PAINTSTRUCT").size, 32);
@@ -83,7 +86,7 @@ CB_TEST("build.source_form.retype_declarations", [] {
     std::string framed = "{\r\n  _Packed struct {\r\n  int aiStack_e [2];\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e[0]);\r\n"
                          "  x = codebreaker_frame.aiStack_e[1];\r\n  sub_1_0000((int)codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n";
     const std::map<std::string, std::vector<std::string>> point_params = {{"ClientToScreen", {"HWND", "LPPOINT"}}};
-    const auto with_point = sf::sdk_structures("typedef struct tagPOINT { int x; int y; } POINT;");
+    const auto with_point = sf::sdk_structures(std::vector<DeclaredStructure>{{"POINT", {{"int", "x"}, {"int", "y"}}}});
     CB_CHECK_EQ(sf::structure_locals(framed, with_point, point_params, nullptr), std::size_t(1));
     CB_CHECK_EQ(framed, std::string("{\r\n  _Packed struct {\r\n  POINT aiStack_e;\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e);\r\n"
                                     "  x = codebreaker_frame.aiStack_e.y;\r\n  sub_1_0000((int)&codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n"));

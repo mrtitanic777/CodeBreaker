@@ -10,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::source::readable {
 
@@ -246,6 +247,11 @@ std::vector<Define> read_defines(const symbols::prototypes::HeaderFolders& folde
     };
     std::vector<Later> later;
     for (const std::vector<stdfs::path>* bits : {&folders.w32, &folders.w16}) {
+        const stdfs::path list = folders.declarations.empty()  ? stdfs::path()
+                                 : bits == &folders.w32 ? symbols::windows_declarations::list32(folders.declarations)
+                                                        : symbols::windows_declarations::list16(folders.declarations);
+        for (symbols::windows_declarations::Constant& c : symbols::windows_declarations::read(list).constants)
+            if (values.emplace(c.name, c.value).second) out.push_back({std::move(c.name), c.value, std::move(c.header)});
         for (const stdfs::path& folder : *bits) {
             std::error_code ec;
             if (!stdfs::is_directory(folder, ec)) continue;
@@ -340,7 +346,11 @@ Sdk Sdk::read(const symbols::prototypes::HeaderFolders& folders, const symbols::
     std::vector<Define> defines = read_defines(folders);
     symbols::sdk_structs::Constants constants;
     for (const Define& d : defines) constants.emplace(d.name, d.value);
-    return Sdk(std::move(defines), prototypes, symbols::sdk_structs::StructTable(symbols::sdk_structs::read_headers(folders.w32, constants)));
+    symbols::sdk_structs::HeaderStructs known;
+    if (!folders.declarations.empty())
+        known = symbols::windows_declarations::read(symbols::windows_declarations::list32(folders.declarations)).structures;
+    return Sdk(std::move(defines), prototypes,
+               symbols::sdk_structs::StructTable(symbols::sdk_structs::read_headers(folders.w32, constants, std::move(known))));
 }
 
 std::optional<std::uint32_t> Sdk::value(std::string_view name) const {

@@ -7,7 +7,6 @@
 
 #include "base/config.hpp"
 #include "base/corpus.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -51,7 +50,7 @@ constexpr std::string_view kWindowProc = R"(int4 wndproc(int4 a1, uint4 a2, int4
   return DefWindowProcA(a1,a2,a3,a4);
 })";
 
-// The SDK of this machine: the headers of OpenWatcom and of the period SDK and DDK; null when there are none to read.
+// The names of Windows: the shipped list, with the headers of the period SDK and DDK where the machine has them.
 struct Machine {
     config::Config config = config::Config::load(config::current().main_checkout());
     std::unique_ptr<base::Corpus> corpus = std::make_unique<base::Corpus>(config.products());
@@ -59,16 +58,9 @@ struct Machine {
     std::unique_ptr<source::readable::Sdk> sdk;
     Machine() {
         const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
-            toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")).root(), corpus->reference(), config.checkout_root());
-        if (folders.w32.empty()) return;
+            corpus->reference(), config.checkout_root());
         prototypes = std::make_unique<symbols::prototypes::PrototypeTable>(symbols::prototypes::read_headers(folders));
         sdk = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders, *prototypes));
-    }
-    // Open Watcom's headers, which CodeBreaker carries, declare `ShowWindow( HWND, int )`: the names of parameters are Microsoft's SDK's.
-    void needs_parameter_names() const {
-        const symbols::prototypes::Prototype* show = sdk ? prototypes->of("ShowWindow") : nullptr;
-        if (show == nullptr || show->parameters.size() != 2 || show->parameters[1].name != "nCmdShow")
-            throw cb::testing::Skipped("needs the period SDK's headers, which name the parameters");
     }
 };
 
@@ -98,7 +90,6 @@ CB_TEST("source.readable.calls_are_read_with_their_arguments", [] {
 
 CB_TEST("source.readable.constants", [] {
     Machine m;
-    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
     const source::readable::Sdk& c = *m.sdk;
     CB_CHECK_EQ(c.constant("MessageBoxA", "uType", 0x24).value_or("-"), "MB_ICONQUESTION | MB_YESNO");
     CB_CHECK_EQ(c.constant("LocalAlloc", "uFlags", 0x40).value_or("-"), "LMEM_ZEROINIT");
@@ -113,7 +104,6 @@ CB_TEST("source.readable.constants", [] {
 
 CB_TEST("source.readable.one_function", [] {
     Machine m;
-    m.needs_parameter_names();
     translate::l2::Made stored("m", "extern int4 pcRam10094;");
     stored.add("sub_1", std::string(kSample));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "DllGetVersion"}}));
@@ -135,7 +125,6 @@ CB_TEST("source.readable.one_function", [] {
 
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
-    m.needs_parameter_names();
     translate::l2::Made stored("m", "");
     stored.add("w", std::string(kWindowProc));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "%s = %ld"}, {0x2000, "count"}}));
@@ -155,7 +144,6 @@ CB_TEST("source.readable.proof", [] {
     const std::optional<std::string> proof = cb::testing::opt_in("CB_READABLE_PROOF", "a function text file and an out file, separated by ;");
     const std::vector<std::string_view> files = text::split(*proof, ';');
     Machine m;
-    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
     CB_CHECK_EQ(files.size(), std::size_t{2});
     if (files.size() != 2) return;
     const auto started = std::chrono::steady_clock::now();
