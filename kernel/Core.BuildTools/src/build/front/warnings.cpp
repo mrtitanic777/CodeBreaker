@@ -105,8 +105,8 @@ const Type* type_with_sign(const Unit& unit, const Expression* e) {
     e = behind_own_casts(e);
     if (!unit.target.is_16())
         for (const auto* c = as<CastExpression>(e); c != nullptr && c->type->kind == TypeKind::Int; c = as<CastExpression>(e)) e = behind_own_casts(c->operand);
-    if (const auto* const c = as<ConditionalExpression>(e); c != nullptr && unit.target.is_cpp()) {
-        const Type *const a = own_type(c->then), *const b = own_type(c->otherwise);
+    if (const auto* const c = as<ConditionalExpression>(e); c != nullptr && c->then_was != nullptr && unit.target.is_cpp()) {
+        const Type *const a = c->then_was, *const b = c->otherwise_was;
         const int x = number_rank(a), y = number_rank(b), of_int = number_rank(unit.types.basic(TypeKind::Int));
         if (a->is_integer() && b->is_integer() && x < of_int && y < of_int) return x > y || (x == y && unit.types.is_unsigned(a)) ? a : b;
     }

@@ -858,6 +858,8 @@ Expression* Expressions::conditional(Expression* tested, Expression* then, Expre
     e->test = tested;
     e->then = then;
     e->otherwise = otherwise;
+    e->then_was = a;
+    e->otherwise_was = b;
     e->type = type;
     e->at = at;
     return e;

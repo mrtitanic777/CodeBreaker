@@ -226,7 +226,7 @@ CB_TEST("front_warnings.numbers_with_a_sign_beside_those_without", [] {
         // An unsigned short is an int only where that is longer.
         for (const char* const one : {"us + 1", "us & 3", "~us", "i ? us : i"}) CB_CHECK_EQ(compared(with, one), !is_16);
         for (const char* const one : {"(int)uc", "(int)us", "(int)u", "(int)(int)uc", "(int)(u + 1)"}) CB_CHECK_EQ(compared(with, one), is_16);
-        for (const char* const one : {"i ? uc : uc", "i ? c : uc"}) CB_CHECK_EQ(compared(with, one), !is_cpp);
+        for (const char* const one : {"i ? uc : uc", "i ? c : uc", "i ? uc : 'a'", "i ? 'a' : uc"}) CB_CHECK_EQ(compared(with, one), !is_cpp);
         for (const char* const one : {"i ? us : us", "i ? us : s", "i ? c : us"}) CB_CHECK_EQ(compared(with, one), !is_cpp && !is_16);
     }
 });

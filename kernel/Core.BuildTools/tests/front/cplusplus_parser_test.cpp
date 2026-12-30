@@ -1,7 +1,10 @@
 // The front end's parser for C++ (build/front/cplusplus/cplusplus.hpp): what the trees are, and what is said about
 // sources that are wrong. The numbers and the lines of the errors are those of Visual C++ 1.52c, 2.0 and 4.0.
+#include <algorithm>
 #include <string>
+#include <tuple>
 
+#include "build/front/cplusplus/class_members.hpp"
 #include "build/front/tree_text.hpp"
 #include "core/testing.hpp"
 #include "cplusplus_reading.hpp"
@@ -103,6 +106,115 @@ CB_TEST("front_cplusplus.c_s_own_operators_take_part", [] {
     CB_CHECK_EQ(of("S operator+(const char*) const; operator char*();", "s + 5"), "");
     CB_CHECK_EQ(of("operator int() const; S operator<<(const S&);", "s << 5L"), "2666");
     CB_CHECK_EQ(of("operator int() const; S& operator+=(const S&);", "s += 5"), "");
+});
+
+CB_TEST("front_cplusplus.conversions_of_a_class_and_its_bases", [] {
+    const std::string classes = "struct B { operator char*(); operator int(); }; struct D : B { operator const char*() const; }; struct L : B { operator long(); }; struct M : L {};\n"
+                                "void pk(const char*); void ni(int); extern int k;\n";
+    // (a const function of its own before one of the base)
+    CB_CHECK_EQ(body(classes + "void f(D& x) { pk(x); }", "f").find("struct B"), std::string::npos);
+    CB_CHECK(body(classes + "void f(D& x) { ni(x); }", "f").find("struct B") != std::string::npos);
+    for (const auto& [version, use, said] : {std::tuple{900, "k = x * 2", "2593"}, {1000, "k = x * 2", ""}}) CB_CHECK_EQ(numbers(classes + "void f(L& x) { " + use + "; }", version), said);
+    // (one base is as good as another)
+    for (const int version : {900, 1000}) CB_CHECK_EQ(numbers(classes + "void f(M& x) { k = x * 2; }", version), "2593");
+});
+
+// Which of a class's conversions is taken (measured with some 3800 uses for each compiler). `conversions`: "char*, int const";
+// the answer is the result's type, with a ' for a const function, or the error.
+CB_TEST("front_cplusplus.which_conversion_of_a_class_is_taken", [] {
+    const auto taken = [](int version, const std::string& conversions, const std::string& use, bool is_const = false) {
+        std::string members;
+        for (std::size_t at = 0; at < conversions.size();) {
+            const std::size_t end = std::min(conversions.find(", ", at), conversions.size());
+            std::string type = conversions.substr(at, end - at);
+            const bool of_const = type.ends_with('\'');
+            if (of_const) type.pop_back();
+            members += "operator " + type + "()" + (of_const ? " const" : "") + "; ";
+            at = end + 2;
+        }
+        Reading r("struct C { " + members + "}; void pc(char*); void pk(const char*); void pv(const void*); void ni(int); void nl(long); void nd(double); extern int k; extern char* p;\n" +
+                      "void f(" + (is_const ? "const " : "") + "C& x) { " + use + "; }",
+                  target_of(version));
+        if (!r.said().empty()) return r.numbers();
+        std::string out;
+        const auto* const c = as<ClassDeclaration>(r.find("C"));
+        for (const FunctionDeclaration* const f : functions_of(c->members->find(conversion_name(r.unit.arena))))
+            if (f->is_used) out += (out.empty() ? "" : " ") + text_of(f->function_type()->result) + (f->function_type()->of_this.is_const ? "'" : "");
+        if (const std::size_t at = out.find(" *"); at != std::string::npos) out.erase(at, 1);
+        return out;
+    };
+    for (const int version : {800, 900}) {
+        // The object's const does not count: a result that fits exactly is best, and all others are alike.
+        CB_CHECK_EQ(taken(version, "char*, const char*'", "pk(x)").ends_with("'"), true);
+        CB_CHECK_EQ(taken(version, "int, long'", "nl(x)"), "long'");
+        CB_CHECK_EQ(taken(version, "int, long'", "nd(x)"), "2667");
+        CB_CHECK_EQ(taken(version, "int", "ni(x)", true), "int");
+        CB_CHECK_EQ(taken(version, "int, int'", "ni(x)"), "int'");      // the last one
+        CB_CHECK_EQ(taken(version, "int', int", "ni(x)"), "int");
+        CB_CHECK_EQ(taken(version, "int, long'", "k = x + 1"), "2593");
+    }
+    CB_CHECK_EQ(taken(1000, "char*, const char*'", "pk(x)"), "char*");
+    CB_CHECK_EQ(taken(1000, "char*, const char*'", "pk(x)", true), "const char*'");
+    CB_CHECK_EQ(taken(1000, "char*, const char*", "pk(x)"), "const char*");
+    CB_CHECK_EQ(taken(1000, "int, long'", "nl(x)"), "int");
+    CB_CHECK_EQ(taken(1000, "int, long", "nd(x)"), "2667");
+    CB_CHECK_EQ(taken(1000, "int", "ni(x)", true), "2664");
+    CB_CHECK_EQ(taken(1000, "int, long'", "k = x + 1"), "int");
+    CB_CHECK_EQ(taken(1000, "char*, const char*'", "k = x == 0"), "char*");
+    CB_CHECK_EQ(taken(1000, "char*, int*'", "k = x == 0"), "2593");
+    for (const int version : {900, 1000}) {
+        CB_CHECK_EQ(taken(version, "char*, void*", "pv(x)"), "2667");
+        // What an operator does not take is not looked at.
+        CB_CHECK_EQ(taken(version, "char*, int'", "k = x == 0"), "int'");
+        CB_CHECK_EQ(taken(version, "char*, int'", "k = x[1]"), "char*");
+        CB_CHECK_EQ(taken(version, "char*, void*", "k = *x"), "char*");
+        CB_CHECK_EQ(taken(version, "void*, char*", "k = x == p"), "char*");
+        CB_CHECK_EQ(taken(version, "char*, int'", "switch (x) { case 1: k = 2; }"), "int'");
+        CB_CHECK_EQ(taken(version, "char*, const char*", "if (x) k = 1"), "char*");
+        CB_CHECK_EQ(taken(version, "char*, int'", "k = x + 1"), "2593");
+    }
+});
+
+// (GRIDFONT among the samples of 2.0; no compiler has a word for it, even at the highest level)
+CB_TEST("front_cplusplus.a_conversion_of_a_const_object_before_4_0", [] {
+    const std::string classes = "struct H { int x; }; struct F { H h; operator H(); }; struct N { operator int(); }; void take(H); void number(int);\n";
+    const std::string uses = classes + "void t(const F& f, const N* n) { take(f); H h = f; number(*n); if (*n) number(*n + 1); }";
+    CB_CHECK_EQ(numbers(uses, 800), "");
+    CB_CHECK_EQ(numbers(uses, 900), "");
+    CB_CHECK_EQ(numbers(classes + "void t(const F& f) { take(f); }", 1000), "2664");
+    for (const int version : {800, 900, 1000}) {
+        if (version >= 900) CB_CHECK_EQ(numbers(classes + "void t(const F& f) { (H)f; }", version), "");
+        CB_CHECK_EQ(numbers(classes + "void t(const F& f) { f.operator H(); }", version), "2662");
+    }
+});
+
+// (XALLOC among the samples of 2.0)
+CB_TEST("front_cplusplus.a_constructor_called_by_name", [] {
+    const std::string classes = "struct E { int a; E(); E(int); ~E(); void m(int); }; struct G : E { G(); void g(int); }; struct U { int a; };\n";
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(numbers(classes + "void E::m(int t) { this->E::E(t); E::E(t); } void G::g(int t) { this->E::E(t); this->G::G(); }\n"
+                                      "int f(E& r, U* u) { u->U::U(); u->U::U(*u); r.E::E(r); return r.E::E(1).a; }", version), "");
+        const std::string wrong = "2273";
+        CB_CHECK_EQ(numbers(classes + "void f(E* p) { p->E(1); }", version), "2039");
+        CB_CHECK_EQ(numbers("struct S { enum X { A }; typedef int T; struct I {}; }; void f(S* p) { p->X; }", version), wrong);
+        CB_CHECK_EQ(numbers("struct S { enum X { A }; typedef int T; struct I {}; }; void f(S* p) { p->S::T; }", version), wrong);
+        CB_CHECK_EQ(numbers(classes + "void f(E* p) { p->E::E; }", version), wrong);
+        CB_CHECK_EQ(numbers(classes + "void f(U* p) { p->U::U(1); }", version), "2665");
+    }
+});
+
+CB_TEST("front_cplusplus.a_union_without_a_name_is_a_variable", [] {
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(numbers("static union { long a; int b; struct { char low, high; } parts; }; int* p = &b;\n"
+                            "int f() { a = 2; { union { long a; union { int c; char d; }; }; c = 1; a = d; } parts.low = 1; return b + ::b; }\n"
+                            "int g() { static union { int c; char d; }; return ++c; }", version), "");
+        CB_CHECK_EQ(numbers("union { long a; int b; }; int f() { return b; }", version), "2646");
+        CB_CHECK_EQ(numbers("int f() { extern union { long a; int b; }; return b; }", version), "2646");
+        CB_CHECK_EQ(numbers("int a; static union { long a; int b; };", version), "2371");
+        CB_CHECK_EQ(numbers("static struct { long a; int b; }; int f() { return b; }", version), "2065");
+    }
+    const std::string text = body("int f() { union { long a; int b; }; a = 2; return b; }", "f");
+    CB_CHECK(text.find(" a)") != std::string::npos && text.find(" b)") != std::string::npos);
 });
 
 CB_TEST("front_cplusplus.modifiers_begin_a_declarator", [] {

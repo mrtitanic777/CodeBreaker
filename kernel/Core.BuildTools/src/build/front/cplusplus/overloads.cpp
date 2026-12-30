@@ -471,6 +471,35 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
     return made;
 }
 
+Expression* Semantics::construct_again(Expression* object, std::vector<Expression*> arguments, Position at) {
+    object = as_object(object);
+    Expression* const made = construct(object->type, std::move(arguments), at);
+    if (is_error(object) || is_error(made)) return is_error(object) ? object : made;
+    auto* const c = as<ConstructExpression>(made);
+    if (c == nullptr) { // (only bytes are copied)
+        auto* const a = unit_.arena.make<AssignExpression>();
+        a->to = object;
+        a->value = made;
+        a->type = object->type;
+        a->is_lvalue = true;
+        a->at = at;
+        return a;
+    }
+    if (c->constructor == nullptr) return object;
+    auto* const m = unit_.arena.make<MemberExpression>();
+    m->object = object;
+    m->member = c->constructor;
+    m->type = c->constructor->type;
+    m->is_qualified = true;
+    m->at = at;
+    auto* const call = unit_.arena.make<CallExpression>();
+    call->function = m;
+    call->arguments = std::move(c->arguments);
+    call->type = unit_.types.pointer_to(object->type);
+    call->at = at;
+    return make_.unary(UnaryOperator::Dereference, call, at);
+}
+
 // The operators C has itself take part when a class makes itself a number or a pointer. An operand that is one
 // already fits them just as it is: `object + 'c'` with an operator +(int) and an operator long can be both.
 int Semantics::compare_with_built_in(const Candidate& chosen, Operator op, std::span<Expression* const> operands) {

@@ -117,7 +117,11 @@ Statement* Parser::parse_declaration_statement() {
     auto* out = make<DeclarationStatement>(peek().at);
     const Specifiers s = parse_specifiers();
     if (at(Mark::Semicolon)) {
-        Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
+        if (VariableDeclaration* const v = cpp_ != nullptr ? cpp_->nameless_union(*this, s) : nullptr) {
+            out->declarations.push_back(v);
+            if (v->storage != Storage::Static) variables_.push_back(v);
+        } else Warnings(unit_).of_empty_declaration(s.type, s.defined, peek().at);
+        next();
         return out;
     }
     do {
@@ -321,7 +325,7 @@ Statement* Parser::parse_statement_alone() {
         auto* s = make<SwitchStatement>(t.at);
         numbered(4);
         expect(Mark::LeftParenthesis);
-        s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->test(*this, parse_expression()) : parse_expression()));
+        s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->switched(*this, parse_expression()) : parse_expression()));
         expect(Mark::RightParenthesis);
         s->head_end = last_token();
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");

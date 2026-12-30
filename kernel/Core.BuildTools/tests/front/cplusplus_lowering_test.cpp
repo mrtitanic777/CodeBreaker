@@ -147,6 +147,24 @@ CB_TEST("front.cplusplus.lowering.a_parameters_own_const_in_a_function_pointer_i
     CB_CHECK_EQ(names("int f(int* const); int g(int*); void u(P*); void u(int); void t(K k, P p) { k = p; p = k; k = f; p = f; k = g; K* q = &p; u(&k); P x = k == p ? k : p; x = 0; q = 0; }"), "");
 });
 
+// (as 2.0 and 4.0 write them)
+CB_TEST("front.cplusplus.lowering.an_instance_of_a_function_template_has_a_plain_name", [] {
+    for (const int version : {900, 1000}) {
+        const Reading r("template <class T> struct V { T a; }; template <class T> T top(T a, T b) { return a > b ? a : b; }\n"
+                        "template <class T> int of(const V<T>& v) { static T kept; return kept; }\n"
+                        "int a(V<char>& v) { return top(1, 2) + of(v); }\n", target_of(version), true);
+        const LinkerNames writer(r.unit);
+        CB_CHECK_EQ(r.said(), "");
+        std::vector<std::string> names;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d)) names.push_back(writer.of(*f));
+        std::ranges::sort(names);
+        std::string all;
+        for (const std::string& name : names) all += name + " ";
+        CB_CHECK_EQ(all, "?a@@YAHAAU?$V@D@@@Z ?of@@YAHABU?$V@D@@@Z ?top@@YAHHH@Z ");
+    }
+});
+
 } // namespace
 
 CB_TEST("front_cplusplus_lowering.calls", [] {
