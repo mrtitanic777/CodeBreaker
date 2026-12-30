@@ -83,6 +83,7 @@ struct CvState {
     std::array<virt_mem_ptr, kNumCvSects> sect_addrs;
     virt_mem        cv_base;
     unsigned        temp_index;
+    virt_mem        jumps_ptr;      /* (CodeBreaker: where the names of jumps to DLLs are written next) */
 
     virt_mem_ptr& at( CvSect s ) { return sect_addrs[static_cast<std::size_t>( s )]; }
 };
@@ -414,6 +415,10 @@ void CVAddModule(Link& link,  mod_entry *obj, section *sect )
     if( obj->u3.cv->pubsize > 0 ) {
         GenSubSection(link,  sstPublicSym, obj->u3.cv->pubsize );
         DumpInfoU32( CvSect::misc, 1 );
+        if( obj == link.FakeModule ) {      /* (CodeBreaker: the jumps to DLLs get their addresses, and are written, after all other modules) */
+            st.jumps_ptr = st.at( CvSect::misc ).vm_ptr;
+            st.at( CvSect::misc ).vm_ptr += obj->u3.cv->pubsize - sizeof( unsigned_32 );
+        }
     }
     namelen = std::string_view( obj->name.u.ptr ).size();
     size = sizeof( cv_sst_module ) + namelen + 1 + ( obj->u3.cv->numsegs - 1 ) * sizeof( cv_seginfo );
@@ -491,6 +496,11 @@ void CVGenGlobal(Link& link,  symbol *sym, section *sect )
 
     if( sym->info & SYM_STATIC )
         return;
+    CvState &st = state();
+    const bool is_jump = link.CurrMod == link.FakeModule;
+    const virt_mem others_ptr = st.at( CvSect::misc ).vm_ptr;
+    if( is_jump )
+        st.at( CvSect::misc ).vm_ptr = st.jumps_ptr;
     namelen = std::string_view( sym->name.u.ptr ).size();
     size = namelen + 1;
 
@@ -522,6 +532,10 @@ void CVGenGlobal(Link& link,  symbol *sym, section *sect )
     if( pad > 0 ) {
         buf = 0;
         DumpInfo( CvSect::misc, &buf, pad );
+    }
+    if( is_jump ) {
+        st.jumps_ptr = st.at( CvSect::misc ).vm_ptr;
+        st.at( CvSect::misc ).vm_ptr = others_ptr;
     }
 }
 

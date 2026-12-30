@@ -719,6 +719,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         header = m.preamble;
         exported.clear();
     }
+    // (CB_C_FROM=<folder>: as in a 16-bit build, <name>.c there is compiled in place of the function's own text)
+    if (const std::optional<std::string> from = env::get("CB_C_FROM"); from && !from->empty())
+        for (const std::string& n : placed)
+            if (const stdfs::path given = stdfs::path(*from) / (n + ".c"); stdfs::exists(given)) texts[n] = fs::read_text(given);
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;

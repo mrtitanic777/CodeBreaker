@@ -13,6 +13,7 @@
 #include "build/front/link_words.hpp"
 #include "build/front/listing.hpp"
 #include "build/front/returns_twice.hpp"
+#include "build/front/never_set.hpp"
 #include "build/front/source_listing.hpp"
 #include "build/front/uninitialized.hpp"
 #include "core/sys.hpp"
@@ -200,6 +201,11 @@ private:
             cpp = host_.cpp(unit, source.path);
         }
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
+        if (command_.names_never_set) {
+            if (unit.diagnostics.errors() == 0)
+                for (const std::string& name : never_set(unit)) say(source.path + " : never set: " + name);
+            return;
+        }
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         warn_of_uninitialized(unit);
         expand_inline(unit);

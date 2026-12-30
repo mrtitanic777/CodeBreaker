@@ -73,3 +73,11 @@ CB_TEST("random_kinds.a_switch_whose_test_is_not_come_to", [] {
     const cb::fs::ScopedTempDir folder("cbkind");
     CB_CHECK_EQ(run::wrong_in(run::random_kind(2080, run::Kind::Jumps, 4), 4, "/O2", run::MadeBy::OwnFront, folder.path()), std::string());
 });
+
+// A long that was stored and compared in the very next step lost its high half in the code for the 80386: 86 of 1500 of these programs were wrong.
+CB_TEST("random_kinds.a_long_that_is_stored_and_compared", [] {
+    for (const auto& [seed, switches] : {std::pair{1024U, "/AMw /G3s /Ox"}, std::pair{11011U, "/AMw /G3s /Osh"}}) {
+        const cb::fs::ScopedTempDir folder("cbkind");
+        CB_CHECK_EQ(run::wrong_in(run::random_kind(seed, run::Kind::Longs, 2, true), 2, switches, run::MadeBy::OwnFront, folder.path()), std::string());
+    }
+});

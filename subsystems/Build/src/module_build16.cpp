@@ -18,6 +18,7 @@
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
+#include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/env.hpp"
@@ -31,6 +32,7 @@
 #include "core/ascii.hpp"
 #include "decompile/describe.hpp"
 #include "formats/omf.hpp"
+#include "symbols/prototypes.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -411,7 +413,16 @@ void compile_functions(Ctx16& c) {
     for (const auto& [seg, names] : c.by_segment) {
         const functions::Compiled& done = compiled[i++];
         for (const auto& [name, stem] : done.stems) c.stems[name] = std::format("s{:02d}/{}", seg, stem);
-        for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
+        for (const auto& [name, why] : done.dropped) {
+            b.rejected.insert_or_assign(name, why);
+            if (done.stems.contains(name)) continue;
+            // (its own first lines do not compile either: a stand-in with the header's declaration. The original's instructions take the place of
+            // a function that has an object, and a call of one that has none cannot be linked)
+            const std::optional<std::string> text = stand_in_from_header(c.mheader, "_" + name);
+            const std::string file = std::format("f{:04d}", std::ranges::find(names, name) - names.begin());
+            if (text && c.builder().compile(c.cc, c.flags_for(seg), c.folder / std::format("s{:02d}", seg), file, *text).empty())
+                c.stems[name] = std::format("s{:02d}/{}", seg, file);
+        }
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
     if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
@@ -1210,8 +1221,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.local_types = c.m.local_types;
     in.import_sdk = c.m.import_sdk;
     // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
-    if (const stdfs::path h = c.services.open_watcom.root() / "h" / "win" / "win16.h"; stdfs::is_regular_file(h))
-        in.sdk_structures = source_form::sdk_structures(fs::read_text(h));
+    // (without its folder, the one CodeBreaker carries)
+    stdfs::path windows_h = c.services.open_watcom.root() / "h" / "win" / "win16.h";
+    if (!stdfs::is_regular_file(windows_h)) windows_h = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
+    if (stdfs::is_regular_file(windows_h)) in.sdk_structures = source_form::sdk_structures(fs::read_text(windows_h));
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
@@ -1267,12 +1280,12 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
 std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& original, const ct::Module16& m, const stdfs::path& folder) const {
     const Services& s = services_;
     const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.tool("wcc"), wlink = ow.tool("wlink");   // (16-bit Windows: its compiler and packager)
+    const stdfs::path wcc = own_front::tool(ow, "wcc"), wlink = own_front::tool(ow, "wlink");   // (16-bit Windows: its compiler and packager)
     if (wcc.empty() || wlink.empty()) throw UsageError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)");
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
     const Env env = ow.environment(toolchain::watcom::Target::Win16);
     Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
-            .wasm = ow.tool("wasm"), .env = env};
+            .wasm = own_front::tool(ow, "wasm"), .env = env};
     c.iface = s.interface_of(original);
     for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
@@ -1445,7 +1458,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }
-    lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
+    if (!own_front::wanted()) lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
     const std::uint32_t cs = header.cs_ip >> 16, ip = header.cs_ip & 0xFFFF;
     const auto entry = cs != 0 ? c.at.find(Place{cs, ip}) : c.at.end();
     const bool entry_rebuilt = entry != c.at.end() && c.publics.contains(entry->second);
@@ -1740,7 +1753,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             }
         }
     }
-    lines.push_back("library clibm.lib");
+    if (!own_front::wanted()) lines.push_back("library clibm.lib");   // (else every routine our code calls is among ours)
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
     const auto compile_extra = [&](const std::string& stem, const std::string& text) { return c.extra(stem, text); };
     std::optional<stdfs::path> image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
