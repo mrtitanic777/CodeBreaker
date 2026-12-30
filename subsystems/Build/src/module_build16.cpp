@@ -32,7 +32,7 @@
 #include "core/ascii.hpp"
 #include "decompile/describe.hpp"
 #include "formats/omf.hpp"
-#include "knowledge/header_folders.hpp"
+#include "symbols/prototypes.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -1214,7 +1214,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
     // (without its folder, the one CodeBreaker carries)
     stdfs::path windows_h = c.services.open_watcom.root() / "h" / "win" / "win16.h";
-    if (!stdfs::is_regular_file(windows_h)) windows_h = knowledge::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
+    if (!stdfs::is_regular_file(windows_h)) windows_h = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
     if (stdfs::is_regular_file(windows_h)) in.sdk_structures = source_form::sdk_structures(fs::read_text(windows_h));
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
