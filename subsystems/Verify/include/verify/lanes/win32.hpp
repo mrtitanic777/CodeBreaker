@@ -77,7 +77,9 @@ public:
     // 66: registers saved below a function's variables are no arguments of an import, and what is popped directly after a call is its caller's to remove.
     // 67: ... nor are those a function saves whose beginning is not known, where its caller removes the rest a few instructions later (MMSYS 7C481080).
     // 68: _ftol, _CIpow and the others with their numbers on the coprocessor's stack take nothing off the other (TWAIN_32 7CBF4DD7).
-    static constexpr int kRev = 68;
+    // 69: what is called in place of a function found different keeps every register its declaration says holds an argument, EAX and EDX alone too
+    // (KERNEL32's bff7427b takes one in EDX: it was given the value of no meaning).
+    static constexpr int kRev = 69;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -122,6 +124,11 @@ public:
     static Result result_of(std::string_view declaration);
     // Whether a function's C gives no value: it has a `return;` or none at all.
     static bool gives_nothing(std::string_view text);
+
+    // Which of the registers a call may change (EAX, ECX, EDX) hold arguments of a function, by what its C is compiled with: the header's
+    // `#pragma aux name ... parm [..]`, or a declaration as __fastcall. A function neither says it of has all its arguments on the stack.
+    enum Given : std::uint32_t { kInEax = 1, kInEcx = 2, kInEdx = 4 };
+    static std::uint32_t registers_given(std::string_view header, std::string_view declaration, std::string_view name);
 
     struct Vector : compare::Input {
         std::optional<std::vector<guided::MemInit>> mem_init;
@@ -185,6 +192,7 @@ public:
         std::filesystem::path dll;               // the rebuilt DLL
         std::uint64_t entry = 0;                 // where the function is in it
         int regs = 0;                            // 2: first two arguments in ECX and EDX, 1: the first in ECX, else 0
+        std::uint32_t given = 0;                 // which of EAX, ECX and EDX hold arguments (Given)
         Result result = Result::Word;             // what the function returns, by its declaration
     };
 

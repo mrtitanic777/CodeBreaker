@@ -82,7 +82,7 @@ std::string handed_over(const Win32Stubs& stubs, const std::map<std::uint64_t, s
     out.integer(static_cast<std::int64_t>(items.size()));
     for (const auto& [name, item] : items) {
         out.text(name).text(item.key).integer(item.va).text(fs::to_text(item.dll)).integer(static_cast<std::int64_t>(item.entry)).integer(item.regs)
-            .integer(static_cast<std::int64_t>(item.result));
+            .integer(static_cast<std::int64_t>(item.given)).integer(static_cast<std::int64_t>(item.result));
     }
     return out.str();
 }
@@ -231,7 +231,9 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         item.dll = *b.dll;
         item.entry = where->second;
         item.regs = m.in_edx.contains(name) ? 2 : m.in_ecx.contains(name) ? 1 : 0;
-        if (const auto d = m.declarations.find(name); d != m.declarations.end()) item.result = result_of(d->second);
+        const auto declared = m.declarations.find(name);
+        if (declared != m.declarations.end()) item.result = result_of(declared->second);
+        item.given = registers_given(m.preamble, declared != m.declarations.end() ? std::string_view(declared->second) : std::string_view(), name);
         if (const std::string* const t = m.texts.find(name); t != nullptr && item.result == Result::Word && gives_nothing(*t))
             item.result = read.contains(item.va) ? Result::Lost : Result::Nothing;
         built.items.push_back(name);
@@ -279,6 +281,7 @@ std::map<std::string, Win32Lane::Item> Win32Lane::read_handed(const std::string&
         item.dll = fs::from_text(in.text());
         item.entry = static_cast<std::uint64_t>(in.integer());
         item.regs = static_cast<int>(in.integer());
+        item.given = static_cast<std::uint32_t>(in.integer());
         item.result = static_cast<Result>(in.integer());
         order.push_back(name);
         items.emplace(std::move(name), std::move(item));
@@ -307,17 +310,17 @@ std::optional<Built> Win32Lane::with_originals(const Built& made, const std::set
     const std::uint64_t base = image.header().image_base;
     std::map<std::uint32_t, std::uint32_t> original_of;   // of `names`: where a function is in the rebuild -> in the original
     std::set<std::uint32_t> entries;
-    std::map<std::uint32_t, int> registers;   // how many of ECX and EDX hold arguments of it
+    std::map<std::uint32_t, std::uint32_t> given;   // the registers that hold arguments of it
     for (const auto& [name, item] : items) {
         const auto at = static_cast<std::uint32_t>(item.entry < base ? base + item.entry : item.entry);
         entries.insert(at);
-        if (names.contains(name)) original_of[at] = item.va, registers[at] = item.regs;
+        if (names.contains(name)) original_of[at] = item.va, given[at] = item.given;
     }
     if (original_of.empty()) return std::nullopt;
     // Each `call` and `jmp` of the code whose target is the first byte of one of them, but in the function itself. (Four bytes of anything else
     // that read as such a target are one chance in millions; a run they spoilt would differ, and the function stay as it is.)
     Bytes bytes(image.data().begin(), image.data().end());
-    // What C calls gets nothing in EAX, nor in ECX and EDX but its own arguments: the calls go there by way of code that fills these with values of no
+    // What C calls gets nothing in EAX, ECX and EDX but its own arguments: the calls go there by way of code that fills these with values of no
     // meaning. (KERNEL32's bff7426d gives back the EAX it was called with. C that returns "its result" was right wherever the compiler had left that in EAX.)
     std::map<std::uint32_t, std::uint32_t> by_way_of;
     const bool filled = add_code(bytes, [&](std::uint32_t start) {
@@ -329,9 +332,10 @@ std::optional<Built> Win32Lane::with_originals(const Built& made, const std::set
                 code.resize(code.size() + 4);
                 put_dword(code, code.size() - 4, value);
             };
-            fill(0xB8, 0x5EA5C0DE);                               // mov eax, ...
-            if (registers.at(at) < 1) fill(0xB9, 0x6EA5C0DE);     // mov ecx, ...
-            if (registers.at(at) < 2) fill(0xBA, 0x7EA5C0DE);     // mov edx, ...
+            const std::uint32_t held = given.at(at);
+            if ((held & kInEax) == 0) fill(0xB8, 0x5EA5C0DE);     // mov eax, ...
+            if ((held & kInEcx) == 0) fill(0xB9, 0x6EA5C0DE);     // mov ecx, ...
+            if ((held & kInEdx) == 0) fill(0xBA, 0x7EA5C0DE);     // mov edx, ...
             fill(0xE9, original - (start + static_cast<std::uint32_t>(code.size()) + 5));   // jmp
         }
         return code;
@@ -469,6 +473,50 @@ bool Win32Lane::gives_nothing(std::string_view text) {
         any = true;
     }
     return any;   // (the decompiler ends each function with one)
+}
+
+std::uint32_t Win32Lane::registers_given(std::string_view header, std::string_view declaration, std::string_view name) {
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto kind = [](std::string_view reg) -> std::uint32_t {
+        if (reg == "eax" || reg == "ax" || reg == "al" || reg == "ah") return kInEax;
+        if (reg == "ecx" || reg == "cx" || reg == "cl" || reg == "ch") return kInEcx;
+        if (reg == "edx" || reg == "dx" || reg == "dl" || reg == "dh") return kInEdx;
+        return 0;   // (the others are kept as they are)
+    };
+    // `parm caller [eax] [edx ecx] value [eax] modify exact [..]`: the brackets directly after `parm` and its words
+    const std::string start = std::format("#pragma aux {} ", name);
+    for (std::size_t at = header.find(start); at != std::string_view::npos; at = header.find(start, at + 1)) {
+        const std::string_view line = header.substr(at, header.find('\n', at) - at);
+        std::size_t i = line.find(" parm");
+        if ((at > 0 && header[at - 1] != '\n') || i == std::string_view::npos || (i + 5 < line.size() && word(line[i + 5]))) continue;
+        std::uint32_t held = 0;
+        for (i += 5; i < line.size();) {
+            if (line[i] == '[') {
+                const std::size_t end = std::min(line.find(']', i), line.size());
+                for (const std::string_view reg : text::split(line.substr(i + 1, end - i - 1), ' ')) held |= kind(reg);
+                i = end + 1;
+            } else if (word(line[i])) {
+                std::size_t end = i;
+                while (end < line.size() && word(line[end])) ++end;
+                const std::string_view said = line.substr(i, end - i);
+                if (said != "caller" && said != "routine" && said != "reverse" && said != "nomemory") break;
+                i = end;
+            } else ++i;
+        }
+        return held;
+    }
+    // __fastcall: the first two arguments of 32 bits or fewer
+    const std::size_t open = declaration.find('('), close = declaration.rfind(')');
+    if (open == std::string_view::npos || close == std::string_view::npos || close < open || declaration.substr(0, open).find("__fastcall") == std::string_view::npos) return 0;
+    std::uint32_t held = 0;
+    for (std::string_view one : text::split(declaration.substr(open + 1, close - open - 1), ',')) {
+        one = text::trim(one);
+        if (one.empty() || one == "void" || one == "...") continue;
+        if (const Result r = result_of(std::format("{}(", one)); r == Result::Pair || r == Result::Float) continue;
+        if (held != 0) return held | kInEdx;
+        held = kInEcx;
+    }
+    return held;
 }
 
 Win32Lane::Result Win32Lane::result_of(std::string_view declaration) {
