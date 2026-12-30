@@ -448,9 +448,9 @@ void drop_jumps(Unit& u) {
         };
         for (std::size_t i = 0; i < code.size(); ++i) {
             if (code[i].op == Mop::JumpTable) each_target(code[i], follow);
-            if (code[i].op != Mop::Jump && code[i].op != Mop::JumpIf) continue;
+            if ((code[i].op != Mop::Jump && code[i].op != Mop::JumpIf) || code[i].written) continue;
             // a jump over a jump
-            if (code[i].op == Mop::JumpIf && i + 2 < code.size() && code[i + 1].op == Mop::Jump) {
+            if (code[i].op == Mop::JumpIf && i + 2 < code.size() && code[i + 1].op == Mop::Jump && !code[i + 1].written) {
                 std::size_t k = i + 2;
                 while (k < code.size() && code[k].op == Mop::Label && code[k].label != code[i].label) ++k;
                 if (k < code.size() && code[k].op == Mop::Label) {

@@ -52,6 +52,7 @@ public:
 
     Unit run() {
         u_.favour_size = f_.favour_size;
+        u_.asks_frame = f_.keeps_frame;
         u_.labels = f_.labels;
         exit_ = new_label();
         about_the_locals();

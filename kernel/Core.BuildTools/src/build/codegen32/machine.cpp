@@ -435,8 +435,8 @@ Effects effects_of(const Ins& i) {
         break;
     default: break;
     }
-    e.reads_flags = i.op == Mop::JumpIf || i.op == Mop::Adc || i.op == Mop::Sbb;
-    e.writes_flags = is_arithmetic(i.op) || is_shift(i.op) || i.op == Mop::Test || i.op == Mop::Inc || i.op == Mop::Dec || i.op == Mop::Neg || i.op == Mop::Imul || i.op == Mop::Div
+    e.reads_flags = i.op == Mop::JumpIf || i.op == Mop::Adc || i.op == Mop::Sbb || i.is_assembly;
+    e.writes_flags = i.is_assembly || is_arithmetic(i.op) || is_shift(i.op) || i.op == Mop::Test || i.op == Mop::Inc || i.op == Mop::Dec || i.op == Mop::Neg || i.op == Mop::Imul || i.op == Mop::Div
                      || i.op == Mop::Idiv || i.op == Mop::ZeroEdx || i.op == Mop::Call || i.op == Mop::CallThrough
                      || (i.op == Mop::Float && i.changes != 0);
     return e;
