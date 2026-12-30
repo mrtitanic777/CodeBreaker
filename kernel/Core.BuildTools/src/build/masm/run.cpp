@@ -35,6 +35,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2009, "syntax error in expression"},
     {2013, "cannot override the segment this instruction needs"},
     {2015, "segment attribute cannot change : {}"},
+    {2016, "PTR needs a type before it"},
     {2022, "instruction operands must be the same size"},
     {2023, "instruction operand must have size"},
     {2025, "operand must be a relocatable expression"},

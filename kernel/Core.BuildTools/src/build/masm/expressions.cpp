@@ -252,6 +252,7 @@ Value Assembler::operand(Cursor& c) {
     // byte ptr x
     if (w.kind == Word::Kind::Name && c.is_name("ptr", 1)) {
         const std::string first = w.small;
+        if (first == "ptr") throw Fault{2016, ""};
         const Type* const type = take_type(c);
         if (type == nullptr) throw Fault{2006, first};
         c.take();
@@ -473,6 +474,7 @@ Value Assembler::named(const Word& w, Cursor& c) {
         }
     }
     --c.at;
+    if (w.small == "ptr" && !no_keywords_.contains(w.small)) throw Fault{2016, ""};      // (of what size?)
     if (Symbol* const s = find(w.text); s == nullptr || s->kind == Symbol::Kind::None || s->kind == Symbol::Kind::Type) {
         if (const Type* const type = take_type(c)) {
             Value v;

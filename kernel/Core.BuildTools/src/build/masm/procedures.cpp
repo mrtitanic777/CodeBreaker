@@ -75,6 +75,7 @@ void Assembler::prototype_statement(const std::string& name, Cursor& c) {
     }
     Symbol& s = symbol(name);
     s.prototype = type;
+    s.prototype_pass = pass_;
     s.convention = type->prototype.convention;
     std::uint32_t bytes = 0;
     const std::uint32_t word = is_wide() ? 4 : 2;
@@ -150,6 +151,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     prototype->kind = Type::Kind::Procedure;
     prototype->prototype = {p.distance, p.convention, p.parameters};
     s.prototype = std::move(prototype);
+    s.prototype_pass = pass_;
     p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds && !p.wants_frame;
     p.line = file_source().line;
     p.file = file_source().file;
@@ -293,7 +295,10 @@ void Assembler::invoke(std::string_view rest) {
 
     // What it is: a procedure by its name, or a place that holds the address of one.
     const Prototype* prototype = nullptr;
-    if (Symbol* const s = find(target); s != nullptr && s->prototype != nullptr && s->kind != Symbol::Kind::None) prototype = &s->prototype->prototype;
+    if (Symbol* const s = find(target); s != nullptr && s->prototype != nullptr && s->kind != Symbol::Kind::None) {
+        if (pass_ > 1 && s->prototype_pass != pass_) throw Fault{2006, target};       // (it comes further down, and no PROTO before this says what it takes)
+        prototype = &s->prototype->prototype;
+    }
     Prototype unknown;
     if (prototype == nullptr) {
         Cursor c{words_of(target)};
