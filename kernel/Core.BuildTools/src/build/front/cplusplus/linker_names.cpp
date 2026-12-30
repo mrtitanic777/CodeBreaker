@@ -136,7 +136,14 @@ const Declaration* named_in(const Expression* e) {
     return nullptr;
 }
 
-Base base_of(const Based& based) {
+// Whether it is `(_segment)&x`.
+bool is_address(const Expression* e) {
+    while (const auto* const c = as<CastExpression>(e)) e = c->operand;
+    const auto* const u = as<UnaryExpression>(e);
+    return u != nullptr && u->op == UnaryOperator::AddressOf;
+}
+
+Base base_of(const Based& based, const Target& target) {
     Base base;
     switch (based.kind) {
     case Based::Kind::Void: base.kind = Base::Kind::Void; break;
@@ -149,8 +156,17 @@ Base base_of(const Based& based) {
     case Based::Kind::Pointer: {
         // (a variable that is a segment itself is one kind; a pointer whose segment is taken is the other)
         const auto* const variable = as<ValueDeclaration>(named_in(based.expression));
-        const bool segment = variable != nullptr && variable->type && variable->type->kind == TypeKind::Segment;
-        base.kind = segment ? Base::Kind::SegmentOf : Base::Kind::Pointer;
+        const front::Type* const type = variable != nullptr ? variable->type.type : nullptr;
+        base.kind = type != nullptr && type->kind == TypeKind::Segment ? Base::Kind::SegmentOf : Base::Kind::Pointer;
+        if (type != nullptr && target.is_16()) {
+            if (is_address(based.expression))
+                base.kind = Base::Kind::Address;
+            else if (type->is_integer() && type->kind != TypeKind::Segment)
+                base.kind = Base::Kind::Number;
+            else if (const auto* const p = as<PointerType>(type);
+                     p != nullptr && target.of_data(p->to.qualifiers.distance) == Distance::Near)
+                base.kind = Base::Kind::NearPointer;
+        }
         if (variable != nullptr) base.name = {Part(text_of_name(variable->name))};
         break;
     }
@@ -253,7 +269,7 @@ TypeRef LinkerNames::type(QualifiedType t) const {
     decorated::Type out;
     out.qualifiers = qualifiers_of(t.qualifiers);
     out.reach = data_reach(t.qualifiers.distance);
-    if (t.qualifiers.based != nullptr) out.base = base_of(*t.qualifiers.based);
+    if (t.qualifiers.based != nullptr) out.base = base_of(*t.qualifiers.based, target_);
     if (const auto* const pointer = as<PointerType>(t.type)) {
         out.kind = decorated::Type::Kind::Pointer;
         out.to = pointed(pointer->to);
