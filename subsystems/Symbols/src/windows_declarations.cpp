@@ -122,6 +122,10 @@ Declarations parse(string_view text) {
             c.name = line.text();
             c.value = line.number<std::uint32_t>();
             c.header = line.text();
+            if (line.more()) {
+                if (line.next() != "later") line.fail("a constant's last word is 'later'");
+                c.later = true;
+            }
             out.constants.push_back(std::move(c));
         } else {
             line.fail(std::format("an entry of the kind '{}'", kind));
@@ -159,7 +163,7 @@ string write(const Declarations& list) {
         out += '\n';
     }
     for (const auto& [name, structure] : list.structures.pointers) out += std::format("P\t{}\t{}\n", name, structure);
-    for (const Constant& c : list.constants) out += std::format("C\t{}\t{}\t{}\n", c.name, c.value, c.header);
+    for (const Constant& c : list.constants) out += std::format("C\t{}\t{}\t{}{}\n", c.name, c.value, c.header, c.later ? "\tlater" : "");
     return out;
 }
 

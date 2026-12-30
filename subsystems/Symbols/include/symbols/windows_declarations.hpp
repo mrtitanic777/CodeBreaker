@@ -11,7 +11,7 @@
 //     S  name  -                                      a structure whose layout is not known
 //     D  name  then for each field: type  name  count   a 16-bit structure by its declared types
 //     P  pointer type  the structure it points at
-//     C  name  number  header
+//     C  name  number  header  "later" for one no header of 1995 has and by which no number is to be named
 //
 // The order of the entries is the order the readers go through them in.
 #pragma once
@@ -31,6 +31,7 @@ struct Constant {
     std::string name;
     std::uint32_t value = 0;
     std::string header;   // the header's file name, lower case
+    bool later = false;   // newer than Windows 95: in a program of its time the number means something else
     friend bool operator==(const Constant&, const Constant&) = default;
 };
 

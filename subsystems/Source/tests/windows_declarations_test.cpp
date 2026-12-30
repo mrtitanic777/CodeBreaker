@@ -36,7 +36,8 @@ CB_TEST("source.windows_declarations.a_list_is_read_as_it_was_written", [] {
         "S\tUnknown\t-\n"
         "D\tRECT\tint\tleft\t1\tBYTE\trest\t6\n"
         "P\tLPPOINT\tPOINT\n"
-        "C\tWM_PAINT\t15\twinuser.h\n";
+        "C\tWM_PAINT\t15\twinuser.h\n"
+        "C\tWM_TOUCH\t576\twinuser.h\tlater\n";
     const list::Declarations read = list::parse(text);
     CB_CHECK_EQ(list::write(read), text);
     CB_CHECK_EQ(types(read.functions.find("GetDlgItem")), "HWND stdcall(HWND, int)");
@@ -48,7 +49,8 @@ CB_TEST("source.windows_declarations.a_list_is_read_as_it_was_written", [] {
     CB_CHECK_EQ(read.declared.at(0).fields.at(1).count, 6);
     CB_CHECK_EQ(*read.structures.pointers.find("LPPOINT"), "POINT");
     CB_CHECK_EQ(read.constants.at(0).value, 15u);
-    for (const char* wrong : {"X\tname\n", "C\tNAME\tnumber\ta.h\n", "C\tNAME\t1\n", "F\tName\tint\n", "S\tName\t8\t4\t0\n", "P\tA\tB\nS\tA\t-\nS\tA\t-\n"})
+    CB_CHECK(!read.constants.at(0).later && read.constants.at(1).later);
+    for (const char* wrong : {"X\tname\n", "C\tNAME\tnumber\ta.h\n", "C\tNAME\t1\n", "C\tNAME\t1\ta.h\tnewer\n", "F\tName\tint\n", "S\tName\t8\t4\t0\n", "P\tA\tB\nS\tA\t-\nS\tA\t-\n"})
         CB_CHECK_THROWS_AS(FormatError, list::parse(wrong));
 });
 
@@ -61,7 +63,7 @@ CB_TEST("source.windows_declarations.the_shipped_list_is_whole", [] {
     };
     const std::vector<Expected> lists = {
         {list::list32(shipped()), 11308, 12929, 7056, 0, 47119,
-         "9041e72420ee9ba7106f9ccb4e6debb00c08ba5a0fef3a901603ed81d9758520"},
+         "58868891fc15f2cb87f8053456ecf0358dc2cad40a5ec6051f685d8fed1dff8f"},
         {list::list16(shipped()), 2226, 0, 0, 72, 7483,
          "40bea2ecf485eae43c60343b321a5f6651a3bf97d3c4dae6ef67fabba0be054f"}};
     for (const Expected& e : lists) {
@@ -121,4 +123,10 @@ CB_TEST("source.windows_declarations.are_enough_for_the_names_of_windows", [] {
     const source::readable::Sdk sdk = source::readable::Sdk::read(folders, table);
     CB_CHECK_EQ(sdk.value("WM_PAINT").value_or(0), 15u);
     CB_CHECK(sdk.structures().layout("RECT") != nullptr);
+    // a number has the name of 1995 or none: 0x240 is no touch, 0x40000 no message of a service, 0x1000000 nothing to undo
+    CB_CHECK(!sdk.constant("SendMessageA", "Msg", 0x240));
+    CB_CHECK_EQ(sdk.constant("SendMessageA", "Msg", 0x4E).value_or(""), "WM_NOTIFY");
+    CB_CHECK_EQ(sdk.constant("SendMessageA", "Msg", 0x219).value_or(""), "WM_DEVICECHANGE");
+    CB_CHECK_EQ(sdk.constant("MessageBoxA", "uType", 0x40000).value_or(""), "MB_TOPMOST");
+    CB_CHECK(!sdk.constant("VirtualAlloc", "flProtect", 0x40000));
 });

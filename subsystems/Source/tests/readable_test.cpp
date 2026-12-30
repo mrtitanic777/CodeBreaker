@@ -58,7 +58,7 @@ struct Machine {
     std::unique_ptr<source::readable::Sdk> sdk;
     Machine() {
         const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
-            corpus->reference(), config.checkout_root());
+            corpus->reference(), testing::data_path("..").lexically_normal());   // (the list of this folder; the headers are the main checkout's)
         prototypes = std::make_unique<symbols::prototypes::PrototypeTable>(symbols::prototypes::read_headers(folders));
         sdk = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders, *prototypes));
     }

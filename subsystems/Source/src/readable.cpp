@@ -251,7 +251,7 @@ std::vector<Define> read_defines(const symbols::prototypes::HeaderFolders& folde
                                  : bits == &folders.w32 ? symbols::windows_declarations::list32(folders.declarations)
                                                         : symbols::windows_declarations::list16(folders.declarations);
         for (symbols::windows_declarations::Constant& c : symbols::windows_declarations::read(list).constants)
-            if (values.emplace(c.name, c.value).second) out.push_back({std::move(c.name), c.value, std::move(c.header)});
+            if (!c.later && values.emplace(c.name, c.value).second) out.push_back({std::move(c.name), c.value, std::move(c.header)});
         for (const stdfs::path& folder : *bits) {
             std::error_code ec;
             if (!stdfs::is_directory(folder, ec)) continue;
