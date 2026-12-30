@@ -524,7 +524,8 @@ void AutoGroup(Link& link)
 #ifdef _EXE
     FindSplitGroups(link);
 #endif
-    if( link.NumGroups == 0 ) {
+    // (CodeBreaker: resources alone are enough for a DLL of Windows NT)
+    if( link.NumGroups == 0 && ( (link.FmtData.type & MK_PE) == 0 || link.FmtData.resource == nullptr ) ) {
         LnkMsg(link,  FTL+MSG_NO_CODE_OR_DATA, nullptr );
     }
     NumberNonAutos(link);

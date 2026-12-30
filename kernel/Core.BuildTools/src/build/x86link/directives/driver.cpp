@@ -291,7 +291,9 @@ void DoCmdFile(Link& link, const char* fname) {
     }
 #endif
     char* name = dx::exe_name();
-    if (name == nullptr || !dx::any(dx::cmd_flags() & dx::Flag::have_files)) {
+    // CodeBreaker: a program for Windows NT may have resources and nothing else
+    const bool has_resources = (link.FmtData.type & MK_PE) != 0 && link.FmtData.resource != nullptr;
+    if (name == nullptr || (!dx::any(dx::cmd_flags() & dx::Flag::have_files) && !has_resources)) {
         dx::Ignite(link);
         LnkMsg(link, FTL + MSG_NO_FILES_FOUND, nullptr);
     }

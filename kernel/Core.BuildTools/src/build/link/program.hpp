@@ -83,7 +83,7 @@ public:
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
     // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
     std::uint32_t first_address() const { return first_address_; }
-    std::size_t section_count() const { return section_count_; }                        // of a COFF program, with those that were left out
+    std::size_t sections_left_out() const { return sections_left_out_; }                // of a COFF program: names of sections that nothing of is in it
     void begin_at(std::uint32_t address);
 
     // In a program for DOS or a raw image: the place in memory from the program's beginning on, and the paragraphs that a segment register holds for a
@@ -176,7 +176,7 @@ private:
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
     std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
     std::optional<std::size_t> imports_;                // as well
-    std::size_t section_count_ = 0;
+    std::size_t sections_left_out_ = 0;
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
     std::uint32_t stack_size_ = 0, first_address_ = 0;
