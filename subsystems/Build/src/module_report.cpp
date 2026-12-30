@@ -64,6 +64,7 @@ std::string Built::report() const {
         for (std::size_t i = 0; i < items.size(); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
         out.push_back(std::format("  gated       {} functions' C differs from the original (rebuilt from their instructions){}", gated.size(), lines));
     }
+    std::ranges::move(calls_compared::report_lines(calls), std::back_inserter(out));
     if (!assembly_refused.empty()) {
         // (a function asked to be its instructions that stays C: why, once per reason -- a frame refused takes its whole segment with it)
         std::vector<std::pair<std::string, std::vector<std::string>>> reasons;
