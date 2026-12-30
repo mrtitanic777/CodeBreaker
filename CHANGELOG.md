@@ -41,6 +41,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   Several numbers exported for one function are all there: the linker kept one, and `GDI32.DLL` could not load. The exports and the imports are compared after each link:
   a function imported from a module with a dot in its name, `WINSPOOL.DRV`, had part of the module in its own, and `MFC30.DLL` did not load.
   A C++ method whose declaration had a space before its bracket was called without its object, and Paint ended in `MFC30.DLL`'s status bar.
+  A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
+  A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
+- **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
+  (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
+  destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in
+  a 32-bit program is given arguments of 32 bits. `CB_CPP_BEFORE_1998=1` writes C++ that Visual C++ 2 and 4 read: of `CB32.EXE` and `WB32.EXE`
+  24 class files each were tried with 4.0, and all compile.
 - **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
   exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the

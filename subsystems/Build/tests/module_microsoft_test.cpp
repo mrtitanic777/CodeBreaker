@@ -27,6 +27,33 @@ namespace coff = cb::symbols::libraries::coff;
 
 }  // namespace
 
+CB_TEST("build.module_microsoft.a_function_whose_c_leaves_out_its_result_is_found", [] {
+    CB_CHECK(microsoft::leaves_out_its_result("#include \"m.h\"\n\nint __cdecl sub_004B28(int4 a1)\n\n{\n  LocalAlloc(0x40,a1);\n  return;\n}\n"));
+    CB_CHECK(microsoft::leaves_out_its_result("#include \"m.h\"\n\nint4 \nsub_009820\n          (int4 a1)\n\n{\n  if (a1) return ;\n  return 1;\n}\n"));
+    CB_CHECK(microsoft::leaves_out_its_result("void * sub_001000(void)\n{\n  return;\n}\n"));
+    CB_CHECK(!microsoft::leaves_out_its_result("#include \"m.h\"\n\nvoid __cdecl sub_001000(int4 a1)\n\n{\n  return;\n}\n"));
+    CB_CHECK(!microsoft::leaves_out_its_result("static void\nsub_001000(int4 a1)\n\n{\n  return;\n}\n"));
+    CB_CHECK(!microsoft::leaves_out_its_result("int4 sub_001000(int4 a1)\n{\n  no_return(a1);\n  return a1;\n}\n"));
+});
+
+CB_TEST("build.module_microsoft.a_function_goes_to_the_section_it_was_in", [] {
+    CB_CHECK_EQ(microsoft::in_section("#include \"m.h\"\n\nint f(void)\n{\n}\n", "_INIT"), std::string("#include \"m.h\"\n#pragma code_seg(\"_INIT\")\n\nint f(void)\n{\n}\n"));
+    CB_CHECK_EQ(microsoft::in_section("int f(void);\n", "_INIT"), std::string("#pragma code_seg(\"_INIT\")\nint f(void);\n"));
+});
+
+CB_TEST("build.module_microsoft.a_section_of_masms_is_marked_as_code", [] {
+    const cb::Bytes was = microsoft::import_object({{"KERNEL32.dll", {{"CloseHandle", 12, {"_CloseHandle@4"}}}}}, {"_CloseHandle@4"});
+    const coff::Object before = coff::Object::parse(was), after = coff::Object::parse(microsoft::marked_as_code(was, ".idata$5"));
+    CB_CHECK_EQ(before.sections().size(), after.sections().size());
+    std::size_t marked = 0;
+    for (std::size_t n = 0; n < std::min(before.sections().size(), after.sections().size()); ++n) {
+        const bool it = before.sections()[n].name == ".idata$5";
+        marked += it ? 1 : 0;
+        CB_CHECK_EQ(after.sections()[n].chars, it ? 0x60300020u : before.sections()[n].chars);
+    }
+    CB_CHECK_EQ(marked, std::size_t{1});
+});
+
 CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
     const std::vector<std::pair<std::string_view, std::string_view>> lines = {
         {"    mov_ eax, ecx", "    mov eax, ecx"},

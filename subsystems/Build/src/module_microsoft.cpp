@@ -861,6 +861,49 @@ std::string defined_as(std::string text, const std::string& name, const Conventi
     return text;
 }
 
+std::string in_section(std::string_view text, std::string_view section) {
+    const std::size_t include = text.find("#include");   // (behind the header, which may have code of its own)
+    const std::size_t at = include == std::string_view::npos ? 0 : std::min(text.size(), text.find('\n', include) == std::string_view::npos ? text.size() : text.find('\n', include) + 1);
+    return std::string(text.substr(0, at)) + std::format("#pragma code_seg(\"{}\")\n", section) + std::string(text.substr(at));
+}
+
+Bytes marked_as_code(Bytes object, std::string_view section) {
+    constexpr std::size_t kHead = 20, kSection = 40, kName = 8, kFlags = 36;
+    constexpr std::uint32_t kCode = 0x60300020;   // (code, read and run, at every fourth byte)
+    if (object.size() < kHead) return object;
+    const std::size_t count = object[2] | static_cast<std::size_t>(object[3]) << 8, optional = object[16] | static_cast<std::size_t>(object[17]) << 8;
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::size_t at = kHead + optional + kSection * n;
+        if (at + kSection > object.size()) break;
+        std::string name;
+        for (std::size_t k = 0; k < kName && object[at + k] != 0; ++k) name += static_cast<char>(object[at + k]);
+        if (name == section) set32(object, at + kFlags, kCode);
+    }
+    return object;
+}
+
+bool leaves_out_its_result(std::string_view text) {
+    const std::string name = function_defined(text);
+    const std::size_t body = text.find("\n{");
+    if (name.empty() || body == std::string_view::npos) return false;
+    std::size_t at = text.rfind(name, body);   // (what stands before the name, back to the line that is none of the heading's)
+    if (at == std::string_view::npos) return false;
+    std::string_view result;
+    for (std::size_t end = at; result.empty();) {
+        const std::size_t line = text.rfind('\n', end == 0 ? 0 : end - 1);
+        result = text::trim(text.substr(line == std::string_view::npos ? 0 : line + 1, end - (line == std::string_view::npos ? 0 : line + 1)));
+        if (line == std::string_view::npos) break;
+        end = line;
+    }
+    if (result.starts_with("static ")) result = text::trim(result.substr(7));
+    if (result.empty() || (result.starts_with("void") && result.find('*') == std::string_view::npos && (result.size() == 4 || !name_char(result[4])))) return false;
+    for (std::size_t k = text.find("return", body); k != std::string_view::npos; k = text.find("return", k + 6)) {
+        const std::size_t next = text.find_first_not_of(" \t\r\n", k + 6);
+        if (!name_char(text[k - 1]) && next != std::string_view::npos && text[next] == ';') return true;
+    }
+    return false;
+}
+
 std::string function_for(std::string_view text, std::string_view header) {
     const std::string name = function_defined(text);
     const std::map<std::string, Convention> conventions = conventions_of(header);
@@ -1458,6 +1501,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         const auto e = exported.find(name);
         return e == exported.end() ? std::nullopt : std::optional(e->second);
     };
+    const std::optional<internal::Pieces32::Section> kept = internal::section_found_by_name(original);
+    const auto in_kept = [&](std::optional<std::uint64_t> place) { return kept && place && base + *place >= kept->from && base + *place < kept->to; };
     struct Item {
         std::string stem, name;
         std::optional<std::uint64_t> place;   // RVA
@@ -1465,6 +1510,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         bool ok = false, same = false;
         std::string problem;
         Bytes object;
+        bool no_result = false;   // (its C leaves it out: not compiled)
     };
     std::vector<Item> items;
     std::uint64_t last = 0;
@@ -1473,13 +1519,20 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         if (stem.size() < 2 || stem[0] != 'f' || !all_digits(std::string_view(stem).substr(1))) continue;
         std::string text = c_text(internal::read_text_lossy(from / (stem + ".c")), tools.has_int64);
         const std::string name = function_defined(text);
+        const bool no_result = leaves_out_its_result(text);
         if (const auto c = conventions.find(name); c != conventions.end() && c->second.said) text = defined_as(text, name, c->second);
+        if (in_kept(place_of(name))) text = in_section(text, kept->name);
         fs::write_text(folder / (stem + ".c"), text);
         Item i;
         i.stem = stem;
         i.name = name;
         i.place = place_of(name);
         i.c = true;
+        if (no_result) {
+            i.no_result = true;
+            i.problem = stem + ": its C leaves out its result";
+            made.without_result.push_back(name);
+        }
         last = i.place.value_or(last);   // (the files are in the order of their addresses)
         order.emplace_back(last, items.size());
         items.push_back(std::move(i));
@@ -1525,9 +1578,14 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
             return;
         }
         i.object = fs::read_file(folder / (i.stem + ".obj"));
+        if (!i.c && in_kept(i.place)) {
+            i.object = marked_as_code(std::move(i.object), kept->name);
+            fs::write_file(folder / (i.stem + ".obj"), i.object);
+        }
         if (i.place) i.same = same_code(i.object, original, *i.place);
     };
     parallel::parallel_for(pool, first_piece, [&](std::size_t n) {
+        if (items[n].no_result) return;
         std::vector<std::string> args = {"-nologo", "-c"};
         args.insert(args.end(), tools.flags.begin(), tools.flags.end());
         args.push_back(items[n].stem + ".c");
@@ -1663,10 +1721,18 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
             if (!given.contains(x)) text.push_back(std::format(" EXTRN {}:{}", x, x.starts_with("__imp_") || x.find("codebreaker_data") != std::string::npos ? "DWORD" : "NEAR"));
         for (const std::string& x : given) text.push_back(" PUBLIC " + x);
         text.insert(text.end(), {" .CODE", " ASSUME fs:NOTHING, gs:NOTHING"});
+        bool apart = false;
         for (const std::size_t n : which) {
+            if (const bool now = in_kept(items[first_piece + n].place); now != apart) {
+                if (now) text.push_back(std::format("{} SEGMENT DWORD PUBLIC 'CODE'", kept->name));
+                else text.insert(text.end(), {kept->name + " ENDS", " .CODE"});
+                text.emplace_back(" ASSUME fs:NOTHING, gs:NOTHING");
+                apart = now;
+            }
             if (which.size() > 1) text.emplace_back(" ALIGN 4");   // (what each has as an object of its own)
             text.insert(text.end(), written[n].begin(), written[n].end());
         }
+        if (apart) text.push_back(kept->name + " ENDS");
         text.emplace_back(" END");
         fs::write_text(folder / (stem + ".asm"), text::join(text, "\r\n") + "\r\n");
     };
@@ -1677,7 +1743,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         if (!i.ok) i.problem = pieces[n].symbol + ", " + i.problem;
     });
     for (std::size_t n = 0; n < first_piece; ++n)
-        if (!items[n].name.empty()) (items[n].ok ? made.kept_c : made.refused_c).push_back(items[n].name);
+        if (!items[n].name.empty() && !items[n].no_result) (items[n].ok ? made.kept_c : made.refused_c).push_back(items[n].name);
     for (std::size_t n = first_piece; n < items.size(); ++n) {
         if (items[n].ok) note_symbols(items[n].object);
         if (items[n].ok && !items[n].same) made.assembled_different.push_back(pieces[n - first_piece].symbol);
@@ -1764,6 +1830,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         const std::string stem = std::format("j{:04}", n);
         write_pieces(stem, joined[n]);
         if (const Ran r = run(tools.assembler, {"-nologo", "-c", "-coff", "-Cp", stem + ".asm"}, folder, tools); !r.ok) not_joined[n] = stem + ": " + errors_of(r.said);
+        else if (kept) fs::write_file(folder / (stem + ".obj"), marked_as_code(fs::read_file(folder / (stem + ".obj")), kept->name));
     });
     for (const std::string& problem : not_joined)
         if (!problem.empty()) made.problems.push_back(problem);
@@ -1800,6 +1867,13 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
         finish(image, linked_as);
+        if (kept) {
+            const formats::pe::Image linked = formats::pe::Image::open(image);
+            if (std::ranges::count(linked.sections(), kept->name, &formats::pe::Section::name) != 1) {
+                made.problems.push_back(std::format("the linked file has not one section {}, which the module looks for", kept->name));
+                return made;
+            }
+        }
         // (a linker leaves an export out without a word, and only the program that needs it notices)
         std::map<std::uint32_t, std::string> there;
         for (const formats::pe::Export& e : formats::pe::Image::open(image).exports()) there.emplace(static_cast<std::uint32_t>(e.ordinal), e.name.value_or(""));

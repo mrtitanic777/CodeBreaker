@@ -21,6 +21,7 @@
 #include "build/module.hpp"
 #include "decompile/describe.hpp"
 #include "formats/ne.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::build::module::internal {
 
@@ -217,6 +218,10 @@ private:
     Read bytes_;
     std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
 };
+
+// A code section the module looks for by its name, which stands among its data: KERNEL32 finds `_INIT` in its own header and gives its pages back
+// when it has started. It does not look at the answer: without that section it gives back whatever pages its stack names.
+std::optional<Pieces32::Section> section_found_by_name(const formats::pe::Image& pe);
 // Whether the header declares (`#pragma aux name .. parm .. [ecx] [edx] value ..`) that a function takes an argument in that register.
 bool takes_register(std::string_view header, std::string_view name, std::string_view in);
 // Whether a C text calls `name` with fewer arguments than `words`.
