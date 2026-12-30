@@ -148,9 +148,14 @@ public:
             };
             if (option.starts_with("FI")) out_.forced_includes.push_back(text(2));
             else if (option.starts_with("I")) out_.include_folders.push_back(text(1));
-            else if (option.starts_with("D")) out_.definitions.push_back(definition(text(1)));
+            else if (option.starts_with("D")) {
+                out_.assembly.definitions.push_back(text(1));
+                out_.definitions.push_back(definition(out_.assembly.definitions.back()));
+            }
             else if (option.starts_with("U")) out_.definitions.push_back("!" + text(1));
             else if (option.starts_with("Tc") || option.starts_with("Tp")) source(text(2), option[1] == 'c' ? Language::C : Language::Cpp);
+            else if (option.starts_with("Ta") && is_16()) assembly(text(2));
+            else if (option.starts_with("MA") && is_16()) for_assembler(option.substr(2));
             else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
             else if (option == "NF") for_rebuild_ = true;
@@ -180,16 +185,30 @@ private:
         out_.sources.push_back({std::move(path), language});
     }
 
+    // A file for the assembler: cl of 16 bits starts MASM, that of 32 bits knows no such files.
+    void assembly(std::string path) {
+        source(std::move(path), Language::C);
+        out_.sources.back().is_assembly = true;
+    }
+    void for_assembler(std::string_view argument) {
+        if (argument.empty()) warning(4020, "'/MA' : missing argument; option ignored");
+        else out_.assembly.arguments.emplace_back(argument);
+    }
+
+    // What is for the linker only
+    void not_compiled(std::string_view w) { not_compiled_.emplace_back(w); }
+
     void file(std::string_view w) {
         const std::string e = lower_case(extension(w));
         if (e == ".c" || e == ".cpp" || e == ".cxx" || e == ".cc") return source(std::string(w), e == ".c" ? Language::C : Language::Cpp);
+        if (e == ".asm" && is_16()) return assembly(std::string(w));
+        not_compiled(w);
         if (e == ".lib") out_.link.libraries.emplace_back(w);
         else if (e == ".def") out_.link.definitions = w;
         else if (e == ".res" && !is_16() && !out_.link.resources.empty()) out_.link.arguments.emplace_back(w);
         else if (e == ".res" && !is_16()) out_.link.resources = w;     // (LINK of 16 bits takes it for an object file; RC puts resources in)
-        else if (e == ".asm") error(2021, "not assembled: '" + std::string(w) + "'");
         else {
-            if (e != ".obj") warning(4024, "unrecognized source file type '" + std::string(w) + "', object file assumed");
+            if (e != ".obj" && !is_16()) warning(4024, "unrecognized source file type '" + std::string(w) + "', object file assumed");
             out_.link.pieces.push_back({std::string(w), std::nullopt});
         }
     }
@@ -226,7 +245,9 @@ private:
             else if (o.starts_with("Fo") || o.starts_with("Fe") || o.starts_with("Fi")) {
                 if (o.size() == 2) return warning(4020, "'/" + std::string(o) + "' : missing argument; option ignored");
                 (o[1] == 'o' ? out_.object : o[1] == 'e' ? out_.link.program : out_.preprocessed) = o.substr(2);
-            } else if (o.starts_with("Fa") || o.starts_with("FA") || o.starts_with("Fc") || o.starts_with("Fl") || o.starts_with("Fs")) {
+            } else if (o.starts_with("Fs")) {
+                out_.assembly.listing = o.substr(2);
+            } else if (o.starts_with("Fa") || o.starts_with("FA") || o.starts_with("Fc") || o.starts_with("Fl")) {
                 warning(4002, "no listing is made: '/" + std::string(o) + "'");
             }
             return;                                 // (/Fd, /Fp, /Fr: files that are not made)
@@ -308,11 +329,25 @@ private:
         const bool is_calls = code_.find(" /FPa") != std::string::npos, is_87 = code_.find("87") != std::string::npos;
         if (is_16() && runtime_ != 0 && out_.target.processor < 2) error(2016, "'/G0' or '/G1' and '/M" + std::string(1, runtime_) + "' command-line options are incompatible");
         if (is_16() && ((runtime_ == 'L' && is_87) || (runtime_ != 0 && runtime_ != 'L' && is_calls))) error(2016, "'/M" + std::string(1, runtime_) + "' and '/FP" + (is_87 ? "...87" : "a") + "' command-line options are incompatible");
+        kinds_of_files();
         if (all_)
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
         if (out_.sources.size() > 1 && !out_.object.empty() && !out_.object.ends_with('/') && !out_.object.ends_with('\\')) error(2036, "'/Fo" + out_.object + "' not allowed with multiple source files");
         if (!no_libraries_) out_.module.libraries = libraries(is_calls, is_87);
         if (is_16()) for_windows(is_calls, is_87);
+    }
+
+    void kinds_of_files() {
+        const bool is_preprocessed = out_.action == CommandLine::Action::Preprocess || out_.action == CommandLine::Action::PreprocessToFile;
+        if (is_preprocessed)
+            for (CommandLine::Source& s : out_.sources) s.is_assembly = false;
+        if (out_.assembly.listing && !std::ranges::all_of(out_.sources, &CommandLine::Source::is_assembly)) warning(4002, "no listing is made: '/Fs" + *out_.assembly.listing + "'");
+        if ((!out_.only_compiles && out_.action == CommandLine::Action::Compile) || not_compiled_.empty()) return;
+        if (!is_16())
+            for (const std::string& f : not_compiled_) warning(4027, "source file '" + f + "' ignored");
+        if (!out_.sources.empty()) return;
+        warning(4021, "no action performed");
+        out_.has_nothing_to_do = true;
     }
 
     // /GA, /GD, /Gw and /GW exclude each other, and /GEx is for the first two.
@@ -367,6 +402,7 @@ private:
     char runtime_ = 0;                  // 16 bits: D, T or L of /MD, /MT, /ML
     char special_library_ = 0;          // 16 bits: the letter of /Lw, /Ld ...
     bool is_threaded_ = false, is_shared_ = false, is_debug_ = false;
+    std::vector<std::string> not_compiled_;
     bool no_libraries_ = false;         // /Zl
     std::optional<Language> all_;       // /TC, /TP
 };
