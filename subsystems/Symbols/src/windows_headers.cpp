@@ -188,7 +188,7 @@ void WindowsHeaders::write(string& out, const Entry& e) const {
             return;
         }
         case 'H':
-            out += std::format("#ifdef STRICT\ntypedef struct {0}__ {{ int unused; }} *{0};\n#else\ntypedef HANDLE {0};\n#endif\n", name);
+            out += std::format("#ifdef STRICT\ntypedef struct {0}__ {{ int none; }} *{0};\n#else\ntypedef HANDLE {0};\n#endif\n", name);
             return;
         case 'R': {
             if (name.starts_with('#')) return;
