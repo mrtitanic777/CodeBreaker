@@ -1,4 +1,5 @@
 // Modules put together: who has each name, what is taken out of libraries, and in which order everything stands.
+#include "small_coff.hpp"
 #include "small_objects.hpp"
 
 #include "build/link/table_of_link.hpp"
@@ -102,6 +103,32 @@ CB_TEST("link.program.the_address_of_an_import_comes_out_of_a_library", [] {
     CB_CHECK_EQ(linked("format windows nt ", {module("a", {"__imp__b"})}, {far_library}).program->undefined().size(), 1u);
     CB_CHECK_EQ(linked("format windows nt ", {module("a", {"__imp_b"})}, {far_library}).program->undefined().size(), 1u);    // (it is no import)
     CB_CHECK_EQ(linked("format windows dll ", {module("a", {"__imp__Far@4"})}, {far_library}).program->undefined().size(), 1u);
+});
+
+// What is compiled for a DLL asks for the place with the function's address, also when the function is linked into the program after all.
+CB_TEST("link.program.the_address_of_a_function_of_the_program_itself", [] {
+    const auto object = [](bool has_b) {
+        CoffObject o;
+        const int code = o.section(".text", CoffObject::kCode, Bytes{0xA1, 0, 0, 0, 0, 0xA1, 0, 0, 0, 0, 0xC3}, 16);
+        o.symbol("start", code, 0);
+        o.symbol("c", code, 10);
+        if (has_b) o.symbol("b", code, 5);
+        o.refers(code, 1, o.symbol("__imp_c", 0, 0), CoffObject::kAddress);
+        o.refers(code, 6, o.symbol("__imp_b", 0, 0), CoffObject::kAddress);
+        return o.done();
+    };
+    const std::string usual = "format windows nt option start=start ", by_link = "format windows nt option rdata, likelink32, start=start ";
+    for (const std::string& directives : {usual, by_link}) {
+        const Linked l = linked(directives, {object(true)});
+        CB_CHECK(l.program->undefined().empty());
+        CB_CHECK_EQ(l.said, "1171 locally defined symbol c imported;1171 locally defined symbol b imported;");
+        CB_CHECK_EQ(linked(directives, {object(false)}).program->undefined().size(), 1u);
+    }
+    const Linked l = linked(usual, {object(true)}), sections = linked(by_link, {object(true)});
+    CB_CHECK(l.at("__imp_b") < l.at("__imp_c") && l.at("__imp_c") != "none");       // (the first one last)
+    CB_CHECK_EQ(sections.at("__imp_c"), "0002:0000");
+    CB_CHECK_EQ(sections.at("__imp_b"), "0002:0004");
+    CB_CHECK_EQ(linked(kLibrary, {module("a", {"__imp_b"}), module("b")}).program->undefined().size(), 1u);        // (16 bits know no such places)
 });
 
 // Each name comes out of the first library that has it, in the order in which the names were asked for.
