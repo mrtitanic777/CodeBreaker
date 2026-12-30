@@ -202,6 +202,9 @@ macros a line is, `*` a line the assembler wrote itself (`.IF`, a procedure's fi
 table out, `/Sl` and `/Sp` set the width and the length of a page, `/St` and `/Ss` its titles; `.LIST`, `.LISTALL`, `PAGE`, `TITLE`, `.NOCREF` and the others work
 in the source. The columns are those of ML's listings.
 
+**Segments of 16 bits** hold 64 KB. What goes beyond is A2103, also where `ORG` leads there: ML goes on at 0 then, without a word, and writes over the first instructions. For the builds a segment may
+be longer, as with wasm: the records behind the first 64 KB have places of 32 bits. Where `ORG` goes back over code, what was written last stands.
+
 **What it does not do.** It refuses, with A1013: CodeView's records (`/Zi`), instruction times and a listing of the first pass (`/Sc` and `/Sf` with `/Fl`), and
 linking (leave `/c` out, and ML would link). `/Zd` gives line numbers. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
 
