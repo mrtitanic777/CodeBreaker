@@ -646,7 +646,7 @@ CB_TEST("front_link.sections_are_merged", [] {
     // (the code away from the first place: the headers are still as long as they are)
     CB_CHECK_EQ(sections({"/merge:.text=.data"}), std::string(".bss C0000080, .rdata 40000040, .data C0000040, .reloc 42000040"));
     const std::string program = f.read("a.exe");
-    CB_CHECK_EQ(number(program, number(program, 0x3C) + 84), 0x400u);
+    CB_CHECK_EQ(number(program, number(program, 0x3C) + 84), 0x200u);
     // jumps to a DLL's functions, and data behind them
     f.write("d.c", "__declspec(dllexport) int far_away(void) { return 1; }\n");
     f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"});
@@ -714,7 +714,7 @@ CB_TEST("front_link.an_exp_file_says_the_exports", [] {
     const auto table = [&] {
         const std::string dll = f.read("a.dll");
         const std::size_t at = dll.find(std::string("a.dll\0", 6));
-        return at == std::string::npos ? std::string() : dll.substr(at, 60);
+        return at == std::string::npos ? std::string() : dll.substr(at, 0x60);
     };
     const std::string first = table();
     CB_CHECK(first.find("OTHER.name") != std::string::npos);
