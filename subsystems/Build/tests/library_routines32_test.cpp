@@ -140,9 +140,7 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
     const auto compiled = build::x86cc::compile(build::x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zl", "-ecd", "-4r", "-zmss", "-oilr", "t.c"}, dir.path());
     CB_CHECK_EQ(compiled.out + compiled.err, "");
     const Bytes object = fs::read_file(dir.path() / "t.obj");
-    const std::set<std::string> wanted = build::library_routines32_missing({&object, 1}, {});
-    const std::vector<std::string> imports{"import '__local_unwind2' 'CRTDLL'.'_local_unwind2'"};
-    CB_CHECK(!build::library_routines32_missing({&object, 1}, imports).contains("__local_unwind2"));
+    const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
     for (const char* name : {"__except_handler3", "__global_unwind2", "__local_unwind2", "__abnormal_termination", "__except_list"}) CB_CHECK(wanted.contains(name));
     fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
     const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
