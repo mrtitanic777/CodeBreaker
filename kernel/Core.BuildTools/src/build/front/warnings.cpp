@@ -57,7 +57,7 @@ QualifiedType named_type(const TypeTable& types, const Expression* e) {
     if (const auto* const c = as<CastExpression>(e)) {
         if (c->is_written) return type;
         const QualifiedType inner = named_type(types, c->operand);
-        return c->cast == CastKind::LvalueToValue || inner.type == type.type ||
+        return c->cast == CastKind::LvalueToValue || are_same(inner.type, type.type) ||
                        (inner->is_integer() && type->is_integer() && number_rank(inner.type) >= 3 && number_rank(type.type) >= 3 &&
                         types.is_unsigned(inner.type) == types.is_unsigned(type.type))
                    ? inner

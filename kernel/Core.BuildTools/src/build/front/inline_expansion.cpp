@@ -1016,7 +1016,7 @@ private:
             }
             const auto known = k->reads.find(p);
             const int reads = known != k->reads.end() ? known->second : 0;
-            const bool is_same = (*argument)->type.type == p->type.type || (p->type->is_pointer() && !is_based_on_a_variable((*argument)->type.type));
+            const bool is_same = are_same((*argument)->type.type, p->type.type) || (p->type->is_pointer() && !is_based_on_a_variable((*argument)->type.type));
             const std::optional<int> size = size_in_place(*argument);
             if (!k->kept.contains(p) && size && is_same && (reads <= 1 || (*size <= 3 && !has_text(*argument)))) {
                 copy.instead[p] = c_.pointer(*argument, p->type.type);

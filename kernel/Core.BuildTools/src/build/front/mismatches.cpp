@@ -135,7 +135,7 @@ Mismatches::Found Mismatches::look_at_functions(const FunctionType& to, const Fu
 Mismatches::Found Mismatches::look(QualifiedType to, QualifiedType from, bool is_first, Seen& seen, Position at) const {
     seen.drops_const |= from.qualifiers.is_const && !to.qualifiers.is_const;
     seen.drops_volatile |= from.qualifiers.is_volatile && !to.qualifiers.is_volatile;
-    if (to.type == from.type) return Found::Same;
+    if (are_same(to.type, from.type)) return Found::Same;
     if (const auto *const a = as<PointerType>(to.type), *const b = as<PointerType>(from.type); a != nullptr && b != nullptr) {
         const Found inside = look(a->to, b->to, false, seen, at);
         const Target& t = unit_.target;
