@@ -263,7 +263,7 @@ void Parser::pragma(const Pragma& p) {
         else if (!pushes && !pops) packing_ = unit_.target.packing;
     } else if (name == "alloc_text") {
         for (std::size_t n = 1; n < given.size(); ++n) {
-            if (cpp_ == nullptr && !unit_.target.is_rebuild && scope_->find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
+            if (cpp_ == nullptr && !unit_.target.is_rebuild && find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
             placed_.push_back({given[n].text, segment()});
         }
     } else if (name == "code_seg") {

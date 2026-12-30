@@ -7,6 +7,7 @@
 #include <format>
 
 #include "core/bytes.hpp"
+#include "core/creation_time.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "failure.hpp"
@@ -85,7 +86,10 @@ int Maker::warn(int number, const std::string& text) const {
 
 std::optional<Maker::Time> Maker::time_of(const std::string& name) const {
     std::error_code error;
-    const Time t = std::filesystem::last_write_time(path_of(s_.folder, name), error);
+    const std::filesystem::path path = path_of(s_.folder, name);
+    // (a folder goes by when it was made, as with NMAKE: each file that is put into it would make it newer than the others there)
+    if (std::filesystem::is_directory(path, error)) return fs::creation_time(path);
+    const Time t = std::filesystem::last_write_time(path, error);
     return error ? std::nullopt : std::optional(t);
 }
 
