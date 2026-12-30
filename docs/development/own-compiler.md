@@ -263,10 +263,12 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still start its resource compiler.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still need the folder, for its libraries.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
+
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 
@@ -314,7 +316,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 ## What is missing
 
-- **16 bits:** of 8-byte integers a function that gives one, a bit field of them and a `switch` on one; without `/G3` also their `*`, `/`, `%` and shifts by a variable. P-code, overlays, huge arrays of far classes.
+- **16 bits:** bit fields of 8-byte integers; without `/G3` also the `*`, `/`, `%` and shifts by a variable of 8-byte integers. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
 - **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
@@ -334,7 +336,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 | `cb_compiler_compare FOLDER` | Compares each function's bytes with Microsoft's. `--front`: with our own front end. `--32 vc20` or `--32 vc40`: 32 bits. `--record FOLDER`: records again, with a Microsoft compiler in that folder. `agreed.txt` lists what must stay the same. |
 | `cb_compiler_compare --programs FOLDER` | Runs whole small programs in the emulator and compares their results with the recorded ones |
 | `cb_compiler_compare --run FIRST COUNT` | Makes random C programs and compares what they do with Open Watcom's compiler, or with Microsoft's (`--judge FOLDER`) |
-| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches) or `all`. Works with `--32`, `--level`, `--front`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
+| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches), `longs` (4-byte integers that are stored, compared at once and then wanted by halves) or `all`. Works with `--32`, `--level`, `--front`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
 | Tests `front_*`, `compiler_compare.`, `compiler_run.`, `program_run16.` | The front end, the linker's options and messages, and the checks above, small |
 
 **What has run**

@@ -583,6 +583,7 @@ CB_TEST("build.module.report_tells_where_the_code_comes_from", [] {
     b.gated = {{"k", "returns: original 1, ours 2"}};
     CB_CHECK(mt_has(b.report(), "from C      2 of 10 functions; the original's instructions: 2 because the compiler refused their C, 3 because their C was not seen to be right, "
                                 "2 for other reasons (the compiler refused the C of 1 of these as well)\n"));
+    CB_CHECK(mt_has(b.report(), "              the compiler refused f: E1: no\n              the compiler refused g: E2: no\n              the compiler refused m: E4: no\n"));
 });
 
 // A function found the same on inputs that never ran a part of it is told apart from one that was run whole, the least run first.

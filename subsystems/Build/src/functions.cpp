@@ -617,13 +617,18 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
 std::vector<std::string> run_never_set(const Compiler& cc, std::span<const std::string> cflags, const stdfs::path& outdir,
                                        std::string_view stem, std::string_view text) {
     static const Regex never_set(R"(W200: '(\w+)' has been referenced but never assigned a value)");
+    const std::string name = std::string(stem) + "_w.c";
+    write_source(outdir / name, std::string(kHeaderInclude) + std::string(text) + "\n");
+    if (own_front::takes(cc.exe)) {
+        std::vector<std::string> names = own_front::never_set(cc.exe, cflags, name, outdir, cc.env);
+        remove_quietly(outdir / name);
+        return names;
+    }
     std::vector<std::string> args;
     for (const std::string& f : cflags)
         if (!f.starts_with("-w")) args.push_back(f);
     args.push_back("-w2");
     args.push_back("-zs");
-    const std::string name = std::string(stem) + "_w.c";
-    write_source(outdir / name, std::string(kHeaderInclude) + std::string(text) + "\n");
     args.push_back(name);
     const process::ProcessResult r = run_tool(cc.exe, args, outdir, cc.env, std::chrono::minutes(10));
     remove_quietly(outdir / name);
@@ -1043,7 +1048,7 @@ std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std
     flags.push_back("-zs");
     std::optional<std::string> key;
     if (cache && header && !header->empty())
-        key = KeyBuilder().add("wcc-never-set").add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
+        key = KeyBuilder().add(own_front::takes(cc.exe) ? "own-never-set " + std::string(own_front::identity()) : std::string("wcc-never-set")).add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
     if (key) {
         if (const auto had = cache->get("never_set", *key)) {   // (the names come out of its warnings: the stem is not in them)
             std::vector<std::string> names;
@@ -1156,6 +1161,7 @@ struct ReleaseMemory {
 
 void require_tool(const stdfs::path& exe, const char* what) {
     std::error_code ec;
+    if (own_front::wanted() && exe.has_filename() && !exe.has_parent_path()) return;   // (own_front::tool: this program does its work)
     if (exe.empty() || !stdfs::exists(exe, ec)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
 }
 
@@ -1184,8 +1190,10 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     for (const auto& [n, image] : in.segments)   // other segments the code reads from
         data.push_back(std::format("uint1 __based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0}[] = {{\n{1}\n}};", n, chunked(image)));
     const std::string data_problem = compile(wcc, cflags16(), outdir, "data", text::join(data, "\n"));
-    std::vector<std::string> lines = {"system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
-                                      "libpath " + fs::to_text(tools.lib_dir)};
+    // (with our own front end every routine our code calls is among ours, and the system is said here: wlink.lnk, which has it, is Open Watcom's)
+    const bool is_own = own_front::wanted();
+    std::vector<std::string> lines = {is_own ? "format windows dll" : "system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok"};
+    lines.push_back(is_own ? "option stack=8k, heapsize=1k" : "libpath " + fs::to_text(tools.lib_dir));
     std::vector<std::pair<int, std::string>> images;   // (first in their segments: at offset 0)
     for (const auto& [seg, image] : in.code_image) {
         const std::string stem = std::format("image{:02}", seg);
@@ -1214,7 +1222,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             if (assembled || compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty()) lines.push_back("file longs.obj");
         }
     }
-    lines.push_back("library clibm.lib");
+    if (!is_own) lines.push_back("library clibm.lib");
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers
     // are in the header): without them a helper's call went to 0:0.
     if (!in.interrupts.empty() && tools.interrupt_routines) {
