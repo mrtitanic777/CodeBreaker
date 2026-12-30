@@ -468,6 +468,32 @@ CB_TEST("translate.native_l2.module_entries", [] {
                 std::string("/* g: kept as its instructions --  */\n"));
 });
 
+// A far address kept in four bytes, stored through with nothing to say what it points to: as wide as what is stored (COMMCTRL's 6:2404 keeps a new item's parent,
+// and wrote one byte of its four).
+CB_TEST("translate.native_l2.a_store_through_four_bytes_is_as_wide_as_what_is_stored", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto stored = [&](const std::string& type) {
+        std::string doc = R"({"node":"MethodDecl","name":"f","kind":"function","origin":{"module":"m.dll","segment":1,"offset":0},"mods":["__cdecl16far"],
+          "ret":{"kind":"void"},"params":[],"body":[
+            {"node":"Local","sym":{"kind":"local","name":"xStack_a"},"type":{"kind":"class","name":"xunknown4"}},
+            {"node":"Local","sym":{"kind":"local","name":"xStack_e"},"type":TYPE},
+            {"node":"ExprStmt","expr":{"node":"Assign","op":"","target":{"node":"Name","sym":{"kind":"local","name":"xStack_a"},"type":{"kind":"class","name":"xunknown4"}},
+              "value":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"g"}},"args":[]}}},
+            {"node":"ExprStmt","expr":{"node":"Assign","op":"","target":{"node":"Unary","op":"*","x":{"node":"Name","sym":{"kind":"local","name":"xStack_a"},
+              "type":{"kind":"class","name":"xunknown4"}}},"value":{"node":"Name","sym":{"kind":"local","name":"xStack_e"},"type":TYPE}}}]})";
+        for (std::size_t at = 0; (at = doc.find("TYPE", at)) != std::string::npos;) doc.replace(at, 4, type);
+        cb::translate::ctree::Given given;
+        given.lane = cb::translate::ctree::Lane::win16;
+        given.selector = 0x1018;
+        return lib->function(parse(doc.c_str()), moved_all(), given, nullptr);
+    };
+    const auto told = [](const std::string& text, std::string_view what) { return text.find(what) != std::string::npos ? std::string() : text; };
+    CB_CHECK_EQ(told(stored(R"({"kind":"i32"})"), "int4 __far *"), std::string());
+    CB_CHECK_EQ(told(stored(R"({"kind":"i16"})"), "int2 __far *"), std::string());
+    CB_CHECK_EQ(told(stored(R"({"kind":"class","name":"xunknown1"})"), "xunknown1 __far *"), std::string());
+});
+
 // A place in a 16-bit function's frame, given with SS after it: the compiler makes the address of a local a far one, and a callee without a prototype got three
 // words (NETDI's 23:0000).
 CB_TEST("translate.native_l2.a_locals_address_with_its_segment_after_it_is_one_word", [] {

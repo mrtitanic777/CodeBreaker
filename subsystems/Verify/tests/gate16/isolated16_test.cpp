@@ -498,6 +498,22 @@ CB_TEST("verify.isolated16.a_record_that_is_full_says_nothing_of_memory", [] {
     CB_CHECK(gate_difference(a, b).has_value());
 });
 
+// A byte written with the value it had is let pass only where the function read it first (`or dword ptr`): COMMCTRL's 6:2404, whose C stored one byte of four.
+CB_TEST("verify.isolated16.a_store_over_the_same_value_still_says_its_width", [] {
+    const auto print = [](std::uint32_t size, bool reads) {
+        auto t = std::make_shared<w16::Trace16>();
+        t->observed.mem_writes.push_back({.pc = 0, .addr = 0xB05000, .size = size, .value = 0, .n = 9, .old = 0});
+        if (reads) t->observed.mem_reads.push_back({.pc = 0, .addr = 0xB05000, .size = 4, .value = 0, .n = 9});
+        emulate::Run run;
+        run.writes.push_back({.address = 0xB05000, .size = size, .value = 0, .old = 0});
+        run.raw = std::shared_ptr<const w16::Trace16>(t);
+        return gate_print(run, false, 0, {});
+    };
+    CB_CHECK(gate_difference(print(4, false), print(1, false)).has_value());
+    CB_CHECK(!gate_difference(print(4, true), print(1, true)).has_value());
+    CB_CHECK(!gate_difference(print(4, false), print(4, false)).has_value());
+});
+
 CB_TEST("verify.isolated16.an_interrupts_offset_is_told_with_the_segment_it_was_given", [] {
     const auto bx = [](std::uint16_t set) {
         auto t = std::make_shared<w16::Trace16>();
