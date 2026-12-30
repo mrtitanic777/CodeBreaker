@@ -291,7 +291,7 @@ private:
             if (is_like_link_ && is_preloaded(i)) preloaded += mine;
         }
         // (LINK leaves the room of the sections that nobody refers to)
-        if (is_like_link_ && p_.section_count() > count) out.resize(out.size() + (p_.section_count() - count) * kObjectSize);
+        if (is_like_link_) out.resize(out.size() + p_.sections_left_out() * kObjectSize);
         head[0x44] = static_cast<std::uint32_t>(count);
         head[0x14] = page_count;
         head[0x48] = here();
