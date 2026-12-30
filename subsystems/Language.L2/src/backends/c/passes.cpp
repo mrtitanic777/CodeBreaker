@@ -1456,18 +1456,20 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
     };
     auto halves_text = [](const X& off, const std::string& p, const std::string& target) {
         std::string sum_ = pointer_cast(off) ? written(at(off, "x"), &off) : expr(off);
-        std::string q = re::escape(p);
+        // (a variable of the frame's structure is written with the structure's name before it: PROGMAN's 7:0342)
+        const std::string q = "(?:\\bcodebreaker_frame\\.)?\\b" + re::escape(p);
+        const auto far_name = [&](const re::Match& m) { return "(uint1 __far *)" + (m.group(0).find("codebreaker_frame.") != std::string::npos ? "codebreaker_frame." + p : p); };
         // ((int2)((T *)p + 8) with p's own segment is that place in p's segment: the cast is of a sum, and goes with it -- NETDI's 17:06CE passed
         // `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, a number that DS made far)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
+        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)*" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
         // ((int2)(T *)p + 6 with p's own segment is p's segment at its offset + 6: the bytes past p, not the number alone -- SUWIN's
         // 8:0000 read `es:[bx + 6]` of the record it was passed as `(T __far *)((int)(T __far *)p + 6)`, segment 0)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b").sub_fn(
-            [&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_);
-        sum_ = re::rx("\\(\\s*((?:(?!__far)[\\w ])+?)\\s*\\*\\s*\\)\\s*" + q + "\\b").sub_fn(
-            [&](const re::Match& m) { return "(" + m.group(1) + " __far *)" + p; }, sum_);
+        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)*" + q + "\\b").sub_fn(
+            far_name, sum_);
+        sum_ = re::rx("\\(\\s*((?:(?!__far)[\\w ])+?)\\s*\\*\\s*\\)\\s*(?=" + q + "\\b)").sub_fn(
+            [&](const re::Match& m) { return "(" + m.group(1) + " __far *)"; }, sum_);
         if (!re::rx("__far \\*\\)\\s*" + q + "\\b").search(sum_))
-            sum_ = re::rx("\\b" + q + "\\b").sub_fn([&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_, 1);
+            sum_ = re::rx(q + "\\b").sub_fn(far_name, sum_, 1);
         return "((" + (target == "void" || target == "code" ? std::string("uint1") : target) + " __far *)(" + sum_ + "))";
     };
     for (auto& np : nodes) {

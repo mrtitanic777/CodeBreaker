@@ -262,6 +262,17 @@ CB_TEST("translate.native_l2.a_place_past_a_far_pointer_keeps_its_segment", [] {
     const std::string text = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", call}}}), {{"a3", ptr(byte, "far")}});
     CB_CHECK(text.find("a3 + 8") != std::string::npos);
     CB_CHECK(text.find("(int2)") == std::string::npos);
+
+    // the same of the pointer itself, cast to a near code pointer on the way (MNMSHCO's 3:0ED6)
+    const Json code = ptr(Json{{"kind", "fn"}}, "far"), near_code = ptr(Json{{"kind", "fn"}}, "near");
+    const Json pc = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a3"}}}, {"type", code}};
+    const Json high = Json{{"node", "Select"}, {"obj", pc}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", word}};
+    const Json near_place = Json{{"node", "Cast"}, {"type", word}, {"x", Json{{"node", "Cast"}, {"type", near_code}, {"x", Json{{"node", "Cast"}, {"type", ptr(byte, "far")}, {"x", pc}}}}}};
+    const Json whole = Json{{"node", "Call"}, {"type", ptr(Json{{"kind", "void"}}, "far")}, {"target", name("MK_FP")}, {"args", Json::array({high, near_place})}};
+    const Json hook = Json{{"node", "Call"}, {"target", name("USER_403")}, {"args", Json::array({whole})}};
+    const std::string unhook = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", hook}}}), {{"a3", code}});
+    CB_CHECK(unhook.find("(int2)") == std::string::npos);
+    CB_CHECK(unhook.find("(uint1 __far *)a3") != std::string::npos);
 });
 
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {
