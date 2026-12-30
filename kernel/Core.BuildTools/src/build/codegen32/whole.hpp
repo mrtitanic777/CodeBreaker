@@ -133,7 +133,7 @@ struct Node {
     bool in_fours = false;          // Fill, Move: it may be done four bytes at once; b of a Fill has them all
     bool is_volatile = false;
     bool callee_pops = false;       // Call
-    bool pops_unknown = false;      // Call: whether the function called takes its arguments off the stack is not said: the way out sets ESP again
+    bool pops_unknown = false;      // Call: whether the function called takes its arguments off the stack is not said: ESP is set again behind it
     bool this_in_ecx = false;       // Call: thiscall, the first argument in ECX
     bool fastcall = false;          // Call: the first two arguments of 4 bytes and less in ECX and EDX
     Node* a = nullptr;

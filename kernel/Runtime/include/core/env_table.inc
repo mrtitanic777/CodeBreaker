@@ -279,6 +279,7 @@
 {"CB_OWN_CODE_OFF", F, R, "WinCompiler: every function goes to Open Watcom's generator"},
 {"CB_OWN_CODE_SMALL_STEPS", F, R, "WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests)"},
 {"CB_OWN_CODE_WHOLE", F, R, "WinCompiler: every 32-bit function goes to the generator that takes them all"},
+{"CB_OWN_CODE_COFF", F, R, "WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests)"},
 {"CB_OWN_CODE_WHY", F, R, "WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first"},
 {"CB_OWN_CODE_SHOW", F, R, "WinCompiler: print the 32-bit instructions after each step"},
 {"CB_OWN_CODE_NAMES", F, R, "WinCompiler: print the numbers of the names in 32-bit code"},

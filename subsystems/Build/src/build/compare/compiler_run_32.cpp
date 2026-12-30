@@ -800,6 +800,7 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
     std::map<std::string, std::string> environment;
     if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OwnFront) {
+        environment["CB_OWN_CODE_COFF"] = "1";
         std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
         const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder, environment);
