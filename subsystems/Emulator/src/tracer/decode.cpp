@@ -121,6 +121,17 @@ static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
     return removes;
 }
 
+// What the pop ecx directly after a call take off, one for four bytes. 0: a return follows, and they may as well give up the function's own variables.
+static int64_t popped_at_once(const Run *r, uint64_t ret) {
+    uint8_t after[17];
+    if (ucl().mem_read(r->uc, ret, after, sizeof after) != UC_ERR_OK)
+        return 0;
+    size_t n = 0;
+    while (n < 16 && after[n] == 0x59)
+        n++;
+    return after[n] == 0xC3 || after[n] == 0xC2 ? 0 : 4 * int64_t(n);
+}
+
 int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     uc_engine *uc = r->uc;
     uint8_t after[3], before[64];
@@ -139,7 +150,7 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     if (known.size() > 20000)
         known.clear();
     const int64_t given = p.saved && entered(r, ret - p.entry, p.all + p.before) ? p.all - p.saved : p.all;
-    if (given > 64 || (removes_none && caller_removes(r, ret, given)))
+    if (given > 64 || given == popped_at_once(r, ret) || (removes_none && caller_removes(r, ret, given)))
         return 0;
     return given;
 }
@@ -167,9 +178,10 @@ static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
                 continue;
             }
             // (push ebp / mov ebp,esp / sub esp,0Ch / push ebx: the function begins above its room)
-            if (first == 0 && !strcmp(mn, "sub") && starts(insn[k].op_str, "esp, 0x")) {
+            const int64_t room = first == 0 && !strcmp(mn, "sub") && starts(insn[k].op_str, "esp, ") ? strtoll(insn[k].op_str + 5, nullptr, 0) : 0;
+            if (room > 0) {
                 first = k + 1;
-                out.before += strtoll(insn[k].op_str + 5, nullptr, 0);
+                out.before += room;
                 entry = first;
                 continue;
             }
