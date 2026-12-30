@@ -153,8 +153,13 @@ private:
             plan_.format = Format::RawBinary;
         } else if (is(said, {"windows", 3})) {
             if (takes({"nt", 2})) return format_nt();
-            else if (takes({"vxd", 3})) plan_.format = Format::WindowsDriver;
-            else plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
+            if (takes({"vxd", 3})) {
+                plan_.format = Format::WindowsDriver;
+                if (takes({"dynamic", 3})) plan_.is_dynamic_driver = true;
+                else if (takes({"static", 4})) plan_.is_dynamic_driver = false;
+                return;
+            }
+            plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
             if (plan_.format == Format::WindowsLibrary && takes({"initinstance", 5})) plan_.starts_each_instance = true;
             else if (plan_.format == Format::WindowsLibrary) takes({"initglobal", 5});
             if (plan_.format == Format::Windows && takes({"memory", 3})) plan_.runs_in_protected_mode = true;
@@ -280,7 +285,8 @@ private:
                 {{"readonly", 5}, {&SegmentTraits::is_read_only, true}},       {{"readwrite", 5}, {&SegmentTraits::is_read_only, false}},
                 {{"executeonly", 8}, {&SegmentTraits::is_read_only, true}},    {{"executeread", 8}, {&SegmentTraits::is_read_only, false}},
                 {{"iopl", 1}, {&SegmentTraits::is_io_privileged, true}},       {{"noiopl", 3}, {&SegmentTraits::is_io_privileged, false}},
-                {{"use32", 5}, {&SegmentTraits::is_32, true}},
+                {{"use32", 5}, {&SegmentTraits::is_32, true}},               {{"resident", 3}, {&SegmentTraits::is_resident, true}},
+                {{"conforming", 3}, {&SegmentTraits::is_conforming, true}},  {{"nonconforming", 4}, {&SegmentTraits::is_conforming, false}},
                 {{"pageable", 4}, {&SegmentTraits::is_pageable, true}},        {{"nonpageable", 6}, {&SegmentTraits::is_pageable, false}},
             };
             for (bool found = true; found;) {
@@ -399,6 +405,7 @@ private:
             {{"packdata", 5}, &D::set_number<&Plan::packed_data>},
             {{"resource", 3}, &D::set_text<&Plan::resources>},
             {{"dosseg", 4}, &D::set<&Plan::has_dos_order, true>},
+            {{"maxalloc", 8}, &D::set_number<&Plan::most_memory>},
             {{"fullheader", 5}, &D::set<&Plan::has_full_header, true>},
             {{"nostub", 6}, &D::set<&Plan::has_stub, false>},
             {{"osname", 3}, &D::set_text<&Plan::system_name>},

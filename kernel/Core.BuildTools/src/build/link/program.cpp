@@ -531,21 +531,24 @@ void Program::load() {
             const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(0xFFFF);
             const std::uint32_t together = up_to(last.size, s.alignment) + s.size;
             const bool may_pack = s.is_code || plan_.packed_data || !plan_.is_like_link;        // (LINK packs data only when it was told to)
-            if (is_flat()) goes_along = before->group == s.group && s.is_code == last.is_code && s.traits == last.traits;
+            // (what Windows keeps in memory has one class, whatever its segments are called: an object for each class)
+            if (is_driver()) goes_along = last.size == 0 || s.size == 0 || (before->group == s.group && (!s.group.empty() || before->class_name == s.class_name));
+            else if (is_flat()) goes_along = before->group == s.group && s.is_code == last.is_code && s.traits == last.traits;
             else goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
         }
         if (!goes_along) loaded_.push_back({.combined = {}, .is_code = s.is_code, .is_32 = s.is_32, .traits = s.traits});
         LoadedSegment& l = loaded_.back();
         if (l.size == 0) l.traits = s.traits;               // (those of the first that is not empty)
+        if (l.size == 0 && is_driver()) l.is_code = s.is_code, l.is_32 = s.is_32;
         s.loaded = loaded_.size() - 1;
         s.offset = up_to(l.size, s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
         if (is_stack(s) && is_windows_16) l.stack = s.size = stack_size_;
-        l.size = s.offset + s.size;
+        if (s.size != 0 || !is_driver()) l.size = s.offset + s.size;        // (an empty one does not round up a driver's object)
         constexpr std::uint32_t kMost = 0x10000;
         if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
         if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
-        l.is_code &= s.is_code;             // (a group of both is data)
+        if (!is_driver()) l.is_code &= s.is_code;           // (a group of both is data)
         l.combined.push_back(i);
     }
     if (!is_flat()) return;

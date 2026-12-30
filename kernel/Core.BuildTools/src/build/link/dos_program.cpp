@@ -155,8 +155,8 @@ private:
         const std::uint16_t code = start ? p_.paragraph(start->loaded) : std::uint16_t{0};
 
         Bytes out = to_bytes("MZ");
-        constexpr std::uint32_t kAllMemory = 0xFFFF;
-        for (const std::size_t word : {end % kSector, (end + kSector - 1) / kSector, relocations_.size(), head / kParagraph, (memory_ - image_.size() + kParagraph - 1) / kParagraph, std::size_t{kAllMemory},
+        const std::size_t least = (memory_ - image_.size() + kParagraph - 1) / kParagraph, most = std::max<std::size_t>(least, plan_.most_memory);
+        for (const std::size_t word : {end % kSector, (end + kSector - 1) / kSector, relocations_.size(), head / kParagraph, least, most,
                                        std::size_t{stack ? stack->segment : std::uint16_t{0}}, std::size_t{stack ? stack->end : std::uint16_t{0}}, std::size_t{0},
                                        std::size_t{start ? p_.linear(*start) - code * kParagraph : 0}, std::size_t{code}, table, std::size_t{0}})
             put(out, static_cast<std::uint32_t>(word), 2);

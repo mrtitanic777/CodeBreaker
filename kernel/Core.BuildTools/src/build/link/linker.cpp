@@ -17,6 +17,7 @@
 #include "build/link/export_table.hpp"
 #include "build/link/fault.hpp"
 #include "build/link/library.hpp"
+#include "build/link/linear_executable.hpp"
 #include "build/link/map_file.hpp"
 #include "build/link/new_executable.hpp"
 #include "build/link/omf_reader.hpp"
@@ -62,7 +63,6 @@ public:
         for (const std::string& a : arguments) (text += a) += ' ';
         Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
         const bool is_nt = plan.format == Format::Nt || plan.format == Format::NtLibrary;
-        if (plan.format == Format::WindowsDriver) throw Fault(fault::kNotSupported, "this linker does not know the format yet");
         disabled_ = plan.disabled;
         complete(plan);
         std::vector<ObjectModule> modules;
@@ -92,6 +92,7 @@ public:
             if (!e.passed_on.empty()) run_.err += std::format("LINK : warning: \"{}\" is passed on to {}; LINK 2.50 leaves such an export out\n", e.name, e.passed_on);
         if (!p.export_list.empty()) write(p.export_list, as_bytes(export_list(exports_of(program))));
         if (program.is_for_dos()) return write(p.output, dos_program(program, [&](int number, const std::string& said) { say(number, said); }));
+        if (program.is_driver()) return write(p.output, linear_executable(program, stub));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
         write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub, *resources));
@@ -112,7 +113,7 @@ private:
     static void complete(Plan& plan) {
         const bool is_library = plan.format == Format::WindowsLibrary || plan.format == Format::NtLibrary;
         if (plan.output.empty() && !plan.objects.empty()) plan.output = fs::to_text(fs::from_text(plan.objects.front()).stem());
-        if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : plan.format == Format::DosCom ? ".com" : plan.format == Format::RawBinary ? ".bin" : ".exe";
+        if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : plan.format == Format::DosCom ? ".com" : plan.format == Format::RawBinary ? ".bin" : plan.format == Format::WindowsDriver ? ".vxd" : ".exe";
         const stdfs::path output = fs::from_text(plan.output);
         if (plan.map && plan.map->empty()) plan.map = fs::to_text(output.stem()) + ".map";
         else if (plan.map && !has_ending(*plan.map)) *plan.map += ".map";
@@ -122,7 +123,7 @@ private:
         }
         if (plan.module_name.empty()) plan.module_name = fs::to_text(output.stem()).substr(0, 8);      // (as long as names of files were)
         std::ranges::transform(plan.module_name, plan.module_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        if (plan.description.empty()) plan.description = fs::to_text(output.filename());
+        if (plan.description.empty() && plan.format != Format::WindowsDriver) plan.description = fs::to_text(output.filename());
     }
     void missing(const Program& program) {
         auto all = program.undefined();
@@ -147,6 +148,7 @@ private:
         switch (plan.format) {
         case Format::Nt: return usual_stub("This needs Windows 95");
         case Format::NtLibrary: return usual_stub("This is a library for Windows NT or 95");
+        case Format::WindowsDriver: return usual_stub("This is a driver for Windows");
         case Format::WindowsLibrary: return usual_stub("This is a library for " + plan.system_name);
         default: return usual_stub("This needs " + plan.system_name);
         }
