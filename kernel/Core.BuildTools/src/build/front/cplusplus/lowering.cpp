@@ -742,7 +742,8 @@ void Lowering::return_statement(ReturnStatement* s, Statements& out) {
             out.push_back(c_.statement(e));
     } else {
         Expression* v = nullptr;
-        if (s->value->is_lvalue && as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
+        if ((s->value->is_lvalue || s->value->type->is_function()) &&
+            as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
             v = c_.address(whole(s->value, As::Place));
         else
             v = whole(s->value, As::Value);
