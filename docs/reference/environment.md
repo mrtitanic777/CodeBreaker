@@ -95,12 +95,12 @@ Set them the same way in the runs you compare.
 | `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
 | `CB_NO_VARIED` | flag | Gate: skip the Win16 gate's runs whose calls answer differently from one another |
 | `CB_OWN_CODE_ALONE` | flag | WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests) |
+| `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
 | `CB_OWN_CODE_NAMES` | flag | WinCompiler: print the numbers of the names in 32-bit code |
 | `CB_OWN_CODE_OFF` | flag | WinCompiler: every function goes to Open Watcom's generator |
 | `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
-| `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
 | `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C, with its own resource compiler and assembler (docs/development/own-compiler.md) |
 | `CB_OWN_FRONT_VC` | text | with CB_OWN_FRONT: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
