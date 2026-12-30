@@ -293,7 +293,7 @@ corpus.
 | Assemble | SLEIGH's assembler (`sleigh_assembler.cc`) plus a dialect layer (`config/dialects`) | x86 is x86asm |
 | Write console source | `Source/src/console_writer.cpp` and `config/platforms/<name>.json` (46) | WonderSwan, PS4, PS5, Xbox One also need a `Formats.Platforms` descriptor |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
-| Link x86 | x86link: OpenWatcom's `wlink` in the program | |
+| Link x86 | CodeBreaker's linker; x86link, OpenWatcom's `wlink` in the program, for what it does not know | |
 | Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it with `CB_OWN_FRONT=1` | Its instructions' bytes are x86asm's |
 | Make a project from its makefile | nmake (`codebreaker nmake`), called as Microsoft's NMAKE is | Runs our own compiler, assembler, linker and resource compiler without starting a program; everything else through the shell |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |
@@ -306,7 +306,7 @@ The commands `disassemble`, `assemble`, `compile`, `link` and `decompile` pick t
 An engine is built in when it runs inside `codebreaker.exe`, with no process of its own.
 
 - **x86asm** (NASM 3.02 with a MASM mode) replaced the NASM child process ([compiler tools](compiler-tools.md)).
-- **x86cc and x86link** replaced OpenWatcom's programs; `CB_WCC=exe` and `CB_WLINK=exe` start the real ones again.
+- **x86cc and x86link** replaced OpenWatcom's programs; `CB_WCC=exe` and `CB_WLINK=exe` start the real ones again. CodeBreaker's own linker has since taken x86link's place; `CB_WLINK=x86link` goes back to it.
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML, Visual C++ 1.52 and DOS programs. A run it cannot finish fails with its
   reason.
 - **The disassembler** replaced `capstone.dll` ([the disassembler](disassembler.md)).

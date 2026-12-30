@@ -13,7 +13,6 @@ void abandon_link();
 }
 #include "build/x86link/link/run_state.hpp"
 #include "build/link/linker.hpp"
-#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 
@@ -31,8 +30,8 @@ const owide::Tool& tool() {
 }  // namespace
 
 Run link(const std::vector<std::string>& args, const stdfs::path& folder, const Environment& environment) {
-    // (the linker of our own, build/link: not yet the usual one)
-    if (env::flag("CB_NEW_LINKER")) return linking::link(args, folder);
+    // Our own linker, build/link, unless x86link is asked for or the directives say something that only x86link knows.
+    if (owide::environment_value(environment, "CB_WLINK").value_or("") != "x86link" && linking::understands(args, folder)) return linking::link(args, folder);
     Environment variables = environment;
     // wlink.exe reads its system definitions from wlink.lnk beside itself (found through PATH: cmdline.c, FindPath); in
     // this program that file is OpenWatcom's, <WATCOM>/binnt64/wlink.lnk, named through WLINK_LNK unless the run names one

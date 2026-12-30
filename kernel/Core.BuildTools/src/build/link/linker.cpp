@@ -59,10 +59,14 @@ public:
         for (std::size_t i = 0; i < library.size(); ++i) modules.push_back(library.module(i));
     }
 
-    void go(const std::vector<std::string>& arguments) {
+    Plan planned(const std::vector<std::string>& arguments) {
         std::string text;
         for (const std::string& a : arguments) (text += a) += ' ';
-        Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
+        return read_directives(text, [&](const std::string& name) { return read(name); });
+    }
+
+    void go(const std::vector<std::string>& arguments) {
+        Plan plan = planned(arguments);
         const bool is_nt = plan.format == Format::Nt || plan.format == Format::NtLibrary;
         disabled_ = plan.disabled;
         complete(plan);
@@ -188,6 +192,16 @@ private:
 };
 
 }  // namespace
+
+bool understands(const std::vector<std::string>& arguments, const stdfs::path& folder) {
+    Run nothing;
+    try {
+        Link(nothing, folder).planned(arguments);
+    } catch (const Fault& f) {
+        return f.number() != fault::kNotSupported && f.number() != fault::kUnknownDirective;
+    }
+    return true;
+}
 
 Run link(const std::vector<std::string>& arguments, const stdfs::path& folder) {
     Run run;

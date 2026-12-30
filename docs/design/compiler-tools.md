@@ -10,13 +10,14 @@ This page says what each one is, where its source came from, how it is checked, 
 | Engine | Job | Proof | Biggest limit |
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
-| x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
+| CodeBreaker's linker | Link MZ, COM, NE, PE and LE | 20 of 20 module builds for Windows 95 are x86link's byte for byte, time stamps and the stub's text apart; with Microsoft's switches the files are those of LINK 5.60 and 2.50 | No program it linked was run in Windows 95 yet |
+| x86link | Link what CodeBreaker's linker does not know (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
 | masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | It does not link |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
-**Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
+**Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [CodeBreaker's linker](#codebreakers-linker) · [x86link](#x86link-openwatcoms-linker) ·
 [masm](#masm-the-assembler-for-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
 
 ## The engines
@@ -55,7 +56,7 @@ codebreaker link <wlink's arguments>
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
-programs instead.
+programs instead, and `CB_WLINK=x86link` links everything with x86link.
 
 ## x86asm: the assembler
 
@@ -101,10 +102,33 @@ that nothing uses.
 The Python scripts that once made the generated tables cannot run again (their NASM inputs are gone); they are kept at tag v3.0.0
 in `docs/history/x86asm-generators`.
 
-## x86link: the linker
+## CodeBreaker's linker
 
-`kernel/Core.BuildTools/src/build/x86link`. It replaced running `wlink.exe` for every caller (build driver, module builds, flat thunks,
-the lane kit, the VxD and DOS writers).
+`kernel/Core.BuildTools/src/build/link`. It links for every caller: WinCompiler's `cl` and `link`, the build driver, module builds, flat thunks, the lane
+kit, the VxD and DOS writers, `codebreaker link`. It reads `wlink`'s directives, OMF and COFF objects and libraries, and makes DOS `.exe`, `.com` and raw
+files, programs and DLLs for 16-bit Windows and for Windows NT and 95, and VxD drivers. With Microsoft's switches it does as LINK 5.60 (16 bits) and LINK 2.50 (32 bits) do.
+
+What a rebuilt module has that it had not with x86link:
+
+| Place | Difference |
+|---|---|
+| The DOS stub | Other words: `This is a library for Windows NT or 95.` in place of `This is a Windows NT dynamic link library` |
+| Imports, 32 bits | Sorted by name. x86link leaves two names as they came when one begins the other (`Sleep`, `SleepEx`) |
+| `.com` files | `DGROUP` stands where the addresses say, also when the group is a segment of its own |
+| VxD drivers from COFF objects | The headers are those of LINK 2.50; x86link's differ in 65 to 91 bytes |
+| Information for debuggers, 16 bits | One copy of each function that several objects have, and a `.DBG` file beside a `.com` |
+
+x86link still links these:
+
+- directives with a format or a `system` that CodeBreaker's linker does not make: OS/2, NetWare, ELF, Phar Lap, QNX, DOS extenders
+- directives with a word it does not know, as those of overlays, and Watcom's, DWARF's and HLL's information for debuggers
+- everything, with `CB_WLINK=x86link` (`link` then refuses `/NOE` and `/CP` for 16 bits)
+
+A `system` block that was changed in `wlink.lnk` counts only with x86link: CodeBreaker's linker has its own.
+
+## x86link: OpenWatcom's linker
+
+`kernel/Core.BuildTools/src/build/x86link`. It linked everything before CodeBreaker had its own.
 
 | Output | `system` or `format` | Inputs |
 |---|---|---|

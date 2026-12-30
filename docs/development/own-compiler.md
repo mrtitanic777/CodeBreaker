@@ -63,7 +63,7 @@ codebreaker rc --target i86 hello.rc hello.exe
 | Messages | In `cl`'s form and mostly with its numbers: `a.c(3) : error C2065: 'x' : undeclared identifier` |
 | Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. `implib` and `ml`: 0 or 1. `rc`: 0, or another number after an error. |
 
-It reads and writes files on the disk. The linker is the kernel's own, x86link; its messages are given in LINK's words.
+It reads and writes files on the disk. The linker is [CodeBreaker's own](../design/compiler-tools.md#codebreakers-linker); its messages are given in LINK's words.
 
 A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link`, `lib`, `implib`, `ml` or `rc`. Only the variables given with
 the call count there. Inside the kernel they are `compile_c`, `link_c`, `library_c` and `compile_resources` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`).
@@ -323,7 +323,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 |---|---|---|
 | Functions that keep the original's instructions, written in MASM's words | `own_assembler` of `subsystems/Toolchain`, over [x86asm](../design/compiler-tools.md#x86asm-the-assembler) | `codebreaker assemble PIECE.asm --target i86` |
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
-| The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
+| The program or DLL | [CodeBreaker's linker](../design/compiler-tools.md#codebreakers-linker) | `codebreaker link @m.lnk` |
 
 The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. No build needs anything of Open Watcom's folder (`CB_OPENWATCOM` may name an empty one): the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get our own, [masm](../design/compiler-tools.md#masm-the-assembler-for-files), which runs inside CodeBreaker. In 32 bits our routines are the arithmetic of 8-byte integers, the stack of large functions, exceptions of Windows and of C++, run-time types, and the mathematics (`pow`, `fmod`, `sin` and the others, with the results of Visual C++ 2.0's library); there are none for the thread's own variables.
 
@@ -347,7 +347,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
 | `rc` | The resource compiler. `preprocess`, `script_text`, `reader`: the script. `menu`, `dialog`, `images`, `version_info`, `data`: the statements. `resource_file`: `.res` files. `bind`: resources into a 16-bit program. `command_line`, `command`, `messages`: RC. |
-| `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
+| `link` | The linker ([compiler tools](../design/compiler-tools.md#codebreakers-linker)) |
 | `masm` | The assembler for files, for `.asm` sources and what the builds write ([compiler tools](../design/compiler-tools.md#masm-the-assembler-for-files)). `reader`: lines, macros, conditions. `expressions`, `directives`, `data`, `procedures`: the language. `instructions`: over [x86asm](../design/compiler-tools.md#x86asm-the-assembler)'s encoder. `object_file`: OMF. |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).

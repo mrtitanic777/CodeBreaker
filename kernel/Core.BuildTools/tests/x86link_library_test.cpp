@@ -83,7 +83,7 @@ CB_TEST("build.x86link_library.a_library_is_read_after_the_first_pass_is_given_b
     CB_CHECK(cb_wlink::page_table_outlives_pass1(cb::fs::to_text(folder / "many.lib")));
 
     for (const std::string option : {"", ",eliminate", ",likelink,unusedcomdats"}) {
-        const auto run = cb::build::tools::link({"format", "dos", "option", "quiet,nodefaultlibs" + option, "name", "t.exe", "file", "a.obj", "library", "many.lib"}, folder);
+        const auto run = cb::build::tools::link({"format", "dos", "option", "quiet,nodefaultlibs" + option, "name", "t.exe", "file", "a.obj", "library", "many.lib"}, folder, {{"CB_WLINK", "x86link"}});
         CB_CHECK_EQ(run.exit_code, 0);
         if (run.exit_code != 0) {
             std::cout << run.out << run.err;

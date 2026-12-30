@@ -108,7 +108,9 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
         }
     }
 
-    const Run run = link(c.args, root / "cwd", c.env);
+    auto environment = c.env;
+    environment["CB_WLINK"] = "x86link";       // (not our own linker: x86link has to be as wlink.exe)
+    const Run run = link(c.args, root / "cwd", environment);
 
     std::vector<std::string> why;
     if (run.exit_code != c.json.at("exit").get<int>()) why.push_back(std::format("exit {} (wlink.exe: {})", run.exit_code, c.json["exit"].get<int>()));
