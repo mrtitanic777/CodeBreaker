@@ -571,7 +571,24 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                     const bool is_shift = name == "shl" || name == "shr" || name == "sar" || name == "rol" || name == "ror" || name == "rcl" || name == "rcr" || name == "in" || name == "out";
                     if (!is_shift && (v.number >= most || v.number < -most)) throw Fault{2071, ""};
                 }
-                const bool is_long = (v.is_late || v.is_difference) && !settings_.is_for_builds;
+                bool is_long = (v.is_late || v.is_difference) && !settings_.is_for_builds;
+                if (name == "push" && pushed == 0) {
+                    // PUSH WORD PTR 5 and PUSH DWORD PTR 5 hold the whole number, not a byte of it.
+                    const std::uint32_t said = v.has_own_type && v.type != nullptr ? v.type->size : 0;
+                    if (said == 1) op.offset = static_cast<std::int8_t>(v.number);
+                    if (said == 2) op.offset = static_cast<std::int16_t>(v.number);
+                    if (said == 4) op.offset = static_cast<std::int32_t>(v.number);
+                    is_long |= said == 2 || said == 4;
+                    if (said == 2 || said == 4) pushed = said;
+                    // (in 16 bits a negative number is a word, 0FFFFFFFFh is -1, and 0FFFFh a word)
+                    if (said == 0 && !wide && !settings_.is_for_builds) {
+                        if (v.number < 0 || (v.number >= 0xFFFF8000LL && v.number <= 0xFFFFFFFFLL)) {
+                            op.offset = static_cast<std::int16_t>(v.number);
+                            pushed = 2;
+                        }
+                        is_long |= v.number >= 0xFF80 && v.number <= 0xFFFF;
+                    }
+                }
                 if (is_long) op.type |= opf::IMM_KNOWN | opf::UDWORD | opf::SDWORD;      // (no byte that would be made wide)
                 else set_size_known(op);
                 // ADD AX, 5 with the number in a byte, though that is no shorter than the form for AX alone
@@ -580,7 +597,7 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                 else if (v.has_own_type && v.type != nullptr) op.type |= size_flag(v.type->size) | opf::STRICT_;
                 if (name == "push") {
                     std::uint32_t width = pushed;
-                    if (width == 0 && !wide && (v.number > 0xFFFF || v.number < -0x8000) && cpu_ >= 3) width = 4;
+                    if (width == 0 && !wide && !v.has_own_type && (v.number > 0xFFFF || v.number < -0x8000) && cpu_ >= 3) width = 4;
                     if (width != 0) op.type |= size_flag(width);
                 }
             }
