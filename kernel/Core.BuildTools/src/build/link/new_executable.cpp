@@ -423,8 +423,9 @@ private:
             put_at(bytes, number, target.offset - static_cast<std::uint32_t>(number) - 2, 2);
             return number + 2;
         };
-        constexpr std::int64_t kReach = 0x7FF0;             // (measured: x86link leaves the few last places as they are)
-        if (std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
+        constexpr std::int64_t kReach = 0x7FF0;             // (measured: x86link leaves the few last places as they are; LINK makes all near)
+        if (!plan_.is_like_link && std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
+        if (plan_.is_like_link && what == kCallFar) return write({kNop, kPushCs, kCallNear}, 2), true;
         if (what == kCallFar) {
             if ((at.offset & 1) != 0) bytes[write({kPushCs, kCallNear, 0}, 1)] = kNop;
             else write({kPushCs, kDs, kCallNear}, 2);
@@ -434,7 +435,8 @@ private:
         }
         if (what == kJumpFar) {
             const std::size_t rest = write({kJumpNear, 0, 0}, 0);
-            put_at(bytes, rest, 0xC089, 2);                 // (mov ax, ax)
+            constexpr std::uint32_t kMoveAxToAx = 0xC089, kTwoNops = 0x9090;
+            put_at(bytes, rest, plan_.is_like_link ? kTwoNops : kMoveAxToAx, 2);
             return true;
         }
         return false;
