@@ -241,6 +241,10 @@ says which sources a program's objects need and compiles them.
 
 - What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
 - The first line of a source names what it gives, up to the colon. By that line it is found; a test compares it with the objects.
+- A program may have functions of its own by the library's names. The older names without an underscore (`open`, `read`, `strdup`), which standard C leaves to the program, are in
+  `source/old_names`, one in each file; they only pass on to `_open` and so on, and nothing in the library calls them. Each function of standard C has a file to itself, too, so that a program
+  may replace one and use the others.
+- Of the older names of variables, `environ` is only a macro in `stdlib.h`: a program that declares it without the header does not link.
 - Functions, variables and their layout have the names and forms of Microsoft's, so that an object links with either library.
 
 It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the tests, but for these:

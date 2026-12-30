@@ -1,5 +1,12 @@
 /* library.h -- what the library's own sources share. No program includes it.
-   The first line of every source names what it gives, up to the colon: _strcpy _strcat ... (build/c_library.cpp reads it). */
+   The first line of every source names what it gives, up to the colon (build/c_library.cpp reads it).
+
+   A program may have functions of its own by the names that are not the library's (open, read, strdup), and in practice also in
+   place of standard ones (its own malloc and free). So:
+   - A name of standard C has a source to itself, which calls no other standard function: what two of them need is a _lib_ function.
+   - A name without an underscore that is not in standard C has a source to itself in old_names, which only passes on. No other
+     source calls it.
+   - Memory that the program will give back with free comes from malloc, all other from _sys_allocate. */
 #ifndef LIBRARY_H
 #define LIBRARY_H
 
@@ -30,6 +37,12 @@ struct thread {
 };
 /* The first thread's; its errno and _doserrno are the variables by these names. */
 extern struct thread _lib_first_thread;
+
+/* A function for the end of the program, of one of the two kinds; the other is null. Not 0: it was taken. */
+int __cdecl _lib_at_end(function plain, int (__cdecl *with_result)(void));
+
+/* memmove. */
+void *__cdecl _lib_move(void *to, const void *from, size_t count);
 
 /* errno and _doserrno for an error of the system. */
 void __cdecl _lib_failed(int error);

@@ -38,9 +38,11 @@ std::vector<std::string> names_in_front(std::string_view text) {
 std::vector<Source> read_sources(const stdfs::path& system) {
     const stdfs::path root = folder() / "source";
     std::vector<Source> out;
-    for (const stdfs::path& place : {stdfs::path(), stdfs::path("system") / system})
-        for (const stdfs::path& file : fs::files_in(root / place))
-            if (file.extension() == ".c") out.push_back({(place / file.filename()).generic_string(), names_in_front(fs::read_text(file))});
+    for (const stdfs::path& file : fs::files_in(root, true)) {
+        const stdfs::path name = file.lexically_relative(root);
+        if (file.extension() != ".c" || (*name.begin() == "system" && name.parent_path() != stdfs::path("system") / system)) continue;
+        out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
+    }
     return out;
 }
 
@@ -86,7 +88,7 @@ std::set<std::string> missing(std::span<const Bytes> objects) {
     return wanted;
 }
 
-std::vector<Object> needed(const std::set<std::string>& symbols, System system) {
+std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system) {
     const std::vector<Source>& all = sources(system);
     std::map<std::string, std::size_t, std::less<>> source_of;
     for (std::size_t i = 0; i < all.size(); ++i)
@@ -95,9 +97,11 @@ std::vector<Object> needed(const std::set<std::string>& symbols, System system) 
     const stdfs::path root = shipped::on_disk(folder() / "source");
     const fs::ScopedTempDir place("cb-clib");
     std::vector<Object> out;
-    std::vector<Bytes> made;
+    std::vector<Bytes> made(program.begin(), program.end());
     std::set<std::size_t> taken;
-    for (std::set<std::string> wanted = symbols; !wanted.empty(); wanted = missing(made)) {
+    std::set<std::string> wanted = missing(made);
+    wanted.insert(also.begin(), also.end());
+    for (; !wanted.empty(); wanted = missing(made)) {
         std::vector<std::size_t> round;
         for (const std::string& name : wanted)
             if (const auto found = source_of.find(name); found != source_of.end() && taken.insert(found->second).second) round.push_back(found->second);

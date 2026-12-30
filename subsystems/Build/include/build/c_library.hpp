@@ -1,8 +1,6 @@
 // build/c_library.hpp -- WinCompiler's own C library (config/clib), for a program that brings none: its headers, its sources, and which of them a program needs.
 //
-//     auto wanted = c_library::missing(objects);
-//     wanted.insert("_mainCRTStartup");
-//     for (const c_library::Object& o : c_library::needed(wanted, c_library::System::Win32)) ...     // compiled, with all that these need themselves
+//     for (const c_library::Object& o : c_library::needed(objects, {"_mainCRTStartup"}, c_library::System::Win32)) ...     // compiled, with all that these need themselves
 #pragma once
 
 #include <cstdint>
@@ -28,9 +26,9 @@ struct File {
 };
 std::vector<File> headers();
 
-// A source of the library. Its first line says what it gives: "/* strlen strcpy: length and copies */".
+// A source of the library. Its first line says what it gives: "/* _strlwr _strupr: small and large letters */".
 struct Source {
-    std::string name;             // below config/clib/source: "string_copy.c", "system/win32/memory.c"
+    std::string name;             // below config/clib/source: "string/strlen.c", "system/win32/memory.c"
     std::vector<std::string> gives;
 };
 const std::vector<Source>& sources(System system);
@@ -42,8 +40,9 @@ struct Object {
     std::string source;
     Bytes bytes;
 };
-// The library's objects with these symbols, and all those that they need in turn, compiled now. A symbol that the library does not have is left out.
+// The library's objects that a program of these objects needs, and all those that they need in turn, compiled now. `also`: symbols that no object calls for (the
+// start). What the program has itself is not taken, and what the library does not have is left out.
 // Throws Error with the compiler's messages if a source does not compile.
-std::vector<Object> needed(const std::set<std::string>& symbols, System system);
+std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system);
 
 }  // namespace cb::build::c_library

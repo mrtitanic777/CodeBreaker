@@ -71,10 +71,8 @@ std::filesystem::path program(const std::string& name) {
     for (const char* header : {"show.h"}) fs::write_text(dir / header, fs::read_text(testing::data_path("build/testdata/c_library") / header));
     tool(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", name + ".c"}, dir);
     std::vector<Bytes> objects = {fs::read_file(dir / (name + ".obj"))};
-    std::set<std::string> wanted = c_library::missing(objects);
-    wanted.insert("_mainCRTStartup");
     Words line = {"/nologo", "/subsystem:console", "/nodefaultlib", "/out:" + name + ".exe", name + ".obj"};
-    for (const c_library::Object& object : c_library::needed(wanted, c_library::System::Win32)) {
+    for (const c_library::Object& object : c_library::needed(std::vector<Bytes>(objects), {"_mainCRTStartup"}, c_library::System::Win32)) {
         const std::string file = std::format("library{}.obj", objects.size());
         fs::write_file(dir / file, object.bytes);
         objects.push_back(object.bytes);
@@ -132,7 +130,7 @@ CB_TEST("c_library.each_source_names_what_it_gives", [] {
     for (const std::string& name : all) symbols.insert("_" + name);
     std::vector<Bytes> objects;
     std::set<std::string> alone;
-    for (const c_library::Object& object : c_library::needed(symbols, c_library::System::Win32)) objects.push_back(object.bytes);
+    for (const c_library::Object& object : c_library::needed({}, symbols, c_library::System::Win32)) objects.push_back(object.bytes);
     CB_CHECK_EQ(objects.size(), files.size());
     // What no object has and none of the names promises is Windows' (a function with its arguments' size), and the program's main.
     for (const std::string& name : c_library::missing(objects))
@@ -147,6 +145,48 @@ CB_TEST("c_library.each_source_names_what_it_gives", [] {
     objects.push_back(fs::read_file(dir / "names.obj"));
     for (const std::string& name : c_library::missing(objects))
         if (name != "_main" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "given");
+});
+
+// A program may have a function of its own by any name that standard C does not keep for itself, and in practice also in place of a standard one: its own
+// strdup, its own malloc. So such names stand alone in their objects, and nothing else of the library asks for the older names (config/clib/source/library.h).
+CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
+    if (!own_tools::available()) return;
+    static const std::set<std::string> kStandard = {
+        "abort", "abs", "acos", "asctime", "asin", "atan", "atan2", "atexit", "atof", "atoi", "atol", "bsearch", "calloc", "ceil", "clearerr", "clock", "cos", "cosh", "ctime",
+        "difftime", "div", "exit", "exp", "fabs", "fclose", "feof", "ferror", "fflush", "fgetc", "fgetpos", "fgets", "floor", "fmod", "fopen", "fprintf", "fputc", "fputs", "fread",
+        "free", "freopen", "frexp", "fscanf", "fseek", "fsetpos", "ftell", "fwrite", "getc", "getchar", "getenv", "gets", "gmtime", "isalnum", "isalpha", "iscntrl", "isdigit",
+        "isgraph", "islower", "isprint", "ispunct", "isspace", "isupper", "isxdigit", "labs", "ldexp", "ldiv", "localeconv", "localtime", "log", "log10", "longjmp", "malloc",
+        "mblen", "mbstowcs", "mbtowc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mktime", "modf", "perror", "pow", "printf", "putc", "putchar", "puts", "qsort", "raise",
+        "rand", "realloc", "remove", "rename", "rewind", "scanf", "setbuf", "setjmp", "setlocale", "setvbuf", "signal", "sin", "sinh", "sprintf", "sqrt", "srand", "sscanf",
+        "strcat", "strchr", "strcmp", "strcoll", "strcpy", "strcspn", "strerror", "strftime", "strlen", "strncat", "strncmp", "strncpy", "strpbrk", "strrchr", "strspn", "strstr",
+        "strtod", "strtok", "strtol", "strtoul", "strxfrm", "system", "tan", "tanh", "time", "tmpfile", "tmpnam", "tolower", "toupper", "ungetc", "va_arg", "vfprintf", "vprintf",
+        "vsprintf", "wcstombs", "wctomb"};
+    static const std::set<std::string> kSystems = {"main", "errno", "mainCRTStartup"};       // (what the start and the compiler agree on)
+    std::map<std::string, std::vector<std::string>> gives;
+    std::set<std::string> symbols;
+    for (const c_library::Source& source : c_library::sources(c_library::System::Win32)) {
+        gives[source.name] = source.gives;
+        for (const std::string& name : source.gives) symbols.insert("_" + name);
+        const bool is_old = source.name.starts_with("old_names/");
+        for (const std::string& name : source.gives) {
+            const bool has_place = name.starts_with('_') || kSystems.contains(name) || (is_old ? !kStandard.contains(name) : kStandard.contains(name));
+            if (!has_place) CB_CHECK_EQ(source.name, "the wrong place for " + name);
+            if (is_old || kStandard.contains(name)) CB_CHECK_EQ(source.gives.size(), 1u);
+        }
+    }
+    for (const c_library::Object& object : c_library::needed({}, symbols, c_library::System::Win32)) {
+        const bool is_plain = !gives[object.source][0].starts_with('_') && !kSystems.contains(gives[object.source][0]);
+        for (const std::string& symbol : c_library::missing(std::vector<Bytes>{object.bytes})) {
+            const std::string name = symbol.substr(1);
+            if (symbol.find('@') != std::string::npos || name.starts_with('_') || kSystems.contains(name)) continue;
+            if (is_plain || !kStandard.contains(name)) CB_CHECK_EQ(object.source, "asks for " + name);
+        }
+    }
+});
+
+CB_TEST("c_library.a_program_with_names_of_its_own_links_and_runs", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    CB_CHECK_EQ(output_of(program("own_names"), "own_names"), "exit 0\n 0 [copied< 0>] 1 1aabcdf 2 3 3 98mine 1 47\n");
 });
 
 // What these write was recorded with Microsoft's library of Visual C++ 2.0.

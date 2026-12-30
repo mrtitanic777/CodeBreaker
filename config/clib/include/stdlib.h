@@ -38,12 +38,15 @@ extern char **_environ;
 extern int _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
 extern unsigned int _osver, _winver, _winmajor, _winminor;
 
+extern char *_sys_errlist[];           /* the texts of strerror */
+extern int _sys_nerr;                   /* ... and how many */
+
 unsigned long *_LIB_CALL __doserrno(void);
 #define _doserrno (*__doserrno())       /* the system's own number for the last error */
 
 #if !__STDC__                           /* the older names */
 #define onexit_t _onexit_t
-#define onexit _onexit
+_onexit_t _LIB_CALL onexit(_onexit_t function);
 #define environ _environ
 #endif
 

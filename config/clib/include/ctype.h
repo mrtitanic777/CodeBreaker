@@ -24,6 +24,7 @@ int _LIB_CALL tolower(int c);
 
 /* ---- not in standard C */
 
+int _LIB_CALL _isctype(int c, int kinds);   /* is it of one of these kinds (below) */
 int _LIB_CALL _toupper(int c);          /* only for a small letter */
 int _LIB_CALL _tolower(int c);          /* only for a large one */
 int _LIB_CALL __isascii(int c);
