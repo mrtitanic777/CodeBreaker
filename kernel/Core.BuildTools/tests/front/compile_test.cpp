@@ -696,7 +696,10 @@ CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
     const auto made = [](const std::string& text) { return run({"/c", "a.c"}, {{"a.c", "typedef unsigned long long U8; unsigned long a, b; U8 w; unsigned long f(void) { return (unsigned long)(" + text + "); }"}}).exit_code == 0; };
     CB_CHECK(made("((U8)a * b & 0xffffffff) / 10"));
     CB_CHECK(made("w >> 7"));
-    for (const char* wrong : {"(U8)a * b / 10", "w / 3", "((U8)a + b) >> 1", "w < 5"}) CB_CHECK(!made(wrong));
+    CB_CHECK(made("((U8)a + b) >> 1"));
+    CB_CHECK(made("w < 5"));
+    // (multiplied and divided only with /G3)
+    for (const char* wrong : {"(U8)a * b / 10", "w / 3"}) CB_CHECK(!made(wrong));
 });
 
 CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_first_value", [] {
