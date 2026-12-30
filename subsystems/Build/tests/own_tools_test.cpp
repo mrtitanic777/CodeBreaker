@@ -117,3 +117,47 @@ CB_TEST("own_tools.a_program_links_without_microsofts_library", [] {
     CB_CHECK(missing.exit_code != 0);
     CB_CHECK(missing.out.find("nowhere") != std::string::npos && missing.out.find("CxxFrameHandler") == std::string::npos);
 });
+
+// A program for Windows needs no SDK: the headers are made from CodeBreaker's lists. A header the program brings itself is the one that counts.
+CB_TEST("own_tools.a_windows_program_needs_no_headers_of_microsofts", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("windows-headers");
+    fs::write_text(dir / "a.c", "#define STRICT\n#include <windows.h>\n#include <commctrl.h>\n"
+                                "typedef char is_40[sizeof(WNDCLASS) == 40 ? 1 : -1];\n"
+                                "LRESULT CALLBACK handler(HWND window, UINT message, WPARAM w, LPARAM l) {\n"
+                                "    PAINTSTRUCT paint;\n    HDC dc;\n"
+                                "    switch (message) {\n"
+                                "    case WM_PAINT:\n        dc = BeginPaint(window, &paint);\n        SetTextColor(dc, RGB(1, 2, 3));\n        EndPaint(window, &paint);\n        return 0;\n"
+                                "    case WM_SIZE: return ListView_SetItemCount(window, LOWORD(l)), 0;\n"
+                                "    }\n    return DefWindowProc(window, message, w, l);\n}\n"
+                                "ATOM add(HINSTANCE instance) {\n    WNDCLASS c;\n    ZeroMemory(&c, sizeof c);\n    c.lpfnWndProc = handler;\n    c.hInstance = instance;\n"
+                                "    c.hCursor = LoadCursor(NULL, IDC_ARROW);\n    c.lpszClassName = TEXT(\"A\");\n    return RegisterClass(&c);\n}\n");
+    const auto run = [&](const Words& words) { return own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, words, dir, {}); };
+    for (const Words& words : {Words{"/nologo", "/c", "/W3", "/WX", "a.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/DUNICODE", "a.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/Tpa.c"}}) {
+        const build::ToolOutcome made = run(words);
+        CB_CHECK_EQ(made.out, "a.c\n");
+        CB_CHECK_EQ(made.exit_code, 0);
+    }
+    fs::write_text(dir / "windows.h", "#error mine\n");
+    CB_CHECK(run({"/nologo", "/c", "/I.", "a.c"}).out.find("mine") != std::string::npos);
+    fs::write_text(dir / "b.c", "#include <nowhere.h>\n");
+    CB_CHECK(run({"/nologo", "/c", "b.c"}).out.find("C1083") != std::string::npos);
+});
+
+// No library of Microsoft's is given: the link gets the import libraries it asks for made from our list, and a library of the program's own goes first.
+CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [] {
+    if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
+    const std::filesystem::path dir = empty_folder("import-libraries");
+    fs::write_text(dir / "a.c", "#include <windows.h>\n"
+                                "void start(void) {\n    char text[20];\n    DWORD done;\n    int length = wsprintfA(text, \"%d left\\n\", lstrlenA(\"four\"));\n"
+                                "    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, length, &done, NULL);\n    ExitProcess(3);\n}\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/c", "/Zl", "a.c"}).exit_code, 0);
+    const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "a.obj", "kernel32.lib", "user32.lib"});
+    CB_CHECK_EQ(made.out, "");
+    CB_CHECK_EQ(made.exit_code, 0);
+    const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "a.exe")}, .cwd = dir});
+    CB_CHECK_EQ(ran.exit_code, 3u);
+    CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "4 left\n");
+    CB_CHECK(run(own_tools::Tool::Linker, {"/nologo", "/entry:start", "a.obj", "nowhere.lib"}).out.find("LNK1104") != std::string::npos);
+});
