@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/intmath.hpp"
 #include "core/text.hpp"
+#include "formats/omf.hpp"
 
 namespace cb::verify::gate16::contract16 {
 namespace {
@@ -584,6 +585,16 @@ struct MapSymbols {
     std::map<Place, std::string> at;   // (segment, offset) -> name; the later of two at one place wins
 };
 
+// Without the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_".
+std::string_view undecorated(std::string_view name) {
+    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
+                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
+        name = name.substr(0, at);
+    if (name.starts_with('_'))
+        name.remove_prefix(1);
+    return name;
+}
+
 // One line of the map: "ssss:oooo<non-space>*<spaces>name<spaces>", everything hex.
 std::optional<std::tuple<std::int64_t, std::uint32_t, std::string>> map_line(std::string_view line) {
     if (line.size() < 10 || line[4] != ':')
@@ -607,13 +618,7 @@ std::optional<std::tuple<std::int64_t, std::uint32_t, std::string>> map_line(std
             return std::nullopt;
         name = tokens[1];
     }
-    // the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_"
-    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
-                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
-        name = name.substr(0, at);
-    if (name.starts_with('_'))
-        name.remove_prefix(1);
-    return std::make_tuple(*segment, *offset, std::string(name));
+    return std::make_tuple(*segment, *offset, std::string(undecorated(name)));
 }
 
 MapSymbols read_map(std::string_view link_map) {
@@ -654,7 +659,7 @@ std::string list_text(const std::set<std::int64_t>& values) {
 }  // namespace
 
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
-                                              std::span<const std::string> names) {
+                                              std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths) {
     const DescribedFacts facts_o = parse_description(original.description);
     const DescribedFacts facts_u = parse_description(built.description);
     platforms::DecoderSet decoders;
@@ -731,7 +736,11 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
             const auto fn = original_fn.find(name);
             if (!wanted.contains(name) || fn == original_fn.end())
                 continue;
-            const std::size_t hi = k + 1 < list.size() ? list[k + 1].first : image.size();
+            // (not past its own object: what is linked behind it may have no name. SYSDETMG's 5:4866 was given the calls of a piece of the original's
+            // instructions that no function known holds, and "took off 14 bytes" after one of them)
+            const std::size_t next = k + 1 < list.size() ? list[k + 1].first : image.size();
+            const auto length = lengths.find(name);
+            const std::size_t hi = length == lengths.end() ? next : std::min(next, offset + length->second);
             const Extent& o = fn->second;
             const ByteView original_image = [&] {
                 const auto it = original.images.find(static_cast<unsigned>(o.segment));
@@ -805,6 +814,23 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
     return out;
 }
 
+std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder) {
+    std::map<std::string, std::size_t> out;
+    if (!std::filesystem::is_regular_file(folder / "m.lnk")) return out;
+    const std::string link = fs::read_text(folder / "m.lnk");
+    for (const std::string_view raw : text::lines(link)) {
+        const std::string_view line = text::trim(raw);
+        if (!line.starts_with("file ") || !line.ends_with(".obj")) continue;
+        const std::filesystem::path file = folder / std::string(line.substr(5));
+        if (!std::filesystem::is_regular_file(file)) continue;
+        const formats::omf::Object object = formats::omf::read(fs::read_file(file));
+        for (const formats::omf::Public& p : object.publics)
+            for (const formats::omf::SegDef& s : object.segdefs)
+                if (p.segment == s.name && p.offset < s.length) out.try_emplace(std::string(undecorated(p.name)), static_cast<std::size_t>(s.length - p.offset));
+    }
+    return out;
+}
+
 std::map<std::string, std::string> mismatches(const Describer& describe, const std::filesystem::path& original,
                                               const std::filesystem::path& folder, const std::filesystem::path& image,
                                               std::span<const std::string> names) {
@@ -813,7 +839,7 @@ std::map<std::string, std::string> mismatches(const Describer& describe, const s
     const std::filesystem::path map = folder / "m.map";
     if (!std::filesystem::is_regular_file(map))
         return {};
-    return mismatches(o, u, fs::read_text(map), names);
+    return mismatches(o, u, fs::read_text(map), names, lengths_in_objects(folder));
 }
 
 }  // namespace cb::verify::gate16::contract16
