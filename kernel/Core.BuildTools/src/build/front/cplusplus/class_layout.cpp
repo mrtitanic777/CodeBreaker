@@ -122,7 +122,7 @@ bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& b
     if (function.special == SpecialMember::Conversion && a.result != b.result) return false;
     return function.name == base.name && function.op == base.op && a.parameters == b.parameters &&
            a.variadic == b.variadic && a.of_this.is_const == b.of_this.is_const &&
-           a.of_this.is_volatile == b.of_this.is_volatile;
+           a.of_this.is_volatile == b.of_this.is_volatile && function.is_for_far == base.is_for_far;
 }
 
 namespace {

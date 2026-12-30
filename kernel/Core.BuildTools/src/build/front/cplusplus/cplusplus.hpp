@@ -153,6 +153,7 @@ private:
     Initializer* first_value(Parser& p, Expression* e);
     bool read_first_value(Parser& p, VariableDeclaration* v); // false: the parser of C reads it
     void set_first_value(Parser& p, VariableDeclaration* v, Expression* e);
+    void reaches_parts(Parser& p, const FunctionDeclaration& destructor);
     void uses_destructor(Parser& p, QualifiedType type, Position at);
     Expression* wrong(Parser& p, Position at, int number, const std::string& text);
 

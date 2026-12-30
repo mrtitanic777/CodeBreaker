@@ -11,6 +11,8 @@ namespace cb::build::front::cplusplus {
 
 namespace {
 
+constexpr std::uint32_t kHugeHead = 6; // so many bytes stand before huge things that have a destructor
+
 bool is_object(const Expression* e) {
     return e->type->is_class() && !e->is_lvalue;
 }
@@ -702,7 +704,7 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
             // (a fixed distance, which the function takes off again, wherever a virtual base may really be)
             self = c_.plus(object, this_offset(*f));
         }
-        self = c_.pointer(self, c_.pointer_to(f->of->type));
+        self = c_.pointer(self, c_.pointer_like(self, f->of->type));
     } else if (auto* const p = as<MemberOfPointerExpression>(e->function)) {
         const auto& type = *static_cast<const MemberPointerType*>(p->pointer->type.type);
         const auto& function = *static_cast<const FunctionType*>(type.to.type);
@@ -710,7 +712,8 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
         h = header_of(function, &c, SpecialMember::None);
         const Again it = c_.once(p->through_pointer ? value(p->object) : c_.address(place(p->object)), first);
         const std::vector<Again> words = words_of_value(p->pointer, type, first);
-        self = c_.pointer(place_of_member(it, type, words), c_.pointer_to(c.type));
+        self = place_of_member(it, type, words);
+        self = c_.pointer(self, c_.pointer_like(self, c.type));
         target = c_.pointer(words[0](), c_.pointer_to(unit_.types.function(*h.type)));
     } else if (auto* const r = as<ReferenceExpression>(e->function);
                r != nullptr && r->declaration->kind == DeclarationKind::Function) {
@@ -754,7 +757,67 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
 
 // ---- new and delete
 
+// Things that are huge: operator new takes their number and the size of one. When they have a destructor, as many more
+// as hold six bytes stand before them; in these there are, last, how many things there are (a long) and before it how
+// far the memory begins before that word.
+Expression* Lowering::made_new_huge(NewExpression* e) {
+    const Type *const pointer = e->type.type, *const number = c_.basic(TypeKind::Long);
+    QualifiedType element = e->made;
+    std::uint32_t inside = 1;
+    while (const auto* const a = as<ArrayType>(element.type)) {
+        inside *= a->count.value_or(1);
+        element = a->element;
+    }
+    const std::uint32_t size = unit_.types.size_of(element);
+    const std::uint32_t more = e->count != nullptr && has_destructor(element) ? (kHugeHead + size - 1) / size : 0;
+    const std::uint32_t before = more * size;
+    Expression* first = nullptr;
+    Expression* things = e->count != nullptr ? value(e->count) : c_.number(1, number);
+    things = c_.pointer(things, number);
+    if (inside != 1) things = c_.binary(BinaryOperator::Multiply, things, c_.number(inside, number), number);
+    const Again count = c_.once(things, first);
+    e->allocate = &for_memory_of(e->made, *e->allocate);
+    need(*e->allocate);
+    const Header h = header_of(*e->allocate);
+    const auto& types = h.type->parameters;
+    Expression* const all =
+        more != 0 ? c_.binary(BinaryOperator::Add, count(), c_.number(more, number), number) : count();
+    std::vector<Expression*> arguments{c_.pointer(all, types[0].type), c_.number(size, types[1].type)};
+    Expression* const memory = c_.pointer(
+        c_.call(e->allocate, arranged(h, nullptr, nullptr, std::move(arguments)), h.type->result.type), pointer);
+    if (e->value == nullptr && more == 0) return c_.comma(first, memory);
+
+    VariableDeclaration* const p = c_.temporary(pointer);
+    const Again start = [this, p] { return c_.load(c_.name(p)); };
+    const Again where = [this, start, before, pointer] { return c_.pointer(c_.plus(start(), before), pointer); };
+    Expression* made = nullptr;
+    ++conditional_;
+    if (more != 0) {
+        const std::uint32_t head = before - kHugeHead;
+        made = c_.comma(c_.assign(c_.part(start(), head, c_.word()), c_.number(head)),
+                        c_.assign(c_.part(start(), before - 4, number), count()));
+    }
+    if (auto* const c = as<ConstructExpression>(e->value); c != nullptr && e->count != nullptr) {
+        FunctionDeclaration* one = c->constructor;
+        if (one != nullptr && !is_trivial(*one)) {
+            if (!one->function_type()->parameters.empty() || !one->of->virtual_bases.empty())
+                one = closure(*one, false);
+            made = c_.comma(made, all_elements(Iterator::Construct, where(), element, count(), one, nullptr));
+        }
+    } else if (e->value != nullptr) {
+        Expression* const one = put(where, e->made.type, e->value);
+        if (one != nullptr) made = c_.comma(made, one->type->is_class() ? c_.comma(one, c_.nothing()) : one);
+    }
+    --conditional_;
+    if (made == nullptr) return c_.comma(first, memory);
+    Expression* const got = c_.comma(c_.comma(first, c_.assign(c_.name(p), memory)), start());
+    return c_.choose(got, c_.comma(made, where()), c_.pointer(c_.number(0), pointer), pointer);
+}
+
 Expression* Lowering::made_new(NewExpression* e) {
+    if (unit_.target.is_16() && e->allocate->of == nullptr && e->allocate->function_type()->parameters.size() == 1 &&
+        memory_distance(e->made) == Distance::Huge)
+        return made_new_huge(e);
     const Type* const pointer = e->type.type;
     const std::uint32_t size = unit_.types.size_of(e->made);
     const Type* const size_type = unit_.types.size_type();
@@ -845,7 +908,7 @@ Expression* Lowering::destroyed_by_table(const FunctionDeclaration& destructor, 
     const bool self_last = unit_.target.is_16();
     FunctionType type;
     type.result = c_.pointer_to(c_.basic(TypeKind::Void));
-    const Type *const self = c_.pointer_to(destructor.of->type), *const number = c_.basic(TypeKind::UnsignedInt);
+    const Type *const self = self_type(destructor), *const number = c_.basic(TypeKind::UnsignedInt);
     type.parameters = self_last ? std::vector<QualifiedType>{number, self} : std::vector<QualifiedType>{self, number};
     type.convention = self_last ? Convention::Pascal : Convention::Thiscall;
     type.distance = destructor.function_type()->distance;
@@ -870,6 +933,25 @@ Expression* Lowering::deleted(DeleteExpression* e) {
         return c_.call(e->release, std::move(arguments), nothing);
     };
     if (e->destructor == nullptr) return give_back(pointer);
+    if (unit_.target.is_16() && memory_distance(thing) == Distance::Huge) {
+        // The one or all of them are destroyed here, and the memory given back from where it begins.
+        Expression* before = nullptr;
+        const Again p = c_.once(pointer, before);
+        if (!e->is_array) {
+            const Again object = [this, p, e, c] { return at_place(p, *c, this_place(*e->destructor)); };
+            Expression* const gone =
+                e->destructor->is_virtual ? destroyed_by_table(*e->destructor, object, 0) : destroy(p, c->type);
+            return c_.comma(before, c_.when(p(), c_.comma(gone, give_back(p()))));
+        }
+        const Type* const number = c_.basic(TypeKind::Long);
+        Expression* const all = all_elements(Iterator::Destroy, p(), c->type, c_.load(c_.part(p(), -4, number)),
+                                             destructor_of_whole(*c), nullptr);
+        Expression* const head = c_.load(c_.part(p(), -static_cast<std::int64_t>(kHugeHead), c_.word()));
+        Expression* const back =
+            c_.binary(BinaryOperator::Subtract, c_.number(-static_cast<std::int64_t>(kHugeHead)), head);
+        return c_.comma(before,
+                        c_.when(p(), c_.comma(all, give_back(c_.pointer(c_.plus(p(), back), pointer->type.type)))));
+    }
     // The object's own function destroys it and gives its memory back: 1, of several objects 3.
     Expression* first = nullptr;
     const Again it = c_.once(pointer, first);

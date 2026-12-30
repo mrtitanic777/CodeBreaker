@@ -166,6 +166,7 @@ struct FunctionDeclaration : ValueDeclaration {
     bool is_static_member = false;
     bool is_virtual = false;
     bool is_pure = false;                   // = 0
+    bool is_for_far = false;                // 16 bits: its `this` is far or huge; it stands beside the one for near ones
     bool is_explicit = false;
     int vtable_slot = -1;                   // its place in the table of the class that declared it first
     FunctionDeclaration* overrides = nullptr;

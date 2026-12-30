@@ -594,14 +594,33 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     // (without a result's type it is an int, and Microsoft's compilers say nothing)
     const QualifiedType whole(unit_.types.function(type));
 
+    // (in 16 bits a function for far objects and one for near ones are two)
+    const bool is_for_far =
+        unit_.target.is_16() && of != nullptr &&
+        unit_.target.of_data(type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance) !=
+            Distance::Near;
+
+    // (nor is an operator new that gives far memory the one that gives near memory)
+    const auto makes_elsewhere = [&](const FunctionDeclaration& f) {
+        if (!unit_.target.is_16() || of != nullptr || f.of != nullptr || d.op != Operator::New || f.op != d.op)
+            return false;
+        const auto there = [&](const FunctionType& one) {
+            const auto* const memory = as<PointerType>(one.result.type);
+            return memory != nullptr ? unit_.target.of_data(memory->to.qualifiers.distance) : Distance::Default;
+        };
+        return there(type) != there(*f.function_type());
+    };
+
     // The one it is, when it was declared before.
     const auto goes_with = [&](const FunctionDeclaration& f) {
         const FunctionType& other = *f.function_type();
         if (f.special != d.special || f.op != d.op || f.is_implicit) return false;
         if (linkage_ == Linkage::C && f.linkage == Linkage::C && of == nullptr) return true;
         if (d.special == SpecialMember::Conversion && !means.same(type.result, other.result, true)) return false;
-        const bool same_this = f.is_static_member || (type.of_this.is_const == other.of_this.is_const &&
-                                                      type.of_this.is_volatile == other.of_this.is_volatile);
+        if (makes_elsewhere(f)) return false;
+        const bool same_this =
+            f.is_static_member || (type.of_this.is_const == other.of_this.is_const &&
+                                   type.of_this.is_volatile == other.of_this.is_volatile && is_for_far == f.is_for_far);
         return same_this && type.variadic == other.variadic &&
                std::ranges::equal(type.parameters, other.parameters,
                                   [&](QualifiedType a, QualifiedType b) { return means.same(a, b); });
@@ -650,6 +669,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         f->of = of;
         f->special = d.special;
         f->op = d.op;
+        f->is_for_far = is_for_far;
         const bool is_main = of == nullptr && d.name != nullptr && *d.name == "main" && p.scope()->outer() == nullptr;
         f->linkage = of != nullptr ? Linkage::Cpp : is_main ? Linkage::C : linkage_;
         f->parameters = d.parameters;
@@ -673,9 +693,12 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
                     "'" + name_of(*f) +
                         "' : cannot overload static and non-static member functions with the same parameter types");
         }
+        const bool is_for_other_memory = std::ranges::any_of(functions_of(known), [&](const FunctionDeclaration* one) {
+            return makes_elsewhere(*one) && one->function_type()->parameters == type.parameters;
+        });
         if (as<ClassDeclaration>(known) != nullptr && known->name == d.name)
             scope->add(f);
-        else
+        else if (!is_for_other_memory) // (which one `new` calls the thing decides, not its name)
             add_function(unit_.arena, *scope, f);
         if (is_member_here) of->in_order.push_back(f);
         if (of == nullptr && p.scope() != scope && p.scope()->kind() != ScopeKind::Class) p.scope()->add(f);
