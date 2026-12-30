@@ -465,6 +465,9 @@ bool FlowInfo::comesBack(const Address &curaddr,const PcodeOp *ret) const
   const Address next( curaddr + 1 );
   if (next < curaddr || !(next < eaddr)) return false;
   if (data.getScopeLocal()->getParent()->queryFunction(next) != (Funcdata *)0) return false;
+  // (a 32- or 64-bit compiler begins functions at multiples of 16, and one byte can be all the filler: the next one, the library's and so not
+  // told to the engine, was read as the rest of this one)
+  if (glb->loader->getArchType().compare(0,9,"x86:LE:16") != 0 && (next.getOffset() & 15) == 0) return false;
   uint1 bytes[2] = { 0, 0 };
   try {
     glb->loader->loadFill(bytes,1,curaddr);

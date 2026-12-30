@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25688,
-      "publicHeaderLines": 8483,
+      "lines": 25689,
+      "publicHeaderLines": 8484,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1190,7 +1190,7 @@
       "exports": [],
       "linked": true,
       "files": 103,
-      "lines": 36538,
+      "lines": 36543,
       "publicHeaderLines": 2827,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 44212,
-      "publicHeaderLines": 4060,
+      "lines": 44232,
+      "publicHeaderLines": 4062,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 3654
+      "largestFileLines": 3659
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31588,
+      "lines": 31601,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1659859,
+    "lines": 1659898,
     "exports": 114
   }
 }
