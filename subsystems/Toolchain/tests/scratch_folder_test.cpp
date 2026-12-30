@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/file_lock.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/sys.hpp"

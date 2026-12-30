@@ -1,12 +1,17 @@
 #include "toolchain/scratch_folder.hpp"
 
+#include <atomic>
 #include <chrono>
+#include <exception>
 #include <functional>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "core/error.hpp"
+#include "core/file_lock.hpp"
 #include "core/fs.hpp"
 
 namespace cb::toolchain {
@@ -40,34 +45,62 @@ void clear(const stdfs::path& folder, const std::function<bool()>& goes_on) {
 
 }  // namespace
 
+// What the thread that clears works with. It is the thread's as much as the folder's, for nobody may join that thread: this code is in a DLL too
+// (cbsdk.dll), whose variables end under the loader's lock. A thread needs that lock to end, it may be the very one that unloads the DLL, and when a
+// process ends it is killed without a word. So the folder waits for the work alone, and not for ever.
+struct ScratchFolder::Clearing {
+    stdfs::path parent;
+    int number;                                 // of the program's own folder
+    std::optional<file_lock::FileLock> lock;    // that folder's: held until both are through
+    std::atomic<bool> stopped = false, is_done = false;
+
+    Clearing(stdfs::path p, int n, file_lock::FileLock l) : parent(std::move(p)), number(n), lock(std::move(l)) {}
+
+    void run() const;
+    void wait(std::chrono::steady_clock::duration at_most) const {
+        const auto start = std::chrono::steady_clock::now();
+        while (!is_done && std::chrono::steady_clock::now() - start < at_most) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+};
+
 ScratchFolder::ScratchFolder(stdfs::path parent, bool keeps) : parent_(std::move(parent)), keeps_(keeps) {
-    for (int n = 1; n <= kMost && !lock_; ++n) {
+    for (int n = 1; n <= kMost && !clearing_; ++n) {
         const stdfs::path folder = numbered(parent_, n);
         if (!keeps_ && is_there(mark_of(folder))) continue;
         std::optional<file_lock::FileLock> lock = file_lock::try_acquire(lock_of(folder));
         if (!lock || (!keeps_ && is_there(mark_of(folder)))) continue;      // (marked by the one that held it until now)
-        lock_ = std::move(lock);
-        number_ = n;
+        clearing_ = std::make_shared<Clearing>(parent_, n, std::move(*lock));
         folder_ = folder;
     }
-    if (!lock_) {
+    if (!clearing_) {
         folder_ = parent_ / "bodyverify-shared";        // (none of the numbered ones: their holders delete those when they end)
         return;
     }
-    if (fs::is_link(parent_)) return;
+    if (fs::is_link(parent_)) {
+        clearing_->is_done = true;
+        return;
+    }
     if (!is_there(mark_of(folder_))) put_aside();
     if (keeps_) fs::write_text(mark_of(folder_), "CB_BUILD_FILES kept these files. No program uses or empties this folder until it is deleted.\n");
-    clearing_ = std::jthread([this](const std::stop_token& stop) { clear_leftovers(stop); });
+    std::thread([work = clearing_] {
+        try {
+            work->run();
+        } catch (const std::exception&) {   // (what is left there waits for the next program)
+        }
+        work->is_done = true;
+    }).detach();
 }
 
 ScratchFolder::~ScratchFolder() {
-    clearing_.request_stop();
-    if (clearing_.joinable()) clearing_.join();
-    if (lock_ && !keeps_ && !fs::is_link(parent_)) clear(folder_, [] { return true; });
+    if (!clearing_) return;
+    clearing_->stopped = true;
+    clearing_->wait(std::chrono::seconds(1));   // (it stops after the file it is at)
+    if (!keeps_ && !fs::is_link(parent_)) clear(folder_, [] { return true; });
+    if (clearing_->is_done) clearing_->lock.reset();        // (else the thread lets go of it)
 }
 
 void ScratchFolder::finish_clearing() {
-    if (clearing_.joinable()) clearing_.join();
+    if (clearing_) clearing_->wait(std::chrono::hours(24));
 }
 
 // A new name takes no time, however much is in the folder.
@@ -87,15 +120,15 @@ void ScratchFolder::put_aside() const {
     clear(folder_, [end] { return std::chrono::steady_clock::now() < end; });
 }
 
-void ScratchFolder::clear_leftovers(const std::stop_token& stop) const {
-    const auto goes_on = [&stop] { return !stop.stop_requested(); };
-    clear(aside_of(folder_), goes_on);
+void ScratchFolder::Clearing::run() const {
+    const auto goes_on = [this] { return !stopped; };
+    clear(aside_of(numbered(parent, number)), goes_on);
     for (int n = 1; n <= kMost && goes_on(); ++n) {
-        const stdfs::path folder = numbered(parent_, n);
-        if (n == number_ || (!is_there(folder) && !is_there(aside_of(folder)))) continue;
+        const stdfs::path folder = numbered(parent, n);
+        if (n == number || (!is_there(folder) && !is_there(aside_of(folder)))) continue;
         try {
-            const std::optional<file_lock::FileLock> lock = file_lock::try_acquire(lock_of(folder));
-            if (!lock) continue;
+            const std::optional<file_lock::FileLock> theirs = file_lock::try_acquire(lock_of(folder));
+            if (!theirs) continue;
             if (!is_there(mark_of(folder))) clear(folder, goes_on);
             clear(aside_of(folder), goes_on);
         } catch (const Error&) {   // (its lock file cannot be opened: not ours to clear)

@@ -6,10 +6,7 @@
 #pragma once
 
 #include <filesystem>
-#include <optional>
-#include <thread>
-
-#include "core/file_lock.hpp"
+#include <memory>
 
 namespace cb::toolchain {
 
@@ -26,14 +23,13 @@ public:
     void finish_clearing();
 
 private:
+    struct Clearing;
+
     void put_aside() const;
-    void clear_leftovers(const std::stop_token& stop) const;
 
     std::filesystem::path parent_, folder_;
-    std::optional<file_lock::FileLock> lock_;   // none: every folder is taken, and this one is not the program's own
-    int number_ = 0;
     bool keeps_ = false;
-    std::jthread clearing_;
+    std::shared_ptr<Clearing> clearing_;        // none: every folder is taken, and this one is not the program's own
 };
 
 }  // namespace cb::toolchain
