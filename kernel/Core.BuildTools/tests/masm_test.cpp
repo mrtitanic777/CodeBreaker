@@ -210,6 +210,23 @@ CB_TEST("build_tools.the_assembler_says_errors_as_ml_does", [] {
     CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
 });
 
+// /FPi: each instruction of the coprocessor has a name of the emulator's library in a place to be filled in; those that do not wait have none.
+CB_TEST("build_tools.the_assembler_marks_what_the_emulator_does_as_ml_does", [] {
+    const Folder folder("emulator");
+    fs::write_text(folder.at / "t.asm", "        .286\n        .model  small\n        .code\n        fld1\n        fld     qword ptr cs:[bx]\n        fwait\n        fninit\n"
+                                        "        option  noemulator\n        fld1\n        end\n");
+    CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "/FPi", "t.asm"}, folder.at).exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const std::string object(bytes.begin(), bytes.end());
+    CB_CHECK_EQ(code_of(object), "9BD9E89B2EDD07909BDBE3D9E8");
+    int marks = 0;
+    for (const Record& r : records_of(object)) {
+        if (r.kind == 0x8C) CB_CHECK(r.bytes.find("FIDRQQ") != std::string_view::npos);
+        if (r.kind == 0x9C) marks += static_cast<int>(r.bytes.size() / 4);
+    }
+    CB_CHECK_EQ(marks, 4);
+});
+
 // The distance of two places is written as wide as the instruction, a number that is known as short as it goes.
 CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] {
     const Folder folder("widths");
