@@ -113,4 +113,6 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
 
 Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_librarian(arguments, machine_of(bits), host_in(folder, {}))); }
 
+Run import_library_c(const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_import_librarian16(arguments, host_in(folder, {}))); }
+
 }  // namespace cb::build::tools

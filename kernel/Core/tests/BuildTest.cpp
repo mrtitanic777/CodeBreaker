@@ -174,6 +174,8 @@ void TestOwnLinkerAndLibrarian() {
     const auto tool = [&](uint32_t which, const std::vector<const char*>& arguments) { return Run(folder, arguments, [which](CbToolRun& run) { return BdRunOwnTool(which, &run); }); };
     EXPECT(tool(CB_LIBRARIAN_OWN_32, {"/out:a.lib", "a.obj"}).exitCode == 0 && !folder.Read("a.lib").empty());
     EXPECT(tool(CB_LINKER_OWN_32, {"/entry:start", "/subsystem:console", "/out:b.exe", "b.obj", "a.lib"}).exitCode == 0 && !folder.Read("b.exe").empty());
+    folder.Write("d.def", "LIBRARY D\nEXPORTS\n twice @2\n");
+    EXPECT(tool(CB_IMPORT_LIBRARIAN_OWN_16, {"d.lib", "d.def"}).exitCode == 0 && folder.Read("d.lib").find("twice") != std::string::npos);
     const Said missing = tool(CB_LINKER_OWN_32, {"none.obj"});
     EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 9 && missing.output.find("LNK1104") != std::string::npos);
     EXPECT(tool(1, {"none.obj"}).status == CB_STATUS_INVALID_PARAMETER);
