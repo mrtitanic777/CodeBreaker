@@ -293,7 +293,7 @@ corpus.
 | Assemble | SLEIGH's assembler (`sleigh_assembler.cc`) plus a dialect layer (`config/dialects`) | x86 is x86asm |
 | Write console source | `Source/src/console_writer.cpp` and `config/platforms/<name>.json` (46) | WonderSwan, PS4, PS5, Xbox One also need a `Formats.Platforms` descriptor |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
-| Link x86 | CodeBreaker's linker; x86link, OpenWatcom's `wlink` in the program, for what it does not know | |
+| Link x86 | CodeBreaker's linker; x86link, OpenWatcom's `wlink` in the program, with `CB_WLINK=x86link` | |
 | Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it with `CB_OWN_FRONT=1` | Its instructions' bytes are x86asm's |
 | Make a project from its makefile | nmake (`codebreaker nmake`), called as Microsoft's NMAKE is | Runs our own compiler, assembler, linker and resource compiler without starting a program; everything else through the shell |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |

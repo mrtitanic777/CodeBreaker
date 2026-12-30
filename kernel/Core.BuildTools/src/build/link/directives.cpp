@@ -141,6 +141,7 @@ private:
             {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
+            {{"begin", 2}, &Directives::overlays}, {{"autosection", 5}, &Directives::overlays}, {{"vector", 1}, &Directives::overlays},
         };
         return kAll;
     }
@@ -165,7 +166,7 @@ private:
             if (plan_.format == Format::Windows && takes({"memory", 3})) plan_.runs_in_protected_mode = true;
             if (plan_.format == Format::Windows && takes({"font", 1})) plan_.is_font = true;
         } else {
-            throw Fault(fault::kNotSupported, "this linker does not know the format " + said);
+            not_made(said);
         }
     }
     void format_nt() {
@@ -179,6 +180,19 @@ private:
             else if (!takes({"initglobal", 5}) && !takes({"termglobal", 5})) break;
         }
     }
+    // Formats and systems that Open Watcom's linker knows and this one does not make.
+    [[noreturn]] static void not_made(const std::string& said) {
+        static constexpr std::pair<std::string_view, std::string_view> kOthers[] = {
+            {"os2", "make OS/2 programs"}, {"nov", "make NetWare modules"}, {"netware", "make NetWare modules"}, {"elf", "make ELF programs"}, {"linux", "make ELF programs"},
+            {"phar", "make programs for Phar Lap's extender"}, {"qnx", "make QNX programs"}, {"dos16m", "make DOS/16M programs"}, {"rdos", "make RDOS programs"}, {"raw", "make Intel HEX files"},
+        };
+        std::string word = said;
+        std::ranges::transform(word, word.begin(), lower);
+        const auto other = std::ranges::find_if(kOthers, [&](const auto& o) { return word.starts_with(o.first); });
+        const std::string what = other != std::end(kOthers) ? std::string(other->second) : "know " + said;
+        throw Fault(fault::kNotSupported, "CodeBreaker's linker does not " + what + ". It makes programs for DOS, 16-bit Windows, Windows NT and 95, and VxD drivers");
+    }
+    void overlays() { throw Fault(fault::kNotSupported, "CodeBreaker's linker does not make overlays"); }
     // The short names of what is linked most.
     void system() {
         struct System {
@@ -192,10 +206,13 @@ private:
             {"win_vxd", "format windows vxd"},
             {"windows", "option nocaseexact, stack=8k, heapsize=1k, osname='Windows 16-bit' format windows"},
             {"dos", "format dos"},
+            {"com", "format dos com"},
+            {"win32", "runtime windows=4.0 format windows nt"},
+            {"rawbin", "format raw bin"},
         };
         const std::string said = word();
         const auto found = std::ranges::find_if(kAll, [&](const System& s) { return is(said, {s.name, s.name.size()}); });
-        if (found == std::end(kAll)) throw Fault(fault::kNotSupported, "this linker does not know the system " + said);
+        if (found == std::end(kAll)) not_made(said);
         text_.insert(at_, std::string(" ") += found->directives);       // (what follows may say more of the format)
     }
     void name() { plan_.output = word(); }
@@ -307,7 +324,7 @@ private:
         if (takes('=')) plan_.subsystem_version = version_number();
     }
     void debug() {
-        if (!takes({"codeview", 2})) throw Fault(fault::kNotSupported, "this linker does not know the kind of information for debuggers");
+        if (!takes({"codeview", 2})) throw Fault(fault::kNotSupported, "CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all");
         takes({"all", 3});
         plan_.has_code_view = true;
     }
