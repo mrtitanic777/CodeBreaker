@@ -478,7 +478,7 @@ CB_TEST("verify.win32.what_is_called_in_place_of_a_wrong_function_finds_nothing_
     cb::jobs::TokenWriter handed;
     handed.integer(0).integer(0).integer(static_cast<std::int64_t>(functions.size()));
     for (const std::uint32_t f : functions)
-        handed.text(std::format("f_{:x}", f)).text(std::format("{:x}", f)).integer(f == called ? 0x12345678 : f).text(cb::fs::to_text(rebuilt)).integer(f).integer(f == called ? 1 : 0).integer(0);
+        handed.text(std::format("f_{:x}", f)).text(std::format("{:x}", f)).integer(f == called ? 0x12345678 : f).text(cb::fs::to_text(rebuilt)).integer(f).integer(f == called ? 1 : 0).integer(f == called ? Win32Lane::kInEcx : 0).integer(0);
     cb::verify::lanes::Built made;
     made.handed = handed.str();
     const Win32Lane lane(Win32Lane::Services{.lifters = nullptr});
@@ -495,6 +495,130 @@ CB_TEST("verify.win32.what_is_called_in_place_of_a_wrong_function_finds_nothing_
     CB_CHECK_EQ(start + 15 + word(code, 11), 0x12345678u);
 });
 
+// ... and with its arguments, whichever registers its declaration says they are in.
+CB_TEST("verify.win32.registers_that_hold_arguments", [] {
+    const std::string_view header =
+        "int4 sub_1(int4 in_edx);\n#pragma aux sub_1 \"_*\" parm routine [edx] value [eax] modify exact [eax ecx edx];\n"
+        "int4 __cdecl sub_2();\n#pragma aux sub_2 \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n"
+        "int4 sub_3(int4 in_eax,int4 in_edx,int4 a1);\n#pragma aux sub_3 \"_*\" parm routine [eax] [edx] value [ecx] modify exact [eax ecx edx];\n"
+        "int4 sub_4(int4 self,int4 a1);\n#pragma aux sub_4 \"_*\" parm routine [ecx] [edx] value [eax] modify [eax ecx edx];\n"
+        "int4 sub_5(int4 self,int4 a1);\n#pragma aux sub_5 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"
+        "int4 sub_6(int4 in_esi);\n#pragma aux sub_6 \"_*\" parm routine [esi] value [eax] modify exact [eax ecx edx];\n"
+        "int8 sub_7(int8 a);\n#pragma aux sub_7 parm [edx eax] [cl] value [edx eax];\n"
+        "int4 sub_8(int4 a1);\n#pragma aux sub_8 \"_*\" value [eax] modify [eax ecx edx];\n"
+        "int4 sub_10(int4 a1);\n";
+    const auto given = [&](std::string_view name, std::string_view declaration = "") { return Win32Lane::registers_given(header, declaration, name); };
+    using L = Win32Lane;
+    CB_CHECK_EQ(given("sub_1"), std::uint32_t(L::kInEdx));
+    CB_CHECK_EQ(given("sub_2"), std::uint32_t(L::kInEax));
+    CB_CHECK_EQ(given("sub_3"), std::uint32_t(L::kInEax | L::kInEdx));   // (ECX has the result, not an argument)
+    CB_CHECK_EQ(given("sub_4"), std::uint32_t(L::kInEcx | L::kInEdx));
+    CB_CHECK_EQ(given("sub_5"), std::uint32_t(L::kInEcx));               // (the other on the stack)
+    CB_CHECK_EQ(given("sub_6"), 0u);
+    CB_CHECK_EQ(given("sub_7"), std::uint32_t(L::kInEax | L::kInEcx | L::kInEdx));
+    CB_CHECK_EQ(given("sub_8"), 0u);
+    CB_CHECK_EQ(given("sub_10", "int4 sub_10(int4 a1);"), 0u);           // (nor is it sub_1)
+    CB_CHECK_EQ(given("f"), 0u);
+    CB_CHECK_EQ(given("f", "int4 __fastcall f(int4 a,int4 b,int4 c);"), std::uint32_t(L::kInEcx | L::kInEdx));
+    CB_CHECK_EQ(given("f", "int4 __fastcall f(double d,char *p);"), std::uint32_t(L::kInEcx));
+    CB_CHECK_EQ(given("f", "int4 __fastcall f(void);"), 0u);
+});
+
+// A function whose C never gave the argument its callee takes in EDX can have the right value there by chance: found where the callee's declaration does not
+// say so, and judged by what it does where it does.
+CB_TEST("verify.win32.a_register_nobody_declared_is_still_found", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_undeclared");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::vector<std::uint32_t> large;   // two with room
+    for (std::size_t i = 0; i + 1 < functions.size() && large.size() < 2; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) large.push_back(functions[i]);
+    CB_CHECK_EQ(large.size(), std::size_t(2));
+    if (large.size() != 2) return;
+    const std::uint32_t caller = large[0], callee = large[1];
+    const auto build = [&](const char* name) {
+        const Image image = Image::open(module);
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto put = [&](std::uint32_t at, const cb::Bytes& code) {
+            const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+            for (const cb::formats::pe::Section& s : image.sections())
+                if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        };
+        const std::uint32_t away = callee - (caller + 10);
+        put(caller, {0xBA, 5, 0, 0, 0, 0xE8, std::uint8_t(away), std::uint8_t(away >> 8), std::uint8_t(away >> 16), std::uint8_t(away >> 24), 0xC3});   // mov edx, 5; call; ret
+        put(callee, {0x89, 0xD0, 0xC3});                                                                                                                // mov eax, edx; ret
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    const std::filesystem::path original = build("original.dll"), rebuilt = build("m.dll");
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    const Win32Lane lane(services);
+    const auto judged = [&](std::uint32_t given) {
+        cb::jobs::TokenWriter handed;
+        handed.integer(0).integer(0).integer(2);
+        for (const std::uint32_t f : large)
+            handed.text(f == caller ? "caller" : "callee").text(std::format("{:x}", f)).integer(f).text(cb::fs::to_text(rebuilt)).integer(f).integer(0).integer(f == callee ? given : 0).integer(0);
+        cb::verify::lanes::Built made;
+        made.handed = handed.str();
+        const std::optional<cb::verify::lanes::Built> beside = lane.with_originals(made, {"callee"}, original);
+        CB_CHECK(beside.has_value());
+        return beside ? beside->judge("caller").verdict : cb::store::Verdict::Inconclusive;
+    };
+    CB_CHECK(judged(0) == cb::store::Verdict::Divergent);
+    CB_CHECK(judged(Win32Lane::kInEcx) == cb::store::Verdict::Divergent);
+    CB_CHECK(cb::store::is_good(judged(Win32Lane::kInEdx)));
+});
+
+// Code a program keeps in its data is not what a run finds there (zeros, or landing pads): an input that leads there says nothing of either build.
+CB_TEST("verify.win32.a_run_into_the_modules_data_is_no_observation", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_in_data");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0, data = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    for (const cb::formats::pe::Section& s : image.sections())
+        if (data == 0 && (s.characteristics & 0x80000000u) != 0 && !s.is_code()) data = static_cast<std::uint32_t>(image.header().image_base + s.virtual_address);
+    CB_CHECK(at != 0 && data != 0);
+    if (at == 0 || data == 0) return;
+    const auto with = [&](const char* name, const cb::Bytes& code) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    const std::uint8_t b0 = std::uint8_t(data), b1 = std::uint8_t(data >> 8), b2 = std::uint8_t(data >> 16), b3 = std::uint8_t(data >> 24);
+    // where the word of the data is not 0: go there; else, for the second pair, back with 0
+    const auto judged = [&](const cb::Bytes& original, const cb::Bytes& rebuilt) {
+        Win32Lane::Services services{.lifters = &lifters};
+        services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+        const Win32Lane::Context context(services, with("original.dll", original));
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with("m.dll", rebuilt), item.entry = at;
+        return Win32Lane::judge_function(context, item);
+    };
+    const cb::Bytes always = {0xB8, b0, b1, b2, b3, 0xFF, 0xE0};                                                            // mov eax, data; jmp eax
+    const cb::Bytes sometimes = {0xB8, b0, b1, b2, b3, 0x83, 0x38, 0x00, 0x74, 0x02, 0xFF, 0xE0, 0x31, 0xC0, 0xC3};         // ... cmp dword [eax], 0; je +2; jmp eax; xor eax, eax; ret
+    const cb::store::Judgement never = judged(always, always);
+    CB_CHECK(never.verdict == cb::store::Verdict::Inconclusive);
+    CB_CHECK(never.reason.find("call-into-data") != std::string::npos);
+    CB_CHECK(cb::store::is_good(judged(sometimes, {0x31, 0xC0, 0xC3}).verdict));                                            // (by its other inputs)
+    CB_CHECK(judged(sometimes, {0x31, 0xC0, 0x40, 0xC3}).verdict == cb::store::Verdict::Divergent);
+    // a rebuild that goes there where the original does not is different, not excused: always, and on some inputs only
+    CB_CHECK(judged({0x31, 0xC0, 0xC3}, always).verdict == cb::store::Verdict::Divergent);
+    CB_CHECK(judged({0x31, 0xC0, 0xC3}, sometimes).verdict == cb::store::Verdict::Divergent);
+});
+
 // What the registry is told, and the profile every verdict's signature carries.
 CB_TEST("verify.win32.the_kind", [] {
     Win32Lane::Services services{.lifters = nullptr};
@@ -504,7 +628,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 68 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 70 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);
