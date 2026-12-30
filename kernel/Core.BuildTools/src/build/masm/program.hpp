@@ -122,6 +122,7 @@ struct Macro {
     };
     std::vector<Parameter> parameters;
     std::vector<std::string> locals;
+    std::vector<std::string> first_lines;   // LOCAL and what stands before it, as in the source
     std::vector<std::string> lines;
     bool is_function = false;               // it has EXITM with a value
 };
@@ -131,7 +132,7 @@ struct Symbol {
     std::string name;
     Kind kind = Kind::None;
     int pass = 0;                           // the pass that defined it last
-    bool is_public = false, is_changeable = false, is_procedure = false, is_used = false, is_export = false;
+    bool is_public = false, is_changeable = false, is_changed = false, is_procedure = false, is_used = false, is_export = false;
     bool is_difference = false;             // a number that is the distance of two places
     bool is_soft = false;                   // EXTERNDEF, PROTO: an external name only when it is used and not defined
     std::int64_t value = 0;                 // a number; the offset of a label; of a local variable from BP
@@ -143,7 +144,7 @@ struct Symbol {
     std::string text;                       // Text
     std::shared_ptr<const Macro> macro;
     std::shared_ptr<const Type> prototype;  // of a procedure
-    std::uint32_t parameter_bytes = 0;      // of a procedure
+    std::uint32_t parameter_bytes = 0, size = 0;    // of a procedure
     bool is_far_common = false;
     std::string second;                     // EXTERN a (b): the name taken when nobody has it
     int number = 0;                         // among the external names, from 1

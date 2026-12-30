@@ -11,7 +11,7 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
-| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No CodeView or listings |
+| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No CodeView |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
@@ -196,8 +196,14 @@ It is called in one of two ways:
   `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with `CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT`
   nothing changes: `wasm.exe` is started. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
 
-**What it does not do.** It refuses, with A1013: COFF objects (`/coff`), CodeView's records (`/Zi`), listings (`/Fl`), and linking (leave `/c` out, and ML would
-link). `/Zd` gives line numbers. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
+**Listings.** `/Fl` writes each line of the source with its place and the bytes made of it, then a table of the names; errors stand under their lines. `R`
+behind a number marks what the linker fills in, `E` a name of another file, `[ ]` a repetition; `C` marks a line of an included file, a digit how deep in
+macros a line is, `*` a line the assembler wrote itself (`.IF`, a procedure's first and last instructions). `/Sa`, `/Sg` and `/Sx` show more, `/Sn` leaves the
+table out, `/Sl` and `/Sp` set the width and the length of a page, `/St` and `/Ss` its titles; `.LIST`, `.LISTALL`, `PAGE`, `TITLE`, `.NOCREF` and the others work
+in the source. The columns are those of ML's listings.
+
+**What it does not do.** It refuses, with A1013: CodeView's records (`/Zi`), instruction times and a listing of the first pass (`/Sc` and `/Sf` with `/Fl`), and
+linking (leave `/c` out, and ML would link). `/Zd` gives line numbers. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
 
 C++ code calls `build::tools::assemble`, other programs `BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory. The compilers
 have assemblers of their own for `_asm`.
