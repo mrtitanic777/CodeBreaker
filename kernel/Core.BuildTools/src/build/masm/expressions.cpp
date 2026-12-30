@@ -34,6 +34,8 @@ std::optional<std::pair<std::string, int>> operator_at(const Word& w) {
 constexpr std::string_view kNamedOperators[] = {"offset", "lroffset", "seg", "type", "this", "size", "sizeof", "length", "lengthof", "high", "low", "highword", "lowword",
                                                 "short", "mask", "width", "opattr", ".type", "imagerel", "sectionrel"};
 
+std::uint32_t size_of_pointer(Distance d) { return d == Distance::Near16 ? 2 : d == Distance::Far32 ? 6 : 4; }
+
 bool is_place(const Value& v) { return v.kind == Kind::Address; }
 
 // What OPATTR says of an operand.
@@ -704,7 +706,7 @@ const Type* Assembler::pointer_to(const Type* target, Distance distance) {
         type->kind = Type::Kind::Pointer;
         type->target = target;
         type->distance = distance;
-        type->size = distance == Distance::Near16 ? 2 : distance == Distance::Far32 ? 6 : 4;
+        type->size = size_of_pointer(distance);
         known = type.get();
         types_.push_back(std::move(type));
     }
@@ -729,11 +731,24 @@ const Type* Assembler::take_type(Cursor& c) {
         (distance != Distance::None && c.is_name("ptr") && (c.is_mark(",", 1) || c.peek(1).kind == Word::Kind::End))) {
         c.take();
         const Type* target = nullptr;
-        if (c.peek().kind == Word::Kind::Name) target = take_type(c);
+        std::string later;                  // the name of a type that comes further down
+        if (c.peek().kind == Word::Kind::Name) {
+            target = take_type(c);
+            if (target == nullptr && c.peek().small != "proto") {
+                later = c.take().text;
+                target = type_named(later, true);
+                if (target == nullptr && pass_ > 1) throw Fault{2006, later};
+            }
+        }
         if (distance == Distance::None) {
             const bool is_far_data = model_ == Model::Compact || model_ == Model::Large || model_ == Model::Huge;
             distance = is_wide() ? Distance::Near32 : is_far_data ? Distance::Far16 : Distance::Near16;
-            if (target != nullptr && target->kind == Type::Kind::Procedure) distance = usual_distance();
+            if (target != nullptr && target->kind == Type::Kind::Procedure) distance = target->prototype.distance != Distance::None ? target->prototype.distance : usual_distance();
+        }
+        if (!later.empty()) {
+            types_.push_back(std::make_unique<Type>(Type{.kind = Type::Kind::Pointer, .size = size_of_pointer(distance), .target = target, .distance = distance}));
+            later_targets_.emplace_back(types_.back().get(), later);
+            return types_.back().get();
         }
         return pointer_to(target, distance);
     }

@@ -27,6 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "build/masm/debug_records.hpp"
 #include "build/masm/listing.hpp"
 #include "build/masm/program.hpp"
 #include "build/masm/values.hpp"
@@ -96,7 +97,8 @@ public:
         std::uint32_t time = 0;             // as DOS writes it, the date in the upper half
     };
     std::vector<std::uint8_t> object_file(const std::string& module_name, std::span<const SourceFile> sources) const;
-    std::vector<std::uint8_t> coff_file(const std::string& module_name) const;                                          // (object_coff.cpp)
+    std::vector<std::uint8_t> coff_file(const std::string& module_name, const std::string& object_name) const;          // (object_coff.cpp)
+    void add_debug_segments(const std::string& object_name);        // /Zi in OMF, before object_file
     // The listing of what was assembled; `text_of` writes a message out.
     std::string listing(const Listing::Heading& heading, const std::function<std::string(const Message&)>& text_of);
     const std::vector<std::string>& included() const { return included_; }
@@ -241,6 +243,8 @@ private:
         std::uint32_t parameter_bytes = 0, local_bytes = 0;
         bool is_begun = true;               // its first instructions are written
         bool has_frame = false, loads_ds = false, wants_frame = false;
+        std::uint32_t line = 0;             // of PROC
+        const std::string* file = nullptr;
     };
     struct Block {                          // .IF, .WHILE, .REPEAT
         enum class Kind : std::uint8_t { If, While, Repeat } kind;
@@ -307,6 +311,7 @@ private:
     std::vector<std::unique_ptr<Type>> basics_;
     std::vector<std::unique_ptr<Type>> types_, earlier_types_;  // of this pass, and of the one before (names still speak of them)
     std::map<std::pair<const Type*, Distance>, const Type*> pointers_;
+    std::vector<std::pair<Type*, std::string>> later_targets_;  // pointers to types that come further down: at the end of a pass they get this pass's
     std::map<std::string, std::vector<std::string>> files_;     // those included, as lines
     std::vector<std::string> included_;
     std::vector<Message> messages_;
@@ -362,6 +367,13 @@ private:
     void end_piece();
     void keep_whole(std::uint32_t from, std::uint32_t end);     // a place to be filled in stands in one piece: the piece it begins in is made longer
     void end_data();
+    // The procedures and the runs of instructions outside of them, in their order. (debug_records.cpp)
+    std::vector<CodeRange> code_ranges_;
+    bool is_run_open_ = false, is_before_first_ = false;    // ...; what stands before a procedure's first instruction is written
+    void code_goes_on(std::uint32_t from);
+    void end_run();
+    const Source& file_source() const;
+    DebugRecords debug_records(const std::string& object_name) const;
     bool in_instruction_ = false;
     std::vector<std::uint8_t> jump_sizes_;              // of each jump that may be short, in their order: they only grow
     std::optional<Value> entry_;

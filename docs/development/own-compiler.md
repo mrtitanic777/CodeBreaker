@@ -169,7 +169,7 @@ out other than you asked.
 
 ### Assembler files
 
-In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own assembler](../design/compiler-tools.md#masm-the-assembler-for-files) in the place of `masm.exe`. It gets the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. For what ours does not make, a listing or CodeView's records, `cl` starts `masm.exe`, or `ml.exe`, from a folder in `PATH`; when neither is there, error A1013 says what was asked for. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own assembler](../design/compiler-tools.md#masm-the-assembler-for-files) in the place of `masm.exe`. It gets the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. For what ours does not make, such as a listing with instruction times, `cl` starts `masm.exe`, or `ml.exe`, from a folder in `PATH`; when neither is there, error A1013 says what was asked for. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
 
 ### Switches with a meaning of their own
 
