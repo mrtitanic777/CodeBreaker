@@ -53,7 +53,7 @@ bool is_api_macro(string_view w, string_view suffix, size_t min_size) {
 // A word that is no part of the result's type: linkage and storage words.
 bool not_a_type(string_view w) {
     static const std::set<string_view> plain = {"extern", "C", "__declspec", "_CRTIMP", "static", "inline", "__inline",
-                                                "dllimport", "dllexport", "_loadds", "__loadds", "EXPORTDBG"};
+                                                "dllimport", "dllexport", "_loadds", "__loadds", "EXPORTDBG", "EXPORT"};
     if (plain.contains(w)) return true;
     if (w.starts_with("EXTERN_C")) return true;
     if (w.starts_with("DECLSPEC_") && w.size() > 9) return true;
@@ -103,14 +103,17 @@ std::vector<string> split_parameters(string_view params) {
 // One parameter as (type, name): the name is the last identifier when the text before it is a type that says
 // something besides const/volatile/far/near; array brackets after the name move to the type.
 Parameter parameter(string_view raw) {
-    const string text = collapse(raw);
+    string kept;   // (without the driver headers' notes: IN PIRP Irp OPTIONAL)
+    for (const string_view w : text::split_ws(raw))
+        if (w != "IN" && w != "OUT" && w != "OPTIONAL") kept += (kept.empty() ? "" : " ") + string(w);
+    const string text = std::move(kept);
     const size_t n = text.size();
     for (size_t k = n; k >= 1; --k) {
         const char last = text[k - 1];
         if (!(is_word(last) || last == '*' || last == ']')) continue;
         size_t q = k;
         while (q < n && text::is_space(text[q])) ++q;
-        if (q == k || q >= n || !is_first(text[q])) continue;
+        if ((q == k && last != '*') || q >= n || !is_first(text[q])) continue;   // ("PDEVICE_OBJECT *Device" too)
         size_t r = q + 1;
         while (r < n && is_word(text[r])) ++r;
         size_t t = r;
@@ -173,6 +176,40 @@ string read_header_text(const std::filesystem::path& path) {
             out.push_back(static_cast<char>(raw[i]));
         }
     }
+    return out;
+}
+
+// The driver headers' declarations as the others are: Windows NT's say NTKERNELAPI (NTHALAPI, SCSIPORT_API, NDIS's EXPORT) and no convention (the kernel is compiled with stdcall as
+// its own), so one that names none gets NTAPI before the function's name.
+string with_kernel_convention(const string& s) {
+    string out;
+    out.reserve(s.size());
+    size_t from = 0;
+    for (size_t i = 0; i < s.size();) {
+        if (!is_first(s[i])) {
+            ++i;
+            continue;
+        }
+        size_t e = i;
+        while (e < s.size() && is_word(s[e])) ++e;
+        const string_view word = string_view(s).substr(i, e - i);
+        i = e;
+        if (word != "NTKERNELAPI" && word != "NTHALAPI" && word != "SCSIPORT_API" && word != "VIDEOPORT_API" && word != "EXPORT") continue;
+        const size_t open = s.find_first_of("(;{", e);
+        if (open == string::npos || s[open] != '(') continue;
+        size_t name_end = open;
+        while (name_end > e && text::is_space(s[name_end - 1])) --name_end;
+        size_t name = name_end;
+        while (name > e && is_word(s[name - 1])) --name;
+        const string_view before = string_view(s).substr(e, name - e);
+        bool says = before.find("FASTCALL") != string_view::npos;
+        for (const string_view w : text::split_ws(before)) says = says || !convention_of_word(w).empty();
+        if (says || name == name_end) continue;
+        out.append(s, from, name - from);
+        out += "NTAPI ";
+        from = name;
+    }
+    out.append(s, from);
     return out;
 }
 
@@ -416,7 +453,7 @@ PrototypeMap read_header(const std::filesystem::path& path, const string& header
     } catch (const IoError&) {   // an unreadable header contributes nothing
         return out;
     }
-    text = blank_directives(blank_comments(text));
+    text = with_kernel_convention(blank_directives(blank_comments(text)));
     read_declarations(text, header, out);
     read_com_declarations(text, header, out);
     return out;
@@ -425,10 +462,9 @@ PrototypeMap read_header(const std::filesystem::path& path, const string& header
 // The headers (lower-cased names, sorted) of a folder.
 std::vector<std::filesystem::path> header_files(const std::filesystem::path& dir) {
     std::vector<std::filesystem::path> files;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        const string name = text::lower(fs::to_text(entry.path().filename()));
-        if (name.ends_with(".h") && name.find("win386") == string::npos) files.push_back(entry.path());
+    for (const std::filesystem::path& file : fs::files_in(dir)) {
+        const string name = text::lower(fs::to_text(file.filename()));
+        if (name.ends_with(".h") && name.find("win386") == string::npos) files.push_back(file);
     }
     // by the names as written (capitals before small letters): which header declares a name first decides whose
     // declaration is kept
@@ -473,9 +509,8 @@ std::string stamp(const HeaderFolders& folders) {
         for (const auto& d : dirs) {
             std::error_code ec;
             std::size_t count = 0;
-            for (const auto& entry : std::filesystem::directory_iterator(d, ec)) {
-                if (text::iends_with(fs::to_text(entry.path().filename()), ".h")) ++count;
-            }
+            for (const std::filesystem::path& file : fs::files_in(d))
+                if (text::iends_with(fs::to_text(file.filename()), ".h")) ++count;
             const std::int64_t seconds = fs::kept_time(cb::fs::last_write_time(d, ec)) / 10'000'000;
             parts.push_back(std::format("{}:{}:{}", fs::to_text(d), count, seconds));
         }

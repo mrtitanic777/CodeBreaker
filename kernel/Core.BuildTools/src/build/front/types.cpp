@@ -22,7 +22,7 @@ bool are_one(const std::vector<QualifiedType>& a, const std::vector<QualifiedTyp
 
 bool same(const FunctionType& a, const FunctionType& b) {
     return is_one(a.result, b.result) && are_one(a.parameters, b.parameters) && are_one(a.written, b.written) && a.has_prototype == b.has_prototype && a.variadic == b.variadic && a.convention == b.convention && a.distance == b.distance && a.is_interrupt == b.is_interrupt &&
-           a.of_this == b.of_this && a.throws_listed == b.throws_listed && are_one(a.throws, b.throws) && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c;
+           a.of_this == b.of_this && a.throws_listed == b.throws_listed && are_one(a.throws, b.throws) && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c && a.last_on_stack == b.last_on_stack;
 }
 
 const char* name_of(TypeKind k) {

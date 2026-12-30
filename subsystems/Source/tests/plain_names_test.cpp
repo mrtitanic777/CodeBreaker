@@ -1,0 +1,158 @@
+// Tests of the C a person reads (source/plain_names): a small program made here, first with nothing that names its parts, then with a symbol file's names.
+#include "source/plain_names.hpp"
+
+#include <cstring>
+
+#include "core/testing.hpp"
+#include "core/text.hpp"
+
+using namespace cb;
+namespace pn = cb::source::plain_names;
+namespace proto = cb::symbols::prototypes;
+
+namespace {
+
+constexpr std::uint32_t kData = 0x402000;
+
+void put16(Bytes& b, std::size_t at, std::uint32_t v) { b[at] = static_cast<std::uint8_t>(v); b[at + 1] = static_cast<std::uint8_t>(v >> 8); }
+void put32(Bytes& b, std::size_t at, std::uint32_t v) { put16(b, at, v); put16(b, at + 2, v >> 16); }
+void put_text(Bytes& b, std::size_t at, std::string_view s) { std::memcpy(b.data() + at, s.data(), s.size()); }
+
+// A program at 0x400000 that cannot be moved: .text at 0x401000 (empty), .data at 0x402000 (0x200 bytes held, 0x300 in memory).
+//   +00 "Cannot open file %s\n"   +20 "size %d of %d\n"   +40 a table of two functions   +50 five numbers   +70 a counter   +200 zeros
+Bytes program_file() {
+    Bytes b(0x600, 0);
+    put_text(b, 0, "MZ");
+    put32(b, 0x3c, 0x80);
+    put_text(b, 0x80, "PE");
+    put16(b, 0x84, 0x14c);
+    put16(b, 0x86, 2);
+    put16(b, 0x94, 0xe0);
+    put16(b, 0x96, 0x102);
+    put16(b, 0x98, 0x10b);
+    put32(b, 0x98 + 28, 0x400000);
+    put32(b, 0x98 + 32, 0x1000);
+    put32(b, 0x98 + 36, 0x200);
+    put32(b, 0x98 + 56, 0x3000);
+    put32(b, 0x98 + 60, 0x200);
+    put32(b, 0x98 + 92, 16);
+    const auto section = [&](std::size_t at, std::string_view name, std::uint32_t size, std::uint32_t rva, std::uint32_t raw, std::uint32_t kind) {
+        put_text(b, at, name);
+        put32(b, at + 8, size);
+        put32(b, at + 12, rva);
+        put32(b, at + 16, 0x200);
+        put32(b, at + 20, raw);
+        put32(b, at + 36, kind);
+    };
+    section(0x178, ".text", 0x200, 0x1000, 0x200, 0x60000020);
+    section(0x1a0, ".data", 0x300, 0x2000, 0x400, 0xc0000040);
+    put_text(b, 0x400, "Cannot open file %s\n");
+    put_text(b, 0x420, "size %d of %d\n");
+    put32(b, 0x440, 0x401000);
+    put32(b, 0x444, 0x401100);
+    for (std::uint32_t i = 0; i < 5; ++i) put32(b, 0x450 + 4 * i, i * 0x11);
+    put32(b, 0x470, 3);
+    return b;
+}
+
+struct Fixture {
+    Fixture() : image(formats::pe::Image::parse(program_file())), table(headers()), sdk({}, table, symbols::sdk_structs::StructTable({})) {
+        evidence.sdk = &sdk;
+        evidence.image = &image;
+        evidence.string_at = [this](std::uint32_t at) -> std::optional<pn::Text> {
+            if (at < kData || at >= kData + 0x40) return std::nullopt;
+            const auto held = image.read_rva(at - 0x400000, 0x20);
+            std::string text(reinterpret_cast<const char*>(held->data()));
+            return text.size() < 2 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});
+        };
+        add(0x401000, "sub_001000", "int4 sub_001000(int4 a1)\n\n{\n  sub_001080(0x402020,1,2);\n  iRam00402070 = iRam00402070 + 1;\n  return 0;\n}");
+        add(0x401040, "WinMain", "int4 WinMain(int4 a1)\n\n{\n  int4 iVar1;\n  iVar1 = CreateFileA(a1,0,0);\n  sub_001080(0x402000,a1);\n  sub_0010C0(iVar1);\n"
+                                 "  sub_001080(0x402020,3,4);\n  return *(int4 *)(iVar1 * 4 + 0x402050) + iRam00402200;\n}");
+        add(0x401080, "sub_001080", "int4 sub_001080(int4 a1)\n\n{\n  return a1 + iRam00402070;\n}");
+        add(0x4010c0, "sub_0010C0", "int4 sub_0010C0(int4 a1)\n\n{\n  s_sub_0010C0_a1 *p;\n  ShowWindow(a1,5);\n  return *(int4 *)(a1 * 4 + 0x402040);\n}");
+        add(0x401100, "sub_001100", "int4 sub_001100(void)\n\n{\n  return 0;\n}");
+        program.header = "typedef int int4; typedef unsigned int uint4;\ntypedef struct s_sub_0010C0_a1 s_sub_0010C0_a1;\nint __stdcall CreateFileA();\nint4 sub_001000();\n"
+                         "#define iRam00402070 (*(int4 *)0x00402070)\n#define iRam00402200 (*(int4 *)0x00402200)\n";
+    }
+    static proto::Headers headers() {
+        proto::Headers h;
+        h.w32.insert_or_assign("CreateFileA", proto::Prototype{"HANDLE", "stdcall", "WINAPI", {{"LPCSTR", "lpFileName"}, {"DWORD", "dwAccess"}, {"DWORD", "dwShare"}}, "winbase.h"});
+        h.w32.insert_or_assign("ShowWindow", proto::Prototype{"BOOL", "stdcall", "WINAPI", {{"HWND", "hWnd"}, {"int", "nCmdShow"}}, "winuser.h"});
+        return h;
+    }
+    void add(std::uint32_t at, const std::string& name, const std::string& text) {
+        program.texts.insert_or_assign(name, text);
+        program.order.push_back(name);
+        program.places.insert_or_assign(at, name);
+    }
+    std::string all() const {
+        std::string out;
+        for (const auto& [name, text] : program.texts) out += text + "\n";
+        return out;
+    }
+    bool says(std::string_view what) const { return all().find(what) != std::string::npos; }
+
+    formats::pe::Image image;
+    proto::PrototypeTable table;
+    source::readable::Sdk sdk;
+    pn::Evidence evidence;
+    pn::Program program;
+};
+
+bool has(const std::string& text, std::string_view what) { return text.find(what) != std::string::npos; }
+
+}  // namespace
+
+CB_TEST("source.plain_names.words_of_a_message", [] {
+    CB_CHECK_EQ(pn::words_as_name("Cannot open file %s\n"), "CannotOpenFile");
+    CB_CHECK_EQ(pn::words_as_name("%08lx: %s"), "");
+    CB_CHECK(pn::is_placeholder("sub_0019CB"));
+    CB_CHECK(!pn::is_placeholder("sub_window"));
+});
+
+CB_TEST("source.plain_names.a_program_nothing_names_has_no_name_made_of_an_address", [] {
+    Fixture f;
+    const pn::Made made = pn::write(f.program, f.evidence);
+    CB_CHECK_EQ(made.functions, std::size_t{4});
+    CB_CHECK(!f.says("sub_0010"));
+    CB_CHECK(!f.says("Ram0040"));
+    CB_CHECK(!has(f.program.header, "sub_0010"));                         // (the structure named after a function too)
+    CB_CHECK(f.says("print_format((int4)\"size %d of %d\\n\",1,2)"));      // the program's own printf, by how it is called
+    CB_CHECK(f.says("do_ShowWindow("));
+    CB_CHECK(f.says("s_do_ShowWindow_a1 *p;"));
+    CB_CHECK(f.says("return_0(void)"));
+    CB_CHECK(f.says("/* a name made up from the code: calls ShowWindow. At 0x4010c0. */"));
+    CB_CHECK_EQ(f.program.places.at(0x4010c0), "do_ShowWindow");
+    CB_CHECK(f.program.texts.find("do_ShowWindow") != nullptr);
+});
+
+CB_TEST("source.plain_names.the_types_windows_gives", [] {
+    Fixture f;
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("do_ShowWindow(HWND hWnd)"));
+    CB_CHECK(f.says("WinMain(LPCSTR lpFileName)"));
+    CB_CHECK(has(f.program.header, "typedef int4 HWND;"));
+});
+
+CB_TEST("source.plain_names.the_data_is_defined_with_what_it_holds", [] {
+    Fixture f;
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(has(data, "= {\n    (int4)callback1, (int4)return_0\n};"));   // a table of functions
+    CB_CHECK(has(data, "WinMain_data[8] = {\n    0, 0x11, 0x22, 0x33, 0x44\n};"));
+    CB_CHECK(has(data, "{\n    3\n};"));                                    // the counter, and the zeros after it
+    CB_CHECK(!has(data, "Cannot open"));                                      // a text only passed on is written where it is
+    CB_CHECK(has(f.program.header, "extern "));
+});
+
+CB_TEST("source.plain_names.a_symbol_file_names_the_data", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402070, "_WinMain"}, {0x402200, "_cUsers"}};
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(has(data, "char szSize[32] = \"size %d of %d\\n\";"));
+    CB_CHECK(has(data, "Table[4] = {"));
+    CB_CHECK(has(data, "Numbers[8] = {"));
+    CB_CHECK(f.says("(int4)szSize"));
+    CB_CHECK(f.says("(int4)Numbers)"));
+    CB_CHECK(f.says("g_WinMain"));      // (a function has the name already)
+    CB_CHECK(f.says("cUsers"));
+});

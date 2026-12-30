@@ -47,7 +47,7 @@ std::uint32_t size_of(const Bytes& b) { return static_cast<std::uint32_t>(b.size
 
 enum Section : std::uint16_t {
     kModule = 0x120, kTypes = 0x121, kPublics = 0x123, kSymbols = 0x124, kAlignedSymbols = 0x125, kLines = 0x127, kLibraries = 0x128, kGlobalSymbols = 0x129, kGlobalPublics = 0x12A, kGlobalTypes = 0x12B,
-    kSegments = 0x12D, kSegmentNames = 0x12E, kFiles = 0x133, kStaticSymbols = 0x134,
+    kSegments = 0x12D, kSegmentNames = 0x12E, kPrecompiledTypes = 0x12F, kFiles = 0x133, kStaticSymbols = 0x134,
 };
 constexpr std::uint16_t kOfNoModule = 0xFFFF;
 constexpr std::uint32_t kSignature = 1;     // of CodeView 4, before a module's types and symbols
@@ -76,6 +76,7 @@ void for_each_record(View all, const What& what) {
 
 constexpr std::uint32_t kFirstType = 0x1000;       // below: the simple ones, which need no record
 constexpr std::uint32_t kMostTypes = 0xF000 - kFirstType;
+constexpr std::uint16_t kPrecompiled = 0x13, kEndOfPrecompiled = 0x14;         // (they stand among the types, and are none)
 
 // The length of a number in a record: a word, or a word that says how long the number behind it is.
 std::size_t length_of_number(View r, std::size_t at) {
@@ -175,7 +176,7 @@ std::vector<std::size_t> types_in(View r) {
     case 0x7: all({6, 8}); break;                   // an enum
     case 0x8: all({4, 10}); break;                  // a function
     case 0x9: all({4, 6, 8, 14}); break;            // a member function
-    case 0xA: case 0xE: break;                      // the form of a table of virtual functions; a label
+    case 0xA: case 0xE: case kEndOfPrecompiled: break;          // the form of a table of virtual functions; a label
     case 0x201: case 0x205:                         // arguments, derived classes
         for (std::size_t i = 0; i < word(r, 4); ++i) out.push_back(6 + 2 * i);
         break;
@@ -189,7 +190,7 @@ std::vector<std::size_t> types_in(View r) {
             at += property == 4 || property == 6 ? 8 : 4;
         }
         break;
-    default: throw Unpackable(kind >= 0x14 && kind <= 0x16 ? "the types of an object file are in a file of its compiler (/Zi, /Yu): compile with /Z7" : std::format("a type of the kind {:X} is not known", kind));
+    default: throw Unpackable(kind == 0x15 || kind == 0x16 ? "the types of an object file are in a file of its compiler (/Zi, /Yu): compile with /Z7" : std::format("a type of the kind {:X} is not known", kind));
     }
     for (const std::size_t at : out) static_cast<void>(word(r, at));
     return out;
@@ -227,6 +228,7 @@ public:
         }
         const std::size_t before = all_.size();
         for (std::uint32_t i = 0; i < own.size(); ++i) {
+            if (word(own[i].bytes, 2) == kEndOfPrecompiled) found[i] = 0;
             if (found[i] != kNone) continue;
             // (the module itself may have it twice; where types lead to each other in a circle that stays)
             found[i] = static_cast<std::uint32_t>(before + new_.size());
@@ -375,15 +377,17 @@ std::uint32_t mark_of(std::string_view name) {
     return sum ^ end;
 }
 
-// Records one behind the other, each at a double word and none over the end of a page: a debugger reads them page by page.
+// Records one behind the other, each at a double word. In the tables of names none goes over the end of a page: a debugger reads them page by page.
 class Records {
 public:
+    explicit Records(bool has_pages) : has_pages_(has_pages) {}
     std::uint32_t put(Bytes r) {
         r.resize((r.size() + 3) / 4 * 4);
         write(r, 0, size_of(r) - 2, 2);
         constexpr std::size_t kPage = 0x1000;
+        constexpr std::size_t kEnd = 8;             // (so much stays free behind the last record of a page, as CVPACK has it)
         const std::size_t left = kPage - bytes_.size() % kPage;
-        if (r.size() > left) filler(left, 0);
+        if (has_pages_ && r.size() + kEnd > left) filler(left, 0);
         const std::uint32_t at = size_of(bytes_);
         add(bytes_, r);
         return at;
@@ -397,6 +401,7 @@ public:
     Bytes& bytes() { return bytes_; }
 
 private:
+    bool has_pages_;
     Bytes bytes_;
 };
 
@@ -471,7 +476,7 @@ private:
         if (at) by_address_.push_back({at->segment, {place, at->offset}});
     }
 
-    Records records_;
+    Records records_{true};
     std::set<Bytes> seen_;
     std::vector<Entry> by_name_;
     std::vector<std::pair<std::uint16_t, Entry>> by_address_;
@@ -541,13 +546,15 @@ private:
             if (e.kind == kSegments) segments = word(e.bytes, 0);
             if (e.module != kOfNoModule) modules[e.module].push_back(e);
         }
+        for (const Entry& e : sections_)
+            if (e.kind == kPrecompiledTypes) keep_precompiled(without_signature(e.bytes));
         Names publics;
         for (const auto& [module, sections] : modules) {
             std::vector<std::uint16_t> types;
             for (const Entry& e : sections) {
-                if (e.kind != kTypes) continue;
+                if (e.kind != kTypes && e.kind != kPrecompiledTypes) continue;
                 if (!types.empty()) throw Unpackable("a module has its types in two places");
-                types = types_.take(without_signature(e.bytes));
+                types = types_.take(with_precompiled(without_signature(e.bytes)));
             }
             symbols_of(module, sections, types);
             for (const Entry& e : sections) {
@@ -571,7 +578,7 @@ private:
         put(kGlobalTypes, kOfNoModule, types_.table());
         pass(kSegments);
         pass(kSegmentNames);
-        put(kFiles, kOfNoModule, files(modules));
+        if (!files_.empty()) put(kFiles, kOfNoModule, files(modules));
         out_.resize((out_.size() + 3) / 4 * 4);
         write(out_, 4, size_of(out_), 4);
         constexpr std::uint32_t kHeader = 16, kEntry = 12;
@@ -585,16 +592,43 @@ private:
         add(out_, size_of(out_) + 4, 4);
     }
 
+    // The module that made a precompiled header has its types, and ends them with a record that carries a mark (kEndOfPrecompiled). The modules that use
+    // the header begin with a record that names the first number, how many there are, and the mark: there the types themselves go.
+    void keep_precompiled(View types) {
+        Bytes before;
+        std::size_t count = 0;
+        for_each_record(types, [&](View r) {
+            if (word(r, 2) == kEndOfPrecompiled) precompiled_[dword(r, 4)] = {before, count};
+            add(before, r);
+            ++count;
+        });
+    }
+    Bytes with_precompiled(View types) const {
+        Bytes out;
+        for_each_record(types, [&](View r) {
+            if (word(r, 2) != kPrecompiled) return add(out, r);
+            const auto its = precompiled_.find(dword(r, 8));
+            if (!out.empty() || word(r, 4) != kFirstType) throw Unpackable("the types of a precompiled header are not at the beginning");
+            if (its == precompiled_.end() || its->second.second != word(r, 6)) throw Unpackable("the types of a precompiled header are not there");
+            add(out, its->second.first);
+        });
+        return out;
+    }
+
     // A module's symbols: its functions with what is in them stay together; variables and names of types outside of them go to the names of the program.
     void symbols_of(std::uint16_t module, const std::vector<Entry>& sections, const std::vector<std::uint16_t>& types) {
         std::vector<Bytes> records;
         std::vector<std::uint16_t> code;            // the segments with functions, in their order
-        int depth = 0;
+        int depth = 0, left_out = 0;                // (how deep it is in a function that is not in the program: another module has it as well)
         for (const Entry& e : sections) {
             if (e.kind != kSymbols) continue;
             for_each_record(without_signature(e.bytes), [&](View given) {
                 const std::uint16_t kind = word(given, 2);
                 if (kind == kSearch || kind == kSkip || kind == kAlign) return;
+                if (const auto at = address_of(given); left_out != 0 || (depth == 0 && begins(kind) && at && at->segment == 0)) {
+                    left_out += begins(kind) ? 1 : kind == kEnd ? -1 : 0;
+                    return;
+                }
                 Bytes r(given.begin(), given.end());
                 for (const std::size_t at : parts_of(r).types) {
                     const std::uint16_t type = word(r, at);
@@ -608,9 +642,9 @@ private:
                 records.push_back(std::move(r));
             });
         }
-        if (depth != 0) throw Unpackable("a block does not end");
+        if (depth != 0 || left_out != 0) throw Unpackable("a block does not end");
         if (records.empty()) return;
-        Records out;
+        Records out(false);
         add(out.bytes(), kSignature, 4);
         std::map<std::uint16_t, std::uint32_t> last;        // where the next function of a segment is to be written
         for (const std::uint16_t segment : code) {
@@ -673,7 +707,7 @@ private:
         for (std::uint32_t module = 1; module <= count; ++module) {
             const auto its = files_.find(static_cast<std::uint16_t>(module));
             const std::size_t n = its == files_.end() ? 0 : its->second.size();
-            add(starts, all, 2);
+            add(starts, n == 0 ? 0 : all, 2);
             add(counts, static_cast<std::uint32_t>(n), 2);
             for (std::size_t i = 0; i < n; ++i) {
                 const auto [at, is_new] = known.try_emplace(its->second[i], size_of(names));
@@ -717,6 +751,7 @@ private:
     std::size_t start_ = 0;
     std::vector<Entry> sections_;
     Bytes out_, directory_;
+    std::map<std::uint32_t, std::pair<Bytes, std::size_t>> precompiled_;        // by the mark: the records and how many they are
     Types types_;
     Names globals_, statics_;
     std::map<std::uint16_t, std::vector<Bytes>> files_;

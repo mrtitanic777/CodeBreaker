@@ -1398,10 +1398,17 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     Compiled c = compile_all(tools.wcc, plus(in.cflags, "-e=20"), in.header, in.texts, in.order, outdir, in.jobs);
     std::map<std::string, std::string>& stems = c.stems;
     Reasons dropped = std::move(c.dropped);
+    std::vector<std::string> gone;
+    if (own_front::wanted()) {
+        for (const std::string& n : in.order) {
+            if (dropped.contains(n) || !is_compilers_routine32("_" + n)) continue;
+            dropped[n] = "a routine that the compiler itself calls (its C would call itself)";
+            if (!in.originals.contains(n)) gone.push_back(n);   // (the library's own is linked in)
+        }
+    }
     std::vector<std::string> live;
     for (const std::string& n : in.order)
         if (!dropped.contains(n)) live.push_back(n);
-    std::vector<std::string> gone;
     for (const auto& [name, why] : dropped) {
         (void)why;
         if (in.originals.contains(name) && stems.contains(name)) gone.push_back(name);

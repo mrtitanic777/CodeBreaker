@@ -309,7 +309,7 @@ std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_
 
 bool Decompiler::available() const {
     std::error_code ec;
-    return std::filesystem::is_regular_file(context_.settings.program, ec) && std::filesystem::is_directory(context_.settings.languages, ec);
+    return std::filesystem::is_regular_file(context_.settings.program, ec) && fs::is_folder(context_.settings.languages);
 }
 
 const std::string& Decompiler::language_stamp() const {

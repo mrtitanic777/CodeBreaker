@@ -233,6 +233,24 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 
 **16 bits.** DOS programs of every model, `.com` files (`/TINY`), and Windows 3.1 programs and DLLs with 1.52c's libraries. Options may be shortened, as LINK allows. Overlays are not made.
 
+## The C library
+
+CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
+program, the heap, `string.h`, `ctype.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+says which sources a program's objects need and compiles them.
+
+- What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
+- The first line of a source names what it gives, up to the colon. By that line it is found; a test compares it with the objects.
+- Functions, variables and their layout have the names and forms of Microsoft's, so that an object links with either library.
+
+It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the tests, but for these:
+
+| | Microsoft's 2.0 | Ours |
+|---|---|---|
+| `atexit` functions registered while the program ends | lost | run |
+| `atexit` functions after `_cexit` | run again at the end | run once |
+| `_close` of a file closed already | 0 | -1, `EBADF` |
+
 ## Resources
 
 `codebreaker rc` makes a resource script into a `.res` file: in 32 bits as the RC of Visual C++ 2.0 does, in 16 bits as RC 3.11, that of 1.52c. In 16 bits it also puts the resources into a finished program or DLL, and brings its segments
@@ -332,7 +350,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - Objects made for one expression live as long as the C++ standard says; Visual C++ 2.0 destroys some earlier.
 - Calling a destructor by hand never frees the object.
 - `f(const int)` overrides a virtual `f(int)`, as the C++ standard says: `const` of a parameter itself is not part of the function's type. To Visual C++ 1.52c, 2.0 and 4.0 it is another function.
-- In 16 bits a pointer to a member of 4 bytes or more is returned through a hidden pointer, not in DX:AX. Functions that return one do not work together with 1.52c's.
+- In 16 bits a pointer to a member of 4 bytes or more comes back as with 1.52c: in DX:AX, in a static place, or in a near place of the caller. For `_pascal` functions and usual member functions 1.52c does not agree with itself: its callers hand over that place, its functions do not know of it and read their arguments wrong. Ours takes the place, so 1.52c's code can call our functions there, but ours cannot call 1.52c's.
 
 **Linker**
 

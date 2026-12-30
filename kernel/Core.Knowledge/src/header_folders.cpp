@@ -18,13 +18,16 @@ HeaderFolders HeaderFolders::standard(const std::filesystem::path& reference_roo
     const auto existing = [](std::initializer_list<std::filesystem::path> dirs) {
         std::vector<std::filesystem::path> out;
         for (const auto& d : dirs) {
-            if (!d.empty() && std::filesystem::is_directory(d)) out.push_back(d);
+            if (!d.empty() && fs::is_folder(d)) out.push_back(d);
         }
         return out;
     };
     HeaderFolders f;
     f.declarations = shipped(checkout_root);
-    f.w32 = existing({reference_root / "WIN32SDK" / "MSTOOLS" / "INCLUDE", reference_root / "Microsoft Windows 95 DDK" / "INC32"});
+    f.w32 = existing({reference_root / "WIN32SDK" / "MSTOOLS" / "INCLUDE", reference_root / "Microsoft Windows 95 DDK" / "INC32",
+                      reference_root / "sdk" / "MSTOOLS" / "INCLUDE", reference_root / "ddk" / "ddk" / "inc",   // (Windows NT 4's kits)
+                      reference_root / "ddk" / "ddk" / "src" / "storage" / "inc", reference_root / "ddk" / "ddk" / "src" / "video" / "inc",
+                      reference_root / "ddk" / "ddk" / "src" / "network" / "inc"});
     f.w16 = existing({reference_root / "Microsoft Windows 95 DDK" / "INC16"});
     f.w64 = windows_sdk_include();
     return f;

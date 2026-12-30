@@ -66,8 +66,13 @@ void Program::name_ends_of_data() {
     const auto first = std::ranges::find_if(segments_, is_of("BSS"));
     if (first == segments_.end()) return;
     const auto name = [&](std::string_view what, const Symbol::Place& place) {
-        for (const std::string prefix : {"_", "__"})
-            if (const auto s = symbols_.find(key(prefix + std::string(what))); s != symbols_.end() && s->second.is_missing()) s->second.place = place;
+        for (const std::string prefix : {"_", "__"}) {
+            const std::string full = prefix + std::string(what);
+            auto s = symbols_.find(key(full));
+            // (LINK has them when it puts the segments in order, asked for or not)
+            if (s == symbols_.end() && plan_.is_like_link && has_dos_order()) s = symbols_.emplace(key(full), Symbol{.name = full}).first;
+            if (s != symbols_.end() && s->second.is_missing()) s->second.place = place;
+        }
     };
     const auto begin_of = [](const CombinedSegment& s) { return Symbol::Place{s.parts.front().module, s.parts.front().segment, 0}; };
     name("edata", begin_of(*first));
@@ -75,6 +80,10 @@ void Program::name_ends_of_data() {
     const auto stack = std::ranges::find_if(segments_, is_of("STACK"));
     if (plan_.is_like_link && stack != segments_.end() && stack->group == first->group) return name("end", begin_of(*stack));
     const auto last = std::ranges::find_if(segments_.rbegin(), segments_.rend(), is_of("BSS"));
+    if (plan_.is_like_link && !is_for_dos() && !last->group.empty()) {  // (it counts from the beginning of the group)
+        const auto group = std::ranges::find_if(segments_, [&](const CombinedSegment& s) { return s.group == last->group && !s.parts.empty(); });
+        return name("end", {group->parts.front().module, group->parts.front().segment, last->offset + last->size - group->offset});
+    }
     const CombinedSegment::Part& part = last->parts.back();
     name("end", {part.module, part.segment, last->size - part.offset});
 }
@@ -92,12 +101,14 @@ void Program::link_sections(Libraries& libraries) {
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
         if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+    libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
     take_stand_ins();
     doubles_ = left_out_;
     make_common_section();
     if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
+    if (plan_.has_code_view) make_debug_directory();
     make_sections();
 }
 
@@ -126,14 +137,14 @@ void Program::define(std::size_t m) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
             } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
-                s.place = Symbol::Place{m, p.segment, p.offset};
+                s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
             } else {
                 say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
         s.name = p.name;
-        s.place = Symbol::Place{m, p.segment, p.offset};
+        s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
         s.import = nullptr;                 // (the program's own goes before a DLL's)
     }
     for (const Alias& a : module.aliases) define(a);
@@ -182,7 +193,7 @@ void Program::ask(std::size_t m) {
     const ObjectModule& module = modules_[m];
     externals_.resize(std::max(externals_.size(), m + 1));
     const auto tie = [&](const PublicName& p) {
-        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset}, .import = nullptr, .users = {m}}));
+        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset, p.paragraph}, .import = nullptr, .users = {m}}));
         externals_[m].push_back(local_.back().get());
     };
     for (const ExternalName& e : module.externals) {
@@ -230,9 +241,11 @@ void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
             throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
 }
 
-void Program::bring(ObjectModule module, Libraries& libraries) {
+void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
     modules_.push_back(std::move(module));
     const std::size_t m = modules_.size() - 1;
+    source_.resize(modules_.size(), 0);
+    source_.back() = library + 1;
     define(m);
     ask(m);
     if (plan_.is_like_link_32) take_wishes_of(m);
@@ -250,7 +263,7 @@ bool Program::take_once(std::size_t library, Libraries& libraries) {
             if (at && *at >= from && (!next || *at < *next)) next = at;
         }
         if (!next) return has_taken;
-        bring(libraries.all()[library].module(*next), libraries);
+        bring(libraries.all()[library].module(*next), library, libraries);
         has_taken = true;
         from = *next + 1;
     }
@@ -284,7 +297,7 @@ bool Program::take_wave(std::size_t library, Libraries& libraries) {
             taken_.erase({library, number});
             continue;
         }
-        bring(std::move(module), libraries);
+        bring(std::move(module), library, libraries);
         has_taken = true;
     }
     return has_taken;
@@ -359,7 +372,7 @@ void Program::make_commons() {
     const auto next_place = [&](std::uint32_t used, std::uint32_t size) { return up_to(used, !is_like_link ? 4 : size % 2 == 0 ? 2 : 1); };
     constexpr std::uint32_t kMost = 0x10000;
     commons_ = modules_.size();
-    const bool is_32 = std::ranges::any_of(modules_, [](const ObjectModule& m) { return std::ranges::any_of(m.segments, &ObjectSegment::is_32); });
+    const bool is_32 = std::ranges::any_of(modules_, [](const ObjectModule& m) { return std::ranges::any_of(m.segments, [](const ObjectSegment& s) { return s.is_32 && !s.is_for_debuggers; }); });
     ObjectModule own;
     ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u, .is_32 = is_32};
     for (auto& [symbol, common] : all) {
@@ -414,7 +427,7 @@ void Program::combine() {
     for (const bool is_apart : {false, true})
         for (std::size_t m = 0; m < modules_.size(); ++m)
             for (std::size_t i = 0; i < modules_[m].segments.size(); ++i)
-                if (modules_[m].segments[i].apart.has_value() == is_apart && !left_out_.contains({m, i})) combine(m, i);
+                if (modules_[m].segments[i].apart.has_value() == is_apart && !modules_[m].segments[i].is_for_debuggers && !left_out_.contains({m, i})) combine(m, i);
 }
 void Program::combine(std::size_t m, std::size_t i) {
     const ObjectModule& module = modules_[m];
@@ -450,8 +463,9 @@ void Program::combine(std::size_t m, std::size_t i) {
 }
 
 // The order that was asked for. For the rest, classes stand in the order in which the modules have them.
+bool Program::has_dos_order() const { return plan_.has_dos_order || (plan_.is_like_link && !plan_.order.empty()) || std::ranges::any_of(modules_, &ObjectModule::wants_dos_order); }
 void Program::put_in_order() {
-    const bool has_dos_order = plan_.has_dos_order || (plan_.is_like_link && !plan_.order.empty()) || std::ranges::any_of(modules_, &ObjectModule::wants_dos_order);
+    const bool has_dos_order = this->has_dos_order();
     const auto dos_order = [&](const CombinedSegment& s) {
         if (!has_dos_order) return 0;
         const std::string class_name = upper(s.class_name);

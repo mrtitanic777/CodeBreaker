@@ -74,7 +74,8 @@ struct JumpOverride { uint64_t site; std::vector<uint64_t> targets; };
 
 // Imports live at made-up addresses outside the image: an import slot reads as the address of
 // "its" function, so a call through the slot resolves to a named function with a real prototype.
-const uint64_t kExternBase = 0xE0000000u;
+// (no round number: a program's own exception codes are 0xE0000001 and on, and PrintC::push_integer takes a number here for an import)
+const uint64_t kExternBase = 0xE3A50000u;
 // The software interrupts' made-up functions: vector n at F000:n*16 (languages/x86-16.cspec).
 // What one hands back besides AX is named int_<register> (core/cpp/database.cc, buildDefaultName).
 const uint64_t kInterruptBase = 0xF0000000u;
@@ -1233,6 +1234,8 @@ class PrintL2 : public PrintC {
     switch (t.atype) {
     case vartoken: {
       const Varnode* vn = t.vn;
+      if (vn != nullptr && vn->isConstant() && t.name.rfind("iRam", 0) == 0)   // (an import's slot, read: PrintC::push_integer)
+        return "{\"node\":\"Name\",\"type\":" + type(readType(vn, t.op), highOf(vn)) + ",\"sym\":" + sym("global", t.name) + "}";
       if (vn != nullptr && (vn->isConstant() || vn->isAnnotation())) return lit(t);
       if (!t.name.empty() && (t.name[0] == '"' || t.name[0] == '\'' || std::isdigit((unsigned char)t.name[0])))
         return lit(t);
@@ -2559,6 +2562,9 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       if (ct != nullptr && ct->getMetatype() == TYPE_PTR && elem == 0)
         elem = (int)((TypePointer*)ct)->getPtrTo()->getSize();
     }
+    PrintC::importsRead.clear();                    // (written first: it says which import slots the text reads)
+    const std::string document = g_l2 ? l2Document(m, t.first, d.flat, nullptr) : std::string();
+    for (const uintb slot : PrintC::importsRead) globals[{slot, (int)m.getDefaultCodeSpace()->getAddrSize()}];
     for (const auto& g : globals)
       out << "/*@G " << std::hex << g.first.first << std::dec << " " << g.first.second << " "
           << g.second << " */" << std::endl;
@@ -2580,7 +2586,7 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
         out << "/*@P return " << rt->getSize() << " */" << std::endl;
     }
     out << struct_notes;
-    if (g_l2) out << "/*@L2 " << l2Document(m, t.first, d.flat, nullptr) << " */" << std::endl;
+    if (g_l2) out << "/*@L2 " << document << " */" << std::endl;
     if (std::getenv("CB_DUMP_PCODE")) {           // (the final p-code, one op per line: CB_DUMP_PCODE=1 with --at)
       std::ostringstream po;
       for (auto it = t.first->beginOpAlive(); it != t.first->endOpAlive(); ++it) { (*it)->printRaw(po); po << "\n"; }
@@ -2623,6 +2629,7 @@ struct OpenProgram : decompiler_session::Program {
   bool near16 = false;                             // (a DOS program: its near pointers say so)
   bool data_segment_known = false;
   uintb data_segment = 0;
+  std::vector<uintb> import_slots;                 // d.imports' slots, in its order
 
   std::size_t count() const override { return todo.size(); }
   std::uint64_t address(std::size_t i) const override { return todo[i]->va; }
@@ -2637,6 +2644,8 @@ struct OpenProgram : decompiler_session::Program {
     print_near_pointers16 = near16;
     PrintC::dataSegmentKnown = data_segment_known;
     PrintC::dataSegment = data_segment;
+    PrintC::importSlots = &import_slots;
+    PrintC::importBase = (uintb)kExternBase;
   }
 };
 
@@ -2767,6 +2776,7 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
   d.x86_32 = d.arch.rfind("x86:LE:32", 0) == 0;
   d.flat = d.arch.rfind("x86:LE:16", 0) != 0;      // (PowerPC's L2 too: flat pointers, a function by its address)
   program->near16 = d.arch.find(":16:Real Mode") != std::string::npos;
+  for (const Fact& f : d.imports) program->import_slots.push_back((uintb)f.va);
   for (const auto& r : d.regs)
     if (r.first == "DS") {
       program->data_segment_known = true;

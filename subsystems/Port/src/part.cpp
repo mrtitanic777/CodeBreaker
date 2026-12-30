@@ -4,6 +4,7 @@
 
 #include "base/cache.hpp"
 #include "base/part.hpp"
+#include "base/shipped.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
 #include "exact/emu/native_dosexec.hpp"
@@ -41,7 +42,7 @@ cli::Command port_command(const Surroundings& around) {
     return port::tool::port_command([around, kept = std::make_shared<Kept>()] {
         kept->cache = results(around.config);
         port::tool::PortEnvironment e;
-        e.data = around.config.config_root() / "port";
+        e.data = shipped::on_disk(around.config.config_root() / "port", around.config.state());
         e.settings = around.config.settings_file();
         e.results = kept->cache.get();
         e.dos = [around, kept]() -> const port::verify::OriginalRunner& {

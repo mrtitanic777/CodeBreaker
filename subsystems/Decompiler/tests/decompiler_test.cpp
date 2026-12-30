@@ -1303,6 +1303,28 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// `mov eax,[slot] / ret`: the address of another module's variable (MFC's CRuntimeClass), read where the loader put it. It came out as the engine's made-up number.
+CB_TEST("decompile.decompiler.an_import_as_a_value_is_what_its_slot_holds", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 401000: mov eax, [403010h] / ret;  401010: mov eax, 0E0000010h / ret, a number of the program's own
+    cb::Bytes code(0x20, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xA1, 0x10, 0x30, 0x40, 0x00, 0xC3});
+    put(0x10, {0xB8, 0x10, 0x00, 0x00, 0xE0, 0xC3});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nI\t40300c\tLocalAlloc\t8\nI\t403010\tclassCDocument\t-1\nbytes\t401000\t" +
+                                          cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t20\nF\t401000\tits_class\t0\nF\t401010\tits_code\t0\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("its_class"), "return iRam00403010;") ? string() : texts.at("its_class"), string());
+    CB_CHECK_EQ(dt_has(texts.at("its_code"), "Ram") ? texts.at("its_code") : string(), string());
+});
+
 // What follows an `int 3` is the function's, unless it is filler: the program stops there for a debugger and goes on (NETDI's 2:0688 closes its file after one).
 CB_TEST("decompile.decompiler.a_function_goes_on_after_a_breakpoint", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

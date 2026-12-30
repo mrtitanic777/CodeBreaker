@@ -23,6 +23,31 @@ proto::Parameter P(std::string type, std::string name) { return {std::move(type)
 
 }  // namespace
 
+CB_TEST("symbols.prototypes.reads_a_driver_header", [] {   // (Windows NT's: no convention named, notes among the parameters)
+    cb::fs::ScopedTempDir tmp("cb-proto");
+    put(tmp.path() / "inc", "ntddk.h", R"(
+NTKERNELAPI
+NTSTATUS
+IoAttachDevice(
+    IN PDEVICE_OBJECT SourceDevice,
+    OUT PDEVICE_OBJECT *AttachedDevice OPTIONAL
+    );
+NTKERNELAPI NTSTATUS FASTCALL IofCallDriver(IN PDEVICE_OBJECT DeviceObject, IN OUT PIRP Irp);
+NTHALAPI ULONG NTAPI HalGetBusData(IN ULONG BusNumber);
+)");
+    proto::HeaderFolders folders;
+    folders.w32 = {tmp.path() / "inc"};
+    const proto::Headers h = proto::read_headers(folders);
+    const proto::Prototype* attach = h.w32.find("IoAttachDevice");
+    CB_CHECK(attach != nullptr);
+    CB_CHECK_EQ(attach->returns, "NTSTATUS");
+    CB_CHECK_EQ(attach->convention, "stdcall");
+    CB_CHECK(attach->parameters[0] == (proto::Parameter{"PDEVICE_OBJECT", "SourceDevice"}));
+    CB_CHECK_EQ(attach->parameters[1].name, "AttachedDevice");
+    CB_CHECK(h.w32.find("IofCallDriver") == nullptr);   // (its arguments are in registers)
+    CB_CHECK(h.w32.find("HalGetBusData") != nullptr);
+});
+
 CB_TEST("symbols.prototypes.reads_a_header", [] {
     cb::fs::ScopedTempDir tmp("cb-proto");
     put(tmp.path() / "nt", "winuser.h", R"(/* user functions */

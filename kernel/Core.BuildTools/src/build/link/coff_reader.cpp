@@ -21,16 +21,18 @@ constexpr std::uint32_t kI386 = 0x14C;
 constexpr std::size_t kHeaderSize = 20, kSectionSize = 40, kSymbolSize = 18, kRelocationSize = 10;
 
 namespace storage {
-constexpr std::uint8_t kExternal = 2, kSection = 104, kWeak = 105;
+constexpr std::uint8_t kExternal = 2, kStatic = 3, kFunction = 101, kFile = 103, kSection = 104, kWeak = 105;
 }
 namespace section_number {
 constexpr int kUndefined = 0, kAbsolute = -1;
 }
 namespace relocation {
-constexpr std::uint32_t kAbsolute = 0, kDir16 = 1, kRel16 = 2, kDir32 = 6, kDir32NoBase = 7, kSection32 = 0xB, kRel32 = 0x14;
+constexpr std::uint32_t kAbsolute = 0, kDir16 = 1, kRel16 = 2, kDir32 = 6, kDir32NoBase = 7, kSectionNumber = 0xA, kSection32 = 0xB, kRel32 = 0x14;
 }
 // What a weak external's record says: which names are looked for in the libraries before the other one is taken.
 constexpr std::uint32_t kNotInLibraries = 1;
+// Of a symbol: it is a function.
+constexpr std::uint32_t kIsFunction = 0x20;
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -53,6 +55,8 @@ public:
         read_symbols();
         for (std::size_t i = 0; i < section_count_; ++i)
             if (place_of_[i]) read_relocations(sections + i * kSectionSize, module_.segments[*place_of_[i]]);
+        for (const auto& [section, part] : debug_sections_) read_debug_places(sections + section * kSectionSize, module_.debug_parts[part]);
+        read_lines(sections);
         return std::move(module_);
     }
 
@@ -87,11 +91,15 @@ private:
         const bool has_bytes = begin != 0 && (flags & kNoData) == 0;
         if (has_bytes && (begin > file_.size() || size > file_.size() - begin)) damaged();
         if ((flags & kForLinker) != 0) {
-            if (name == ".drectve") read_words_for_linker(as_text(file_.subspan(begin, size)), module_);
+            if (name == ".drectve" && has_bytes) read_words_for_linker(as_text(file_.subspan(begin, size)), module_);
             place_of_.emplace_back();
             return;
         }
         if ((flags & kLeftOut) != 0 || name.starts_with(".debug")) {
+            if (const auto kind = debug_kind(name)) {
+                debug_sections_.emplace(place_of_.size(), module_.debug_parts.size());
+                module_.debug_parts.push_back({.kind = *kind, .bytes = Bytes(file_.begin() + begin, file_.begin() + begin + (has_bytes ? size : 0)), .places = {}, .with = {}});
+            }
             place_of_.emplace_back();
             return;
         }
@@ -105,9 +113,17 @@ private:
         module_.segments.push_back(std::move(s));
     }
 
+    static std::optional<DebugPart::Kind> debug_kind(const std::string& section) {
+        if (section == ".debug$S") return DebugPart::Kind::Symbols;
+        if (section == ".debug$T") return DebugPart::Kind::Types;
+        if (section == ".debug$P") return DebugPart::Kind::PrecompiledTypes;
+        if (section == ".debug$F") return DebugPart::Kind::Frames;
+        return std::nullopt;
+    }
+
     struct SymbolRecord {
         std::string name;
-        std::uint32_t value = 0;
+        std::uint32_t value = 0, type = 0;
         int section = 0;                    // from 1 on, or one of section_number
         std::uint8_t storage = 0, more = 0; // so many records more belong to it
     };
@@ -117,6 +133,7 @@ private:
         s.name = number(at, 4) == 0 ? text_behind(number(at + 4, 4)) : text(at, 8);
         s.value = number(at + 8, 4);
         s.section = static_cast<std::int16_t>(number(at + 12, 2));
+        s.type = number(at + 14, 2);
         s.storage = file_[at + 16];
         s.more = file_[at + 17];
         return s;
@@ -136,6 +153,7 @@ private:
             const std::size_t record = i;
             i += s.more;
             const auto segment = segment_of(s);
+            if (const auto part = s.section > 0 ? debug_sections_.find(static_cast<std::size_t>(s.section) - 1) : debug_sections_.end(); part != debug_sections_.end() && s.more != 0) read_debug_choice(symbols_ + (record + 1) * kSymbolSize, module_.debug_parts[part->second]);
             if (segment && module_.segments[*segment].apart) {
                 Apart& apart = *module_.segments[*segment].apart;
                 if (!is_named[*segment]) {
@@ -165,6 +183,13 @@ private:
         if (with == 0 || with > place_of_.size() || !place_of_[with - 1]) damaged();
         apart.with = *place_of_[with - 1];
     }
+    void read_debug_choice(std::size_t at, DebugPart& part) const {
+        constexpr std::uint32_t kWith = 5;
+        const std::uint32_t with = number(at + 12, 2);
+        if (number(at + 14, 1) != kWith) return;
+        if (with == 0 || with > place_of_.size()) damaged();
+        part.with = place_of_[with - 1];
+    }
     // The number that the symbol has among the externals.
     std::size_t external(std::size_t record) {
         if (const auto at = externals_.find(record); at != externals_.end()) return at->second;
@@ -184,16 +209,96 @@ private:
         return mine;
     }
 
-    void read_relocations(std::size_t at, ObjectSegment& s) {
-        using namespace section_flags;
-        std::size_t begin = number(at + 24, 4);
-        std::size_t count = number(at + 32, 2);
-        const std::uint32_t base = number(at + 12, 4);
-        if (count == 0xFFFF && (number(at + 36, 4) & kManyRelocations) != 0) {          // (the first record says how many there are)
+    // Where the records of a section are, and how many.
+    std::pair<std::size_t, std::size_t> relocations(std::size_t section) const {
+        std::size_t begin = number(section + 24, 4);
+        std::size_t count = number(section + 32, 2);
+        if (count == 0xFFFF && (number(section + 36, 4) & section_flags::kManyRelocations) != 0) {          // (the first record says how many there are)
             count = number(begin, 4) - 1;
             begin += kRelocationSize;
         }
         if (begin > file_.size() || count > (file_.size() - begin) / kRelocationSize) damaged();
+        return {begin, count};
+    }
+    void read_debug_places(std::size_t at, DebugPart& part) const {
+        using What = DebugPart::Place::What;
+        const std::uint32_t base = number(at + 12, 4);
+        const auto [begin, count] = relocations(at);
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t r = begin + i * kRelocationSize;
+            const std::uint32_t kind = number(r + 8, 2), record = number(r + 4, 4);
+            if (kind == relocation::kAbsolute) continue;
+            if (kind != relocation::kSection32 && kind != relocation::kSectionNumber && kind != relocation::kDir32NoBase) throw Fault(fault::kBadObject, std::format("{}: a relocation of the kind {:X}h is not known in what is for debuggers", module_.called(), kind));
+            DebugPart::Place p{.what = kind == relocation::kSection32 ? What::Offset : kind == relocation::kSectionNumber ? What::Section : What::FromBase, .offset = number(r, 4) - base, .size = static_cast<std::uint8_t>(kind == relocation::kSectionNumber ? 2 : 4)};
+            if (record >= symbol_count_ || part.bytes.size() < 4 || p.offset > part.bytes.size() - p.size) damaged();
+            const SymbolRecord to = symbol(record);
+            if (const auto segment = segment_of(to); segment && !is_for_others(to)) {
+                p.segment = *segment;
+                p.displacement = to.value;
+            } else {
+                p.symbol = to.name;
+            }
+            part.places.push_back(std::move(p));
+        }
+    }
+
+    // The lines stand by section, each function's behind a record with the number 0 that names it. The symbols tell the rest: .file the source file from
+    // there on, .bf the line where a function begins (the numbers count from there), .lf how many of the function's records follow in that file.
+    void read_lines(std::size_t sections) {
+        std::string file;
+        for (std::size_t i = 0; i < symbol_count_; ++i) {
+            const SymbolRecord s = symbol(i);
+            const std::size_t more = symbols_ + (i + 1) * kSymbolSize;
+            if (s.storage == storage::kFile && s.more != 0) file = text(more, s.more * kSymbolSize);
+            else if (s.type == kIsFunction && (s.storage == storage::kExternal || s.storage == storage::kStatic) && s.more != 0 && segment_of(s) && number(more + 8, 4) != 0) i = read_function(i, s, sections + (static_cast<std::size_t>(s.section) - 1) * kSectionSize, file);
+            i += symbol(i).more;
+        }
+    }
+    // The last symbol that belongs to it.
+    std::size_t read_function(std::size_t first, const SymbolRecord& function, std::size_t section, std::string& file) {
+        constexpr std::size_t kLineSize = 6;
+        constexpr std::uint32_t kSameLine = 0x7FFF;                     // (as that where the function begins; 0 has another meaning)
+        const std::uint32_t size = number(symbols_ + (first + 1) * kSymbolSize + 4, 4), base = number(section + 12, 4);
+        std::size_t at = number(symbols_ + (first + 1) * kSymbolSize + 8, 4);
+        const std::size_t begin = number(section + 28, 4), end = begin + number(section + 34, 2) * kLineSize, segment = *segment_of(function);
+        const std::uint32_t most = module_.segments[segment].size;
+        if (at < begin || at >= end || end > file_.size() || function.value > most || size > most - function.value) return first;       // (they are not lines of it)
+        std::uint32_t line = 0;
+        std::vector<LineRun> runs;
+        const auto take = [&](std::size_t count) {
+            for (; count != 0 && at + kLineSize <= end; --count, at += kLineSize) {
+                const std::uint32_t behind = number(at + 4, 2);
+                if (behind == 0 && !runs.empty()) return;               // (the next function)
+                if (behind != 0 && number(at, 4) - base > most) damaged();
+                if (runs.empty() || runs.back().file != file) runs.push_back({.file = file, .segment = segment, .end = 0, .lines = {}});
+                runs.back().lines.push_back({behind == 0 ? function.value : number(at, 4) - base, static_cast<std::uint16_t>(line + (behind == kSameLine ? 0 : behind))});
+            }
+        };
+        std::size_t last = first, i = first + 1 + function.more;
+        for (; i < symbol_count_; ++i) {
+            const SymbolRecord s = symbol(i);
+            if (s.storage == storage::kFile && s.more != 0) file = text(symbols_ + (i + 1) * kSymbolSize, s.more * kSymbolSize);
+            else if (s.type == kIsFunction && s.section > 0) break;
+            else if (s.storage != storage::kFunction) {                 // (a name that the function refers to may stand here)
+                i += s.more;
+                continue;
+            } else if (s.name == ".bf" && s.more != 0) line = number(symbols_ + (i + 1) * kSymbolSize + 4, 2);
+            else if (s.name == ".lf") take(s.value);
+            last = i;
+            i += s.more;
+            if (s.name == ".ef") break;
+        }
+        take(end);                                                      // (what no .lf spoke of)
+        for (std::size_t r = 0; r < runs.size(); ++r) {
+            runs[r].end = r + 1 < runs.size() ? runs[r + 1].lines.front().offset : function.value + size;
+            module_.line_runs.push_back(std::move(runs[r]));
+        }
+        return last;
+    }
+
+    void read_relocations(std::size_t at, ObjectSegment& s) {
+        const std::uint32_t base = number(at + 12, 4);
+        const auto [begin, count] = relocations(at);
         s.fixups.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t r = begin + i * kRelocationSize;
@@ -230,6 +335,7 @@ private:
     ObjectModule module_;
     std::size_t section_count_ = 0, symbols_ = 0, symbol_count_ = 0, texts_ = 0;
     std::vector<std::optional<std::size_t>> place_of_;          // of each section: its number among the segments
+    std::map<std::size_t, std::size_t> debug_sections_;         // section, and its number among the parts for debuggers
     std::map<std::size_t, std::size_t> externals_;              // by the number of the record
 };
 

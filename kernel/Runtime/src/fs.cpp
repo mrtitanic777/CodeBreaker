@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/data_file.hpp"
 #include "core/error.hpp"
 
 namespace cb::fs {
@@ -41,6 +42,60 @@ std::optional<stdfs::path> safe_join(const stdfs::path& root, std::string_view r
     }
     if (!any) return std::nullopt;
     return out;
+}
+
+bool is_file(const stdfs::path& p) {
+    std::error_code ec;
+    return stdfs::is_regular_file(p, ec) || (!stdfs::exists(p, ec) && data_file::find(p));
+}
+
+bool is_folder(const stdfs::path& p) {
+    std::error_code ec;
+    return stdfs::is_directory(p, ec) || (!stdfs::exists(p, ec) && data_file::has_folder(p));
+}
+
+bool is_there(const stdfs::path& p) {
+    std::error_code ec;
+    return stdfs::exists(p, ec) || data_file::find(p) || data_file::has_folder(p);
+}
+
+namespace {
+
+// Both lists, sorted; a path that is in both once (on the disk or in the data file, it is the same name to a reader).
+std::vector<stdfs::path> merged(std::vector<stdfs::path> found, std::vector<stdfs::path> packed) {
+    found.insert(found.end(), std::make_move_iterator(packed.begin()), std::make_move_iterator(packed.end()));
+    std::sort(found.begin(), found.end());
+    found.erase(std::unique(found.begin(), found.end()), found.end());
+    return found;
+}
+
+}  // namespace
+
+void keep_packed(const stdfs::path& p) {
+    std::error_code ec;
+    if (stdfs::exists(p, ec)) return;
+    if (const std::optional<std::string_view> packed = data_file::find(p)) write_file(p, as_bytes(*packed));
+}
+
+std::vector<stdfs::path> files_in(const stdfs::path& folder, bool deep) {
+    std::vector<stdfs::path> found;
+    std::error_code ec, one;
+    if (deep) {
+        for (stdfs::recursive_directory_iterator it(folder, stdfs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(one)) found.push_back(it->path());
+    } else {
+        for (stdfs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(one)) found.push_back(it->path());
+    }
+    return merged(std::move(found), data_file::files(folder, deep));
+}
+
+std::vector<stdfs::path> folders_in(const stdfs::path& folder) {
+    std::vector<stdfs::path> found;
+    std::error_code ec, one;
+    for (stdfs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_directory(one)) found.push_back(it->path());
+    return merged(std::move(found), data_file::folders(folder));
 }
 
 std::string read_text(const stdfs::path& p) {

@@ -205,7 +205,7 @@ std::string Built::report() const {
         if (source_structured_locals > 0) line += std::format("; {} locals declared as the SDK's structures", source_structured_locals);
         if (source_sdk_imports > 0) line += std::format("; {} imports declared by the SDK", source_sdk_imports);
         if (!source_missing.empty()) line += std::format("; {} objects NOT in it (their making was not noted: {})", source_missing.size(), first_of(source_missing, 4));
-        if (source_check) line += source_check->empty() ? "; wmake makes the same image" : "; wmake: " + *source_check;
+        if (source_check) line += source_check->empty() ? "; its source form makes the same image" : "; its source form: " + *source_check;
         out.push_back(line);
     }
     return text::join(out, "\n");

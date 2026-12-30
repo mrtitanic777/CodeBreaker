@@ -1,5 +1,7 @@
 #include "guest_clock.h"
 
+#include "ppc_lookup.h"   // PpcQueryTimebase
+
 #include "audio/apu.h"
 #include "gpu/gpu.h"
 

@@ -12,6 +12,7 @@
 #include "CbCache.h"
 #include "base/kernel.hpp"
 #include "core/crypto.hpp"
+#include "core/data_file.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -211,18 +212,16 @@ std::string program_id(const stdfs::path& tool) {
 
 std::string folder_id(const stdfs::path& folder) {
     std::vector<std::string> parts;
-    std::error_code ec;
-    std::vector<stdfs::path> files;
-    for (stdfs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+    for (const stdfs::path& f : fs::files_in(folder, true)) {
         std::error_code e2;
-        if (it->is_regular_file(e2)) files.push_back(it->path());
-    }
-    std::sort(files.begin(), files.end());
-    for (const stdfs::path& f : files) {
-        std::error_code e2;
-        const std::uintmax_t size = stdfs::file_size(f, e2);
+        std::uintmax_t size = stdfs::file_size(f, e2);
+        if (e2) {
+            const auto packed = data_file::find(f);
+            if (!packed) continue;   // vanished while we looked
+            size = packed->size();
+        }
         const std::int64_t mtime = mtime_seconds(f, e2);
-        if (e2) continue;   // vanished while we looked
+        if (e2) continue;
         parts.push_back(std::format("{}:{}:{}", fs::to_text(f.filename()), size, mtime));
     }
     return key({KeyPart(parts)});

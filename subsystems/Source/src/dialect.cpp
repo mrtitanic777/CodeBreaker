@@ -1049,7 +1049,7 @@ std::string str(const nlohmann::ordered_json& j, const char* key, std::string fa
 
 std::unique_ptr<Dialect::Impl> read(std::string_view name) {
     const std::filesystem::path file = config::current().config_root() / "dialects" / (std::string(name) + ".json");
-    if (!std::filesystem::exists(file)) throw UsageError(std::format("no dialect {} (config/dialects/{}.json)", name, name));
+    if (!fs::is_there(file)) throw UsageError(std::format("no dialect {} (config/dialects/{}.json)", name, name));
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(fs::read_text(file));
     auto d = std::make_unique<Dialect::Impl>();
     d->name = std::string(name);

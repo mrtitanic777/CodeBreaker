@@ -61,12 +61,15 @@ public:
     // False: there is no such file. A library is there once, however often it is asked for.
     bool add(const std::string& name);
     const std::vector<Library>& all() const { return all_; }
+    // Where each of them was found.
+    const std::vector<std::string>& paths() const { return paths_; }
 
 private:
     Read read_;
     std::vector<std::string> folders_;
     bool is_case_exact_;
     std::vector<Library> all_;
+    std::vector<std::string> paths_;
 };
 
 }  // namespace cb::build::linking

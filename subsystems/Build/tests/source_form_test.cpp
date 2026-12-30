@@ -1,6 +1,7 @@
 // Tests of the source form (build/source_form.hpp): the renames, which names are free, and the folder written from a build's
 // link and its noted objects -- a hand-made build of two C pieces, an assembly piece and the data, with an import by number.
 #include "build/module.hpp"
+#include "build/nmake.hpp"
 #include "build/source_form.hpp"
 
 #include "core/fs.hpp"
@@ -180,6 +181,29 @@ CB_TEST("build.source_form.written_folder", [] {
     CB_CHECK(sf_has(mk, "wasm -q -zcm -fo=asm\\frame03_01.obj asm\\frame03_01.asm"));
     CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));
+});
+
+// A module our own compiler built is made by our own nmake: no OpenWatcom in it.
+CB_TEST("build.source_form.makefile_for_our_nmake", [] {
+    const std::vector<sf::Rule> rules = {{"s03\\WEP.obj", {"s03\\WEP.c", "m.h"}, "codebreaker compile --target i86 --own-front -fo=s03\\WEP.obj s03\\WEP.c"}, {"data.obj", {"data.c"}, "codebreaker compile --target i86 --own-front -fo=data.obj data.c"}};
+    const std::string mk = sf::makefile("ver.dll", rules, "lib286\\win", true);
+    CB_CHECK(sf_has(mk, "objects = \\\n    s03\\WEP.obj \\\n    data.obj\n\nm.dll: $(objects) m.lnk\n    codebreaker link @m.lnk\n"));
+    CB_CHECK(sf_has(mk, "\ns03\\WEP.obj: s03\\WEP.c m.h\n    codebreaker compile"));
+    CB_CHECK(!sf_has(mk, "WATCOM") && !sf_has(mk, "wmake") && !sf_has(mk, "&"));
+    // ... and our nmake reads it: it says what it would run, in the order of the objects
+    const fs::ScopedTempDir dir("cb-own-form");
+    fs::write_text(dir.path() / "makefile", mk);
+    fs::write_text(dir.path() / "m.h", "\n");
+    fs::write_text(dir.path() / "m.lnk", "\n");
+    fs::write_text(dir.path() / "data.c", "\n");
+    fs::write_text(dir.path() / "s03/WEP.c", "\n");
+    std::string said;
+    build::nmake::Surroundings around = build::nmake::Surroundings::of_this_process();
+    around.folder = dir.path();
+    around.out = around.err = [&](std::string_view text) { said += text; };
+    CB_CHECK_EQ(build::nmake::run({"/nologo", "/n"}, around), 0);
+    const std::size_t wep = said.find("-fo=s03\\WEP.obj"), data = said.find("-fo=data.obj"), link = said.find("codebreaker link @m.lnk");
+    CB_CHECK(wep < data && data < link && link != std::string::npos);
 });
 
 CB_TEST("build.source_form.recovery_record", [] {

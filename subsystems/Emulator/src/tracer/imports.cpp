@@ -46,7 +46,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         argc = argc_known ? answer[0] : 0;
     }
     int64_t cleanup = argc_known ? 4 * argc : r->stub_cleanup;
-    if (!argc_known || argc == 0) {
+    const bool on_numbers = !callback && r->on_number_stack && r->on_number_stack(hit);
+    if ((!argc_known || argc == 0) && !on_numbers) {
         // what the call site pushed, when its caller does not take it off (_callee_pops)
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {

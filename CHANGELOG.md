@@ -11,6 +11,27 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
   files written in the makefile, `TOOLS.INI`. The `cl`, `link`, `lib`, `implib`, `ml` and `rc` in it are CodeBreaker's own; `--target i86` makes them build for 16 bits.
+- **The C of a 32-bit Windows program has names, tables and types where it had addresses** (2026-12-30). A function nothing names is called after what it does (`msg_CannotOpenFile`,
+  `print_format`, `do_CreateFile_ReadFile`, `WinMain_part2`) and no longer `sub_4019CB`; a comment over it says the name is made up, from what, and where the function is. This needs no
+  symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
+  The headers of the Windows NT 4 SDK and DDK are read when they are in the `reference` folder.
+- **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
+- **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
+  loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The check of 16-bit functions is stricter** (2026-12-30). A function that takes arguments in registers is run with many values there, not one. A run that writes more than its record keeps is
+  judged by its calls and its result.
+- **Windows NT's symbol files (`.DBG`) are read** (2026-12-30). Put them in the `reference` folder: a module's functions get the names Microsoft gave them, private ones too, and its C is
+  split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
+- **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as
+  32767, and the rebuilt GDI refused every page it played back to a printer.
+- **Converted Xbox 360 games build with a fraction of the work and space** (2026-12-30): the runtime they run on is one DLL, `Xbox360.dll`, ready-made in the download, and a game's
+  build compiles only the game and its mods. Pac-Man C.E.: about a ninth of the compiling, and none of the 487 MB of runtime build files. A game converted before gets it when it is built again. In a checkout the first build still makes the DLL, once for all games.
+- **The download's 1,700 loose files are built into the program** (2026-12-30): its tables and processor descriptions are in `Core.dll`, and it reads them there without unpacking
+  anything. Beside the 64-bit and the 32-bit program only the licenses, a settings example and the folder for a console's own keys are left. CodeBreaker's own code that is compiled
+  into converted programs is written into the state folder when something is converted that needs it, as a compiler wants files. An update from 4.0.2 removes the loose files.
+- **The address of something imported is written as that, not as a made-up number** (2026-12-29): `return -475715312;` was the decompiler's own placeholder for it.
+  376 places in 28 files of Windows 95 had one, most of them in programs made with MFC. The C reads the import's slot, the C++ names the import, and a rebuilt program
+  reads its own slot.
 - **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
   written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
   converted before only has to be built again.
@@ -21,11 +42,17 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
   (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
   `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
-- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
-  a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
+- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written, from
+  vertex, tessellated and pixel shaders. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
   before only has to be built again.
 - **Converted Xbox 360 games: smoother edges in a large window** (2026-12-30, issue 11). `Smooth edges when enlarged` in the F2 panel (`upscaler` in `console_settings.ini`, off by default)
   enlarges the picture along its edges instead of evenly.
+- **Converted Xbox 360 games: a picture between every two of the game's** (2026-12-30, issue 11). `Pictures between frames` in the F2 panel (`frame_generation` in `console_settings.ini`, off by
+  default) makes a game of 30 frames a second look like 60, on a monitor that shows at least about twice as many as the game makes. It adds half a frame of delay, and is not always right.
+- **Converted Xbox 360 games: your own commands and changes** (2026-12-30, issue 19). C++ files in the project's `mods` folder are built into the game: they add commands to a prompt in the
+  window (the key left of 1), run something every frame, or replace one of the game's functions. The Xbox 360 runtime page says how.
+- **Converted Xbox 360 games: pixel shaders compiled before they are needed** (2026-12-30, issue 16). Those in the game's program are compiled in the background when it starts;
+  `CB_BUILD_SHADERS=1` does it for all of its files at once, and can be stopped and started again.
 - **Converted Xbox 360 games: less waiting for shaders, less work per frame** (2026-12-30, issues 8, 16 and 19). Shaders compiled in an earlier run are read by threads of their own and never
   wait behind a compile; both shaders of a draw compile at the same time; a texture nothing wrote to is not compared again each frame (Ms. Pac-Man: 42 checks in 600 frames); and sampler
   tables stay, where a full heap made the game wait for the graphics card.

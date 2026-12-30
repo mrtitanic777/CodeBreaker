@@ -15,6 +15,7 @@
 #include "base/config.hpp"
 #include "core/cli.hpp"
 #include "core/crypto.hpp"
+#include "core/data_file.hpp"
 #include "core/env.hpp"
 #include "core/file_lock.hpp"
 #include "core/fs.hpp"
@@ -567,6 +568,20 @@ std::size_t write_list(const stdfs::path& top) {
     return files.size();
 }
 
+std::size_t write_licenses(const stdfs::path& folder, const stdfs::path& out) {
+    const std::vector<stdfs::path> files = fs::files_in(folder, true);
+    std::string text = "The licenses of the parts of CodeBreaker that others wrote (NOTICE says which part is whose). Each file stands here under its\n"
+                       "name in CodeBreaker's source.\n";
+    for (const stdfs::path& file : files) {
+        const std::string name = fs::to_text(file.lexically_relative(folder)), line(name.size() + 4, '=');
+        std::string content = text::replace_all(fs::read_text(file), "\r\n", "\n");
+        while (!content.empty() && content.back() == '\n') content.pop_back();
+        text += "\n\n" + line + "\n  " + name + "\n" + line + "\n\n" + content + "\n";
+    }
+    fs::write_text(out, fs::kPathListSeparator == ';' ? text::replace_all(text, "\n", "\r\n") : text);
+    return files.size();
+}
+
 // ---- what the window remembers
 
 bool looks_by_itself() {
@@ -612,6 +627,13 @@ int command(std::span<const std::string> args) {
             return kExitOk;
         } else if (args[i] == "--write-list" && i + 1 < args.size()) {   // (package_release.cmd and package_linux.sh)
             out("{} files listed\n", write_list(fs::from_text(args[++i])));
+            return kExitOk;
+        } else if (args[i] == "--write-data" && i + 2 < args.size()) {   // (the same two: a folder's files, built into a Core)
+            const stdfs::path folder = fs::from_text(args[i + 1]), file = fs::from_text(args[i + 2]);
+            out("{} files built into {}\n", data_file::write(folder, file), args[i + 2]);
+            return kExitOk;
+        } else if (args[i] == "--write-licenses" && i + 2 < args.size()) {
+            out("{} licenses in {}\n", write_licenses(fs::from_text(args[i + 1]), fs::from_text(args[i + 2])), args[i + 2]);
             return kExitOk;
         } else {
             err_text(usage);

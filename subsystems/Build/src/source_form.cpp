@@ -88,6 +88,20 @@ constexpr std::string_view sf_kMakefileHead =
     ".EXTENSIONS:\n"
     "\n";
 
+// The same for a module our own compiler built.
+constexpr std::string_view sf_kOwnMakefileHead =
+    "# {0} -- the module's source form, as `codebreaker build` wrote it from the module it rebuilt: every object of the image\n"
+    "# from the sources beside this file, with CodeBreaker's compiler, assembler, resource compiler and linker and the options the\n"
+    "# build used.\n"
+    "#\n"
+    "#     codebreaker nmake        links m.dll, the image the build made of {0}  (codebreaker.exe on PATH)\n"
+    "#\n"
+    "# The C pieces are the functions written in C; the asm pieces are those written in assembly, each with its reason as its first\n"
+    "# lines; data.c is the module's data. stub.exe is the original's DOS part, carried as it is.\n"
+    "\n"
+    ".SUFFIXES:\n"
+    "\n";
+
 }  // namespace
 
 // ---- names ----------------------------------------------------------------------------------------------------------------------
@@ -846,14 +860,14 @@ std::map<std::string, std::string> sdk_parameter_names(std::string_view c_text, 
 
 // ---- the recipe ------------------------------------------------------------------------------------------------------------------
 
-std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath) {
-    std::string out = std::vformat(sf_kMakefileHead, std::make_format_args(module));
+std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath, bool own_front) {
+    std::string out = std::vformat(own_front ? sf_kOwnMakefileHead : sf_kMakefileHead, std::make_format_args(module));
     out += "objects =";
-    for (const Rule& r : rules) out += " &\n    " + r.object;
+    for (const Rule& r : rules) out += (own_front ? " \\\n    " : " &\n    ") + r.object;
     out += "\n\nm.dll: $(objects) m.lnk\n";
     // (CodeBreaker's linker, x86link: wlink's directives and those it added for the modules it rebuilds -- a Windows 1 module's
     // `option realmode`, `export ... internal`, `option entryoffsets`, `option resalignment` -- that OpenWatcom's own wlink does not know)
-    out += std::format("    codebreaker link libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
+    out += own_front ? std::string("    codebreaker link @m.lnk\n") : std::format("    codebreaker link libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
     for (const Rule& r : rules) {
         out += "\n" + r.object + ":";
         for (const std::string& n : r.needs) out += " " + n;
@@ -867,6 +881,7 @@ std::string makefile(std::string_view module, const std::vector<Rule>& rules, st
 SourceForm write(const Input& in) {
     SourceForm form;
     form.folder = in.build_folder / "source";
+    form.own_front = in.own_front;
     fs::remove_tree(form.folder);
     fs::make_dirs(form.folder);
 
@@ -1060,7 +1075,7 @@ SourceForm write(const Input& in) {
         lnk.push_back(rename_identifiers(line, link_names));
     }
     fs::write_text(form.folder / "m.lnk", text::join(lnk, "\n") + "\n");
-    fs::write_text(form.folder / "makefile", makefile(in.module, rules, in.libpath));
+    fs::write_text(form.folder / "makefile", makefile(in.module, rules, in.libpath, in.own_front));
     return form;
 }
 
@@ -1079,8 +1094,9 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                                   "data, its exported names, its imports by number) is evidence; every other name here is CodeBreaker's, with where "
                                   "it came from below.\n\n",
                                   in.module, in.size, in.sha256);
-    out += "## How it is made\n\n"
-           "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`) compiles each C piece with " +
+    out += "## How it is made\n\n" +
+           std::string(in.own_front ? "`codebreaker nmake` in this folder" : "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`)") +
+           " compiles each C piece with " +
            std::string(in.own_front ? "`codebreaker compile --own-front` (CodeBreaker's own compiler)" : "`wcc`") +
            ", assembles each assembly piece with " + (in.own_front ? "`codebreaker assemble`" : "`wasm`") + ", compiles the resources with " +
            (in.own_front ? "`codebreaker resources --compile`" : "`wrc`") + " and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
@@ -1193,12 +1209,14 @@ std::string sf_declared_as_built(std::string header, std::string_view import) {
 std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& ow, const stdfs::path& scratch, const stdfs::path& image) {
     fs::remove_tree(scratch);
     fs::copy_tree(form.folder, scratch);
-    const stdfs::path wmake = ow.tool("wmake");
-    if (wmake.empty()) return "OpenWatcom's wmake is not set up";
-    std::map<std::string, std::string> env = ow.environment(toolchain::watcom::Target::Win16);
+    const std::string maker = form.own_front ? "nmake" : "wmake";
+    const stdfs::path own = fs::executable_path(), wmake = form.own_front ? stdfs::path() : ow.tool("wmake");
+    if (!form.own_front && wmake.empty()) return "OpenWatcom's wmake is not set up";
+    std::map<std::string, std::string> env;
+    if (!form.own_front) env = ow.environment(toolchain::watcom::Target::Win16);
     // (its tools by their names, as a person's PATH finds them)
     // (and this program, whose `link` is the linker: codebreaker.exe is beside the running one)
-    env["PATH"] = fs::to_text(wmake.parent_path()) + ";" + fs::to_text(fs::executable_path().parent_path()) + ";" + env::get("PATH").value_or("");
+    env["PATH"] = (form.own_front ? "" : fs::to_text(wmake.parent_path()) + ";") + fs::to_text(own.parent_path()) + ";" + env::get("PATH").value_or("");
     const auto run = [&](std::vector<std::string> argv) {
         process::ProcessSpec spec;
         spec.argv = std::move(argv);
@@ -1211,20 +1229,20 @@ std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& o
     const Bytes wanted = fs::read_file(image);
     const auto make = [&]() -> std::string {
         sf_remove(made);
-        const process::ProcessResult r = run({fs::to_text(wmake), "-h"});
+        const process::ProcessResult r = form.own_front ? run({fs::to_text(own), "nmake", "/nologo"}) : run({fs::to_text(wmake), "-h"});
         if (!r.ok() || !stdfs::is_regular_file(made)) {
             const std::string said = text::from_latin1(r.out) + text::from_latin1(r.err);
-            return std::format("wmake failed (exit {}): {}", r.exit_code, said.size() > 600 ? said.substr(said.size() - 600) : said);
+            return std::format("{} failed (exit {}): {}", maker, r.exit_code, said.size() > 600 ? said.substr(said.size() - 600) : said);
         }
         if (fs::read_file(made) != wanted)
-            return std::format("the image wmake links differs from the build's ({} bytes against {})", fs::file_size(made), fs::file_size(image));
+            return std::format("the image {} links differs from the build's ({} bytes against {})", maker, fs::file_size(made), fs::file_size(image));
         return "";
     };
     std::string why = make();
     // An import the SDK declares void (no caller reads its result) can make the compiler choose other registers in a caller than the
     // build's two-word result did (CONTROL's COLORDLG with EndPaint: the result 1 kept in AX, not SI -- two bytes shorter). Each caller of
     // each is compiled both ways; one that changes any keeps the build's declaration, and the form is made again.
-    if (why.starts_with("the image wmake links differs") && stdfs::is_regular_file(scratch / "makefile")) {
+    if (why.starts_with("the image " + maker + " links differs") && stdfs::is_regular_file(scratch / "makefile")) {
         const std::string header = fs::read_text(scratch / "m.h");
         // (each C piece's compile command, from the makefile: `obj: source.c m.h` and the command under it)
         std::vector<std::pair<std::string, std::vector<std::string>>> compiles;   // (source, argv)

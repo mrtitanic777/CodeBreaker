@@ -172,6 +172,64 @@ CB_TEST("front.cplusplus.lowering.a_virtual_function_is_overridden_by_one_writte
     }
 });
 
+// Two bodies whose pointers differ in their own const are two functions, and no call can tell them apart.
+CB_TEST("front.cplusplus.lowering.a_pointers_own_const_makes_a_function_of_its_own", [] {
+    for (const int version : {800, 900, 1000}) {
+        const Reading r("void d(int*) {} void d(int* const) {} struct C { int m(int*) { return 1; } int m(int* const) { return 2; } };\n"
+                        "void e(int* const p); void e(int* p) { *p = 1; } void g(int* p) { e(p); }", target_of(version), true);
+        const LinkerNames writer(r.unit);
+        CB_CHECK_EQ(r.said(), "");
+        std::vector<std::string> names;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && *f->name == "d") names.push_back(writer.of(*f));
+        CB_CHECK_EQ(names.size(), std::size_t{2});
+        CB_CHECK(names.front() != names.back());
+        CB_CHECK_EQ(Reading("void d(int*) {} void d(int* const) {} void g(int* p) { d(p); }", target_of(version)).said().empty(), false);
+        CB_CHECK(Reading("void d(int*) {} void d(int*) {}", target_of(version)).said().find("C2084") != std::string::npos);
+    }
+});
+
+// Names of a namespace that only a block has.
+CB_TEST("front.cplusplus.lowering.using_inside_a_function", [] {
+    const std::string spaces = "namespace N { int a; int f(int); struct S { int x; }; namespace M { int m; } } short a;\n";
+    for (const char* const body : {"using namespace N; S s; s.x = f(1); return s.x + a;", "using N::a; using N::f; return f(a) + ::a;", "using namespace N; using namespace M; return m;",
+                                   "namespace Q = N::M; return Q::m;", "if (a) using namespace N; return a;", "for (int i = 0; i < 2; i++) { using N::a; a = i; } return a;"})
+        CB_CHECK_EQ(Reading(spaces + "int g() { " + body + " }", target_of(1000), true).said(), "");
+    const Reading r(spaces + "int g() { using namespace N; return a; } int h() { { using N::a; } return a; }", target_of(1000), true);
+    CB_CHECK_EQ(r.said(), "");
+    // (N::a is an int, the other one has to become one)
+    CB_CHECK_EQ(made(r, "?g@@YAHXZ"), "{ ; return (value a); }");
+    CB_CHECK_EQ(made(r, "?h@@YAHXZ"), "{ { ; } return (as 'int' (value a)); }");
+    CB_CHECK(Reading(spaces + "int g() { { using N::f; } return f(2); }", target_of(1000)).said().find("C2065") != std::string::npos);
+    CB_CHECK(Reading(spaces + "int g() { int a = 5; using N::a; return a; }", target_of(1000)).said().find("C2874") != std::string::npos);
+});
+
+// What is written outside the class is made in another file; what is in it is made here, as always.
+CB_TEST("front.cplusplus.lowering.the_members_of_an_extern_template_class_are_elsewhere", [] {
+    const std::string source = "template <class T> class V { public: T* b; V() {} T get() const; T in() const { return *b; } virtual void f(); static int s; };\n"
+                               "template <class T> T V<T>::get() const { return *b; } template <class T> void V<T>::f() {} template <class T> int V<T>::s = 3;\n";
+    for (const int version : {900, 1000}) {
+        const auto defined = [&](const std::string& more) {
+            const Reading r(source + more, target_of(version), true);
+            const LinkerNames writer(r.unit);
+            std::vector<std::string> names;
+            for (const ValueDeclaration* const d : r.unit.defined) {
+                if (const auto* const f = as<FunctionDeclaration>(d)) names.push_back(writer.of(*f));
+                else if (const auto* const v = as<VariableDeclaration>(d); v != nullptr && v->name != nullptr && *v->name == "s") names.push_back("s");
+            }
+            std::ranges::sort(names);
+            std::string all;
+            if (r.said().find(" error ") != std::string::npos) all += r.said();
+            for (const std::string& name : names) all += name + " ";
+            return all;
+        };
+        const std::string use = " int g() { V<char> v; v.f(); return v.get() + v.in() + V<char>::s; }";
+        CB_CHECK_EQ(defined("extern template class V<char>;" + use), "??0?$V@D@@QAE@XZ ?g@@YAHXZ ?in@?$V@D@@QBEDXZ ");
+        CB_CHECK_EQ(defined("template V<char>;"), "??0?$V@D@@QAE@XZ ?f@?$V@D@@UAEXXZ ?get@?$V@D@@QBEDXZ ?in@?$V@D@@QBEDXZ s ");
+        CB_CHECK(defined("extern template class V<char>; template class V<char>;").find("C2949") != std::string::npos);
+    }
+});
+
 // (as 2.0 and 4.0 write them)
 CB_TEST("front.cplusplus.lowering.an_instance_of_a_function_template_has_a_plain_name", [] {
     for (const int version : {900, 1000}) {
@@ -228,6 +286,62 @@ CB_TEST("front_cplusplus_lowering.this_is_pushed_last_in_16_bits", [] {
                                               "A *)' (value a)))))) 2 (value a)); }");
     CB_CHECK_EQ(made(r, "?give@@YA?AUA@@H@Z"),
                 "{ (call {constructor} (value k) (value $result)); return (value $result); }");
+});
+
+// (the object files of 1.52c and these were linked both ways and gave the same, in all memory models)
+CB_TEST("front_cplusplus_lowering.pointers_to_members_as_results_in_16_bits", [] {
+    const std::string classes = "struct S { int a; }; struct T { int t; }; struct M : S, T { int h(int); }; "
+                                "struct V : virtual S { int k(int); }; typedef int (M::*Two)(int); typedef int (V::*Three)(int); "
+                                "struct P { Two m(int); Three _cdecl c(int); static Three s(int); Three v(int, ...); }; ";
+    // Whether the function has a parameter for the place of its result, and where.
+    const auto parameters = [&](const std::string& declared) {
+        const Reading r(classes + declared + " { return 0; }", target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        std::string names;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d))
+                for (const ParameterDeclaration* const p : f->parameters) names += (p->name != nullptr ? *p->name : "?") + " ";
+        return names;
+    };
+    for (const char* const declared : {"Two _cdecl f(int n)", "Three _cdecl f(int n)", "Three _pascal f(int n)", "Two _fastcall f(int n)", "Three P::s(int n)"})
+        CB_CHECK_EQ(parameters(declared), "n ");
+    CB_CHECK_EQ(parameters("Three P::c(int n)"), "this n ");
+    CB_CHECK_EQ(parameters("Three P::v(int n, ...)"), "this n ");
+    CB_CHECK_EQ(parameters("Two P::m(int n)"), "n $result this ");
+    const std::string all = classes + "Two _cdecl a(int n) { return n ? &M::h : 0; } Three _cdecl b(int n) { return n ? &V::k : 0; } "
+                                      "Two P::m(int n) { return n ? &M::h : 0; } Three P::c(int n) { return n ? &V::k : 0; }\n"
+                                      "struct D { ~D(); }; Three _cdecl late(int n) { D d; return n ? &V::k : 0; } "
+                                      "int use(P* p, M* m, V* v) { a(1); b(1); p->m(1); p->c(1); Two t = p->m(2); Three u = p->c(3); return (m->*a(4))(5) + (v->*b(6))(7) + (m->*t)(8) + (v->*u)(9); }\n";
+    for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
+});
+
+// (as with 1.52c: this is pushed last, with a place for a pointer to a member before it, and the others are in AX and DX alone)
+CB_TEST("front_cplusplus_lowering.fastcall_member_functions_in_16_bits", [] {
+    const std::string classes = "struct R { int a, b, c; }; struct S { int s; }; struct V : virtual S { int k(int); }; typedef int (V::*Three)(int); "
+                                "struct P { int a; _fastcall P(int); int _fastcall m(int, char*); virtual int _fastcall v(int, int, int); static int _fastcall s(int, int); R _fastcall r(int); "
+                                "Three _fastcall t(int); }; ";
+    // The parameters' names, and how many of the last ones are on the stack.
+    const auto parameters = [&](const std::string& declared) {
+        const Reading r(classes + declared, target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        std::string out;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d)) {
+                for (const ParameterDeclaration* const p : f->parameters) out += *p->name + " ";
+                out += std::to_string(f->function_type()->last_on_stack);
+            }
+        return out;
+    };
+    CB_CHECK_EQ(parameters("int P::m(int n, char* p) { return n; }"), "n p this 1");
+    CB_CHECK_EQ(parameters("int P::s(int n, int m) { return n; }"), "n m 0");
+    CB_CHECK_EQ(parameters("int _fastcall usual(int n, int m) { return n; }"), "n m 0");
+    CB_CHECK_EQ(parameters("R P::r(int n) { R r; return r; }"), "$result n this 1");
+    CB_CHECK_EQ(parameters("Three P::t(int n) { return 0; }"), "n $result this 2");
+    CB_CHECK_EQ(parameters("struct D { int _fastcall d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
+    CB_CHECK_EQ(parameters("struct D { int _pascal d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
+    const std::string all = classes + "P::P(int n) { a = n; } int P::m(int n, char* p) { return a + n + *p; } int P::v(int x, int y, int z) { return a + x + y + z; } "
+                                      "int use(P* p, char* q) { P b(1); int (_fastcall P::*g)(int, int, int) = &P::v; return p->m(1, q) + p->v(1, 2, 3) + (p->*g)(4, 5, 6) + P::s(7, 8) + b.a; }\n";
+    for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
 });
 
 CB_TEST("front_cplusplus_lowering.only_what_is_used_is_made", [] {

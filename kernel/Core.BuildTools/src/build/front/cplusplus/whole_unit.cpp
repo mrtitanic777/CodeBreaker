@@ -46,6 +46,7 @@ void Cplusplus::read_used_bodies(Parser& p) {
         for (std::size_t i = 0; i < when_used_.size(); ++i) {
             const Waiting w = when_used_[i];
             if (w.function->is_defined || !is_needed(*w.function)) continue;
+            if (w.is_outside && elsewhere_.contains(w.function->of)) continue;
             more = true;
             const Parser::InScope in(p, w.scope);
             read_body(p, w.function, w.tokens);
@@ -76,7 +77,7 @@ void Cplusplus::end_of_unit(Parser& p) {
     check_member_pointers(p.peek().at);
     check_jumps();
     if (!makes_c_ || unit_.diagnostics.errors() != 0) return;
-    Lowering(unit_, means(p), source_, [&](FunctionDeclaration& f) { return bring(p, f); }).unit_ended();
+    Lowering(unit_, means(p), source_, [&](FunctionDeclaration& f) { return bring(p, f); }).unit_ended(all_here_);
 }
 
 } // namespace cb::build::front::cplusplus

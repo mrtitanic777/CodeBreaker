@@ -904,8 +904,7 @@ void decide_forced(Ctx16& c) {
     }
     {
         std::string kept_text;
-        std::error_code ec;
-        if (!c.services.kept_as_asm_file.empty() && stdfs::is_regular_file(c.services.kept_as_asm_file, ec)) kept_text = read_text_lossy(c.services.kept_as_asm_file);
+        if (!c.services.kept_as_asm_file.empty() && fs::is_file(c.services.kept_as_asm_file)) kept_text = read_text_lossy(c.services.kept_as_asm_file);
         for (const auto& [name, why] : kept_as_asm(kept_text, b.name)) {   // (C a whole run of the module showed wrong)
             // (CB_FORCE_C names are C whatever this file says: an experiment's way to try a kept function without editing the file)
             const std::string force_c_text = env_text("CB_FORCE_C");

@@ -76,19 +76,21 @@ bool Program::find_export(PlannedExport& e) const {
 // Goes through the names in the order in which they were asked for; what a module that is taken asks for comes behind them, and is looked for in
 // the same library when it is its turn.
 void Program::resolve_in_turn(Libraries& libraries) {
+    const auto is_open = [](const Symbol& s) { return s.is_missing() && !s.may_be_common && !(s.has_stand_in && !s.is_wanted) && !(s.users.empty() && !s.is_wanted); };
     for (bool has_taken = true; has_taken;) {
         has_taken = false;
-        for (std::size_t l = 0; l < libraries.all().size(); ++l)
+        for (std::size_t l = 0; l < libraries.all().size(); ++l) {
+            // (LINK opens a library that only an object asks for when a name is missing, but the first of all always)
+            if (l == 0 || (plan_.has_code_view && l >= libraries_searched_ && std::ranges::any_of(asked_in_turn_, [&](const Symbol* s) { return is_open(*s); }))) libraries_searched_ = std::max(libraries_searched_, l + 1);
             for (std::size_t i = 0; i < asked_in_turn_.size(); ++i) {
                 const Symbol& s = *asked_in_turn_[i];
-                if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
+                if (!is_open(s)) continue;
                 const auto at = libraries.all()[l].find(s.name);
                 if (!at) continue;
-                bring(libraries.all()[l].module(*at), libraries);
-                source_.resize(modules_.size(), 0);
-                source_.back() = l + 1;
+                bring(libraries.all()[l].module(*at), l, libraries);
                 has_taken = true;
             }
+        }
     }
 }
 
@@ -184,6 +186,15 @@ std::string Program::merged_into(const std::string& section) const {
     return at;
 }
 
+// LINK 2.50 has it in front of the constants, with room for the program's name, the frames (that may be none) and the CodeView information.
+void Program::make_debug_directory() {
+    debug_directory_ = modules_.size();
+    modules_.emplace_back();
+    externals_.emplace_back();
+    constexpr std::uint32_t kEntries = 3, size = kDebugEntrySize * kEntries;
+    modules_.back().segments.push_back({.name = ".rdata", .class_name = "DATA", .alignment = 4, .is_32 = true, .section_flags = kData | kReadable, .size = size, .bytes = Bytes(size)});
+}
+
 void Program::make_sections() {
     struct Section {
         std::string name;
@@ -195,7 +206,11 @@ void Program::make_sections() {
     std::set<std::string> names;
     if (commons_) names.insert(merged_into(".bss"));
     placed_.resize(modules_.size());
-    for (std::size_t m = 0; m < modules_.size(); ++m) {
+    std::vector<std::size_t> order;
+    if (debug_directory_) order.push_back(*debug_directory_);
+    for (std::size_t m = 0; m < modules_.size(); ++m)
+        if (m != debug_directory_) order.push_back(m);
+    for (const std::size_t m : order) {
         placed_[m].resize(modules_[m].segments.size());
         for (std::size_t i = 0; i < modules_[m].segments.size(); ++i) {
             const ObjectSegment& s = modules_[m].segments[i];

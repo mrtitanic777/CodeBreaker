@@ -77,6 +77,7 @@ struct ObjectSegment {
     std::vector<Fixup> fixups;              // in the order of the file
     std::optional<Apart> apart;             // then name and class are those of the segment it goes into
     std::vector<std::pair<std::uint32_t, std::uint32_t>> data;      // the places in code that are not instructions: from, to
+    bool is_for_debuggers = false;          // nothing of it goes into the program (debug_parts has it)
 };
 
 struct ObjectGroup {
@@ -89,6 +90,7 @@ struct PublicName {
     std::optional<std::size_t> segment;     // none: `offset` is a number of its own
     std::uint32_t offset = 0;
     bool is_local = false;                  // to the module
+    std::uint16_t paragraph = 0;            // of a number: where in memory it is counted from
 };
 
 struct ExternalName {
@@ -127,6 +129,38 @@ struct StartAddress {
     std::uint32_t displacement = 0;
 };
 
+// What a compiler told debuggers (CodeView). It goes into the program beside the code, and nothing in it makes the linker take or keep anything.
+struct DebugPart {
+    enum class Kind : std::uint8_t { Symbols, Types, PrecompiledTypes, Frames };    // (Frames: how much of the stack each function uses, for those that have no EBP)
+    struct Place {                                                  // that names something in the program
+        enum class What : std::uint8_t { Offset, Section, FromBase };           // in its section; the number of that; from the program's base on
+        What what = What::Offset;
+        std::uint32_t offset = 0;                                   // in the part
+        std::uint8_t size = 4;                                      // of the number there
+        std::string symbol;                                         // or, when it is empty:
+        std::size_t segment = 0;
+        std::uint32_t displacement = 0;
+    };
+    Kind kind = Kind::Symbols;
+    Bytes bytes;
+    std::vector<Place> places;
+    std::optional<std::size_t> with;                                // it counts only when this segment is in the program
+};
+
+inline constexpr std::uint32_t kDebugEntrySize = 28;                // in the directory of a program for Windows NT
+
+// Lines of one source file that stand one behind the other in a segment.
+struct LineRun {
+    struct Line {
+        std::uint32_t offset = 0;
+        std::uint16_t number = 0;
+    };
+    std::string file;
+    std::size_t segment = 0;
+    std::uint32_t end = 0;                                          // the first place behind them
+    std::vector<Line> lines;
+};
+
 struct ObjectModule {
     std::string name;                       // as the object calls itself
     std::string file;                       // as the link names it: a.obj, or c.lib
@@ -143,6 +177,8 @@ struct ObjectModule {
     std::string entry;                      // the function where the program begins, as the source has it
     std::vector<std::pair<std::string, std::string>> merged_sections;           // the first becomes a part of the second
     std::optional<StartAddress> start;
+    std::vector<DebugPart> debug_parts;
+    std::vector<LineRun> line_runs;
     bool wants_dos_order = false;           // code, then data, then the data group with BSS and STACK at its end
 
     // As messages and the map name it: a.obj(a.obj), c.lib(a.c)

@@ -1399,7 +1399,7 @@ int run_command(const Services& services, const cli::Args& args) {
     std::optional<stdfs::path> built;
     if (const auto diff = args.value("diff")) built = fs::from_text(*diff);
     if (const auto dir = args.value("ow-build")) {
-        out_text("=== build (flat-thunk, from-source OpenWatcom) from " + *dir + " ===\n");
+        out_text(std::format("=== build (flat-thunk, {}) from {} ===\n", toolchain::watcom::compiler_name(), *dir));
         const BuildResult r = build_openwatcom(services.locations.openwatcom, fs::from_text(*dir));
         if (!r.ok) {
             print_build_failure(r);

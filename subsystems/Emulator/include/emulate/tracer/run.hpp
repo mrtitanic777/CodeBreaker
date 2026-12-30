@@ -112,6 +112,7 @@ struct Run {
     std::vector<int64_t> in_order;
     int64_t counted = 0;
     std::function<bool(int64_t hit)> uncounted;
+    std::function<bool(int64_t hit)> on_number_stack;   // (they take nothing off the stack, whatever was pushed)
     std::function<bool(int64_t hit)> counted_by_call;   // (their arguments are counted call by call, by `pad_count`)
     // the dword given back through a pointer to a local, by the call's turn and the argument's number, and its place (none: nothing is)
     std::function<std::pair<uint32_t, int64_t>(int64_t turn, int64_t argument)> gives_back;

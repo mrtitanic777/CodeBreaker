@@ -435,6 +435,12 @@ void Cplusplus::check_handlers(const TryCatchStatement& s, const Semantics& mean
 }
 
 Statement* Cplusplus::statement(Parser& p) {
+    if (p.at(Word::Using) || p.at(Word::Namespace)) {
+        auto* const nothing = p.make<Statement>(p.peek().at, StatementKind::Empty);
+        if (p.at(Word::Using)) read_using(p);
+        else read_namespace(p);
+        return nothing;
+    }
     if (!p.at(Word::TryCpp)) return nullptr;
     const auto reserved = [&](const char* word) {
         if (unit_.target.version < 900)

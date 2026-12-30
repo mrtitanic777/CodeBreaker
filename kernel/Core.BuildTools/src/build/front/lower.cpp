@@ -45,7 +45,8 @@ constexpr std::int32_t kCS = 9, kSS = 10, kDS = 11;     // (codegen16/machine.hp
 class Fastcall {
 public:
     // `most`: of 32 bits; a member function has only its first argument, `this`, in one.
-    Fastcall(bool is_16, int most) : is_16_(is_16), most_(most) {}
+    // 16 bits, `without_bx`: a member function (FunctionType::last_on_stack).
+    Fastcall(bool is_16, int most, bool without_bx) : is_16_(is_16), most_(most) { used_[kBX] = without_bx; }
 
     std::int8_t take(Type16 type, bool is_pointer) {
         if (!is_16_) {          // (of 32 bits: the first two that are no records)
@@ -53,7 +54,6 @@ public:
             if (type == Type16::Void || taken_ == most_) return -1;
             return taken_++ == 0 ? kECX : kEDX;
         }
-        static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
         if (codegen16::is_float(type)) return -1;
         if (size_of(type) == 4) {
             if (type == Type16::Far || used_[kAX] || used_[kDX]) return -1;
@@ -69,6 +69,7 @@ public:
     }
 
 private:
+    static constexpr std::int8_t kAX = 0, kDX = 2, kBX = 3;
     bool is_16_;
     int most_;
     int taken_ = 0;
@@ -111,6 +112,7 @@ struct Calling {
     bool callee_pops = false;
     bool in_registers = false;
     int most_in_registers = 2;      // (of 32 bits)
+    std::size_t last_on_stack = 0;  // so many of the last arguments are in no register
     const CallRules* rules = nullptr;       // 16 bits: #pragma aux says more
     bool has_named_registers() const { return rules != nullptr && rules->arguments; }
     bool has_registers() const { return in_registers || (has_named_registers() && !rules->arguments->empty()); }
@@ -297,6 +299,7 @@ private:
         case Convention::Fastcall:
             c.callee_pops = c.in_registers = true;
             c.first_to_last = target_.is_16();
+            c.last_on_stack = type.last_on_stack;
             break;
         case Convention::Thiscall:
             if (target_.is_16()) throw NotTaken("a member function with this in a register");
@@ -388,11 +391,13 @@ private:
         f_.shortest = f_.favour_size && target_.is_shortest;
         f_.reads_pointers_once = target_.reads_pointers_once && !target_.is_shortest && !target_.is_rebuild;
 
-        Fastcall registers(target_.is_16(), c.most_in_registers);
+        Fastcall registers(target_.is_16(), c.most_in_registers, c.last_on_stack != 0);
+        std::size_t left = function_.parameters.size();
         for (const ParameterDeclaration* p : function_.parameters) {        // (numbered in their order whatever their place)
+            const bool is_on_stack = left-- <= c.last_on_stack;
             if (function_.old_style && p->written->kind == TypeKind::Float && !target_.is_16()) throw NotTaken("a floating number");
             const int n = local(p);
-            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = (p->type->is_class() && target_.is_16()) || is_wide(p->type.type) ? -1 : registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
+            if (c.in_registers) f_.locals[static_cast<std::size_t>(n)].passed = (p->type->is_class() && target_.is_16()) || is_wide(p->type.type) || is_on_stack ? -1 : registers.take(p->type->is_class() ? Type16::Void : type_of(p->type.type), p->type->is_pointer());
         }
         std::vector<const ParameterDeclaration*> on_stack(function_.parameters.begin(), function_.parameters.end());
         bool arrives_anywhere = false;
@@ -751,8 +756,8 @@ private:
             if (based != nullptr && based->kind != Based::Kind::Segment) throw NotTaken("a based variable");
             const Name given = segment_given(*v);
             const bool in_code = target_.is_16() && given != nullptr && *given == "_CODE";
-            // (among the code of another segment than this function's)
-            const bool is_elsewhere = in_code && !target_.is_rebuild && v->code_segment != function_.segment && (v->code_segment != nullptr || !v->is_local);
+            // (among the code of another segment than this function's; of a common one the linker may keep another file's)
+            const bool is_elsewhere = in_code && (v->attributes.is_common || (!target_.is_rebuild && v->code_segment != function_.segment && (v->code_segment != nullptr || !v->is_local)));
             const bool is_far = is_elsewhere || front::is_far(unit_, *v);
             Node* const n = f_.make(Op::GlobalAddress, is_far ? Type16::Far : address_word());
             n->symbol = symbol(v);
@@ -1847,8 +1852,8 @@ private:
         n->pops_unknown = !target_.is_16() && target_.is_rebuild && target_.is_shortest && is_convention_unknown(*c, *function);
         if (how.in_registers) {
             if (has_records && !target_.is_16()) throw NotTaken("arguments in registers and a record");
-            Fastcall registers(target_.is_16(), how.most_in_registers);
-            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(n->arguments[i]->op == Op::Record || c->arguments[i]->type->is_class() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
+            Fastcall registers(target_.is_16(), how.most_in_registers, how.last_on_stack != 0);
+            for (std::size_t i = 0; i < n->arguments.size(); ++i) n->registers.push_back(n->arguments[i]->op == Op::Record || c->arguments[i]->type->is_class() || i + how.last_on_stack >= n->arguments.size() ? static_cast<std::int8_t>(-1) : registers.take(n->arguments[i]->type, c->arguments[i]->type->is_pointer()));
         }
         n->pushes_flags = function->is_interrupt || (called != nullptr && called->attributes.is_interrupt);
         const bool is_float_result = codegen16::is_float(type);

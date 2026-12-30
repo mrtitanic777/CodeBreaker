@@ -128,6 +128,135 @@ Bytes sym_file(const std::vector<SymbolSeg>& segments) {
     return file;
 }
 
+// ---- a .DBG file -----------------------------------------------------------------------------------------------------------------------------
+struct CoffSymbol {
+    std::string name;
+    std::uint32_t rva;
+    unsigned storage = 2, type = 0x20, more = 0;
+};
+struct LinkedFrom {
+    std::string object;
+    unsigned segment;
+    std::uint32_t offset, size;
+};
+struct DbgFile {
+    unsigned machine = 0x14C;
+    std::uint32_t timestamp = 0;
+    std::vector<std::uint32_t> sections;                              // their addresses, as the headers say them
+    std::vector<CoffSymbol> coff;
+    std::vector<Public> publics;                                      // the CodeView block's
+    std::vector<LinkedFrom> objects;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> moved;       // OMAP: from, to
+};
+
+Bytes dbg_file(const DbgFile& f) {
+    std::vector<std::pair<unsigned, Bytes>> parts;
+    if (!f.coff.empty()) {
+        Bytes table, strings;
+        std::uint32_t count = 0;
+        for (const CoffSymbol& s : f.coff) count += 1 + s.more;
+        put32(table, count);
+        put32(table, 32);   // where the symbols are: after this header
+        table.insert(table.end(), 24, 0);
+        put32(strings, 0);
+        for (const CoffSymbol& s : f.coff) {
+            if (s.name.size() <= 8) {
+                put_text(table, s.name);
+                table.insert(table.end(), 8 - s.name.size(), 0);
+            } else {
+                put32(table, 0);
+                put32(table, static_cast<std::uint32_t>(strings.size()));
+                put_text(strings, s.name);
+                put8(strings, 0);
+            }
+            put32(table, s.rva);
+            put16(table, 1);
+            put16(table, s.type);
+            put8(table, s.storage);
+            put8(table, s.more);
+            table.insert(table.end(), std::size_t{18} * s.more, 0);
+        }
+        table.insert(table.end(), strings.begin(), strings.end());
+        parts.emplace_back(1, std::move(table));
+    }
+    if (!f.publics.empty() || !f.objects.empty()) {
+        Bytes b, directory;
+        put_text(b, "NB09");
+        put32(b, 0);
+        const auto entry = [&](unsigned kind, std::size_t at) {
+            put16(directory, kind);
+            put16(directory, 1);
+            put32(directory, static_cast<std::uint32_t>(at));
+            put32(directory, static_cast<std::uint32_t>(b.size() - at));
+        };
+        for (const LinkedFrom& o : f.objects) {
+            const std::size_t at = b.size();
+            put32(b, 0);
+            put16(b, 1);
+            put_text(b, "CV");
+            put16(b, o.segment);
+            put16(b, 0);
+            put32(b, o.offset);
+            put32(b, o.size);
+            put_pascal(b, o.object);
+            entry(0x120, at);
+        }
+        const std::size_t at = b.size();
+        b.insert(b.end(), 16, 0);
+        for (const Public& s : f.publics) {
+            put16(b, static_cast<unsigned>(11 + s.name.size()));
+            put16(b, 0x0203);
+            put32(b, s.offset);
+            put16(b, s.segment);
+            put16(b, 0);
+            put_pascal(b, s.name);
+        }
+        entry(0x12A, at);
+        const auto place = static_cast<std::uint32_t>(b.size());
+        for (unsigned k = 0; k < 4; ++k) b[4 + k] = static_cast<std::uint8_t>(place >> (8 * k));
+        put16(b, 8);
+        put16(b, 12);
+        put32(b, static_cast<std::uint32_t>(directory.size() / 12));
+        b.insert(b.end(), directory.begin(), directory.end());
+        parts.emplace_back(2, std::move(b));
+    }
+    if (!f.moved.empty()) {
+        Bytes b;
+        for (const auto& [from, to] : f.moved) {
+            put32(b, from);
+            put32(b, to);
+        }
+        parts.emplace_back(8, std::move(b));
+    }
+    Bytes file;
+    put_text(file, "DI");
+    put16(file, 0);
+    put16(file, f.machine);
+    put16(file, 0);
+    put32(file, f.timestamp);
+    file.insert(file.end(), 12, 0);
+    put32(file, static_cast<std::uint32_t>(f.sections.size()));
+    put32(file, 0);
+    put32(file, static_cast<std::uint32_t>(parts.size() * 28));
+    file.insert(file.end(), 12, 0);
+    for (const std::uint32_t at : f.sections) {
+        file.insert(file.end(), 12, 0);
+        put32(file, at);
+        file.insert(file.end(), 24, 0);
+    }
+    std::size_t data = file.size() + parts.size() * 28;
+    for (const auto& [type, part] : parts) {
+        file.insert(file.end(), 12, 0);
+        put32(file, type);
+        put32(file, static_cast<std::uint32_t>(part.size()));
+        put32(file, 0);
+        put32(file, static_cast<std::uint32_t>(data));
+        data += part.size();
+    }
+    for (const auto& [type, part] : parts) file.insert(file.end(), part.begin(), part.end());
+    return file;
+}
+
 // ---- modules ---------------------------------------------------------------------------------------------------------------------------------
 stdfs::path testdata(std::string_view name) { return cb::testing::data_path("formats/testdata/" + std::string(name)); }
 
@@ -292,6 +421,51 @@ CB_TEST("naming.names.a_sym_file_lists_the_names_of_each_segment", [] {
     loop[0x20] = 2;   // the first segment's next is itself
     loop[10] = 9;
     CB_CHECK_EQ(nm::read_sym(loop)->size(), 1U);
+});
+
+CB_TEST("naming.names.a_dbg_file_names_places_and_lists_its_objects", [] {
+    DbgFile f;
+    f.timestamp = 0x3255A915;
+    f.sections = {0x1000, 0x3000};
+    f.coff = {{".text", 0x1000, 3, 0, 1}, {"PAGE", 0x1000, 3, 0, 1}, {"$$$00001", 0x1010, 3}, {"_Private", 0x1010, 3, 0x20, 1},
+              {"_CcFindBcb@16", 0x1010}, {"_Alone", 0x1020, 3, 0x20, 1}, {"_CcData", 0x3004, 2, 0}};
+    f.publics = {{1, 0x10, "_CcFindBcb@16"}, {2, 0x4, "_CcData"}};
+    f.objects = {{"obj\\i386\\lazyrite.obj", 1, 0x0, 0x18}, {"obj\\i386\\vacbsup.obj", 1, 0x18, 0x20}, {"empty.obj", 1, 0, 0}};
+    const auto got = nm::read_dbg(dbg_file(f));
+    CB_CHECK(got.has_value());
+    CB_CHECK_EQ(got->machine, 0x14CU);
+    CB_CHECK_EQ(got->timestamp, 0x3255A915U);
+    CB_CHECK_EQ(got->symbols.size(), 3U);   // (neither the sections' own symbols nor the compiler's labels)
+    CB_CHECK_EQ(got->symbols.at(0x1010), "_CcFindBcb@16");   // the name other files see, not the private one
+    CB_CHECK_EQ(got->symbols.at(0x1020), "_Alone");
+    CB_CHECK_EQ(got->objects.size(), 2U);
+    CB_CHECK_EQ(got->objects[1].name, "obj\\i386\\vacbsup.obj");
+    CB_CHECK(got->objects[1].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x1018, 0x20}}));
+    // without a COFF table, the CodeView names
+    DbgFile only = f;
+    only.coff.clear();
+    CB_CHECK_EQ(nm::read_dbg(dbg_file(only))->symbols.at(0x3004), "_CcData");
+    // not one, or cut short: none, and it never throws
+    CB_CHECK(!nm::read_dbg({}));
+    CB_CHECK(!nm::read_dbg(Bytes(200, 0)));
+    const Bytes whole = dbg_file(f);
+    for (std::size_t n = 0; n < whole.size(); n += 7) (void)nm::read_dbg(cb::ByteView(whole).first(n));
+    CB_CHECK(!nm::read_dbg(cb::ByteView(whole).first(whole.size() - 1)));
+});
+
+CB_TEST("naming.names.a_dbg_file_of_a_reordered_image_gives_the_final_places", [] {
+    // linked with its code at 0x1000 and its data at 0x5000; then the code's two halves were swapped, a piece was dropped, and the data moved
+    DbgFile f;
+    f.sections = {0x2000, 0x4000};   // (the headers have the final places)
+    f.coff = {{"_First", 0x1000}, {"_Second", 0x1108}, {"_Dropped", 0x1200}, {"_Data", 0x5010, 2, 0}};
+    f.publics = {{1, 0x0, "_First"}, {1, 0x108, "_Second"}, {2, 0x10, "_Data"}};
+    f.objects = {{"both.obj", 1, 0x80, 0x100}, {"dropped.obj", 1, 0x200, 0x10}};
+    f.moved = {{0x1000, 0x2100}, {0x1100, 0x2000}, {0x1200, 0}, {0x5000, 0x4000}};
+    const auto got = nm::read_dbg(dbg_file(f));
+    CB_CHECK(got.has_value());
+    CB_CHECK(got->symbols == (std::map<std::uint32_t, std::string>{{0x2100, "_First"}, {0x2008, "_Second"}, {0x4010, "_Data"}}));
+    CB_CHECK_EQ(got->objects.size(), 1U);   // (nothing is left of dropped.obj)
+    CB_CHECK(got->objects[0].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x2180, 0x80}, {0x2000, 0x80}}));
 });
 
 // ---- the bodies of real modules --------------------------------------------------------------------------------------------------------------
@@ -475,6 +649,34 @@ CB_TEST("naming.names.codeview_symbols_in_the_file_name_a_module", [] {
     CB_CHECK_EQ(debug.at(internal).name, "InternalOne");   // (the C decoration of the linker name is taken off)
     CB_CHECK_EQ(debug.at(internal).source, "CodeView symbols in the file");
     CB_CHECK_EQ(namer.own_names(w.lz32).at(internal).source, "debug symbols (CodeView symbols in the file)");
+});
+
+CB_TEST("naming.names.a_dbg_file_names_only_the_build_with_its_link_time", [] {
+    World w;
+    const cb::formats::pe::Image image = cb::formats::pe::Image::open(w.lz32);
+    const std::uint64_t base = image.header().image_base;
+    DbgFile f;
+    f.timestamp = image.header().timestamp;
+    f.sections = {0x1000};
+    f.coff = {{"_CloseIt@4", 0x1057}};
+    f.publics = {{1, 0x57, "_CloseIt@4"}};
+    f.objects = {{"obj\\i386\\lzclose.obj", 1, 0x50, 0x20}};
+    w.put_reference("LZ32.DBG", dbg_file(f));
+    cb::naming::names::Namer namer(w.services());
+    CB_CHECK(namer.debug_names(w.lz32).at(base + 0x1057) == (nm::NameSource{"CloseIt", "LZ32.DBG"}));   // (no export has to agree)
+    CB_CHECK(namer.own_names(w.lz32).at(base + 0x1057) == (nm::NameSource{"CloseIt", "debug symbols (LZ32.DBG)"}));
+    CB_CHECK_EQ(namer.linked_objects(w.lz32).size(), 1U);
+    CB_CHECK_EQ(namer.linked_objects(w.lz32)[0].name, "obj\\i386\\lzclose.obj");
+    CB_CHECK_EQ(namer.linked_objects(w.lz32)[0].spans[0].first, base + 0x1050);
+    CB_CHECK_EQ(namer.symbol_files(w.lz32).size(), 1U);
+    // another build's, or another processor's: nothing
+    ++f.timestamp;
+    w.put_reference("LZ32.DBG", dbg_file(f));
+    CB_CHECK(cb::naming::names::Namer(w.services()).debug_names(w.lz32).empty());
+    --f.timestamp;
+    f.machine = 0x184;
+    w.put_reference("LZ32.DBG", dbg_file(f));
+    CB_CHECK(cb::naming::names::Namer(w.services()).debug_names(w.lz32).empty());
 });
 
 CB_TEST("naming.names.a_powerpc_image_is_named_by_its_run_time_type_information", [] {

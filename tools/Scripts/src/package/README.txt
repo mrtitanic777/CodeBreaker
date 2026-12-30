@@ -9,5 +9,4 @@ Guide:        https://github.com/mrtitanic777/CodeBreaker
 Source code:  https://github.com/mrtitanic777/CodeBreaker/releases  ("Source code" of the same version, with the complete source of
               the third-party parts: Open Watcom's compilers and linker, and Unicorn)
 
-The C++ files under config, subsystems and thirdparty are not CodeBreaker's own source: they are the parts that are compiled into the
-programs it converts. LICENSE and NOTICE say what everything is licensed under.
+LICENSE, NOTICE and LICENSES.txt say what everything is licensed under.

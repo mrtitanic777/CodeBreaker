@@ -75,9 +75,12 @@ tools\Scripts\src\package_release.cmd X.Y.Z
 ```
 
 This makes `build\release\CodeBreaker-X.Y.Z.zip`, the one download for Windows. It holds the 64-bit and the 32-bit program and the starter
-that picks one ([USB stick](../guides/usb.md)), and no source code: besides the programs only the files they read, listed in
-`tools/Scripts/src/package/files.txt` and taken from the **commit**. When a program starts reading another file of the repository, add it to
-that list. The C++ among them is what gets compiled into converted programs. The 64-bit `decompiler.exe` is made again, optimized by a
+that picks one ([USB stick](../guides/usb.md)), and no source code: besides the programs only the files they read, built into
+`Core.dll`. `tools/Scripts/src/package/files.txt` lists them, `licenses.txt` the licenses that become `LICENSES.txt`, and `loose.txt`
+what stays a file of its own; all are taken from the **commit**. When a program starts reading another file of the repository, add it to
+`files.txt`, and read it with `core/fs.hpp`: `std::filesystem` and `ifstream` don't look into `Core.dll`. What a compiler or another
+program must find on the disk goes through `base/shipped.hpp`, which unpacks it. The C++ among them is what gets compiled into converted
+programs. The 64-bit `decompiler.exe` is made again, optimized by a
 profile of itself (about two minutes, [speed](speed.md)). Packaging stops if:
 
 - a program or a listed file is missing
