@@ -85,6 +85,8 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     open_types_.clear();
     jumps_ = 0;
     pieces_.clear();
+    code_ranges_.clear();
+    is_run_open_ = false;
     open_piece_.reset();
     open_data_.reset();
     entry_.reset();
@@ -97,6 +99,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     letters_ = settings_.letters;
     earlier_types_ = std::exchange(types_, {});
     pointers_.clear();
+    later_targets_.clear();
     encoder_->set_processor(cpu_, true);
     encoder_->set_waits(true);
     for (const auto& s : segments_) {
@@ -126,6 +129,8 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     play(source);
     end_piece();
     end_data();
+    end_run();
+    for (const auto& [pointer, name] : later_targets_) pointer->target = type_named(name);
     if (procedure_) report({1010, procedure_->name});
     if (!open_types_.empty()) report({1010, open_types_.back().type->name});
     if (!blocks_.empty()) report({1010, ".if"});
@@ -308,12 +313,14 @@ Group& Assembler::group_named(const std::string& name) {
 }
 
 void Assembler::open_segment(Segment& s) {
+    end_run();
     open_.push_back(&s);
     segment_ = &s;
     encoder_->set_width(s.is_32);
 }
 
 void Assembler::close_segment() {
+    end_run();
     open_.pop_back();
     segment_ = open_.empty() ? nullptr : open_.back();
     if (segment_ != nullptr) encoder_->set_width(segment_->is_32);
@@ -538,7 +545,7 @@ int Assembler::override_of(const Value& v) {
 }
 
 void Assembler::align(std::uint32_t to) {
-    if (to == 0 || (to & (to - 1)) != 0) throw Fault{2063, ""};
+    if (to == 0 || (to & (to - 1)) != 0) throw Fault{2063, std::to_string(to)};
     Segment& s = here();
     if (to > 1u << s.alignment && !s.is_absolute) throw Fault{2189, std::to_string(to)};
     std::uint32_t left = (to - s.at % to) % to;

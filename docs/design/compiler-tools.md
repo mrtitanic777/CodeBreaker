@@ -11,7 +11,7 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
-| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No CodeView |
+| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | It does not link |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
@@ -205,8 +205,8 @@ in the source. The columns are those of ML's listings.
 **Segments of 16 bits** hold 64 KB. What goes beyond is A2103, also where `ORG` leads there: ML goes on at 0 then, without a word, and writes over the first instructions. For the builds a segment may
 be longer, as with wasm: the records behind the first 64 KB have places of 32 bits. Where `ORG` goes back over code, what was written last stands.
 
-**What it does not do.** It refuses, with A1013: CodeView's records (`/Zi`), instruction times and a listing of the first pass (`/Sc` and `/Sf` with `/Fl`), and
-linking (leave `/c` out, and ML would link). `/Zd` gives line numbers. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
+**What it does not do.** It refuses, with A1013: instruction times and a listing of the first pass (`/Sc` and `/Sf` with `/Fl`), and
+linking (leave `/c` out, and ML would link). `/Zd` gives line numbers, and `/Zi` CodeView 4 records as well: variables, labels, procedures with their parameters and `LOCAL` variables, and the types these have. With `/coff`, code in 16-bit segments gets line numbers but no such records. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
 
 C++ code calls `build::tools::assemble`, other programs `BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory. The compilers
 have assemblers of their own for `_asm`.

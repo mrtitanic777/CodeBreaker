@@ -431,11 +431,7 @@ std::optional<std::string> Assembler::known_text(std::string_view name) {
     if (small == "@version") return "611";
     if (small == "@wordsize") return is_wide() ? "4" : "2";
     if (small == "@line") return std::to_string(source_ != nullptr ? source_->line : 0);
-    if (small == "@filecur") {
-        for (const Source* s = source_; s != nullptr; s = s->caller)
-            if (s->file != nullptr) return *s->file;
-        return settings_.source_name;
-    }
+    if (small == "@filecur") return source_ != nullptr && file_source().file != nullptr ? *file_source().file : settings_.source_name;
     if (small == "@filename") {
         const std::string_view all = file_name(settings_.source_name);
         return in_capitals(all.substr(0, all.find('.')));

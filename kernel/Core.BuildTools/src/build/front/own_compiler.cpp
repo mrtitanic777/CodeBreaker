@@ -45,7 +45,7 @@ std::vector<std::string> folders_of(std::string_view all) {
     return out;
 }
 
-// Our own assembler. What it refuses (a listing, CodeView's records) goes to MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
+// Our own assembler. What it refuses (a listing of some kinds) goes to MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
 std::pair<int, std::string> assemble_in(const std::filesystem::path& folder, const Environment& variables, const std::vector<std::string>& arguments) {
     Run own = assemble(front::ml_arguments(arguments), folder, variables);
     if (own.out.find("fatal error A1013") == std::string::npos) return {own.exit_code, std::move(own.out)};

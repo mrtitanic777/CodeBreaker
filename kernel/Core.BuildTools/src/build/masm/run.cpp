@@ -58,7 +58,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2059, "too many arguments"},
     {2060, "type is wrong size for register"},
     {2062, "invalid condition for .UNTILCXZ"},
-    {2063, "invalid group : {}"},
+    {2063, "ALIGN needs a power of 2 : {}"},
     {2066, "invalid number of repetitions"},
     {2070, "invalid instruction operands"},
     {2071, "initializer or operand too large for specified size"},
@@ -92,7 +92,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2154, "syntax error in control-flow directive"},
     {2157, "missing right parenthesis"},
     {2164, "structure value must be in brackets"},
-    {2189, "invalid alignment"},
+    {2189, "the segment is aligned less than that : {}"},
     {2190, "INVOKE requires prototype for procedure : {}"},
     {2199, "not supported in this object format : {}"},
     {2214, "GROUP is not allowed with /coff"},
@@ -230,6 +230,7 @@ Plan plan_of(std::vector<std::string> arguments) {
         else if (o == "Gc") s.language = Convention::Pascal;
         else if (o == "Gz") s.language = Convention::StdCall;
         else if (o == "Zd") s.has_lines = true;
+        else if (o == "Zi") s.has_lines = s.has_types = true;
         else if (o == "Zf") s.makes_all_public = true;
         else if (o == "Zm") s.is_510 = true;
         else if (o == "Zs") plan.only_checks = true;
@@ -343,7 +344,8 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
             sources.push_back({full_name(name), changed_at(name)});
             for (const std::string& one : assembler.included()) sources.push_back({full_name(one), changed_at(one)});
         }
-        const std::vector<std::uint8_t> bytes = is_coff ? assembler.coff_file(name) : assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
+        if (!is_coff) assembler.add_debug_segments(object);
+        const std::vector<std::uint8_t> bytes = is_coff ? assembler.coff_file(name, object) : assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
         if (!write_file(object, bytes)) return fail("A1000: cannot open file : " + object);
     }
     return result;
