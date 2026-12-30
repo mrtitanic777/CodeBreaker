@@ -236,7 +236,7 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 ## The C library
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
-program, the heap, `string.h`, `ctype.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+program, the heap, `string.h`, `ctype.h`, `stdlib.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 - What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
@@ -254,6 +254,12 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `atexit` functions registered while the program ends | lost | run |
 | `atexit` functions after `_cexit` | run again at the end | run once |
 | `_close` of a file closed already | 0 | -1, `EBADF` |
+| `strtol("0x", &end, 16)` | `end` before the 0 | `end` behind the 0 |
+| `strtoul` of a negative number that is too large | 1 | `ULONG_MAX` |
+| `strtod`, `atof` | some 20 digits count | all digits count: the nearest double |
+| Digits of a double (`_ecvt`, `_fcvt`) | 17, then zeros | all of them |
+| `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
+| `qsort` | the order of equal members is one way | another way; C leaves it open |
 
 ## Resources
 

@@ -210,10 +210,21 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files"}) {
+    for (const char* name : {"strings", "low_files", "numbers", "program"}) {
         const std::string expected = fs::read_text(testing::data_path("build/testdata/c_library") / (std::string(name) + ".expected"));
         CB_CHECK_EQ(output_of(program(name), name), expected);
     }
+});
+
+// What standard C says, where Microsoft's 2.0 does something else: numbers from text and to it, exact to the last digit.
+CB_TEST("c_library.numbers_are_exact", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    CB_CHECK_EQ(output_of(program("numbers_exact"), "numbers_exact"), R"(exit 0
+ 0 1 0 1 1 1 -2147483648 0
+ 1128267776 1 1128267776 0 1128267776 0 0 1 0 0 0 1 1048575 -1
+ 1128267776 1
+ 0 1 100000000000000005551115123125782702118158340454101562500000 99999999999999991611392
+)");
 });
 
 // Here it is on purpose not as with Microsoft's 2.0, which says that a file closed a second time was closed.

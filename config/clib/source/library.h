@@ -34,6 +34,7 @@ struct thread {
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
     char message[96];                   /* _strerror */
+    unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };
 /* The first thread's; its errno and _doserrno are the variables by these names. */
 extern struct thread _lib_first_thread;
