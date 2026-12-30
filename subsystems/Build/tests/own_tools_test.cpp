@@ -161,3 +161,53 @@ CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [
     CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "4 left\n");
     CB_CHECK(run(own_tools::Tool::Linker, {"/nologo", "/entry:start", "a.obj", "nowhere.lib"}).out.find("LNK1104") != std::string::npos);
 });
+
+// An ordinary C program, and nothing else: headers, C library and import library are CodeBreaker's.
+CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
+    if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
+    const std::filesystem::path dir = empty_folder("c-library");
+    fs::write_text(dir / "a.c", "#include <math.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
+                                "int main(int count, char **words) {\n    double value = atof(\"2.5\");\n    char *text = strdup(\"text\");\n"
+                                "    printf(\"%d %s %.3f %ld\\n\", count, text, value / 3, (long)(value * 4));\n    free(text);\n    return 7;\n}\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    const auto runs = [&] {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "a.exe")}, .cwd = dir});
+        CB_CHECK_EQ(ran.exit_code, 7u);
+        CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "1 text 0.833 10\r\n");
+        std::filesystem::remove(dir / "a.exe");
+    };
+    for (const char* library : {"/ML", "/MT", "/MD", "/MLd", "/MTd", "/MDd"}) {
+        const build::ToolOutcome made = run(own_tools::Tool::Compiler, {"/nologo", library, "a.c"});
+        CB_CHECK_EQ(made.out, "a.c\n");
+        CB_CHECK_EQ(made.exit_code, 0);
+        if (sys::kWindows) runs();
+    }
+    // Without /nologo it is said, in one line.
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/c", "a.c"}).out, "a.c\n");
+    const build::ToolOutcome linked = run(own_tools::Tool::Linker, {"a.obj"});
+    CB_CHECK_EQ(linked.out, "CodeBreaker's C library is used\n");
+    if (sys::kWindows) runs();
+
+    // Objects made for the DLL of Microsoft's (its headers say dllimport): they ask for addresses.
+    fs::write_text(dir / "b.c", "__declspec(dllimport) int printf(const char *, ...);\n__declspec(dllimport) extern char **_environ;\n__declspec(dllimport) extern char **environ;\n"
+                                "int main(void) { printf(\"%d\\n\", _environ != 0 && _environ == environ); return 7; }\n");
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/MD", "b.c"}).out, "b.c\n");
+    if (sys::kWindows) {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "b.exe")}, .cwd = dir});
+        CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "1\r\n");
+    }
+
+    // What is not a C library stays missing, and so does a name that no library has; a program that wants none gets none.
+    fs::write_text(dir / "c.c", "int nowhere(void);\nint main(void) { return nowhere(); }\n");
+    CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "a.c", "/link", "mylib.lib"}).out.find("\"mylib.lib\"") != std::string::npos);
+    CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "a.c", "/link", "none\\libc.lib"}).exit_code != 0);
+    const std::string missing = run(own_tools::Tool::Compiler, {"/nologo", "c.c"}).out;
+    CB_CHECK(missing.find("LNK2001") != std::string::npos && missing.find("nowhere") != std::string::npos && missing.find("mainCRTStartup") == std::string::npos);
+    CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "a.c", "/link", "/nodefaultlib"}).out.find("_printf") != std::string::npos);
+    // The program's own library of that name is the one.
+    fs::write_text(dir / "own.c", "int printf(const char *text, ...) { return 0; }\nvoid mainCRTStartup(void) {}\n");
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/c", "/Zl", "own.c"}).exit_code, 0);
+    CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/nologo", "/out:libc.lib", "own.obj"}).exit_code, 0);
+    const std::string partly = run(own_tools::Tool::Compiler, {"/nologo", "a.c"}).out;
+    CB_CHECK(partly.find("\"_atof\"") != std::string::npos && partly.find("\"__strdup\"") != std::string::npos && partly.find("\"_strdup\"") == std::string::npos);
+});

@@ -1,4 +1,4 @@
-/* _sys_open _sys_close _sys_read _sys_write _sys_seek _sys_cut _sys_flush _sys_duplicate _sys_lock_part _sys_standard _sys_kind: open files */
+/* _sys_open _sys_close _sys_read _sys_write _sys_seek _sys_cut _sys_flush _sys_duplicate _sys_lock_part _sys_standard _sys_make_standard _sys_kind: open files */
 #include "win32.h"
 
 API HANDLE SYSTEM CreateFileA(const char *name, DWORD access, DWORD share, SECURITY_ATTRIBUTES *security, DWORD creation, DWORD attributes, HANDLE like);
@@ -88,6 +88,9 @@ long __cdecl _sys_standard(int number) {
     const HANDLE handle = number > 2 ? 0 : GetStdHandle((DWORD)-10 - (DWORD)number);
     return handle == 0 || handle == NO_HANDLE ? -1 : (long)handle;
 }
+
+API BOOL SYSTEM SetStdHandle(DWORD which, HANDLE handle);
+void __cdecl _sys_make_standard(int number, long handle) { SetStdHandle((DWORD)(-10 - number), (HANDLE)handle); }
 
 int __cdecl _sys_kind(long handle) {
     const DWORD type = GetFileType((HANDLE)handle) & 0xf;

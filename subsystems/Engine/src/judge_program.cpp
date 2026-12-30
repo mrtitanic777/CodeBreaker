@@ -13,6 +13,7 @@
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "engine/judge_crash.hpp"
 #include "engine/lane_kit.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "engine/pipeline_world.hpp"
@@ -149,8 +150,12 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
         case CB_STATUS_SUCCESS: break;
         case CB_STATUS_CANCELLED: throw rc::Stopped();
         case CB_STATUS_UNSUCCESSFUL: throw ToolError("Judge", 0, "", reason.data());
-        case CB_STATUS_UNHANDLED_EXCEPTION:
-            throw ToolError("Judge", request.exitCode, "", std::format("{}: the judge stopped before it answered; nothing was recorded", fs::to_text(module.filename())));
+        case CB_STATUS_UNHANDLED_EXCEPTION: {
+            const std::string crash = keep_crashes(hand.path(), config.state());
+            throw ToolError("Judge", request.exitCode, "",
+                            std::format("{}: the judge stopped before it answered; nothing was recorded{}", fs::to_text(module.filename()),
+                                        crash.empty() ? std::string() : std::format("; what it was doing: {} (and the .dmp beside it)", crash)));
+        }
         default:
             throw ToolError("Judge", request.exitCode, "", std::format("the judge could not be asked (status {:08X}): {}", static_cast<std::uint32_t>(status), reason.data()));
     }

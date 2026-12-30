@@ -25,6 +25,8 @@ size_t __cdecl _sys_program(char *to, size_t size);
 size_t __cdecl _sys_command_line(char *to, size_t size);
 /* The environment: NAME=VALUE one after the other, each with its 0, and another 0 after the last. */
 size_t __cdecl _sys_environment(char *to, size_t size);
+/* A variable for the programs that this one starts; an empty value takes it away. `length`: the name's. */
+int __cdecl _sys_set_variable(const char *name, size_t length, const char *value);
 /* Tells the user why the program cannot go on, where there may be no error output (16-bit Windows: a box). */
 void __cdecl _sys_say(const char *text);
 /* Runs `command` with the system's command interpreter and waits; its exit code goes to `code`. A null command only asks
@@ -83,6 +85,9 @@ int __cdecl _sys_duplicate(long handle, long *second);
 int __cdecl _sys_lock_part(long handle, long place, long length, int locked);
 /* The handles a program begins with: 0 input, 1 output, 2 errors (DOS: 3 the serial line, 4 the printer). -1: none. */
 long __cdecl _sys_standard(int number);
+
+/* That handle takes the place of one of the first three, also for the programs that this one starts. */
+void __cdecl _sys_make_standard(int number, long handle);
 
 #define SYS_DISK 0                      /* what a handle leads to */
 #define SYS_DEVICE 1                    /* the console, a printer, NUL */

@@ -43,4 +43,18 @@ CB_TEST("decompile.cpp_check.names_the_line_of_an_error_and_asks_visual_studio_o
     CB_CHECK(!std::filesystem::exists(work.path() / "vcvars32-ask.cmd"));
 });
 
+// With a cache the answer is there, for the folder of the check goes with the program.
+CB_TEST("decompile.cpp_check.what_visual_studio_said_is_in_the_cache", [] {
+    if (!cpp_check::compiler_identity(false).starts_with("msvc|")) throw cb::testing::Skipped("needs Visual C++");
+    const cb::fs::ScopedTempDir work("cpp-check");
+    cb::base::cache::Config config;
+    config.state_dir = work.path() / "cache";
+    config.shared_dir = work.path() / "shared";
+    cb::base::cache::Cache cache(config);
+    cache.declare_kind(cpp_check::kVisualStudio, {.scope = cb::base::cache::Scope::State, .generation = "1"});
+    CB_CHECK(cpp_check::check("int f() { return 1; }\n", false, work.path() / "a", false, &cache).ran);
+    CB_CHECK(!std::filesystem::exists(work.path() / "a" / "vcvars64.txt"));
+    CB_CHECK_EQ(cache.stats().size(), std::size_t{1});
+});
+
 }  // namespace

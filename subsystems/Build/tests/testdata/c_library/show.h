@@ -1,5 +1,5 @@
 /* show.h -- output for the tests of what printf itself stands on: one _write for each piece. */
-#include <io.h>
+int _write(int file, const void *from, unsigned count);     /* (not by io.h, which declares the older names, too) */
 
 static void text(const char *t) {
     unsigned n = 0;

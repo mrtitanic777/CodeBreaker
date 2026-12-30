@@ -1,6 +1,7 @@
 /* string.h, ctype.h and the heap: every pair of some odd texts, every count, every character. */
 #include <ctype.h>
 #include <errno.h>
+#include <io.h>
 #include <malloc.h>
 #include <stdlib.h>
 #include <string.h>

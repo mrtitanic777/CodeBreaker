@@ -53,7 +53,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
                         kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170, kPassedOn = 0xBC,
                         kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B,
-                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98;
+                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98, kReadsFilled = 0x58;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -68,6 +68,8 @@ Bytes emu_main_text() {
                0x40, 0x40, 0x40,                                                     // inc eax x3
                0x5D, 0xC2, 0x04, 0x00});                                             // pop ebp ; ret 4
     emu_place(t, kLoop, {0x55, 0x8B, 0xEC, 0xEB, 0xFE});                             // for (;;);
+    // ... / sub esp,8 / lea eax,[ebp-8] / push eax / call [Sleep slot] / mov eax,[ebp-4] / leave / ret: the second dword of what it had filled
+    emu_place(t, kReadsFilled, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8D, 0x45, 0xF8, 0x50, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0x45, 0xFC, 0xC9, 0xC3});
     emu_place(t, kInvalid, {0x55, 0x8B, 0xEC, 0x0F, 0x0B});                          // ud2
     emu_place(t, kClobber, {0x55, 0x8B, 0xEC, 0x31, 0xDB, 0x5D, 0xC3});              // xor ebx,ebx (a register it must keep)
     emu_place(t, kReadMem, {0x55, 0x8B, 0xEC, 0xA1, 0x00, 0x00, 0x60, 0x00, 0x5D, 0xC3});   // return *(int*)0x600000
@@ -491,6 +493,25 @@ CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_co
         CB_CHECK(t.exit == Exit::Faulted);
         CB_CHECK_EQ(t.fault, std::string("Invalid memory fetch (UC_ERR_FETCH_UNMAPPED)"));
         std::this_thread::sleep_for(std::chrono::milliseconds(110));
+    }
+});
+
+// A structure an import fills: values of its own when it has some, else others at each call.
+CB_TEST("emulate.emulator.a_structure_that_an_import_fills", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = emu_argc_of_sleep();
+    static constexpr std::uint32_t kValues[] = {68, 7};
+    for (const bool own : {true, false}) {
+        o.fills = [own](const nt::ImportName&, std::int64_t argument) {
+            return argument == 0 ? nt::Options::Filled{2, own ? std::span<const std::uint32_t>(kValues) : std::span<const std::uint32_t>()} : nt::Options::Filled{};
+        };
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{kReadsFilled}}, o);
+        CB_CHECK_EQ(t.func_off, kReadsFilled);
+        CB_CHECK_EQ(t.exit_text(), "ret");
+        CB_CHECK_EQ(t.ret.value_or(0), own ? 7u : nt::Options::fill_of(0, 1));
     }
 });
 

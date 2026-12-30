@@ -16,6 +16,8 @@ namespace cb::build::linking {
 
 // A library's name as two of them are compared: without its folder and .lib, in small letters.
 std::string plain_library_name(std::string_view path);
+// The file that is meant: with .lib, if the name has no ending.
+std::string library_file_name(const std::string& name);
 
 class Library {
 public:
@@ -28,6 +30,8 @@ public:
     std::size_t size() const { return modules_.size(); }
     // The number of the module that has the name; the numbers are in the order of the file.
     std::optional<std::size_t> find(const std::string& symbol) const;
+    // The same for a function that the module does not have itself, but says to be in a DLL.
+    std::optional<std::size_t> find_import(const std::string& symbol) const;
     ObjectModule module(std::size_t number) const;
     // Which modules this one needs, as the library's extended dictionary says it. It does not know all of them, and not every library has one.
     std::vector<std::size_t> needs(std::size_t number) const;
@@ -49,6 +53,7 @@ private:
     std::vector<Extent> modules_;
     std::vector<std::vector<std::size_t>> needs_;       // by module; empty: there is no extended dictionary
     std::map<std::string, std::size_t> defines_;        // by key()
+    std::map<std::string, std::size_t> imports_;        // those of defines_ that are in DLLs
 };
 
 // The libraries of a link, in the order in which they are searched.

@@ -13,6 +13,7 @@
 #include "build/c_library.hpp"
 #include "build/library_routines32.hpp"
 #include "build/windows_import_library.hpp"
+#include "c_library_link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -140,8 +141,10 @@ public:
     bool add(const std::string& said) {
         if (tool_ != Tool::Compiler && tool_ != Tool::Linker) return false;
         if (target_ == Processor::i86) return add_import_libraries(said);
-        return add_headers(said) || add_import_libraries(said) || add_routines(said);
+        return add_headers(said) || add_import_libraries(said) || add_c_library(said) || add_routines(said);
     }
+    // What to say of it, a line; empty if there is nothing to say.
+    std::string remark() const { return c_library_.is_used() && !is_quiet() ? "CodeBreaker's C library is used\n" : ""; }
 
 private:
     bool add_headers(const std::string& said) {
@@ -171,6 +174,26 @@ private:
             any = true;
         }
         return any;
+    }
+
+    bool add_c_library(const std::string& said) {
+        const bool was_used = c_library_.is_used();
+        if (!c_library_.add(said)) return false;
+        if (!was_used) add_folder("LIB", fs::to_text(c_library_.folder()));
+        return true;
+    }
+
+    // /nologo, on the line, in a file that it names, or in a variable.
+    bool is_quiet() const {
+        const auto has = [](std::string_view text) { return text::lower(text).find("nologo") != std::string::npos; };
+        for (const char* name : {"CL", "LINK"})
+            if (const auto v = variables_.find(name); v != variables_.end() && has(v->second)) return true;
+        return std::ranges::any_of(arguments_, [&](const std::string& word) {
+            if (!word.starts_with('@')) return has(word);
+            std::error_code error;
+            const std::filesystem::path file = folder_ / fs::from_text(word.substr(1));
+            return std::filesystem::is_regular_file(file, error) && has(fs::read_text(file));
+        });
     }
 
     // The program calls what none of its libraries has. (Not in the first run: a library on the line is searched before those the objects ask for, and
@@ -228,6 +251,7 @@ private:
     MemoryFiles headers_;
     std::set<std::string> asked_, routines_;
     std::optional<fs::ScopedTempDir> place_, routines_place_;
+    c_library::LibraryForLink c_library_;
 };
 
 }  // namespace
@@ -237,6 +261,7 @@ ToolOutcome run(Tool tool, Processor target, const std::vector<std::string>& arg
     Ours ours(tool, target, arguments, folder, environment);
     ToolOutcome done = ours.run();
     while (done.exit_code != 0 && ours.add(done.out)) done = ours.run();
+    done.out += ours.remark();
     return done;
 }
 
