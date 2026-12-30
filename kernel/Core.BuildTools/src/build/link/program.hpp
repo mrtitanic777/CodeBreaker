@@ -159,6 +159,8 @@ private:
     void find_asked_sections();
     void place_parts(CombinedSegment& segment, std::uint32_t begin);
     void make_imports();
+    bool is_imported_from_itself(const Symbol& s) const;
+    void make_own_addresses();
     void combine();
     void combine(std::size_t module, std::size_t segment);
     bool has_dos_order() const;
