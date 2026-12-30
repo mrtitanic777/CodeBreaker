@@ -1,4 +1,5 @@
-// build/own_tools.hpp -- WinCompiler's own compiler, linker and librarian (Core.dll's), called as makefiles call Microsoft's cl, LINK and LIB.
+// build/own_tools.hpp -- WinCompiler's own compiler, linker, librarian and resource compiler (Core.dll's), called as makefiles call Microsoft's cl,
+// LINK, LIB and RC.
 //
 //     own_tools::run(own_tools::Tool::Compiler, x86cc::Target::i386, {"/c", "/O2", "a.c"}, folder, own_tools::variables());
 #pragma once
@@ -14,7 +15,7 @@
 
 namespace cb::build::own_tools {
 
-enum class Tool : std::uint8_t { Compiler, Linker, Librarian };
+enum class Tool : std::uint8_t { Compiler, Linker, Librarian, ResourceCompiler };
 
 // The variables those tools look at, CL, LINK, INCLUDE and LIB, as this process has them.
 std::map<std::string, std::string> variables();
@@ -23,7 +24,7 @@ std::map<std::string, std::string> variables();
 x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                const std::map<std::string, std::string>& environment);
 
-// What is to be done with the arguments of `codebreaker cl`, `link` and `lib`: `--target i86|i386` may stand first.
+// What is to be done with the arguments of `codebreaker cl`, `link`, `lib` and `rc`: `--target i86|i386` may stand first.
 struct Call {
     x86cc::Target target = x86cc::Target::i386;
     bool has_target = false;

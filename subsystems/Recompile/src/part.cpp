@@ -16,6 +16,7 @@ namespace cb::parts {
 namespace stdfs = std::filesystem;
 using convert::NotConvertible;
 using convert::Plan;
+using convert::Compiled;
 using convert::Reporter;
 using convert::Route;
 using convert::State;
@@ -77,6 +78,7 @@ Route xbox360_route() {
         r.check();
         if (code != 0) throw NotConvertible(said.empty() ? std::string("The Xbox 360 title could not be recompiled.") : said);
         r.note(said);
+        r.compiled({Compiled::State::NotTried, {}, "The game is a C++ project now, not yet a program: run its Build- script (it needs Visual Studio and takes a while), then its Play- script."});
     };
     return route;
 }

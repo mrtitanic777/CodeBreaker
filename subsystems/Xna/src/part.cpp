@@ -17,6 +17,7 @@ namespace cb::parts {
 namespace stdfs = std::filesystem;
 using convert::NotConvertible;
 using convert::Plan;
+using convert::Compiled;
 using convert::Reporter;
 using convert::Route;
 using convert::State;
@@ -40,7 +41,12 @@ Route dotnet_route() {
     route.build = [program](Reporter& r, const stdfs::path& out) {
         if (program->empty()) return;
         r.count(0, 1, "building the C# with the .NET SDK");
-        const xna::buildable::Built built = xna::buildable::build(out, *program, out.parent_path() / (fs::to_text(out.filename()) + ".build"));
+        const xna::buildable::Built built = xna::buildable::build(out, *program, out.parent_path() / (fs::to_text(out.filename()) + ".build"), out / "build");
+        if (built.built)
+            r.compiled({Compiled::State::Built, stdfs::path("build") / program->filename(),
+                        "It was not run. To try it, put it in a copy of the original's folder: it needs the DLLs and content that are there."});
+        else
+            r.compiled({built.errors > 0 ? Compiled::State::Failed : Compiled::State::NotTried, {}, built.why_not + ". There is source code only, no program to run."});
         r.note(xna::buildable::summary(built));
         r.count(1, 1, xna::buildable::summary(built));
     };

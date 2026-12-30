@@ -354,6 +354,7 @@ Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::p
     spec.env["CB_CONVERTED"] = work_s + "/converted";   // (likewise the converted projects: what another session builds in the target is not this case's)
     // the case's own knowledge base too (the checkout's is build/knowledge.v2.sqlite, which a case must neither read nor change)
     spec.env["CB_KNOWLEDGE_DB"] = work_s + "/state/db/knowledge.v2.sqlite";
+    spec.env["CB_LOG_FILE"] = "0";   // (codebreaker.log would be in the case's state folder, whose parts and sizes some cases print)
     if (c.little) spec.env["CB_LITTLE_MEMORY"] = "1";
     spec.env["CB_JOBS"] = "2";                  // each case is itself parallel inside; the gate holds the total down
     spec.env["PYTHONIOENCODING"] = "utf-8";

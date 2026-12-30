@@ -49,6 +49,7 @@ WResDir WResInitDir(Link& link)
         dir->TargetOS = WRES_OS_WIN16;
         dir->Head = nullptr;
         dir->Tail = nullptr;
+        dir->Duplicate = WResDirWindow{};
     }
     return( dir );
 }

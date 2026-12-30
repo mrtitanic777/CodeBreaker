@@ -1,6 +1,7 @@
 // symbols/cpp_eh.cpp -- see cpp_eh.hpp.
 #include "symbols/cpp_eh.hpp"
 
+#include <algorithm>
 #include <optional>
 
 #include "symbols/demangle.hpp"
@@ -103,6 +104,37 @@ Functions find(const formats::pe::Image& image) {
                 f.tries.push_back(std::move(b));
             }
             if (ok) out.functions.push_back(std::move(f));
+        }
+    }
+    return out;
+}
+
+std::set<std::uint64_t> cleanups(const formats::pe::Image& image) {
+    std::set<std::uint64_t> out;
+    if (image.header().machine != kMachineX86) return out;
+    const Memory m(image);
+    const auto sections = image.sections();
+    const auto in_code = [&](std::uint64_t va) {
+        return std::ranges::any_of(sections, [&](const formats::pe::Section& s) {
+            return s.is_code() && va >= m.base + s.virtual_address && va < m.base + s.virtual_address + std::max<std::uint64_t>(s.virtual_size, image.section_data(s).size());
+        });
+    };
+    for (const formats::pe::Section& s : sections) {   // (a linker told to put the constants with the code: the tables are there too)
+        const std::size_t size = image.section_data(s).size();
+        for (std::size_t k = 0; k + 20 <= size; k += 4) {
+            const std::uint64_t va = m.base + s.virtual_address + k;
+            const auto magic = m.u32(va);
+            if (!magic || *magic < 0x19930520 || *magic > 0x19930522) continue;
+            const auto states = m.u32(va + 4), map = m.u32(va + 8);
+            if (!states || !map || *states == 0 || *states > 4096) continue;
+            std::set<std::uint64_t> actions;
+            bool ok = true;
+            for (std::uint32_t n = 0; n < *states && ok; ++n) {
+                const auto to = m.u32(std::uint64_t{*map} + 8ull * n), action = m.u32(std::uint64_t{*map} + 8ull * n + 4);
+                ok = to && action && (*to == 0xFFFFFFFF || *to < *states) && (*action == 0 || in_code(*action));
+                if (ok && *action != 0) actions.insert(*action);
+            }
+            if (ok) out.merge(actions);
         }
     }
     return out;

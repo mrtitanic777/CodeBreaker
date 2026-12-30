@@ -84,6 +84,7 @@ void WwApp::open_recent(int index) {
     model_.file_name = entry.name;
     model_.done_file_name = entry.name;
     model_.output_path = entry.folder;
+    model_.done_compiled.clear();   // (the list of recent files does not keep it)
     model_.done_note = std::to_string(entry.files) + (entry.files == 1 ? " file written." : " files written.");
     model_.status_text = "Done";
     load_preview_folder(fs::from_text(entry.folder), fs::to_text(fs::from_text(entry.name).stem()));

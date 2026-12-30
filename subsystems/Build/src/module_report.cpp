@@ -63,7 +63,10 @@ std::string Built::report() const {
     out.push_back(std::format("  functions   {} in the module, {} with reconstructed C, {} compiled, {} rejected by the compiler (stand-ins)", functions,
                               with_text, with_text - rejected.size(), rejected.size()));
     out.push_back(std::format("              {} called but not reconstructed (stand-ins), {} left unresolved", absent.size(), undefined.size()));
-    if (kind == "pe" && !assembled.empty()) out.push_back(std::format("              {} linked as the module's own instructions", assembled.size()));
+    if (kind == "pe" && !assembled.empty())
+        out.push_back(std::format("              {} linked as the module's own instructions{}", assembled.size(),
+                                  assembled_cleanups == 0 ? std::string()
+                                                          : std::format(", {} of them the compiler's own pieces that clean up after a C++ exception", assembled_cleanups)));
     out.push_back(origins_of_code(*this));
     std::ranges::move(lacks_of(*this), std::back_inserter(out));
     if (!undefined.empty()) out.push_back("  undefined   " + text::join(undefined, ", ") + ": in none of the objects, and 0 in the image");
@@ -73,6 +76,8 @@ std::string Built::report() const {
         out.push_back(std::format("  data        {} bytes as C, {} pointers written as pointers, {} left as numbers, {} addresses used by the code not placed",
                                   data->size, data->pointers, data->unresolved.size(), lost_addresses));
     }
+    if (!moved_numbers.empty())
+        out.push_back(std::format("  WITHOUT THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", moved_numbers.size(), first_of(moved_numbers, 12)));
     if (!code_data.empty()) {
         std::vector<std::string> parts;
         for (const CodeDataSegment& s : code_data) parts.push_back(std::format("{} (for {})", s.segment, first_of(s.readers, 4)));

@@ -2340,6 +2340,7 @@ void rd_source_card(RdDraw& d, const Layout& l) {
     d.text(widen(model.done_file_name.empty() ? model.file_name : model.done_file_name), l.file_name, 0, 16, kSemiBoldWeight, pal.text, side);
     const std::string note = model.done_note.empty() ? std::string("Conversion finished.") : "Conversion finished. " + model.done_note;
     d.text(widen(note), l.detail, 0, 13, kNormalWeight, pal.text2, side);
+    if (l.compiled.h > 0) d.text(widen(model.done_compiled), l.compiled, 0, 13, kNormalWeight, pal.text, side, true, VerticalAlign::Top);
     if (!with_preview) d.text(L"Output", l.output_label, 0, 14, kNormalWeight, pal.text);
     if (l.field.w > 0) rd_output_box(d, l);
     if (!with_preview) d.text(widen(kDragHint), l.hint, 0, 12, kNormalWeight, pal.text3);

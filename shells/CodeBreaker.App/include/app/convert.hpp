@@ -54,6 +54,7 @@ namespace cb::app::convert {
 
 // How a route is written, and what it tells the program: base/convert.hpp, where every part finds it.
 using cb::convert::Cancelled;
+using cb::convert::Compiled;
 using cb::convert::FunctionRecord;
 using cb::convert::FunctionVerdict;
 using cb::convert::NotConvertible;
@@ -112,9 +113,14 @@ struct Outcome {
     std::string route;                         // the route's name; empty when none was chosen
     std::string language;                      // the plan's language sentence (a program's source language and the back end it takes)
     std::string checked;                       // Done after a translation: how it was proved ("... printed the same output and exited with the same code")
+    Compiled compiled;                         // Done, or Failed in Building: whether the source was compiled into a program again
     std::vector<FunctionRecord> functions;     // Done: the functions of the result a route could name, with what it knows of each (empty: the route does not say)
     bool can_recheck = false;                  // the route can judge the result again ("Check again" in the window)
 };
+
+// What a person is told of it, always: "Compiled: yes, build/lz32.dll. Ready to run: ...", "Compiled: not attempted. ...", "Compiled: attempted, and it
+// failed. ...".
+std::string compiled_words(const Compiled& compiled);
 
 // Run the conversion. `cancel` is read between steps; set it from another thread to stop. Never throws: every failure is an Outcome.
 Outcome convert(const Request& request, const Planner& planner, const ProgressFn& progress, const std::atomic<bool>& cancel);
