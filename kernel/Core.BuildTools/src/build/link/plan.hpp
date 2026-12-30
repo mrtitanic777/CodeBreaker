@@ -16,7 +16,7 @@ enum class Format : std::uint8_t { Dos, DosCom, RawBinary, Windows, WindowsLibra
 
 // How the loader is to treat a segment, as far as it was said.
 struct SegmentTraits {
-    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged, is_pageable;
+    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged, is_pageable, is_resident, is_conforming;
     bool operator==(const SegmentTraits&) const = default;
 
     // What `other` says goes before what was said here.
@@ -33,6 +33,8 @@ struct SegmentTraits {
         one(is_32, other.is_32);
         one(is_io_privileged, other.is_io_privileged);
         one(is_pageable, other.is_pageable);
+        one(is_resident, other.is_resident);
+        one(is_conforming, other.is_conforming);
     }
 };
 struct SegmentRule {
@@ -103,6 +105,8 @@ struct Plan {
     bool has_no_application_type = false;
     bool starts_each_instance = false;      // the start of a DLL runs for each program that uses it
     bool ends_each_instance = false, starts_each_thread = false, ends_each_thread = false;     // (of Windows NT)
+    std::uint32_t most_memory = 0xFFFF;     // of a program for DOS, in paragraphs
+    std::optional<bool> is_dynamic_driver;  // it may be loaded when Windows runs already; not said: its own block tells it
     bool is_font = false, runs_in_protected_mode = false;       // (programs of Windows 2: `memory`, `font`)
     bool keeps_far_calls = false;
     bool has_upper_case_exports = false;
