@@ -17,6 +17,7 @@ enum class Word : std::uint8_t {
     // Microsoft's; each with one or two underscores in front, some without
     Near, Far, Huge, Near32, Based, SegmentType, SegmentName, Self, Cdecl, Pascal, Fastcall, Stdcall, Syscall, Interrupt, Export, LoadDs, SaveRegs, Declspec, Asm, Emit, Inline, ForceInline,
     Int8, Int16, Int32, Int64, Unaligned, Try, Except, Finally, Leave, Packed, SingleInheritance, MultipleInheritance, VirtualInheritance,
+    Obsolete,       // those of 16 bits in 32: an error, or left out
     // C++
     CatchCpp, Class, Delete, Friend, New, Operator, Private, Protected, Public, Template, This, Throw, TryCpp, Virtual,
     // C++, later (from version 900, 1000 and 1100 on)

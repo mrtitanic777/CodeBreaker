@@ -3,8 +3,10 @@
 #include <string>
 #include <utility>
 
+#include "build/front/known_value.hpp"
 #include "build/front/layout.hpp"
 #include "build/front/literals.hpp"
+#include "build/front/mismatches.hpp"
 #include "build/front/parser.hpp"
 #include "build/front/placing.hpp"
 #include "build/front/warnings.hpp"
@@ -592,6 +594,8 @@ void Parser::parse_members(ClassDeclaration* record) {
                 f->is_unnamed_record = true;
                 Warnings(unit_).of_nameless_record(last_token());
                 add_field(f);
+            } else if (s.has_type && s.defined == nullptr && !s.type->is_error()) {
+                unit_.diagnostics.error(s.at, 2208, "'" + text_of_c(unit_, s.type) + "' : no members defined using this type");
             }
             continue;
         }
@@ -628,6 +632,12 @@ void Parser::parse_members(ClassDeclaration* record) {
         } while (accept(Mark::Comma));
         if (!expect(Mark::Semicolon)) skip_to_end_of_declaration();
     }
+    // (measured with 1.52c: one that only comes to be larger by what is left free between its members is taken)
+    if (unit_.target.is_16() && std::ranges::any_of(record->in_order, [&](const Declaration* d) {
+            const auto* const f = as<FieldDeclaration>(d);
+            return f != nullptr && f->offset < 0x10000 && f->offset + unit_.types.size_of(f->type) > 0x10000;
+        }))
+        unit_.diagnostics.error(peek().at, 2089, std::format("'{}' : '{}' too large", name, record->key == ClassKey::Union ? "union" : "struct"));
     expect(Mark::RightBrace);
     record->layout = placer.finished();
     record->without_virtual_bases = record->layout;
@@ -863,7 +873,9 @@ void Parser::parse_initializer_of(VariableDeclaration* v) {
         unit_.defined.push_back(v);
     }
     if (v->initializer != nullptr) unit_.diagnostics.error(v->at, 2374, "'" + *v->name + "' : multiple initialization");
+    const VariableDeclaration* const before = std::exchange(given_, v);
     v->initializer = parse_initializer(v->type);
+    given_ = before;
     v->end = peek().at;
     if (v->segment == nullptr && (!v->is_local || v->storage == Storage::Static)) v->segment = data_segment_;
 }
@@ -873,7 +885,7 @@ void Parser::parse_external_declaration() {
     if (cpp_ != nullptr && cpp_->external_declaration(*this)) return;
     const std::uint32_t start = at_;
     const Specifiers s = parse_specifiers();
-    if (accept(Mark::Semicolon)) return;
+    if (at(Mark::Semicolon)) return Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
     for (bool is_first = true;; is_first = false) {
         Declarator d = parse_declarator(s, DeclaratorUse::Named);
         if (d.name == nullptr && d.special == SpecialMember::None) {
@@ -888,6 +900,7 @@ void Parser::parse_external_declaration() {
         if (auto* v = as<VariableDeclaration>(made)) {
             if (cpp_ == nullptr || !cpp_->initialize(*this, v))
                 if (accept(Mark::Assign)) parse_initializer_of(v);
+            if (cpp_ == nullptr) Warnings(unit_).of_constant(*v);
         }
         if (accept(Mark::Comma)) continue;
         if (!expect(Mark::Semicolon)) skip_to_end_of_declaration();
@@ -922,7 +935,10 @@ void Parser::parse_old_style_parameters(Declarator& d) {
 }
 
 void Parser::parse_function_definition(const Specifiers& s, Declarator& d) {
-    if (d.old_style) parse_old_style_parameters(d);
+    if (d.old_style) {
+        unit_.diagnostics.warning(d.at, 4131, 4, "'" + (d.name != nullptr ? *d.name : "") + "' : uses old-style declarator");
+        parse_old_style_parameters(d);
+    }
     FunctionDeclaration* const f = declare_function(s, d);
     if (f->is_defined) unit_.diagnostics.error(d.at, 2084, "function '" + *f->name + "' already has a body");
     f->is_defined = true;
@@ -1014,6 +1030,21 @@ Initializer* Parser::parse_element(QualifiedType& type) {
     return out;
 }
 
+// A member's or an element's first value that is known only when the program runs: C did not have that.
+void Parser::look_at_element(const Initializer* one) const {
+    if (unit_.target.is_cpp() || given_ == nullptr || !given_->is_local || given_->storage == Storage::Static) return;
+    if (one->kind != Initializer::Kind::Value || one->value == nullptr || one->value->type->is_error() || as<TextExpression>(one->value) != nullptr || known_value(unit_, one->value)) return;
+    const Expression* e = one->value;
+    while (const auto* const c = as<CastExpression>(e)) {
+        if (c->cast == CastKind::LvalueToValue) break;
+        e = c->operand;
+    }
+    if (const auto* const u = as<UnaryExpression>(e); u != nullptr && u->op == UnaryOperator::AddressOf) e = u->operand;
+    if (const auto* const v = as<ReferenceExpression>(e))
+        return unit_.diagnostics.warning(one->at, 4221, 4, std::format("nonstandard extension used : '{}' : cannot be initialized using address of automatic variable '{}'", *given_->name, *v->declaration->name));
+    unit_.diagnostics.warning(one->at, 4204, 4, "nonstandard extension used : non-constant aggregate initializer");
+}
+
 void Parser::parse_aggregate(QualifiedType& type, Initializer& into, bool has_braces) {
     std::uint32_t taken = 0;
     // Whether there is one more, the comma before it taken.
@@ -1027,6 +1058,7 @@ void Parser::parse_aggregate(QualifiedType& type, Initializer& into, bool has_br
         while ((!a->count || taken < *a->count) && has_more()) {
             QualifiedType element = a->element;
             into.elements.push_back({taken, nullptr, parse_element(element)});
+            look_at_element(into.elements.back().value);
             ++taken;
         }
         if (!a->count) {
@@ -1048,6 +1080,7 @@ void Parser::parse_aggregate(QualifiedType& type, Initializer& into, bool has_br
         if (!has_more()) return;
         QualifiedType field = f->type;
         into.elements.push_back({taken, f, parse_element(field)});
+        look_at_element(into.elements.back().value);
         ++taken;
         if (record->key == ClassKey::Union) return;
     }
