@@ -881,7 +881,7 @@ bool Lowering::holds_member_pointer(QualifiedType type) const {
 bool Lowering::has_constructed(const Initializer& i) const {
     if (i.kind == Initializer::Kind::Value) {
         const Expression* e = i.value;
-        if (const auto* const w = as<WithTemporariesExpression>(e)) return true;
+        if (as<WithTemporariesExpression>(e) != nullptr) return true;
         return e != nullptr && e->type->is_class();
     }
     return std::ranges::any_of(i.elements, [this](const Initializer::Element& e) { return has_constructed(*e.value); });
