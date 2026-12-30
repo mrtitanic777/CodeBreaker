@@ -22,6 +22,11 @@ std::vector<ImportedName> sample_imports() {
             {"WS2_32.dll", "bad name"}};                   // no C spelling
 }
 
+// The tool a folder gives: its own file, or the bare name where this program does the work (whatever the folder holds).
+bool gives(const std::filesystem::path& tool, const std::filesystem::path& file, std::string_view name) {
+    return is_replaced() ? fs::to_text(tool) == std::string(name) + ".exe" : file.empty() ? tool.empty() : fs::same_path(tool, file);
+}
+
 }  // namespace
 
 CB_TEST("toolchain.watcom.tools_and_environment", [] {
@@ -30,11 +35,12 @@ CB_TEST("toolchain.watcom.tools_and_environment", [] {
     fs::write_file(dir.path() / "binnt64" / "wcc386.exe", Bytes{1});
     fs::write_file(dir.path() / "binnt64" / "wlink.exe", Bytes{1});
     const OpenWatcom ow(dir.path());
-    CB_CHECK(fs::same_path(ow.tool("wlink"), dir.path() / "binnt64" / "wlink.exe"));
-    CB_CHECK(fs::same_path(ow.tool("wlink.exe"), dir.path() / "binnt64" / "wlink.exe"));
-    CB_CHECK(fs::same_path(ow.cc(Target::Win32), dir.path() / "binnt64" / "wcc386.exe"));
-    CB_CHECK(ow.cc(Target::Win16).empty());   // wcc is not installed: empty, not a bad path
-    CB_CHECK(OpenWatcom(std::filesystem::path()).tool("wlink").empty());
+    CB_CHECK(gives(ow.tool("wlink"), dir.path() / "binnt64" / "wlink.exe", "wlink"));
+    CB_CHECK(gives(ow.tool("wlink.exe"), dir.path() / "binnt64" / "wlink.exe", "wlink"));
+    CB_CHECK(gives(ow.cc(Target::Win32), dir.path() / "binnt64" / "wcc386.exe", "wcc386"));
+    CB_CHECK(gives(ow.cc(Target::Win16), {}, "wcc"));   // wcc is not installed: empty, not a bad path
+    CB_CHECK(gives(OpenWatcom(std::filesystem::path()).tool("wlink"), {}, "wlink"));
+    CB_CHECK(ow.tool("wmake").empty());   // none of ours: the folder's, or none
 
     const auto inc32 = ow.include_dirs(Target::Win32);
     CB_CHECK_EQ(inc32.size(), 2u);
@@ -72,9 +78,9 @@ CB_TEST("toolchain.watcom.an_openwatcom_for_linux_serves_there", [] {
         fs::write_file(dir.path() / file, Bytes{1});
     }
     const OpenWatcom ow(dir.path());
-    CB_CHECK(fs::same_path(ow.tool("wcc"), dir.path() / (sys::kWindows ? "binnt64/wcc.exe" : "binl64/wcc")));
-    CB_CHECK(fs::same_path(ow.tool("wlink.exe"), dir.path() / (sys::kWindows ? "binnt64/wlink.exe" : "binl64/wlink")));
-    CB_CHECK(ow.tool("wasm").empty());
+    CB_CHECK(gives(ow.tool("wcc"), dir.path() / (sys::kWindows ? "binnt64/wcc.exe" : "binl64/wcc"), "wcc"));
+    CB_CHECK(gives(ow.tool("wlink.exe"), dir.path() / (sys::kWindows ? "binnt64/wlink.exe" : "binl64/wlink"), "wlink"));
+    CB_CHECK(gives(ow.tool("wasm"), {}, "wasm"));
 });
 
 CB_TEST("toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missing_or_cannot_run", [] {
@@ -82,7 +88,7 @@ CB_TEST("toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missi
     CB_CHECK(fs::same_path(OpenWatcom(dir.path()).bin_dir(), dir.path() / "binnt64"));   // (neither is there)
     fs::write_file(dir.path() / "binnt" / "wcc386.exe", Bytes{1});
     const OpenWatcom ow(dir.path());
-    CB_CHECK(fs::same_path(ow.cc(Target::Win32), dir.path() / "binnt" / "wcc386.exe"));
+    CB_CHECK(gives(ow.cc(Target::Win32), dir.path() / "binnt" / "wcc386.exe", "wcc386"));
     CB_CHECK(ow.environment(Target::Win32).at("PATH").starts_with(fs::to_text(dir.path() / "binnt")));
     CB_CHECK(fs::same_path(ow.environment(Target::Win32).at("WLINK_LNK"), dir.path() / "binnt" / "wlink.lnk"));
 });

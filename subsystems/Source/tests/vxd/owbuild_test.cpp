@@ -13,6 +13,7 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "toolchain/watcom.hpp"
 
 namespace vx = cb::source::vxd;
 namespace ow = cb::source::vxd::owbuild;
@@ -51,6 +52,7 @@ struct OwWorld {
 }  // namespace
 
 CB_TEST("source.vxd.owbuild.the_tools_of_an_openwatcom_tree", [] {
+    if (cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("is about Open Watcom's tools: runs with CB_OWN_FRONT=0");
     // the setting names the tree's rel folder; the assembler is in the tree's own build folder, beside it
     const ow::Tools tools = ow::tools_from_settings("C:/cb", "D:/tools/open-watcom-v2/rel");
     CB_CHECK(tools.wasm == std::filesystem::path("D:/tools/open-watcom-v2") / "bld" / "wasm" / "nt386" / "wasm.exe");
@@ -80,6 +82,7 @@ CB_TEST("source.vxd.owbuild.the_header_of_a_w3_bundle", [] {
 });
 
 CB_TEST("source.vxd.owbuild.without_the_tools_a_build_says_so", [] {
+    if (cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("is about Open Watcom's tools: runs with CB_OWN_FRONT=0");
     OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));
     const cb::formats::le::Module splitter = cb::formats::le::Module::open(cb::testing::data_path("formats/testdata/splitter.vxd"));
     const ow::Result r = ow::build_vxd(*world.env, splitter, "SPLITTER", world.dir.path() / "out");
@@ -91,6 +94,20 @@ CB_TEST("source.vxd.owbuild.without_the_tools_a_build_says_so", [] {
     const ow::BundleResult b = ow::build_w3(*world.env, world.dir.path() / "not-a-bundle.vxd", world.dir.path() / "out");
     CB_CHECK(!b.ok);
     CB_CHECK_EQ(b.error, "not a W3 bundle");
+});
+
+// Our own assembler and linker need nothing of an Open Watcom folder.
+CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
+    if (!cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("is about our own tools: not with CB_OWN_FRONT=0");
+    OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));
+    const cb::formats::le::Module splitter = cb::formats::le::Module::open(cb::testing::data_path("formats/testdata/splitter.vxd"));
+    const ow::Result r = ow::build_vxd(*world.env, splitter, "SPLITTER", world.dir.path() / "out");
+    CB_CHECK_EQ(r.error, "");
+    CB_CHECK(r.ok);
+    if (!r.ok) return;
+    const cb::formats::le::Module built = cb::formats::le::Module::open(r.output);
+    CB_CHECK_EQ(built.objects().size(), std::size_t{1});
+    CB_CHECK_EQ(built.exports().size(), splitter.exports().size());   // (the DDB)
 });
 
 CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver", [] {
@@ -109,7 +126,8 @@ CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver",
     {
         cb::testing::CapturedStd cap;
         CB_CHECK_EQ(ow::main(env, std::vector<std::string>{splitter, "--out", cb::fs::to_text(world.dir.path() / "out")}), cb::kExitOk);
-        CB_CHECK_EQ(cap.out(), "splitter: FAIL OpenWatcom wasm/wlink not built\n");
+        if (cb::toolchain::watcom::is_replaced()) CB_CHECK(cap.out().starts_with("splitter: built "));   // (our own tools need no folder)
+        else CB_CHECK_EQ(cap.out(), "splitter: FAIL OpenWatcom wasm/wlink not built\n");
     }
     {
         cb::testing::CapturedStd cap;   // (a name the corpus does not know is taken as a path, which is not there)
@@ -125,8 +143,7 @@ CB_TEST("source.vxd.owbuild.splitter_builds_with_the_real_tools", [] {
     // only where the OpenWatcom tree is set up (CB_OPENWATCOM or settings.json); the byte-exact objects come from x86asm
     const cb::config::Config& config = cb::config::current();
     const ow::Tools tools = ow::tools_from_settings(config.checkout_root(), config.text("openwatcom"));
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(tools.wasm, ec) || !std::filesystem::is_regular_file(tools.wlink, ec)) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
+    if (!cb::toolchain::watcom::can_start(tools.wasm) || !cb::toolchain::watcom::can_start(tools.wlink)) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     OwWorld world(tools);
     const vx::masm::Toolchain nasm_tools = vx::masm::Toolchain::standard({}, config.checkout_root());
     const vx::link::Environment link{world.names, nasm_tools, world.link->link};

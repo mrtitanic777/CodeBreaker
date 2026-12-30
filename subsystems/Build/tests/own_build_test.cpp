@@ -122,7 +122,13 @@ CB_TEST("own_build.the_builds_with_open_watcoms_tools_stay_as_they_were", [] {
                              "build.functions.options_a_text_asks_for",
                              "build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused",
                              "build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_source",
-                             "build.resources.without_a_resource_compiler_the_compile_is_a_tool_error"}) {
+                             "build.resources.without_a_resource_compiler_the_compile_is_a_tool_error",
+                             "source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver",
+                             "source.vxd.owbuild.the_tools_of_an_openwatcom_tree",
+                             "source.vxd.owbuild.without_the_tools_a_build_says_so",
+                             "toolchain.watcom.an_openwatcom_for_linux_serves_there",
+                             "toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missing_or_cannot_run",
+                             "toolchain.watcom.tools_and_environment"}) {
         process::ProcessSpec spec;
         spec.argv = {fs::to_text(jobs::WorkerLauncher::for_this_program().exe()), "--filter", test};
         spec.env = {{"CB_OWN_FRONT", "0"}};
