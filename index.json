@@ -649,7 +649,7 @@
       "exports": [],
       "linked": true,
       "files": 1268,
-      "lines": 282192,
+      "lines": 282199,
       "publicHeaderLines": 393,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1190,7 +1190,7 @@
       "exports": [],
       "linked": true,
       "files": 103,
-      "lines": 36553,
+      "lines": 36585,
       "publicHeaderLines": 2827,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 44232,
+      "lines": 44244,
       "publicHeaderLines": 4062,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 3659
+      "largestFileLines": 3671
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1880,7 +1880,7 @@
       "exports": [],
       "linked": true,
       "files": 276,
-      "lines": 58708,
+      "lines": 58710,
       "publicHeaderLines": 8143,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1659908,
+    "lines": 1659961,
     "exports": 114
   }
 }

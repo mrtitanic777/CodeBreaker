@@ -1987,6 +1987,18 @@ void Recoverer::strip_seh(Node* tree, Fn* fn) {
             }
         }
     }
+    // `mov eax, [ebp - 0Ch] / mov fs:[0], eax / ret`: EAX only carried the record's first word, the chain, back; read as a result it is a word of the record
+    // nothing sets once its stores are gone. No caller can use it: 0 is said for it (not `void`: a method's type is its base class's too).
+    for (Node* n : ir::walk(tree)) {
+        auto* r = ir::get<ir::Return>(n);
+        const Node* given = r != nullptr ? strip(r->expr) : nullptr;
+        while (given != nullptr && ir::is<ir::Cast>(given)) given = strip(ir::get<ir::Cast>(given)->x);
+        const auto* ix = given != nullptr ? ir::get<ir::Index>(given) : nullptr;
+        const auto* of = ix != nullptr ? ir::get<ir::Name>(strip(ix->arr)) : nullptr;
+        if (of == nullptr || !of->sym || !records.contains(of->sym->name)) continue;
+        const std::vector<Node*> idx = ir::statements(ix->index);
+        if (const auto word = idx.size() == 1 ? int_of(idx[0]) : std::nullopt; word && *word == 0) r->expr = mk_.lit(0);
+    }
     auto touches = [&](const Node* x) {
         for (const Node* k : ir::walk(const_cast<Node*>(x))) {
             const auto* nm = ir::get<ir::Name>(k);
