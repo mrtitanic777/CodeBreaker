@@ -97,7 +97,7 @@ enum class Kind : std::uint8_t {
     Zero,        // mftb, mfmsr: they read zero
     MoveFromCr,  // mfcr (the interpreter ignores the reserved bits, the description reads one field there)
     Nop,         // the cache hints, sync, eieio, isync: nothing happens
-    Dcbz,        // the 32-byte block is cleared
+    Dcbz,        // the 32-byte block is cleared (the Xenon's dcbz128: the 128-byte cache line)
     StoreHalfElement,   // stvehx: the manual aligns the address to the halfword (the description stores at the address as it stands)
     Float,       // the floating arithmetic, moves and compares, as the interpreter does them (host doubles; see the case)
 };
@@ -879,10 +879,11 @@ pw::RunResult drive(po::Flavor flavor, pw::Machine& m, std::shared_ptr<pw::Machi
                     break;
                 }
                 case Kind::Dcbz: {
-                    const std::uint32_t ea = static_cast<std::uint32_t>((ra ? emu.reg(regs.gpr[ra]) : 0) + emu.reg(regs.gpr[rb])) & ~31u;
+                    const std::uint32_t size = flavor == po::Flavor::Xenon && (w & 0x00200000u) != 0 ? 128 : 32;
+                    const std::uint32_t ea = static_cast<std::uint32_t>((ra ? emu.reg(regs.gpr[ra]) : 0) + emu.reg(regs.gpr[rb])) & ~(size - 1);
                     hook_fault.reset();
                     try {
-                        for (unsigned i = 0; i < 32; i += 8) emu.busWrite(ea + i, 8, 0);
+                        for (std::uint32_t i = 0; i < size; i += 8) emu.busWrite(ea + i, 8, 0);
                     } catch (const HookAbort&) {
                         throw pw::Fault(*hook_fault);
                     }

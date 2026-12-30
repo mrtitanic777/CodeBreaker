@@ -305,6 +305,20 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
     return linked.image;
 }
 
+std::string missing_parts(const Built& b) {
+    std::vector<std::string> out;
+    for (const auto& [name, why] : b.rejected) out.push_back(name + " (its C does not compile: " + why + ")");
+    for (const std::string& name : b.absent) out.push_back(name + " (called, and nothing here is that function)");
+    for (const std::string& name : b.undefined) out.push_back(name + " (in none of the objects)");
+    if (out.empty()) return b.data_error.empty() ? std::string() : "its data is missing: " + b.data_error;
+    std::string text = std::format("{} of its functions are missing: {}", out.size(), text::join(out, "; "));
+    // (without the data the original's instructions, which name places in it, cannot take the place of a refused function either)
+    if (!b.data_error.empty()) return text + "; its data is missing, and the original's instructions cannot be used: " + b.data_error;
+    if (b.rejected.empty()) return text;
+    for (const auto& [name, why] : b.assembly_refused) text += "; the instructions of " + name + " cannot be used: " + why;
+    return text;
+}
+
 std::string data_past_its_room(std::string_view map, std::uint32_t room) {
     // (KRNL386: 20 bytes of the build's own after its data were cut off at start-up, and the first DOS call from C stored there: "a general protection fault")
     static const Regex group(R"(^DGROUP\s+[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\s+([0-9a-fA-F]{8})\b)", RegexFlags::Multiline);

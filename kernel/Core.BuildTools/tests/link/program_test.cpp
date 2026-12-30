@@ -1,0 +1,146 @@
+// Modules put together: who has each name, what is taken out of libraries, and in which order everything stands.
+#include "small_objects.hpp"
+
+#include "build/link/table_of_link.hpp"
+#include "core/testing.hpp"
+
+using namespace small_objects;
+
+namespace {
+
+constexpr const char* kLibrary = "format windows dll ";
+
+// A module that has `name` and asks for `others`.
+Bytes module(std::string_view name, std::initializer_list<std::string_view> others = {}) {
+    Object o(name);
+    const int code = o.code("_TEXT", Bytes{0x90, 0xCB});
+    o.defines(name, code, 0);
+    for (const std::string_view n : others) o.external(n);
+    return o.done();
+}
+std::string names(const Linked& l) {
+    std::string out;
+    for (const linking::ObjectModule& m : l.program->modules()) out += m.name + " ";
+    return out;
+}
+
+}  // namespace
+
+CB_TEST("link.program.segments_of_one_name_go_together", [] {
+    const auto object = [](std::string_view name, std::uint32_t size) {
+        Object o(name);
+        const int code = o.segment("_TEXT", "CODE", size);
+        const int data = o.segment("_DATA", "DATA", size);
+        o.group("DGROUP", {data});
+        o.defines(name, code, 0);
+        o.defines(std::string(name) + "_data", data, 1);
+        return o.done();
+    };
+    const Linked l = linked(kLibrary, {object("a", 5), object("b", 3)});
+    CB_CHECK_EQ(l.segments(), "_TEXT|_DATA");
+    CB_CHECK_EQ(l.at("b"), "0001:0006");
+    CB_CHECK_EQ(l.at("b_data"), "0002:0007");
+    CB_CHECK_EQ(l.at("c"), "none");
+    CB_CHECK_EQ(l.program->loaded()[0].size, 9u);
+});
+
+CB_TEST("link.program.two_definitions", [] {
+    const Linked l = linked(kLibrary, {module("a"), module("a")});
+    CB_CHECK_EQ(l.said, "1027 file 2.obj(2.obj): redefinition of a ignored;");
+    CB_CHECK_EQ(l.at("a"), "0001:0000");
+    CB_CHECK_EQ(linked("format windows dll option noredefsok ", {module("a"), module("a")}).said, "2027 file 2.obj(2.obj): redefinition of a ignored;");
+});
+
+CB_TEST("link.program.only_what_is_asked_for_comes_out_of_a_library", [] {
+    const Linked l = linked(kLibrary, {module("a", {"d"})}, {library({module("b"), module("c"), module("d", {"b"})})});
+    CB_CHECK_EQ(names(l), "a d b ");
+    CB_CHECK(l.program->undefined().empty());
+    const Linked missing = linked(kLibrary, {module("a", {"x"})}, {library({module("b")})});
+    CB_CHECK_EQ(missing.program->undefined().at(0)->name, "x");
+    // LINK has them in the order of the library
+    CB_CHECK_EQ(names(linked("format windows dll option likelink ", {module("a", {"d"})}, {library({module("b"), module("c"), module("d", {"b"})})})), "a b d ");
+});
+
+CB_TEST("link.program.names_apart_from_their_segment", [] {
+    const auto object = [](std::string_view mine, std::string_view name, std::uint8_t attributes) {
+        Object o(mine);
+        const int code = o.code("_TEXT", Bytes{0xC3, 0xC3});
+        o.defines(mine, code, 0);
+        o.apart(name, attributes, code, Bytes{0x90, 0xC3});
+        return o.done();
+    };
+    const Linked l = linked(kLibrary, {object("a", "both", 0x10), object("b", "both", 0x10)});
+    CB_CHECK_EQ(l.said, "");
+    CB_CHECK_EQ(l.at("both"), "0001:0004");              // (behind what every module has in the segment)
+    CB_CHECK(l.program->is_left_out(1, 1));
+    CB_CHECK_EQ(l.program->loaded()[0].size, 6u);
+    const Linked unused = linked("format windows dll option unusedcomdats ", {object("a", "one", 0x10)});
+    CB_CHECK(unused.program->is_left_out(0, 1));
+    CB_CHECK_EQ(linked("format windows dll option likelink, packcode=0 ", {object("a", "far_one", 0x01)}).segments(), "_TEXT|COMDAT_SEG1");
+});
+
+// A static function that stands apart is asked for by a name that another module may have as well.
+CB_TEST("link.program.a_static_function_apart_is_the_modules_own", [] {
+    const auto object = [](std::string_view mine) {
+        Object o(mine);
+        const int code = o.segment("_TEXT", "CODE", 0);
+        o.apart("hidden", 0x00, code, Bytes{0xC3}, 4);
+        o.external("hidden");
+        return o.done();
+    };
+    const Linked l = linked(kLibrary, {object("a"), object("b")});
+    CB_CHECK_EQ(l.said, "");
+    CB_CHECK(l.program->undefined().empty());
+    CB_CHECK_EQ(l.program->external(0, 0).place->module, 0u);
+    CB_CHECK_EQ(l.program->external(1, 0).place->module, 1u);
+});
+
+CB_TEST("link.program.variables_that_any_module_may_define", [] {
+    const auto object = [](std::uint8_t size, bool is_defined) {
+        Object o("m");
+        const int data = o.segment("_DATA", "DATA", 4);
+        o.group("DGROUP", {data});
+        if (is_defined) o.defines("one", data, 2);
+        else o.common("one", size);
+        o.common("two", size);
+        return o.done();
+    };
+    const Linked l = linked(kLibrary, {object(2, false), object(6, false)});
+    CB_CHECK_EQ(l.segments(), "_DATA+c_common");
+    CB_CHECK_EQ(l.at("one"), "0001:0008");
+    CB_CHECK_EQ(l.at("two"), "0001:0010");
+    CB_CHECK(l.program->is_common(*l.program->symbol("two")));
+    CB_CHECK_EQ(linked(kLibrary, {object(2, false), object(2, true)}).at("one"), "0001:0006");
+    // LINK begins at a paragraph, and has them in the order of its table of names, not of the modules
+    const Linked as_link = linked("format windows dll option likelink ", {object(2, false), object(6, false)});
+    CB_CHECK_EQ(as_link.at("one"), linking::place_in_table_of_link("one") < linking::place_in_table_of_link("two") ? "0001:0010" : "0001:0016");
+});
+
+CB_TEST("link.program.order", [] {
+    Object o("a");
+    const int bss = o.segment("_BSS", "BSS", 2), stack = o.segment("STACK", "STACK", 0x400, Object::kStack), data = o.segment("_DATA", "DATA", 2);
+    o.segment("LATE", "CODE", 2);
+    o.segment("EARLY", "CODE", 2);
+    o.group("DGROUP", {bss, stack, data});
+    const Bytes object = o.done();
+    CB_CHECK_EQ(linked("format windows option packcode=0 ", {object}).segments(), "_BSS+STACK+_DATA|LATE|EARLY");
+    CB_CHECK_EQ(linked("format windows option dosseg, packcode=0 ", {object}).segments(), "LATE|EARLY|_DATA+_BSS+STACK");
+    CB_CHECK_EQ(linked("format windows option dosseg, packcode=0 order clname CODE segment EARLY ", {object}).segments(), "EARLY|LATE|_DATA+_BSS+STACK");
+    CB_CHECK_EQ(linked("format windows option dosseg ", {object}).segments(), "LATE+EARLY|_DATA+_BSS+STACK");
+    CB_CHECK_EQ(linked("format windows option dosseg ", {object}).program->stack_size(), 0x400u);
+});
+
+CB_TEST("link.program.a_segment_over_64k", [] {
+    const auto object = [] {
+        Object o("a");
+        o.segment("_TEXT", "CODE", 40000);
+        return o.done();
+    };
+    CB_CHECK_EQ(linked(kLibrary, {object(), object()}).said, "2021 size of segment _TEXT exceeds 64k by 14464 bytes;");
+});
+
+CB_TEST("link.program.other_names", [] {
+    const Linked l = linked("format windows dll alias asked=there ", {module("a", {"asked"}), module("there")});
+    CB_CHECK(l.program->undefined().empty());
+    CB_CHECK_EQ(l.at("asked"), l.at("there"));
+});

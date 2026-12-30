@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <thread>
@@ -33,6 +35,34 @@ namespace
         mem.Write32(cs + kCsRecursionCount, 0);
         mem.Write32(cs + kCsOwningThread, 0);
     }
+
+    // The critical sections threads are waiting for, one slot per waiting thread (0: free). With every slot taken a
+    // wait is not noted, which costs HoldsAWaitedCriticalSection's caller its time limit and nothing else.
+    std::array<std::atomic<uint32_t>, 64> g_waitedSections{};
+
+    class CriticalSectionWait
+    {
+    public:
+        explicit CriticalSectionWait(uint32_t cs)
+        {
+            for (auto& slot : g_waitedSections)
+                if (uint32_t none = 0; slot.compare_exchange_strong(none, cs))
+                {
+                    slot_ = &slot;
+                    return;
+                }
+        }
+        ~CriticalSectionWait()
+        {
+            if (slot_)
+                slot_->store(0);
+        }
+        CriticalSectionWait(const CriticalSectionWait&) = delete;
+        CriticalSectionWait& operator=(const CriticalSectionWait&) = delete;
+
+    private:
+        std::atomic<uint32_t>* slot_ = nullptr;
+    };
 
     // Signals a synchronization or notification event (dispatcher lock taken here). Returns the previous state.
     int32_t SetEvent(uint32_t event)
@@ -84,6 +114,14 @@ namespace
     }
 }
 
+bool kernel::HoldsAWaitedCriticalSection(uint32_t thread)
+{
+    for (const auto& slot : g_waitedSections)
+        if (const uint32_t cs = slot.load(); cs != 0 && guest::g_memory.Read32(cs + kCsOwningThread) == thread)
+            return true;
+    return false;
+}
+
 // ---- Critical sections -----------------------------------------------------------------------------------------
 
 // VOID RtlInitializeCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)
@@ -127,6 +165,7 @@ GUEST_IMPORT(RtlEnterCriticalSection)
         }
         // Contended: wait for the releasing thread to signal the critical section's event.
         const uint32_t object = cs;
+        const CriticalSectionWait noted(cs);
         WaitForObjects(&object, 1, false, 0);
     }
     mem.Write32(cs + kCsOwningThread, thread);

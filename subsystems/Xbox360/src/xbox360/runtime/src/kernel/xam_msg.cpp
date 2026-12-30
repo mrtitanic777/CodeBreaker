@@ -14,6 +14,7 @@
 #include "kernel/web_call.h"
 #include "kernel/xam_invites.h"
 #include "kernel/xam_matchmaking.h"
+#include "kernel/xam_session.h"
 #include "kernel/xam_stats.h"
 #include "kernel/xam_storage.h"
 #include "kernel/xmp.h"
@@ -32,6 +33,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace kernel
@@ -75,6 +77,8 @@ namespace
     };
     std::mutex g_userValuesMutex;
     std::map<std::pair<uint32_t, uint32_t>, UserValue> g_userValues;
+    std::mutex g_mutedMutex;
+    std::set<std::pair<uint32_t, uint64_t>> g_muted; // the players a user does not want to hear
 
     // Rich presence: what XAM would hand Xbox LIVE for these values, formatted here from the title's XLAST
     // (live/presence.h) and sent to our server when it changes.
@@ -379,6 +383,9 @@ namespace
         auto& mem = guest::g_memory;
         // An older dashboard's XAM numbered some messages differently: they become the 17559 ones (xam_blades.cpp).
         message = kernel::OlderDashMessage(app, message);
+        // A title of 2008 (Gears of War 2) has XPresenceInitialize's older number in its own code.
+        if (app == kAppXLiveBase && message == 0x00058046)
+            message = kMsgPresenceInitialize;
         if (app == kAppXam && message == kMsgTitleGetDeploymentType)
         {
             // XTitleGetDeploymentType: buffer = { PDWORD DeploymentType, PXOVERLAPPED Overlapped }.
@@ -518,7 +525,14 @@ namespace
             if (online && id)
                 kernel::matchmaking::SessionCreated(mem.Read32(buffer), userIndex, flags, mem.Read32(buffer + 8),
                                                     mem.Read32(buffer + 0xC), id, std::move(hostKey), std::move(hostXnAddr));
+            kernel::sessions::Created(buffer);
             return kernel::kErrorSuccess;
+        }
+        if (app == kAppXgi)
+        {
+            kernel::sessions::Seen(message, buffer, length);
+            if (const auto answer = kernel::sessions::Answer(message, buffer, length))
+                return *answer; // XSessionGetDetails, XSessionMigrateHost, XSessionSearchByID
         }
         if (app == kAppXgi)
             if (const auto stats = kernel::stats::Message(message, buffer, length))
@@ -581,14 +595,42 @@ namespace
         }
         if (app == kAppXLiveBase && message == 0x0005800E)
         {
-            // XUserAreUsersFriends(UserIndex, Xuids, Count, pfResult, NULL) (title xonline library; Minecraft asks it of
-            // the host and each player when it joins a game, ClientConnection): XMsgInProcessCall(0xFC, 0x5800E, args,
-            // pfResult), args = { user index, count, the XUIDs (8 bytes each) }. INFER: the layout from Minecraft's
-            // request (00000000 00000001 <XUID>) and its source; XAM's handler (0x818CCE08 case 0xE) was not followed.
-            // TRUE when every XUID is an accepted friend of the user on our Xbox LIVE.
-            const uint32_t error = kernel::AreUsersFriends(mem.Read32(buffer), buffer + 8, mem.Read32(buffer + 4), length);
-            return error ? 0x80070000 | error : kernel::kErrorSuccess;
+            // XUserMuteListQuery(UserIndex, XuidRemoteTalker, pfOnMuteList): XMsgInProcessCall(0xFC, 0x5800E, args,
+            // pfOnMuteList), args = { user index, (padding, not written), XUID }. INFER: from Gears of War 3's xonline
+            // library, where it is beside the two calls that change the list (issue 17); XUserAreUsersFriends has an XAM
+            // export of its own (XamUserAreUsersFriends).
+            if (length == 0 || mem.Read32(buffer) >= 4)
+                return 0x80070057;
+            std::lock_guard lock(g_mutedMutex);
+            mem.Write32(length, g_muted.count({ mem.Read32(buffer), mem.Read64(buffer + 8) }) ? 1 : 0);
+            return kernel::kErrorSuccess;
         }
+        if (app == kAppXLiveBase && (message == 0x0005800C || message == 0x0005800D))
+        {
+            // XUserMuteListAdd / XUserMuteListRemove: { user index, padding, XUID }. Kept while the title runs (a console
+            // keeps the list on Xbox LIVE).
+            if (mem.Read32(buffer) >= 4)
+                return 0x80070057;
+            const std::pair<uint32_t, uint64_t> who{ mem.Read32(buffer), mem.Read64(buffer + 8) };
+            std::lock_guard lock(g_mutedMutex);
+            if (message == 0x0005800C)
+                g_muted.insert(who);
+            else
+                g_muted.erase(who);
+            return kernel::kErrorSuccess;
+        }
+        if (app == kAppXLiveBase && message == 0x00058009)
+        {
+            // XContentGetMarketplaceCounts: { user index, types, categories, XOFFERING_CONTENTAVAILABLE_RESULT* (new offers,
+            // all offers) }: there is no Marketplace, so none.
+            if (const uint32_t result = mem.Read32(buffer + 0xC))
+                mem.Write64(result, 0);
+            return kernel::kErrorSuccess;
+        }
+        if (app == kAppXLiveBase && message == 0x00058019)
+            return kernel::PresenceCreateEnumerator(length); // XPresenceCreateEnumerator (kernel/xam_live.cpp)
+        if (app == kAppXLiveBase && message == 0x0005801E)
+            return kernel::kErrorSuccess; // XPresenceSubscribe: friends' presence comes without a subscription, no one else's
         // Exploration only (as for imports): CB_CONTINUE_UNIMPLEMENTED=1 logs the message and fails it with E_FAIL.
         static const bool keepGoing = [] { const char* v = std::getenv("CB_CONTINUE_UNIMPLEMENTED"); return v && v[0] == '1'; }();
         std::string bytes; // the request's first words, to tell what it is

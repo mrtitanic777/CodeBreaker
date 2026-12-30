@@ -279,8 +279,11 @@ Constructor constructor_of(Form form, std::string_view sem) {
                     {"\tw4:4 = sext(x128SIMM:1);", "\tw:16 = zext(w4);", "\tvD128 = w | (w << 32) | (w << 64) | (w << 96);"}};
         case Form::Perm:
             return {"vD128,vA128,vB128,vC128", {"vD128", "vA128", "vB128", "vC128"}, {std::format("\tvD128 = {}(vA128, vB128, vC128);", sem)}};
-        case Form::Madd:
-            return {"vD128,vA128,vDs128,vB128", {"vD128", "vA128", "vDs128", "vB128"}, {std::format("\tvD128 = {}(vA128, vDs128, vB128);", sem)}};
+        case Form::Madd: {
+            // The operations take (a, c, b) for a * c + b. vmaddcfp128 multiplies by the old vD; vmaddfp128 and vnmsubfp128 add and subtract it.
+            const std::string_view rest = sem.ends_with("ToD") ? "vDs128, vB128" : "vB128, vDs128";
+            return {"vD128,vA128,vDs128,vB128", {"vD128", "vA128", "vDs128", "vB128"}, {std::format("\tvD128 = {}(vA128, {});", sem, rest)}};
+        }
         case Form::Bimm:
         case Form::Permwi:
         case Form::Rlimi:

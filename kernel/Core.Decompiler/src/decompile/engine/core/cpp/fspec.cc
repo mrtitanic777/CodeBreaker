@@ -5621,6 +5621,52 @@ static bool setFromAnotherRegister(Funcdata &data,const PcodeOp *call,int4 slot,
   return false;
 }
 
+/// \brief CodeBreaker: is the word at \b place the stack's segment, pushed above the address of a local: the two halves of its far address?
+///
+/// SS is the caller's own and unchanged, which by itself reads as a register saved, not passed (`lea ax, [bp-8] / push ss / push ax / call`:
+/// NETDI's sub_42_00A0 gave its callee the offset alone).
+/// \param data is the calling function
+/// \param call is the call
+/// \param trials are the words it may be given
+/// \param place is the one asked about
+static bool pushedStackSegment(Funcdata &data,const PcodeOp *call,ParamActive &trials,int4 place)
+
+{
+  const Address at = trials.getTrial(place).getAddress();
+  if (at.getSpace()->getType() != IPTR_SPACEBASE || trials.getTrial(place).getSize() != 2) return false;
+  const auto from = [&](int4 slot) {
+    const Varnode *vn = call->getIn(slot);
+    for(int4 n=0;n<16 && vn->isWritten();++n) {
+      const PcodeOp *def = vn->getDef();
+      if (def->code() == CPUI_COPY) {
+	vn = def->getIn(0);
+	continue;
+      }
+      // (the high word of two put together, which a stack read by twos and fours has)
+      if (def->code() != CPUI_SUBPIECE || !def->getIn(0)->isWritten()) break;
+      const PcodeOp *whole = def->getIn(0)->getDef();
+      if (whole->code() != CPUI_PIECE || whole->getIn(0)->getSize() != vn->getSize()) break;
+      if ((int4)def->getIn(1)->getOffset() != whole->getIn(1)->getSize()) break;
+      vn = whole->getIn(0);
+    }
+    return vn;
+  };
+  const Varnode *seg = from(trials.getTrial(place).getSlot());
+  if (!seg->isInput() || seg->getSpace()->getType() != IPTR_PROCESSOR) return false;
+  if (data.getArch()->translate->getRegisterName(seg->getSpace(),seg->getOffset(),seg->getSize()) != "SS") return false;
+  for(int4 j=0;j<trials.getNumTrials();++j) {
+    ParamTrial &below(trials.getTrial(j));
+    if (below.getAddress().getSpace() != at.getSpace() || below.getSize() != 2 || below.getAddress().getOffset() + 2 != at.getOffset()) continue;
+    const Varnode *off = from(below.getSlot());
+    if (!off->isWritten()) return false;
+    const OpCode how = off->getDef()->code();
+    if ((how != CPUI_INT_ADD && how != CPUI_PTRSUB) || !off->getDef()->getIn(0)->isSpacebase()) return false;
+    // (nor are they this call's when a later one reads them: `f(g(), &local)` has them on the stack already when g is called -- NETDI's 4:0000)
+    return data.ancestorOpUse(data.getArch()->trim_recurse_max,call->getIn(below.getSlot()),call,below,0,0);
+  }
+  return false;
+}
+
 /// \brief Mark if input trials are being actively used
 ///
 /// Run through each input trial and try to make a determination if the trial is \e active or not,
@@ -5666,6 +5712,10 @@ void FuncCallSpecs::checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck)
     int4 slot = trial.getSlot();
     Varnode *vn = op->getIn(slot);
     if (byPosition && vn->isConstant() && vn->getSpace()->getType() != IPTR_SPACEBASE) {
+      trial.markActive();
+      continue;
+    }
+    if (!callee_pop && pushedStackSegment(data,op,activeinput,i)) {
       trial.markActive();
       continue;
     }

@@ -12,6 +12,7 @@
 #include "build/l2cc/measure.hpp"
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
+#include "build/own_front.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -912,9 +913,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "name m.dll",
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
-                                      std::format("option offset=0x{:X}", image_base),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
+                                      std::format("option offset=0x{:X}", image_base)};
+    const bool has_library = !own_front::wanted();   // (else the routines our code calls are ours: library_routines32)
+    if (has_library) {
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)));
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path()));   // (the libraries of floating point)
+    }
     // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
     constexpr std::uint32_t kMessageEnds = 0x200;
     const Bytes program = fs::read_file(original);
@@ -1028,13 +1032,15 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (functions::with_wincompiler()) {
         std::vector<Bytes> made;
         for (const std::string& o : objects) made.push_back(builder.object(folder / o));
-        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+        if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
             fs::write_file(folder / "library.obj", library_routines32_object(wanted));
             lines.push_back("file library.obj");
+            const auto system = pe.exports();
+            library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
         }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
-        if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
+        if (has_library && !text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
     const auto link = [&] {
         return link_resolving(b, builder, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
@@ -1044,6 +1050,13 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::ranges::replace(lines, std::format("option offset=0x{:X}", image_base), std::format("option offset=0x{:X}", *moved));
         b.absent.clear();
         image = link();
+    }
+    // (a program that calls a stand-in, or has 0 for its data, runs and does something else. The usual build still delivers it and says so in its report)
+    if (own_front::wanted() && image) {
+        if (const std::string missing = missing_parts(b); !missing.empty()) {
+            b.error = missing;
+            return std::nullopt;
+        }
     }
     if (image && all_shared) share_imports(*image);
     if (image) move_exports(*image, further);

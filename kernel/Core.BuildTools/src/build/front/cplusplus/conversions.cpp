@@ -86,8 +86,29 @@ int Semantics::compare(const Way& a, const Way& b) {
 
 Semantics::Way Semantics::way(Expression* e, QualifiedType to, bool functions_too) {
     if (is_error(e) || to->is_error()) return {.fit = Fit::Exact};
-    if (const auto* const r = as<ReferenceType>(to.type)) return way_to_reference(e, r->to, functions_too);
+    if (const auto* const r = as<ReferenceType>(to.type)) {
+        const Way w = way_to_reference(e, r->to, functions_too);
+        // (a near reference does not reach what is made on a stack that lies elsewhere)
+        const bool is_lost = stack_is_far(unit_.target) && !r->to->is_function() && is_near_object(r->to);
+        return is_lost && makes_temporary(e, w) ? Way{} : w;
+    }
     return way_to_value(e, to.type, functions_too);
+}
+
+bool Semantics::makes_temporary(const Expression* e, const Way& w) const {
+    if (w.fit == Fit::User)
+        return w.through->special == SpecialMember::Constructor ||
+               as<ReferenceType>(w.through->function_type()->result.type) == nullptr;
+    return w.as_temporary && as<AssignExpression>(e) == nullptr;
+}
+
+Expression* Semantics::on_the_stack(Expression* made) {
+    const auto* const c = as<ConstructExpression>(made);
+    if (!stack_is_far(unit_.target) || c == nullptr || c->constructor == nullptr) return made;
+    QualifiedType there = made->type;
+    there.qualifiers.distance = Distance::Far;
+    if (reaches(*c->constructor, there)) return made;
+    return wrong(made->at, 2512, "'" + text_of_class(*c->constructor->of) + "' : no appropriate constructor available");
 }
 
 Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) const {
@@ -96,8 +117,13 @@ Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) 
     w.adds_qualifiers = adds(from.qualifiers, to.qualifiers);
     const auto far = [&](QualifiedType t) {
         const auto* const f = as<FunctionType>(t.type);
-        return f != nullptr ? unit_.target.of_code(f->distance) : unit_.target.of_data(t.qualifiers.distance);
+        return f != nullptr ? unit_.target.of_code(f->distance) : unit_.target.of_data(written_distance(t.qualifiers));
     };
+    // (an offset alone, and what lies in a segment that is named, go together only with their like)
+    const Based *const base = from.qualifiers.based, *const wanted = to.qualifiers.based;
+    const bool loses_base = base != nullptr && base->kind == Based::Kind::Void && wanted == nullptr;
+    const bool wants_base = wanted != nullptr && wanted->kind == Based::Kind::Segment && base == nullptr;
+    if (loses_base || wants_base) return w;
     const bool farther = unit_.target.is_16() && far(from) != far(to);
     if (farther && far(to) == Distance::Near) return w; // (that must be written)
     if (same(from, to)) {
@@ -169,6 +195,7 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
         element.qualifiers.is_const |= e->type.qualifiers.is_const;
         element.qualifiers.is_volatile |= e->type.qualifiers.is_volatile;
         if (e->type.qualifiers.distance != Distance::Default) element.qualifiers.distance = e->type.qualifiers.distance;
+        if (element.qualifiers.based == nullptr) element.qualifiers.based = e->type.qualifiers.based;
         from = unit_.types.pointer_to(element);
     } else if (from->is_function()) {
         from = unit_.types.pointer_to(from);
@@ -215,6 +242,13 @@ Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool
     if ((fits_directly || !path.path.empty()) && keeps(e->type.qualifiers, to.qualifiers)) {
         w.fit = fits_directly ? Fit::Exact : Fit::Standard;
         w.steps = path.path.empty() ? 0 : static_cast<int>(path.path.size()) - 1;
+        const Distance place = distance_of_place(e), wanted = unit_.target.of_data(distance_of_object(to));
+        if (unit_.target.is_16() && !to->is_function()) {
+            // (a near reference has no segment, and Microsoft makes no copy for it)
+            const bool is_place = is_lvalue || as<AssignExpression>(e) != nullptr;
+            if (is_place && wanted == Distance::Near && place != Distance::Near) return {};
+            w.makes_far = wanted != Distance::Near && place == Distance::Near;
+        }
         if (is_lvalue) return w;
         // (Microsoft lets a function change an object nobody has a name for)
         w.as_temporary = true;
@@ -228,6 +262,37 @@ Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool
     w = way_to_value(e, to.type, functions_too);
     w.as_temporary = true;
     return w;
+}
+
+// How far the object is that as_lvalue() finds: an assignment has the type of the value alone.
+Distance Semantics::distance_of_place(const Expression* e) const {
+    if (!e->is_lvalue) {
+        if (const auto* const a = as<AssignExpression>(e)) return distance_of_place(a->to);
+        if (const auto* const u = as<UnaryExpression>(e);
+            u != nullptr && (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement))
+            return distance_of_place(u->operand);
+        if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)
+            return distance_of_place(c->operand);
+        if (const auto* const b = as<BinaryExpression>(e); b != nullptr && b->op == BinaryOperator::Comma)
+            return distance_of_place(b->right);
+        if (const auto* const c = as<ConditionalExpression>(e)) {
+            const Distance then = distance_of_place(c->then);
+            return then != Distance::Near ? then : distance_of_place(c->otherwise);
+        }
+        if (stack_is_far(unit_.target)) return Distance::Far; // (made there)
+    }
+    return unit_.target.of_data(distance_of_object(e->type));
+}
+
+QualifiedType Semantics::parameter_for(const FunctionDeclaration& f, std::size_t i, const Expression* argument) const {
+    const QualifiedType declared = f.function_type()->parameters[i];
+    const auto* const r = as<ReferenceType>(declared.type);
+    if (!unit_.target.is_16() || r == nullptr || !is_trivial(f) || !is_near_object(r->to) ||
+        distance_of_place(argument) == Distance::Near)
+        return declared;
+    QualifiedType far = r->to;
+    far.qualifiers.distance = Distance::Far;
+    return unit_.types.reference_to(far);
 }
 
 // What as_lvalue() can make a place again: a = b, ++a, (a, b), and t ? a : b of one type.
@@ -383,7 +448,9 @@ Expression* Semantics::as_lvalue(Expression* e) {
 
 Expression* Semantics::as_object(Expression* e) {
     e = as_lvalue(e);
-    if (e->is_lvalue || is_error(e) || e->type->is_function()) return e;
+    if (e->is_lvalue || e->type->is_function()) return e;
+    e = on_the_stack(e);
+    if (is_error(e)) return e;
     auto* const t = unit_.arena.make<TemporaryExpression>();
     t->value = e;
     t->type = e->type;
@@ -439,8 +506,11 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
         const ClassDeclaration* const base = class_of(r->to);
         if (base != nullptr && class_of(e->type) != base) e = to_base(e, *base, checks_access);
         if (is_error(e) || e->type->is_function()) return e;
-        if (e->type.qualifiers == r->to.qualifiers) return e;
+        // (a far reference to a near object takes its segment along)
+        const bool becomes_far = unit_.target.is_16() && is_near_object(e->type) && !is_near_object(r->to);
+        if (e->type.qualifiers == r->to.qualifiers && !becomes_far) return e;
         QualifiedType as_type = e->type;
+        if (becomes_far) as_type.qualifiers.distance = Distance::Far;
         as_type.qualifiers.is_const |= r->to.qualifiers.is_const;
         as_type.qualifiers.is_volatile |= r->to.qualifiers.is_volatile;
         CastExpression* const c = make_.cast_node(CastKind::Qualifiers, as_type, e);
@@ -503,7 +573,10 @@ Expression* Semantics::convert(Expression* e, QualifiedType to, For why) {
                                           : why == For::Assignment ? "="
                                           : why == For::Argument   ? "function"
                                                                    : "initializing");
-        Expression* const made = converted(e, to, w);
+        const bool on_stack = why == For::Argument || why == For::Return ||
+                              (why == For::Initializer && to.qualifiers.distance == Distance::Far);
+        Expression* const converted_one = converted(e, to, w);
+        Expression* const made = on_stack && to->is_class() ? on_the_stack(converted_one) : converted_one;
         // The constructor that makes an argument nobody wrote one for stays in the object file, whether a call of it is
         // left or not (measured with 2.0 and 4.0).
         if (why == For::Argument && made != e && to->is_class() && !unit_.target.is_16())

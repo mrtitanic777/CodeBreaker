@@ -586,7 +586,7 @@ namespace gpu
                 Line("}}");
                 return;
             }
-            if (opcode != 1 && opcode != 17)
+            if (opcode != 1 && opcode != 17 && opcode != 19)
                 Unsupported(std::format("texture instruction {}", opcode));
             if (Bits(w2, 0, 1))
                 Unsupported("register gradients (setGradientH/V)");
@@ -616,11 +616,14 @@ namespace gpu
             }
             else if (dimension == 2)
             {
-                // 3D: the three coordinates are normalized (the size dword has 11, 11 and 10 bits).
+                // 3D: the three coordinates are normalized (the size dword has 11, 11 and 10 bits; a stack of 2D textures,
+                // which the renderer holds as a volume, 13, 13 and 6).
                 Line("float3 tu = float3({}.{}, {}.{}, {}.{});", src, kComponents[swz & 3], src, kComponents[(swz >> 2) & 3], src,
                      kComponents[(swz >> 4) & 3]);
                 Line("float3 tsize = float3(float((td2 & 0x7FFu) + 1u), float(((td2 >> 11) & 0x7FFu) + 1u), "
                      "float(((td2 >> 22) & 0x3FFu) + 1u));");
+                Line("if (((xe_fetch_dword({}u) >> 9) & 3u) == 1u) tsize = float3(float((td2 & 0x1FFFu) + 1u), "
+                     "float(((td2 >> 13) & 0x1FFFu) + 1u), float((td2 >> 26) + 1u));", base + 5);
             }
             else if (dimension == 3)
             {
@@ -668,6 +671,22 @@ namespace gpu
                     Unsupported("getCompTexLOD in a vertex shader");
                 Line("float tl = {}.CalculateLevelOfDetailUnclamped({}, tu);", object, samplerName);
                 Line("float4 tf = float4(tl, tl, tl, tl);");
+                EmitFetchDestination(w0, w1, "tf");
+                indent_--;
+                Line("}}");
+                return;
+            }
+            if (opcode == 19)
+            {
+                // getWeights: what the filter takes of the next texel along each axis, and of the next level in W. Taken at
+                // the base level, as if the filter were linear.
+                if (dimension == 3)
+                    Unsupported("getWeights of a cube");
+                Line("float3 tw = float3({});", dimension == 2 ? "frac(tu * tsize - 0.5)" : "frac(tu * tsize - 0.5), 0.0");
+                if (vertex_)
+                    Line("float4 tf = float4(tw, 0.0);");
+                else
+                    Line("float4 tf = float4(tw, frac(max({}.CalculateLevelOfDetailUnclamped({}, tu) + tbias, 0.0)));", object, samplerName);
                 EmitFetchDestination(w0, w1, "tf");
                 indent_--;
                 Line("}}");
@@ -1015,7 +1034,9 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
             // Pixel shader: interpolator i -> r[i] for i < min(16, GPR count); others start at 0 (Xenia).
             const uint32_t inputs = std::min<uint32_t>(registers, 16);
             const bool om = options_.useOutputMerger;
-            text += "\nstruct XePixelInput\n{\n    float4 position : SV_Position;\n";
+            // With MSAA the position is each sample's: the output merger needs the depth there (output_merger.cpp).
+            text += std::format("\nstruct XePixelInput\n{{\n    {}float4 position : SV_Position;\n",
+                                om && options_.outputMerger.msaa != 0 ? "noperspective sample " : "");
             if (options_.pointSprite)
                 text += "    float4 pointCoord : TEXCOORD16;\n";
             for (uint32_t i = 0; i < inputs; i++)
@@ -1226,7 +1247,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
 
         const Dxc* LoadDxc()
         {
-            static const std::optional<Dxc> dxc = []() -> std::optional<Dxc> {
+            // One compiler per thread: DXC's is not for several threads at once.
+            thread_local const std::optional<Dxc> dxc = []() -> std::optional<Dxc> {
                 if (const char* v = std::getenv("CB_DXC"); v && std::string(v) == "0")
                     return std::nullopt;
                 // Beside this module first (a title module in Native Dashboard's process: the program's folder is
@@ -1258,7 +1280,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                     Log("GPU: dxcompiler.dll does not start: shaders compile with FXC");
                     return std::nullopt;
                 }
-                Log("GPU: shaders compile with DXC (Shader Model 6.0)");
+                static std::once_flag logged;
+                std::call_once(logged, [] { Log("GPU: shaders compile with DXC (Shader Model 6.0)"); });
                 return d;
             }();
             return dxc ? &*dxc : nullptr;

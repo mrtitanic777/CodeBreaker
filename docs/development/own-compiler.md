@@ -162,7 +162,9 @@ CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that
 
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
-**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`), listings (`/Fa`, `/Fc`).
+**Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
+
+**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`).
 
 **Refused:** `/Gh`, `/GT`, `/GZ`, `/Zr`, `/Zc`, `/Zg`, `/Mq` (QuickWin), `/ND`, `/NM`, `/NQ`, `/NV`, `/vm...` but `/vmb`, `/vd0`, `/H` with a number, `/QI...`, `/Oq` (p-code), and mixed models with near code and huge data.
 
@@ -243,7 +245,7 @@ Different from Microsoft's:
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
+| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
 | `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
@@ -274,7 +276,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still need the folder, for its libraries.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. No build needs anything of Open Watcom's folder (`CB_OPENWATCOM` may name an empty one): the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. In 32 bits there are no routines of ours yet for `pow`, `fmod`, `sin` and the like, for C++ exceptions and for the thread's own variables.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
@@ -327,11 +329,11 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 ## What is missing
 
-- **16 bits:** bit fields of 8-byte integers; without `/G3` also the `*`, `/`, `%` and shifts by a variable of 8-byte integers. P-code, overlays, huge arrays of far classes.
+- **16 bits:** bit fields of 8-byte integers. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
 - **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
-- **Listings** (`/Fa`, `/Fc`), browse files and precompiled headers are not written.
+- **Browse files and precompiled headers** are not written.
 
 ## How it is checked
 

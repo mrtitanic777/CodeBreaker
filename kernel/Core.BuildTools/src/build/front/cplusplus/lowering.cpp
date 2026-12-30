@@ -132,7 +132,10 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
     if (h.makes_virtual_bases) made.parameters.push_back(c_.word());
     h.self_last = h.for_object && is_16 && h.convention == Convention::Pascal;
     if (h.hidden) {
-        made.result = c_.pointer_to(made.result);
+        // (the object it leads to is most often on the caller's stack)
+        QualifiedType there = made.result;
+        if (Semantics::stack_is_far(unit_.target)) there.qualifiers.distance = Distance::Far;
+        made.result = c_.pointer_to(there);
         made.parameters.insert(made.parameters.begin(), made.result);
     }
     if (h.for_object) {
@@ -742,7 +745,8 @@ void Lowering::return_statement(ReturnStatement* s, Statements& out) {
             out.push_back(c_.statement(e));
     } else {
         Expression* v = nullptr;
-        if (s->value->is_lvalue && as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
+        if ((s->value->is_lvalue || s->value->type->is_function()) &&
+            as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
             v = c_.address(whole(s->value, As::Place));
         else
             v = whole(s->value, As::Value);

@@ -49,11 +49,19 @@
 	dataCacheBlockClearToZero(ea);
 }
 
+@ifdef XENON
+define pcodeop dataCacheLineClearToZero;
+@endif
 #dcbzl 0,r0		0x7c 20 07 ec
 :dcbzl RA_OR_ZERO,B	is OP=31 & BITS_21_25=1 & B & XOP_1_10=1014 & BIT_0=0 & RA_OR_ZERO
 {
         ea:$(REGISTER_SIZE) = RA_OR_ZERO + B;
+@ifdef XENON
+	# (dcbz128: the whole 128-byte cache line, where dcbz clears 32 bytes)
+	dataCacheLineClearToZero(ea);
+@else
 	dataCacheBlockClearToZero(ea);
+@endif
 }
 
 define pcodeop memoryBarrier;

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "build/front/listing.hpp"
 #include "build/front/module.hpp"
 #include "build/front/target.hpp"
 
@@ -36,7 +37,13 @@ struct CommandLine {
     struct Assembly {
         std::vector<std::string> definitions;   // /D as it was written
         std::vector<std::string> arguments;     // /MA
-        std::optional<std::string> listing;     // /Fs; empty or a folder: the source's name
+        std::optional<std::string> listing;     // /Fs, which is for sources of C, too; empty or a folder: the source's name
+    };
+    // /Fa, /Fc, /Fl and, of 32 bits, /FA with `c` and `s`: what was made, as an assembler's source.
+    struct CodeListing {
+        ListingForm form;
+        std::string path;                       // empty or a folder: the source's name
+        std::string ending;                     // .asm, .cod; of a path without one, too
     };
     // What cl hands on to the linker.
     struct Link {
@@ -59,6 +66,7 @@ struct CommandLine {
     bool has_nothing_to_do = false;             // /c, and all files are for the linker
     Link link;
     Assembly assembly;
+    std::optional<CodeListing> code_listing;
     Action action = Action::Compile;
     bool with_lines = true;                     // /EP: without #line
     std::string object;                         // /Fo; ends in \ or /: a folder
@@ -80,6 +88,12 @@ struct CommandLine {
     static CommandLine parse(const std::vector<std::string>& arguments, Machine machine, const std::function<std::optional<std::string>(const std::string&)>& read, std::string_view before = {});
 
     std::string object_of(const Source& source) const;
+    // The listings' files. (In 16 bits a name that was given is for the first of several sources.)
+    std::string code_listing_of(const Source& source) const;
+    std::string source_listing_of(const Source& source) const;
+
+private:
+    std::string listing_of(const Source& source, const std::string& path, const std::string& ending) const;
 };
 
 // Names of files: its ending, with the dot; and the name alone, without folder and ending.

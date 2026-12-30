@@ -669,6 +669,12 @@ GUEST_IMPORT(NetDll_WSAGetLastError)
     ctx.r3.u64 = guest::g_memory.Read32(thread + kernel::kthread::kLastError);
 }
 
+// VOID NetDll_WSASetLastError(INT Error)
+GUEST_IMPORT(NetDll_WSASetLastError)
+{
+    SetLastError(ctx, ctx.r3.u32);
+}
+
 // ULONG NetDll_inet_addr(const char* String) (XAM 0x81742700): BSD inet_addr. One to four parts separated by dots,
 // each decimal, octal (leading 0) or hex (0x); the last part fills the remaining bytes. An empty string gives 0, a
 // malformed one INADDR_NONE. The result is in network byte order, which on the console is the integer itself.
@@ -2324,5 +2330,18 @@ GUEST_IMPORT(NetDll_XnpLogonClearQEvent)
 {
     std::lock_guard lock(g_xnpMutex);
     g_xnpQueues[ctx.r4.u32].event = 0;
+    ctx.r3.u64 = 0;
+}
+
+// Whether this PC has a network adapter that is up: the console's cable.
+bool kernel::NetworkConnected()
+{
+    return Network().connected;
+}
+
+// INT XNetSetSystemLinkPort(XNCALLER_TYPE Caller, WORD Port): the UDP port of system link sessions. The port a title binds
+// is used as it is here, so there is nothing to change.
+GUEST_IMPORT(NetDll_XNetSetSystemLinkPort)
+{
     ctx.r3.u64 = 0;
 }

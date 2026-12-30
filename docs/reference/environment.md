@@ -79,6 +79,7 @@ Set them the same way in the runs you compare.
 | `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
 | `CB_NEAR_WRAPS` | flag | 16-bit module build: functions that a near call reaches only across the end of 64K go back to their instructions (for QEMU without a hypervisor); without it they are only counted |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
+| `CB_NEW_LINKER` | flag | Link with the linker of our own instead of x86link, where it knows the format (to compare them) |
 | `CB_NO_ASM32` | flag | a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
@@ -218,7 +219,7 @@ The output is the same.
 | `CB_HOST_1X` | flag | Render at one sample per pixel instead of the title's multisampling *(game runtime)* |
 | `CB_JOBS` | number | How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each) |
 | `CB_LITTLE_MEMORY` | flag | Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same |
-| `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
+| `CB_LOCAL_MEMORY` | flag | The graphics card's copy of the console's memory is in its own memory, on unless `0` *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
 | `CB_NAMES_NOT_FROM` | path | A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |

@@ -1,0 +1,142 @@
+// The modules of a link put together: which module has each name, and where every segment stands.
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "build/link/library.hpp"
+#include "build/link/object_module.hpp"
+#include "build/link/plan.hpp"
+
+namespace cb::build::linking {
+
+struct Symbol {
+    std::string name;
+    struct Place {
+        std::size_t module = 0;
+        std::optional<std::size_t> segment;             // none: `offset` is a number of its own
+        std::uint32_t offset = 0;
+    };
+    std::optional<Place> place;
+    const ImportedName* import = nullptr;               // a DLL has it
+    std::vector<std::size_t> users;                     // the modules that ask for it, each once
+    bool is_wanted = false;                             // the directives ask for it: the start, an export
+    bool may_be_common = false;                         // a module has it as a variable that any may define
+    bool can_wait = false;                              // it is looked for in the libraries when nothing else is missing
+    bool has_stand_in = false;                          // a module says what to take when nothing defines it
+
+    bool is_missing() const { return !place && import == nullptr; }
+};
+
+// Segments of one name and class out of all modules.
+struct CombinedSegment {
+    struct Part {
+        std::size_t module = 0, segment = 0;
+        std::uint32_t offset = 0;                       // in the combined segment
+    };
+    std::string name, class_name, group;                // `group` empty: it is in none
+    std::vector<Part> parts;
+    std::uint32_t alignment = 1, size = 0;
+    std::uint32_t stored = 0;                           // so much of it has bytes
+    bool is_code = false, is_32 = false;
+    SegmentTraits traits;
+    std::size_t loaded = 0;                             // the loaded segment that it is in, from 0 on
+    std::uint32_t offset = 0;                           // in there
+};
+
+// What the loader knows as one segment.
+struct LoadedSegment {
+    std::vector<std::size_t> combined;
+    std::uint32_t size = 0, stored = 0;
+    std::uint32_t stack = 0;                            // so much of `size` is the stack, whose room the loader of Windows makes
+    bool is_code = false, is_32 = false;
+    SegmentTraits traits;
+};
+
+struct Location {
+    std::size_t loaded = 0;
+    std::uint32_t offset = 0;
+};
+
+class Program {
+public:
+    using Say = std::function<void(int number, const std::string& text)>;               // a warning, from 2000 on an error
+
+    // More modules are taken out of `libraries`, which grow by those that the modules ask for.
+    Program(Plan plan, std::vector<ObjectModule> modules, Libraries& libraries, Say say);
+
+    const Plan& plan() const { return plan_; }
+    const std::vector<ObjectModule>& modules() const { return modules_; }
+    const std::vector<CombinedSegment>& segments() const { return segments_; }
+    const std::vector<LoadedSegment>& loaded() const { return loaded_; }
+    const std::map<std::string, Symbol>& symbols() const { return symbols_; }
+
+    const Symbol* symbol(const std::string& name) const;
+    // The symbol that an external of a module is.
+    const Symbol& external(std::size_t module, std::size_t index) const { return *externals_[module][index]; }
+
+    std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
+    Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
+    // One of the variables that no module defined and several may have asked for.
+    bool is_common(const Symbol& symbol) const { return symbol.place && symbol.place->module == commons_; }
+    // It was left out, for another module has it as well or because nothing asks for it.
+    bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
+    std::uint32_t stack_size() const { return stack_size_; }
+    bool has_stack() const { return has_stack_; }                                      // a module has a segment for it, or its size was said
+    std::optional<std::size_t> group(const std::string& name) const;                   // its loaded segment
+    // The names nothing defines, with the modules that ask for them.
+    std::vector<const Symbol*> undefined() const;
+
+private:
+    std::string key(const std::string& name) const;
+    void define(std::size_t module);
+    void define(const Alias& alias);
+    Symbol& asked(const std::string& name);
+    void ask(std::size_t module);
+    void bring(ObjectModule module, Libraries& libraries);
+    void take_libraries_of(std::size_t module, Libraries& libraries);
+    bool take_once(std::size_t library, Libraries& libraries);
+    void resolve(Libraries& libraries);
+    void sort_library_modules();
+    void take_stand_ins();
+    void leave_out_unused();
+    void make_commons();
+    void combine();
+    void combine(std::size_t module, std::size_t segment);
+    void put_in_order();
+    void load();
+
+    Plan plan_;
+    Say say_;
+    std::vector<ObjectModule> modules_;
+    std::map<std::string, Symbol> symbols_;             // by key()
+    struct Taken {
+        std::size_t round = 0, library = 0, number = 0;                         // (the number in the library)
+        auto operator<=>(const Taken&) const = default;
+    };
+    std::vector<Taken> taken_from_;                     // of the modules behind those given
+    std::size_t round_ = 0;
+    std::map<std::string, std::string> aliases_;        // by key(): the other name
+    std::vector<std::unique_ptr<Symbol>> local_;
+    std::vector<std::vector<Symbol*>> externals_;       // by module
+    std::vector<CombinedSegment> segments_;
+    struct Placed {
+        std::size_t segment = 0, part = 0;              // of the combined segments
+    };
+    std::vector<std::vector<std::optional<Placed>>> placed_;                    // by module and segment
+    std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
+    std::optional<std::size_t> commons_;                // the module of our own that has them
+    std::vector<LoadedSegment> loaded_;
+    std::uint32_t stack_size_ = 0;
+    bool has_stack_ = false;
+};
+
+}  // namespace cb::build::linking

@@ -1,0 +1,111 @@
+// Whole modules built by the program beside the tests with nothing of Open Watcom's: CB_OWN_FRONT=1 and an empty folder in the place of its own. The modules
+// are made here, by our own compiler and linker.
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "build/own_tools.hpp"
+#include "core/bytes.hpp"
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/testing.hpp"
+#include "jobs/workers.hpp"
+
+namespace {
+
+using namespace cb;
+using namespace cb::build;
+using Words = std::vector<std::string>;
+
+struct WholeBuild {
+    std::int64_t exit = 0;
+    std::string said;
+    std::filesystem::path image;
+};
+
+// `build MODULE --module` in a folder of its own. `c`: the folder with C that takes the place of the decompiler's (CB_C_FROM).
+WholeBuild whole_build(const std::filesystem::path& module, const std::filesystem::path& c = {}) {
+    const std::filesystem::path program = jobs::WorkerLauncher::for_this_program().exe().parent_path() / fs::program_file("CodeBreaker");
+    if (!std::filesystem::exists(program)) throw testing::Skipped("needs CodeBreaker beside the tests");
+    const std::filesystem::path dir = module.parent_path(), out = dir / "out", nothing = dir / "nothing";
+    fs::make_dirs(nothing);
+    process::ProcessSpec spec;
+    spec.argv = {fs::to_text(program), "build", fs::to_text(module), "--module", "--out", fs::to_text(out)};
+    spec.env = {{"CB_OWN_FRONT", "1"}, {"CB_OPENWATCOM", fs::to_text(nothing)}, {"CB_STATE", fs::to_text(dir / "state")}, {"CB_SERVICE", "off"}, {"CB_JOBS", "2"}, {"CB_C_FROM", fs::to_text(c)}};
+    spec.err = process::Capture::Merge;
+    spec.timeout = std::chrono::minutes(3);
+    const process::ProcessResult r = process::run(spec);
+    return {static_cast<std::int64_t>(r.exit_code), std::string(as_text(r.out)), out / module.filename()};
+}
+
+bool says(const WholeBuild& b, std::string_view text) {
+    const bool is = b.said.find(text) != std::string::npos;
+    if (!is) std::cout << b.said;
+    return is;
+}
+
+void run_own_tool(own_tools::Tool tool, Processor target, const Words& words, const std::filesystem::path& dir) {
+    const ToolOutcome r = own_tools::run(tool, target, words, dir, {});
+    CB_CHECK_EQ(r.out + std::to_string(r.exit_code), r.out + "0");
+}
+
+}  // namespace
+
+CB_TEST("own_build.a_windows_3_library_with_a_function_whose_c_is_refused", [] {
+    if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
+    const fs::ScopedTempDir dir("ownbuild");
+    fs::write_text(dir.path() / "tiny.c", "int counted = 3;\n"
+                                          "int _far _pascal _export TWICE(int n) { return n * 2; }\n"
+                                          "long _far _pascal _export PRODUCT(int a, int b) { return (long)a * b; }\n"
+                                          "int _far _pascal _export COUNT(int by) { counted += by; return counted; }\n"
+                                          "int _far _pascal _export LARGEST(int a, int b, int c) { int most = a; if (b > most) most = b; if (c > most) most = c; return most; }\n"
+                                          "int _far _pascal _export WEP(int n) { return 1; }\n"
+                                          "int _far _pascal ENTRY(void) { return 1; }\n");
+    fs::write_text(dir.path() / "tiny.def", "LIBRARY TINY\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE DISCARDABLE\nDATA PRELOAD MOVEABLE SINGLE\n"
+                                            "EXPORTS\n WEP @1 RESIDENTNAME\n TWICE @2\n PRODUCT @3\n COUNT @4\n LARGEST @5\n");
+    run_own_tool(own_tools::Tool::Compiler, Processor::i86, {"/c", "/ASw", "/Gsw", "/G2", "/Os", "/Zl", "tiny.c"}, dir.path());
+    run_own_tool(own_tools::Tool::Linker, Processor::i86, {"tiny.obj,tiny.dll,tiny.map,,tiny.def;"}, dir.path());
+
+    const WholeBuild all = whole_build(dir.path() / "tiny.dll");
+    CB_CHECK_EQ(all.exit, 0);
+    CB_CHECK(says(all, "from C      6 of 6 functions"));
+    CB_CHECK(says(all, "exports     5 of 5 with the original's ordinal and name (0 of them point at stand-ins)"));
+    CB_CHECK(std::filesystem::exists(all.image));
+
+    // One function's C is refused: it has the original's instructions, the others stay as they were, and the report has the reason.
+    fs::make_dirs(dir.path() / "c");
+    fs::write_text(dir.path() / "c" / "LARGEST.c", "int _far _pascal LARGEST(int a, int b, int c) { return nothing_that_is_there; }\n");
+    const WholeBuild one = whole_build(dir.path() / "tiny.dll", dir.path() / "c");
+    CB_CHECK_EQ(one.exit, 0);
+    CB_CHECK(says(one, "from C      5 of 6 functions; the original's instructions: 1 because the compiler refused their C"));
+    CB_CHECK(says(one, "the compiler refused LARGEST: C"));
+    CB_CHECK(says(one, "exports     5 of 5 with the original's ordinal and name (0 of them point at stand-ins)"));
+    CB_CHECK(says(one, "5 did what the original does"));
+});
+
+CB_TEST("own_build.a_32_bit_module_with_a_refused_function_and_one_that_lacks_a_part", [] {
+    if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
+    const fs::ScopedTempDir dir("ownbuild");
+    fs::write_text(dir.path() / "flat.c", "int counted = 3;\nint twice(int n) { return n * 2; }\nint count(int by) { counted += by; return counted; }\n"
+                                          "int __stdcall entry(void *module, unsigned reason, void *reserved) { return 1; }\n");
+    run_own_tool(own_tools::Tool::Compiler, Processor::i386, {"/c", "/O1", "/Zl", "flat.c"}, dir.path());
+    run_own_tool(own_tools::Tool::Linker, Processor::i386, {"/dll", "/entry:entry", "/export:twice", "/export:count", "/out:flat.dll", "flat.obj"}, dir.path());
+    run_own_tool(own_tools::Tool::Linker, Processor::i386, {"/fixed", "/subsystem:console", "/entry:count", "/out:fixed.exe", "flat.obj"}, dir.path());
+    fs::make_dirs(dir.path() / "c");
+    fs::write_text(dir.path() / "c" / "count.c", "int count(int by) { return nothing_that_is_there; }\n");
+
+    const WholeBuild one = whole_build(dir.path() / "flat.dll", dir.path() / "c");
+    CB_CHECK_EQ(one.exit, 0);
+    CB_CHECK(says(one, "from C      2 of 3 functions; the original's instructions: 1 because the compiler refused their C"));
+    CB_CHECK(says(one, "the compiler refused count: C"));
+    CB_CHECK(says(one, "2 did what the original does"));
+
+    // Without a relocation table its data cannot be carried: an error and no program, not a program that lacks something.
+    const WholeBuild none = whole_build(dir.path() / "fixed.exe");
+    CB_CHECK_EQ(none.exit, 1);
+    CB_CHECK(says(none, "fixed.exe: NOT BUILT: its data is missing: the module has no relocation table"));
+    CB_CHECK(!std::filesystem::exists(none.image));
+});

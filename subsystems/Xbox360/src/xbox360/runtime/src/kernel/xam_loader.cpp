@@ -138,6 +138,45 @@ namespace
     }
 }
 
+void kernel::ReturnToDashboard(const char* how)
+{
+    const wchar_t* program = _wgetenv(L"XBOX360RECOMP_DASHBOARD");
+    std::error_code ec;
+    if (!program || !*program || kernel::TitleId() == 0xFFFE07D1 || !std::filesystem::is_regular_file(program, ec))
+        return;
+    const std::wstring executable = program;
+    const wchar_t* line = _wgetenv(L"XBOX360RECOMP_DASHBOARD_COMMAND_LINE");
+    const std::wstring commandLine = line ? line : L"";
+    Log("Loader: {}: starting the dashboard this title came from", how);
+    kernel::users::SaveSignIns();
+    // The title's own settings are not the dashboard's, which reads some of the same names.
+    std::vector<std::wstring> names;
+    if (wchar_t* all = GetEnvironmentStringsW())
+    {
+        for (const wchar_t* at = all; *at; at += std::wcslen(at) + 1)
+            if (const std::wstring entry = at; entry.starts_with(L"CB_") || entry.starts_with(L"NATIVE_DASH_"))
+                names.push_back(entry.substr(0, entry.find(L'=')));
+        FreeEnvironmentStringsW(all);
+    }
+    for (const std::wstring& name : names)
+        SetEnvironmentVariableW(name.c_str(), nullptr);
+    transition::CoverScreen();
+    uint32_t pid = 0, error = 0;
+    const auto result = transition::Launch(executable, std::filesystem::path(executable).parent_path().wstring(), 0,
+                                           std::chrono::seconds(30), &pid, &error,
+                                           commandLine.empty() ? L"\"" + executable + L"\"" : commandLine);
+    if (result == transition::Result::kFailed)
+    {
+        transition::Uncover();
+        Log("Loader: the dashboard did not start (Windows error {})", error);
+        return;
+    }
+    live::SignOutAllForExit();
+    kernel::stfs_mount::WaitForAllWrites(); // content packages still being written back
+    logging::Flush();
+    logging::EndProcess(logging::kEndToDashboard);
+}
+
 void kernel::RebootToDash(const std::vector<uint8_t>& request)
 {
     auto be32 = [&request](size_t at) {
@@ -153,7 +192,17 @@ void kernel::RebootToDash(const std::vector<uint8_t>& request)
     // TODO: the request's command for the host dashboard (it goes home: command 0).
     if (kernel::TitleId() != 0xFFFE07D1 && HostDashboard())
         ReturnToHostDashboard(std::format("XamLoaderRebootToDash(command {:X}, user {})", command, user).c_str());
-    if (kernel::TitleId() != 0xFFFE07D1 || kernel::DashContext() == 5)
+    ReturnToDashboard("XamLoaderRebootToDash");
+    if (kernel::TitleId() != 0xFFFE07D1)
+    {
+        Log("Loader: XamLoaderRebootToDash(command {:X}, user {}): there is no dashboard on this PC to go to: the title ends",
+            command, user);
+        kernel::users::SaveSignIns();
+        kernel::stfs_mount::WaitForAllWrites();
+        logging::Flush();
+        logging::EndProcess(logging::kEndToDashboard);
+    }
+    if (kernel::DashContext() == 5)
         Fatal("XamLoaderRebootToDash(command {:X}, user {}): launching the dashboard as a new title (title {:08X}, dash "
             "context {}) is not implemented", command, user, kernel::TitleId(), kernel::DashContext());
     Log("XamLoaderRebootToDash(command {:X}, user {}): the dash navigates (notification 80040016)", command, user);
@@ -234,6 +283,8 @@ GUEST_IMPORT(XamLoaderLaunchTitleEx)
     if (imagePath != 0 && !(flags & 2))
         Fatal("XamLoaderLaunchTitleEx(\"{}\", flags {:X}): launching an image is not implemented",
               reinterpret_cast<const char*>(mem.Translate(imagePath)), flags);
+    if (kernel::TitleId() != 0xFFFE07D1)
+        kernel::ReturnToDashboard("XamLoaderLaunchTitleEx(the dashboard)");
     if (flags & ~0x2u)
         Fatal("XamLoaderLaunchTitleEx(NULL, flags {:X}): flags other than 2 are not implemented", flags);
     kernel::RelaunchDashboard(nullptr);
@@ -255,6 +306,7 @@ GUEST_IMPORT(XamLoaderLaunchTitle)
     if (path.empty() && (ctx.r4.u32 == 0x100 || ctx.r4.u32 == 0))
     {
         Log("XamLoaderLaunchTitle(NULL, flags {:X}): back to the dashboard", ctx.r4.u32);
+        kernel::ReturnToDashboard("XamLoaderLaunchTitle(the dashboard)");
         kernel::RelaunchDashboard(nullptr);
     }
     Log("XamLoaderLaunchTitle(\"{}\", flags {:X}): relaunching the title (this runtime has no other images to start)",

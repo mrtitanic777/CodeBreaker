@@ -151,6 +151,7 @@ private:
     Expression* default_made(Parser& p, QualifiedType type, Position at); // null: nothing is done
     Expression* made_of(Parser& p, QualifiedType type, std::vector<Expression*> arguments, bool is_given, Position at);
     Initializer* first_value(Parser& p, Expression* e);
+    void lies_on_the_stack(ValueDeclaration& v) const;
     bool read_first_value(Parser& p, VariableDeclaration* v); // false: the parser of C reads it
     void set_first_value(Parser& p, VariableDeclaration* v, Expression* e);
     void reaches_parts(Parser& p, const FunctionDeclaration& destructor);
