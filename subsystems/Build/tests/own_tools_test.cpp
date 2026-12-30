@@ -54,7 +54,7 @@ CB_TEST("own_tools.the_target_stands_first", [] {
 });
 
 CB_TEST("own_tools.a_library_from_source_to_program", [] {
-    if (!build::x86cc::available()) return;       // (the build tools are not in this system's kernel)
+    if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = empty_folder("library");
     fs::write_text(dir / "a.c", "int twice(int a) { return a * 2; }\n");
     fs::write_text(dir / "b.c", "int twice(int);\nint start(void) { return twice(21); }\n");

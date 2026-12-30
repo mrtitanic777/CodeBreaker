@@ -329,7 +329,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 ## What is missing
 
-- **16 bits:** bit fields of 8-byte integers; without `/G3` also the `*`, `/`, `%` and shifts by a variable of 8-byte integers. P-code, overlays, huge arrays of far classes.
+- **16 bits:** bit fields of 8-byte integers. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
 - **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.

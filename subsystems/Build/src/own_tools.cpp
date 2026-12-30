@@ -51,6 +51,8 @@ std::map<std::string, std::string> variables() {
     return out;
 }
 
+bool available() { return tool_calls::calls().available; }
+
 ToolOutcome run(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                const std::map<std::string, std::string>& environment) {
     const bool is_16 = target == Processor::i86;

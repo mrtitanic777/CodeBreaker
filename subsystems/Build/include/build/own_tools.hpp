@@ -17,6 +17,9 @@ namespace cb::build::own_tools {
 
 enum class Tool : std::uint8_t { Compiler, Linker, Librarian, ImportLibrarian, ResourceCompiler };       // (ImportLibrarian: 16 bits, whatever the target)
 
+// Whether there is a kernel (Core.dll) beside this program with them in it.
+bool available();
+
 // The variables those tools look at, CL, LINK, INCLUDE and LIB, as this process has them.
 std::map<std::string, std::string> variables();
 
