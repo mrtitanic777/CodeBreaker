@@ -135,7 +135,7 @@ private:
     void define(const Alias& alias);
     Symbol& asked(const std::string& name);
     void ask(std::size_t module);
-    void bring(ObjectModule module, Libraries& libraries);
+    void bring(ObjectModule module, std::size_t library, Libraries& libraries);
     void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
     bool take_once(std::size_t library, Libraries& libraries);
@@ -159,6 +159,7 @@ private:
     void make_imports();
     void combine();
     void combine(std::size_t module, std::size_t segment);
+    bool has_dos_order() const;
     void put_in_order();
     void load();
     void load_for_dos();

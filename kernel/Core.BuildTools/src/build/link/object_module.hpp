@@ -77,6 +77,7 @@ struct ObjectSegment {
     std::vector<Fixup> fixups;              // in the order of the file
     std::optional<Apart> apart;             // then name and class are those of the segment it goes into
     std::vector<std::pair<std::uint32_t, std::uint32_t>> data;      // the places in code that are not instructions: from, to
+    bool is_for_debuggers = false;          // nothing of it goes into the program (debug_parts has it)
 };
 
 struct ObjectGroup {
@@ -135,6 +136,7 @@ struct DebugPart {
         enum class What : std::uint8_t { Offset, Section, FromBase };           // in its section; the number of that; from the program's base on
         What what = What::Offset;
         std::uint32_t offset = 0;                                   // in the part
+        std::uint8_t size = 4;                                      // of the number there
         std::string symbol;                                         // or, when it is empty:
         std::size_t segment = 0;
         std::uint32_t displacement = 0;
