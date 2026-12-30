@@ -139,6 +139,7 @@ namespace {
 /* what obj2supp keeps from one fixup to the next, within one run */
 struct Obj2SuppState {
     offset      LastOptimized = 0;      // offset last optimized.
+    segment     LastOptSeg = 0;         // ... in this segment
     fix_type    LastOptType{};
     segdata     *LastSegData = nullptr;
     offset      FixupOverflow = 0;
@@ -1322,14 +1323,20 @@ static bool FarCallOpt(Link& link,  fix_relo_data *fix )
                 }
                 code -= 1;
                 st.LastOptimized = fix->loc_addr.off;
+                st.LastOptSeg = fix->loc_addr.seg;
                 st.LastOptType = fix->type & FIX_POINTER_MASK;
             } else {
-                if( ( st.LastOptType == FIX_BASE_OFFSET_16 )
+                /*
+                 * (the call before this one in the same segment: a call of another segment whose offset happened to fit
+                 * left no NOP here, and an instruction was written over)
+                 */
+                if( ( st.LastOptSeg == fix->loc_addr.seg )
+                  && ( ( st.LastOptType == FIX_BASE_OFFSET_16 )
                   && ( fix->loc_addr.off >= 5 )
                   && ( st.LastOptimized == fix->loc_addr.off - 5 )
                   || ( st.LastOptType == FIX_BASE_OFFSET_32 )
                   && ( fix->loc_addr.off >= 7 )
-                  && ( st.LastOptimized == fix->loc_addr.off - 7 ) ) {
+                  && ( st.LastOptimized == fix->loc_addr.off - 7 ) ) ) {
                     MPUT_8( code - 1, SS_OVERRIDE );
                 }
                 MPUT_8( code + 1, CS_OVERRIDE );
