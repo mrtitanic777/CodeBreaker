@@ -139,6 +139,16 @@ CB_TEST("source.readable.words_that_do_not_line_up_name_nothing", [] {
     CB_CHECK(pass->function("sub_10").find("LocalAlloc(LMEM_ZEROINIT,100);") != std::string::npos);
 });
 
+// GetDeviceCaps calls it hdc, ReleaseDC hDC: one name, as the first of them writes it. Two that differ name nothing.
+CB_TEST("source.readable.one_name_in_two_spellings", [] {
+    Machine m;
+    translate::l2::Made stored("m", "");
+    stored.add("sub_1", "int4 sub_1(int4 a1,int4 a2)\n{\n  GetDeviceCaps(a1,12);\n  ReleaseDC(0,a1);\n  ShowWindow(a2,5);\n  LocalFree(a2);\n  return 0;\n}\n");
+    const std::string text = source::readable::make_pass(*m.sdk, stored, strings_at({}))->function("sub_1");
+    CB_CHECK(text.find("sub_1(int4 hdc,int4 a2)") != std::string::npos);
+    CB_CHECK(text.find("ReleaseDC(0,hdc);") != std::string::npos);
+});
+
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
     translate::l2::Made stored("m", "");

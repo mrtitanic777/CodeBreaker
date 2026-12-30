@@ -538,7 +538,11 @@ std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view 
     std::set<std::string> used;
     const std::vector<Word> words = words_of(text);
     for (const Word& w : words) used.emplace(w.text);
-    std::map<std::string, std::set<std::string>> as_param;   // var -> the parameter names it is passed as
+    // var -> the parameter names it is passed as; a header writes hDC and another hdc, which is one name
+    struct WithoutCase {
+        bool operator()(const std::string& a, const std::string& b) const { return text::lower(a) < text::lower(b); }
+    };
+    std::map<std::string, std::set<std::string, WithoutCase>> as_param;
     const std::size_t body = text.find('{');
     for (const Call& call : calls(text)) {
         if (body != std::string_view::npos && call.start < body) continue;   // the function's own head
