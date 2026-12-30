@@ -111,6 +111,9 @@ const std::vector<Routine>& routines() {
         add("__abnormal_termination",
             "    mov ecx, [fs:0]\n    xor eax, eax\n    cmp dword [ecx+4], codebreaker_unwinding\n    jne .no\n    mov edx, [ecx+8]\n    add edx, 16\n    cmp edx, ebp\n    jne .no\n    inc eax\n.no:\n    ret\n", {kUnwinding});
         add(kUnwinding, "    mov eax, 1\n    ret\n");
+        // The frame of a function with something to destroy, as cl 4.0 asks for it with /O1: EBP, and from there -4 the state, -8 the handler (it comes in EAX), -12 the
+        // record before. ECX is the caller's.
+        add("__EH_prolog", "    push -1\n    push eax\n    push dword [fs:0]\n    mov [fs:0], esp\n    mov eax, [esp+12]\n    mov [esp+12], ebp\n    lea ebp, [esp+12]\n    jmp eax\n");
         std::ranges::move(library_routines32::exception_routines(), std::back_inserter(out));
         std::ranges::move(library_routines32::math_routines(), std::back_inserter(out));
         std::ranges::move(library_routines32::type_routines(), std::back_inserter(out));
@@ -120,6 +123,19 @@ const std::vector<Routine>& routines() {
 }
 
 constexpr std::string_view kFirstRecord = "__except_list";   // the word at FS:0, by its name
+
+// The routines among these names, and those they call, but for what is held already.
+std::set<std::string> with_called(const std::set<std::string>& names, const std::set<std::string>& held) {
+    std::set<std::string> out;
+    const auto want = [&](const auto& self, std::string_view name) -> void {
+        const auto r = std::ranges::find(routines(), name, &Routine::name);
+        if (r == routines().end() || held.contains(std::string(name)) || !out.emplace(name).second) return;
+        for (const std::string_view other : r->calls) self(self, other);
+    };
+    for (const std::string& name : names) want(want, name);
+    if (names.contains(std::string(kFirstRecord)) && !held.contains(std::string(kFirstRecord))) out.emplace(kFirstRecord);
+    return out;
+}
 
 }  // namespace
 
@@ -133,15 +149,18 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects,
     constexpr std::string_view kImport = "import '";
     for (const std::string& line : lines)
         if (line.starts_with(kImport)) held.insert(line.substr(kImport.size(), line.find('\'', kImport.size()) - kImport.size()));
-    std::set<std::string> out;
-    const auto want = [&](const auto& self, std::string_view name) -> void {
-        const auto r = std::ranges::find(routines(), name, &Routine::name);
-        if (r == routines().end() || held.contains(std::string(name)) || !out.emplace(name).second) return;
-        for (const std::string_view other : r->calls) self(self, other);
-    };
-    for (const std::string& name : wanted) want(want, name);
-    if (wanted.contains(std::string(kFirstRecord)) && !held.contains(std::string(kFirstRecord))) out.emplace(kFirstRecord);
-    return out;
+    return with_called(wanted, held);
+}
+
+std::set<std::string> library_routines32_named(std::string_view messages) {
+    constexpr std::string_view kBetween = " \t\r\n\"'()";
+    std::set<std::string> words;
+    for (std::size_t at = messages.find_first_not_of(kBetween); at != std::string_view::npos;) {
+        const std::size_t end = messages.find_first_of(kBetween, at);
+        words.emplace(messages.substr(at, end == std::string_view::npos ? end : end - at));
+        at = messages.find_first_not_of(kBetween, end);
+    }
+    return with_called(words, {});
 }
 
 std::vector<SystemRoutine> library_routines32_imports(const std::set<std::string>& names) {
