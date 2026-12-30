@@ -7,6 +7,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
+  written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
+  converted before only has to be built again.
+- **Converted Xbox 360 games: a jump table is no longer taken for a function, and a jump into the middle of another function has somewhere to go** (2026-12-30). The first cut a function off at
+  its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
+- **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
+
 ## 4.0.2 — 2026-12-30
 
 - **One download for Windows, `CodeBreaker-4.0.2.zip`** (2026-12-30): it holds the 64-bit and the 32-bit program and runs the one the computer needs, from Windows XP on and from a USB

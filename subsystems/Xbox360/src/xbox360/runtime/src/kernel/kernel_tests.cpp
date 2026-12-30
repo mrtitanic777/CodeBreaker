@@ -3,6 +3,7 @@
 // thread); the routines they call back (DPC, APC kernel / normal routines) are host functions given guest addresses
 // through the dynamic-export range. Each check logs one line; the process exits with the number of failures.
 
+#include "audio/apu.h"
 #include "kernel/objects.h"
 #include "kernel/profile_store.h"
 #include "kernel/users.h"
@@ -72,6 +73,8 @@ PPC_EXTERN_FUNC(__imp__NtFreeVirtualMemory);
 PPC_EXTERN_FUNC(__imp__RtlInitAnsiString);
 PPC_EXTERN_FUNC(__imp__NtOpenFile);
 PPC_EXTERN_FUNC(__imp__NtQueryVolumeInformationFile);
+PPC_EXTERN_FUNC(__imp__NtQueryInformationFile);
+PPC_EXTERN_FUNC(__imp__KeSetDisableBoostThread);
 PPC_EXTERN_FUNC(__imp__NtDeleteFile);
 PPC_EXTERN_FUNC(__imp__XamGetLanguageLocaleString);
 PPC_EXTERN_FUNC(__imp__XamGetOnlineCountryFromLocale);
@@ -442,6 +445,32 @@ namespace
         SessionTests(t);
         auto& mem = guest::g_memory;
         PPCContext& ctx = t.ctx;
+        t.Check(audio::TestApuKicksAtOnce() == 0, "sound decoder kicks from four threads at once are done when the store returns");
+        // KTHREAD's flag for SetThreadPriorityBoost.
+        const uint32_t boostThread = Alloc(kernel::kthread::kSize);
+        t.Check(t.Call(__imp__KeSetDisableBoostThread, { boostThread, 1 }) == 0 &&
+                    t.Call(__imp__KeSetDisableBoostThread, { boostThread, 0 }) == 1,
+                "KeSetDisableBoostThread returns the previous setting");
+        // A file's index (GetFileInformationByHandle): the same for two handles, whatever the case of the name. The title's own folder.
+        {
+            const uint32_t handle = Alloc(4), iosb = Alloc(8), info = Alloc(8);
+            auto open = [&](const char* path) {
+                const uint32_t text = Alloc(64), ansi = Alloc(8), oa = Alloc(12);
+                memcpy(mem.Translate(text), path, strlen(path) + 1);
+                t.Call(__imp__RtlInitAnsiString, { ansi, text });
+                mem.Write32(oa + 4, ansi);
+                mem.Write32(oa + 8, 0x40);
+                return t.Call(__imp__NtOpenFile, { handle, 0x80100000, oa, iosb, 1, 0x21 }) == 0 ? mem.Read32(handle) : 0;
+            };
+            const uint32_t one = open("game:\\"), two = open("GAME:\\");
+            const bool first = one != 0 && t.Call(__imp__NtQueryInformationFile, { one, iosb, info, 8, 6 }) == 0 && mem.Read32(iosb + 4) == 8;
+            const uint64_t index = mem.Read64(info);
+            t.Check(first && index != 0 && two != 0 && t.Call(__imp__NtQueryInformationFile, { two, iosb, info, 8, 6 }) == 0 &&
+                        mem.Read64(info) == index,
+                    "NtQueryInformationFile class 6: one index for two handles to a file");
+            t.Call(__imp__NtClose, { one });
+            t.Call(__imp__NtClose, { two });
+        }
         // Interlocked lists: LIFO order, depth, the header's Next/Depth/Sequence words, an empty pop, a flush.
         const uint32_t list = Alloc(8), entries = Alloc(0x30);
         t.Check(t.Call(__imp__InterlockedPopEntrySList, { list }) == 0, "InterlockedPopEntrySList on an empty list: NULL");

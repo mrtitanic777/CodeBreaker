@@ -320,6 +320,7 @@ namespace kernel
         constexpr uint32_t kProcess = 0x084;
         constexpr uint32_t kMsrMask = 0x09C;
         constexpr uint32_t kBasePriority = 0x0B9;
+        constexpr uint32_t kDisableBoost = 0x0BB;
         constexpr uint32_t kSuspendCount = 0x0BC;
         constexpr uint32_t kCurrentCpu = 0x0BF;
         constexpr uint32_t kPrcbPointer = 0x0C0;
