@@ -342,7 +342,7 @@ private:
             if (has_floats || f.drops_float) has_floats_ = true;
             if (debug_) describe(f, l, made.code);
             if (options_.line_numbers)
-                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                for (const codegen16::MachineCode::Line& line : made.code.lines) add_line(in, start + line.at, l.lines[line.line]);
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -373,8 +373,8 @@ private:
             const std::uint32_t start = place(f, in, made.code, l->symbols);
             if (debug_) describe(f, *l, made);
             if (options_.line_numbers) {
-                if (made.lines.empty() || made.lines.front().at != 0) at(in).lines.push_back({start, f.body->at.line});       // (the way in)
-                for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                if (made.lines.empty() || made.lines.front().at != 0) add_line(in, start, f.body->at);       // (the way in)
+                for (const codegen32::whole::Result::Line& line : made.lines) add_line(in, start + line.at, l->lines[line.line]);
             }
             if (f.frame != nullptr) {
                 Frame& frame = frames_[&f];
@@ -392,6 +392,16 @@ private:
         }
     }
     // ---- for a debugger
+    void add_line(int in, std::uint32_t where, const Position& place) {
+        const std::string& name = unit_.files.name(place.file);
+        std::uint32_t file = 0;
+        if (name != options_.source) {
+            const auto known = std::ranges::find(out_.other_sources, name);
+            file = static_cast<std::uint32_t>(known - out_.other_sources.begin()) + 1;
+            if (known == out_.other_sources.end()) out_.other_sources.push_back(name);
+        }
+        at(in).lines.push_back({where, place.line, file});
+    }
     // The static variables of each function, by the scope of its body.
     void find_statics() {
         for (const ValueDeclaration* d : unit_.defined) {

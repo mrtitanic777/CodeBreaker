@@ -190,7 +190,7 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
 
-`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. The lines of a module are all counted to one source file and one segment, so code out of a header, or of a module with several code segments, has wrong lines.
+`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. Code out of a header, or out of any other file that is read inside a function or named by `#line`, has the lines of that file.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
@@ -305,7 +305,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - **16 bits:** of 8-byte integers a function that gives one, a bit field of them and a `switch` on one; without `/G3` also their `*`, `/`, `%` and shifts by a variable. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
-- **Debugging:** no `.pdb`, no debug information in linked programs; with optimization a variable's place is told only when it has a single one.
+- **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
 - **Listings** (`/Fa`, `/Fc`), browse files and precompiled headers are not written.
 
 ## How it is checked

@@ -145,10 +145,8 @@ private:
     }
 
     void symbols() {
-        constexpr int kDebugSection = -2;
-        const auto parts = static_cast<unsigned>((file_.source.size() + 17) / 18);
-        entry(".file", 0, kDebugSection, 0, kClassFile, parts);
-        for (std::size_t i = 0; i < parts * std::size_t{18}; ++i) table_.byte(i < file_.source.size() ? static_cast<unsigned char>(file_.source[i]) : 0);
+        source_file(file_.source);
+        std::uint32_t file = 0;     // that the last line was of
         for (std::size_t i = 0; i < file_.sections.size(); ++i) {
             const ObjectFile::Section& s = file_.sections[i];
             section_entry_.push_back(entries_);
@@ -169,8 +167,9 @@ private:
         for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
             const ObjectFile::Symbol& s = file_.symbols[i];
             constexpr unsigned kFunction = 0x20;
-            symbol_entry_.push_back(entries_);
             const FunctionLines* f = described != functions_.end() && described->symbol == static_cast<int>(i) ? &*described++ : nullptr;
+            if (f != nullptr && std::exchange(file, f->parts.front().line.file) != f->parts.front().line.file) source_file(file_.source_of(f->parts.front().line));
+            symbol_entry_.push_back(entries_);
             using Kind = ObjectFile::Symbol::Kind;
             if (s.kind == Kind::External && s.stand_in >= 0) {
                 entry(s.name, 0, 0, s.is_function ? kFunction : 0, kClassWeak, 1);
@@ -205,7 +204,10 @@ private:
             next_begin = table_.bytes.size();
             table_.dword(0);
             table_.word(0);
-            entry(".lf", f->count, s.section + 1, 0, kClassFunction, 0);
+            for (const FunctionLines::Part& p : f->parts) {
+                if (std::exchange(file, p.line.file) != p.line.file) source_file(file_.source_of(p.line));
+                entry(".lf", p.count, s.section + 1, 0, kClassFunction, 0);
+            }
             entry(".ef", f->end, s.section + 1, 0, kClassFunction, 1);
             line_of(f->last_line);
             table_.dword(0);
@@ -214,7 +216,18 @@ private:
         for (const auto& [place, symbol] : stand_ins) table_.set(place, symbol_entry_.at(static_cast<std::size_t>(symbol)));
     }
 
-    // The lines of a function: the first one has 0, and in the place of the offset the function itself; the others are counted from the first.
+    // Each names the place of the next.
+    void source_file(const std::string& name) {
+        constexpr int kDebugSection = -2;
+        if (last_source_) table_.set(*last_source_, entries_);
+        last_source_ = table_.bytes.size() + 8;     // (behind the name)
+        const auto parts = static_cast<unsigned>((name.size() + 17) / 18);
+        entry(".file", 0, kDebugSection, 0, kClassFile, parts);
+        for (std::size_t i = 0; i < parts * std::size_t{18}; ++i) table_.byte(i < name.size() ? static_cast<unsigned char>(name[i]) : 0);
+    }
+
+    // The lines of a function: the first one has 0, and in the place of the offset the function itself; the others are counted from the first, those of
+    // another file and those before it as well.
     struct Line {
         std::uint32_t at = 0;
         unsigned line = 0;
@@ -224,6 +237,11 @@ private:
         std::uint32_t first = 0, count = 0;     // among its section's
         std::uint32_t end = 0;
         std::uint32_t first_line = 0, last_line = 0;
+        struct Part {               // the lines of one file that follow each other
+            ObjectFile::Line line;  // the first of them
+            std::uint32_t count = 0;
+        };
+        std::vector<Part> parts;
     };
     void find_lines() {
         lines_.resize(file_.sections.size());
@@ -244,9 +262,13 @@ private:
                     if (l.at < offset(f.symbol) || l.at >= f.end) continue;
                     if (f.count == 0) f.first_line = l.line;
                     f.last_line = l.line;
-                    // (one ahead of the first line, of a macro or another file, has no number)
-                    if (f.count != 0 && l.line <= f.first_line) continue;
-                    lines_[i].push_back(f.count == 0 ? Line{static_cast<std::uint32_t>(f.symbol), 0} : Line{l.at, l.line - f.first_line});
+                    // (0 is a function's beginning: the same number in another file has one of its own)
+                    constexpr std::uint32_t kSameNumber = 0x7FFF;
+                    const bool is_same = f.count != 0 && l.line == f.first_line;
+                    if (is_same && l.file == f.parts.front().line.file) continue;
+                    if (f.parts.empty() || f.parts.back().line.file != l.file) f.parts.push_back({l, 0});
+                    ++f.parts.back().count;
+                    lines_[i].push_back(f.count == 0 ? Line{static_cast<std::uint32_t>(f.symbol), 0} : Line{l.at, is_same ? kSameNumber : (l.line - f.first_line) & 0xFFFF});
                     ++f.count;
                 }
                 if (f.count != 0) functions_.push_back(f);
@@ -283,6 +305,7 @@ private:
     Out out_, table_;
     std::vector<char> texts_;               // the names that are longer than eight letters
     std::uint32_t entries_ = 0;
+    std::optional<std::size_t> last_source_;    // where the last .file names the next
     std::vector<std::uint32_t> section_entry_, symbol_entry_;
     std::vector<std::vector<Line>> lines_;                  // of each section
     std::vector<FunctionLines> functions_;                  // those with lines, in the order of the symbols
