@@ -255,11 +255,12 @@ CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_
         CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-nt=" + segment, "-fo=" + name + ".obj", name + ".c"}, folder).exit_code, 0);
     };
     compile("one", "ONE", "int __far one(int a) { return a + 1; }\n");
+    compile("room", "ONE", "char __based(__segname(\"_CODE\")) room[40] = {1};\n");
     compile("asks", "ONE", "extern int __far one(int);\nint __far asks(int a) { return one(a) + 1; }\n");
     compile("two", "TWO", "int __far __pascal two(int a) { return a + 2; }\n");
     compile("gives", "TWO", "extern int __far __pascal two(int);\nint __far gives(int a) { return two(a) + 1; }\n");
     fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=one_\n"
-                                     "file one.obj\nfile asks.obj\nfile two.obj\nfile pad.obj\nfile gives.obj\n");
+                                     "file one.obj\nfile room.obj\nfile asks.obj\nfile two.obj\nfile pad.obj\nfile gives.obj\n");
     std::size_t near_calls = 0;
     for (int bytes = 1; bytes <= 48; ++bytes) {   // (at one of them the second call is 5 bytes past the first's offset)
         compile("pad", "TWO", "char __based(__segname(\"_CODE\")) pad[" + std::to_string(bytes) + "] = {1};\n");
