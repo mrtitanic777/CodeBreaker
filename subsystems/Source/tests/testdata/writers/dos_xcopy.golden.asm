@@ -581,7 +581,7 @@ L_00468:
         jne    short L_00489
         test   byte ptr [si + 7], 0Fh
         jne    short L_00484
-        db   0C4h, 07Ch, 002h                ; les    di, ptr [si + 2]
+        les    di, dword ptr [si + 2]
         call   near ptr sub_005C9
         jmp    short L_00484
 L_00484:
@@ -795,7 +795,7 @@ L_0061A:
         lea    bx, ds:[0Ch]
         add    si, bx
 L_00620:
-        db   0C4h, 03Ch                      ; les    di, ptr [si]
+        les    di, dword ptr [si]
         mov    bx, es
         cmp    bx, -1
         jne    short L_00659
@@ -1172,7 +1172,7 @@ sub_0087B:
         push   ds
         mov    cx, ss
         mov    ds, cx
-        db   036h, 0C5h, 036h, 05Ch, 003h    ; lds    si, ptr ss:[035Ch]
+        lds    si, dword ptr ss:[035Ch]
         mov    dl, al
         lodsw
         mov    cx, ax
