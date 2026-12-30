@@ -597,6 +597,16 @@ CB_TEST("front_cplusplus.lowering.casts_and_places", [] {
                 "at (value s)) (value s))) b))))); }");
 });
 
+// (cl 1.52c, 2.0 and 4.0 refuse the first one, C2664; the language allows it)
+CB_TEST("front_cplusplus.lowering.references_to_functions", [] {
+    const auto of = [](const std::string& f) {
+        const Reading r("int g(int); int apply(int (&work)(int), int n);\n" + f, target_of(900), true);
+        return r.said() + made(r, r.unit.defined.back()->link_name != nullptr ? *r.unit.defined.back()->link_name : "");
+    };
+    CB_CHECK_EQ(of("int f() { return apply(g, 4); }"), "{ return (call apply (& g) 4); }");
+    CB_CHECK_EQ(of("int (&f())(int) { return g; }"), "{ return (& g); }");
+});
+
 CB_TEST("front_cplusplus.lowering.arguments_that_are_destroyed_when_another_throws", [] {
     const Reading r("struct T { int n; T(int); ~T(); }; int may(); void take(T, int);\nvoid f() { take(T(1), may()); }",
                     with_exceptions(900), true);

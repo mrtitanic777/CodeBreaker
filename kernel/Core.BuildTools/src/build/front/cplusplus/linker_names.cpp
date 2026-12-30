@@ -158,6 +158,17 @@ Base base_of(const Based& based) {
     return base;
 }
 
+// A variable in a segment that is named has the name of a far one with cl 1.52c.
+TypeRef far_if_in_segment(const TypeRef& of) {
+    decorated::Type t = *of;
+    if (t.kind == decorated::Type::Kind::Array) t.to = far_if_in_segment(t.to);
+    if (t.base.has_value() && t.base->kind == Base::Kind::Segment) {
+        t.base.reset();
+        t.reach = Reach::Far;
+    }
+    return std::make_shared<const decorated::Type>(std::move(t));
+}
+
 } // namespace
 
 Compiler LinkerNames::compiler() const {
@@ -380,7 +391,7 @@ std::string LinkerNames::of(const VariableDeclaration& v, int block) const {
     const bool local_static = v.is_local && v.storage == Storage::Static;
     if (c == nullptr && !local_static && v.linkage == Linkage::C) return object_name(unit_, v);
     Data data;
-    data.type = type(v.type);
+    data.type = far_if_in_segment(type(v.type));
     data.name = around(v.scope, block);
     if (local_static) {
         const bool in_c = v.linkage == Linkage::C;
