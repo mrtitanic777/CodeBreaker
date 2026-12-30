@@ -523,7 +523,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/x86masm build/codegen16 build/codegen32 build/replay build/compare)
+  third_party build/x86link build/x86cc build/codegen16 build/codegen32 build/replay build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -728,8 +728,6 @@ target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 # they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-# (their assembler for files, wasm: build/x86masm)
-add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86masm "${CMAKE_BINARY_DIR}/x86masm")
 # CodeBreaker's own 16-bit code generator (build/codegen16; docs/development/own-compiler.md), which wcc gives its functions to.
 file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
@@ -742,7 +740,7 @@ cb_apply_flags(cb_codegen32)
 target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
 target_link_libraries(cb_wcc_386 INTERFACE "$<LINK_ONLY:cb_codegen32>")
 cb_area(build_tools)
-target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386 cb_wasm)
+target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 if(NOT WIN32)
   foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)
     target_link_libraries(${tool} PRIVATE cb_build_tools)

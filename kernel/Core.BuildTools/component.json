@@ -17,10 +17,6 @@
         "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
       },
       {
-        "folder": "src/build/x86masm",
-        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md)."
-      },
-      {
         "folder": "src/build/x86link",
         "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
       }
