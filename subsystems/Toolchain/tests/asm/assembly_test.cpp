@@ -58,6 +58,22 @@ CB_TEST("build.assembly.hex_numbers_in_the_assemblers_spelling", [] {
     CB_CHECK_EQ(operands("call 0x10 ; 0x20"), "call 010h ; 020h");
 });
 
+CB_TEST("build.assembly.an_instruction_in_the_words_every_assembler_takes", [] {
+    CB_CHECK_EQ(instruction("les", "di, ptr [bx + 0x10]"), "les    di, dword ptr [bx + 010h]");
+    CB_CHECK_EQ(instruction("lds", "esi, ptr es:[di]"), "lds    esi, fword ptr es:[di]");
+    CB_CHECK_EQ(instruction("lgdt", "ptr [bx]"), "lgdt   fword ptr [bx]");
+    CB_CHECK_EQ(instruction("fldenv", "ptr [bx]"), "fldenv [bx]");
+    CB_CHECK_EQ(instruction("lodsw", "ax, word ptr es:[si]"), "lods   word ptr es:[si]");
+    CB_CHECK_EQ(instruction("rep movsb", "byte ptr es:[di], byte ptr ss:[si]"), "rep movs byte ptr es:[di], byte ptr ss:[si]");
+    CB_CHECK_EQ(instruction("stosb", "byte ptr es:[edi], al"), "stos   byte ptr es:[edi]");
+    CB_CHECK_EQ(instruction("outsb", "dx, byte ptr es:[si]"), "outs   dx, byte ptr es:[si]");
+    CB_CHECK_EQ(instruction("fmul", "st(5)"), "fmul   st, st(5)");
+    CB_CHECK_EQ(instruction("fadd", "st(5), st(0)"), "fadd   st(5), st(0)");
+    CB_CHECK_EQ(instruction("fcom", "st(5)"), "fcom   st(5)");
+    CB_CHECK_EQ(instruction("mov", "ax, word ptr [0x1f]"), "mov    ax, word ptr [01Fh]");
+    CB_CHECK_EQ(instruction("pushal", ""), "pushad");
+});
+
 CB_TEST("build.assembly.mnemonic_spellings", [] {
     CB_CHECK_EQ(mnemonic("pushal"), "pushad");
     CB_CHECK_EQ(mnemonic("popal"), "popad");

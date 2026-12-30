@@ -77,6 +77,10 @@ struct StringOp {
 // nullopt when `text` does not begin with one (the rest of the text may carry operands).
 std::optional<StringOp> string_op(std::string_view text);
 
+// A decoder's instruction in the words that every assembler takes: "les", "di, ptr [bx]" -> "les    di, dword ptr [bx]" (a `ptr` needs a size),
+// "lodsw", "ax, word ptr es:[si]" -> "lods   word ptr es:[si]", "fmul", "st(5)" -> "fmul   st, st(5)".
+std::string instruction(std::string_view name, std::string_view operands);
+
 // Bytes as `db` lines of `per_line` values; runs of five or more printable characters (other than the quote) as quoted
 // text, at most 60 to a line.
 std::vector<std::string> data_lines(ByteView data, std::size_t per_line = 16);

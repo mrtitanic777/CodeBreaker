@@ -58,7 +58,7 @@ L_00236:
         mov    di, 020Bh
         int    021h    ; DOS_GetExtendedCountryInformation(AL = information wanted, BX = code page, DX = country, ES:DI = buffer)
         inc    di
-        db   0C4h, 03Dh                      ; les    di, ptr [di]
+        les    di, dword ptr [di]
         mov    bx, word ptr es:[di]
         mov    ax, 0100h
         sub    ax, bx
@@ -380,7 +380,7 @@ sub_004B7:
 L_004C6:
         cmp    al, 080h
         jb     short L_004D9
-        db   0C4h, 03Eh, 00Bh, 002h          ; les    di, ptr ds:[020Bh]
+        les    di, dword ptr ds:[020Bh]
         mov    bx, ax
         xor    bh, bh
         sub    bx, word ptr ds:[020Fh]
@@ -1232,7 +1232,7 @@ L_01069:
         lea    bx, ds:[04E0h]
         add    si, bx
 L_0106F:
-        db   0C4h, 03Ch                      ; les    di, ptr [si]
+        les    di, dword ptr [si]
         mov    bx, es
         cmp    bx, -1
         jne    short L_010A6
