@@ -13,6 +13,7 @@
 // reported as "host <id>" and named after the deepest runtime function on its stack (its thread function).
 
 #include "kernel/kernel.h"
+#include "platform/platform.h"
 
 #include "modules.h"
 
@@ -177,16 +178,23 @@ namespace
         return std::format("{:016X}", address);
     }
 
-    // Whether `address` lies in the runtime executable (not a system DLL).
+    // Whether `address` lies in the title's program or the runtime (not in a system DLL).
     bool InRuntime(uint64_t address)
     {
-        static const auto [begin, end] = [] {
-            const auto base = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
+        const auto range = [](HMODULE module) {
+            const auto base = reinterpret_cast<uint64_t>(module);
             const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
             const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
             return std::pair{ base, base + nt->OptionalHeader.SizeOfImage };
+        };
+        static const auto program = range(reinterpret_cast<HMODULE>(platform::ProgramBase()));
+        static const auto runtime = [&range] {
+            HMODULE self = nullptr;
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                reinterpret_cast<LPCWSTR>(&InRuntime), &self);
+            return range(self);
         }();
-        return address >= begin && address < end;
+        return (address >= program.first && address < program.second) || (address >= runtime.first && address < runtime.second);
     }
 
     bool IsWait(const std::string& name)

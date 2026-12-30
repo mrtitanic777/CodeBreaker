@@ -76,7 +76,7 @@ using core16::FunctionNotes;
 using Va = std::int64_t;
 
 // Bump when what is fed to / taken from the native program changes: results kept under another revision are not used.
-inline constexpr int kRevision = 43;
+inline constexpr int kRevision = 44;
 // Instructions a function may have, tried again when the first limit stops it.
 inline constexpr std::int64_t kLargeInstructionLimit = 200000;
 // Functions to a process of the native program, and what the governor counts for each (the program's own budget).
@@ -155,9 +155,25 @@ public:
     // functions are named so where nothing else names them (its library's names come first). None by default.
     // The functions of a 32-bit module that signatures say are the compiler's library.
     virtual std::set<Va> runtime_functions(const std::filesystem::path&) { return {}; }
+    // The object files a 32-bit module was linked from, and the (address, size) of what each gave to it, where symbol files beside the module say
+    // so (Windows NT's .DBG files). None by default.
+    virtual std::vector<std::pair<std::string, std::vector<std::pair<Va, std::uint32_t>>>> linked_objects(const std::filesystem::path&) { return {}; }
     // The functions of an x64 module that are a runtime library's (Visual C++'s start-up code, the Universal CRT), by signature:
     // {address: what}. Nothing identified by default.
     virtual std::map<Va, LibraryFunction> pe_library(const std::filesystem::path&) { return {}; }
+    // A 32-bit program's C is finished, for a person to read: names, types and the program's data may be written into it. `data` is the definitions of
+    // its variables, a source file of their own. (The C that is built and judged does not pass here.) Nothing by default.
+    struct Finished {
+        OrderedMap<std::string, std::string>& texts;      // function -> its C
+        std::vector<std::string>& order;
+        std::string& header;
+        OrderedMap<std::uint64_t, std::string>& places;   // address -> function
+        std::string& data;
+    };
+    virtual void finish(const std::filesystem::path& module, const Finished& source) {
+        (void)module;
+        (void)source;
+    }
     virtual std::map<Va, std::string> program_names(const std::filesystem::path& module) {
         (void)module;
         return {};

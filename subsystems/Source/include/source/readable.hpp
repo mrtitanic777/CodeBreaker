@@ -25,7 +25,7 @@
 //                 past the structure, or moved, or passed as two kinds, keeps its numbers.
 //
 // Renaming changes no code and an SDK constant is its value, so what was compiled and judged is what these texts compile to. Nothing is
-// named from a guess about intent: a function's own name is never invented -- `calls_hint` only says which Windows functions it calls, by
+// named from a guess about intent: a function's own name is never invented here (source/plain_names.hpp does that) -- `calls_hint` only says which Windows functions it calls, by
 // area.
 #pragma once
 

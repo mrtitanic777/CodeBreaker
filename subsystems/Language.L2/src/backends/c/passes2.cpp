@@ -2619,6 +2619,53 @@ void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
     }
 }
 
+// The offset of a place compared with a near pointer: `puVar3 == &((S __far *)p)->f_48`, the offset half of a far comparison, whose segments are compared beside
+// it. The compiler makes the near pointer a far one of DS, which no other segment's place is: the end of a list was never found (NetMeeting's MNMFT, 2:1238).
+static void p_offset_compares(Nodes& nodes) {
+    static const re::Regex FAR_PLACE("&\\(\\([\\w ]+ __far \\*\\).*"), NEAR("(?:\\([\\w ]+ \\*\\))?(\\w+)");
+    std::set<std::string> nears;
+    for (const X& v : now->locals) {
+        const std::string d = decl_now(v);
+        if (d.find('*') != std::string::npos && d.find("__far") == std::string::npos && d.find("__near32") == std::string::npos) nears.insert(sym_name_of(v).value_or(std::string()));
+    }
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Binary" || in_whole(e) || (e.get("op") != "==" && e.get("op") != "!=")) continue;
+        const X left = at(e, "left"), right = at(e, "right");
+        const auto meets = [&](const X& place, const X& pointer) {
+            if (place.get("node") != "Unary" || place.get("op") != "&" || in_whole(pointer) || !FAR_PLACE.fullmatch(expr(place))) return false;
+            const re::Match m = NEAR.fullmatch(expr(pointer));
+            return m && nears.count(m.group(1)) != 0;
+        };
+        if (!meets(left, right) && !meets(right, left)) continue;
+        rewrite(e, [left, right, op = py::str_of(e.get("op"))](const X&) { return "((uint2)" + expr(left) + " " + op + " (uint2)" + expr(right) + ")"; });
+    }
+}
+
+// A place in the frame with SS after it is a far pointer given in two words, the offset one of them. The compiler, with SS not the data's segment, makes the
+// address of a local a far one, and a callee without a prototype got three words (NETDI's 23:0000, 42:00A0).
+void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays) {
+    if (!now->sixteen) return;
+    p_offset_compares(nodes);
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const std::vector<X> args = stmts(e.get("args"));
+        for (std::size_t k = 0; k + 1 < args.size(); ++k) {
+            const X& a = args[k];
+            const bool place = (a.get("node") == "Unary" && a.get("op") == "&") || (a.get("node") == "Name" && !field_sym(a) && arrays.count(name_of(a)) != 0);
+            if (!place) continue;
+            const std::string segment = py::strip(expr(args[k + 1]));
+            if (segment != "unaff_SS" && segment != "codebreaker_ss()") continue;
+            const auto as_is = now->whole.find(id(a));
+            const std::optional<Rewrite> before = as_is != now->whole.end() ? std::optional<Rewrite>(as_is->second) : std::nullopt;
+            if (before && py::startswith((*before)(a), "(int2)")) continue;
+            now->whole[id(a)] = [before](const X& x) { return "(int2)" + (before ? (*before)(x) : raw_now(x)); };
+            now->mut++;
+        }
+    }
+}
+
 void p_fit_calls(Nodes& nodes, const std::set<std::string>&) {
     if (now->sixteen)
         for (auto& np : nodes) {

@@ -17,7 +17,6 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
-#include "engine/decompile_many.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "engine/lane_registry.hpp"
 #include "jobs/workers.hpp"
@@ -117,7 +116,6 @@ bool hosting_workers() { return g_hosting.load(); }
 void LaneKit::register_worker_kinds(jobs::WorkerKinds& kinds) {
     register_all_lanes();   // (the platform lanes, in the table of engine/lane_registry.hpp: the host and its workers make the same registrations)
     kinds.add("lane-judge", kit_judge_share);
-    decompile_many::register_worker_kind(kinds);
     if (const LaneMakers* makers = lane_makers()) makers->workers(kinds);
 }
 

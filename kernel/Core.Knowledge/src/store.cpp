@@ -221,8 +221,7 @@ bool can_write(const std::filesystem::path& file) {
 
 std::filesystem::path Store::default_path(const DataFolders& folders) {
     if (const auto env = env::path("CB_KNOWLEDGE_DB")) return *env;
-    std::error_code ec;
-    if (folders.index.empty() || !std::filesystem::is_directory(folders.described, ec) || can_write(folders.index)) return folders.index;
+    if (folders.index.empty() || !fs::is_folder(folders.described) || can_write(folders.index)) return folders.index;
     return std::filesystem::temp_directory_path() / "CodeBreaker" / folders.index.filename();
 }
 
@@ -248,8 +247,8 @@ std::string kept_stamp(const std::filesystem::path& kept) {
     for (const char* name : kKeptFiles) {
         std::error_code ec;
         const std::filesystem::path f = kept / name;
-        if (!std::filesystem::is_regular_file(f, ec)) continue;
-        const auto size = std::filesystem::file_size(f, ec);
+        if (!fs::is_file(f)) continue;
+        const auto size = cb::fs::file_size(f);
         const std::int64_t time = cb::fs::kept_time(cb::fs::last_write_time(f, ec));
         stamp += std::string(name) + ":" + std::to_string(size) + ":" + std::to_string(time) + ";";
     }
@@ -317,7 +316,7 @@ void Store::carry_kept() {
     }
     if (stamp_of("kept", "files") == std::optional<std::string>(stamp)) return;   // taken in already
     // Each write is all or none and the stamp is last: a base stopped between them takes everything in again when it is next opened.
-    if (const std::filesystem::path f = kept / "given.jsonl"; std::filesystem::is_regular_file(f)) {
+    if (const std::filesystem::path f = kept / "given.jsonl"; fs::is_file(f)) {
         Writing writing;
         std::size_t line_no = 0;
         const std::string all = fs::read_text(f);
@@ -335,7 +334,7 @@ void Store::carry_kept() {
         const auto values = writing.values();
         db_->done(calls().write(db_->handle, values.data(), values.size()));
     }
-    if (const std::filesystem::path f = kept / "names.jsonl"; std::filesystem::is_regular_file(f)) {
+    if (const std::filesystem::path f = kept / "names.jsonl"; fs::is_file(f)) {
         std::vector<BodyRow> names;
         const std::string all = fs::read_text(f);
         for (std::string_view line : text::lines(all)) {

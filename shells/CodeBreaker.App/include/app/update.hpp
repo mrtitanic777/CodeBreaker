@@ -96,6 +96,9 @@ void tidy(const Installation& here);
 // Write installed-files.txt for the package unpacked in `top`. -> how many files it lists.
 std::size_t write_list(const std::filesystem::path& top);
 
+// Write the license files in `folder` (and the folders in it) as one text, each under its name. -> how many there are.
+std::size_t write_licenses(const std::filesystem::path& folder, const std::filesystem::path& out);
+
 // ---- what the window remembers (per user, beside the theme)
 
 bool looks_by_itself();                  // "Tell me about new versions": on until it is turned off

@@ -73,6 +73,7 @@ guided::Input w16_to_explorer(const Vector16& v, std::optional<std::uint32_t> ds
     }
     if (v.stub_ret) g.stub_ret = static_cast<std::uint64_t>(*v.stub_ret);
     if (v.vary != 0) g.extra["vary"] = static_cast<std::int64_t>(v.vary);
+    if (v.registers) g.extra["registers"] = std::int64_t{(*v.registers)[0]} | std::int64_t{(*v.registers)[1]} << 16 | std::int64_t{(*v.registers)[2]} << 32;
     for (const auto& [call, answer] : v.answers) g.answers[call] = answer;
     return g;
 }
@@ -82,16 +83,24 @@ Vector16 w16_from_explorer(const guided::Input& g, std::optional<std::uint32_t> 
     for (auto it = g.args.rbegin(); it != g.args.rend(); ++it) v.args.push_back(static_cast<std::int64_t>(*it & 0xFFFF));
     if (g.mem_init) {
         for (const guided::MemInit& m : *g.mem_init) {
+            // (a word at a segment's last byte ends with it: past it is no memory to write, and a run that cannot begin judges nothing -- GDI's 34:88E6)
+            const auto within = [&](std::uint64_t base) {
+                return Bytes(m.data.begin(), m.data.begin() + static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(m.data.size(), base + 0x10000 - m.address)));
+            };
             if (ds && *ds <= m.address && m.address < static_cast<std::uint64_t>(*ds) + 0x10000)
-                v.mem.push_back({w16::DataOffset{static_cast<std::uint32_t>(m.address - *ds)}, m.data});
+                v.mem.push_back({w16::DataOffset{static_cast<std::uint32_t>(m.address - *ds)}, within(*ds)});
             else if (w16::kOtherBase <= m.address && m.address < static_cast<std::uint64_t>(w16::kOtherBase) + 0x10000)
-                v.mem.push_back({static_cast<std::uint32_t>(m.address), m.data});
+                v.mem.push_back({static_cast<std::uint32_t>(m.address), within(w16::kOtherBase)});
             else if (w16::kScratchBase <= m.address && m.address < static_cast<std::uint64_t>(w16::kScratchBase) + 0x10000)
-                v.mem.push_back({static_cast<std::uint32_t>(m.address), m.data});
+                v.mem.push_back({static_cast<std::uint32_t>(m.address), within(w16::kScratchBase)});
         }
     }
     if (g.stub_ret) v.stub_ret = static_cast<std::int64_t>(*g.stub_ret & 0xFFFFFFFF);
     if (const auto it = g.extra.find("vary"); it != g.extra.end()) v.vary = static_cast<std::uint32_t>(std::get<std::int64_t>(it->second));
+    if (const auto it = g.extra.find("registers"); it != g.extra.end()) {
+        const std::int64_t all = std::get<std::int64_t>(it->second);
+        v.registers = {static_cast<std::uint16_t>(all), static_cast<std::uint16_t>(all >> 16), static_cast<std::uint16_t>(all >> 32)};
+    }
     for (const auto& [call, answer] : g.answers) v.answers[call] = static_cast<std::uint32_t>(answer);
     return v;
 }
@@ -517,6 +526,7 @@ w16::ProbeOptions win16_run_options(const w16::ProbeOptions& base, const Win16Ta
     o.stub_ret = v.stub_ret ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*v.stub_ret)) : std::nullopt;
     o.mem_init = v.mem;
     o.vary = v.vary;
+    o.registers = v.registers;
     o.answers = v.answers;
     if (v.context) o.context = v.context.get();
     if (side.steps) o.insn_cap = *side.steps;
@@ -1213,6 +1223,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 k += w16_hex(m.data);
             }
             if (v.vary != 0) k += std::format(";v{:x}", v.vary);
+            if (v.registers) k += std::format(";a{:x}d{:x}b{:x}", (*v.registers)[0], (*v.registers)[1], (*v.registers)[2]);
             for (const auto& [call, answer] : v.answers) k += std::format(";{}={:x}", call, answer);
             return k;
         };

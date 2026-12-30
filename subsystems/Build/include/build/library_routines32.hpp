@@ -19,6 +19,9 @@ enum class ObjectForm { Omf, Coff };
 // Those of the routines that these objects (OMF) call and none of them holds, with the ones they call themselves. A name that one of the linker's
 // directives imports is not missing: the module had it from another (MSVCRT).
 std::set<std::string> library_routines32_missing(std::span<const Bytes> objects, std::span<const std::string> lines = {});
+// Is the symbol one of those that the compiler calls without its C saying so (__ftol; not _sin)? A program that has the C library in it has a function of that
+// name. That one is never compiled from C: the cast in its C is a call of __ftol, which would be itself, and every other function's casts would come to it.
+bool is_compilers_routine32(std::string_view symbol);
 
 // What these call of KERNEL32, by its name there and the one they use: RtlUnwind, _RtlUnwind@16.
 struct SystemRoutine {

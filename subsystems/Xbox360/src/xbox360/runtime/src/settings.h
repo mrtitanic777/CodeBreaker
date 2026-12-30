@@ -69,6 +69,8 @@ struct ConsoleSettings
     bool vsync = true;
     // PC only: a picture smaller than the window is enlarged along its edges instead of evenly (gpu/presenter.cpp).
     bool upscaler = false;
+    // PC only: a picture is made between every two of the title's where the monitor has room for it (gpu/frame_generator.h).
+    bool frameGeneration = false;
     // PC only: the frame rate bar over the picture; F3 switches it.
     bool frameRateBar = false;
     // PC only: the vertical blanks a second the title is given. 0: refresh_rate, as on a console; a number; or -1 ("display"):

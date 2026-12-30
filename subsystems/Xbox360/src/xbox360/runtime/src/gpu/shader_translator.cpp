@@ -226,6 +226,21 @@ void xe_memory_export()
 }
 )";
 
+        // The same for a shader that draws: it reads guest memory as before (t0) and stores only to the guest's own pages (u2),
+        // from which the copy the GPU reads is brought up to date afterwards.
+        std::string DrawnMemoryExportHlsl()
+        {
+            std::string text = "RWByteAddressBuffer xe_memory_system : register(u2);\n";
+            for (std::string_view rest = kMemoryExportHlsl; !rest.empty();)
+            {
+                const std::string_view line = rest.substr(0, rest.find('\n') + 1);
+                if (line.find(" xe_memory.") == std::string_view::npos)
+                    text += line;
+                rest.remove_prefix(line.empty() ? rest.size() : line.size());
+            }
+            return text;
+        }
+
         class Translator
         {
         public:
@@ -237,6 +252,7 @@ void xe_memory_export()
             TranslatedShader Run();
 
         private:
+            bool ComputeExport() const { return options_.memoryExport && vertex_ && options_.domain == 0; }
             // The line that replaces colour 0 for CB_PS_PROBE (empty when this shader is not probed).
             std::string ProbeColor() const
             {
@@ -918,7 +934,7 @@ void xe_memory_export()
                 const uint64_t cf = ControlFlow(shader_.words, index);
                 const uint32_t op = Bits(cf, 44, 4);
                 if (op == kCfAlloc && options_.memoryExport)
-                    Line("if (!xe_done) xe_memory_export();");
+                    Line("if (!xe_done && !s.killed) xe_memory_export();");
                 if (!IsExec(op))
                     continue; // nop, alloc, vfetche: no effect on registers
                 Line("// cf {}", index);
@@ -971,7 +987,7 @@ void xe_memory_export()
                     const bool condition = Bits(cf, 42, 1);
                     const uint32_t target = Bits(cf, 0, 13);
                     if (op == kCfAlloc && options_.memoryExport)
-                        Line("if (!xe_jumped) xe_memory_export();");
+                        Line("if (!xe_jumped && !s.killed) xe_memory_export();");
                     if (op == kCfNop || op == kCfAlloc || op == kCfMarkVsFetchDone)
                         continue;
                     Line("// cf {}", index);
@@ -1059,7 +1075,7 @@ void xe_memory_export()
             if (shader_.analysis.memoryExport)
                 text += "\nstatic float4 xe_export_address;\nstatic float4 xe_export_data[5];\nstatic uint xe_export_written;\n";
             if (options_.memoryExport)
-                text += kMemoryExportHlsl;
+                text += ComputeExport() ? std::string(kMemoryExportHlsl) : DrawnMemoryExportHlsl();
             text += R"(
 float4 xe_b2f4(bool4 b) { return b ? float4(1.0, 1.0, 1.0, 1.0) : float4(0.0, 0.0, 0.0, 0.0); }
 
@@ -1146,7 +1162,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 return text;
             }
 
-            if (options_.memoryExport)
+            if (ComputeExport())
                 return text + R"(
 // One thread per vertex; the number of vertices is in the system constants' spare word (renderer.cpp ExportMemory).
 [numthreads(64, 1, 1)]
@@ -1199,6 +1215,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
     XeState s = xe_initial_state();
     s.r[0].x = xe_vertex_index(xe_vertex_id);
     xe_run(s);)";
+                if (options_.memoryExport)
+                    text += "\n    xe_memory_export();";
                 text += R"(
     XeVertexOutput output;
     // Undo the PA_CL_VTE_CNTL formats so the position is ordinary clip space (01a §5).
@@ -1291,6 +1309,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                 // Depth derivatives before any divergent control flow (per-sample depth, polygon offset).
                 text += "    float2 xe_dz = float2(ddx(input.position.z), ddy(input.position.z));\n";
                 text += "    xe_run(s);\n    if (s.killed)\n        return;\n";
+                if (options_.memoryExport)
+                    text += "    xe_memory_export();\n";
                 text += ProbeColor();
                 text += "    float4 xe_colors[4] = { s.color[0], s.color[1], s.color[2], s.color[3] };\n";
                 if (options_.outputMerger.msaa != 0)
@@ -1300,6 +1320,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                 return text;
             }
             text += "    xe_run(s);\n    if (s.killed)\n        discard;\n";
+            if (options_.memoryExport)
+                text += "    if (!s.killed)\n        xe_memory_export();\n";
             text += ProbeColor();
             if (options_.alphaTest & 8)
                 text += "    if (!xe_alpha_pass(s.color[0].w))\n        discard;\n";
@@ -1340,7 +1362,7 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
 
             result_.hlsl = std::format("// {} shader {:016X}\n", StageName(shader_.stage), shader_.hash);
             std::string library = kXenosHlslLibrary;
-            if (options_.memoryExport)
+            if (ComputeExport())
             {
                 // The memory is read and written through one view.
                 const std::string view = "ByteAddressBuffer xe_memory : register(t0);";

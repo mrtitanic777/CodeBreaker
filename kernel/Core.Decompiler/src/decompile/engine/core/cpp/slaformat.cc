@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include "decompile/engine/core/cpp/slaformat.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 #include <filesystem>
 #include <mutex>
 
@@ -265,7 +266,7 @@ void FormatDecode::ingestFile(const string &path)
   static std::mutex guard;
   static map<string,std::weak_ptr<const vector<uint1> > > files;
 
-  ifstream s(path, std::ios_base::binary | std::ios_base::ate);
+  SpecFile s(path, std::ios_base::binary | std::ios_base::ate);
   if (!s)
     throw LowlevelError("Could not open .sla file: " + path);
   const std::streamoff packed = s.tellg();

@@ -46,6 +46,7 @@ struct Input {
     bool program = false;                                            // a C++ program with no class of its own (and no library call to name) is still written: its functions are all the unit holds
     bool trees_given = false;                                        // `trees` are the unit's to change: not asked for again, so not copied (a second copy of every function is a big program's memory twice)
     describe::Knowledge* knowledge = nullptr;
+    const std::map<Va, std::string>* import_slots = nullptr;         // the imports by their slots: the name the engine gives each
     const std::map<Va, std::string>* identified = nullptr;           // the runtime library's functions identified by signature: their decorated names, by address                        // the system's functions' declarations: how many bytes of arguments an import takes
 };
 

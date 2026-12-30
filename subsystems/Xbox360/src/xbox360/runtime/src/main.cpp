@@ -11,6 +11,7 @@
 #include "gpu/gpu.h"
 #include "gpu/presenter.h"
 #include "gpu/renderer.h"
+#include "gpu/shader_cache.h"
 #include "gpu/shader_tests.h"
 #include "input.h"
 #include "kernel/kernel.h"
@@ -27,7 +28,6 @@
 #include <thread>
 
 // The recompiled title linked into this program (its library's module_info.cpp).
-extern const modules::RecompiledModule g_titleModule;
 
 namespace
 {
@@ -112,16 +112,16 @@ namespace
 // module image file (codebreaker x360-image default.xex default.x3m) in the title folder or the project's src\.
 const modules::LoadedModule& LoadTitleModule(const std::filesystem::path& folder)
 {
-    if (g_titleModule.image)
-        return modules::Load(g_titleModule);
-    const std::filesystem::path image = std::filesystem::path(g_titleModule.name).replace_extension(".x3m");
+    if (modules::Title().image)
+        return modules::Load(modules::Title());
+    const std::filesystem::path image = std::filesystem::path(modules::Title().name).replace_extension(".x3m");
     for (const std::filesystem::path& p : { folder / image, folder.parent_path() / "src" / image })
         if (std::filesystem::exists(p))
         {
-            Log("{}: no image compiled in, loaded from {}", g_titleModule.name, p.string());
-            return modules::Load(p.string(), g_titleModule);
+            Log("{}: no image compiled in, loaded from {}", modules::Title().name, p.string());
+            return modules::Load(p.string(), modules::Title());
         }
-    Fatal("{}: no image compiled in, and no {} in {} (or ..\\src; codebreaker x360-image makes it)", g_titleModule.name,
+    Fatal("{}: no image compiled in, and no {} in {} (or ..\\src; codebreaker x360-image makes it)", modules::Title().name,
         image.string(), folder.string());
 }
 
@@ -163,7 +163,7 @@ int RunTitleHost(const std::filesystem::path& folder)
 
     const modules::LoadedModule& loaded = LoadTitleModule(folder);
     const xex::Module& title = loaded.xex;
-    kernel::SetTitleModules(g_titleModule.extras);   // the title's other modules, loaded by XexLoadImage by name
+    kernel::SetTitleModules(modules::Title().extras);   // the title's other modules, loaded by XexLoadImage by name
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
         title.tls.rawDataAddress, title.tls.rawDataSize);
     Log("Title {:08X}: entry {:08X}, stack {:X}, TLS {} slots, {:X} bytes of data ({:X} initialised at {:08X})",
@@ -216,6 +216,20 @@ int RunTitleHost(const std::filesystem::path& folder)
         gpu::ReplayTrace(trace, frames ? std::strtoull(frames, nullptr, 10) : 0);
         platform::EndProcess(0);
     }
+    // The pixel shaders the title carries, compiled before they are drawn with (gpu/shader_cache.h). CB_BUILD_SHADERS=1, or a file or
+    // folder: that, for all of its files, instead of running the title; the exit code is the number that failed.
+    {
+        const uint8_t* image = guest::g_memory.Translate(title.imageBase);
+        const char* build = std::getenv("CB_BUILD_SHADERS");
+        if (build && *build && std::string(build) != "0")
+        {
+            const int failures = gpu::BuildShaders(image, title.imageSize, std::string(build) == "1" ? folder : std::filesystem::path(build));
+            logging::PauseIfOwnConsole();
+            platform::EndProcess(failures);
+        }
+        if (!std::getenv("CB_SHADER_TEST") && !std::getenv("CB_KERNEL_TEST") && !std::getenv("CB_REPLAY_TRACE"))
+            gpu::CompileShadersAhead(image, title.imageSize);
+    }
     // CB_SHADER_TEST=1: the GPU's verification instead of the title (gpu/shader_tests.cpp: the shader translator, the
     // output merger and resolves; gpu/renderer.cpp SelfTest: the display gamma and present pass, then the texture untile
     // pass, volumes included, and sampling); 2 runs the renderer's part only. The exit code is the number of failures.
@@ -243,7 +257,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     kernel::GuestThread* mainThread = kernel::CreateThread(params);
     kernel::StartThread(mainThread);
     platform::Join(mainThread->hostHandle);
-    Log("{} main thread exited with {:08X}", g_titleModule.name, mainThread->exitCode);
+    Log("{} main thread exited with {:08X}", modules::Title().name, mainThread->exitCode);
     logging::PauseIfOwnConsole();
     // The runtime's host threads (command processor, vblank, audio, presenter) never stop; returning from main would
     // run static destructors underneath them. End the process at once instead (in Native Dashboard: its dashboard
@@ -270,7 +284,7 @@ const modules::LoadedModule& StartTitleLibrary(const std::filesystem::path& fold
     kernel::InitializeAudio();
     const modules::LoadedModule& loaded = LoadTitleModule(folder);
     const xex::Module& title = loaded.xex;
-    kernel::SetTitleModules(g_titleModule.extras);
+    kernel::SetTitleModules(modules::Title().extras);
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
         title.tls.rawDataAddress, title.tls.rawDataSize);
     Log("Title {:08X} as a library: entry {:08X}, TLS {} slots", title.titleId, title.entryPoint, title.tls.slotCount);
@@ -280,7 +294,8 @@ const modules::LoadedModule& StartTitleLibrary(const std::filesystem::path& fold
     return loaded;
 }
 
-int main(int argc, char** argv)
+// A title's main (title_start.cpp).
+extern "C" X360_API int X360Main(int argc, char** argv)
 {
     return RunTitleHost(FindTitleFolder(argc, argv));
 }

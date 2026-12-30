@@ -15,6 +15,9 @@
  * limitations under the License.
  */
 #include "decompile/engine/core/cpp/filemanage.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
+
+#include <algorithm>
 
 #ifdef _WINDOWS
 #include <windows.h>
@@ -57,20 +60,12 @@ void FileManage::findFile(string &res,const string &name) const
 
   if (isSeparator(name[0])) {
     res = name;
-    ifstream s(res.c_str());
-    if (s) {
-      s.close();
-      return;
-    }
+    if (SpecFile::there(res)) return;
   }
   else {
     for(iter=pathlist.begin();iter!=pathlist.end();++iter) {
       res = *iter + name;
-      ifstream s(res.c_str());
-      if (s) {
-	s.close();
-	return;
-      }
+      if (SpecFile::there(res)) return;
     }
   }
   res.clear();			// Can't find it, return empty string
@@ -106,7 +101,7 @@ void FileManage::addCurrentDir(void)
 bool FileManage::isDirectory(const string &path)
 
 {
-  DWORD attribs = GetFileAttributes(path.c_str());
+  DWORD attribs = GetFileAttributesA(path.c_str());
   if (attribs == INVALID_FILE_ATTRIBUTES) return false;
   return ((attribs & FILE_ATTRIBUTE_DIRECTORY)!=0);
 }
@@ -211,8 +206,17 @@ void FileManage::matchList(vector<string> &res,const string &match,bool isSuffix
 {
   vector<string>::const_iterator iter;
 
-  for(iter=pathlist.begin();iter!=pathlist.end();++iter)
+  for(iter=pathlist.begin();iter!=pathlist.end();++iter) {
     matchListDir(res,match,isSuffix,*iter,false);
+    // (a download keeps its files in one: what is loose goes first)
+    for(const std::filesystem::path &file : cb::data_file::files(std::filesystem::path(*iter),false)) {
+      const string name = file.filename().string();
+      if (name.size() < match.size()) continue;
+      if (name.compare(isSuffix ? name.size() - match.size() : 0,match.size(),match) != 0) continue;
+      const string whole = *iter + name;
+      if (std::find(res.begin(),res.end(),whole) == res.end()) res.push_back(whole);
+    }
+  }
 }
 
 #ifdef _WINDOWS

@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
+#include "base/shipped.hpp"
 #include "core/json.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -163,7 +164,7 @@ Outcome ca_csharp_csharp(Job& job) {
 Outcome ca_java_csharp(Job& job) {
     cs::CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
     options.restate_java = rules::java_csharp::csharp_restater(job.shared.java_registry());
-    options.runtime_dir = job.config_root() / "translate" / "dotnet" / "runtime";
+    options.runtime_dir = shipped::on_disk(job.config_root() / "translate" / "dotnet" / "runtime");
     const cs::CSharp program = cs::write_csharp(job.units, options);
     return ca_csharp_run(job, program, job.program.main);
 }
@@ -182,7 +183,7 @@ Outcome ca_csharp_cpp17(Job& job) {
     const stdfs::path exe = folder / (job.program.name + ".exe");
     fs::write_text(source, out.source);
     std::string log;
-    if (!host_cxx::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    if (!host_cxx::build_program(*cxx, shipped::on_disk(job.config_root() / "translate" / "runtime" / "cpp17"), source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
     return job.compare(run_executable(exe, {}));
 }
 
@@ -211,7 +212,7 @@ Outcome ca_python_cpp17(Job& job) {
     const stdfs::path exe = folder / (name + ".exe");
     fs::write_text(source, main_text);
     std::string log;
-    if (!host_cxx::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    if (!host_cxx::build_program(*cxx, shipped::on_disk(job.config_root() / "translate" / "runtime" / "cpp17"), source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
     const dj::Run run = run_executable(exe, {});
     if (!run.exit || *run.exit != 0) return {Verdict::Wrong, run.exit ? "exit code " + std::to_string(*run.exit) : std::string("timed out")};
     // the answers are compared as JSON (the same number may be written 1.0 or 1)
@@ -271,7 +272,7 @@ Outcome ca_java_cpp03(Job& job) {
         if (from == std::string::npos || to == std::string::npos) return {Verdict::Refused, "the runtime's JavaRT.h has no System.out stub to switch on"};
         std::size_t begin = text.rfind('\n', from);
         begin = begin == std::string::npos ? from : begin + 1;
-        text.replace(begin, to + last.size() - begin, text::replace_all(fs::read_text(job.config_root() / "translate" / "runtime" / "cpp03" / "host_stdout.inc"), "\r\n", "\n"));
+        text.replace(begin, to + last.size() - begin, text::replace_all(fs::read_text(shipped::on_disk(job.config_root() / "translate" / "runtime" / "cpp03" / "host_stdout.inc")), "\r\n", "\n"));
         fs::write_text(header, text);
     }
     // the classes' static initialisers run first, as the converter's own start-up does (cbj_init.cpp: cbj_initAll, in dependency

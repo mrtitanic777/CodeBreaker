@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/decompiler.hpp"
+#include "engine/decompile_many.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "java/production.hpp"
 #include "source/console_writer.hpp"
@@ -236,11 +237,15 @@ static verify::lanes::Writer dos(LaneKit& kit, const toolchain::watcom::OpenWatc
 
 static verify::lanes::JavaLane::Convert java(const config::Config& config, const java::JavaData& data) {
     // One conversion at a time: an assembly shares its profile sets and project hooks between conversions.
-    std::shared_ptr<java::assembly::Assembly> assembly = java::production::make_assembly(config, data);
-    auto turn = std::make_shared<std::mutex>();
-    return [assembly, turn](const stdfs::path& java_dir, const stdfs::path& out_dir) {
-        std::lock_guard hold(*turn);
-        return assembly->converter(std::string(verify::lanes::JavaLane::kCppStandard))(java_dir, out_dir);
+    // It is made by the first: a download unpacks the Java data then (base/shipped.hpp), not for every check of something else.
+    struct Turn {
+        std::mutex lock;
+        std::unique_ptr<java::assembly::Assembly> assembly;
+    };
+    return [config, data, turn = std::make_shared<Turn>()](const stdfs::path& java_dir, const stdfs::path& out_dir) {
+        std::lock_guard hold(turn->lock);
+        if (!turn->assembly) turn->assembly = java::production::make_assembly(config, data);
+        return turn->assembly->converter(std::string(verify::lanes::JavaLane::kCppStandard))(java_dir, out_dir);
     };
 }
 
@@ -252,7 +257,10 @@ static std::map<std::string, std::pair<std::string, std::string>> identify(LaneK
     return kit.impl_->environment().identify(module);
 }
 
-static void workers(jobs::WorkerKinds& kinds) { kinds.add("lane-build", kit_build_share); }
+static void workers(jobs::WorkerKinds& kinds) {
+    kinds.add("lane-build", kit_build_share);
+    decompile_many::register_worker_kind(kinds);   // (it decompiles: the judge must not have it)
+}
 
 };
 

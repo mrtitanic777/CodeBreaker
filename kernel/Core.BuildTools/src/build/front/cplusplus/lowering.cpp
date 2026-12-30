@@ -1167,7 +1167,7 @@ void Lowering::call_before_main(FunctionDeclaration& f) {
     p->initializer = first(c_.address_of(&f));
 }
 
-void Lowering::unit_ended() {
+void Lowering::unit_ended(std::span<ClassDeclaration* const> made_whole) {
     const std::vector<ValueDeclaration*> defined = unit_.defined;
     for (std::size_t i = 0; i < defined.size(); ++i) {
         ValueDeclaration* const d = defined[i];
@@ -1184,6 +1184,9 @@ void Lowering::unit_ended() {
         }
     }
     export_classes(*unit_.file_scope);
+    for (const ClassDeclaration* const c : made_whole)
+        for (Declaration* const d : c->in_order)
+            if (auto* const f = as<FunctionDeclaration>(d); f != nullptr && f->is_defined && !f->is_implicit) need(*f);
     while (!wanted_.empty()) {
         FunctionDeclaration* const f = wanted_.back();
         wanted_.pop_back();

@@ -97,8 +97,9 @@ namespace gpu
         // Fetch constants (bit tf) that a tfetch3D reads while the constant describes a 2D texture (the instruction is
         // "3D or stacked"; a 2D texture sampled by it uses X and Y): the fetch is translated as a 2D fetch.
         uint32_t volumeAs2D = 0;
-        // Vertex shaders with memory export (eA, eM0-eM4): a compute shader that runs the program once per vertex and
-        // stores the exports. Without it the exports are computed and left out (the draw itself, which rasterizes).
+        // Shaders with memory export (eA, eM0-eM4). A vertex shader becomes a compute shader that runs the program once per
+        // vertex and stores the exports; a pixel shader or a tessellated vertex shader stores them (u2) while it draws.
+        // Without it the exports are computed and left out (the draw itself, which rasterizes).
         bool memoryExport = false;
 
         auto operator<=>(const TranslationOptions&) const = default;

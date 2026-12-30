@@ -14,6 +14,7 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/data_file.hpp"
 #include "core/win.hpp"
 
 namespace cb::fs {
@@ -61,10 +62,14 @@ private:
     HANDLE h_;
 };
 
-Handle open_read(const stdfs::path& p) {
+// The file opened, or, when it is not on the disk, `packed` set to its bytes in Core (core/data_file.hpp).
+Handle open_read(const stdfs::path& p, std::optional<std::string_view>& packed) {
     Handle h(CreateFileW(native(p).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
-    if (!h.valid()) throw_io(p, GetLastError(), "cannot open for reading");
+    if (h.valid()) return h;
+    const DWORD code = GetLastError();
+    if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) packed = data_file::find(p);
+    if (!packed) throw_io(p, code, "cannot open for reading");
     return h;
 }
 
@@ -130,7 +135,12 @@ bool same_path(const stdfs::path& a, const stdfs::path& b) {
 }
 
 Bytes read_file(const stdfs::path& p) {
-    Handle h = open_read(p);
+    std::optional<std::string_view> packed;
+    Handle h = open_read(p, packed);
+    if (packed) {
+        const ByteView data = as_bytes(*packed);
+        return Bytes(data.begin(), data.end());
+    }
     const std::uint64_t size = size_of(h.get(), p);
     Bytes out(static_cast<std::size_t>(size));
     std::size_t done = 0;
@@ -152,6 +162,7 @@ void write_file(const stdfs::path& p, ByteView data) {
 }
 
 void append_file(const stdfs::path& p, ByteView data) {
+    keep_packed(p);
     if (p.has_parent_path()) make_dirs(p.parent_path());
     Handle h(CreateFileW(native(p).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                          FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -214,7 +225,9 @@ void make_dirs(const stdfs::path& p) {
 }
 
 std::uint64_t file_size(const stdfs::path& p) {
-    Handle h = open_read(p);
+    std::optional<std::string_view> packed;
+    Handle h = open_read(p, packed);
+    if (packed) return packed->size();
     return size_of(h.get(), p);
 }
 
@@ -236,6 +249,12 @@ std::int64_t to_ticks(stdfs::file_time_type when) {
     return sys.time_since_epoch().count() + kUnixEpochTicks;
 }
 
+// The data file a path that is not on the disk is in: its files have its time.
+std::optional<stdfs::path> packed_in(const stdfs::path& p) {
+    if (!data_file::find(p) && !data_file::has_folder(p)) return std::nullopt;
+    return data_file::source_of(p)->file;
+}
+
 // A handle opened for the time calls; directories need FILE_FLAG_BACKUP_SEMANTICS.
 HANDLE open_for_time(const stdfs::path& p, DWORD access) {
     return CreateFileW(native(p).c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -249,7 +268,9 @@ stdfs::file_time_type last_write_time(const stdfs::path& p, std::error_code& ec)
     try {
         const HANDLE h = open_for_time(p, FILE_READ_ATTRIBUTES);
         if (h == INVALID_HANDLE_VALUE) {
-            ec.assign(static_cast<int>(GetLastError()), std::system_category());
+            const DWORD code = GetLastError();
+            if (const std::optional<stdfs::path> packed = packed_in(p)) return cb::fs::last_write_time(*packed, ec);
+            ec.assign(static_cast<int>(code), std::system_category());
             return stdfs::file_time_type::min();
         }
         FILETIME ft{};
@@ -351,7 +372,13 @@ std::uint64_t remove_tree(const stdfs::path& p) {
 // ---- MappedFile ---------------------------------------------------------------------------------------
 
 MappedFile::MappedFile(const stdfs::path& p) {
-    Handle h = open_read(p);
+    std::optional<std::string_view> packed;
+    Handle h = open_read(p, packed);
+    if (packed) {
+        data_ = as_bytes(*packed).data();
+        size_ = packed->size();
+        return;
+    }
     const std::uint64_t size = size_of(h.get(), p);
     if (size == 0) return;
     HANDLE mapping = CreateFileMappingW(h.get(), nullptr, PAGE_READONLY, 0, 0, nullptr);
@@ -393,8 +420,10 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
 MappedFile::~MappedFile() { close(); }
 
 void MappedFile::close() noexcept {
-    if (data_ != nullptr) UnmapViewOfFile(data_);
-    if (mapping_ != nullptr) CloseHandle(static_cast<HANDLE>(mapping_));
+    if (mapping_ != nullptr) {   // (null: nothing, or a view of the data file, which stays mapped)
+        UnmapViewOfFile(data_);
+        CloseHandle(static_cast<HANDLE>(mapping_));
+    }
     data_ = nullptr;
     size_ = 0;
     mapping_ = nullptr;

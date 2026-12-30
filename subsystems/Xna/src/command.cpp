@@ -1,6 +1,7 @@
 // xna/command.cpp -- see command.hpp.
 #include "xna/command.hpp"
 
+#include "base/shipped.hpp"
 #include "platforms/converted.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -60,8 +61,8 @@ run::Environment run_environment(const Environment& environment) {
 port::Tools port_tools(const Environment& environment) {
     const cb::config::Config& config = environment.config;
     port::Tools tools;
-    tools.runtime_dir = config.checkout_root() / "config" / "xna" / "runtime";
-    tools.apistubs_dir = config.checkout_root() / "config" / "xna" / "apistubs";
+    tools.runtime_dir = shipped::on_disk(config.checkout_root() / "config" / "xna" / "runtime", config.state());
+    tools.apistubs_dir = shipped::on_disk(config.checkout_root() / "config" / "xna" / "apistubs", config.state());
     tools.state = config.state();
     tools.overlays = config.path("xna_overlays");
     tools.mgfxc = setting_path(config, "mgfxc");

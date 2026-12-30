@@ -9,6 +9,7 @@
 #include "gpu/gpu.h"
 #include "gpu/output_merger.h"
 #include "gpu/present.h"
+#include "gpu/frame_generator.h"
 #include "gpu/presenter.h"
 #include "gpu/resolve.h"
 #include "gpu/host_targets_hlsl.h"
@@ -304,6 +305,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             // every edge and the inside tessFactor.
             uint32_t tessellation = 0;
             float tessFactor = 0.0f;
+            bool memoryExport = false; // a shader of it stores to guest memory (drawExportRootSignature_)
             auto operator<=>(const PipelineKey&) const = default;
         };
 
@@ -733,6 +735,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             // compute shader that writes guest memory.
             void ExportMemory(const DrawPacket& draw, const Shader& vs, const TranslationOptions& vertexOptions);
             ComPtr<ID3D12RootSignature> exportRootSignature_;
+            // As rootSignature_, and guest memory to write (u2): for draws whose pixel or tessellated vertex shader exports.
+            ComPtr<ID3D12RootSignature> drawExportRootSignature_;
+            void MemoryExported(const Shader& shader, uint32_t constantBase, bool copyBehind);
             std::map<const HostShader*, ComPtr<ID3D12PipelineState>> exportPipelines_;
             int MemoryExportTests();
             void Resolve();
@@ -799,6 +804,18 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 Fatal("GPU: root signature: {}", error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
             CheckHr(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
                                                  IID_PPV_ARGS(&rootSignature_)), "CreateRootSignature");
+            D3D12_ROOT_PARAMETER exportParams[kRootCount + 1];
+            std::copy(std::begin(params), std::end(params), exportParams);
+            exportParams[kRootCount] = {};
+            exportParams[kRootCount].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+            exportParams[kRootCount].Descriptor.ShaderRegister = 2;
+            rootDesc = { kRootCount + 1, exportParams };
+            blob.Reset();
+            error.Reset();
+            if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)))
+                Fatal("GPU: root signature with memory export: {}", error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
+            CheckHr(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                 IID_PPV_ARGS(&drawExportRootSignature_)), "CreateRootSignature (memory export)");
 
             // Compute (resolves and clears, resolve.h): constants b5, EDRAM u0 and guest memory u1 (heap slots 1-2), and
             // for a resolve from a host render target its views t0-t1 (set only by those).
@@ -2028,7 +2045,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 return AddBuiltPipeline(key, name, built, ms);
             }
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
-            desc.pRootSignature = rootSignature_.Get();
+            desc.pRootSignature = (key.memoryExport ? drawExportRootSignature_ : rootSignature_).Get();
             desc.VS = { vs.data(), vs.size() };
             desc.PS = { ps.data(), ps.size() };
             if (key.rectList)
@@ -2184,7 +2201,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                     CheckHr(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&built)), "CreateGraphicsPipelineState");
                     return std::pair(built, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
                 };
-                if (AsyncShaders())
+                if (AsyncShaders() && !key.memoryExport) // (an export may be made only once: it is waited for)
                 {
                     pipelineBuilds_.emplace(key, PipelineBuild{ name, std::async(std::launch::async, build) });
                     return nullptr;
@@ -2606,8 +2623,6 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 Unsupported("a draw without a vertex shader is left out");
                 return;
             }
-            if (mode == 4 && ps && ps->analysis.memoryExport)
-                Unsupported("memory export (eA/eM) from pixel shader {:016X}; drawn, but what it writes to memory is left out", ps->hash);
 
             // Primitive type -> host topology (01b §6.1). Index positions (0..count-1) are what the host draws; the
             // vertex shader turns a position into the guest index (xe_vertex_index).
@@ -2820,7 +2835,9 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             bool anyColor = false;
             for (uint32_t rt = 0; rt < 4; rt++)
                 anyColor |= om.colorFormat[rt] != kRtDisabled;
-            if (!anyColor && !om.depthControl)
+            // Memory exports made while drawing: the guest's pages are written, and the copy the draw reads stays as it was.
+            const bool psExports = runsShader && ps->analysis.memoryExport, vsExports = tessellated && vs->analysis.memoryExport;
+            if (!anyColor && !om.depthControl && !psExports && !vsExports)
                 return; // nothing would be written
             static const bool omSurvey = std::getenv("CB_OM_SURVEY") != nullptr;
             if (omSurvey)
@@ -2834,9 +2851,17 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             vsOptions.registerCount = (program & 0x3F) + 1;
             vsOptions.domain = tessellated ? 1 : 0;
             vsOptions.volumeAs2D = volumeAs2D(*vs);
+            const bool exports = (psExports || vsExports) && g_localMemory;
+            if ((psExports || vsExports) && !exports)
+                Unsupported("memory export from a pixel shader or a tessellated vertex shader without CB_LOCAL_MEMORY; drawn, but "
+                            "what it writes is left out");
+            vsOptions.memoryExport = vsExports && exports;
+            auto hostShader = [&](const Shader& shader, const TranslationOptions& options) {
+                return exports ? &CompiledShader(shader, options) : TryCompiledShader(shader, options);
+            };
             // Not there while it is still compiling (shader_cache.h): the draw goes on until its pixel shader has been
             // asked for too, so that the two compile at the same time.
-            const HostShader* hostVsReady = TryCompiledShader(*vs, vsOptions);
+            const HostShader* hostVsReady = hostShader(*vs, vsOptions);
             if (hostVsReady && hostVsReady->bytecode.empty())
                 return; // it did not translate or compile (logged by gpu::Unsupported)
             if (tessellated && hostVsReady && !hostVsReady->textures.empty())
@@ -3021,7 +3046,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                     psOptions.alphaTest = om.alphaTest;
                 else
                     psOptions.outputMerger = om;
-                hostPs = TryCompiledShader(*ps, psOptions);
+                psOptions.memoryExport = psExports && exports;
+                hostPs = hostShader(*ps, psOptions);
                 if (!hostPs)
                 {
                     skippedDraws_++;
@@ -3164,6 +3190,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             pipelineKey.stripCut = stripCut;
             pipelineKey.tessellation = tessPartition;
             pipelineKey.tessFactor = tessFactor;
+            pipelineKey.memoryExport = exports;
             pipelineKey.cull = !polygonal ? D3D12_CULL_MODE_NONE
                              : cullFront ? D3D12_CULL_MODE_FRONT : cullBack ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
             pipelineKey.frontCounterClockwise = ((suScMode >> 2) & 1) == 0;
@@ -3232,7 +3259,15 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 list_->OMSetRenderTargets(1, &msaaDummyView, FALSE, nullptr);
             else
                 list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
-            list_->SetGraphicsRootSignature(rootSignature_.Get());
+            if (exports)
+            {
+                if (systemState_ == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                    UavBarrier(memorySystem_.Get());
+                SetSystemState(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            }
+            list_->SetGraphicsRootSignature((exports ? drawExportRootSignature_ : rootSignature_).Get());
+            if (exports)
+                list_->SetGraphicsRootUnorderedAccessView(kRootCount, memorySystem_->GetGPUVirtualAddress());
             list_->SetGraphicsRootConstantBufferView(kRootSystem, UploadData(&system, sizeof(system)));
             list_->SetGraphicsRootConstantBufferView(kRootFloat, UploadConstants(ConstantBlock::kFloat, 0x4000, 512 * 4));
             list_->SetGraphicsRootConstantBufferView(kRootBoolLoop, UploadConstants(ConstantBlock::kBoolLoop, 0x4900, 40));
@@ -3257,6 +3292,14 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             else
             {
                 list_->DrawInstanced(hostCount, 1, 0, 0);
+            }
+            if (exports)
+            {
+                memoryExports_++;
+                if (vsExports)
+                    MemoryExported(*vs, system.vsConstantBase, true);
+                if (psExports)
+                    MemoryExported(*ps, Reg(0x2308) & 0x1FF, true);
             }
             if (host)
             {
@@ -3398,9 +3441,12 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             const uint32_t count = draw.initiator >> 16, source = (draw.initiator >> 6) & 3;
             if (count == 0)
                 return;
-            if ((Reg(0x2284) & 3) == 1)
+            const uint32_t prim = draw.initiator & 0x3F;
+            if ((Reg(0x2284) & 3) == 1 && (prim == 4 || prim == 13 || prim == 0x10 || prim == 0x11 || prim == 0x12))
             {
-                Unsupported("memory export from a tessellated vertex shader ({:016X}); what it writes is left out", vs.hash);
+                // Tessellated: the domain shader exports, while it is drawn.
+                if (((Reg(0x2180) >> 24) & 7) == 7)
+                    Unsupported("memory export from a tessellated vertex shader ({:016X}) that draws nothing; left out", vs.hash);
                 return;
             }
             TranslationOptions options = vertexOptions;
@@ -3488,22 +3534,30 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             list_->SetComputeRootDescriptorTable(7, samplers);
             list_->Dispatch((count + 63) / 64, 1, 1);
             memoryExports_++;
+            MemoryExported(vs, system.vsConstantBase, false);
+        }
 
-            // What it may have written, as after a resolve: the textures there are untiled again at their next use. The
-            // stream constants give the whole buffer each time, not the part that was written.
-            for (uint32_t stream : vs.analysis.exportStreams)
+        // What a shader may have written, as after a resolve: the textures there are untiled again at their next use. The
+        // stream constants give the whole buffer each time, not the part that was written. `copyBehind`: only the guest's own
+        // pages were written, and the copy the GPU reads is brought up to date before its next use.
+        void Renderer::MemoryExported(const Shader& shader, uint32_t constantBase, bool copyBehind)
+        {
+            for (uint32_t stream : shader.analysis.exportStreams)
             {
                 uint32_t start = 0, end = guest::kPhysicalSize;
                 if (stream != ucode::Analysis::kUnknownStream)
                 {
-                    const uint32_t at = 0x4000 + ((system.vsConstantBase + stream) & 0x1FF) * 4;
+                    const uint32_t at = 0x4000 + ((constantBase + stream) & 0x1FF) * 4;
                     const uint32_t bytes = MemoryExportElementBytes((Reg(at + 2) >> 8) & 0x3F);
                     start = (Reg(at) & 0x07FFFFFF) << 2;
                     end = uint32_t(std::min<uint64_t>(guest::kPhysicalSize, start + uint64_t(Reg(at + 3) & 0x7FFFFF) * bytes));
                 }
                 if (start >= end)
                     continue;
-                LogOnce(std::format("memory export: vertex shader {:016X} writes {:08X}-{:08X}", vs.hash, start, end));
+                LogOnce(std::format("memory export: {} shader {:016X} writes {:08X}-{:08X}", ucode::StageName(shader.stage), shader.hash,
+                                    start, end));
+                if (copyBehind)
+                    guest::MarkPhysicalStale(start, end - start);
                 pendingResolves_.emplace_back(start, end);
                 for (auto& [k, texture] : textures_)
                     for (const auto& [s, e] : texture.layout.extents)
@@ -4162,8 +4216,35 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             auto setFloat = [](uint32_t reg, float v) { SetRegister(reg, std::bit_cast<uint32_t>(v)); };
             uint8_t* physical = guest::g_memory.Translate(guest::kPhysicalWindow64k);
             int failures = 0;
+
+            // The same program as a pixel shader: r0.x is the pixel's x (PsParamGen), and a point is drawn on each pixel by
+            // oPos = index * c6 + c7.
+            Shader pixel;
+            pixel.stage = ucode::Stage::kPixel;
+            pixel.hash = shader.hash + 1;
+            pixel.words = shader.words;
+            pixel.disassembly = ucode::Disassemble(pixel.stage, pixel.words, pixel.analysis);
+            Shader points;
+            points.stage = ucode::Stage::kVertex;
+            points.hash = shader.hash + 2;
+            {
+                const uint64_t a = uint64_t(12) << 44 | uint64_t(1) << 41, b = exec(2, 1, 1);
+                const auto position = mad(62, 6, 7);
+                points.words = { uint32_t(a), uint32_t(a >> 32) | uint32_t(b << 16), uint32_t(b >> 16) };
+                points.words.insert(points.words.end(), position.begin(), position.end());
+            }
+            points.disassembly = ucode::Disassemble(points.stage, points.words, points.analysis);
+            if (!pixel.analysis.errors.empty() || pixel.analysis.exportStreams != std::vector<uint32_t>{ 2 } || !points.analysis.errors.empty())
+            {
+                Log("Memory export test: FAILED: the pixel program is not read as meant\n{}\n{}", pixel.disassembly, points.disassembly);
+                return 1;
+            }
+            const bool pixelCases = g_localMemory;
+            for (const bool byPixel : { false, true })
             for (const Case& c : cases)
             {
+                if (byPixel && !pixelCases)
+                    break;
                 const bool integer = c.number == 2 || c.number == 3;
                 float step[4] = { 0.11f, -0.13f, 0.27f, 0.21f }, first[2][4] = { { 0.1f, 0.35f, -0.4f, 0.0f }, { 0.55f, 1.4f, 0.02f, -0.3f } };
                 if (integer)
@@ -4192,7 +4273,33 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 SetRegister(0x2101, 0);
                 SetRegister(0x2102, 0);
                 std::memset(physical + kDest, 0xCD, kBytes);
-                Draw({ 0x36, 0, kVertices << 16 | 2u << 6 | 1u, 0, 0, false }, &shader, nullptr);
+                if (byPixel)
+                {
+                    for (uint32_t i = 0; i < 4; i++)
+                    {
+                        setFloat(0x4018 + i, i == 0 ? 1.0f : 0.0f);
+                        setFloat(0x401C + i, i == 0 ? 0.0f : i == 1 ? 4.0f : i == 2 ? 0.5f : 1.0f);
+                    }
+                    SetRegister(0x2308, 0xFFu << 12);
+                    SetRegister(0x2180, 1u << 18 | 1u << 8 | 1); // param gen, one register more in each
+                    SetRegister(0x2181, 0);
+                    SetRegister(0x2182, 0);
+                    SetRegister(0x2000, 80);
+                    SetRegister(0x2104, 0);           // no colour, no depth
+                    SetRegister(0x2200, 0);
+                    SetRegister(0x2202, 0);
+                    SetRegister(0x2204, 1u << 16);    // clipping off
+                    SetRegister(0x2205, 0);
+                    SetRegister(0x2206, 0);
+                    SetRegister(0x2080, 0);
+                    SetRegister(0x2081, 0x80000000u);
+                    SetRegister(0x2082, 16u << 16 | 16);
+                    SetRegister(0x200E, 0);
+                    SetRegister(0x200F, 16u << 16 | 16);
+                    SetRegister(0x2280, 8u << 16 | 8); // points of one pixel
+                    SetRegister(0x2302, 0);
+                }
+                Draw({ 0x36, 0, kVertices << 16 | 2u << 6 | 1u, 0, 0, false }, byPixel ? &points : &shader, byPixel ? &pixel : nullptr);
                 Sync();
 
                 std::vector<uint8_t> expected(kBytes, 0xCD);
@@ -4266,11 +4373,12 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 if (wrong)
                 {
                     failures++;
-                    Log("Memory export test: FAILED: format {} number {} endian {} swap {}: {} bytes differ, first at {}: {:02X}, not {:02X}",
-                        c.format, c.number, c.endian, c.swap, wrong, where, physical[kDest + where], expected[where]);
+                    Log("Memory export test: FAILED: {} shader, format {} number {} endian {} swap {}: {} bytes differ, first at {}: {:02X}, not {:02X}",
+                        byPixel ? "pixel" : "vertex", c.format, c.number, c.endian, c.swap, wrong, where, physical[kDest + where], expected[where]);
                 }
             }
-            Log("Memory export test: {} formats, {} failures", std::size(cases), failures);
+            Log("Memory export test: {} formats from a vertex shader{}, {} failures", std::size(cases), pixelCases ? " and a pixel shader" : "",
+                failures);
             return failures;
         }
 
@@ -5259,7 +5367,7 @@ void main(uint3 id : SV_DispatchThreadID)
 
     int RunRendererTests()
     {
-        return Instance().SelfTest();
+        return Instance().SelfTest() + TestFrameGenerator();
     }
 
     void RenderSync(SyncReason reason)

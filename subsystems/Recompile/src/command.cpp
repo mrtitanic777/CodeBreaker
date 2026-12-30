@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/shipped.hpp"
 #include "platforms/converted.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
@@ -88,8 +89,8 @@ x360project::Recompiler make_recompiler(const Environment& environment, xenon::X
         r.visual_studio = tool.visual_studio();
     } catch (const ToolError&) {   // the Build script names it; a title can still be recompiled without
     }
-    r.runtime = x360project::choose_runtime(config.path("xbox360_runtime"), config.checkout_root());
-    r.codebreaker = config.checkout_root();
+    r.codebreaker = shipped::xbox360_root(config.checkout_root(), config.state());
+    r.runtime = x360project::choose_runtime(config.path("xbox360_runtime"), r.codebreaker);
     r.write_basic = [&environment](const stdfs::path& xex, const stdfs::path& out) {
         formats::xex::write_basic(xex_tools(environment.config), xex, out);
     };
@@ -413,7 +414,8 @@ x360project::BuildResult build_project(const stdfs::path& folder, const Environm
         return cannot;
     }
     const cb::config::Config& config = environment.config;
-    if (const auto problem = x360project::runtime_problem(x360project::choose_runtime(config.path("xbox360_runtime"), config.checkout_root()))) {
+    const stdfs::path own = shipped::xbox360_root(config.checkout_root(), config.state());   // (put right after an update)
+    if (const auto problem = x360project::runtime_problem(x360project::choose_runtime(config.path("xbox360_runtime"), own))) {
         cannot.why = *problem;
         return cannot;
     }
