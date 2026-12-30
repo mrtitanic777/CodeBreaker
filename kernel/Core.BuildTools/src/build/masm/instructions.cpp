@@ -162,6 +162,38 @@ Fixup Assembler::fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bo
     return f;
 }
 
+// Where there is no coprocessor, the emulator's library makes interrupts of its instructions: the linker adds the value that it gives these names to
+// the first two bytes, and with a segment register written out to the two behind the first, too.
+void Assembler::mark_for_emulator(std::string_view name, std::uint32_t from) {
+    constexpr std::string_view kMarks[] = {"FIARQQ", "FICRQQ", "FIDRQQ", "FIERQQ", "FISRQQ", "FIWRQQ", "FJARQQ", "FJCRQQ", "FJSRQQ"};
+    for (const std::string_view mark : kMarks) {        // (all of them, also when this instruction needs none)
+        Symbol& s = symbol(mark);
+        if (s.pass == pass_ && s.kind == Symbol::Kind::External && !s.is_soft) continue;
+        if (s.pass == pass_ && s.kind != Symbol::Kind::None && !s.is_soft) throw Fault{2005, std::string(mark)};
+        s = {.name = std::string(mark), .kind = Symbol::Kind::External, .pass = pass_};
+        externals_.push_back(&s);
+    }
+    if (name.starts_with("fn") && name != "fnop") return;
+    Segment& s = here();
+    const auto mark = [&](std::string_view with, std::uint32_t at) {
+        // (added to what stands there)
+        s.fixups.push_back({.at = at, .external = &symbol(with), .plus = s.bytes[at] | std::uint32_t{s.bytes[at + 1]} << 8});
+        keep_whole(at, at + 2);
+    };
+    if (name == "fwait") return mark("FIWRQQ", from);
+    for (std::uint32_t at = from + 1; at < std::min(from + 4, s.at); ++at) {
+        const std::uint8_t b = s.bytes[at];
+        if (b == 0x26 || b == 0x64 || b == 0x65) return mark("FIERQQ", from);
+        if (b != 0x2E && b != 0x36 && b != 0x3E) {
+            if (b == 0x67) continue;
+            break;
+        }
+        mark(b == 0x2E ? "FICRQQ" : b == 0x36 ? "FISRQQ" : "FIARQQ", from);
+        return mark(b == 0x2E ? "FJCRQQ" : b == 0x36 ? "FJSRQQ" : "FJARQQ", from + 1);
+    }
+    mark("FIDRQQ", from);
+}
+
 void Assembler::refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative) {
     Segment& s = here();
     s.fixups.push_back(fixup_of(v, at, kind, is_relative));
@@ -635,11 +667,16 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         both = static_cast<std::uint8_t>((both & 0xC0) | (both & 7) << 3 | (both >> 3 & 7));
     }
     Segment& s = here();
-    const bool is_coprocessor = !made.bytes.empty() && name[0] == 'f' && !name.starts_with("fn");
+    const bool is_coprocessor = !made.bytes.empty() && name[0] == 'f' && (!name.starts_with("fn") || (name == "fnop" && !settings_.is_for_builds));
     const bool has_wait = !made.bytes.empty() && made.bytes[0] == 0x9B;
-    if (is_coprocessor && encoder_->waits() && !has_wait) put_number(0x9B, 1);
+    if (has_wait && made.bytes.size() > 3 && made.bytes[2] == 0x67) std::swap(made.bytes[1], made.bytes[2]);       // (the width of the address stands before the segment)
+    const bool is_emulated = name[0] == 'f' && is_emulated_ && !s.is_32;
+    const std::uint32_t before = s.at;
+    if (is_emulated && name == "fwait") put_number(0x90, 1);
+    else if (is_coprocessor && (encoder_->waits() || is_emulated) && !has_wait) put_number(0x9B, 1);
     const std::uint32_t start = s.at;
     put_bytes(made.bytes);
+    if (is_emulated) mark_for_emulator(name, before);
     for (const InstructionEncoder::Reference& r : made.references) {
         const std::size_t which = static_cast<std::size_t>(r.target) / 2;
         if (which == 0 || which > targets.size()) continue;

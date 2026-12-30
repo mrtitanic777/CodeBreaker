@@ -209,6 +209,7 @@ Plan plan_of(std::vector<std::string> arguments) {
         if (o == "c") plan.is_compile_only = true;
         else if (o == "nologo") plan.is_quiet = true;
         else if (o.starts_with("Fo")) plan.object = o.size() > 2 ? std::string(o.substr(2)) : value(2);
+        else if (o == "FPi") s.is_emulated = true;
         else if (o.starts_with("D")) {
             const std::string one = value(1);
             const std::size_t equals = one.find('=');

@@ -40,6 +40,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,
   `PROC` with arguments, `INVOKE`, `.IF`, 16 and 32 bits. `codebreaker cl` takes `.asm` files with it, where it needed Microsoft's program before, and module builds with
   `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, no COFF, CodeView or listings yet.
+  `/FPi` marks floating point instructions for the emulator's library, as ML does.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
   - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
     cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.

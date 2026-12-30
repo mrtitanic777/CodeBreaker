@@ -87,6 +87,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     entry_.reset();
     has_ljmp_ = is_scoped_ = true;
     has_old_structures_ = has_old_macros_ = settings_.is_510;
+    is_emulated_ = settings_.is_emulated;
     has_no_prologue_ = has_no_epilogue_ = offsets_of_segment_ = are_offsets_flat_ = are_procedures_private_ = false;
     usual_width_.reset();
     no_keywords_.clear();
@@ -705,7 +706,7 @@ void Assembler::option(Cursor& c, const std::string&) {
             while (!c.is_end() && !c.take_mark(">")) no_keywords_.insert(c.take().small);
         } else if (name == "m510" || name == "oldmacros" || name == "oldstructs" || name == "expr16" || name == "expr32" || name == "emulator" || name == "noemulator" ||
                    name == "readonly" || name == "noreadonly" || name == "nom510" || name == "nooldmacros" || name == "nooldstructs" || name == "nosignextend" || name == "setif2") {
-            if (name == "emulator") throw Fault{2199, "EMULATOR"};
+            if (name == "emulator" || name == "noemulator") is_emulated_ = name == "emulator";
             if (name == "m510" || name == "nom510") {
                 is_scoped_ = name != "m510";
                 has_old_structures_ = has_old_macros_ = name == "m510";

@@ -189,6 +189,8 @@ It is called in one of two ways:
 
 - **As ML:** `codebreaker ml /c /Cx /Fo a.obj a.asm`, with ML's arguments, messages (`a.asm(3) : error A2006: undefined symbol : x`) and the variables `ML` and
   `INCLUDE`. `cl` calls it for `.asm` files. The objects follow ML 6.13: the same segments, code and relocations.
+  With `/FPi` or `OPTION EMULATOR` each 16-bit floating point instruction carries a relocation to one of the emulator library's names (`FIDRQQ` and so on), which
+  the linker makes an interrupt of.
 - **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces for OpenWatcom's `wasm`. With
   `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with `CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT`
   nothing changes: `wasm.exe` is started. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
