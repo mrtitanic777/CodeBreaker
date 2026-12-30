@@ -12,6 +12,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   converted before only has to be built again.
 - **Converted Xbox 360 games: a jump table is no longer taken for a function, and a jump into the middle of another function has somewhere to go** (2026-12-30). The first cut a function off at
   its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
+- **Converted Xbox 360 games: far fewer freezes the first time a scene is seen, and new objects no longer start black** (2026-12-30). The graphics driver's own compiles (pipelines) are done on other
+  threads, as the shaders' were, and while a new object's shaders are compiled the window keeps its last picture, for half a second at most. A game converted before only has to be built again.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 
 ## 4.0.2 — 2026-12-30

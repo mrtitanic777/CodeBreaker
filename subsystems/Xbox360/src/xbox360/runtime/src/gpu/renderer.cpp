@@ -37,6 +37,8 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <future>
+#include <optional>
 
 using Microsoft::WRL::ComPtr;
 
@@ -563,6 +565,13 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             uint64_t uploadOffset_ = 0;
 
             std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
+            // Pipelines the driver is building on other threads (30-300 ms each), with the time it took.
+            struct PipelineBuild
+            {
+                std::wstring name; // in the pipeline library
+                std::future<std::pair<ComPtr<ID3D12PipelineState>, double>> result;
+            };
+            std::map<PipelineKey, PipelineBuild> pipelineBuilds_;
 
             // ---- Pipeline library ----
             // Draw pipelines are kept in a D3D12 pipeline library saved as shader_cache/pipelines.bin, so a pipeline is
@@ -705,7 +714,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             TextureReadback RecordTextureReadback(Texture& texture);
             std::vector<std::vector<uint8_t>> FinishTextureReadback(const TextureReadback& readback);
             void WriteTextureDumps();
+            // nullptr while it is being built (the draw is left out, as with a shader: AsyncShaders).
             ID3D12PipelineState* Pipeline(const PipelineKey& key, const std::vector<uint8_t>& vs, const std::vector<uint8_t>& ps);
+            ID3D12PipelineState* AddBuiltPipeline(const PipelineKey& key, const std::wstring& name, ComPtr<ID3D12PipelineState> pipeline, double ms);
             const std::vector<uint8_t>& OutputMergerOnlyShader(const OutputMergerKey& key);
             void Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
             void UavBarrier(ID3D12Resource* resource);
@@ -1953,6 +1964,15 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             auto it = pipelines_.find(key);
             if (it != pipelines_.end())
                 return it->second.Get();
+            if (const auto build = pipelineBuilds_.find(key); build != pipelineBuilds_.end())
+            {
+                if (build->second.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return nullptr;
+                const std::wstring name = std::move(build->second.name);
+                const auto [built, ms] = build->second.result.get();
+                pipelineBuilds_.erase(build);
+                return AddBuiltPipeline(key, name, built, ms);
+            }
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
             desc.pRootSignature = rootSignature_.Get();
             desc.VS = { vs.data(), vs.size() };
@@ -2096,15 +2116,32 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             }
             else
             {
-                pipeline.Reset();
-                CheckHr(device_->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)), "CreateGraphicsPipelineState");
-                pipelinesCreated_++;
-                pipelineCreateMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-                if (pipelineLibrary_ && SUCCEEDED(pipelineLibrary_->StorePipeline(name.c_str(), pipeline.Get())))
+                // (the description points at bytecode that stays where it is: the key names it by address)
+                auto build = [device = device_, desc] {
+                    const auto start = std::chrono::steady_clock::now();
+                    ComPtr<ID3D12PipelineState> built;
+                    CheckHr(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&built)), "CreateGraphicsPipelineState");
+                    return std::pair(built, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+                };
+                if (AsyncShaders())
                 {
-                    pipelineLibraryDirty_ = true;
-                    pipelineLibrarySaved_ = std::chrono::steady_clock::now();
+                    pipelineBuilds_.emplace(key, PipelineBuild{ name, std::async(std::launch::async, build) });
+                    return nullptr;
                 }
+                const auto [built, ms] = build();
+                return AddBuiltPipeline(key, name, built, ms);
+            }
+            return pipelines_.emplace(key, pipeline).first->second.Get();
+        }
+
+        ID3D12PipelineState* Renderer::AddBuiltPipeline(const PipelineKey& key, const std::wstring& name, ComPtr<ID3D12PipelineState> pipeline, double ms)
+        {
+            pipelinesCreated_++;
+            pipelineCreateMs_ += ms;
+            if (pipelineLibrary_ && SUCCEEDED(pipelineLibrary_->StorePipeline(name.c_str(), pipeline.Get())))
+            {
+                pipelineLibraryDirty_ = true;
+                pipelineLibrarySaved_ = std::chrono::steady_clock::now();
             }
             return pipelines_.emplace(key, pipeline).first->second.Get();
         }
@@ -3065,6 +3102,11 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 pipelineKey.stencilMasks = ((output.stencilFront >> 8) & 0xFF) | (((output.stencilFront >> 16) & 0xFF) << 8);
             }
             ID3D12PipelineState* pipeline = Pipeline(pipelineKey, hostVs.bytecode, *psBytecode);
+            if (!pipeline)
+            {
+                skippedDraws_++;
+                return; // the driver is still building it
+            }
             const D3D12_CPU_DESCRIPTOR_HANDLE msaaDummyView =
                 !host && pipelineKey.forcedSamples ? MsaaDummy(uint32_t(right), uint32_t(std::max(drawBottom, 1))) : D3D12_CPU_DESCRIPTOR_HANDLE{};
 
@@ -3695,7 +3737,9 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
 
         // A new scene seen for the first time: when most of a frame was left out because its shaders are still compiling, the
         // window keeps the picture it has and the title waits for the compiles, instead of a black scene that fills in. At
-        // most 8 s of waiting, which come back at a twentieth of the time that passes.
+        // most 8 s of waiting, which come back at a twentieth of the time that passes. When a few draws are left out, a new object in a
+        // scene, the window keeps its picture too, for half a second at most, and the title goes on: its sound and its clock do not
+        // drift apart, and the object is there when the picture moves again instead of black.
         bool Renderer::HoldPicture()
         {
             using Clock = std::chrono::steady_clock;
@@ -3703,12 +3747,25 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             static uint64_t lastDraws = 0, lastSkipped = 0;
             static double budget = kMostMs;
             static Clock::time_point last = Clock::now();
+            static std::optional<Clock::time_point> heldSince; // (until a whole picture comes)
+            constexpr double kMostMsForFew = 500;
             const uint64_t draws = draws_ - std::exchange(lastDraws, draws_);
             const uint64_t skipped = skippedDraws_ - std::exchange(lastSkipped, skippedDraws_);
             const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
             budget = std::min(budget + ms(Clock::now() - std::exchange(last, Clock::now())) / 20, kMostMs);
-            if (draws < 20 || skipped * 2 <= draws || budget < 100)
+            if (skipped == 0)
+                heldSince.reset();
+            if (draws < 20 || skipped == 0)
                 return false;
+            if (skipped * 2 <= draws || budget < 100)
+            {
+                if (!heldSince)
+                {
+                    heldSince = last;
+                    LogOnce(std::format("the picture stays while a new object's shaders are compiled ({} of {} draws)", skipped, draws));
+                }
+                return ms(last - *heldSince) < kMostMsForFew;
+            }
             const Clock::time_point start = Clock::now();
             WaitForMostShaders(uint32_t(budget));
             last = Clock::now();

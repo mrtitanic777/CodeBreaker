@@ -197,7 +197,7 @@ The output is the same.
 
 | Variable | Type | Meaning |
 | --- | --- | --- |
-| `CB_ASYNC_SHADERS` | flag | Translate shaders on a background thread (on by default; 0 turns it off) *(game runtime)* |
+| `CB_ASYNC_SHADERS` | flag | Translate shaders and build pipelines on background threads (on by default; 0 turns it off) *(game runtime)* |
 | `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8) |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
 | `CB_DECOMPILER_PROCESS` | flag | Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same) |

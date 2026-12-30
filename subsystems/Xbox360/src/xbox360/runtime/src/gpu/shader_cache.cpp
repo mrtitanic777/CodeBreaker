@@ -127,15 +127,6 @@ namespace gpu
         std::condition_variable g_jobAdded;
         size_t g_building = 0;      // jobs a worker has taken and not finished
 
-        bool AsyncShaders()
-        {
-            static const bool on = [] {
-                const char* v = std::getenv("CB_ASYNC_SHADERS");
-                return !(v && std::string(v) == "0");
-            }();
-            return on;
-        }
-
         void Worker()
         {
             for (;;)
@@ -231,6 +222,15 @@ namespace gpu
             }
             return *slot;
         }
+    }
+
+    bool AsyncShaders()
+    {
+        static const bool on = [] {
+            const char* v = std::getenv("CB_ASYNC_SHADERS");
+            return !(v && std::string(v) == "0");
+        }();
+        return on;
     }
 
     const HostShader* TryCompiledShader(const Shader& shader, const TranslationOptions& options)

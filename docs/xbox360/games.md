@@ -138,7 +138,8 @@ Seen playing:
   the finished program, the runtime already built, and its first picture came 3.4 s after it was started. Played with scripted buttons, from the logo and the menu into a game: Ms. Pac-Man moves, eats
   and scores, the ghosts chase, and a life is lost. 4,200 frames at 59 to 60 a second, no stop. (Before that day's fixes it stopped when a game was started.)
 - **Minecraft: Story Mode, Season One, Episode 1** (2026-12-30, headless, on today's output): 42,376 functions. With scripted buttons it goes through the logos and the menu into the
-  episode, whose opening plays: 2,700 frames in 98 seconds, about 30 a second in the episode, no stop and no sound frame that does not decode. Not played further. (Before that day's fixes the
+  episode, whose opening plays: 2,700 frames in 98 seconds, about 30 a second in the episode, no stop and no sound frame that does not decode. A later run of 280 seconds reached the
+  first dialogue, whose voice lines played at their own speed. Unpacked, converted and built from the package in 2 min 28 s. (Before that day's fixes the
   sound got stuck and the episode stayed black.)
 - **Minecraft Xbox 360 Edition** ran 35,400 frames in 600 s with no stop (2026-11-15, XenonRecomp's output). It idles at its menu.
 
