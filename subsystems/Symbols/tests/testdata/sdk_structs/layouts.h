@@ -22,3 +22,6 @@ typedef struct tagTWOPTRS { RECT FAR *pr; const POINT *pp, **ppp; HWND h, h2; } 
 typedef struct tagNESTED2 { SIZEPAIR s; WORD tail; } NESTED2;
 typedef struct tagBADARRAY { BYTE b[UNKNOWN_CONSTANT]; } BADARRAY;
 typedef struct { DWORD anon; } ANONYMOUS;
+typedef struct tagTWO { WORD kind; union { DWORD d[2]; struct { DWORD n; LPVOID p; } s; } u; } PDATA_OF_TWO;
+typedef struct tagPICKS { DWORD count; PDATA_OF_TWO first[1]; } PICKS;
+typedef struct tagONLY { DWORD n; } FAR *ONLYPOINTER;

@@ -33,6 +33,7 @@
 #include "decompile/describe.hpp"
 #include "formats/omf.hpp"
 #include "symbols/prototypes.hpp"
+#include "symbols/windows_declarations.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -1226,11 +1227,9 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.locals = c.m.local_names;
     in.local_types = c.m.local_types;
     in.import_sdk = c.m.import_sdk;
-    // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
-    // (without its folder, the one CodeBreaker carries)
-    stdfs::path windows_h = c.services.open_watcom.root() / "h" / "win" / "win16.h";
-    if (!stdfs::is_regular_file(windows_h)) windows_h = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
-    if (stdfs::is_regular_file(windows_h)) in.sdk_structures = source_form::sdk_structures(fs::read_text(windows_h));
+    // the SDK's structures, as the 16-bit windows.h declares them
+    const stdfs::path declarations = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root());
+    in.sdk_structures = source_form::sdk_structures(symbols::windows_declarations::read(symbols::windows_declarations::list16(declarations)).declared);
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)

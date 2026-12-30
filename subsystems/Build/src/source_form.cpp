@@ -471,83 +471,26 @@ bool sf_stored_into(std::string_view text, std::size_t end) {
 
 }  // namespace
 
-std::map<std::string, SdkStructure> sdk_structures(std::string_view header) {
+std::map<std::string, SdkStructure> sdk_structures(std::span<const symbols::windows_declarations::DeclaredStructure> declared) {
     std::map<std::string, SdkStructure> out;
-    // (without its comments)
-    std::string h;
-    h.reserve(header.size());
-    for (std::size_t i = 0; i < header.size(); ++i) {
-        if (header.substr(i, 2) == "/*") {
-            const std::size_t e = header.find("*/", i + 2);
-            if (e == std::string_view::npos) break;
-            i = e + 1;
-            h.push_back(' ');
-        } else if (header.substr(i, 2) == "//") {
-            const std::size_t e = header.find('\n', i);
-            if (e == std::string_view::npos) break;
-            i = e - 1;
-        } else {
-            h.push_back(header[i]);
-        }
-    }
-    const auto defined = [&h](std::string_view name) -> std::optional<int> {
-        const std::string key = "#define " + std::string(name);
-        for (std::size_t at = h.find(key); at != std::string::npos; at = h.find(key, at + 1)) {
-            const std::size_t e = at + key.size();
-            if (e >= h.size() || (h[e] != ' ' && h[e] != '\t')) continue;
-            const std::size_t line_end = h.find('\n', e);
-            return text::parse_int<int>(text::trim(std::string_view(h).substr(e, line_end - e)), 10);
-        }
-        return std::nullopt;
-    };
-    static constexpr std::string_view kStart = "typedef struct tag";
-    for (std::size_t at = h.find(kStart); at != std::string::npos; at = h.find(kStart, at + 1)) {
-        const std::size_t open = h.find('{', at), close = open == std::string::npos ? open : h.find('}', open);
-        if (close == std::string::npos || h.find('{', open + 1) < close || h.find(';', at) < open) continue;
-        std::size_t n = close + 1;
-        while (n < h.size() && (h[n] == ' ' || h[n] == '\t' || h[n] == '\r' || h[n] == '\n')) ++n;
-        std::size_t ne = n;
-        while (ne < h.size() && sf_ident_char(h[ne])) ++ne;
-        if (ne == n) continue;
+    for (const symbols::windows_declarations::DeclaredStructure& d : declared) {
         SdkStructure s;
-        s.name = h.substr(n, ne - n);
-        bool ok = true;
-        for (std::string_view stmt : text::split(std::string_view(h).substr(open + 1, close - open - 1), ';')) {
-            stmt = text::trim(stmt);
-            if (stmt.empty()) continue;
-            if (stmt.find('(') != std::string_view::npos || stmt.find(',') != std::string_view::npos || stmt.find('#') != std::string_view::npos ||
-                stmt.find(':') != std::string_view::npos) {
-                ok = false;
-                break;
-            }
+        s.name = d.name;
+        bool known = !d.fields.empty();
+        for (const symbols::windows_declarations::DeclaredField& field : d.fields) {
+            const int one = sf_sdk_type_size(field.type, out);
+            known = known && one > 0 && field.count > 0;
+            if (!known) break;
             SdkField f;
-            if (stmt.back() == ']') {
-                const std::size_t lb = stmt.rfind('[');
-                const std::string_view count = text::trim(stmt.substr(lb + 1, stmt.size() - lb - 2));
-                std::optional<int> c = text::parse_int<int>(count, 10);
-                if (!c) c = defined(count);
-                if (!c || *c <= 0) {
-                    ok = false;
-                    break;
-                }
-                f.count = *c;
-                stmt = text::trim(stmt.substr(0, lb));
-            }
-            std::size_t ns = stmt.size();
-            while (ns > 0 && sf_ident_char(stmt[ns - 1])) --ns;
-            f.name = std::string(stmt.substr(ns));
-            f.type = std::string(text::trim(stmt.substr(0, ns)));
-            const int one = f.type.empty() || f.name.empty() ? 0 : sf_sdk_type_size(f.type, out);
-            if (one == 0) {
-                ok = false;
-                break;
-            }
+            f.type = field.type;
+            f.name = field.name;
+            f.count = field.count;
             f.offset = s.size;
             f.size = one * f.count;
             s.size += f.size;
             s.fields.push_back(std::move(f));
         }
-        if (ok && !s.fields.empty()) out.try_emplace(s.name, std::move(s));
+        if (known) out.try_emplace(d.name, std::move(s));
     }
     return out;
 }

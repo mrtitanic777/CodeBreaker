@@ -88,11 +88,13 @@ CB_TEST("symbols.sdk_structs.what_cannot_be_laid_out", [] {
     CB_CHECK(t.layout("UNKNOWNFIELD") == nullptr);   // a field of a type of unknown size
     CB_CHECK(t.layout("BADARRAY") == nullptr);       // a length no constant gives
     CB_CHECK(t.layout("MACRO") == nullptr);          // a macro where a field should be (see the header)
-    CB_CHECK(t.layout("WITHUNION") == nullptr);      // braces inside: the declaration is not read
+    CB_CHECK(t.layout("WITHUNION") == nullptr);      // braces inside
+    CB_CHECK(t.layout("PICKS") == nullptr);          // a structure of a union, whose name could be a pointer's
+    CB_CHECK(t.layout("PDATA_OF_TWO") == nullptr);
     CB_CHECK(t.layout("DIRECTIVE") == nullptr);      // a preprocessor line inside
     CB_CHECK(t.layout("NoSuchStructure") == nullptr);
     CB_CHECK(t.data().structs.contains("UNKNOWNFIELD") && !t.data().structs.at("UNKNOWNFIELD").has_value());   // met, unknown
-    CB_CHECK(!t.data().structs.contains("WITHUNION"));                                                         // never met
+    CB_CHECK(t.data().structs.contains("WITHUNION") && !t.data().structs.at("WITHUNION").has_value());
     CB_CHECK(t.layout("ANONYMOUS") != nullptr);   // `typedef struct { ... } NAME;`
 });
 
@@ -108,6 +110,8 @@ CB_TEST("symbols.sdk_structs.pointed_to", [] {
     CB_CHECK(!t.pointed_to("UNKNOWNFIELD *").has_value());    // a structure that is not laid out
     CB_CHECK(!t.pointed_to("LPUNKNOWNTHING").has_value());
     CB_CHECK(!t.pointed_to("").has_value());
+    CB_CHECK(t.layout("ONLYPOINTER") == nullptr && t.layout("tagONLY") != nullptr);   // `typedef struct tagONLY { ... } FAR *ONLYPOINTER;`
+    CB_CHECK(t.pointed_to("ONLYPOINTER") == std::optional<std::string>("tagONLY"));
 });
 
 CB_TEST("symbols.sdk_structs.fields_by_offset", [] {
@@ -188,6 +192,24 @@ CB_TEST("symbols.sdk_structs.reading_folders", [] {
     cb::fs::write_text(tmp.path() / "c" / "loop.h", "typedef struct tagLOOP { struct tagLOOP inner; } LOOP;\n");
     const std::vector<std::filesystem::path> loop = {tmp.path() / "c"};
     CB_CHECK(ss::StructTable(ss::read_headers(loop, {})).layout("LOOP") == nullptr);
+    // a FILETIME is eight bytes made of two numbers of four: it lies at a multiple of four, a LARGE_INTEGER at one of eight
+    cb::fs::write_text(tmp.path() / "e" / "times.h", "typedef struct tagTIMES { DWORD a; FILETIME t; } TIMES;\ntypedef struct tagLARGE { DWORD a; LARGE_INTEGER n; } LARGE;\n");
+    const std::vector<std::filesystem::path> times = {tmp.path() / "e"};
+    const ss::StructTable tt(ss::read_headers(times, {}));
+    CB_CHECK(tt.layout("TIMES")->fields == (Fields{F(0, 4, "a", "uint4"), F(4, 8, "t", "uint8")}));
+    CB_CHECK_EQ(tt.layout("TIMES")->size, 12u);
+    CB_CHECK_EQ(tt.layout("LARGE")->size, 16u);
+    // a name is a pointer because a header says so, not because it looks like one
+    cb::fs::write_text(tmp.path() / "f" / "names.h",
+                       "DECLARE_HANDLE(HTHING);\ntypedef CHAR *NAMEP, *OTHERP;\ntypedef int (CALLBACK* CALLED)(HTHING, int);\ntypedef WORD PORT;\ntypedef PORT GATE;\n"
+                       "typedef struct tagKNOWN { HTHING h; OTHERP p; CALLED f; GATE g; } KNOWN;\ntypedef struct tagGUESS { PORT a; PODD b; } GUESS;\n"
+                       "typedef struct tagHGUESS { HODD b; } HGUESS;\n");
+    const std::vector<std::filesystem::path> named = {tmp.path() / "f"};
+    const ss::StructTable tn(ss::read_headers(named, {}));
+    CB_CHECK(tn.layout("KNOWN") != nullptr);
+    CB_CHECK(tn.layout("KNOWN")->fields == (Fields{F(0, 4, "h", "uint4"), F(4, 4, "p", "uint4"), F(8, 4, "f", "uint4"), F(12, 2, "g", "uint2")}));
+    CB_CHECK(tn.layout("GUESS") == nullptr);
+    CB_CHECK(tn.layout("HGUESS") == nullptr);
     // comments are not code
     cb::fs::write_text(tmp.path() / "d" / "comments.h",
                        "/* typedef struct tagHIDDEN { BYTE x; } HIDDEN; */\n// typedef struct tagTOO { BYTE x; } TOO;\n"

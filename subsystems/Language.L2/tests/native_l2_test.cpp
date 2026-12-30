@@ -247,6 +247,23 @@ CB_TEST("translate.native_l2.a_signed_number_read_by_place_stays_signed", [] {
     CB_CHECK(compared(Json{{"kind", "i16"}}).find("*(int2 *)((char *)&") != std::string::npos);
 });
 
+// A pointer's own segment with a place worked out from it, cast to a word: the pointer that far on. NETDI's 17:06CE lost the segment, and DS took its place.
+CB_TEST("translate.native_l2.a_place_past_a_far_pointer_keeps_its_segment", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json byte = Json{{"kind", "class"}, {"name", "xunknown1"}}, word = Json{{"kind", "i16"}};
+    const Json a3 = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a3"}}}, {"type", ptr(byte, "far")}};
+    const Json segment = Json{{"node", "Select"}, {"obj", a3}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", word}};
+    Json sum = binary("+", Json{{"node", "Cast"}, {"type", ptr(byte, "far")}, {"x", a3}}, lit(8));
+    sum["type"] = ptr(byte, "far");
+    const Json place = Json{{"node", "Call"}, {"type", ptr(Json{{"kind", "void"}}, "far")}, {"target", name("MK_FP")},
+                            {"args", Json::array({segment, Json{{"node", "Cast"}, {"type", word}, {"x", Json{{"node", "Paren"}, {"x", sum}}}}})}};
+    const Json call = Json{{"node", "Call"}, {"target", name("SETUPX_381")}, {"args", Json::array({place})}};
+    const std::string text = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", call}}}), {{"a3", ptr(byte, "far")}});
+    CB_CHECK(text.find("a3 + 8") != std::string::npos);
+    CB_CHECK(text.find("(int2)") == std::string::npos);
+});
+
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;
