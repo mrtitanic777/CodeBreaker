@@ -19,7 +19,7 @@ struct Lane {
     std::string switches;
     run::MadeBy maker;
     bool whole = false;
-    bool long_long = false;   // numbers of 8 bytes in 16-bit code: our own front end, for a 80386
+    bool long_long = false;   // numbers of 8 bytes in 16-bit code: our own front end
 };
 
 std::vector<std::string> wrong_ones(const std::vector<Lane>& lanes, std::uint32_t programs) {

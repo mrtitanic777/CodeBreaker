@@ -366,7 +366,7 @@ int compile(std::span<const std::string> args) {
 int own_tool(build::own_tools::Tool tool, const char* usage, std::span<const std::string> args) {
     const build::own_tools::Call call = build::own_tools::call_of(args);
     if (call.arguments.empty() || call.arguments[0] == "--help") throw UsageError(usage);
-    const build::x86cc::Run run = build::own_tools::run(tool, call.target, call.arguments, stdfs::current_path(), build::own_tools::variables());
+    const build::ToolOutcome run = build::own_tools::run(tool, call.target, call.arguments, stdfs::current_path(), build::own_tools::variables());
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);
     return run.exit_code;

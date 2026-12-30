@@ -78,6 +78,7 @@ int WideNumbers::in_frame(const Wide& w, Node*& first) {
 }
 
 Wide WideNumbers::multiply(const Wide& a, const Wide& b, Node*& first) {
+    if (!is_386_) return multiply_words(a, b, first);
     const int x = in_frame(a, first), y = in_frame(b, first);
     first = trees_.after(first, piece({
                                     {{0x66, 0x8B, 0x86}, x},                // mov eax,[x]
@@ -104,6 +105,7 @@ Wide WideNumbers::divide(const Wide& a, const Wide& b, bool with_sign, bool rema
         const Wide made = divide(turned(n, sign, first), turned(by, other, first), false, remainder, first);
         return turned(made, remainder ? trees_.clone(sign) : trees_.make(Op::Xor, Type::U32, trees_.clone(sign), trees_.clone(other)), first);
     }
+    if (!is_386_) return divide_bits(a, b, remainder, first);
     const int x = in_frame(a, first), y = in_frame(b, first);
     first = trees_.after(first, piece({
                                     {{0x66, 0x8B, 0x8E}, y, 4},             // mov ecx,[y+4]
@@ -167,6 +169,10 @@ Wide WideNumbers::shift(Op op, const Wide& a, bool with_sign, Node* by, Node*& f
     Node* const at = f_.make(Op::LocalAddress, Type::U16);
     at->local = n;
     first = trees_.after(first, trees_.store(at, Type::U16, by));
+    if (!is_386_) {
+        shift_bits(op, x, n, with_sign, first);
+        return halves(x);
+    }
     // (the processor shifts by the count's low 5 bits: 32 more is one half in the place of the other)
     first = trees_.after(first, op == Op::Shl ? piece({
                                                     {{0x8B, 0x8E}, n},                      // mov cx,[n]

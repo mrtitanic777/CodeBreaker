@@ -20,14 +20,14 @@
 #include <vector>
 
 #include "build/memory_files.hpp"
-#include "build/owide/run.hpp"
+#include "build/tool_run.hpp"
 #include "build/x86cc/l2body.hpp"
 
 namespace cb::build::x86cc {
 
-enum class Target { i86, i386 };
+using Target = Processor;
 
-using Run = owide::Run;   // exit_code, out (the program's stdout) and err (its stderr)
+using Run = ToolOutcome;   // exit_code, out (the program's stdout) and err (its stderr)
 
 bool available();
 // What the compilers built into this program are made of (a hash of build/x86cc: identity.cmake): part of a cached compile's key, in place of

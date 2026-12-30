@@ -305,16 +305,16 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
     return linked.image;
 }
 
-std::string missing_functions(const Built& b) {
+std::string missing_parts(const Built& b) {
     std::vector<std::string> out;
     for (const auto& [name, why] : b.rejected) out.push_back(name + " (its C does not compile: " + why + ")");
     for (const std::string& name : b.absent) out.push_back(name + " (called, and nothing here is that function)");
     for (const std::string& name : b.undefined) out.push_back(name + " (in none of the objects)");
-    if (out.empty()) return {};
+    if (out.empty()) return b.data_error.empty() ? std::string() : "its data is missing: " + b.data_error;
     std::string text = std::format("{} of its functions are missing: {}", out.size(), text::join(out, "; "));
+    // (without the data the original's instructions, which name places in it, cannot take the place of a refused function either)
+    if (!b.data_error.empty()) return text + "; its data is missing, and the original's instructions cannot be used: " + b.data_error;
     if (b.rejected.empty()) return text;
-    // (why the original's instructions could not take the place of a refused one)
-    if (!b.data_error.empty()) return text + "; the original's instructions cannot be used: " + b.data_error;
     for (const auto& [name, why] : b.assembly_refused) text += "; the instructions of " + name + " cannot be used: " + why;
     return text;
 }

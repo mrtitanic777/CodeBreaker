@@ -18,11 +18,11 @@
 #include <vector>
 
 #include "build/memory_files.hpp"
-#include "build/owide/run.hpp"
+#include "build/tool_run.hpp"
 
 namespace cb::build::x86link {
 
-using Run = owide::Run;   // exit_code, out (wlink.exe's stdout) and err (its stderr)
+using Run = ToolOutcome;   // exit_code, out (wlink.exe's stdout) and err (its stderr)
 
 bool available();
 

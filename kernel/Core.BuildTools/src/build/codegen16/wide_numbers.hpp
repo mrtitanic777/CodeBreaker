@@ -1,5 +1,6 @@
 // Numbers of 8 bytes in 16-bit code, as two halves of 4 bytes. Microsoft C 8 has none of them; C that was made from machine code has, for what `mul`
-// gives and `div` takes. To multiply, to divide and to shift by a variable takes a 80386.
+// gives and `div` takes. They are multiplied, divided and shifted by a variable with
+// 32-bit instructions where the processor has them, else a word or a bit at a time (wide_numbers_8086.cpp).
 #pragma once
 
 #include <cstdint>
@@ -22,7 +23,7 @@ struct Wide {
 class WideNumbers {
 public:
     // `number`: a floating number of 10 bytes.
-    WideNumbers(Function& f, TreeBuilder& trees, std::function<Node*(double)> number) : f_(f), trees_(trees), number_(std::move(number)) {}
+    WideNumbers(Function& f, TreeBuilder& trees, bool is_386, std::function<Node*(double)> number) : f_(f), trees_(trees), is_386_(is_386), number_(std::move(number)) {}
 
     Wide constant(std::uint64_t value) const;
     // A number of 4 bytes and less made wide, with its sign or without.
@@ -70,9 +71,13 @@ private:
     Node* number(std::uint32_t value) const { return f_.constant(Type::U32, static_cast<std::int32_t>(value)); }
     Wide turned(const Wide& a, Node* sign, Node*& first);
     Node* sign_of(const Wide& a);
+    Wide multiply_words(const Wide& a, const Wide& b, Node*& first);
+    Wide divide_bits(const Wide& a, const Wide& b, bool remainder, Node*& first);
+    void shift_bits(Op op, int x, int n, bool with_sign, Node*& first);
 
     Function& f_;
     TreeBuilder& trees_;
+    bool is_386_;
     std::function<Node*(double)> number_;
 };
 

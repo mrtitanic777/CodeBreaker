@@ -162,7 +162,7 @@ CB_TEST("front_run.numbers_of_8_bytes_in_16_bit_code", [] {
                      "void put(void) { int i; for (i = 0; i < 64; i += 16) results[where++] = (unsigned)(r >> i); }\n"
                      "void all(int n) {\n" + lines + "}\n" + std::format("void _far start(void) {{\n    int n;\n    _asm fninit\n    where = 0;\n    for (n = 0; n < {}; ++n) all(n);\n}}\n", kValues.size());
     // (fninit: 64 bits of precision, as a program has from its start-up code; the emulator begins with 24)
-    for (const char* switches : {"/AM /G3 /Ox", "/AMw /Gz /Gs /G3 /Os /Oh", "/AL /G3 /Os", "/AS /G3 /Od"}) {
+    for (const char* switches : {"/AM /G3 /Ox", "/AMw /Gz /Gs /G3 /Os /Oh", "/AL /G3 /Os", "/AS /G3 /Od", "/AM /G0 /Ox", "/AMw /Gz /Gs /G2 /Os /Oh", "/AL /G2 /Os", "/AS /G0 /Od"}) {
         const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         int wrong = 0;

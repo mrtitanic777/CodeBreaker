@@ -1261,10 +1261,6 @@ private:
         Node* const lower = put_at(at, Type16::U32, w.low, is_volatile_place);
         return trees_.after(first, w.high->op == Op::Constant ? make(Op::Comma, Type16::U32, lower, upper) : make(Op::Comma, Type16::U32, upper, lower));
     }
-    void needs_80386() const {
-        if (target_.processor < 3) throw NotTaken("a number of 8 bytes multiplied, divided or shifted without a 80386");
-    }
-
     // The number as two halves, each of which may be asked for again; `first` gets what is to be done before. What is no number of 8 bytes is made one.
     Wide wide(const Expression* e, Node*& first) {
         if (!is_wide(e)) {
@@ -1331,7 +1327,6 @@ private:
     }
     Wide wide_shifted(BinaryOperator op, const Wide& a, bool with_sign, const Expression* by, Node*& first) {
         Node* const count = cast(narrow(by), Type16::U16);
-        if (count->op != Op::Constant) needs_80386();
         return wides_.shift(binary_of(op), a, with_sign, count, first);
     }
     Wide wide_made(BinaryOperator op, const Wide& a, const Wide& b, bool with_sign, Node*& first) {
@@ -1339,8 +1334,8 @@ private:
         case BinaryOperator::Add: return wides_.add(a, b, first);
         case BinaryOperator::Subtract: return wides_.subtract(a, b, first);
         case BinaryOperator::And: case BinaryOperator::Or: case BinaryOperator::Xor: return wides_.bits(binary_of(op), a, b);
-        case BinaryOperator::Multiply: needs_80386(); return wides_.multiply(a, b, first);
-        case BinaryOperator::Divide: case BinaryOperator::Remainder: needs_80386(); return wides_.divide(a, b, with_sign, op == BinaryOperator::Remainder, first);
+        case BinaryOperator::Multiply: return wides_.multiply(a, b, first);
+        case BinaryOperator::Divide: case BinaryOperator::Remainder: return wides_.divide(a, b, with_sign, op == BinaryOperator::Remainder, first);
         default: throw NotTaken("an operator of another kind");
         }
     }
@@ -2515,7 +2510,7 @@ private:
     Lowered out_;
     Function& f_;
     codegen16::TreeBuilder trees_{f_};
-    WideNumbers wides_{f_, trees_, [this](double v) { return float_number(Type16::F80, v); }};
+    WideNumbers wides_{f_, trees_, target_.processor >= 3, [this](double v) { return float_number(Type16::F80, v); }};
     Type16 result_ = Type16::Void;
     Given given_ = Given::Plainly;                  // how a record or a floating value is given back ...
     int result_size_ = 0;                           // ... a record's size
