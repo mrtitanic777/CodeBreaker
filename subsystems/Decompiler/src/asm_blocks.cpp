@@ -208,7 +208,7 @@ std::optional<std::string> inline_line(const Instruction& i, const Frame& frame,
     const std::string ops = inline_asm::operands_text(i);
     std::string prefix;
     if ((i.prefix[0] == 0xF2 || i.prefix[0] == 0xF3) && inline_asm::is_string_op(mn)) prefix = i.prefix[0] == 0xF3 ? "rep " : "repne ";
-    return name_frame_places(std::format("{}{}{}", prefix, mn, ops.empty() ? std::string() : " " + ops), frame);
+    return name_frame_places(std::format("{}{}{}", prefix, inline_asm::written_mnemonic(i), ops.empty() ? std::string() : " " + ops), frame);
 }
 
 std::vector<std::string> place(Json& doc, ByteView code, std::uint32_t start, std::uint32_t end, const FixupSites& fixups,
