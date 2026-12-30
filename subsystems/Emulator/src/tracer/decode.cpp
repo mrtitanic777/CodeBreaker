@@ -76,9 +76,9 @@ static bool starts(const char *s, const char *prefix) {
 }
 
 // What the pushes before a call come to: all of them, those that save a register if a function begins `entry` bytes before the return address, and that (0: no
-// function can).
+// function can). `before`: what the function had put on the stack before them, its room for variables and the pushes above it.
 struct Pushes {
-    int64_t all = 0, saved = 0;
+    int64_t all = 0, saved = 0, before = 0;
     uint64_t entry = 0;
 };
 static Pushes callee_pops_at(const uint8_t *before, uint64_t ret);
@@ -138,7 +138,7 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     const Pushes p = it->second;
     if (known.size() > 20000)
         known.clear();
-    const int64_t given = p.saved && entered(r, ret - p.entry, p.all) ? p.all - p.saved : p.all;
+    const int64_t given = p.saved && entered(r, ret - p.entry, p.all + p.before) ? p.all - p.saved : p.all;
     if (given > 64 || (removes_none && caller_removes(r, ret, given)))
         return 0;
     return given;
@@ -159,10 +159,18 @@ static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
         }
         Pushes out;
         size_t entry = got;                    // where the function may begin (`entered` says)
+        size_t first = 0;                      // the first instruction behind its room for variables
         for (size_t k = got - 1; k-- > 0;) {
             const char *mn = insn[k].mnemonic;
             if (strcmp(mn, "push") == 0) {
-                out.all += 4;
+                (first == 0 ? out.all : out.before) += 4;
+                continue;
+            }
+            // (push ebp / mov ebp,esp / sub esp,0Ch / push ebx: the function begins above its room)
+            if (first == 0 && !strcmp(mn, "sub") && starts(insn[k].op_str, "esp, 0x")) {
+                first = k + 1;
+                out.before += strtoll(insn[k].op_str + 5, nullptr, 0);
+                entry = first;
                 continue;
             }
             if (!strcmp(mn, "ret") || !strcmp(mn, "int3") || !strcmp(mn, "call") || !strcmp(mn, "pop") || !strcmp(mn, "leave") ||
@@ -182,7 +190,7 @@ static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
                     continue;
                 if (!push)
                     own[r] = own[r] || (strcmp(insn[k].mnemonic, "cmp") != 0 && strcmp(insn[k].mnemonic, "test") != 0);
-                else if (!own[r])
+                else if (!own[r] && k >= first)
                     out.saved += 4;
             }
         }
