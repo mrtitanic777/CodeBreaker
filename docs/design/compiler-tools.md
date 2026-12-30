@@ -13,7 +13,7 @@ This page says what each one is, where its source came from, how it is checked, 
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
 | x86masm | Assemble files as OpenWatcom's `wasm` does | The same objects as `wasm.exe` for 5,535 files that builds wrote | Used only with `CB_OWN_FRONT=1` |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
-| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
+| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
@@ -48,7 +48,7 @@ codebreaker compile SOURCE.c [--target i86|i386]
 codebreaker link <wlink's arguments>
 ```
 
-`codebreaker cl`, `link`, `lib` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
+`codebreaker cl`, `link`, `lib`, `implib` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
 programs instead.

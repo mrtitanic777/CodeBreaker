@@ -21,7 +21,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 constexpr std::array<std::string_view, 9> kVerbs = {"convert", "inspect", "extract", "build", "check", "compare", "corpus", "lookup", "xbox"};
-constexpr std::array<std::string_view, 22> kKept = {"open", "list", "processors", "drivers", "namespace", "version", "update", "settings", "cache", "regress", "serve", "mcp", "report", "app", "disassemble", "assemble", "compile", "link", "cl", "lib", "rc", "translate"};   // ("disassemble" .. "rc": the front door of each role, app/role_commands; "translate": the translator's own commands, conform first)
+constexpr std::array<std::string_view, 23> kKept = {"open", "list", "processors", "drivers", "namespace", "version", "update", "settings", "cache", "regress", "serve", "mcp", "report", "app", "disassemble", "assemble", "compile", "link", "cl", "lib", "implib", "rc", "translate"};   // ("disassemble" .. "rc": the front door of each role, app/role_commands; "translate": the translator's own commands, conform first)
 
 // The modes: verb, flag (or word), the older command, the kind of input that picks it (when rows share a flag).
 // clang-format off

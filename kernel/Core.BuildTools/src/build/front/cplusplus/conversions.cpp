@@ -80,6 +80,7 @@ int Semantics::compare(const Way& a, const Way& b) {
     }
     if (a.to_void != b.to_void) return a.to_void ? 1 : -1;
     if (a.steps != b.steps) return worse(a.steps, b.steps);
+    if (a.makes_far != b.makes_far) return a.makes_far ? 1 : -1;
     return worse(a.adds_qualifiers ? 1 : 0, b.adds_qualifiers ? 1 : 0);
 }
 

@@ -922,6 +922,48 @@ static unsigned WritePEResources(Link& link,  pe_exe_header *pehdr, pe_object *o
     return( object->physical_size );
 }
 
+/* CodeBreaker: the records of the functions that are in the program, as LINK 2.0 has them there: by address, each function's once (of a COMDAT the
+   first that came). A program without them has no such table. */
+static void MakeFrameTable(Link& link)
+{
+    for( const FrameOfFunction &f : link.FramesTold ) {
+        const segdata   *seg = f.sym != nullptr ? f.sym->p.seg : f.seg;
+        unsigned_32     begin;
+        unsigned_32     into;
+
+        if( f.sym != nullptr
+          && ( ( f.sym->info & SYM_DEFINED ) == 0
+            || IS_SYM_IMPORTED( f.sym ) ) )
+            continue;
+        if( seg == nullptr
+          || seg->isdead )
+            continue;
+        const seg_leader *leader = seg->u.leader;
+        if( leader == nullptr
+          || leader->group == nullptr )
+            continue;
+        if( f.sym != nullptr ) {
+            begin = FindLinearAddr(link,  &f.sym->addr );
+        } else {
+            begin = leader->group->linear + SEG_GROUP_DELTA( leader ) + seg->a.delta + f.off;
+        }
+        FrameRecord record = f.record;
+        memcpy( &into, record.data(), sizeof( into ) );
+        begin += into;
+        memcpy( record.data(), &begin, sizeof( begin ) );
+        link.FrameTable.push_back( record );
+    }
+    const auto place = []( const FrameRecord &r ) {
+        unsigned_32 at;
+
+        memcpy( &at, r.data(), sizeof( at ) );
+        return( at );
+    };
+    std::ranges::stable_sort( link.FrameTable, {}, place );
+    const auto again = std::ranges::unique( link.FrameTable, {}, place );
+    link.FrameTable.erase( again.begin(), again.end() );
+}
+
 static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symfilename,
                 unsigned file_align, unsigned time_stamp, pe_dir_entry *entry )
 /***********************************************************************************/
@@ -930,8 +972,9 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
     unsigned        size;
 
     if( symfilename == nullptr ) {
-        /* two entries */
-        size = 2 * sizeof( debug_directory );
+        MakeFrameTable(link);
+        /* two entries, or three */
+        size = ( link.FrameTable.empty() ? 2 : 3 ) * sizeof( debug_directory );
     } else {
         /* one entry */
         size = sizeof( debug_directory );
@@ -952,6 +995,15 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
     dir.data_seek = object->physical_offset + object->physical_size;
     WriteLoad(link,  &dir, sizeof( debug_directory ) );
 
+    const unsigned_32 frames_size = static_cast<unsigned_32>( link.FrameTable.size() * sizeof( FrameRecord ) );
+    if( frames_size != 0 ) {
+        /* write debug dir entry for DEBUG_TYPE_FPO */
+        dir.debug_type = DEBUG_TYPE_FPO;
+        dir.debug_size = frames_size;
+        dir.data_seek += sizeof( debug_misc_dbgdata );
+        WriteLoad(link,  &dir, sizeof( debug_directory ) );
+    }
+
     /* remember current file offset of this directory entry for later use */
     link.CVDebugDirEntryPos = PosLoad(link);
 
@@ -964,7 +1016,7 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
         dir.debug_type = DEBUG_TYPE_CODEVIEW;
         dir.debug_size = link.CVSize;
         dir.data_rva = 0;
-        dir.data_seek = object->physical_offset + object->physical_size + sizeof( debug_misc_dbgdata );
+        dir.data_seek = object->physical_offset + object->physical_size + sizeof( debug_misc_dbgdata ) + frames_size;
         WriteLoad(link,  &dir, sizeof( debug_directory ) );
     }
 

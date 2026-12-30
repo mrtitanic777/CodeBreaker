@@ -16,7 +16,7 @@ namespace {
 constexpr std::uint32_t kHeader = 20, kSectionHeader = 40, kRelocation = 10, kLine = 6;
 
 // The marks of a section.
-constexpr std::uint32_t kCode = 0x20, kInitialized = 0x40, kUninitialized = 0x80, kInfo = 0x200, kRemove = 0x800, kComdat = 0x1000, kMoreRelocations = 0x01000000, kDiscardable = 0x02000000,
+constexpr std::uint32_t kNoPadding = 0x08, kCode = 0x20, kInitialized = 0x40, kUninitialized = 0x80, kInfo = 0x200, kRemove = 0x800, kComdat = 0x1000, kMoreRelocations = 0x01000000, kDiscardable = 0x02000000,
                         kExecute = 0x20000000, kRead = 0x40000000, kWrite = 0x80000000;
 
 constexpr std::uint8_t kClassExternal = 2, kClassStatic = 3, kClassFunction = 101, kClassFile = 103, kClassWeak = 105;
@@ -109,7 +109,7 @@ private:
         case Kind::Data: m = kInitialized | kRead | kWrite; break;
         case Kind::Constants: m = kInitialized | kRead; break;
         case Kind::Zero: m = kUninitialized | kRead | kWrite; break;
-        case Kind::Debug: m = kInitialized | kRead | kDiscardable; break;
+        case Kind::Debug: m = kInitialized | kRead | kDiscardable | kNoPadding; break;
         case Kind::Directives: return kInfo | kRemove | 0x00100000;
         }
         if (s.is_common) m |= kComdat;
@@ -293,6 +293,7 @@ private:
             case Kind::Relative32: type = 0x14; break;
             case Kind::SectionIndex: type = 10; break;
             case Kind::SectionOffset: type = 11; break;
+            case Kind::Image32: type = 7; break;
             default: throw std::logic_error("a place of 16 bits in an object file of 32");
             }
             out_.dword(r.at);

@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "build/codegen16/codegen16.hpp"
+#include "build/codegen32/codegen32.hpp"
+#include "build/codegen32/whole.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "core/testing.hpp"
@@ -21,7 +23,7 @@ struct Done {
     std::map<std::string, Bytes> written;
 };
 
-Done run(const std::vector<std::string>& arguments, const std::map<std::string, std::string>& files, Machine machine = Machine::Bits16) {
+Done run(const std::vector<std::string>& arguments, const std::map<std::string, std::string>& files, Machine machine = Machine::Bits16, bool with_code_of_32 = false) {
     Done done;
     Host host;
     host.read = [&](const std::string& path) -> std::optional<std::string> {
@@ -38,6 +40,12 @@ Done run(const std::vector<std::string>& arguments, const std::map<std::string, 
         r.why = "not here";
         return r;
     };
+    if (with_code_of_32) {
+        namespace codegen32 = cb::build::codegen32;
+        host.generators_32.optimizing = [](cb::build::codegen16::Function& f) { return codegen32::generate(f); };
+        host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
+        host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
+    }
     host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     const Compiled made = compile(CommandLine::parse(arguments, machine, host.read), host);
     done.exit_code = made.exit_code;
@@ -571,7 +579,7 @@ CB_TEST("front_compile.what_a_debugger_is_told_in_an_omf_file_of_32_bits", [] {
 // What changes the code and is not known is refused, not passed over.
 CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     const auto source = [](const std::string& text) { return std::map<std::string, std::string>{{"a.c", text}, {"a.cpp", text}}; };
-    for (const char* o : {"/Gh", "/NDX", "/Zr", "/Zc", "/Oq", "/Ashd", "/H8", "/vmg"}) {
+    for (const char* o : {"/Gh", "/NDX", "/Zr", "/Zc", "/Oq", "/Ashd", "/H8"}) {
         const Done d = run({"/c", o, "a.c"}, source("int a = 1;\n"));
         CB_CHECK_EQ(d.exit_code, 2);
         CB_CHECK(d.written.empty());
@@ -579,7 +587,7 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     }
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(on)\nint a = 1;\n")).exit_code, 2);
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(off)\n#pragma page(1)\nint a = 1;\n")).out, "a.c\n");
-    CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(on)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
+    CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(perhaps)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma nothing_known(1)\nint a = 1;\n")).out, "a.c\na.c(1) : warning C4068: unknown pragma\n");
     // a rule of how a function is called that is not understood
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);
@@ -597,6 +605,127 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
     CB_CHECK(run({"/c", "/Foq.obj", "a.c", "b.c"}, {{"a.c", ""}, {"b.c", ""}}).out.find("D2036") != std::string::npos);
     CB_CHECK(run({"/EP", "/u", "/DQ", "a.c"}, {{"a.c", "_MSC_VER Q __LINE__"}}).out.find("_MSC_VER 1 1") != std::string::npos);
     CB_CHECK(run({"/EP", "/u", "/MT", "/D", "Q", "a.cpp"}, {{"a.cpp", "_MT Q __cplusplus"}}).out.find("_MT 1 1") != std::string::npos);
+});
+
+// A program for a debugger is the same program: with 32 bits /Zd and /Z7 change no byte of the code, whichever generator makes it.
+CB_TEST("front_compile.debug_information_changes_no_code", [] {
+    const char* const source =
+        "int g(int); int h(int *);\n"
+        "int sum(int *p, int n) {\n    int s = 0, i;\n    for (i = 0; i < n; i++)\n        s += p[i];\n    return s;\n}\n"
+        "int two(int a, int b) {\n    int x = g(a), y;\n    h(&y);\n    if (x > b)\n        x = g(x) * y;\n    return x + y;\n}\n"
+        "int big(int a) {\n    char buf[5000];\n    int k = g(a);\n    h((int *)buf);\n    return buf[k];\n}\n"
+        "double real(double d, float e) {\n    double t = d * e;\n    g(1);\n    return t + d;\n}\n";
+    struct Text {
+        std::string code;
+        std::size_t lines = 0;
+    };
+    const auto made = [&](const char* optimized, const char* told) {
+        const Bytes b = run({"/c", optimized, told, "a.c"}, {{"a.c", source}}, Machine::Bits32, true).written.at("a.obj");
+        const auto number = [&](std::size_t at, int size) {
+            std::size_t v = 0;
+            while (size-- > 0) v = v << 8 | b.at(at + static_cast<std::size_t>(size));
+            return v;
+        };
+        std::vector<Text> all;
+        for (std::size_t i = 0; i < number(2, 2); ++i) {
+            const std::size_t s = 20 + 40 * i, size = number(s + 16, 4), at = number(s + 20, 4);
+            if (std::string(b.begin() + static_cast<std::ptrdiff_t>(s), b.begin() + static_cast<std::ptrdiff_t>(s + 5)) != ".text" || size == 0) continue;
+            all.push_back({std::string(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size)), number(s + 34, 2)});
+        }
+        return all;
+    };
+    for (const char* o : {"/O1", "/O2", "/Ox", "/Od"}) {
+        const std::vector<Text> plain = made(o, "/W3");
+        CB_CHECK(!plain.empty());
+        for (const char* told : {"/Zd", "/Z7"}) {
+            const std::vector<Text> with = made(o, told);
+            CB_CHECK_EQ(with.size(), plain.size());
+            for (std::size_t i = 0; i < std::min(with.size(), plain.size()); ++i) CB_CHECK(with[i].code == plain[i].code && with[i].lines >= 4);      // (the function, and more than one of its lines)
+        }
+        for (const Text& t : plain) CB_CHECK_EQ(t.lines, 0u);
+    }
+});
+
+// .debug$F: one record for each function that has no EBP as its frame, and for each part of a __try that the library calls. (The numbers of the
+// functions whose code is Microsoft's own are those of Visual C++ 2.0.)
+CB_TEST("front_compile.frames_without_ebp_are_told", [] {
+    const char* const source =
+        "int g(int); int h(int *);\n"
+        "int one(int a) { return a + 1; }\n"
+        "int __stdcall two(int a, char b) { return g(a) + b; }\n"
+        "int __fastcall three(int a, int b, int c) { return g(a) + g(b) * c; }\n"
+        "int four(int a) { int b[3000]; h(b); return b[a]; }\n"
+        "int five(int a) { int x[4]; int i; for (i = 0; i < 4; i++) x[i] = g(a + i); return x[a & 3]; }\n"
+        "int six(int a) { __try { a = g(a); } __except (1) { a = 0; } return a; }\n"
+        "int seven(int a) { __try { a = g(a); } __finally { g(1); } return a; }\n";
+    struct Record {
+        std::size_t begin, size, locals, parameters, prolog, flags;
+        bool operator==(const Record&) const = default;
+    };
+    const auto records = [&](std::vector<std::string> switches, std::size_t* sections) {
+        switches.insert(switches.end(), {"/c", "/w", "a.c"});
+        const Bytes b = run(switches, {{"a.c", source}}, Machine::Bits32, true).written.at("a.obj");
+        const auto number = [&](std::size_t at, int size) {
+            std::size_t v = 0;
+            while (size-- > 0) v = v << 8 | b.at(at + static_cast<std::size_t>(size));
+            return v;
+        };
+        std::vector<Record> all;
+        *sections = 0;
+        for (std::size_t i = 0; i < number(2, 2); ++i) {
+            const std::size_t s = 20 + 40 * i, size = number(s + 16, 4), at = number(s + 20, 4), references = number(s + 24, 4);
+            if (std::string(b.begin() + static_cast<std::ptrdiff_t>(s), b.begin() + static_cast<std::ptrdiff_t>(s + 8)) != ".debug$F") continue;
+            ++*sections;
+            CB_CHECK_EQ(number(s + 32, 2), size / 16);
+            for (std::size_t r = 0; r * 16 < size; ++r) {
+                CB_CHECK_EQ(number(references + 10 * r, 4), r * 16);
+                CB_CHECK_EQ(number(references + 10 * r + 8, 2), 7u);       // (from where the program begins in memory)
+                const std::size_t p = at + 16 * r;
+                all.push_back({number(p, 4), number(p + 4, 4), number(p + 8, 4), number(p + 12, 2), number(p + 14, 1), number(p + 15, 1)});
+            }
+        }
+        return all;
+    };
+    std::size_t sections = 0;
+    const std::vector<Record> fast = records({"/O2"}, &sections);
+    CB_CHECK_EQ(sections, 7u);      // (each function is a common section, and its records go with it)
+    CB_CHECK_EQ(fast.size(), 7u);
+    CB_CHECK(fast.at(0) == (Record{0, 6, 0, 1, 0, 0}));
+    CB_CHECK(fast.at(1) == (Record{0, 0x17, 0, 2, 0, 0}));
+    CB_CHECK(fast.at(2) == (Record{0, 0x24, 0, 1, 2, 2}));
+    CB_CHECK(fast.at(3) == (Record{0, 0x29, 3000, 1, 10, 0}));
+    CB_CHECK(fast.at(4) == (Record{0, 0x2E, 4, 1, 5, 2}));
+    for (const std::size_t part : {5, 6}) CB_CHECK(fast.at(part).begin > 0 && fast.at(part).size > 0 && fast.at(part).flags == 8);
+    // One section for all without /Gy, and a function's size with what fills it up.
+    const std::vector<Record> together = records({"/Ox"}, &sections);
+    CB_CHECK_EQ(sections, 1u);
+    CB_CHECK_EQ(together.size(), 7u);
+    CB_CHECK(together.at(0) == (Record{0, 0x10, 0, 1, 0, 0}));
+    // With EBP there are only the parts of __try.
+    CB_CHECK_EQ(records({"/Od"}, &sections).size(), 2u);
+    CB_CHECK_EQ(records({"/O2", "/Oy-"}, &sections).size(), 2u);
+});
+
+// (measured with Visual C++ 1.10, 2.0, 2.1 and 4.0)
+CB_TEST("front_compile.version_of_visual_c", [] {
+    const auto said = [](std::vector<std::string> switches, const char* text) {
+        switches.insert(switches.end(), {"/EP", "a.cpp"});
+        return run(switches, {{"a.cpp", text}}, Machine::Bits32).out;
+    };
+    const char* const names = "=_MSC_VER _INTEGRAL_MAX_BITS _CPPUNWIND _CPPRTTI=";
+    CB_CHECK(said({}, names).find("=900 64 _CPPUNWIND _CPPRTTI=") != std::string::npos);
+    CB_CHECK(said({"/GX", "/GR", "/vc40"}, names).find("=1000 64 1 1=") != std::string::npos);
+    for (const char* s : {"/vc20", "/vc21"}) {
+        const std::string out = said({s, "/GX", "/GR"}, names);
+        CB_CHECK(out.find("=900 64 1 _CPPRTTI=") != std::string::npos);
+        CB_CHECK(out.find("D4002 : ignoring unknown option '/GR'") != std::string::npos && out.find("'/GX'") == std::string::npos);
+    }
+    const std::string first = said({"/vc11", "/GX"}, names);
+    CB_CHECK(first.find("=800 _INTEGRAL_MAX_BITS _CPPUNWIND _CPPRTTI=") != std::string::npos && first.find("ignoring unknown option '/GX'") != std::string::npos);
+    for (const char* s : {"/vc", "/vc15", "/vc50", "/vc4.0"}) CB_CHECK_EQ(run({"/Zs", s, "a.c"}, {{"a.c", "int a;"}}, Machine::Bits32).exit_code, 2);
+    for (const auto& [s, code] : {std::pair{"/vc11", 2}, {"/vc20", 0}, {"/vc40", 0}}) CB_CHECK_EQ(run({"/Zs", s, "a.c"}, {{"a.c", "__int64 a;"}}, Machine::Bits32).exit_code, code);
+    CB_CHECK_EQ(run({"/Zs", "/vc11", "/NF", "a.c"}, {{"a.c", "__int64 a;"}}, Machine::Bits32).exit_code, 0);
+    CB_CHECK_EQ(run({"/Zs", "/vc20", "a.c"}, {{"a.c", "int a;"}}, Machine::Bits16).exit_code, 2);
 });
 
 CB_TEST("front_compile.what_asks_for_optimization", [] {

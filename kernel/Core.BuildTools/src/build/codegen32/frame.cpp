@@ -1,6 +1,7 @@
 #include "build/codegen32/frame.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -39,6 +40,7 @@ int lay_out(Unit& u) {
     int size = 0;
     for (const std::size_t i : in_order(u)) {
         Slot& s = u.slots[i];
+        s.has_room = true;
         s.offset = size;
         size += (s.size + 3) & ~3;
     }
@@ -75,6 +77,7 @@ void add_entry_and_exit(Unit& u) {
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
     u.framed = (written & bit(EBP)) == 0 && wants_frame(u);
+    for (const Reg r : kKept) u.saved |= static_cast<RegSet>(written & bit(r));
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
         Ins i;
@@ -84,6 +87,9 @@ void add_entry_and_exit(Unit& u) {
         code.push_back(i);
     };
     u.entry = room;
+    const auto tell = [&](std::size_t from, Ins::Told::Way way) {
+        for (std::size_t i = from; i < code.size(); ++i) code[i].told.way = way;
+    };
     if (u.framed) {
         u.entry += 4;
         put(Mop::Push, in(EBP));
@@ -96,7 +102,9 @@ void add_entry_and_exit(Unit& u) {
             put(Mop::Push, in(r));
             u.entry += 4;
         }
+    tell(0, Ins::Told::Way::In);
     for (const Ins& i : u.code) {
+        const std::size_t before = code.size();
         if (i.op == Mop::Return) {
             for (std::size_t k = kKept.size(); k-- > 0;)
                 if (written & bit(kKept[k])) put(Mop::Pop, in(kKept[k]));
@@ -105,6 +113,10 @@ void add_entry_and_exit(Unit& u) {
             if (u.framed) put(Mop::Pop, in(EBP));
         }
         code.push_back(i);
+        if (i.op == Mop::Return) {
+            tell(before, Ins::Told::Way::Out);
+            tell_line(code, before, i.told.line);
+        }
     }
     u.code = std::move(code);
 }
@@ -112,6 +124,7 @@ void add_entry_and_exit(Unit& u) {
 int place_from_ebp(Unit& u, int above) {
     for (const std::size_t i : in_order(u)) {
         Slot& s = u.slots[i];
+        s.has_room = true;
         above += (s.size + 3) & ~3;
         s.offset = -above;
     }
@@ -123,8 +136,43 @@ int place_from_ebp(Unit& u, int above) {
     return above;
 }
 
+std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count) {
+    using Home = codegen16::MachineCode::Home;
+    const auto of_slot = [&](std::size_t i) -> Home {
+        const Slot& s = u.slots[i];
+        if ((!s.parameter && !s.has_room && !s.is_fixed)) return {};
+        return {Home::Kind::Frame, s.parameter ? (u.framed ? 8 : 4) + s.offset : s.offset - u.room};
+    };
+    std::vector<Home> homes(count);
+    std::vector<bool> is_known(count, false);
+    for (const Unit::Kept& k : u.kept) {
+        const auto v = static_cast<std::size_t>(k.variable);
+        if (v >= count) continue;
+        Home now;
+        if (k.reg != kNoReg) now = {Home::Kind::Register, static_cast<std::int32_t>(k.reg)};
+        else if (k.slot >= 0) now = of_slot(static_cast<std::size_t>(k.slot));
+        homes[v] = is_known[v] && homes[v] != now ? Home{} : now;      // (in several places: none is told)
+        is_known[v] = true;
+    }
+    for (std::size_t v = 0; v < count; ++v)
+        if (!is_known[v]) homes[v] = of_slot(v);
+    return homes;
+}
+
+std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u) {
+    if (u.framed) return std::nullopt;
+    codegen16::MachineCode::NoFrame stack;
+    stack.room = u.room;
+    for (const Slot& s : u.slots)
+        if (s.parameter) stack.parameters = std::max(stack.parameters, s.offset + ((s.size + 3) & ~3));
+    stack.saved = std::popcount(static_cast<unsigned>(u.saved));
+    stack.saves_ebp = (u.saved & bit(EBP)) != 0;
+    return stack;
+}
+
 void place_operands(Unit& u) {
     const int room = lay_out(u);
+    u.room = room;
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
     int depth = 0;      // the bytes between ESP and the return address
     bool known = true, framed = false;

@@ -87,7 +87,9 @@ CB_TEST("front_lower_whole.a_function_with_exceptions_has_variables_in_registers
     for (const char* how : {"/O2", "/O1", "/Ox"}) {
         const Made m = made_of(loop, {how});
         CB_CHECK(!m.code().empty());
-        CB_CHECK(m.code().size() + 20 < made_of(loop, {"/Od"}).code().size());
+        auto itself = m.code();
+        while (!itself.empty() && itself.back() == 0x90) itself = itself.first(itself.size() - 1);     // (/Ox fills a function up to 16 bytes, /Od does not)
+        CB_CHECK(itself.size() + 20 < made_of(loop, {"/Od"}).code().size());
         CB_CHECK(m.holds({0xC9, 0xC3}));
         // what a handler reads is in memory when the call may raise something
         CB_CHECK(made_of("extern int g(int); int f(void) { int last = 5; __try { g(1); last = 6; g(2); last = 7; } __except (1) { return last; } return 0; }", {how}).holds({6, 0, 0, 0}));

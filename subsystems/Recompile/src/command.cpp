@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "decompile/vmx128.hpp"
 #include "formats/x360_module_image.hpp"
@@ -402,6 +403,26 @@ int recompile(std::span<const std::string> args, const Environment& environment)
         cb::err("{}\n", e.what());
         return 2;
     }
+}
+
+x360project::BuildResult build_project(const stdfs::path& folder, const Environment& environment, const x360project::OnLine& on_line) {
+    x360project::BuildResult cannot;
+    cannot.no_tools = true;
+    if (!sys::kWindows) {
+        cannot.why = "An Xbox 360 game is built on Windows.";
+        return cannot;
+    }
+    const cb::config::Config& config = environment.config;
+    if (const auto problem = x360project::runtime_problem(x360project::choose_runtime(config.path("xbox360_runtime"), config.checkout_root()))) {
+        cannot.why = *problem;
+        return cannot;
+    }
+    for (const stdfs::directory_entry& entry : stdfs::directory_iterator(folder)) {
+        const std::string file = fs::to_text(entry.path().filename());
+        if (!file.starts_with("Build-") || !file.ends_with(".bat")) continue;
+        return x360project::build(folder, file.substr(6, file.size() - 10), static_cast<unsigned>(parallel::workers()), on_line);
+    }
+    throw Error("no Build- script in " + fs::to_text(folder));
 }
 
 int recompile_project(std::span<const std::string> args, const Environment& environment) {

@@ -131,6 +131,8 @@ public:
     struct Conventions {
         std::set<Va> thiscall, fastcall;
         std::map<Va, std::int64_t> floats;   // functions that return a float (4) or double (8) on the x87 stack (ST0), not in EAX
+        std::set<Va> results_read;           // functions whose result in EAX a caller reads, or gives back in its turn to one that does
+        std::set<Va> results_kept;           // those, and the functions no caller is known of (an export, a method, a callback): the result their code leaves is given back
         std::map<Va, std::int64_t> cdecl_args;   // a function its callers clean up after: the 4-byte arguments its own code reads
         std::map<Va, std::vector<std::string>> any_value;   // the registers a function reads as it was entered with them, where any value does
         std::map<Va, std::vector<std::string>> registers;   // a function that takes arguments in registers no convention names (eax, edi, ...)
@@ -386,8 +388,10 @@ std::map<std::string, std::string> import_names16(const formats::ne::Module& mod
 bool caller_cleans(std::string_view name);
 // Write the description of a PE module for the native program. `ppc` is given for a PowerPC image. UnsupportedError for a
 // machine type with no language.
+// `fold_pieces`: the pieces that clean up after a C++ exception are shown in the functions that call them, and not by themselves (for C++, whose
+// compiler makes them again; C that is linked with the rest needs each).
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
-                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc = nullptr);
+                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc = nullptr, bool fold_pieces = false);
 
 // --- NE: finding functions and how they return ---------------------------------------------------------------------
 // Every function start that can be established, and whether it is far or near.

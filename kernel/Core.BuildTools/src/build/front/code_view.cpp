@@ -349,6 +349,7 @@ CodeView::Index CodeView::function_type(const FunctionType& t, Name name, const 
     if (member == nullptr) return made(Record(kProcedure).word(result).byte(convention).byte(0).word(count).word(list));
     const Index of = record(*member->of);
     Qualifiers of_this = t.of_this;
+    if (member->is_for_far) of_this.distance = Distance::Far;
     if (of_this.distance == Distance::Default) of_this.distance = member->of->distance;
     const Index self = has_this ? this_pointer({member->of->type, of_this}) : static_cast<Index>(kNoType);
     Record r(kMemberFunction);

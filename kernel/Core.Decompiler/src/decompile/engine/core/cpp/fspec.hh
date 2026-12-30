@@ -1362,6 +1362,7 @@ class FuncProto {
     is_destructor = 0x400,	///< Function is an (object-oriented) destructor
     has_thisptr= 0x800,		///< Function is a method with a 'this' pointer as an argument
     is_override = 0x1000,	///< Set if \b this prototype is created to override a single call site
+    result_read = 0x4000,	///< Callers are known to read the function's result
     auto_killedbycall = 0x2000	///< Potential output storage should always be considered \e killed \e by \e call
   };
   ProtoModel *model;		///< Model of for \b this prototype
@@ -1386,6 +1387,8 @@ public:
   FuncProto(void);		///< Constructor
   ~FuncProto(void);		///< Destructor
   Architecture *getArch(void) const { return model->getArch(); }	///< Get the Architecture owning \b this
+  bool isResultRead(void) const { return ((flags&result_read)!=0); }	///< Are callers known to read the result
+  void setResultRead(bool val) { flags = val ? (flags|result_read) : (flags & ~((uint4)result_read)); }	///< Toggle whether callers are known to read the result
   void copy(const FuncProto &op2);					///< Copy another function prototype
   void copyFlowEffects(const FuncProto &op2);	 			///< Copy properties that affect data-flow
   void getPieces(PrototypePieces &pieces) const;			///< Get the raw pieces of the prototype

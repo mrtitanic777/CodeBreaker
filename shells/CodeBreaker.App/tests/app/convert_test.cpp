@@ -109,6 +109,18 @@ CB_TEST("app.convert.a_route_that_builds_builds_in_the_output_folder_after_writi
     CB_CHECK(broken.message.starts_with("The converted C++ did not build. The source is in "));
     CB_CHECK(broken.compiled.state == Compiled::State::Failed);
 
+    // a cancel while it is compiled stops the compile and keeps the source
+    CvFixture s;
+    Route stopped = cv_test_route({State::Opening});
+    stopped.build = [&s](Reporter& r, const stdfs::path&) {
+        s.cancel = true;
+        r.check();
+    };
+    const Outcome half = convert(s.request(), cv_test_planner(stopped), nullptr, s.cancel);
+    CB_CHECK(half.state == State::Done);
+    CB_CHECK(stdfs::exists(half.output / "out.c"));
+    CB_CHECK_EQ(compiled_words(half.compiled), "Compiled: no, you stopped it. There is source code only, no program to run.");
+
     // a route that says nothing of a build: the person is told that none was attempted
     CvFixture h;
     const Outcome plain = convert(h.request(), cv_test_planner(cv_test_route({State::Opening})), nullptr, h.cancel);

@@ -671,6 +671,7 @@ public:
 /// Set types on output forced Varnodes (input types are set automatically by the database).
 /// Initialize output recovery process.
 class ActionPrototypeTypes: public Action {
+  static void readResultAtReturns(Funcdata &data);	///< Look at EAX for a result callers are known to read
 public:
   void extendInput(Funcdata &data,Varnode *invn,ProtoParameter *param,BlockBasic *topbl);
   ActionPrototypeTypes(const string &g) : Action(rule_onceperfunc,"prototypetypes",g) {}	///< Constructor
@@ -825,6 +826,7 @@ public:
 /// \brief Determine data-flow holding the \e return \e value of the function.
 class ActionReturnRecovery : public Action {
   static void buildReturnOutput(ParamActive *active,PcodeOp *retop,Funcdata &data);
+  static void markReadResult(ParamActive *active,Funcdata &data);	///< Take what callers are known to read for the result
 public:
   ActionReturnRecovery(const string &g) : Action( 0, "returnrecovery",g) {}	///< Constructor
   virtual Action *clone(const ActionGroupList &grouplist) const {

@@ -34,6 +34,7 @@ Set them the same way in the runs you compare.
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
 | `CB_CONTINUE_UNIMPLEMENTED` | flag | Game runtime: go on after a call that is not implemented instead of stopping *(game runtime)* |
+| `CB_CPP_BEFORE_1998` | flag | Write a C++ program in the C++ that Visual C++ 2 and 4 read (before 1998): (T)x casts, 0, no override |
 | `CB_CPP_CHECK` | flag | Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing) |
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
 | `CB_C_FROM` | text | Module build experiment: a folder of <function>.c files compiled in place of the decompiler's C for those functions |
@@ -100,6 +101,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
 | `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C, with its own resource compiler and assembler (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT_VC` | text | with CB_OWN_FRONT: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |

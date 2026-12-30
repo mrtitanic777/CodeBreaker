@@ -25,7 +25,7 @@ void put_high_first(Bytes& to, std::uint32_t v) {
     for (int i = 24; i >= 0; i -= 8) to.push_back(static_cast<std::uint8_t>(v >> i));
 }
 
-void put_member(Bytes& to, std::string name, const Bytes& bytes) {
+void put_member(Bytes& to, std::string name, const Bytes& bytes, const std::string& mode = "0") {
     const auto field = [&](std::string s, std::size_t size) {
         s.resize(size, ' ');
         put(to, s);
@@ -34,7 +34,7 @@ void put_member(Bytes& to, std::string name, const Bytes& bytes) {
     field(std::move(name), 16);
     field("0", 12);
     field("", 12);
-    field("0", 8);
+    field(mode, 8);
     field(std::to_string(bytes.size()), 10);
     put(to, "`\n");
     to.insert(to.end(), bytes.begin(), bytes.end());
@@ -54,12 +54,13 @@ std::optional<std::size_t> number_in(std::string_view s) {
 
 }  // namespace
 
-std::vector<std::uint8_t> make_archive(const std::vector<ArchiveMember>& members) {
+std::vector<std::uint8_t> make_archive(const std::vector<ArchiveMember>& members, const std::vector<std::size_t>& order) {
     std::vector<std::pair<std::string, std::size_t>> names;
     std::size_t size_of_names = 0;
     Bytes long_names;
     std::map<std::string, std::size_t> place_of_name;
-    for (std::size_t i = 0; i < members.size(); ++i) {
+    for (std::size_t k = 0; k < members.size(); ++k) {
+        const std::size_t i = order.empty() ? k : order[k];
         for (const std::string& n : members[i].symbols) {
             names.emplace_back(n, i);
             size_of_names += n.size() + 1;
@@ -101,7 +102,7 @@ std::vector<std::uint8_t> make_archive(const std::vector<ArchiveMember>& members
     if (!long_names.empty()) put_member(out, "//", long_names);
     for (const ArchiveMember& m : members) {
         const auto place = place_of_name.find(m.name);
-        put_member(out, place == place_of_name.end() ? m.name + "/" : "/" + std::to_string(place->second), m.bytes);
+        put_member(out, place == place_of_name.end() ? m.name + "/" : "/" + std::to_string(place->second), m.bytes, m.mode);
     }
     return out;
 }
@@ -130,6 +131,7 @@ std::optional<std::vector<ArchiveMember>> read_archive(std::string_view file) {
         } else {
             m.name = name.substr(0, name.rfind('/'));
         }
+        m.mode = trimmed(header.substr(40, 8));
         m.bytes.assign(bytes.begin(), bytes.end());
         out.push_back(std::move(m));
     }

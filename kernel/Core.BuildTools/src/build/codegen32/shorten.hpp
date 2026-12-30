@@ -31,6 +31,9 @@ struct FramedCode {
     int pops = 0;
     bool favour_size = true;        // else speed
     bool shortest = true;           // shorter than Microsoft's compiler makes it
+    // Afterwards, for a debugger: where each place is, and the stack of a function without EBP.
+    std::vector<codegen16::MachineCode::Home> homes;
+    std::optional<codegen16::MachineCode::NoFrame> no_frame;
 };
 
 // The whole code, with its way in and out unless it keeps its frame, ready to be encoded; `made.labels` is counted on. Nothing: it has something this does not know.

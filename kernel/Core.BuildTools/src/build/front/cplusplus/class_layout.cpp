@@ -122,7 +122,7 @@ bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& b
     if (function.special == SpecialMember::Conversion && a.result != b.result) return false;
     return function.name == base.name && function.op == base.op && a.parameters == b.parameters &&
            a.variadic == b.variadic && a.of_this.is_const == b.of_this.is_const &&
-           a.of_this.is_volatile == b.of_this.is_volatile;
+           a.of_this.is_volatile == b.of_this.is_volatile && function.is_for_far == base.is_for_far;
 }
 
 namespace {
@@ -196,7 +196,7 @@ bool needs_displacement(const ClassDeclaration& c, const ClassDeclaration& virtu
         if (const VirtualBasePlace* const p = place_of(*class_of(b), &virtual_base);
             p != nullptr && p->has_displacement)
             return true;
-    if (!c.has_constructor && !c.has_destructor) return false;
+    if (!c.has_displacements || (!c.has_constructor && !c.has_destructor)) return false;
     bool found = false;
     // (only what is in its own tables: a virtual base of its own has a word itself)
     visit_part(virtual_base, [&](const ClassDeclaration& part) {

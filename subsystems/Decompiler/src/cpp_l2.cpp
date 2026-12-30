@@ -1995,6 +1995,18 @@ void Recoverer::strip_seh(Node* tree, Fn* fn) {
         const auto* a = ir::get<ir::Assign>(e->expr);
         if (a != nullptr && !a->op && (touches(a->target) || touches(a->value))) n->kind = ir::Kind(std::in_place_type<ir::ExprStmt>, ir::ExprStmt{mk_.empty()});
     }
+    // (and their declarations, where nothing says them any more)
+    std::set<std::string> used;
+    for (Node* n : ir::walk(tree)) {
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) used.insert(nm->sym->name);
+        if (const auto* at = ir::get<ir::AddressOf>(n); at != nullptr && at->sym) used.insert(at->sym->name);
+    }
+    if (auto* method = ir::get<ir::MethodDecl>(tree))
+        std::erase_if(body_list(*method), [&](const Node* n) {
+            const auto* l = ir::get<ir::Local>(n);
+            return l != nullptr && l->sym && l->init == nullptr && !used.contains(l->sym->name) &&
+                   (l->sym->name.starts_with("unaff_FS_OFFSET") || records.contains(l->sym->name) || state_vars.contains(l->sym->name));
+        });
 }
 
 void Recoverer::note_tables(Node* tree, Ctx& ctx) {

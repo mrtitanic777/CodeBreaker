@@ -177,6 +177,17 @@ private:
         if (file_.is_32) Record(RecordType::Group).index(name_number("FLAT")).write(out_);
     }
 
+    // The symbols that something in this file refers to, or that stand in for another.
+    std::vector<bool> needed_symbols() const {
+        std::vector<bool> out(file_.symbols.size());
+        for (const ObjectFile::Section& s : file_.sections)
+            for (const ObjectFile::Reference& r : s.references)
+                if (r.symbol >= 0) out[static_cast<std::size_t>(r.symbol)] = true;
+        for (const ObjectFile::Symbol& s : file_.symbols)
+            if (s.kind == ObjectFile::Symbol::Kind::External && s.stand_in >= 0) out[static_cast<std::size_t>(s.stand_in)] = true;
+        return out;
+    }
+
     void externals() {
         external_.assign(file_.symbols.size(), 0);
         unsigned next = 1;
@@ -203,10 +214,12 @@ private:
             c.write(out_);
             external_[i] = next++;
         }
-        // What the linker keeps once is reached through its name in this file too.
+        // What the linker keeps once is reached through its name in this file too. In 16 bits only what is needed is named,
+        // as Visual C++ 1.52c does it: LINK leaves out a function that nobody needs unless its own file names it here.
+        const std::vector<bool> needed = needed_symbols();
         Record common(RecordType::CommonExternals);
         for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
-            if (!is_common(file_.symbols[i])) continue;
+            if (!is_common(file_.symbols[i]) || (!file_.is_32 && !needed[i])) continue;
             if (common.length() + 4 > kMostData) {
                 common.write(out_);
                 common = Record(RecordType::CommonExternals);
