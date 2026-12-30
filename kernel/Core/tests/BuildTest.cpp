@@ -179,6 +179,20 @@ void TestOwnLinkerAndLibrarian() {
     EXPECT(tool(1, {"none.obj"}).status == CB_STATUS_INVALID_PARAMETER);
 }
 
+// ... and its resource compiler: a script to a .res file, and what is wrong with one
+void TestOwnResourceCompiler() {
+    const Folder folder("own-rc");
+    folder.Write("a.rc", "1 RCDATA { \"bytes\" }\n");
+    folder.Write("bad.rc", "\n1 RCDATA FOO\n");
+    for (const uint32_t which : {CB_RESOURCE_COMPILER_OWN_16, CB_RESOURCE_COMPILER_OWN_32}) {
+        const auto tool = [&](const std::vector<const char*>& arguments) { return Run(folder, arguments, [which](CbToolRun& run) { return BdRunOwnTool(which, &run); }); };
+        EXPECT(tool({"-r", "-fo", "t.res", "a.rc"}).exitCode == 0 && folder.Read("t.res").find("bytes") != std::string::npos);
+        std::filesystem::remove(folder.path / "t.res");
+        const Said refused = tool({"-r", "bad.rc"});
+        EXPECT(refused.status == CB_STATUS_SUCCESS && refused.exitCode != 0 && refused.output.find("(2) : error") != std::string::npos);
+    }
+}
+
 struct Assembled {
     Said said;
     std::vector<std::string> asked;
@@ -362,6 +376,7 @@ int RunBuildTests() {
         TestCompileAndLink();
         TestOwnCompiler();
         TestOwnLinkerAndLibrarian();
+        TestOwnResourceCompiler();
         TestBodies();
         TestAtTheSameTime();
         TestAssembleCrash();

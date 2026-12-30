@@ -10,7 +10,7 @@ struct Options {
     // A script that CodeBreaker wrote for a rebuilt module (build/resources): names stand in quotes and keep their case, and the memory words say
     // all there is to say, for an icon's group as well.
     bool is_of_module = false;
-    int code_page = 1252;           // of the script's texts, in 32 bits: 1252, or 65001 (UTF-8)
+    int code_page = 1252;           // of the script's texts, in 32 bits: 1252, 65001 (UTF-8) or 28591 (Latin-1: each byte is the character of its number)
     std::uint16_t language = 0x409;
 };
 

@@ -193,7 +193,9 @@ private:
     void file(const std::string& name) {
         const std::string e = lower_case(extension(name));
         if (e == ".lib") libraries_.push_back(name);
-        else if (e == ".res") resources_ = name;
+        else if (e == ".res" && resources_.empty()) resources_ = name;
+        else if (e == ".res" && resources_ == name) out_.warnings.push_back(name + " : warning LNK4042: object specified more than once; extras ignored");
+        else if (e == ".res") out_.warnings.push_back(name + " : warning LNK4059: " + resources_ + " already specified; additional resource file ignored");
         else objects_.push_back(name);
     }
 

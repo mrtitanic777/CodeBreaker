@@ -110,7 +110,7 @@ void VersionInfo::value(std::size_t start) {
                 if (t.size() == 0 || (t.is_wide ? t.wide[0] == 0 : t.narrow[0] == 0)) continue;     // (one that ends at once is none)
                 if (is_behind_text && !has_comma) out_.remove_last(2);
                 out_.text(t);
-                size += t.size() + 1;
+                size += (t.is_wide ? t.size() : t.characters(in_.options().code_page).size()) + 1;
                 is_behind_text = true;
             } else {
                 out_.raw(t);

@@ -49,7 +49,7 @@ Preprocessed preprocess(const std::string& script, const std::string& file, cons
     Preprocessed made;
     try {
         const front::TokenList tokens = preprocessor.run(script_for_c(script), file);
-        if (unit.diagnostics.errors() == 0) made.text = front::text_of(unit, tokens, true);
+        if (unit.diagnostics.errors() == 0) made.text = texts_joined(front::text_of(unit, tokens, true));
     } catch (const front::FatalError&) {
         // (it is among what was said)
     }

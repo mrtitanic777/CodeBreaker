@@ -719,6 +719,23 @@ CB_TEST("build.resources.a_resource_the_compiler_rejects_is_carried_as_a_payload
     CB_CHECK(r.not_source[0] == key(fr::kVersion, 1));
 });
 
+// (without Open Watcom)
+CB_TEST("build.resources.our_own_compiler_makes_the_scripts_of_both_kinds_of_modules", [] {
+    for (const char* name : {"charmap.exe", "xcopy32.exe", "comcat.dll"}) {
+        cb::fs::ScopedTempDir dir("cb-res");
+        const br::Module original = br::read_module(module(name));
+        const br::RcFiles rc = br::write_rc(original, dir.path(), {});
+        const br::Compiled made = br::compile_own(rc.rc, dir.path() / "own.res", rc.text);
+        CB_CHECK_EQ(made.log, std::string());
+        if (!made.res) continue;
+        const bool wide = rc.text != Text::Narrow;
+        br::Rebuilt r;
+        br::compare(original.resources, br::read_res(cb::fs::read_file(*made.res), wide), wide, r);
+        CB_CHECK(r.total > 0 && r.identical + r.equivalent == r.total && r.extra.empty());
+        if (wide) CB_CHECK_EQ(r.identical, r.total);
+    }
+});
+
 // ---- the command ---------------------------------------------------------------------------------------------------------
 
 CB_TEST("build.resources.the_command_declares_its_arguments", [] {

@@ -66,20 +66,22 @@ typedef struct WResTypeNode {       /* linked list of WResTypeInfo's */
     WResTypeInfo            Info;
 } WResTypeNode;
 
+typedef struct WResDirWindow {
+    struct WResResNode      *CurrRes;
+    struct WResTypeNode     *CurrType;
+    struct WResLangNode     *CurrLang;
+} WResDirWindow;
+
 typedef struct WResDirHead {        /* head of the directory */
     uint_16                 NumResources;
     uint_16                 NumTypes;
     WResTypeNode            *Head;
     WResTypeNode            *Tail;
     uint_16                 TargetOS;
+    WResDirWindow           Duplicate;  /* the first resource that the file has twice; else empty */
 } WResDirHead, *WResDir;
 
 /***** Exported types *****/
-typedef struct WResDirWindow {
-    struct WResResNode      *CurrRes;
-    struct WResTypeNode     *CurrType;
-    struct WResLangNode     *CurrLang;
-} WResDirWindow;
 
 /* macros to test condition for a WRes directory */
 
