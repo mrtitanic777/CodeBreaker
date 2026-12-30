@@ -92,6 +92,17 @@ std::string operands(std::string_view text) {
     return out;
 }
 
+std::string operands(std::string_view name, std::string_view text) {
+    static constexpr std::string_view kFarPointers[] = {"les", "lds", "lss", "lfs", "lgs"}, kTables[] = {"lgdt", "lidt", "sgdt", "sidt"}, kPtr = "ptr ";
+    const std::size_t comma = text.find(", ");
+    const std::size_t at = text.starts_with(kPtr) ? 0 : comma != std::string_view::npos && text.substr(comma + 2).starts_with(kPtr) ? comma + 2 : std::string_view::npos;
+    if (at == std::string_view::npos) return operands(text);
+    std::string_view size;   // (none is right too for what has only one: fldenv [bx])
+    if (std::ranges::find(kFarPointers, name) != std::end(kFarPointers)) size = text.starts_with('e') ? "fword ptr " : "dword ptr ";
+    else if (std::ranges::find(kTables, name) != std::end(kTables)) size = "fword ptr ";
+    return operands(std::format("{}{}{}", text.substr(0, at), size, text.substr(at + kPtr.size())));
+}
+
 std::string_view mnemonic(std::string_view name) {
     for (const auto& [from, to] : kSpelling) {
         if (name == from) return to;

@@ -420,7 +420,7 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
             ops = text::replace_all(ops, marker, in_memory ? name : "offset " + name);
         }
     }
-    ops = build::assembly::operands(ops);
+    ops = build::assembly::operands(ins.mnemonic, ops);
     return std::string(text::rtrim(std::format("{:<6} {}", build::assembly::mnemonic(ins.mnemonic), ops)));
 }
 

@@ -58,6 +58,15 @@ CB_TEST("build.assembly.hex_numbers_in_the_assemblers_spelling", [] {
     CB_CHECK_EQ(operands("call 0x10 ; 0x20"), "call 010h ; 020h");
 });
 
+CB_TEST("build.assembly.a_pointers_size_is_said", [] {
+    CB_CHECK_EQ(operands("les", "di, ptr [bx + 0x10]"), "di, dword ptr [bx + 010h]");
+    CB_CHECK_EQ(operands("lds", "esi, ptr es:[di]"), "esi, fword ptr es:[di]");
+    CB_CHECK_EQ(operands("lgdt", "ptr [bx]"), "fword ptr [bx]");
+    CB_CHECK_EQ(operands("fldenv", "ptr [bx]"), "[bx]");
+    CB_CHECK_EQ(operands("mov", "ax, word ptr [0x1f]"), "ax, word ptr [01Fh]");
+    CB_CHECK_EQ(operands("nop", ""), "");
+});
+
 CB_TEST("build.assembly.mnemonic_spellings", [] {
     CB_CHECK_EQ(mnemonic("pushal"), "pushad");
     CB_CHECK_EQ(mnemonic("popal"), "popad");

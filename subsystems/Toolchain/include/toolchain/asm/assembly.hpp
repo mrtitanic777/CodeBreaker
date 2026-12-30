@@ -64,6 +64,10 @@ inline constexpr std::string_view kConditions[] = {"o", "no", "b", "ae", "e", "n
 // (not part of a longer word) is one.
 std::string operands(std::string_view text);
 
+// The operands of the instruction `name` the same way, with the size a decoder leaves out: "les", "di, ptr [bx]" -> "di, dword ptr [bx]".
+// No assembler takes `ptr` without one.
+std::string operands(std::string_view name, std::string_view text);
+
 // The assembler's name for a decoder's mnemonic ("pushal" -> "pushad", "int3" -> "int 3"); a name that is the same
 // in both is returned as it is.
 std::string_view mnemonic(std::string_view name);
