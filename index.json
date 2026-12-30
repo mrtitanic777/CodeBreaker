@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25689,
-      "publicHeaderLines": 8484,
+      "lines": 25692,
+      "publicHeaderLines": 8487,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1832,7 +1832,7 @@
       "exports": [],
       "linked": true,
       "files": 63,
-      "lines": 18495,
+      "lines": 18552,
       "publicHeaderLines": 4720,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1785
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31499,
-      "publicHeaderLines": 5068,
+      "lines": 31553,
+      "publicHeaderLines": 5070,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1736
     },
@@ -2080,7 +2080,7 @@
       "exports": [],
       "linked": true,
       "files": 328,
-      "lines": 52925,
+      "lines": 52923,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
@@ -2128,8 +2128,8 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 272,
-      "lines": 104872,
+      "files": 274,
+      "lines": 106731,
       "publicHeaderLines": 0,
       "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
       "largestFileLines": 6594
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1660051,
+    "lines": 1662022,
     "exports": 114
   }
 }
