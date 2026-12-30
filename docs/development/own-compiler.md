@@ -31,7 +31,7 @@ The 16-bit number is with Open Watcom's front end before our generators; with ou
 
 ## Calling it
 
-Five commands stand for `cl`, `link`, `lib`, `implib` and `rc`. They take the arguments of Microsoft's:
+Six commands stand for `cl`, `link`, `lib`, `implib`, `ml` and `rc`. They take the arguments of Microsoft's:
 
 ```text
 codebreaker cl /O2 /MT hello.c user32.lib /link /subsystem:console
@@ -49,7 +49,7 @@ codebreaker lib --target i86 shapes.lib +circle +square;
 codebreaker rc --target i86 hello.rc hello.exe
 ```
 
-`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that.
+`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike.
 
 `codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
 
@@ -61,11 +61,11 @@ codebreaker rc --target i86 hello.rc hello.exe
 | `CL`, `LINK` | Switches that stand before the others |
 | Without `/c` | The program is linked too. What follows `/link` goes to the linker. |
 | Messages | In `cl`'s form and mostly with its numbers: `a.c(3) : error C2065: 'x' : undeclared identifier` |
-| Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. `implib`: 0 or 1. `rc`: 0, or another number after an error. |
+| Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. `implib` and `ml`: 0 or 1. `rc`: 0, or another number after an error. |
 
 It reads and writes files on the disk. The linker is the kernel's own, x86link; its messages are given in LINK's words.
 
-A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link`, `lib`, `implib` or `rc`. Only the variables given with
+A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link`, `lib`, `implib`, `ml` or `rc`. Only the variables given with
 the call count there. Inside the kernel they are `compile_c`, `link_c`, `library_c` and `compile_resources` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`).
 
 ## Building a project
@@ -156,7 +156,7 @@ out other than you asked.
 
 ### Assembler files
 
-CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that of 1.52c does: it starts `masm.exe`, or `ml.exe` when there is only that one, from a folder in `PATH`, with the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. When neither program is there, that is error D2027. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own assembler](../design/compiler-tools.md#masm-the-assembler-for-files) in the place of `masm.exe`. It gets the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. For what ours does not make, a listing or CodeView's records, `cl` starts `masm.exe`, or `ml.exe`, from a folder in `PATH`; when neither is there, error A1013 says what was asked for. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
 
 ### Switches with a meaning of their own
 
@@ -263,7 +263,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still need the folder, for its libraries.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get our own, [masm](../design/compiler-tools.md#masm-the-assembler-for-files). 32-bit builds still need the folder, for its libraries.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
@@ -286,7 +286,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
 | `rc` | The resource compiler. `preprocess`, `script_text`, `reader`: the script. `menu`, `dialog`, `images`, `version_info`, `data`: the statements. `resource_file`: `.res` files. `bind`: resources into a 16-bit program. `command_line`, `command`, `messages`: RC. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
-| `x86masm` | Open Watcom's assembler for files ([compiler tools](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files)) |
+| `masm` | The assembler for files, for `.asm` sources and what the builds write ([compiler tools](../design/compiler-tools.md#masm-the-assembler-for-files)). `reader`: lines, macros, conditions. `expressions`, `directives`, `data`, `procedures`: the language. `instructions`: over [x86asm](../design/compiler-tools.md#x86asm-the-assembler)'s encoder. `object_file`: OMF. |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
 

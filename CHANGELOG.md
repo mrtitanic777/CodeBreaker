@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,
+  `PROC` with arguments, `INVOKE`, `.IF`, 16 and 32 bits. `codebreaker cl` takes `.asm` files with it, where it needed Microsoft's program before, and module builds with
+  `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, no COFF, CodeView or listings yet.
 - **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
   far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
 - **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`

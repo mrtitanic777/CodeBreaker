@@ -46,7 +46,7 @@ bool is_directive(std::string_view word) {
 
 std::map<std::string, std::string> variables() {
     std::map<std::string, std::string> out;
-    for (const char* name : {"CL", "LINK", "INCLUDE", "LIB"})
+    for (const char* name : {"CL", "LINK", "ML", "INCLUDE", "LIB"})
         if (const auto value = env::get(name)) out[name] = *value;
     return out;
 }
@@ -54,13 +54,14 @@ std::map<std::string, std::string> variables() {
 x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                const std::map<std::string, std::string>& environment) {
     const bool is_16 = target == x86cc::Target::i86;
-    const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : "the resource compiler";
+    const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : tool == Tool::Assembler ? "the assembler" : "the resource compiler";
     return tool_calls::run(name, arguments, folder, environment, [&](CbToolRun& given) {
         const tool_calls::Calls& calls = tool_calls::calls();
         switch (tool) {
         case Tool::Linker: return calls.run_own_tool(is_16 ? CB_LINKER_OWN_16 : CB_LINKER_OWN_32, &given);
         case Tool::Librarian: return calls.run_own_tool(is_16 ? CB_LIBRARIAN_OWN_16 : CB_LIBRARIAN_OWN_32, &given);
         case Tool::ImportLibrarian: return calls.run_own_tool(CB_IMPORT_LIBRARIAN_OWN_16, &given);
+        case Tool::Assembler: return calls.run_own_tool(CB_ASSEMBLER_X86, &given);
         case Tool::ResourceCompiler: return calls.run_own_tool(is_16 ? CB_RESOURCE_COMPILER_OWN_16 : CB_RESOURCE_COMPILER_OWN_32, &given);
         case Tool::Compiler: break;
         }

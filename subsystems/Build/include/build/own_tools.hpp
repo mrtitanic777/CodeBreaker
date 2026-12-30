@@ -1,5 +1,5 @@
 // build/own_tools.hpp -- WinCompiler's own compiler, linker, librarians and resource compiler (Core.dll's), called as makefiles call Microsoft's cl,
-// LINK, LIB, IMPLIB and RC.
+// LINK, LIB, IMPLIB, ML and RC.
 //
 //     own_tools::run(own_tools::Tool::Compiler, x86cc::Target::i386, {"/c", "/O2", "a.c"}, folder, own_tools::variables());
 #pragma once
@@ -15,9 +15,9 @@
 
 namespace cb::build::own_tools {
 
-enum class Tool : std::uint8_t { Compiler, Linker, Librarian, ImportLibrarian, ResourceCompiler };       // (ImportLibrarian: 16 bits, whatever the target)
+enum class Tool : std::uint8_t { Compiler, Linker, Librarian, ImportLibrarian, Assembler, ResourceCompiler };       // (ImportLibrarian: 16 bits, whatever the target; Assembler: as the source says)
 
-// The variables those tools look at, CL, LINK, INCLUDE and LIB, as this process has them.
+// The variables those tools look at, CL, LINK, ML, INCLUDE and LIB, as this process has them.
 std::map<std::string, std::string> variables();
 
 // One run in `folder`: the same files, messages (in `out`) and exit code as Microsoft's. Throws Error when it could not run at all.

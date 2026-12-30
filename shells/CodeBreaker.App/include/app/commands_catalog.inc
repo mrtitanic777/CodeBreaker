@@ -15,6 +15,7 @@
     {"cl", "cl [--target i86|i386] ARGUMENTS", "CodeBreaker's own C and C++ compiler, called as Microsoft's cl: for makefiles"},
     {"lib", "lib [--target i86|i386] ARGUMENTS", "CodeBreaker's librarian: objects to a library, called as Microsoft's LIB"},
     {"implib", "implib [/noi] [/nowep] <library> <DLL or .def file> ...", "import library of 16-bit DLLs, called as Microsoft's IMPLIB"},
+    {"ml", "ml /c ARGUMENTS", "CodeBreaker's assembler for the language of MASM 6: a source to an object, called as Microsoft's ML"},
     {"rc", "rc [--target i86|i386] ARGUMENTS", "CodeBreaker's resource compiler: a script to a .res file, or into a 16-bit program, called as Microsoft's RC"},
     {"names", "names <module>", "every function and import with its best name and where it came from"},
     {"analyze", "analyze <module> [--what a,b]", "call graph, conventions, globals, strings, structures, classes, dispatch"},
