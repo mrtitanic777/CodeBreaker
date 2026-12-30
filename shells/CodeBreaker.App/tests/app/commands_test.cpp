@@ -141,7 +141,7 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
         CB_CHECK(have.count(n) == 1);
     const CommandDoc* d = find_command_doc("flat-thunk");
     CB_CHECK(d != nullptr);
-    CB_CHECK(d->synopsis == "flat-thunk <module> [--recover DIR] [--build DIR] [--ow-build DIR]");
+    CB_CHECK(d->synopsis == "flat-thunk <module> [--recover DIR] [--build DIR] [--own-build DIR]");
     CB_CHECK(find_command_doc("no-such-command") == nullptr);
 });
 
