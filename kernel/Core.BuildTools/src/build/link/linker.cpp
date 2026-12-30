@@ -13,6 +13,7 @@
 
 #include "build/link/coff_reader.hpp"
 #include "build/link/directives.hpp"
+#include "build/link/export_table.hpp"
 #include "build/link/fault.hpp"
 #include "build/link/library.hpp"
 #include "build/link/map_file.hpp"
@@ -78,6 +79,9 @@ public:
         }
         if (has_failed_) return;
         if (p.map) write(*p.map, as_bytes(map_file(program, p.output, libraries.all())));
+        for (const PlannedExport& e : p.exports)                // (LINK 2.50 says nothing of them and leaves them out)
+            if (!e.passed_on.empty()) run_.err += std::format("LINK : warning: \"{}\" is passed on to {}; LINK 2.50 leaves such an export out\n", e.name, e.passed_on);
+        if (!p.export_list.empty()) write(p.export_list, as_bytes(export_list(exports_of(program))));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
         write(p.output, is_nt ? portable_executable(program, stub(p), *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub(p), *resources));
@@ -111,10 +115,17 @@ private:
         if (plan.description.empty()) plan.description = fs::to_text(output.filename());
     }
     void missing(const Program& program) {
-        const auto all = program.undefined();
+        auto all = program.undefined();
+        const Plan& p = program.plan();
+        if (p.format == Format::Windows || p.format == Format::WindowsLibrary)
+            std::erase_if(all, [&](const Symbol* const s) {     // (nobody but the export asks for it)
+                const bool is_export = s->users.empty() && std::ranges::any_of(p.exports, [&](const PlannedExport& e) { return program.symbol(e.internal) == s; });
+                if (is_export) say(fault::kNoExport, std::format("exported symbol {} not found", s->name));
+                return is_export;
+            });
         for (const Symbol* const s : all)
             for (const std::size_t m : s->users) run_.err += std::format("file {}: undefined symbol {}\n", program.modules()[m].called(), s->name);
-        for (const Symbol* const s : all) say(program.plan().allows_undefined ? 1028 : fault::kUndefined, s->name + " is an undefined reference");
+        for (const Symbol* const s : all) say(p.allows_undefined ? 1028 : fault::kUndefined, s->name + " is an undefined reference");
     }
     Bytes stub(const Plan& plan) {
         if (!plan.has_stub) return {};
@@ -122,8 +133,9 @@ private:
             if (auto file = read(plan.stub)) return std::move(*file);
             say(1093, std::format("cannot open {}", plan.stub));
         }
+        if (plan.is_like_link_32) return usual_stub("A program or library for Windows NT or 95");
         switch (plan.format) {
-        case Format::Nt: return usual_stub(plan.is_like_link_32 ? "This program is one for Windows NT and 95" : "This needs Windows 95");
+        case Format::Nt: return usual_stub("This needs Windows 95");
         case Format::NtLibrary: return usual_stub("This is a library for Windows NT or 95");
         case Format::WindowsLibrary: return usual_stub("This is a library for " + plan.system_name);
         default: return usual_stub("This needs " + plan.system_name);

@@ -100,15 +100,17 @@ void Program::define(std::size_t m) {
         if (s.place) {
             const auto apart = [&](const Symbol::Place& at) { return at.segment && modules_[at.module].segments[*at.segment].apart; };
             const auto& mine = p.segment ? module.segments[*p.segment].apart : std::optional<Apart>();
-            const bool are_two_only = plan_.is_like_link_32 && mine && mine->choice == Apart::Choice::Only;
+            // (the jump to a DLL's function: the program has one of that name of its own)
+            const bool is_jump = plan_.is_like_link_32 && mine && std::ranges::any_of(module.publics, [&](const PublicName& n) { return n.name == "__imp_" + p.name; });
+            const bool are_two_only = plan_.is_like_link_32 && !is_jump && mine && mine->choice == Apart::Choice::Only;
             const bool is_larger = mine && mine->choice == Apart::Choice::Largest && apart(*s.place) && modules_[s.place->module].segments[*s.place->segment].size < module.segments[*p.segment].size;
-            if (mine && mine->choice != Apart::Choice::Only && !is_larger) {
+            if (mine && (mine->choice != Apart::Choice::Only || is_jump) && !is_larger) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
             } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
                 s.place = Symbol::Place{m, p.segment, p.offset};
             } else {
-                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {} ignored{}", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
+                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
@@ -207,7 +209,8 @@ void Program::take_wishes_of(std::size_t m) {
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
-        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end()) libraries.add(name);
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
+            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
 }
 
 void Program::bring(ObjectModule module, Libraries& libraries) {

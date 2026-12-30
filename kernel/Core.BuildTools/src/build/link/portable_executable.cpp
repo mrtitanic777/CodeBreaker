@@ -144,29 +144,10 @@ private:
     std::uint32_t base() const { return plan_.base_address(); }
 
     void exports() {
-        std::vector<PlannedExport> all = plan_.exports;
-        for (const ObjectModule& m : p_.modules())
-            for (const ExportedName& e : m.exports) {
-                if (!plan_.takes_object_exports) continue;
-                if (std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || (p.internal == e.internal && !is_like_link_); }) != all.end()) continue;
-                PlannedExport more;
-                static_cast<ExportedName&>(more) = e;
-                all.push_back(std::move(more));
-            }
-        if (all.empty()) return;
-        std::vector<ExportEntry> entries;
-        for (const PlannedExport& e : all) {
-            if (!e.passed_on.empty()) {
-                entries.push_back({.name = e.name, .ordinal = e.ordinal, .passed_on = e.passed_on});
-                continue;
-            }
-            const Symbol* const s = p_.symbol(e.internal);
-            if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
-            const auto at = p_.location(*s);
-            entries.push_back({.name = e.has_no_name ? std::string() : e.name, .address = at ? address(*at) : s->place->offset, .ordinal = e.ordinal, .passed_on = {}});
-        }
+        const std::vector<ExportEntry> entries = exports_of(p_);
+        if (entries.empty()) return;
         const std::uint32_t at = next_address();
-        add(Part::Exports, ".edata", 0, export_table(std::move(entries), plan_.module_name, at, is_like_link_ ? std::optional(time_) : std::nullopt));
+        add(Part::Exports, ".edata", 0, export_table(entries, plan_.module_name, at, is_like_link_ ? std::optional(time_) : std::nullopt));
     }
 
     // Blocks of 4 KB, each with the places in it that hold an address; in a block they stand in the order in which they were written.
@@ -219,7 +200,7 @@ private:
         constexpr std::uint32_t kHeads = 0x18 + 0xE0, kSectionHead = 40;
         const std::uint32_t unit = this->unit();
         Bytes out(stub_.begin(), stub_.end());
-        fill_up_to(out, is_like_link_ ? 16 : 8);
+        fill_up_to(out, 8);
         const std::size_t pe = out.size();
         if (pe >= 0x40) put_at(out, 0x3C, static_cast<std::uint32_t>(pe), 4);
         const std::uint32_t heads_size = up_to(static_cast<std::uint32_t>(pe) + kHeads + kSectionHead * static_cast<std::uint32_t>(sections_.size()), unit);

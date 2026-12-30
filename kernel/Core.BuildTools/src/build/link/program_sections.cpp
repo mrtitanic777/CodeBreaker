@@ -1,5 +1,6 @@
 // The parts of Program for objects of Microsoft's compilers for 32 bits, whose sections become those of the program, as LINK 2.50 does it.
 #include <algorithm>
+#include <format>
 #include <map>
 #include <set>
 #include <string>
@@ -8,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/link/fault.hpp"
 #include "build/link/program.hpp"
 #include "build/link/quick_sort.hpp"
 
@@ -15,6 +17,7 @@ namespace cb::build::linking {
 namespace {
 
 using namespace section_flags;
+constexpr std::uint32_t kAccess = kExecutable | kReadable | kWritable;
 
 constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 // .text$b is a part of .text
@@ -37,29 +40,37 @@ bool is_import_table(const std::string& section) { return section == ".idata$4" 
 
 }  // namespace
 
-// The directives name an export as the source has it; the module has it as _name, _name@4, @name@4 or ?name@@... And DLL.NAME is a function of another DLL.
+// The directives name an export as the source has it; what is not there under any name is said here.
 void Program::name_exports() {
+    std::vector<PlannedExport> found;
+    for (PlannedExport& e : plan_.exports) {
+        if (find_export(e)) found.push_back(std::move(e));
+        else say_(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+    }
+    plan_.exports = std::move(found);
+}
+// The module has it as it is, as _name, _name@4, @name@4 or ?name@@... And DLL.NAME is a function of another DLL.
+bool Program::find_export(PlannedExport& e) const {
     const auto has = [&](const std::string& name) {
         const auto at = symbols_.find(key(name));
         return at != symbols_.end() && at->second.place;
     };
-    for (PlannedExport& e : plan_.exports) {
-        if (has(e.internal)) continue;
-        if (!e.internal.starts_with('?') && e.internal.find('.') != std::string::npos) {
-            e.passed_on = e.internal;
-            continue;
-        }
-        if (has("_" + e.internal)) {
-            e.internal.insert(0, 1, '_');
-            continue;
-        }
-        for (const std::string& begin : {"_" + e.internal + "@", "@" + e.internal + "@", "?" + e.internal + "@@"}) {
-            const auto at = std::ranges::find_if(symbols_, [&](const auto& s) { return s.second.place && s.second.name.starts_with(begin); });
-            if (at == symbols_.end()) continue;
-            e.internal = at->second.name;
-            break;
-        }
+    if (has(e.internal)) return true;
+    if (!e.internal.starts_with('?') && e.internal.find('.') != std::string::npos) {
+        e.passed_on = e.internal;
+        return true;
     }
+    if (has("_" + e.internal)) {
+        e.internal.insert(0, 1, '_');
+        return true;
+    }
+    for (const std::string& begin : {"_" + e.internal + "@", "@" + e.internal + "@", "?" + e.internal + "@"}) {
+        const auto at = std::ranges::find_if(symbols_, [&](const auto& s) { return s.second.place && s.second.name.starts_with(begin); });
+        if (at == symbols_.end()) continue;
+        e.internal = at->second.name;
+        return true;
+    }
+    return false;
 }
 
 // Goes through the names in the order in which they were asked for; what a module that is taken asks for comes behind them, and is looked for in
@@ -208,7 +219,7 @@ void Program::make_sections() {
         if (s.flags == 0) s.flags = flags_of(modules_[segments_[s.combined.front()].parts.front().module].segments[segments_[s.combined.front()].parts.front().segment]);
         std::ranges::stable_sort(s.combined, {}, [&](std::size_t k) { return std::pair(std::ranges::find(s.sources, whole_name(segments_[k].name)) - s.sources.begin(), segments_[k].name); });
         for (const auto& [name, flags] : plan_.section_flags)
-            if (name == s.name) s.flags = flags | (s.flags & (kCode | kData | kNoData));
+            if (name == s.name) s.flags = flags | (s.flags & (kCode | kData | kNoData | ((flags & kAccess) == 0 ? kAccess : 0)));
     }
     std::ranges::stable_sort(all, {}, [](const Section& s) {
         constexpr std::string_view kOrder[] = {".bss", ".rdata", ".data", ".idata"};
@@ -217,6 +228,8 @@ void Program::make_sections() {
 
     for (CombinedSegment& c : segments_)
         if (is_import_table(c.name)) sort_imports(c);
+
+    check_first_functions();
 
     std::vector<CombinedSegment> sorted;
     std::vector<std::size_t> now(segments_.size());
@@ -242,6 +255,15 @@ void Program::make_sections() {
             if (placed) placed->segment = now[placed->segment];
     find_asked_sections();
     if (plan_.format == Format::Nt || plan_.format == Format::NtLibrary) stack_size_ = plan_.stack_size.value_or(0x100000);
+}
+
+void Program::check_first_functions() const {
+    constexpr int kNotThere = 1119, kNotApart = 1120;
+    for (const std::string& name : plan_.first_functions) {
+        const Symbol* const s = symbol(name);
+        if (s == nullptr || !s->place) say_(kNotThere, std::format("symbol {} not found for ordering", name));
+        else if (!s->place->segment || !modules_[s->place->module].segments[*s->place->segment].apart) say_(kNotApart, std::format("symbol {} cannot be ordered", name));
+    }
 }
 
 // The tables of the functions of each DLL: together, and the module that ends the table behind the others.

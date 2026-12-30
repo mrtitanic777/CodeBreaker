@@ -126,6 +126,8 @@ private:
     void leave_out_unreached();
     void make_common_section();
     void name_exports();
+    bool find_export(PlannedExport& e) const;
+    void check_first_functions() const;
     std::string merged_into(const std::string& section) const;
     void make_sections();
     void sort_imports(CombinedSegment& segment);

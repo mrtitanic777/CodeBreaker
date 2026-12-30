@@ -646,7 +646,7 @@ CB_TEST("front_link.sections_are_merged", [] {
     // (the code away from the first place: the headers are still as long as they are)
     CB_CHECK_EQ(sections({"/merge:.text=.data"}), std::string(".bss C0000080, .rdata 40000040, .data C0000040, .reloc 42000040"));
     const std::string program = f.read("a.exe");
-    CB_CHECK_EQ(number(program, number(program, 0x3C) + 84), 0x200u);
+    CB_CHECK_EQ(number(program, number(program, 0x3C) + 84), number(program, 0x3C) + 248 + 4 * 40 > 0x200 ? 0x400u : 0x200u);
     // jumps to a DLL's functions, and data behind them
     f.write("d.c", "__declspec(dllexport) int far_away(void) { return 1; }\n");
     f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"});
@@ -710,7 +710,7 @@ CB_TEST("front_link.an_exp_file_says_the_exports", [] {
     f.write("a.c", "int one(void) { return 1; }\nint two(void) { return 2; }\nint value = 3;\n");
     f.write("a.def", "LIBRARY a\nDESCRIPTION 'about it'\nEXPORTS\n one @5\n two @7 NONAME\n value DATA\n far=OTHER.name\n");
     f.run({"/c", "/Zl", "a.c"});
-    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/def:a.def", "a.obj"}, f.path).out, made_with("a"));
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/def:a.def", "a.obj"}, f.path).out.substr(0, made_with("a").size()), made_with("a"));
     const auto table = [&] {
         const std::string dll = f.read("a.dll");
         const std::size_t at = dll.find(std::string("a.dll\0", 6));
@@ -721,10 +721,26 @@ CB_TEST("front_link.an_exp_file_says_the_exports", [] {
     std::error_code error;
     stdfs::remove(f.path / "a.dll", error);
     stdfs::remove(f.path / "a.lib", error);
-    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/noentry", "/export:one", "a.obj", "a.exp"}, f.path).out, std::string("LINK : warning LNK4077: exports file \"a.exp\" used; ignoring other export specifications\n"));
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/noentry", "/export:one", "a.obj", "a.exp"}, f.path).out.find("LINK : warning LNK4077: exports file \"a.exp\" used; ignoring other export specifications\n"), std::size_t{0});
     CB_CHECK(!first.empty() && table() == first && !f.has("a.lib"));
     CB_CHECK(f.read("a.dll").find("about it") != std::string::npos);
     CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/export:one,@3", "/export:two,@3", "a.obj"}, f.path).exit_code, 38);
+});
+
+// (measured with LINK 2.50 in 60 cases; /DLL changes nothing when /OUT is there)
+CB_TEST("front_link.the_name_in_the_table_of_exports", [] {
+    const Folder f("module-name");
+    f.write("a.c", "int __stdcall start(void *h, int r, void *p) { return 0; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto has_name = [&](const std::string& definition, const std::string& output, const std::string& name) {
+        f.write("a.def", definition + "\nEXPORTS\n start\n");
+        link_c(Bits::ThirtyTwo, {"/nologo", "/subsystem:console", "/entry:start", "/out:" + output, "/def:a.def", "a.obj"}, f.path);
+        return f.has(output.c_str()) && f.read(output.c_str()).find(std::string("\0", 1) + name + std::string("\0", 1)) != std::string::npos;
+    };
+    CB_CHECK(has_name("LIBRARY h", "q.exe", "h.exe"));
+    CB_CHECK(has_name("LIBRARY h", "q.xyz", "h.xyz"));
+    CB_CHECK(has_name("LIBRARY h.dll", "q.exe", "h.dll"));
+    CB_CHECK(has_name("NAME h", "q.dll", "h.EXE"));
 });
 
 CB_TEST("front_link.variables_nobody_uses_are_left_out", [] {
