@@ -83,6 +83,8 @@ public:
                                            std::size_t from);
     // An object of the class made of the arguments.
     Expression* construct(QualifiedType type, std::vector<Expression*> arguments, Position at, bool says = true);
+    // `p->C::C(...)`: the constructor called for an object that is there, which is the result.
+    Expression* construct_again(Expression* object, std::vector<Expression*> arguments, Position at);
     // operator op, among the members of the first operand's class and outside; null: it is C's.
     Expression* operation(Operator op, std::vector<Expression*> operands, Position at);
 

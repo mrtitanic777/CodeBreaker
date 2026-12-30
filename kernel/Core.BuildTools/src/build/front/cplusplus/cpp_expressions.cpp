@@ -183,6 +183,8 @@ Expression* Cplusplus::read_name(Parser& p) {
             return wrong(p, at, 2039, "'" + *d.name + "' : is not a member of '" + text_of_class(*q.of) + "'");
         return wrong(p, at, 2065, "'" + *d.name + "' : undeclared identifier");
     }
+    // C::C(x) is C(x)
+    if (q.of != nullptr && found.declaration == q.of && p.at(Mark::LeftParenthesis)) return read_made_of(p, q.of->type, at);
     Expression* const e = named(p, found, at, q.is_there);
     if (e->kind == ExpressionKind::PointerToMember && found.declaration->kind == DeclarationKind::Field)
         if (Expression* const said = without_object(p, found, start, at, q.is_there)) return said;
@@ -287,25 +289,29 @@ Expression* Cplusplus::primary(Parser& p) {
 Expression* Cplusplus::read_made(Parser& p) {
     const Position at = p.peek().at;
     const Specifiers s = p.parse_specifiers();
+    return read_made_of(p, s.type, at);
+}
+
+Expression* Cplusplus::read_made_of(Parser& p, QualifiedType type, Position at) {
     if (!p.expect(Mark::LeftParenthesis)) return p.expressions().error(at);
     std::vector<Expression*> arguments = p.parse_arguments();
     for (Expression* const a : arguments)
         if (is_error(a)) return a;
     Semantics& means = this->means(p);
-    if (s.type->is_class() && arguments.size() != 1) {
-        Expression* const e = means.construct(s.type, std::move(arguments), at);
+    if (type->is_class() && arguments.size() != 1) {
+        Expression* const e = means.construct(type, std::move(arguments), at);
         if (auto* const c = as<ConstructExpression>(e); c != nullptr && c->constructor == nullptr) c->zeroes = true;
-        if (!is_error(e)) uses_destructor(p, s.type, at);
+        if (!is_error(e)) uses_destructor(p, type, at);
         return e;
     }
     if (arguments.empty())
-        return s.type->is_void()
-                   ? p.expressions().cast(s.type, p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), at)
-                   : means.convert(p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), s.type.type,
+        return type->is_void()
+                   ? p.expressions().cast(type, p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), at)
+                   : means.convert(p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), type.type,
                                    Expressions::For::Initializer);
     if (arguments.size() > 1)
-        return wrong(p, at, 2440, "'type cast' : cannot convert several values to '" + text_of(s.type) + "'");
-    return means.cast(s.type, arguments[0], at);
+        return wrong(p, at, 2440, "'type cast' : cannot convert several values to '" + text_of(type) + "'");
+    return means.cast(type, arguments[0], at);
 }
 
 Expression* Cplusplus::read_named_cast(Parser& p) {
@@ -629,6 +635,19 @@ Expression* Cplusplus::member(Parser& p, Expression* object, bool through_pointe
         return wrong(p, at, 2385, "'" + *d.name + "' : is ambiguous in '" + text_of_class(*c) + "'");
     if (found.in != nullptr && found.in != c && !is_base(*found.in, *c))
         return wrong(p, at, 2039, "'" + *d.name + "' : is not a member of '" + text_of_class(*c) + "'");
+    const DeclarationKind kind = found.declaration->kind;
+    if (!ValueDeclaration::is(kind) && kind != DeclarationKind::Enumerator && kind != DeclarationKind::Overloads && kind != DeclarationKind::Template) {
+        // p->C::C(...)
+        if (q.of != nullptr && found.declaration == q.of && p.accept(Mark::LeftParenthesis)) {
+            std::vector<Expression*> arguments = p.parse_arguments();
+            for (Expression* const a : arguments)
+                if (is_error(a)) return a;
+            if (q.of != c) object = means.to_base(object, *q.of);
+            return means.construct_again(object, std::move(arguments), at);
+        }
+        return wrong(p, at, through_pointer ? 2273 : 2274,
+                     "'" + *d.name + "' : illegal as right side of '" + (through_pointer ? "->" : ".") + "' operator");
+    }
     if (d.special == SpecialMember::Conversion) {
         for (FunctionDeclaration* f : functions_of(found.declaration))
             if (means.same(f->function_type()->result, d.converts_to))

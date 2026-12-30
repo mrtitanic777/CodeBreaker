@@ -148,6 +148,7 @@ private:
     Expression* read_delete(Parser& p, bool is_global);
     Expression* read_named_cast(Parser& p);
     Expression* read_made(Parser& p); // T(x)
+    Expression* read_made_of(Parser& p, QualifiedType type, Position at); // (x), behind the type
     Expression* named(Parser& p, const Found& found, Position at, bool is_qualified);
     Expression* without_object(Parser& p, const Found& found, std::uint32_t start, Position at, bool is_qualified);
     Expression* default_made(Parser& p, QualifiedType type, Position at); // null: nothing is done

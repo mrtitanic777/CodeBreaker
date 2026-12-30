@@ -700,7 +700,14 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
     }
     if (how != CastWord::Reinterpret && how != CastWord::Const) {
         if (const Way w = way(e, to); w.is_possible() && !w.is_ambiguous) return written(converted(e, to, w, false));
-        if (ClassDeclaration* const c = class_of(to)) return construct({c->type, {}}, {e}, at);
+        ClassDeclaration* const c = class_of(to);
+        // (4.0: a cast to a class may use a conversion function that is not for a const object)
+        if (c != nullptr && unit_.target.version >= 1000 && e->is_lvalue && class_of(e->type) != nullptr && class_of(e->type) != c && (e->type.qualifiers.is_const || e->type.qualifiers.is_volatile)) {
+            QualifiedType free = e->type;
+            free.qualifiers.is_const = free.qualifiers.is_volatile = false;
+            return cast(to, cast(unit_.types.reference_to(free), e, at), at, how);
+        }
+        if (c != nullptr) return construct({c->type, {}}, {e}, at);
     }
     // What a pointer to a member is made into may have another class or another type of member, not both.
     const auto* const to_member = as<MemberPointerType>(to.type);

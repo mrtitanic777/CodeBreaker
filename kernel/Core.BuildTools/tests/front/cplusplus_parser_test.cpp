@@ -175,6 +175,34 @@ CB_TEST("front_cplusplus.which_conversion_of_a_class_is_taken", [] {
     }
 });
 
+// (GRIDFONT among the samples of 2.0; no compiler has a word for it, even at the highest level)
+CB_TEST("front_cplusplus.a_conversion_of_a_const_object_before_4_0", [] {
+    const std::string classes = "struct H { int x; }; struct F { H h; operator H(); }; struct N { operator int(); }; void take(H); void number(int);\n";
+    const std::string uses = classes + "void t(const F& f, const N* n) { take(f); H h = f; number(*n); if (*n) number(*n + 1); }";
+    CB_CHECK_EQ(numbers(uses, 800), "");
+    CB_CHECK_EQ(numbers(uses, 900), "");
+    CB_CHECK_EQ(numbers(classes + "void t(const F& f) { take(f); }", 1000), "2664");
+    for (const int version : {800, 900, 1000}) {
+        if (version >= 900) CB_CHECK_EQ(numbers(classes + "void t(const F& f) { (H)f; }", version), "");
+        CB_CHECK_EQ(numbers(classes + "void t(const F& f) { f.operator H(); }", version), "2662");
+    }
+});
+
+// (XALLOC among the samples of 2.0)
+CB_TEST("front_cplusplus.a_constructor_called_by_name", [] {
+    const std::string classes = "struct E { int a; E(); E(int); ~E(); void m(int); }; struct G : E { G(); void g(int); }; struct U { int a; };\n";
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(numbers(classes + "void E::m(int t) { this->E::E(t); E::E(t); } void G::g(int t) { this->E::E(t); this->G::G(); }\n"
+                                      "int f(E& r, U* u) { u->U::U(); u->U::U(*u); r.E::E(r); return r.E::E(1).a; }", version), "");
+        const std::string wrong = "2273";
+        CB_CHECK_EQ(numbers(classes + "void f(E* p) { p->E(1); }", version), "2039");
+        CB_CHECK_EQ(numbers("struct S { enum X { A }; typedef int T; struct I {}; }; void f(S* p) { p->X; }", version), wrong);
+        CB_CHECK_EQ(numbers("struct S { enum X { A }; typedef int T; struct I {}; }; void f(S* p) { p->S::T; }", version), wrong);
+        CB_CHECK_EQ(numbers(classes + "void f(E* p) { p->E::E; }", version), wrong);
+        CB_CHECK_EQ(numbers(classes + "void f(U* p) { p->U::U(1); }", version), "2665");
+    }
+});
+
 CB_TEST("front_cplusplus.a_union_without_a_name_is_a_variable", [] {
     for (const int version : {800, 900, 1000}) {
         CB_CHECK_EQ(numbers("static union { long a; int b; struct { char low, high; } parts; }; int* p = &b;\n"
