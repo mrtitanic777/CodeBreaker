@@ -14,13 +14,15 @@
 #include <string>
 #include <vector>
 
-#include "build/owide/run.hpp"
+#include "build/run_result.hpp"
 
 extern "C" {
 #include "build/x86link/support/watcom/h/idedll.h"   // (the interface both tools' headers share: the compilers' copy has only IDEFreeRun more)
 }
 
 namespace cb::build::owide {
+
+using tools::Run;
 
 // A tool's IDE entry points (idedll.h's) and what the host needs to know of it.
 struct Tool {

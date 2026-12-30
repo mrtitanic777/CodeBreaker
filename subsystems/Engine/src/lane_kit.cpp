@@ -25,6 +25,7 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "symbols/runtime_library.hpp"
+#include "toolchain/scratch.hpp"
 #include "verify/lane_common.hpp"
 #include "verify/lanes/driver.hpp"
 #include "verify/lanes/java.hpp"
@@ -72,7 +73,7 @@ decompile::decompiler::Decompiler& LaneKit::decompiler() { return impl_->decompi
 build::functions::FunctionBuilder& LaneKit::builder() { return impl_->builder(); }
 emulate::pcode::LifterSet* LaneKit::lifters() { return impl_->lifters(); }
 
-stdfs::path LaneKit::scratch() const { return toolchain::watcom::scratch_dir(); }
+stdfs::path LaneKit::scratch() const { return toolchain::scratch_dir(); }
 
 LaneKit::Impl::Impl(config::Config c, std::shared_ptr<base::Corpus> k) : config(std::move(c)), corpus(std::move(k)) {
     if (!corpus) corpus = corpus_of(config);

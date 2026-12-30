@@ -9,7 +9,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
