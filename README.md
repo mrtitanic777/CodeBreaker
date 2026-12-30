@@ -351,7 +351,7 @@ own: the drawing of its window, the cryptography, secure downloads and the proce
 | **Windows 10 and 11, 64-bit** | Everything | Windows 11, every release |
 | **Windows XP** | The window, converting, checking 16- to 64-bit x86 programs and DOS programs, downloads | In a virtual machine, December 2026 |
 | **Windows Vista, 7 and 8** | Should work like Windows XP | Not yet |
-| **Linux, 64-bit** | The window and the command line, from the [next release](docs/guides/linux.md#install-it) as a download. It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
+| **Linux, 64-bit** | The window and the command line, as a [download](docs/guides/linux.md#install-it). It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
 
 ## Tested with Windows 95
 

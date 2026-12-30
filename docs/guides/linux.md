@@ -10,8 +10,7 @@ The window is the same one as on Windows: every page, light and dark, its own ti
 
 ## Install it
 
-For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3 or 4: Ubuntu 22.04, Debian 12, Fedora 36, or newer. The first release with a
-Linux download is the one after 4.0.1; until then, [build it](#build-it).
+For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3 or 4: Ubuntu 22.04, Debian 12, Fedora 36, or newer.
 
 1. Download `CodeBreaker-X.Y.Z-linux-x64.zip` from the [releases](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unpack it where
    it can stay, such as your home folder.

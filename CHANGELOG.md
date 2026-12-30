@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 4.0.2 — 2026-12-29
+
 - **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
   an array of another structure no longer stops the writing.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
