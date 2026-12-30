@@ -315,7 +315,8 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
     }
 });
 
-// setjmp is told the state and the function's table, that there is nothing to tell, or (in a function with __try, whose state it finds) nothing.
+// setjmp is told the state and the function's table, or that there is nothing to tell; in a function with __try it is
+// told later, as in C (returns_twice.cpp).
 CB_TEST("front_cplusplus.lowering.setjmp_is_told_the_state", [] {
     const std::string head = "extern \"C\" int __cdecl _setjmp(int*); struct A { A(); ~A(); }; int b[16]; void g();\n";
     const auto calls = [&](const std::string& body, int version) {

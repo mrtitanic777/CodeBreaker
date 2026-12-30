@@ -13,5 +13,7 @@ void expand_inline(Unit& unit);
 
 // Every expression in a statement and every part of one.
 void for_every_expression(Statement& s, const std::function<void(Expression&)>& visit);
+// Every statement in one, that one first: as they begin in the source.
+void for_every_statement(Statement& s, const std::function<void(Statement&)>& visit);
 
 }  // namespace cb::build::front

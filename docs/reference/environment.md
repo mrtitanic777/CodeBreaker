@@ -145,6 +145,7 @@ Set them the same way in the runs you compare.
 | `NO_CFG` | flag | Early C: treat the function as one straight run of code (no control-flow recovery) |
 | `XBOX360RECOMP_DASH_RELAUNCH` | text | Game runtime: set by the dashboard when it starts a title again; the title does not start a second dashboard *(game runtime)* |
 | `XBOX360RECOMP_HOST_WINDOW` | text | Game runtime: the window the dashboard hosts a title in (the transition module) *(game runtime)* |
+| `XBOX360RECOMP_LIVE` | text | Game runtime: who is signed in to Xbox LIVE at the dashboard that started the title; the title signs no one in by itself *(game runtime)* |
 | `XBOX360RECOMP_READY_EVENT` | text | Game runtime: the name of the event the title sets when its first frame is ready *(game runtime)* |
 
 ## These say where something is

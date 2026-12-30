@@ -745,19 +745,24 @@ void Recoverer::assign_roles() {
             if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&")
                 if (const auto* nm = ir::get<ir::Name>(strip(u->x)); nm != nullptr && nm->sym && (nm->sym->name.find("StackX") != std::string::npos || nm->sym->name.starts_with("param_"))) spilled = true;
         f.printf = iob && (vfprintf || spilled);
-        // a thunk: its whole body calls one function of the runtime, with no argument
+        // a thunk: its whole body calls one function of the runtime, with no argument, and may hand its result on (`x = malloc(); return x;`)
         if (const auto* m = ir::get<ir::MethodDecl>(f.tree); m != nullptr && !f.printf) {
             const std::vector<Node*> body = ir::statements(m->body);
             std::size_t calls = 0, others = 0;
             std::string target;
             for (Node* st : body) {
                 const auto* e = ir::get<ir::ExprStmt>(st);
-                const auto* c = e != nullptr ? ir::get<ir::Call>(e->expr) : nullptr;
+                const auto* given = ir::get<ir::Return>(st);
+                const Node* value = e != nullptr ? e->expr : given != nullptr ? strip(given->expr) : nullptr;
+                if (const auto* a = value != nullptr ? ir::get<ir::Assign>(value) : nullptr; a != nullptr && !a->op && ir::is<ir::Name>(strip(a->target))) value = strip(a->value);
+                while (value != nullptr && ir::is<ir::Cast>(value)) value = strip(ir::get<ir::Cast>(value)->x);
+                const auto* c = value != nullptr ? ir::get<ir::Call>(value) : nullptr;
                 const auto* nm = c != nullptr ? ir::get<ir::Name>(c->target) : nullptr;
+                if (given != nullptr && value != nullptr && c == nullptr && !ir::is<ir::Name>(value)) ++others;   // (it gives something else)
                 if (nm != nullptr && nm->sym && c->args.empty() && !name_va_.contains(nm->sym->name)) {
                     ++calls;
                     target = nm->sym->name;
-                } else if (!ir::is<ir::Return>(st) && !ir::is<ir::Comment>(st)) {
+                } else if (const auto* own = ir::get<ir::Local>(st); !ir::is<ir::Return>(st) && !ir::is<ir::Comment>(st) && (own == nullptr || own->init != nullptr)) {
                     ++others;
                 }
             }
