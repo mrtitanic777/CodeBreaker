@@ -68,6 +68,7 @@ struct Call {
     // not known.
     std::optional<std::int64_t> pushed;
     bool at_leave = false;                 // the frame's LEAVE follows, so the stack is set back from BP whatever was taken off
+    bool counted = false;                  // `pushed` is this call's alone and all of it
     friend bool operator==(const Call&, const Call&) = default;
 };
 
