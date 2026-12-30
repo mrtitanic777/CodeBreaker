@@ -149,7 +149,8 @@ bool CacheOpen(Link& link,  const file_list *file )
             infile->currpos = infile->len;
         } else {
             unsigned numblocks = NumCacheBlocks( infile->len );
-            infile->cache = Pass1Alloc(link,  numblocks * sizeof( char * ) );
+            // CodeBreaker: in memory of its own: OPTION ELIMINATE gives the blocks of pass 1 back while the libraries are still read
+            infile->cache = MemAllocSafe(link,  numblocks * sizeof( char * ) );
             std::fill_n( page_table( infile ), numblocks, nullptr );
         }
     }
@@ -317,6 +318,7 @@ void FreeObjCache( const file_list *file )
         MemFree( file->infile->cache );
     } else {
         DumpFileCache( file->infile, true );
+        MemFree( file->infile->cache );     /* CodeBreaker: (nullptr when it was never opened, or freed before) */
     }
     file->infile->cache = nullptr;
 }
