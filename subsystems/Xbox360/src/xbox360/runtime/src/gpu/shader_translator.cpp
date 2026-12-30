@@ -1541,17 +1541,40 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
         }
     }
 
+    namespace
+    {
+        constexpr UINT kFlags = D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
+
+        // The cache key names the compiler: DXIL and DXBC entries never mix.
+        std::string CacheKey(const std::string& source, const char* target)
+        {
+            return std::format("{}|{:08X}|{}|", target, kFlags, LoadDxc() ? "dxc6" : "fxc") + source;
+        }
+
+        std::filesystem::path CacheFile(const std::string& key)
+        {
+            return CacheDirectory() / std::format("{:016X}.bin", Fnv1a(key));
+        }
+    }
+
+    bool ReadCompiledHlsl(const std::string& source, const char* target, std::vector<uint8_t>& bytecode)
+    {
+        if (CacheDirectory().empty())
+            return false;
+        // (no lock: a file is put in its place whole, WriteCached)
+        const std::string key = CacheKey(source, target);
+        return ReadCached(CacheFile(key), key, bytecode);
+    }
+
     bool CompileHlsl(const std::string& source, const char* target, const char* name, std::vector<uint8_t>& bytecode,
                      std::string& errors)
     {
-        constexpr UINT kFlags = D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
         const Dxc* dxc = LoadDxc();
-        // The cache key names the compiler: DXIL and DXBC entries never mix.
-        const std::string key = std::format("{}|{:08X}|{}|", target, kFlags, dxc ? "dxc6" : "fxc") + source;
+        const std::string key = CacheKey(source, target);
         std::filesystem::path file;
         if (!CacheDirectory().empty())
         {
-            file = CacheDirectory() / std::format("{:016X}.bin", Fnv1a(key));
+            file = CacheFile(key);
             std::lock_guard lock(g_cacheMutex);
             if (ReadCached(file, key, bytecode))
             {

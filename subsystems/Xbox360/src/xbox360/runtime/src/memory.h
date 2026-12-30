@@ -236,6 +236,9 @@ namespace guest
     // Watches the stale pages of [physical, physical + size) and appends them to `runs` as (first page, pages): the
     // caller brings its copy of them up to date. A CPU write after this call makes them stale again.
     void WatchStalePages(uint32_t physical, uint32_t size, std::vector<std::pair<uint32_t, uint32_t>>& runs);
+    // Whether every page of the range is watched, and then a number that is another one after any write to it: equal
+    // numbers from two calls mean that the bytes are the same. Asked before the bytes are read.
+    bool WatchedVersion(uint32_t physical, uint32_t size, uint64_t& version);
     // Before the host writes guest memory from kernel mode (ReadFile, recv), where no fault reaches the tracking: the
     // watched pages of the range become stale and writable. Any guest address; only the physical windows are tracked.
     void PrepareHostWrite(uint32_t address, uint32_t size);
