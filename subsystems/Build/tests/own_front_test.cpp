@@ -1,6 +1,7 @@
 #include "build/own_front.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -78,7 +79,7 @@ CB_TEST("own_front.variables_that_nothing_sets_are_named", [] {
             CB_CHECK_EQ(std::string(text) + ": " + text::join(own_front::never_set(compiler, arguments, "a.c", dir.path(), {}), " "), std::string(text) + ": " + names);
         }
     }
-    CB_CHECK(!fs::exists(dir.path() / "a.obj"));
+    CB_CHECK(!std::filesystem::exists(dir.path() / "a.obj"));
 });
 
 CB_TEST("own_front.a_switch_it_does_not_know_is_refused", [] {

@@ -113,6 +113,18 @@ constexpr Line kLines[] = {
     {"bits.high = 50; bits.high -= (i64)b; r = bits.high <<= a & 3;", [](u64 a, u64 b) { return of_7_bits(of_7_bits(50 - b) << (a & 3)); }},
     // (a member of a record that a function gives)
     {"r = two(a, b).second - two(b, a + 1).second * 3 + (int)two(a, b).first;", [](u64 a, u64 b) { return b - (a + 1) * 3 + static_cast<u64>(static_cast<i64>(static_cast<std::int16_t>(a))); }},
+    // (a function that gives one, in each convention, by a pointer, for nobody, and calling itself)
+    {"r = sum(a, b) * 3 - sum(b, 1);", [](u64 a, u64 b) { return (a + b) * 3 - (b + 1); }},
+    {"r = less(sum(a, 5), less(b, a)) ^ quick(2, a);", [](u64 a, u64 b) { return (a + 5 - (b - a)) ^ (a << 2); }},
+    {"r = (*way)(a, b) >> 7; sum(a, b); r += (int)sum(a, 1);", [](u64 a, u64 b) { return ((a + b) >> 7) + static_cast<u64>(static_cast<i64>(static_cast<std::int16_t>(a + 1))); }},
+    {"r = down(a, 9); if (sum(a, b) > a) r ^= 1; r += (*way)(1, 2) == 3;", [](u64 a, u64 b) { return ((a + 45) ^ (a + b > a ? 1 : 0)) + 1; }},
+    // (a switch on one)
+    {"r = 0; switch (a) { case 0: r = 1; break; case 7: r = 2; case U(0x80000000, 1): r += 3; break; case 0xFFFFFFFFUL: r = 4; break; case U(0x12345678, 0x9ABCDEF0): r = 5; break; case U(1, 7): r = 6; break; default: r = 9; }"
+     " r *= b;", [](u64 a, u64 b) { return (a == 0 ? 1 : a == 7 ? 5 : a == 0x8000000000000001 ? 3 + 0 : a == 0xFFFFFFFF ? 4 : a == 0x123456789ABCDEF0 ? 5 : 9) * b; }},
+    {"r = 0; switch ((i64)a + 7) { case 0: r = 1; break; case 7: r = 2; break; case -1: r = 3; break; case 14: r = 4; break; case 12: r = 5; break; case 1000: r = 6; }", [](u64 a, u64) {
+         const i64 v = with_sign(a + 7);
+         return static_cast<u64>(v == 0 ? 1 : v == 7 ? 2 : v == -1 ? 3 : v == 14 ? 4 : v == 12 ? 5 : v == 1000 ? 6 : 0);
+     }},
 };
 
 }  // namespace
@@ -143,6 +155,8 @@ CB_TEST("front_run.numbers_of_8_bytes_in_16_bit_code", [] {
                      "struct { unsigned low : 5; int high : 7; } bits = { 1 };\n"
                      "u64 *next(void) { ++calls; return at; }\n"
                      "struct Two { u64 first, second; } two(u64 x, u64 y) { struct Two t; t.first = x; t.second = y; return t; }\n"
+                     "u64 sum(u64 x, u64 y) { return x + y; }\ni64 _far _pascal less(i64 x, i64 y) { return x - y; }\nu64 _fastcall quick(int n, u64 x) { return x << n; }\nu64 (*way)(u64, u64) = sum;\n"
+                     "u64 down(u64 x, int n) { return n == 0 ? x : down(x + n, n - 1); }\n"
                      "long taken(int n, u64 x, long k, i64 y) { return (long)((x ^ y) >> 16) + n + k; }\n"
                      "void take(int n) { calls = 0; a = first[n]; b = second[n]; }\n"
                      "void put(void) { int i; for (i = 0; i < 64; i += 16) results[where++] = (unsigned)(r >> i); }\n"

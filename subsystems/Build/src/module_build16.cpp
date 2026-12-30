@@ -18,7 +18,7 @@
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
-#include "core/config.hpp"
+#include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/env.hpp"

@@ -32,6 +32,21 @@ constexpr std::pair<std::string_view, std::string_view> kSwitches[] = {
     {"-bt=nt", ""},   {"-zu", ""},       {"-zmss", "/O1"}, {"-oilr", "/Oi"},   {"-4r", "/G4"},
 };
 
+// A run in which the compiler itself broke is one that failed, like an error in the C: only this function is refused, and the module goes on.
+x86cc::Run run_own(x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
+    if (!x86cc::available()) throw Error("the own compiler is the kernel's (Core.dll), and this program has none with it");
+    try {
+        return tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
+            return tool_calls::calls().compile(target == x86cc::Target::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+        });
+    } catch (const Error& e) {
+        x86cc::Run broken;
+        broken.exit_code = 2;
+        broken.out = std::string("fatal error C1001: ") + e.what();
+        return broken;
+    }
+}
+
 }  // namespace
 
 bool wanted() {
@@ -99,9 +114,7 @@ x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::s
         refused.out = std::string("Command line error D2021 : ") + e.what();
         return refused;
     }
-    x86cc::Run run = tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
-        return tool_calls::calls().compile(target == x86cc::Target::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
-    });
+    x86cc::Run run = run_own(target, arguments, folder, environment);
     if (run.out.find("D4002") != std::string::npos) run.exit_code = 2;   // (a switch it passed over: the code is not what was asked for)
     return run;
 }
@@ -116,9 +129,7 @@ std::vector<std::string> never_set(const std::filesystem::path& compiler, std::s
         return {};
     }
     arguments.insert(arguments.end(), {"/NV", "/D__WATCOMC__", source});
-    const x86cc::Run run = tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
-        return tool_calls::calls().compile(target == x86cc::Target::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
-    });
+    const x86cc::Run run = run_own(target, arguments, folder, environment);
     static const Regex named(R"( : never set: (\w+)$)");
     std::set<std::string> found;
     for (const std::string_view line : text::lines(run.out))
