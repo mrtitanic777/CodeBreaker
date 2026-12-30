@@ -530,6 +530,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const bool floats = pieces->takes_floats(start);
             if (floats) by_code.try_emplace(start, "it takes its numbers on the floating-point stack");
             if (floats || (known.starts_with("_CI") && float_helper.test(known))) on_the_stack.insert(start);
+            if (own_front::wanted() && name != at.end() && is_compilers_routine32("_" + name->second)) by_code.try_emplace(start, "a routine that the compiler itself calls (its C would call itself)");
         }
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = uses_of(start);

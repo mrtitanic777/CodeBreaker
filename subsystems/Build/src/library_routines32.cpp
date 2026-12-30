@@ -153,6 +153,10 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects,
     return with_called(wanted, held);
 }
 
+bool is_compilers_routine32(std::string_view symbol) {
+    return symbol.starts_with("__") && symbol != "__purecall" && std::ranges::find(routines(), symbol, &Routine::name) != routines().end();
+}
+
 std::set<std::string> library_routines32_named(std::string_view messages) {
     constexpr std::string_view kBetween = " \t\r\n\"'()";
     std::set<std::string> words;
