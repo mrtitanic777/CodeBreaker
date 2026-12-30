@@ -474,7 +474,7 @@ constexpr Plain plain(std::string_view name, int a, int b = -1, int c = -1) {
 }
 // Those that stand alone.
 constexpr std::array kPlain{
-    plain("nop", 0x90), plain("cdq", 0x99), plain("cwd", 0x66, 0x99), plain("cwde", 0x98), plain("cbw", 0x66, 0x98), plain("xlat", 0xD7), plain("xlatb", 0xD7),
+    plain("nop", 0x90), plain("cdq", 0x99), plain("cwd", 0x66, 0x99), plain("cwde", 0x98), plain("cbw", 0x66, 0x98),
     plain("pushfd", 0x9C), plain("pushf", 0x66, 0x9C), plain("popfd", 0x9D), plain("popf", 0x66, 0x9D), plain("pushad", 0x60), plain("pusha", 0x66, 0x60), plain("popad", 0x61),
     plain("popa", 0x66, 0x61), plain("leave", 0xC9), plain("sahf", 0x9E), plain("lahf", 0x9F), plain("cmc", 0xF5), plain("clc", 0xF8), plain("stc", 0xF9), plain("cli", 0xFA),
     plain("sti", 0xFB), plain("cld", 0xFC), plain("std", 0xFD), plain("hlt", 0xF4), plain("into", 0xCE), plain("iretd", 0xCF), plain("iret", 0x66, 0xCF), plain("daa", 0x27),
@@ -491,6 +491,10 @@ constexpr std::array kPlain{
     plain("finit", 0x9B, 0xDB, 0xE3), plain("fninit", 0xDB, 0xE3), plain("fclex", 0x9B, 0xDB, 0xE2), plain("fnclex", 0xDB, 0xE2),
     plain("feni", 0x9B, 0xDB, 0xE0), plain("fneni", 0xDB, 0xE0), plain("fdisi", 0x9B, 0xDB, 0xE1), plain("fndisi", 0xDB, 0xE1), plain("fsetpm", 0x9B, 0xDB, 0xE4),
 };
+// Those of strings whose operands are written. The operands say the size and the segment; the addresses are
+// SI's and DI's whatever is written, and stay out of the code.
+constexpr std::array<std::pair<std::string_view, int>, 9> kStrings{
+    {{"lods", 0xAC}, {"stos", 0xAA}, {"scas", 0xAE}, {"movs", 0xA4}, {"cmps", 0xA6}, {"ins", 0x6C}, {"outs", 0x6E}, {"xlat", 0xD7}, {"xlatb", 0xD7}}};
 // Those of the 80186 and later ones.
 constexpr std::array<std::string_view, 8> kOf186{"pusha", "popa", "leave", "insb", "insw", "outsb", "outsw", "fsetpm"};
 
@@ -609,6 +613,7 @@ private:
     }
     static Wrong improper() { return {2415, "improper operand type"}; }
     static Wrong conflict() { return {2443, "operand size conflict"}; }
+    static Wrong wrong_count() { return {2414, "illegal number of operands"}; }
 
     static bool is_local(const Operand& o) {
         const auto* v = as<VariableDeclaration>(o.declaration);
@@ -739,7 +744,7 @@ private:
         if (is_16_ && of_386(name)) throw Wrong{2416, "'" + name + "' : illegal opcode for processor"};
         if (is_16_ && name.starts_with('f') && name != "fwait" && !name.starts_with("fn")) begin_floating(o);
         if (!general(name, o) && !(name.starts_with('f') && floating(name, o))) {
-            if (is_known_name(name)) throw Wrong{2414, "illegal number of operands"};
+            if (is_known_name(name)) throw wrong_count();
             throw Wrong{2400, "inline assembler syntax error in 'opcode'; found '" + name + "'"};
         }
     }
@@ -774,8 +779,56 @@ private:
         if (!std::exchange(has_waited_, false)) byte(0x9B);
     }
 
+    // SI and DI go on.
+    void moves_pointers(std::string_view name) {
+        if (name.starts_with("movs") || name.starts_with("cmps")) writes_ |= 0xC0;
+        else if (name.starts_with("stos") || name.starts_with("scas") || name.starts_with("ins")) writes_ |= 0x80;
+        else if (name.starts_with("lods") || name.starts_with("outs")) writes_ |= 0x40;
+    }
+    bool of_strings(std::string_view name, const std::vector<Operand>& o) {
+        const auto known = std::ranges::find(kStrings, name, &std::pair<std::string_view, int>::first);
+        if (known == kStrings.end()) return false;
+        const bool is_in = name == "ins", is_out = name == "outs", is_table = known->second == 0xD7, copies = name == "movs", compares = name == "cmps";
+        if (is_16_ && (is_in || is_out)) needs(1, name);
+        const std::size_t count = o.size();
+        if (count > (is_in || is_out || copies || compares ? 2U : 1U) || (count == 1 && (is_out || compares))) throw wrong_count();
+        const Operand *from = nullptr, *to = nullptr;       // what another segment may be said for, and what is in ES
+        if (count != 0) {
+            if (is_in || is_out) {
+                const Operand* const port = is_out ? &o[0] : count == 2 ? &o[1] : nullptr;
+                if (port != nullptr && !(port->is_register(2) && port->reg.number == 2)) throw improper();
+                (is_in ? to : from) = is_in ? &o[0] : &o[1];
+            } else if (copies || name == "stos" || name == "scas") {
+                to = &o[0];
+                if (count == 2) from = &o[1];
+            } else {
+                from = &o[0];
+                if (count == 2) to = &o[1];
+            }
+        }
+        const auto size_said = [&](const Operand* x) {
+            if (x == nullptr) return 0;
+            // (a register alone says a size, too)
+            if (!x->is_memory && !(x->is_register() && count == 1 && !is_table)) throw improper();
+            const int size = x->is_memory ? x->size : x->reg.size;
+            if (!is_table && size != 0 && size != 1 && size != 2 && (size != 4 || is_16_)) throw conflict();
+            return size;
+        };
+        // (the first operand's size, but with 16 bits the source's when a string is copied)
+        const int of_from = size_said(from), of_to = size_said(to);
+        const bool from_first = compares || (copies && is_16_);
+        const int first = from_first ? of_from : of_to, second = from_first ? of_to : of_from, size = is_table ? 1 : first != 0 ? first : second;
+        constexpr int kES = 0, kDS = 3;
+        if (to != nullptr && to->segment > kES) throw improper();
+        if (size == 2) prefixes(size);
+        if (from != nullptr && from->segment != kDS) prefixes(0, from);
+        moves_pointers(name);
+        return byte(known->second + (size > 1 ? 1 : 0)), true;
+    }
+
     bool general(const std::string& name, const std::vector<Operand>& o) {
         const std::size_t count = o.size();
+        if (of_strings(name, o)) return true;
         if (count == 0) {
             if (name == "ret" || name == "retn") return byte(0xC3), true;
             if (name == "retf") return byte(0xCB), true;
@@ -793,10 +846,8 @@ private:
                     // (what works on 16 bits has its prefix only among 32; a wait may be there already)
                     const bool has_first = is_16_ && (p.begins_with(0x66) || (p.count > 1 && p.begins_with(0x9B) && has_waited_));
                     now_->bytes.insert(now_->bytes.end(), p.bytes.begin() + (has_first ? 1 : 0), p.bytes.begin() + p.count);
-                    if (name.starts_with("movs") || name.starts_with("cmps")) writes_ |= 0xC0;
-                    else if (name.starts_with("stos") || name.starts_with("scas") || name.starts_with("ins")) writes_ |= 0x80;
-                    else if (name.starts_with("lods") || name.starts_with("outs")) writes_ |= 0x40;
-                    else if (name == "popa") writes_ = 0xFF;
+                    moves_pointers(name);
+                    if (name == "popa") writes_ = 0xFF;
                     return true;
                 }
             return false;
@@ -1159,8 +1210,9 @@ private:
             // (from ST(i) - ST to ST - ST(i): the two change places in the codes of ST(i))
             const int reversed = n >= 4 ? n ^ 1 : n;
             if (count == 0) {
+                if (pops) throw wrong_count();
                 if (compares) float_registers(0xD8, 0xC0 + 8 * n + 1);
-                else float_registers(0xDE, 0xC0 + 8 * reversed + 1);
+                else float_registers(is_16_ ? 0xDC : 0xDE, 0xC0 + 8 * reversed + 1);   // (Visual C++ 1.52c takes nothing off the stack, 2.0 and 4.0 do)
                 return true;
             }
             if (a->is_memory && count == 1 && !pops) {
@@ -1169,13 +1221,15 @@ private:
                 return encode({a->size == 4 ? 0xD8 : 0xDC}, n, *a), true;
             }
             const Operand* const last = &o.back();
+            if ((pops && count != 2) || (compares && count == 2)) throw wrong_count();
             if (!a->is_float() || !last->is_float()) throw improper();
             if (pops) {
-                if (count == 2 && last->reg.number != 0) throw improper();
+                if (last->reg.number != 0) throw improper();
                 return float_registers(0xDE, 0xC0 + 8 * reversed + a->reg.number), true;
             }
+            if (count == 1 && !compares) throw improper();
             if (count == 1 || a->reg.number == 0) return float_registers(0xD8, 0xC0 + 8 * n + last->reg.number), true;
-            if (last->reg.number != 0 || compares) throw improper();
+            if (last->reg.number != 0) throw improper();
             return float_registers(0xDC, 0xC0 + 8 * reversed + a->reg.number), true;
         }
         static constexpr std::array<std::string_view, 8> kIntegerSums{"fiadd", "fimul", "ficom", "ficomp", "fisub", "fisubr", "fidiv", "fidivr"};
@@ -1186,7 +1240,8 @@ private:
         }
         if (name == "fxch" || name == "fucom" || name == "fucomp") {
             const int n = count == 0 ? 1 : a->reg.number;
-            if (count > 1 || (count == 1 && !a->is_float())) throw improper();
+            if (count > 1) throw wrong_count();
+            if (count == 1 && !a->is_float()) throw improper();
             float_registers(name == "fxch" ? 0xD9 : 0xDD, (name == "fxch" ? 0xC8 : name == "fucom" ? 0xE0 : 0xE8) + n);
             return true;
         }
