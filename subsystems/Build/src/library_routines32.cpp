@@ -83,7 +83,7 @@ constexpr std::string_view kLocalUnwind =
 const std::vector<Routine>& routines() {
     static const std::vector<Routine> all = [] {
         std::vector<Routine> out;
-        const auto add = [&](std::string_view name, std::string code, std::vector<std::string_view> calls = {}) { out.push_back({name, std::move(calls), std::move(code), false}); };
+        const auto add = [&](std::string_view name, std::string code, std::vector<std::string_view> calls = {}) { out.push_back({name, std::move(calls), std::move(code), false, {}}); };
         add("__allmul", "    mov eax, [esp+8]\n    imul eax, [esp+12]\n    mov ecx, [esp+16]\n    imul ecx, [esp+4]\n    add ecx, eax\n    mov eax, [esp+4]\n    mul dword [esp+12]\n    add edx, ecx\n    ret 16\n");
         add("__alldiv", signed_division(false), {kDivide});
         add("__allrem", signed_division(true), {kDivide});
@@ -112,6 +112,7 @@ const std::vector<Routine>& routines() {
             "    mov ecx, [fs:0]\n    xor eax, eax\n    cmp dword [ecx+4], codebreaker_unwinding\n    jne .no\n    mov edx, [ecx+8]\n    add edx, 16\n    cmp edx, ebp\n    jne .no\n    inc eax\n.no:\n    ret\n", {kUnwinding});
         add(kUnwinding, "    mov eax, 1\n    ret\n");
         std::ranges::move(library_routines32::exception_routines(), std::back_inserter(out));
+        std::ranges::move(library_routines32::type_routines(), std::back_inserter(out));
         return out;
     }();
     return all;
@@ -175,7 +176,7 @@ std::string library_routines32_source(const std::set<std::string>& names, Object
             if (r.is_data != data || !names.contains(std::string(r.name))) continue;
             if (!any) out += head;
             any = true;
-            out += std::format("align 4\nglobal {0}\n{0}:\n{1}", r.name, r.code);
+            out += std::format("align 4\n{2}global {0}\n{0}:\n{1}", r.name, r.code, r.before);
         }
     };
     const bool omf = form == ObjectForm::Omf;

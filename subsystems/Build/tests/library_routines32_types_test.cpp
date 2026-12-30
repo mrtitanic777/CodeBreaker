@@ -1,0 +1,80 @@
+// dynamic_cast, typeid and the library's classes for them with our own routines alone (library_routines32_types.cpp).
+#include <string>
+
+#include "core/sys.hpp"
+#include "core/testing.hpp"
+#include "library_routines32_run.hpp"
+
+namespace {
+
+using namespace cb;
+using library_routines32_test::Ran;
+using library_routines32_test::run;
+
+const std::string kClasses = R"(
+class type_info { public: virtual ~type_info(); int operator==(const type_info&) const; int operator!=(const type_info&) const; int before(const type_info&) const; const char* raw_name() const;
+private: void* d; char n[1]; type_info(const type_info&); };
+class exception { public: exception(); exception(const char* const&); exception(const exception&); exception& operator=(const exception&); virtual ~exception(); virtual const char* what() const;
+private: const char* w; int f; };
+class bad_cast : public exception { public: bad_cast(const char* const&); bad_cast(const bad_cast&); virtual ~bad_cast(); };
+class bad_typeid : public exception { public: bad_typeid(const char*); bad_typeid(const bad_typeid&); virtual ~bad_typeid(); };
+struct P { int p; P() : p(1) {} virtual ~P() {} };
+struct Q { int q; Q() : q(2) {} virtual int f() { return 2; } };
+struct R : P, Q { int r; };
+struct S : virtual P { int s; };
+struct U : virtual P { int u; };
+struct W : S, U, Q { int w; };
+struct X : P { int x; };
+struct Y : P { int y; };
+struct Z : X, Y, Q { int z; };
+struct N : private P, public Q { int n; };
+)";
+
+}  // namespace
+
+CB_TEST("library_routines32.a_dynamic_cast_finds_the_part_or_nothing", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(kClasses + R"(
+void at(void* whole, void* part) { if (part == 0) say("- "); else say("", (char*)part - (char*)whole); }
+#define ALL(whole, p) at(whole, dynamic_cast<P*>(p)); at(whole, dynamic_cast<Q*>(p)); at(whole, dynamic_cast<R*>(p)); at(whole, dynamic_cast<S*>(p)); at(whole, dynamic_cast<U*>(p)); \
+    at(whole, dynamic_cast<W*>(p)); at(whole, dynamic_cast<X*>(p)); at(whole, dynamic_cast<Y*>(p)); at(whole, dynamic_cast<Z*>(p)); at(whole, dynamic_cast<void*>(p)); say(typeid(*p).raw_name()); say("\n");
+void program() {
+    R r; W w; Z z; N n; P* p; Q* q;
+    p = &r; ALL(&r, p) q = &r; ALL(&r, q) p = &w; ALL(&w, p) q = &w; ALL(&w, q) p = (X*)&z; ALL(&z, p) p = (Y*)&z; ALL(&z, p) q = &z; ALL(&z, q) q = &n; ALL(&n, q)
+    p = 0; at(&r, dynamic_cast<R*>(p)); at(&r, dynamic_cast<void*>(p));
+}
+)",
+                        {"/vc40", "/GR"});
+    CB_CHECK_EQ(ran.out,
+                "0 8 0 - - - - - - 0 .?AUR@@\n0 8 0 - - - - - - 0 .?AUR@@\n28 0 - 8 16 0 - - - 0 .?AUW@@\n28 0 - 8 16 0 - - - 0 .?AUW@@\n"
+                "0 24 - - - - 0 12 0 0 .?AUZ@@\n12 24 - - - - 0 12 0 0 .?AUZ@@\n- 24 - - - - 0 12 0 0 .?AUZ@@\n- 8 - - - - - - - 0 .?AUN@@\n- - ");
+    CB_CHECK_EQ(ran.exit, 0);
+});
+
+CB_TEST("library_routines32.the_librarys_exceptions_are_thrown_and_caught", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(kClasses + R"(
+struct Mine : exception { Mine() : exception("mine") {} };
+void program() {
+    R r; P& p = r; P* none = 0; int junk[2] = { 0, 0 }; P* no = (P*)junk;
+    try { dynamic_cast<X&>(p); } catch (bad_cast& e) { say(e.what()); say(";"); }
+    try { dynamic_cast<X&>(p); } catch (exception e) { say(e.what()); say(";"); }
+    try { dynamic_cast<X&>(p); } catch (bad_cast e) { bad_cast f(e); exception g; say(g.what()); g = f; say(";"); say(g.what()); say(typeid(e) == typeid(bad_cast) && typeid(f) != typeid(g) ? ";" : "?"); }
+    try { typeid(*none); } catch (bad_cast&) { say("no"); } catch (bad_typeid& e) { say(e.what()); say(";"); }
+    try { typeid(*no); } catch (bad_typeid& e) { say(e.what()); say(";"); }
+    try { dynamic_cast<R*>((P*)16); } catch (bad_typeid& e) { say(e.what()); say(";"); }
+    try { throw Mine(); } catch (exception& e) { say(e.what()); say(typeid(e).raw_name()); }
+    exception* made = new Mine; say(made->what()); delete made;
+    say(" ", typeid(P).before(typeid(Q)) * 10 + typeid(Q).before(typeid(P))); say(typeid(typeid(int)).raw_name());
+}
+)",
+                        {"/vc40", "/GR"});
+    CB_CHECK_EQ(ran.out,
+                "bad dynamic_cast;bad dynamic_cast;unknown exception;bad dynamic_cast;typeid of a null pointer;no type at run time;no type at run time;mine.?AUMine@@mine 10 .?AVtype_info@@");
+    CB_CHECK_EQ(ran.exit, 0);
+});
+
+CB_TEST("library_routines32.a_function_that_is_not_there_ends_the_program", [] {
+    if (!sys::kWindows) return;
+    CB_CHECK_EQ(run("struct K { K() { g(); } void g() { f(); } virtual void f() = 0; }; struct L : K { void f() {} }; void program() { L l; }").exit, 255);
+});

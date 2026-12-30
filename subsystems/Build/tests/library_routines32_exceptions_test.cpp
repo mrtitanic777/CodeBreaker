@@ -1,71 +1,18 @@
 // Exceptions of C++ with our own routines alone: programs compiled by WinCompiler, linked with nothing of Microsoft's but Windows itself, which runs them.
-#include <algorithm>
-#include <chrono>
 #include <set>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "build/library_routines32.hpp"
-#include "build/own_compiler.hpp"
-#include "build/x86link/x86link.hpp"
-#include "core/fs.hpp"
-#include "core/process.hpp"
 #include "core/sys.hpp"
 #include "core/testing.hpp"
+#include "library_routines32_run.hpp"
 
 namespace {
 
 using namespace cb;
-
-// Each program writes what it does: +n and -n an object made and destroyed, cn one copied.
-constexpr std::string_view kHead = R"(extern "C" {
-void __stdcall ExitProcess(unsigned); void* __stdcall GetStdHandle(unsigned long); int __stdcall WriteFile(void*, const void*, unsigned long, unsigned long*, void*);
-void __stdcall RaiseException(unsigned long, unsigned long, unsigned long, const unsigned long*);
-void* __stdcall CreateThread(void*, unsigned long, unsigned long (__stdcall*)(void*), void*, unsigned long, unsigned long*);
-unsigned long __stdcall WaitForSingleObject(void*, unsigned long); int __stdcall GetExitCodeThread(void*, unsigned long*); void __stdcall Sleep(unsigned long);
-}
-void say(const char* s) { unsigned long n = 0, done; while (s[n]) ++n; WriteFile(GetStdHandle(~0ul - 10), s, n, &done, 0); }
-void say(const char* s, int n) { say(s); char t[12]; int i = 11; t[11] = 0; do t[--i] = (char)('0' + n % 10); while (n /= 10); say(t + i); say(" "); }
-struct T { int n; T(int i) : n(i) { say("+", n); } T(const T& t) : n(t.n + 100) { say("c", n); } ~T() { say("-", n); } };
-struct A { int a; A() : a(1) {} virtual int f() { return 10 + a; } };
-struct B { int b; B() : b(2) {} virtual int g() { return 20 + b; } };
-struct C : A, B { int c; C() : c(3) {} int g() { return 30 + c; } };
-struct V : virtual A { int v; V() : v(4) {} int f() { return 40 + v; } };
-typedef void (*F)();
-void program();
-extern "C" void start() { program(); ExitProcess(0); }
-)";
-
-struct Ran {
-    std::string out;
-    int exit = 0;
-};
-
-// `body` has the function `program`.
-Ran run(std::string_view body) {
-    const fs::ScopedTempDir dir("cb-exceptions32");
-    fs::write_text(dir.path() / "t.cpp", std::string(kHead) + std::string(body));
-    const auto compiled = build::tools::compile_c(build::tools::Bits::ThirtyTwo, {"/nologo", "/c", "/GX", "/NF", "t.cpp"}, dir.path());
-    CB_CHECK_EQ(compiled.exit_code, 0);
-    if (compiled.exit_code != 0) return {compiled.out, -1};
-    const Bytes object = fs::read_file(dir.path() / "t.obj");
-    std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
-    fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
-    std::vector<std::string> line = {"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj"};
-    std::vector<build::SystemRoutine> system = build::library_routines32_imports(wanted);
-    for (const auto& [name, symbol] : std::vector<build::SystemRoutine>{{"GetStdHandle", "_GetStdHandle@4"}, {"WriteFile", "_WriteFile@20"}, {"CreateThread", "_CreateThread@24"}, {"WaitForSingleObject", "_WaitForSingleObject@8"},
-                                                                    {"GetExitCodeThread", "_GetExitCodeThread@8"}, {"Sleep", "_Sleep@4"}, {"ExitProcess", "_ExitProcess@4"}, {"RaiseException", "_RaiseException@16"}})
-        if (std::ranges::find(system, symbol, &build::SystemRoutine::symbol) == system.end()) system.push_back({name, symbol});
-    for (const auto& [name, symbol] : system) line.insert(line.end(), {"import", "'" + symbol + "'", "KERNEL32." + name});
-    const auto linked = build::x86link::link(line, dir.path());
-    CB_CHECK_EQ(linked.out + linked.err, "");
-    process::ProcessSpec spec;
-    spec.argv = {fs::to_text(dir.path() / "t.exe")};
-    spec.timeout = std::chrono::seconds(60);
-    const auto done = process::run(spec);
-    return {std::string(done.out.begin(), done.out.end()), static_cast<int>(done.exit_code)};
-}
+using library_routines32_test::Ran;
+using library_routines32_test::run;
 
 }  // namespace
 
@@ -161,6 +108,66 @@ CB_TEST("library_routines32.an_exception_that_nothing_catches_ends_the_program",
     CB_CHECK_EQ(leaves.exit, 5);
     const Ran copied = run(head + "struct D { D() {} D(const D&) { throw 2; } }; void program() { set_terminate(stop); static D d; try { throw D(); } catch (D d) { say(\"D\"); } catch (int) { say(\"int\"); } }");
     CB_CHECK_EQ(copied.out, "stop");
+});
+
+// The system's exceptions as those of C++, by a function that each thread sets for itself; and what a program does about one that it did not expect.
+CB_TEST("library_routines32.the_systems_exceptions_are_translated", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(R"(
+struct _EXCEPTION_POINTERS { unsigned long* record; void* context; };
+typedef void (*Translator)(unsigned, _EXCEPTION_POINTERS*); Translator _set_se_translator(Translator);
+struct Fault { unsigned code; Fault(unsigned c) : code(c) {} };
+void passes(unsigned code, _EXCEPTION_POINTERS* p) { say(p->record[0] == code ? "seen " : "? "); }
+void translates(unsigned code, _EXCEPTION_POINTERS*) { throw Fault(code & 0xFFFF); }
+void inner() { T t(1); try { T u(2); RaiseException(0xE0001234, 0, 0, 0); } catch (int) { say("int "); } }
+void outer() { try { inner(); } catch (Fault& f) { say("fault", f.code); } catch (...) { say("any "); } }
+unsigned long __stdcall thread(void*) { outer(); return 0; }
+void program() {
+    unsigned long id;
+    outer(); say("\n");
+    _set_se_translator(passes); outer(); say("\n");
+    say(_set_se_translator(translates) == passes ? "" : "? "); outer(); say("\n");
+    WaitForSingleObject(CreateThread(0, 0, thread, 0, 0, &id), ~0ul); say("\n");
+    try { throw 5; } catch (int i) { say("int", i); }
+}
+)");
+    CB_CHECK_EQ(ran.out, "+1 +2 -2 -1 any \n+1 +2 seen seen -2 -1 any \n+1 +2 -2 -1 fault4660 \n+1 +2 -2 -1 any \nint5 ");
+    const Ran wrong = run("void unexpected(); typedef void (*H)(); H set_unexpected(H); void h() { say(\"h\"); } void program() { set_unexpected(h); unexpected(); }");
+    CB_CHECK_EQ(wrong.out, "h");
+    CB_CHECK_EQ(wrong.exit, 3);
+});
+
+// setjmp in a function of C++: a longjmp to it destroys what was made since, in the functions between and in its own.
+CB_TEST("library_routines32.a_longjmp_destroys_what_it_leaves", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(R"(
+extern "C" { int __cdecl _setjmp(int*); void __cdecl longjmp(int*, int); }
+int place[16];
+void far_away(int k) { T t(9); longjmp(place, k); }
+void plain() { int r = _setjmp(place); if (r) { say("plain", r); return; } far_away(0); }
+void objects() { T a(1); int r = _setjmp(place); if (r) { say("back", r); return; } T b(2); { T c(4); far_away(5); } }
+void tries() { T a(1); try { int r = _setjmp(place); if (r == 0) { T b(2); far_away(6); } say("in", r); throw r; } catch (int i) { say("caught", i); } }
+void handlers() { try { throw T(3); } catch (T& t) { int r = _setjmp(place); if (r == 0) { T b(2); try { throw 1; } catch (int) { T c(5); far_away(7); } } say("in", r); say("still", t.n); } }
+void leaves() { T a(1); int r = _setjmp(place); if (r) { say("left", r); return; } try { throw T(3); } catch (T& t) { T b(2); far_away(8); } }
+void blocks() { int r = _setjmp(place); if (r) { say("blocks", r); return; } __try { __try { far_away(7); } __finally { say("finally "); } } __except (1) { say("wrong "); } }
+void plain_again() { int r = _setjmp(place); if (r) { say("again", r); return; } far_away(4); }
+void program() { plain(); say("\n"); objects(); say("\n"); tries(); say("\n"); handlers(); say("\n"); leaves(); say("\n"); blocks(); plain_again(); }
+)");
+    CB_CHECK_EQ(ran.out,
+                "+9 -9 plain1 \n+1 +2 +4 +9 -9 -4 -2 back5 -1 \n+1 +2 +9 -9 -2 in6 caught6 -1 \n+3 +2 +5 +9 -9 -5 -2 in7 still3 -3 \n+1 +3 +2 +9 -9 -2 -3 left8 -1 \n+9 -9 finally blocks7 +9 -9 again4 ");
+    CB_CHECK_EQ(ran.exit, 0);
+});
+
+CB_TEST("library_routines32.of_an_array_what_was_made_is_destroyed", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(R"(
+int made, stops;
+struct E { int n; E() : n(++made) { if (n == stops) throw n; say("+", n); } ~E() { say("-", n); if (n == 10) throw n; } };
+void array(int stop) { made = 0; stops = stop; try { E all[4]; say("all "); } catch (int i) { say("caught", i); } say("\n"); }
+void program() { array(0); array(3); array(1); try { made = 7; stops = 0; E all[4]; } catch (int i) { say("caught", i); } }
+)");
+    CB_CHECK_EQ(ran.out, "+1 +2 +3 +4 all -4 -3 -2 -1 \n+1 +2 -2 -1 caught3 \ncaught1 \n+8 +9 +10 +11 -11 -10 -9 -8 caught10 ");
+    CB_CHECK_EQ(ran.exit, 0);
 });
 
 CB_TEST("library_routines32.each_thread_has_its_own_exceptions", [] {
