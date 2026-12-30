@@ -51,6 +51,11 @@
 
 namespace fs = std::filesystem;
 
+namespace kernel
+{
+    uint32_t ContentVolumeDeviceType(const std::string& root); // XContentQueryVolumeDeviceType (kernel/xam_msg.cpp)
+}
+
 namespace
 {
     constexpr uint32_t kHardDriveId = kernel::storage::kHardDriveId;
@@ -2346,4 +2351,27 @@ GUEST_IMPORT(XamContentInstall)
 {
     Log("XamContentInstall(user {:X}): nothing to install", ctx.r3.u32);
     ctx.r3.u64 = 0x490; // ERROR_NOT_FOUND
+}
+
+// The kind of device a root name is on, as XCONTENTDEVICETYPE: 1 hard drive, 2 memory unit or USB, 4 optical disc; 0: no such
+// root. The title's own files (game:, d:) are where the deployment_type setting says the title is.
+uint32_t kernel::ContentVolumeDeviceType(const std::string& root)
+{
+    constexpr uint32_t kTypeHardDrive = 1, kTypeMemoryUnit = 2, kTypeOpticalDisc = 4;
+    std::string name = Lower(root);
+    if (!name.empty() && name.back() == ':')
+        name.pop_back();
+    if (name == "game" || name == "d")
+        return Settings().deploymentType == 0 ? kTypeOpticalDisc : kTypeHardDrive;
+    std::lock_guard lock(g_contentMutex);
+    const auto it = g_mounted.find(name);
+    if (it == g_mounted.end())
+        return 0;
+    for (const auto& device : kernel::storage::Devices())
+    {
+        const fs::path below = it->second.package.lexically_relative(kernel::storage::ContentTree(device));
+        if (device.kind != kernel::storage::kKindHardDrive && !below.empty() && *below.begin() != "..")
+            return kTypeMemoryUnit;
+    }
+    return kTypeHardDrive;
 }

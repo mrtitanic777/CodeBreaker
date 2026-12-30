@@ -53,6 +53,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   wait behind a compile; both shaders of a draw compile at the same time; a texture nothing wrote to is not compared again each frame (Ms. Pac-Man: 42 checks in 600 frames); and sampler
   tables stay, where a full heap made the game wait for the graphics card.
 - **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
+- **Converted Xbox 360 games: a game can ask which kind of drive it is on, and starting XAuth (web services signed for Xbox LIVE) fails instead of stopping the game** (2026-12-30). Minecraft: Story
+  Mode asks the first when it starts and showed "XAM message 00020021 to app FE ... is not implemented" (`XContentQueryVolumeDeviceType`). A game converted before only has to be built again.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 
 ## 4.0.2 — 2026-12-30
