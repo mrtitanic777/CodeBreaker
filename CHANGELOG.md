@@ -7,6 +7,17 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
+  far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
+- **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`
+  show how far the compile is and say whether there is a game to start. Without Visual Studio or clang-cl the game is still converted, and what to install is said.
+- **A cancel while a conversion's source is compiled stops only the compile** (2026-12-29): it threw the finished source away as well. Java games too.
+- **A 32-bit function gives its result back where it ended in a bare `return;`** (2026-12-29): one that hands on what a call gave it, or uses the value for something else
+  first, was written without it, and its callers got whatever was in the register (`MFCANS32.DLL`'s memory function, called 156 times; a list search of `MFC40.DLL`).
+  In eight files of Windows 95, 137 such functions had a caller that uses the result; 3 are left. The check finds C wrong that gives nothing back where a caller in the
+  program reads it.
+- **A method that only hands its object on to another call is seen to take it** (2026-12-29): `push ecx` before a call was read as room for a local, and the callers gave
+  the method no object. Wang Imaging of Windows 95 crashed as it opened a picture; its `SetProperty` functions are of this shape, as in other MFC programs.
 - **A 16-bit module's own function addresses follow a function that moved, also at offset 0** (2026-12-29): instructions kept from the original that give a far address
   named its segment but left an offset of 0 to 9 a number, so a callback could go to another function. `USER.EXE`, `MNMNET_.DLL` and `TYPELIB.DLL` of Windows 95 had
   five such places. The report of a build says when an address could not be followed.
@@ -41,6 +52,14 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   Several numbers exported for one function are all there: the linker kept one, and `GDI32.DLL` could not load. The exports and the imports are compared after each link:
   a function imported from a module with a dot in its name, `WINSPOOL.DRV`, had part of the module in its own, and `MFC30.DLL` did not load.
   A C++ method whose declaration had a space before its bracket was called without its object, and Paint ended in `MFC30.DLL`'s status bar.
+  A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
+  A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
+  A call to code that stands among the data is a direct call for Microsoft's assembler too: it had made 14 of `KERNEL32.DLL`'s calls through what is there, and programs of Windows 95 ended in a blue or black screen.
+- **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
+  (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
+  destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in
+  a 32-bit program is given arguments of 32 bits. `CB_CPP_BEFORE_1998=1` writes C++ that Visual C++ 2 and 4 read: of `CB32.EXE` and `WB32.EXE`
+  24 class files each were tried with 4.0, and all compile.
 - **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
   exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the

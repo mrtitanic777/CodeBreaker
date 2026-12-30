@@ -1,9 +1,14 @@
 #include "recompile/x360project.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <exception>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <set>
+#include <thread>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -127,6 +132,8 @@ std::string build_script(std::string_view name, const stdfs::path& visual_studio
     line("setlocal");
     line("cd /d \"%~dp0\"");
     line(std::format("echo Building {}. The first time takes a while.", name));
+    line("rem (it ends with 0: built; 2: what it needs is not on this computer; 1: the compiler stopped)");
+    line("set \"CODE=2\"");
     line(std::format("set \"VS={}\"", vs));
     line("if exist \"%VS%\\VC\\Auxiliary\\Build\\vcvars64.bat\" goto found");
     line("rem (another computer than the one it was converted on: the newest Visual Studio here)");
@@ -140,6 +147,7 @@ std::string build_script(std::string_view name, const stdfs::path& visual_studio
     line("set \"LLVM=%VS%\\VC\\Tools\\Llvm\\x64\\bin\"");
     line("set \"WHY=clang-cl was not found: add 'C++ Clang tools for Windows' in the Visual Studio Installer.\"");
     line("if not exist \"%LLVM%\\clang-cl.exe\" goto failed");
+    line("set \"CODE=1\"");
     line("set \"WHY=CMake could not set up the build; its messages are above.\"");
     line("if not exist build\\CMakeCache.txt cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \"-DCMAKE_C_COMPILER=%LLVM%\\clang-cl.exe\" "
          "\"-DCMAKE_CXX_COMPILER=%LLVM%\\clang-cl.exe\" || goto failed");
@@ -156,7 +164,7 @@ std::string build_script(std::string_view name, const stdfs::path& visual_studio
     line(std::format("echo NOT BUILT: {} is not ready to run.", name));
     line("echo %WHY%");
     line("if not defined NOPAUSE pause");
-    line("exit /b 1");
+    line("exit /b %CODE%");
     return out;
 }
 
@@ -482,12 +490,18 @@ bool is_error_line(std::string_view line) {
     return false;
 }
 
-BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
-    const process::ProcessResult r = process::run({.argv = {"cmd", "/c", preferred(out_dir / ("Build-" + std::string(name) + ".bat"))},
-                                                   .cwd = out_dir,
-                                                   .env = {{"CB_BUILD_JOBS", std::to_string(jobs)}, {"NOPAUSE", "1"}},
-                                                   .err = process::Capture::Merge});
-    const std::string all = output_text(r.out);
+namespace {
+
+process::ProcessSpec build_spec(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
+    return {.argv = {"cmd", "/c", preferred(out_dir / ("Build-" + std::string(name) + ".bat"))},
+            .cwd = out_dir,
+            .env = {{"CB_BUILD_JOBS", std::to_string(jobs)}, {"NOPAUSE", "1"}},
+            .err = process::Capture::Merge};
+}
+
+// What a build that ended with `exit_code` and printed `printed` came to; its output goes to reports/build.log.
+BuildResult build_result(const stdfs::path& out_dir, std::uint32_t exit_code, const Bytes& printed) {
+    const std::string all = output_text(printed);
     std::vector<std::string> lines;
     for (const std::string_view line : text::lines(all)) lines.emplace_back(line);
     fs::make_dirs(out_dir / "reports");
@@ -498,11 +512,104 @@ BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jo
     }
     const std::vector<std::string>& shown = errors.empty() ? lines : errors;
     BuildResult out;
-    out.ok = r.exit_code == 0;
-    out.elapsed = r.elapsed;
-    out.cpu = r.cpu;
+    out.ok = exit_code == 0;
+    out.no_tools = exit_code == 2;
+    if (!errors.empty()) out.first_error = errors.front();
+    if (!out.ok) {   // the script's last words: "NOT BUILT: ..." and the reason
+        const auto at = std::find_if(lines.begin(), lines.end(), [](const std::string& line) { return line.starts_with("NOT BUILT: "); });
+        if (at != lines.end() && at + 1 != lines.end()) out.why = *(at + 1);
+    }
     out.tail.assign(shown.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(12, shown.size())), shown.end());
     return out;
+}
+
+}  // namespace
+
+BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
+    const process::ProcessResult r = process::run(build_spec(out_dir, name, jobs));
+    BuildResult out = build_result(out_dir, r.exit_code, r.out);
+    out.elapsed = r.elapsed;
+    out.cpu = r.cpu;
+    return out;
+}
+
+BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs, const OnLine& on_line) {
+    const auto started = std::chrono::steady_clock::now();
+    process::ProcessSpec spec = build_spec(out_dir, name, jobs);
+    // (the usual priority: below it, a computer whose processors others keep busy gave a small game 50 minutes and no end, 2026-12-29)
+    process::Process child = process::start(spec);
+    // a thread reads, so that a person's cancel is seen while one long compile prints nothing
+    std::mutex mutex;
+    std::condition_variable more;
+    Bytes printed;
+    bool ended = false;
+    std::exception_ptr unread;
+    std::thread reader([&] {
+        try {
+            Bytes buffer(4096);
+            while (const std::size_t n = child.read(process::Process::Stream::Out, ByteSpan(buffer.data(), buffer.size()))) {
+                const std::lock_guard lock(mutex);
+                printed.insert(printed.end(), buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(n));
+                more.notify_one();
+            }
+        } catch (...) {
+            unread = std::current_exception();
+        }
+        const std::lock_guard lock(mutex);
+        ended = true;
+        more.notify_one();
+    });
+    try {
+        std::string line;
+        std::size_t seen = 0;
+        for (bool last = false; !last;) {
+            std::string fresh;
+            {
+                std::unique_lock lock(mutex);
+                more.wait_for(lock, std::chrono::milliseconds(250), [&] { return ended || printed.size() > seen; });
+                fresh = std::string(as_text(printed).substr(seen));
+                seen = printed.size();
+                last = ended;
+            }
+            if (fresh.empty() && !last) on_line({});
+            for (const char c : fresh) {
+                if (c == '\n') {
+                    on_line(text::sanitize_utf8(line));
+                    line.clear();
+                } else if (c != '\r') {
+                    line += c;
+                }
+            }
+            if (last && !line.empty()) on_line(text::sanitize_utf8(line));
+        }
+    } catch (...) {
+        child.kill();   // (its output ends with it, and so does the reader)
+        reader.join();
+        throw;
+    }
+    reader.join();
+    if (unread) std::rethrow_exception(unread);
+    BuildResult out = build_result(out_dir, child.wait().value_or(1), printed);
+    out.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    return out;
+}
+
+bool BuildProgress::read(std::string_view line) {
+    if (!line.starts_with('[')) return false;
+    std::size_t at = 0;
+    const std::optional<std::size_t> n = number_at(line, 1, &at);
+    if (!n || at >= line.size() || line[at] != '/') return false;
+    const std::optional<std::size_t> of = number_at(line, at + 1, &at);
+    if (!of || *of == 0 || !line.substr(at).starts_with("] ")) return false;
+    if (runtime_seen_ && *of != total) {
+        detail = std::format("the Xbox 360 runtime, {} of {} (once for all games)", *n, *of);
+        return true;
+    }
+    done = *n;
+    total = *of;
+    detail = std::format("{} of {}", done, total);
+    if (line.find("The shared Xbox 360 runtime (") != std::string_view::npos) runtime_seen_ = true;
+    return true;
 }
 
 CheckResult read_log(std::string_view text) {

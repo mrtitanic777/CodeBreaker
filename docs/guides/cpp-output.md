@@ -44,6 +44,7 @@ Developer switches:
 | `CB_CPP_CHECK_KEEP=<dir>` | Keeps the first text, `declined.txt` (what the writer declined), `raw_reasons.txt` (why a function stays the decompiler's text) and `moved_reasons.txt` (the compiler's first error for each function that left C++) |
 | `CB_CPP_CHECK_TRACE=1` | Each round's error count |
 | `CB_CPP_L2_TRACE=1` | What each function became |
+| `CB_CPP_BEFORE_1998=1` | The C++ is written as Visual C++ 2 and 4 read it: `(T)x` casts, `0` for `nullptr`, `int` for `bool`, no `override`. A few functions they still refuse; the C companion is written as before |
 | `CB_NATIVE_CPP_KEEP=<dir>` | The native C++ test keeps the C++ it wrote |
 
 The compiler's verdict is cached, so an unchanged program is not compiled again.
