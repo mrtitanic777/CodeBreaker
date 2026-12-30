@@ -10,7 +10,7 @@
 #include "toolchain/x86asm/encode.hpp"
 #include "toolchain/x86asm/floats.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -654,4 +654,4 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
     return true;
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

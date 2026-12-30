@@ -7,7 +7,7 @@
 #include "toolchain/x86asm/tokhash.hpp"
 #include "toolchain/x86asm/types.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 // 0: it is none. (`small` in small letters; st is st(0).)
 inline int register_named(std::string_view small) {
@@ -44,4 +44,4 @@ inline unsigned size_of_register(int reg) {
     }
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

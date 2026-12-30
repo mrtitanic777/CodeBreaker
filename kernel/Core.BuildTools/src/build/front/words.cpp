@@ -67,6 +67,11 @@ Words::Words(Arena& arena, const Target& target) {
         for (const Spelled& s : kMicrosoft32)
             if (target.version >= 900 || target.in_omf || !is_new(s.word)) microsoft(s);
         if (target.in_omf) microsoft({"segname", Word::SegmentName});
+        if (!target.is_rebuild)
+            for (const Spelled s : {Spelled{"near", Word::Obsolete}, Spelled{"far", Word::Obsolete}, Spelled{"huge", Word::Obsolete}, Spelled{"pascal", Word::Obsolete}, Spelled{"fortran", Word::Obsolete}, Spelled{"export", Word::Obsolete}}) {
+                microsoft(s);
+                if (target.extensions && s.text != "export") add(s);
+            }
     }
     if (!target.is_cpp()) return;
     for (const Spelled& s : kCpp) add(s);

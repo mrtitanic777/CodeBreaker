@@ -18,7 +18,7 @@
 #include "core/fs.hpp"
 #include "core/sys.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -306,4 +306,4 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
     return result;
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

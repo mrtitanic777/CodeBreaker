@@ -126,6 +126,7 @@ Expression* Parser::parse_cast() {
         if (Expression* made = cpp_->cast(*this, to, operand, position)) return made;
     Expression* const e = expressions_.cast(to, operand, position);
     if (auto* c = as<CastExpression>(e); c != nullptr && c->operand != nullptr && c != operand) c->is_written = true;
+    if (e->kind != ExpressionKind::Error && operand->type) Warnings(unit_).of_cast(operand, to, position);
     return e;
 }
 

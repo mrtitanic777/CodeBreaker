@@ -8,7 +8,7 @@ namespace cb::build::tools {
 
 Run assemble(const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment) {
     const tool_folder::Scope in(tool_folder::folder_text(folder, "the own assembler"));
-    masm::Result done = masm::assemble(args, [&](const char* name) { return owide::environment_value(environment, name); });
+    own_masm::Result done = own_masm::assemble(args, [&](const char* name) { return owide::environment_value(environment, name); });
     return {done.exit_code, std::move(done.out), std::move(done.err)};
 }
 

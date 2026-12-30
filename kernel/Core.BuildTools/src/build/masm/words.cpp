@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 char small_letter(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 bool starts_name(char c) { return (small_letter(c) >= 'a' && small_letter(c) <= 'z') || c == '_' || c == '@' || c == '$' || c == '?'; }
@@ -191,4 +191,4 @@ std::string in_radix(std::int64_t number, int radix) {
     return out;
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

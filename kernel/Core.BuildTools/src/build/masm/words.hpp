@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 // What is wrong with a statement: MASM's number, and what it is about.
 struct Fault {
@@ -58,4 +58,4 @@ std::vector<Word> words_of(std::string_view line);
 std::optional<std::int64_t> number_of(std::string_view text, int radix);
 std::string in_radix(std::int64_t number, int radix);
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

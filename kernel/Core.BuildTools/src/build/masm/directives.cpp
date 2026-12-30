@@ -7,7 +7,7 @@
 #include "build/masm/instructions.hpp"
 #include "build/masm/registers.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -1038,4 +1038,4 @@ void Assembler::report(const Fault& f) {
     messages_.push_back({file, line, f.number, f.about});
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm
