@@ -1,4 +1,5 @@
 // What the linker keeps once of several files (build/front/object_file.hpp).
+#include <algorithm>
 #include <string>
 
 #include "build/front/object_file.hpp"
@@ -100,4 +101,29 @@ CB_TEST("front_object_file.weak_names", [] {
     CB_CHECK(has(f.as_omf(), {0x88, 5, 0, 0, 0xA8, 1, 2}));
     // (the file's name, 2 sections with their sizes: the first name is the 7th entry, the other behind its second half)
     CB_CHECK(has(f.as_coff(), {'w', 'e', 'a', 'k', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 1, 8, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'o', 't', 'h', 'e', 'r'}));
+});
+
+// A name further in than the start of its common section (a table of virtual functions behind the address of its class's record): code and data that
+// refer to it have the distance.
+CB_TEST("front_object_file.a_name_inside_what_is_kept_once", [] {
+    using Kind = ObjectFile::Section::Kind;
+    using Place = ObjectFile::Reference::Kind;
+    ObjectFile f;
+    f.is_32 = true;
+    f.source = "a.cpp";
+    f.sections = {{"_TEXT", "CODE", Kind::Code, 1, false, false, false, {0xC7, 0x00, 0, 0, 0, 0}, 0, {{2, Place::Offset32, 1, -1}}, {}},
+                  {"_DATA", "DATA", Kind::Data, 4, true, false, false, {8, 0, 0, 0}, 0, {{0, Place::Offset32, 1, -1}}, {}},
+                  {"_DATA", "DATA", Kind::Data, 4, true, true, false, {1, 1, 1, 1, 2, 2, 2, 2}, 0, {}, {}}};
+    ObjectFile::Symbol start, table;
+    start.name = "start";
+    start.kind = table.kind = ObjectFile::Symbol::Kind::Defined;
+    start.section = 0;
+    table.name = "table";
+    table.section = 2;
+    table.offset = 4;
+    f.symbols = {start, table};
+    const std::vector<std::uint8_t> b = f.as_omf();
+    const auto has = [&](std::initializer_list<std::uint8_t> bytes) { return !std::ranges::search(b, bytes).empty(); };
+    CB_CHECK(has({0xC7, 0x00, 4, 0, 0, 0}));
+    CB_CHECK(has({0, 0, 0, 0, 12, 0, 0, 0}));
 });
