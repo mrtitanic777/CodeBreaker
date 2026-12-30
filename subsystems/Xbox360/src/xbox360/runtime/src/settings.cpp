@@ -77,6 +77,8 @@ namespace
             << "fullscreen = " << (d.fullscreen ? "true" : "false") << "\n"
             << "; PC window: wait for the monitor's refresh (false: no waiting, the picture can tear); F2 has a panel for it\n"
             << "vsync = " << (d.vsync ? "true" : "false") << "\n"
+            << "; PC window: enlarge the picture along its edges, smoother than evenly; F2 has a panel for it\n"
+            << "upscaler = " << (d.upscaler ? "true" : "false") << "\n"
             << "; PC window: a bar with the frame rate; F3 switches it\n"
             << "fps_bar = " << (d.frameRateBar ? "true" : "false") << "\n"
             << "; Vertical blanks a second the game is given: 0 = refresh_rate, as on a console; a number; or display = twice\n"
@@ -220,6 +222,7 @@ void LoadSettings(const std::string& directory)
     number("license_mask", s.licenseMask);
     boolean("fullscreen", s.fullscreen);
     boolean("vsync", s.vsync);
+    boolean("upscaler", s.upscaler);
     boolean("fps_bar", s.frameRateBar);
     if (auto it = values.find("render_path"); it != values.end())
     {

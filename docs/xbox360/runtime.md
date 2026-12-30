@@ -116,7 +116,7 @@ Lessons behind it: games that stopped a port have so far mostly stopped in the r
 lifetimes and formats, the console's video scaler, thread priority keeping XAudio2's mixer off a freed voice, page-boundary
 rounding).
 
-The window's own settings are in a panel: F2, or BACK and START held together for half a second. It has vsync, a bar with the frame
+The window's own settings are in a panel: F2, or BACK and START held together for half a second. It has vsync, smoother edges for an enlarged picture (`upscaler`), a bar with the frame
 rate (F3) and full screen (F11), and saves each change in `console_settings.ini`. `vblank_rate` in that file gives the game more
 vertical blanks than a console's 60 a second (a number, or `display`: twice the monitor's rate); some games then run faster than 60
 frames a second, others too fast. `render_path = host` draws with the graphics card's own depth test and blending wherever they fit:
