@@ -173,9 +173,11 @@ CB_TEST("verify.win32.a_rebuilt_functions_address_is_the_originals", [] {
 
 CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     CB_CHECK(Win32Lane::gives_memory("GlobalAlloc") && Win32Lane::gives_memory("HEAPALLOC") && Win32Lane::gives_memory("malloc"));
-    CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1), std::int64_t(4));
-    CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1), std::int64_t(4));
-    CB_CHECK(Win32Lane::fills("GetClientRect", 0) == 0 && Win32Lane::fills("CloseHandle", 0) == 0);
+    CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1).dwords, std::int64_t(4));
+    CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1).dwords, std::int64_t(4));
+    CB_CHECK(Win32Lane::fills("GetClientRect", 0).dwords == 0 && Win32Lane::fills("CloseHandle", 0).dwords == 0);
+    CB_CHECK_EQ(Win32Lane::fills("KERNEL32.GETSTARTUPINFOA", 0).dwords, std::int64_t(17));
+    CB_CHECK_EQ(Win32Lane::fills("GetStartupInfoA", 0).values.front(), std::uint32_t(68));
     CB_CHECK(!Win32Lane::gives_memory("GlobalFree") && !Win32Lane::gives_memory("CreateFileA") && !Win32Lane::gives_memory(""));
     Vector v = Win32Lane::vectors().front();
     v.memory = true;
@@ -628,7 +630,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 70 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 71 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);
