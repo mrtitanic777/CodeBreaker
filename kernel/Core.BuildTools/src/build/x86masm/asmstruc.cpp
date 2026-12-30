@@ -1,0 +1,375 @@
+/****************************************************************************
+*
+*                            Open Watcom Project
+*
+* Copyright (c) 2002-2026 The Open Watcom Contributors. All Rights Reserved.
+*    Portions Copyright (c) 1983-2002 Sybase, Inc. All Rights Reserved.
+*
+*  ========================================================================
+*
+*    This file contains Original Code and/or Modifications of Original
+*    Code as defined in and that are subject to the Sybase Open Watcom
+*    Public License version 1.0 (the 'License'). You may not use this file
+*    except in compliance with the License. BY USING THIS FILE YOU AGREE TO
+*    ALL TERMS AND CONDITIONS OF THE LICENSE. A copy of the License is
+*    provided with the Original Code and Modifications, and is also
+*    available at www.sybase.com/developer/opensource.
+*
+*    The Original Code and all software distributed under the License are
+*    distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER
+*    EXPRESS OR IMPLIED, AND SYBASE AND ALL CONTRIBUTORS HEREBY DISCLAIM
+*    ALL SUCH WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF
+*    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR
+*    NON-INFRINGEMENT. Please see the License for the specific language
+*    governing rights and limitations under the License.
+*
+*  ========================================================================
+*
+* Description:  WHEN YOU FIGURE OUT WHAT THIS FILE DOES, PLEASE
+*               DESCRIBE IT HERE!
+*
+****************************************************************************/
+
+#include "build/x86masm/base.h"
+#include "build/x86masm/asmglob.h"
+#include "build/x86masm/directiv.h"
+#include "build/x86masm/asminput.h"
+#include "build/x86masm/asmstruc.h"
+#include "build/x86masm/run.h"
+
+namespace cb_wasm {
+
+asm_sym_handle FindStructureMember( asm_sym_handle symbol, const char *name )
+{
+    field_list      *field;
+    asm_sym_handle  sym;
+
+    for( field = ((dir_node_handle)symbol)->e.structinfo->fields.head; field != nullptr; field = field->next ) {
+        if( (sym = field->sym) != nullptr ) {
+            if( strcmp( name, sym->name ) == 0 ) {
+                return( sym );
+            }
+        }
+    }
+    return( nullptr );
+}
+
+bool StructDef( token_buffer *tokbuf, token_idx i )
+/*************************************************/
+{
+    const char      *name;
+    dir_node_handle dir;
+    token_idx       n;
+
+    if( run().Options.mode & MODE_IDEAL ) {
+        n = i + 1;
+        if( ( tokbuf->tokens[i].u.token == T_STRUC )
+          && ( tokbuf->tokens[n].token_class != TC_ID ) ) {
+            AsmError( SYNTAX_ERROR );
+            return( RC_ERROR );
+        }
+    } else {
+        if( i > 0 ) {
+            n = i - 1;
+        } else {
+            n = INVALID_IDX;
+        }
+        if( ISINVALID_IDX( n )
+          || ( tokbuf->tokens[n].token_class != TC_ID ) ) {
+            AsmError( SYNTAX_ERROR );
+            return( RC_ERROR );
+        }
+    }
+    name = tokbuf->tokens[n].string_ptr;
+    switch( tokbuf->tokens[i].u.token ) {
+    case T_STRUC:
+    case T_STRUCT:
+    case T_UNION:
+        dir = (dir_node_handle)AsmGetSymbol( name );
+        if( run().Parse_Pass == PASS_1 ) {
+            if( dir == nullptr ) {
+                dir = dir_insert( name, TAB_STRUCT );
+            } else if( dir->sym.state == SYM_UNDEFINED ) {
+                dir_change( dir, TAB_STRUCT );
+            } else if( ( dir->sym.state == SYM_STRUCT )
+              && (run().Options.mode & MODE_IDEAL) ) {
+                /* Redefinition of structure */
+                dir_fini( dir );
+                dir_init( dir, TAB_STRUCT );
+            } else {
+                AsmError( SYMBOL_ALREADY_DEFINED );
+                return( RC_ERROR );
+            }
+        }
+        /*
+         * MASM UNION: like STRUCT but members overlap at offset 0 and the union's
+         * size is the largest member. Marked here; AddFieldToStruct places each
+         * field at 0, and T_ENDS sets the final size to the max seen. (DDK vmd.inc
+         * SMALLCURSOR UNION, etc.)
+         */
+        if( run().Parse_Pass == PASS_1 && dir->e.structinfo != nullptr ) {
+            dir->e.structinfo->is_union = ( tokbuf->tokens[i].u.token == T_UNION );
+            dir->e.structinfo->max_size = 0;
+        }
+        /* even if the current is null */
+        push( run().Definition.struct_stack, run().Definition.curr_struct );
+        run().Definition.curr_struct = dir;
+        run().Definition.struct_depth++;
+        break;
+    case T_ENDS:
+        if( run().Options.mode & MODE_IDEAL ) {
+            switch( tokbuf->tokens[n].token_class ) {
+            case TC_FINAL:   /* Name absent */
+                name = run().Definition.curr_struct->sym.name;
+                break;
+            case TC_ID:
+                break;
+            default:
+                AsmError( SYNTAX_ERROR );
+                return( RC_ERROR );
+            }
+        }
+        if( run().Definition.curr_struct != nullptr
+          && strcmp( name, run().Definition.curr_struct->sym.name ) == 0 ) {
+            /* this is the right struct ... so end it */
+            if( run().Definition.curr_struct->e.structinfo != nullptr
+              && run().Definition.curr_struct->e.structinfo->is_union ) {
+                /* finalize the union: size = largest member (incl. the last one) */
+                struct_info *u = run().Definition.curr_struct->e.structinfo;
+                if( u->size > u->max_size )
+                    u->max_size = u->size;
+                u->size = u->max_size;
+                run().Definition.curr_struct->sym.total_size = u->max_size;
+            }
+            run().Definition.curr_struct = static_cast<dir_node_handle>( pop( run().Definition.struct_stack ) );
+            run().Definition.struct_depth--;
+        } else {
+            AsmError( SYNTAX_ERROR );
+            return( RC_ERROR );
+        }
+    }
+    return( RC_OK );
+}
+
+/*
+ * A struct field defined as a string literal, e.g.  DDB_Name  DB "        " ,
+ * has a fixed byte width equal to that literal's character count.  MASM pads a
+ * shorter string override up to that width with spaces (so "VKD" in an 8-char
+ * name field emits "VKD     ").  wasm previously emitted only the override's own
+ * length, shifting every following field -- which silently corrupts fixed-layout
+ * structures such as the VxD Device Descriptor Block.  These helpers restore the
+ * MASM padding: a value is padded only when both the field default and the
+ * override are plain string literals and the override is shorter.
+ *
+ * Returns the literal's content length (chars inside the delimiters) and, via
+ * *content, a pointer to the first content char; (size_t)-1 if s is not a single
+ * "..." / '...' / <...> string literal.  Trailing whitespace is trimmed first
+ * because a stored default value carries a trailing separator space.
+ */
+static size_t str_lit_content_len( const char *s, size_t len, const char **content )
+{
+    while( len > 0 && isspace( (unsigned char)s[len - 1] ) )
+        len--;
+    if( len >= 2
+      && ( ( s[0] == '"'  && s[len - 1] == '"'  )
+        || ( s[0] == '\'' && s[len - 1] == '\'' )
+        || ( s[0] == '<'  && s[len - 1] == '>'  ) ) ) {
+        if( content != nullptr )
+            *content = s + 1;
+        return( len - 2 );
+    }
+    return( (size_t)-1 );
+}
+
+/*
+ * Emit a field's override value into p, padding a short string literal up to the
+ * default literal's width (MASM behaviour).  Falls back to a plain copy for any
+ * value that is not a paddable string literal.
+ */
+static char *emit_field_value( char *p, const char *ovr, size_t ovrlen, const char *deflt )
+{
+    const char  *ovrc;
+    size_t      ovrn;
+    size_t      defn;
+    char        open;
+
+    ovrn = str_lit_content_len( ovr, ovrlen, &ovrc );
+    defn = str_lit_content_len( deflt, strlen( deflt ), nullptr );
+    if( ovrn != (size_t)-1 && defn != (size_t)-1 && ovrn < defn ) {
+        open = ovrc[-1];
+        *p++ = open;
+        memcpy( p, ovrc, ovrn );
+        p += ovrn;
+        while( ovrn++ < defn )
+            *p++ = ' ';
+        *p++ = ( open == '<' ) ? '>' : open;
+        return( p );
+    }
+    return( CATSTR( p, ovr, ovrlen ) );
+}
+
+bool InitializeStructure( asm_sym_handle sym, asm_sym_handle struct_symbol, token_buffer *tokbuf, token_idx i )
+/**************************************************************************************************
+ * input: a line that looks like : sym_name struct_name { init. values }
+ * where i marks the struct_name
+ */
+{
+    char            buffer[MAX_LINE_LEN];
+    const char      *ptr;
+    const char      *ptr1;
+    const char      *ptr2;
+    dir_node_handle dir;
+    field_list      *f;
+    char            *p;
+    size_t          len;
+
+    dir = (dir_node_handle)struct_symbol;
+
+    PushLineQueue();
+    if( !IS_STRING_TOKEN( tokbuf->tokens[i].token_class ) ) {
+        AsmError( SYNTAX_ERROR ); // fixme
+        return( RC_ERROR );
+    }
+    if( sym != nullptr ) {
+        sym->total_size   = struct_symbol->total_size;
+        sym->total_length = struct_symbol->total_length;
+        sym->first_size   = struct_symbol->first_size;
+        sym->first_length = struct_symbol->first_length;
+    }
+
+    ptr = tokbuf->tokens[i].string_ptr;
+    for( f = dir->e.structinfo->fields.head; f != nullptr; f = f->next ) {
+        /* put the lines to define the fields of the structure in,
+         * using the values specified ( if any ) or the default ones otherwise
+         */
+        if( f->initializer == nullptr ) {
+            /*
+             * LABEL members in structures define an offset alias only; they do
+             * not emit data and must not consume a structure initializer.
+             */
+            continue;
+        }
+        len = strlen( f->initializer );
+        p = CATSTR( buffer, f->initializer, len );
+        *p++ = ' ' ;
+        len = strlen( f->value );
+        if( ptr == nullptr ) {
+            p = CATSTR( p, f->value, len );
+        } else if( (ptr2 = strpbrk( ptr, "," )) != nullptr ) {
+            for( ptr1 = ptr; isspace( *ptr1 ); ) {
+                ++ptr1;
+            }
+            if( ptr1 == ptr2 ) {
+                p = CATSTR( p, f->value, len );
+            } else {
+                len = ptr2 - ptr1;
+                p = emit_field_value( p, ptr1, len, f->value );
+            }
+            ptr = ptr2 + 1;   // go past the comma
+        } else {
+            for( ; isspace( *ptr ); ptr++ )
+                ;
+            if( *ptr == '\0' ) {
+                p = CATSTR( p, f->value, len );
+            } else {
+                len = strlen( ptr );
+                p = emit_field_value( p, ptr, len, f->value );
+            }
+            ptr = nullptr;
+        }
+        *p = '\0';
+        InputQueueLine( buffer );
+    }
+    return( RC_OK );
+}
+
+int AddFieldToStruct( asm_sym_handle sym, token_buffer *tokbuf, token_idx loc )
+/***********************************************************************/
+{
+    int         offset;
+    size_t      count;
+    token_idx   i;
+    struct_info *the_struct;
+    field_list  *f;
+
+    the_struct = run().Definition.curr_struct->e.structinfo;
+
+    /*
+     * UNION: every member starts at offset 0 and the members overlap. The prior
+     * member's accrued size becomes a candidate for the union's max; reset the
+     * running size to 0 so this member also starts at 0.
+     */
+    if( the_struct->is_union ) {
+        if( the_struct->size > the_struct->max_size )
+            the_struct->max_size = the_struct->size;
+        the_struct->size = 0;
+    }
+    offset = the_struct->size; // offset of this element (0 for a union member)
+
+    f = MemAllocSafe( sizeof( field_list ) );
+
+    if( ISINVALID_IDX( loc ) ) {
+        for( loc = 0; ISVALID_IDX( loc ); ++loc ) {
+            if( tokbuf->tokens[loc].token_class == TC_FINAL ) {
+                break;
+            }
+        }
+    }
+    if( run().Options.mode & MODE_IDEAL ) {
+        f->sym = sym;   /* add the members symbol to the structure's list */
+    } else {
+        f->sym = nullptr;
+    }
+    /* now add the initializer to the structure's list */
+    f->initializer = MemStrdupSafe( tokbuf->tokens[loc].string_ptr );
+
+    /* now add the value to initialize the struct to */
+    count = 0;
+    for( i = loc + 1; ISVALID_IDX( i ); i++ ) {
+        if( tokbuf->tokens[i].token_class == TC_FINAL )
+            break;
+        if( tokbuf->tokens[i].string_ptr != nullptr ) {
+            count += strlen( tokbuf->tokens[i].string_ptr ) + 1;
+        }
+        if( IS_STRING_TOKEN( tokbuf->tokens[i].token_class ) ) {
+            count += 2;
+        }
+    }
+
+    f->value = MemAllocSafe( count + 1 );
+    f->value[0] = '\0';
+    for( i = loc + 1; ISVALID_IDX( i ); i++ ) {
+        if( tokbuf->tokens[i].token_class == TC_FINAL )
+            break;
+        if( IS_STRING_TOKEN( tokbuf->tokens[i].token_class ) ) {
+            strcat( f->value, "<" );
+        }
+        if( tokbuf->tokens[i].string_ptr != nullptr ) {
+            strcat( f->value, tokbuf->tokens[i].string_ptr );
+        }
+        if( IS_STRING_TOKEN( tokbuf->tokens[i].token_class ) ) {
+            strcat( f->value, ">" );
+        }
+        strcat( f->value, " " );
+    }
+    /*
+     * add new field to the end of list
+     */
+    f->next = nullptr;
+    if( the_struct->fields.head == nullptr ) {
+        the_struct->fields.head = f;
+    } else {
+        the_struct->fields.tail->next = f;
+    }
+    the_struct->fields.tail = f;
+
+    return( offset );
+}
+
+int GetStructSize( asm_sym_handle struct_sym )
+/**************************************/
+{
+    return( ((dir_node_handle)struct_sym)->e.structinfo->size );
+}
+
+}  // namespace cb_wasm

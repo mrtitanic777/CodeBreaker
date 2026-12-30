@@ -142,12 +142,16 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, 
 
 }  // namespace
 
+int Target::version_of(std::string_view number) { return number == "11" ? 800 : number == "20" || number == "21" ? 900 : number == "40" ? 1000 : 0; }
+
 Target Target::of_switches(std::string_view switches, Machine machine) {
     Target t = machine == Machine::Bits16 ? bits16() : bits32();
     t.optimizes = false;
     bool is_forbidden = false;      // /Od was there
     bool is_for_linker = false;        // /O1 or /O2 was
     std::optional<int> inline_level;    // /Ob was
+    bool is_general = false;            // /vmg was: without it the others say nothing
+    MemberPointers general = MemberPointers::Any;
     while (!switches.empty()) {
         const std::size_t start = switches.find_first_not_of(' ');
         if (start == std::string_view::npos) break;
@@ -161,6 +165,15 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         case 'G': code_switch(t, rest); break;
         case 'O': optimizing_switch(t, rest, is_forbidden, is_for_linker, inline_level); break;
         case 'N': t.is_rebuild |= rest == "F"; break;
+        case 'v':
+            if (rest == "mb") is_general = false;
+            if (rest == "mg") is_general = true;
+            if (rest == "ms") general = MemberPointers::Single;
+            if (rest == "mm") general = MemberPointers::Multiple;
+            if (rest == "mv") general = MemberPointers::Any;
+            if (rest == "d0" || rest == "d1") t.without_displacements = rest == "d0";
+            if (const int version = rest.starts_with('c') && !t.is_16() ? version_of(rest.substr(1)) : 0; version != 0) t.version = version;
+            break;
         case 'F':
             if (rest == "Pi87" || rest == "Pc87") t.floats = Floats::Inline;
             else if (rest == "Pi") t.floats = Floats::Emulated;
@@ -175,7 +188,13 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
         default: break;
         }
     }
+    // (what a version had not: 1.10 no exceptions, only 4.0 type information)
+    if (!t.is_16()) {
+        t.exceptions &= t.version >= 900;
+        t.type_information &= t.version >= 1000;
+    }
     if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
+    if (is_general) t.member_pointers = general;
     t.joins_texts = t.pools_texts || t.is_rebuild;
     t.gives_registers = !t.is_rebuild || (t.is_shortest && t.favours_size);
     t.inline_level = t.is_rebuild ? 0 : inline_level.value_or(t.inline_level);

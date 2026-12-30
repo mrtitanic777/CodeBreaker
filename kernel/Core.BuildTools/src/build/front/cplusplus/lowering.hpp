@@ -184,8 +184,9 @@ private:
 
     Expression* called(CallExpression* e, const Again* where);
     Expression* argument(Expression* e);
-    std::vector<Expression*> guarded_arguments(const std::vector<Expression*>& given, Expression* last,
-                                               Expression*& first);
+    ArgumentObjectExpression* argument_object(Expression* e);
+    std::vector<Expression*> guarded_arguments(const std::vector<Expression*>& given, Expression*& handed_over);
+    void add_behind(std::vector<Expression*>& arguments, const Header& h, Expression* last);
     Expression* temporary_place(TemporaryExpression* e);
     Expression* as_temporary(Expression* e); // a value that is an object, in one
     Expression* assigned(AssignExpression* e, bool is_used);
@@ -230,6 +231,12 @@ private:
     Expression* all_elements(Iterator which, Expression* first, QualifiedType element, Expression* count,
                              FunctionDeclaration* f, FunctionDeclaration* destructor);
     FunctionDeclaration* deleting_destructor(const ClassDeclaration& c, bool of_vectors);
+    // Where `this` of a member function, or of one made for a class, leads; and its type.
+    Distance self_distance(const FunctionDeclaration& f) const;
+    const Type* self_type(const FunctionDeclaration& f);
+    Distance memory_distance(QualifiedType type) const;
+    Expression* made_new_huge(NewExpression* e);
+    Expression* deleted_huge(DeleteExpression* e);
     FunctionDeclaration& for_memory_of(QualifiedType type, FunctionDeclaration& f); // operator new or delete
     FunctionDeclaration* virtual_deleting_destructor(const ClassDeclaration& c);    // for the tables of a class
     FunctionDeclaration* whole_destructor(const ClassDeclaration& c);               // the virtual bases as well

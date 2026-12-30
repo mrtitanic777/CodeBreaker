@@ -204,7 +204,7 @@ struct Function {
     bool favour_size = false;
     bool gives_registers = false;   // with `optimize`: what the frame would hold gets registers (shorten.hpp)
     bool shortest = false;          // with `gives_registers` and `favour_size`: shorter than Microsoft's compiler makes it
-    bool traced = false;            // a debugger is told of each line and of where each variable is: nothing is joined, and all stays in the frame
+    bool traced = false;            // every variable stays in the frame and every line apart, for a debugger that is told no other places (our own front end tells what there is)
     bool returns_twice = false;             // it calls setjmp: its variables stay in memory
     bool old_handler = false;       // Visual C++ 1.10: the scopes are for _except_handler2, not _except_handler3
     bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory
@@ -235,6 +235,7 @@ struct Function {
 struct ScopeEntry {
     int parent = -1;
     std::uint32_t filter = 0, handler = 0;
+    std::uint32_t end = 0;      // of the part that the library calls, a filter or the body of a __finally; 0: not known
     bool is_finally = false;
 };
 

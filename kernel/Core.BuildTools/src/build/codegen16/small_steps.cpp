@@ -288,10 +288,18 @@ private:
         }
         case Op::FloatStatus: return kept(copy(e));
         case Op::Call: return kept(called(e));
-        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::FloatStep: break;
+        case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::MakeArgument: case Op::FloatStep: break;
         }
         effects(e);
         return f_.constant(Type::I16, 0);
+    }
+
+    Node* whole(const Node& e) {
+        Node* const n = copy(e);
+        for (Node** k : {&n->a, &n->b, &n->c})
+            if (*k) *k = whole(**k);
+        for (Node*& k : n->arguments) k = whole(*k);
+        return n;
     }
 
     Node* called(const Node& e) {
@@ -310,6 +318,8 @@ private:
                     record->a->local = mine->local;
                 }
                 a = record;
+            } else if (a->op == Op::MakeArgument) {
+                a = whole(*a);      // (it is made while the others are pushed)
             } else a = operand(*a);
         };
         // (in the order they are pushed)

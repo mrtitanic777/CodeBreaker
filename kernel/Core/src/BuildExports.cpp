@@ -177,6 +177,11 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
 }
 
 extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
+    if (tool == CB_ASSEMBLER_X86 && IsRun(run)) {
+        return RunTool(*run, [](const auto& arguments, const auto& folder, const auto& variables) {
+            return tools::assemble(arguments, folder, variables);
+        });
+    }
     const bool isLinker = tool == CB_LINKER_OWN_16 || tool == CB_LINKER_OWN_32;
     const bool isLibrarian = tool == CB_LIBRARIAN_OWN_16 || tool == CB_LIBRARIAN_OWN_32;
     const bool isImportLibrarian = tool == CB_IMPORT_LIBRARIAN_OWN_16;

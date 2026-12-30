@@ -343,5 +343,122 @@ CB_TEST("build.x86link.an_archive_with_a_wrong_index_is_refused", [] {
     for (std::size_t length = 1; length < whole.size(); ++length) link_piece(folder, "windows", whole, length, true);
 });
 
+void append_dword(Bytes& to, std::uint32_t value) {
+    append_word(to, value & 0xFFFF);
+    append_word(to, value >> 16);
+}
+std::uint32_t dword_at(const Bytes& b, std::size_t at) {
+    std::uint32_t v = 0;
+    for (int i = 3; i >= 0; --i) v = v << 8 | b.at(at + static_cast<std::size_t>(i));
+    return v;
+}
+
+constexpr std::uint32_t code_size = 0x20;
+
+// A COFF object with the static function `first` at 0 and `start` at 0x10; with records of their frames, a part of `first` among them, in no order.
+Bytes object_with_frames(bool has_records) {
+    struct Record {
+        std::uint32_t begin, size, symbol; // (of its symbols, 0 is first)
+    };
+    const std::vector<Record> records = has_records ? std::vector<Record>{{0, 1, 1}, {4, 2, 0}, {0, 16, 0}} : std::vector<Record>{};
+    const std::uint32_t sections = has_records ? 2 : 1, code = 20 + 40 * sections, frames = code + code_size;
+    const auto count = static_cast<std::uint32_t>(records.size());
+    const std::uint32_t references = frames + 16 * count, symbols = references + 10 * count;
+    Bytes o;
+    append_word(o, 0x14C);
+    append_word(o, sections);
+    append_dword(o, 0);
+    append_dword(o, symbols);
+    append_dword(o, 2);
+    append_dword(o, 0);
+    const auto section = [&](std::string_view name, std::uint32_t size, std::uint32_t at, std::uint32_t relocations, std::uint32_t number, std::uint32_t flags) {
+        o.insert(o.end(), name.begin(), name.end());
+        o.insert(o.end(), 8 - name.size(), std::uint8_t{0});
+        for (const std::uint32_t v : {0u, 0u, size, at, relocations, 0u, number, flags}) append_dword(o, v);
+    };
+    section(".text", code_size, code, 0, 0, 0x60500020);
+    if (has_records) section(".debug$F", 16 * count, frames, references, count, 0x42100048);
+    o.insert(o.end(), code_size, std::uint8_t{0xC3});
+    for (const Record& r : records) {
+        append_dword(o, r.begin);
+        append_dword(o, r.size);
+        append_dword(o, 7);
+        append_dword(o, 0x08050002); // (2 parameters, a way in of 5 bytes)
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        append_dword(o, 16 * i);
+        append_dword(o, records[i].symbol);
+        append_word(o, 7);
+    }
+    const auto symbol = [&](std::string_view name, std::uint32_t at, std::uint8_t storage) {
+        o.insert(o.end(), name.begin(), name.end());
+        o.insert(o.end(), 8 - name.size(), std::uint8_t{0});
+        append_dword(o, at);
+        append_word(o, 1);
+        append_word(o, 0x20);
+        o.push_back(storage);
+        o.push_back(0);
+    };
+    symbol("first", 0, 3);
+    symbol("start", 0x10, 2);
+    append_dword(o, 4); // (no longer names)
+    return o;
+}
+
+// Microsoft's LINK 2.0: the records stand in a program with debugging information, by address and each with where its function is; without it, nothing
+// is there of them.
+CB_TEST("build.x86link.frames_without_ebp_are_told_to_a_debugger", [] {
+    if (!x86link::available()) return;
+    const stdfs::path folder = fresh("frames");
+    const auto program = [&](bool has_records, bool debug) {
+        fs::write_file(folder / "a.obj", object_with_frames(has_records));
+        std::vector<std::string> arguments;
+        if (debug) arguments = {"debug", "codeview", "all"};
+        arguments.insert(arguments.end(), {"format", "windows", "nt", "option", "quiet,nodefaultlibs,rdata,likelink32,start=start", "name", "t.exe", "file", "a.obj"});
+        const x86link::Run run = x86link::link(arguments, folder, {});
+        CB_CHECK_EQ(run.exit_code, 0);
+        if (run.exit_code != 0) std::cout << run.out << run.err;
+        Bytes made = fs::read_file(folder / "t.exe");
+        std::fill_n(made.begin() + dword_at(made, 0x3C) + 8, 4, std::uint8_t{0}); // (when it was made)
+        return made;
+    };
+    CB_CHECK(program(true, false) == program(false, false));
+
+    // The table of the sections, the directory for debuggers, and what an entry of it names.
+    struct Entry {
+        std::uint32_t type, size, at;
+    };
+    const auto entries = [](const Bytes& p) {
+        const std::size_t header = dword_at(p, 0x3C), directory = header + 24 + 96 + 6 * 8, table = header + 24 + 0xE0;
+        const std::uint32_t address = dword_at(p, directory), size = dword_at(p, directory + 4);
+        std::vector<Entry> all;
+        for (std::size_t s = table; s < table + 40 * (dword_at(p, header + 4) >> 16); s += 40) {
+            const std::uint32_t from = dword_at(p, s + 12);
+            if (address < from || address >= from + dword_at(p, s + 16)) continue;
+            for (std::size_t e = dword_at(p, s + 20) + address - from, i = 0; i < size / 28; ++i, e += 28) all.push_back({dword_at(p, e + 12), dword_at(p, e + 16), dword_at(p, e + 24)});
+        }
+        return all;
+    };
+    CB_CHECK_EQ(entries(program(false, true)).size(), 2u);
+    const Bytes told = program(true, true);
+    const std::vector<Entry> all = entries(told);
+    CB_CHECK_EQ(all.size(), 3u);
+    CB_CHECK_EQ(all.at(0).type, 4u); // the program's name, the frames, then CodeView
+    CB_CHECK_EQ(all.at(1).type, 3u);
+    CB_CHECK_EQ(all.at(1).at, all.at(0).at + all.at(0).size);
+    CB_CHECK_EQ(all.at(2).type, 2u);
+    CB_CHECK_EQ(all.at(2).at, all.at(1).at + all.at(1).size);
+    CB_CHECK_EQ(told.at(all.at(2).at), std::uint8_t{'N'});
+    CB_CHECK_EQ(all.at(1).size, 48u);
+    const std::uint32_t code = dword_at(told, dword_at(told, 0x3C) + 24 + 16) - 0x10; // (the program begins at `start`)
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> expected = {{code, 16}, {code + 4, 2}, {code + 0x10, 1}};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const std::size_t at = all.at(1).at + 16 * i;
+        CB_CHECK_EQ(dword_at(told, at), expected[i].first);
+        CB_CHECK_EQ(dword_at(told, at + 4), expected[i].second);
+        CB_CHECK_EQ(dword_at(told, at + 12), 0x08050002u);
+    }
+});
+
 } // namespace
 } // namespace cb::build

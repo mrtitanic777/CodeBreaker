@@ -40,6 +40,14 @@ bool wanted() {
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
 
+void install_assembler() {
+    if (!wanted()) return;
+    auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
+        return tool_calls::run("x86masm", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
+    };
+    tool_calls::install("CB_WASM", {{"wasm.exe", run}, {"wasm", run}});
+}
+
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
 std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {
@@ -60,6 +68,8 @@ std::vector<std::string> switches(x86cc::Target target, std::span<const std::str
             out.push_back("/D" + s.substr(2));
         } else if (s.starts_with("-i=")) {
             out.push_back("/I" + s.substr(3));
+        } else if (s.starts_with("-vc=")) {
+            out.push_back("/vc" + s.substr(4));   // (nor has wcc386 this one: the version of Visual C++)
         } else if (s.starts_with("-fo=")) {
             out.push_back("/Fo" + s.substr(4));
         } else if (s.starts_with("-nt=")) {

@@ -141,6 +141,7 @@ out other than you asked.
 | `/Gc` | `_pascal` where nothing is written |
 | `/Gt`, `/NT`, `/FPi`, `/FPi87`, `/FPa`, `/FPc`, `/FPc87` | Which data is far, the name of the code segment, floating point |
 | `/ML`, `/MT`, `/MD` | A large model with its own stack, for DLLs |
+| `/Ta FILE`, `/MA OPTION`, and files that end in `.asm` | Assembler files, and options for them ([below](#assembler-files)) |
 
 **32 bits only**
 
@@ -151,6 +152,13 @@ out other than you asked.
 | `/ML`, `/MT`, `/MD`, `/LD` (and with `d`) | Which C library, and whether a DLL is made |
 | `/GX`, `/GR` | C++ exceptions; type information at run time |
 | `/Op` | Floating-point numbers rounded at each step |
+| `/vc11`, `/vc20`, `/vc21`, `/vc40` | Ours: the version of Visual C++, 1.10, 2.0 (the default), 2.1 or 4.0. It decides `_MSC_VER`, the words of the language, how classes lie and are named, and the tables of exceptions. 1.10 has no `/GX` and no `__int64`, and only 4.0 has `/GR`. 2.1 is 2.0 here: Microsoft's 2.1 also puts a test for the first Pentiums' faulty division around each division of floating numbers, which ours does not |
+
+### Assembler files
+
+CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that of 1.52c does: it starts `masm.exe`, or `ml.exe` when there is only that one, from a folder in `PATH`, with the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. When neither program is there, that is error D2027. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+
+### Switches with a meaning of their own
 
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
@@ -185,7 +193,7 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
 
-`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. The lines of a module are all counted to one source file and one segment, so code out of a header, or of a module with several code segments, has wrong lines.
+`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. With 32 bits debug information changes no code. Of optimized code a debugger is told each line, the variables that have one register, and those on the stack. For each function without `EBP` as its frame, and each filter and `__finally` of a `__try`, the object has a record in `.debug$F`, with or without `/Z7`, as 2.0 writes it. A link with `/DEBUG` puts them into the program in the order of their addresses (type 3 of its debug directory, before the CodeView data; `NB09` has no part for them); without `/DEBUG` nothing of them is in the program. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. The lines of a module are all counted to one source file and one segment, so code out of a header, or of a module with several code segments, has wrong lines.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
@@ -236,6 +244,7 @@ Different from Microsoft's:
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
 | `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
+| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl` |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
@@ -254,7 +263,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still start its resource compiler.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
@@ -275,6 +284,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
 | `rc` | The resource compiler. `preprocess`, `script_text`, `reader`: the script. `menu`, `dialog`, `images`, `version_info`, `data`: the statements. `resource_file`: `.res` files. `bind`: resources into a 16-bit program. `command_line`, `command`, `messages`: RC. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
+| `x86masm` | Open Watcom's assembler for files ([compiler tools](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files)) |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
 
@@ -304,11 +314,10 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 ## What is missing
 
-- **Visual C++ 4.0.** The front end knows its rules (`bool`, `namespace`, `mutable`, `typeid`, its class layout) and tests use them, but no switch of the command line chooses them yet: 32 bits always means 2.0.
 - **16 bits:** of 8-byte integers a function that gives one, a bit field of them and a `switch` on one; without `/G3` also their `*`, `/`, `%` and shifts by a variable. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
-- **Debugging:** no `.pdb`, no debug information in linked programs; with optimization a variable's place is told only when it has a single one.
+- **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
 - **Listings** (`/Fa`, `/Fc`), browse files and precompiled headers are not written.
 
 ## How it is checked

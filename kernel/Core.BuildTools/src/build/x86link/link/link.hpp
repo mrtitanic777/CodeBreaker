@@ -4,6 +4,7 @@
 // member is a global it was, with the global's name, type and initial value.
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -21,11 +22,22 @@
 
 namespace cb_wlink {
 
+/* CodeBreaker: how a function without EBP as its frame uses the stack, out of an object's .debug$F */
+using FrameRecord = std::array<unsigned char, 16>;
+struct FrameOfFunction {
+    FrameRecord record;         // (as it is in the object: its first four bytes are counted from the place below)
+    symbol  *sym;               // the function, or, when that is nullptr ...
+    segdata *seg;               // ... where it is
+    offset  off;
+};
+
 struct Link {
     group_entry    * AbsGroups;   /* pointer to defined absolute groups       */
     bool BannerPrinted;
     unsigned_32 CVDebugDirEntryPos = 0;
     unsigned_32 CVSize;
+    std::vector<FrameOfFunction> FramesTold; /* CodeBreaker: with debugging information for CodeView, what the objects say */
+    std::vector<FrameRecord> FrameTable; /* CodeBreaker: ... and what the program does, by address */
     infilelist       * CachedFiles;
     infilelist       * CachedLibFiles;
     carve_t CarveClass;
@@ -121,3 +133,5 @@ struct Link {
 };
 
 }  // namespace cb_wlink
+using cb_wlink::FrameOfFunction;
+using cb_wlink::FrameRecord;

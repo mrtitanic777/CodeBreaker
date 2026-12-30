@@ -25,6 +25,22 @@ void gives(const std::string& functions, const std::vector<std::uint32_t>& wante
 
 }  // namespace
 
+// Asked for one generator, both front ends give every function to that one: its code is not the other's.
+CB_TEST("build.compare.compiler_run_32.one_generator_for_all_is_obeyed", [] {
+    const std::string source = "unsigned results[1] = {0}; int f(int a, int b) { if (a > b) a = a * b + 3; return a - b; } void start(void) { results[0] = f(7, 5); }";
+    for (const MadeBy maker : {MadeBy::Own, MadeBy::OwnFront}) {
+        cb::Bytes objects[2];
+        for (const bool all_to_one : {false, true}) {
+            const cb::fs::ScopedTempDir folder("run32");
+            const RunResult32 made = run_program_32(source, 1, "/O1", maker, folder.path(), {}, all_to_one);
+            CB_CHECK_EQ(made.failed, std::string());
+            CB_CHECK(made.results == std::vector<std::uint32_t>{33});
+            objects[all_to_one ? 1 : 0] = cb::fs::read_file(folder.path() / "r.obj");
+        }
+        CB_CHECK_NE(objects[0].size(), objects[1].size());
+    }
+});
+
 // What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size, for speed and as short as it can be.
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
     for (int level = 0; level <= static_cast<int>(kLastLevel); ++level)

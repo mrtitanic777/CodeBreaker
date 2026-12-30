@@ -797,17 +797,17 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
         why = microsoft_object(microsoft, folder, "r.c", switches);
         return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
     }
+    std::map<std::string, std::string> environment;
+    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OwnFront) {
         std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
-        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder);
+        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder, environment);
         if (made.exit_code == 0) return fs::read_file(folder / "r.obj");
         why = made.out;
         return {};
     }
     std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
-    std::map<std::string, std::string> environment;
-    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OpenWatcom) {
         std::erase_if(args, [](const std::string& a) { return a.starts_with("-zms") || a.starts_with("-o"); });
         args.emplace_back("-od");

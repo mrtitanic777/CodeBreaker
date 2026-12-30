@@ -111,6 +111,13 @@ struct Ins {
     bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
     int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
+    struct Told {                   // for a debugger alone: no code depends on it, and two instructions are the same without it
+        int line = 0;               // of the source; 0: that of the one before
+        enum class Way : std::uint8_t { None, In, Out };
+        Way way = Way::None;        // it belongs to the way into the function, or out of it
+        friend bool operator==(const Told&, const Told&) { return true; }
+    };
+    Told told;
 
     // Whether they are the same instruction: every pass that asks goes by this, and everything said above counts, bytes and relocations too.
     friend bool operator==(const Ins&, const Ins&) = default;
@@ -143,6 +150,10 @@ bool may_fault(const Ins& i);
 void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken);
 
 MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places = nullptr);
+// Those of `code` from `first` on that have no line yet get this one.
+void tell_line(std::vector<Ins>& code, std::size_t first, int line);
+// The ways out get the line of the function's end.
+void tell_end_line(std::vector<Ins>& code, int line);
 
 // The code as text, a line for each instruction: for finding faults.
 std::string text_of(const std::vector<Ins>& code);

@@ -340,7 +340,9 @@ private:
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
             if (has_floats || f.drops_float) has_floats_ = true;
+            if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, l, made.code);
+            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) at(in).lines.push_back({start, f.body->at.line});      // (the way in)
             if (options_.line_numbers)
                 for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
@@ -349,7 +351,7 @@ private:
         }
     }
     bool is_whole_better(const FunctionDeclaration& f, const codegen16::Function& function) {
-        if (!generators_.is_whole_better || is_16_ || debug_ || options_.line_numbers) return false;
+        if (!generators_.is_whole_better || is_16_) return false;
         std::set<int> met;
         const bool has_loop = std::ranges::any_of(function.body, [&](const codegen16::Step& s) {
             if (s.kind == codegen16::Step::Kind::Label) met.insert(s.label);
@@ -366,11 +368,11 @@ private:
     std::string whole(const FunctionDeclaration& f, const Where& its_section) {
         try {
             const std::unique_ptr<LoweredWhole> l = lower_whole(unit_, f);
-            l->function.traced = debug_ || options_.line_numbers;
             has_floats_ |= std::ranges::any_of(l->function.pool, [](const codegen32::whole::Node& n) { return codegen32::whole::is_float(n.type); });
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l->symbols);
+            if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, *l, made);
             if (options_.line_numbers) {
                 if (made.lines.empty() || made.lines.front().at != 0) at(in).lines.push_back({start, f.body->at.line});       // (the way in)
@@ -384,6 +386,7 @@ private:
                 for (const VariableDeclaration* const v : f.frame->parts) function_of_part_[v] = in;
             }
             for (std::size_t i = 0; i < made.scopes.size(); ++i) scope_entry(f, made.scopes[i], i == 0);
+            for (const codegen32::whole::ScopeEntry& s : made.scopes) part_record(f, in, s);
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -419,17 +422,20 @@ private:
         std::ranges::sort(all);
         return all;
     }
-    void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
-        CodeView::Function d = described(f, code.bytes.size());
-        d.body = code.body;
-        d.end = std::max(code.body, code.end);
-        for (const auto& [number, v] : by_number(l.locals)) {
+    static void put_homes(CodeView::Function& d, const std::map<const VariableDeclaration*, int>& locals, const codegen16::MachineCode& code) {
+        for (const auto& [number, v] : by_number(locals)) {
             if (static_cast<std::size_t>(number) >= code.homes.size()) continue;
             using Home = codegen16::MachineCode::Home;
             const Home& h = code.homes[static_cast<std::size_t>(number)];
             if (h.kind == Home::Kind::Nowhere) continue;
             d.variables.push_back({v, {h.kind == Home::Kind::Frame ? CodeView::Place::Kind::Frame : CodeView::Place::Kind::Register, h.at}});
         }
+    }
+    void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
+        CodeView::Function d = described(f, code.bytes.size());
+        d.body = code.body;
+        d.end = std::max(code.body, code.end);
+        put_homes(d, l.locals, code);
         if (!code.blocks.empty()) {
             const std::vector<int>& outer = l.function.blocks;
             for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], outer.at(i), 0, 0});
@@ -448,9 +454,54 @@ private:
         CodeView::Function d = described(f, made.code.bytes.size());
         d.body = made.body;
         d.end = made.end;
-        for (const auto& [number, v] : by_number(l.locals))
+        if (!made.code.homes.empty()) put_homes(d, l.locals, made.code);
+        else for (const auto& [number, v] : by_number(l.locals))
             if (static_cast<std::size_t>(number) < made.places.size()) d.variables.push_back({v, {CodeView::Place::Kind::Frame, made.places[static_cast<std::size_t>(number)]}});
         debug_->function(d);
+    }
+    // .debug$F, as Microsoft's compiler writes it whether a debugger is asked for or not: how a function without EBP as its frame uses the stack.
+    struct FrameRecord {
+        std::uint32_t begin = 0, size = 0, locals = 0, parameters = 0, prolog = 0, flags = 0;
+    };
+    static constexpr std::uint32_t kOfTry = 0x08, kUsesEbp = 0x10;     // (of the flags, whose lowest bits count the registers saved)
+    void put_record(const FunctionDeclaration& f, int code_section, const FrameRecord& r) {
+        if (is_16_ || unit_.target.in_omf) return;
+        const auto [known, is_new] = frame_records_.try_emplace(at(code_section).is_common ? code_section : -1);
+        if (is_new) {
+            Section s;
+            s.name = ".debug$F";
+            s.kind = Section::Kind::Debug;
+            s.alignment = 1;
+            if (at(code_section).is_common) {
+                s.is_common = true;
+                s.belongs_to = code_section;
+                s.turn = ++turns_;
+            }
+            out_.sections.push_back(std::move(s));
+            known->second = static_cast<int>(out_.sections.size()) - 1;
+        }
+        const int in = known->second;
+        std::vector<std::uint8_t>& bytes = at(in).bytes;
+        at(in).references.push_back({static_cast<std::uint32_t>(bytes.size()), ObjectFile::Reference::Kind::Image32, symbol_of(&f)});
+        const auto put = [&](std::uint32_t v, int size) {
+            for (; size > 0; --size, v >>= 8) bytes.push_back(static_cast<std::uint8_t>(v));
+        };
+        put(r.begin, 4);
+        put(r.size, 4);
+        put(r.locals / 4, 4);
+        put(r.parameters / 4, 2);
+        put(std::min<std::uint32_t>(r.prolog, 0xFF), 1);
+        put(r.flags, 1);
+    }
+    void frame_record(const FunctionDeclaration& f, int in, std::uint32_t start, const codegen16::MachineCode& code) {
+        const codegen16::MachineCode::NoFrame& stack = *code.no_frame;
+        put_record(f, in, {.size = at(in).size() - start, .locals = static_cast<std::uint32_t>(stack.room), .parameters = static_cast<std::uint32_t>(stack.parameters),
+                           .prolog = code.body, .flags = static_cast<std::uint32_t>(stack.saved) | (stack.saves_ebp ? kUsesEbp : 0)});
+    }
+    // A filter, or the body of a __finally: the library calls it, with the function's EBP.
+    void part_record(const FunctionDeclaration& f, int in, const codegen32::whole::ScopeEntry& s) {
+        const std::uint32_t begin = s.is_finally ? s.handler : s.filter;
+        if (s.end > begin) put_record(f, in, {.begin = begin, .size = s.end - begin, .flags = kOfTry});
     }
     void debug_sections() {
         for (const ValueDeclaration* d : unit_.defined) {
@@ -503,9 +554,11 @@ private:
     }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
-        align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size ? 1 : 16, kNop);
+        align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size || !f.options.optimizes ? 1 : 16, kNop);
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
+        // (2.0 fills up behind each function, the last one too, unless the function is alone in its section or needs no speed)
+        if (!is_16_ && f.options.optimizes && !f.options.favour_size && !at(in).is_common) align(at(in).bytes, 16, kNop);
         define(&f, in, start);
         if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
@@ -808,6 +861,7 @@ private:
     std::map<const FunctionDeclaration*, Frame> frames_;        // of the functions with objects to unwind
     std::map<const VariableDeclaration*, int> function_of_part_;    // the section of the function whose table it is a part of
     std::map<std::pair<int, int>, int> tables_;                 // section_of_tables
+    std::map<int, int> frame_records_;                          // .debug$F of each common section of code; -1: of the others
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
     int turns_ = 0;                                             // Section::turn
