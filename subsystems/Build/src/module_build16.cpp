@@ -198,6 +198,13 @@ struct Ctx16 {
         }
         return out;
     }
+    // Those and its segment's, for a function compiled a second time: to stand beside its segment, or by the header of data left at its place.
+    std::vector<std::string> flags_again(std::vector<std::string> flags, const std::string& name) const {
+        if (!switches_of) switches_of = of_functions();
+        if (const auto it = switches_of->find(name); it != switches_of->end()) flags.insert(flags.end(), it->second.begin(), it->second.end());
+        return flags;
+    }
+    mutable std::optional<functions::ExtraFlags> switches_of;   // (asked for once)
     // What tells the own compiler which functions are the library's setjmp: in the C they have the names of their places. (Its variables a
     // function that calls one has in memory: they hold when it comes back a second time.)
     std::string returning_twice() const {
@@ -1344,7 +1351,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         std::vector<std::string> flags = c.cflags;
         flags.push_back(std::format("-nt=CODE{}X", seg->second));
         flags.push_back("-nc=XCODE");
-        const std::string why = c.builder().compile(c.cc, flags, sub, stem, text);
+        const std::string why = c.builder().compile(c.cc, c.flags_again(std::move(flags), name), sub, stem, text);
         if (!why.empty()) b.elsewhere_why[name] = why;
         return why.empty() ? std::optional<std::string>(std::format("s{:02d}x/{}", seg->second, stem)) : std::nullopt;
     };
@@ -1378,7 +1385,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             const auto stem = c.stems.find(name);
             if (stem == c.stems.end() || stem->second.empty() || stem->second.starts_with("asm/")) continue;
             const std::string file = stdfs::path(stem->second).filename().string();
-            if (!c.builder().compile(c.cc, c.flags_for(seg), sub, file, c.texts.at(name)).empty()) return std::nullopt;
+            if (!c.builder().compile(c.cc, c.flags_again(c.flags_for(seg), name), sub, file, c.texts.at(name)).empty()) return std::nullopt;
             out[name] = std::format("s{:02d}d/{}", seg, file);
         }
         return out;
