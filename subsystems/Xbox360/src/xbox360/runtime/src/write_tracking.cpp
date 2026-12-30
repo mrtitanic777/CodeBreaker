@@ -98,9 +98,13 @@ namespace guest
             uint32_t page;
             if (!PhysicalPageOf(fault.address, page))
                 return platform::FaultAction::kPass;
+            // The lock is held for the look at the page too: the command processor may watch it again the moment it is
+            // released, and a page read-only for that reason is not a fault of the title's.
+            std::lock_guard lock(g_trackLock);
+            if (Bit(g_watched, page))
             {
-                std::lock_guard lock(g_trackLock);
                 Unwatch(page, 1);
+                return platform::FaultAction::kContinue;
             }
             bool committed = false;
             platform::Protection protection = platform::Protection::kNoAccess;

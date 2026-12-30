@@ -296,7 +296,7 @@ CodeBreaker says what it is and what's inside.
 | **64-bit Windows programs** | C or C++ | Function by function, beside the original |
 | **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
 | **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
-| **Xbox 360 games** | A C++ project for PC ([details](docs/xbox360/games.md)) | Two games were converted, built and run with nobody playing: Pacific Rim drew 2,400 frames in a minute, MS.PAC-MAN 3,365; no others have been tried with this version |
+| **Xbox 360 games** | A C++ project for PC ([details](docs/xbox360/games.md)) | Two games were converted, built and run: MS.PAC-MAN was played with scripted buttons at 59 to 60 frames a second, and Pacific Rim drew 2,400 frames in a minute with nobody playing; no others have been tried with this version |
 | **.NET programs and XNA games** | C#, written by CodeBreaker's C++ port of ILSpy; XNA content is also converted | The C# matches `ilspycmd` 11 on the test programs; XNA projects can be built and run |
 | **Java programs** (`.class` and `.jar`) | Java, written by CodeBreaker's C++ port of Fernflower: `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | The assembly assembles back to the original's bytes. Some functions are also run |
@@ -567,7 +567,7 @@ CodeBreaker is in active development. Here are its main limits:
 
 - **Few Xbox 360 games have been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
   is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules. Pacific Rim and
-  MS.PAC-MAN have been run from it, with nobody playing. The longer list of games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
+  MS.PAC-MAN have been run from it, the second with scripted buttons, neither by a person. The longer list of games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
   [`subsystems/Xbox360/src/xbox360/runtime`](subsystems/Xbox360/src/xbox360/runtime). See [the runtime](docs/xbox360/runtime.md) and
   [games](docs/xbox360/games.md).
 - **Recovered names are placeholders.** `f_10`, `vf3`, `sub_<address>` and `param_1` stand in unless a symbol, import or

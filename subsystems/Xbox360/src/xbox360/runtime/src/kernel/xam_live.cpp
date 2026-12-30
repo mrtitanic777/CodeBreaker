@@ -505,7 +505,7 @@ std::optional<std::string> kernel::users::WriteGamercard(uint32_t user, uint32_t
 
 void kernel::users::LiveSignIn(uint32_t user, const Profile& signedIn)
 {
-    if (Settings().liveServer.empty() || user >= 4)
+    if ((Settings().liveServer.empty() && HostValue("NATIVE_DASH_LIVE_SERVER").empty()) || user >= 4)
         return;
     // One at a time per user: the background sign-in users::SignIn starts and XamShowSigninUIp's (which then finds
     // the user on LIVE). A profile signed out meanwhile is not signed in to LIVE afterwards.
@@ -779,6 +779,52 @@ uint32_t kernel::FriendsCreateEnumerator(uint32_t arguments)
         mem.Write32(handlePtr, handle);
     Log("XFriendsCreateEnumerator(user {}, start {}, count {}): {} friends", user, start, count,
         friends.size() > start ? friends.size() - start : 0);
+    return 0;
+}
+
+// XPresenceCreateEnumerator (XLiveBase 0x58019): the same slots: &UserIndex, &Peers, XUID*, &StartingIndex,
+// &PeersToReturn, pcbBuffer, phEnum (INFER: from Gears of War 3's request, issue 17). An XONLINE_PRESENCE (0xA8 bytes) for
+// each of the peers who is a friend: the server tells nobody else's presence.
+uint32_t kernel::PresenceCreateEnumerator(uint32_t arguments)
+{
+    constexpr uint32_t kPresenceSize = 0xA8;
+    auto& mem = guest::g_memory;
+    auto slot = [&](uint32_t i) { return mem.Read32(arguments + i * 16 + 12); };
+    const uint32_t user = mem.Read32(slot(0)), peers = mem.Read32(slot(1)), xuids = slot(2), start = mem.Read32(slot(3));
+    const uint32_t count = mem.Read32(slot(4)), sizePtr = slot(5), handlePtr = slot(6);
+    if (handlePtr)
+        mem.Write32(handlePtr, 0);
+    if (user >= 4 || !UserOnLive(user) || (peers && !xuids) || peers > 1000)
+        return 0x80070057;
+    const auto friends = live::Friends(user);
+    std::vector<std::vector<uint8_t>> items;
+    for (uint32_t i = start; i < peers; i++)
+    {
+        const uint64_t xuid = mem.Read64(xuids + i * 8);
+        const auto it = std::find_if(friends.begin(), friends.end(), [&](const live::Friend& f) { return f.xuid == xuid; });
+        if (it == friends.end())
+            continue;
+        // The fields of the XONLINE_FRIEND that an XONLINE_PRESENCE has: XUID, state, session, title, time, text.
+        const std::vector<uint8_t> from = FriendRecord(*it);
+        std::vector<uint8_t> to(kPresenceSize, 0);
+        std::copy_n(from.begin(), 8, to.begin());
+        std::copy_n(from.begin() + 0x18, 0x18, to.begin() + 8);
+        std::copy_n(from.begin() + 0x40, 0x84, to.begin() + 0x20);
+        items.push_back(std::move(to));
+    }
+    EnumeratorInfo info;
+    info.appId = 0xFC;
+    info.message = 0x5801A;
+    info.closeMessage = 0x5801B;
+    info.userIndex = user;
+    info.itemsPerEnumerate = count;
+    if (sizePtr)
+        mem.Write32(sizePtr, count * kPresenceSize);
+    const size_t found = items.size();
+    const uint32_t handle = CreateHostEnumerator(info, kPresenceSize, std::move(items));
+    if (handlePtr)
+        mem.Write32(handlePtr, handle);
+    Log("XPresenceCreateEnumerator(user {}, {} peers): {} of them friends", user, peers, found);
     return 0;
 }
 

@@ -7,6 +7,27 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
+  - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
+    cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.
+  - Sound: it goes on when the device changes, no longer breaks up when the computer is busy, no longer stops for a quarter of a second, and `CB_AUDIO_MUTE` no longer
+    leaves the game muted in Windows' mixer.
+  - Picture: gamma textures, 2x MSAA positions, 16-bit and stacked textures, and no wait for the graphics card at each visibility test. The first time a scene is seen, the last picture stays
+    until most of its shaders are compiled, on more of the processor, instead of a black scene that fills in.
+  - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
+    ended a game while memory was watched, and a crash of the profiler, are gone.
+  - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
+- **The `switch` of a DOS program is read in its own segment** (2026-12-29): its table was looked for in the 64K that the code's address lies in, right only for a program
+  whose segments begin there. NET.EXE of Windows 95 lost three functions to it; its SELECT.EXE has 10 switches now, where 3 were found.
+- **A local's far address given to a function is both of its words** (2026-12-29): the stack's segment, pushed as it is, was taken for a register saved, and the call had the
+  offset alone. Open Watcom's compiler made up for it, others passed too little.
+- **A decompiled file says which functions have no C, and why** (2026-12-29), in a list at its end.
+- **A rebuilt 16-bit program's data segments are loaded as the original's** (2026-12-29): the linker made them fixed and not shared, since only two of the classes in the automatic
+  one were named. SUWIN's and DEFRAG's are moveable, and SUWIN has one data segment for all its tasks.
+- **A 16-bit build says which calls a function lost** (2026-12-29): the calls of each function rebuilt from C are read beside the original's, all of them, also where no input of the
+  check gets to. The report names a call that is gone, one that can no longer come where it did, and a loop with no way out.
+- **What follows an `int 3` in a function is no longer lost** (2026-12-29): the decompiler took the stop for a debugger as the function's end. NETDI of Windows 95 goes on
+  after it, to close its file. Where only filler or another function follows, the function still ends there.
 - **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
   far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
 - **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`

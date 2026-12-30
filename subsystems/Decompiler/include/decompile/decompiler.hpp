@@ -266,6 +266,7 @@ struct DosProgramC {
     std::set<std::string> library_void;                                  // the names whose header says they return nothing
     std::set<std::string> library_double;                                // the names whose header says they return a double
     std::set<std::uint32_t> library_segments;                            // the code segments the library's functions are in
+    std::set<Va> library_at;                                             // where the library's functions are: not decompiled
     std::map<std::string, std::map<std::uint32_t, std::string>> structure_fields;   // structure -> offset -> its field's C type
     std::shared_ptr<describe::DosDescription> description;
 };
@@ -442,6 +443,13 @@ private:
     AsC as_c_finish(AsCParts& parts, const std::filesystem::path& module);
     AsC make_c(const std::filesystem::path& module);
 
+    // The functions of the module being made that have no C, and what the program said of each (address: name, reason). One that a later round makes is taken out.
+    struct NotMade {
+        std::string name, why;
+    };
+    void not_made(Va va, std::string_view name, std::string_view said) const;
+    mutable std::mutex not_made_lock_;
+    mutable std::map<Va, NotMade> not_made_;
     mutable std::atomic<bool> cut_short_{false};   // something of the module being made was stopped by the clock or by memory, or was not checked
 
     Context context_;

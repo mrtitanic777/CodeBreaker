@@ -313,7 +313,7 @@ define pcodeop vectorUnpackD3D;
 
 :vmaddfp128 vD128,vA128,vDs128,vB128 is x128OP=5 & x128_4_4=1 & x128_6_9=3 & vD128 & vA128 & vDs128 & vB128
 {
-	vD128 = vectorMultiplyAddFloatingPoint(vA128, vDs128, vB128);
+	vD128 = vectorMultiplyAddFloatingPoint(vA128, vB128, vDs128);
 }
 
 :vmsum3fp128 vD128,vA128,vB128 is x128OP=5 & x128_4_4=1 & x128_6_9=6 & vD128 & vA128 & vB128
@@ -333,7 +333,7 @@ define pcodeop vectorUnpackD3D;
 
 :vnmsubfp128 vD128,vA128,vDs128,vB128 is x128OP=5 & x128_4_4=1 & x128_6_9=5 & vD128 & vA128 & vDs128 & vB128
 {
-	vD128 = vectorNegativeMultiplySubtractFloatingPoint(vA128, vDs128, vB128);
+	vD128 = vectorNegativeMultiplySubtractFloatingPoint(vA128, vB128, vDs128);
 }
 
 :vnor128 vD128,vA128,vB128 is x128OP=5 & x128_4_4=1 & x128_6_9=10 & vD128 & vA128 & vB128

@@ -313,6 +313,8 @@ std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::pa
         if (!entry.is_regular_file() || !is_xex_file(entry.path())) continue;
         const std::string relative = fs::to_text(stdfs::relative(entry.path(), game).generic_string());
         if (text::iequals(relative, "default.xex")) continue;
+        // The console's own update on the disc: no title loads its modules.
+        if (text::lower(relative).starts_with("$systemupdate/")) continue;
         files.push_back(entry.path());
     }
     std::sort(files.begin(), files.end());

@@ -338,8 +338,16 @@ GUEST_IMPORT(XexGetProcedureAddress)
         return;
     }
     if (address == 0)
-        Fatal("XexGetProcedureAddress({}, ordinal {}): no implementation of this export (add a GUEST_EXPORT)",
+    {
+        // An export the runtime lacks. A title looks one up to see whether this console has it (Gears of War 3: xam
+        // 2491, 2493, 2494) and goes on without it; one that calls it all the same faults there, after this line.
+        Log("XexGetProcedureAddress({}, ordinal {}): the runtime does not implement this export; answered \"not found\"",
             library, ordinal);
+        if (ctx.r5.u32)
+            guest::g_memory.Write32(ctx.r5.u32, 0);
+        ctx.r3.u64 = 0xC0000263;
+        return;
+    }
     if (ctx.r5.u32)
         guest::g_memory.Write32(ctx.r5.u32, address);
     ctx.r3.u64 = kernel::kStatusSuccess;

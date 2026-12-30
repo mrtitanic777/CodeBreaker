@@ -7,6 +7,7 @@
 #include "log.h"
 #include "platform/platform.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -47,6 +48,10 @@ namespace audio
         uint64_t g_dropped = 0;
         uint64_t g_underrun = 0;   // device samples played as silence because the queue ran dry (after the start)
         uint64_t g_played = 0;
+        // The device starts, and starts again after the queue ran dry, with this much queued: a queue that is played as
+        // soon as a frame is in it runs dry again at the next hitch.
+        constexpr uint32_t kStartSamples = 6 * kFrameSamples;
+        constexpr uint32_t kFadeSamples = 128;      // into and out of a gap, so that it does not click
 
         std::string SpeakerName(uint32_t speaker)
         {
@@ -132,11 +137,20 @@ namespace audio
             Output& o = g_output;
             static std::vector<float> source;
             {
-                // Underruns play silence for the missing samples.
+                // Underruns play silence for the missing samples, faded into and out of.
+                static bool playing = false;
+                static uint32_t fadeIn = 0;                    // samples of the fade still to come
+                static uint32_t fadeOut = 0;
+                static std::array<float, kChannels> last{};    // the last sample played
                 source.assign(size_t(frames) * kChannels, 0.0f);
                 {
                     std::lock_guard lock(g_queueMutex);
-                    const uint32_t take = std::min(frames, g_queueCount);
+                    if (!playing && g_queueCount >= kStartSamples)
+                    {
+                        playing = true;
+                        fadeIn = kFadeSamples;
+                    }
+                    const uint32_t take = playing ? std::min(frames, g_queueCount) : 0;
                     for (uint32_t i = 0; i < take; i++)
                     {
                         const uint32_t slot = (g_queueRead + i) % kQueueCapacity;
@@ -144,13 +158,25 @@ namespace audio
                     }
                     g_queueRead = (g_queueRead + take) % kQueueCapacity;
                     g_queueCount -= take;
+                    for (uint32_t i = 0; i < take && fadeIn > 0; i++, fadeIn--)
+                        for (uint32_t c = 0; c < kChannels; c++)
+                            source[size_t(i) * kChannels + c] *= 1.0f - float(fadeIn) / kFadeSamples;
+                    if (take > 0)
+                        std::memcpy(last.data(), &source[size_t(take - 1) * kChannels], sizeof(last));
                     if (g_played > 0 && take < frames)
                     {
-                        // Every gap is a click: logged with its time (the first 200).
+                        // Every gap can be heard: logged with its time (the first 200).
                         static uint32_t logged = 0;
-                        if (logged++ < 200)
-                            Log("Audio: host underrun at {:.3f} s of output: {} samples of silence", double(g_played) / kSampleRate,
-                                frames - take);
+                        if (playing)
+                        {
+                            if (logged++ < 200)
+                                Log("Audio: host underrun at {:.3f} s of output", double(g_played) / kSampleRate);
+                            playing = false;
+                            fadeOut = kFadeSamples;
+                        }
+                        for (uint32_t i = take; i < frames && fadeOut > 0; i++, fadeOut--)
+                            for (uint32_t c = 0; c < kChannels; c++)
+                                source[size_t(i) * kChannels + c] = last[c] * float(fadeOut) / kFadeSamples;
                         g_underrun += frames - take;
                     }
                     // The first sound (the boot animation's): when it reaches the device, on the frames' clock (its
@@ -173,16 +199,26 @@ namespace audio
                             g_queueCount, g_underrun, g_dropped);
                     }
                 }
+                // The channels a device lacks are added to the ones it has, which can pass full scale: turned down at once
+                // where they do, and back up over about 0.1 s.
+                static float gain = 1.0f;
                 for (uint32_t i = 0; i < frames; i++)
                 {
                     const float* in = &source[size_t(i) * kChannels];
+                    float peak = 0.0f;
                     for (uint32_t d = 0; d < o.deviceChannels; d++)
                     {
                         float v = 0.0f;
                         for (uint32_t s = 0; s < kChannels; s++)
                             v += o.matrix[d][s] * in[s];
                         out[size_t(i) * o.deviceChannels + d] = v;
+                        peak = std::max(peak, std::abs(v));
                     }
+                    gain += (1.0f - gain) * (10.0f / kSampleRate);
+                    if (peak * gain > 1.0f)
+                        gain = 1.0f / peak;
+                    for (uint32_t d = 0; gain < 1.0f && d < o.deviceChannels; d++)
+                        out[size_t(i) * o.deviceChannels + d] *= gain;
                 }
             }
         }
@@ -200,7 +236,7 @@ namespace audio
             Log("Audio: host output off ({}); the audio clock runs from a timer", setting && setting[0] == '0' ? "CB_AUDIO=0" : "headless");
             return false;
         }
-        // CB_AUDIO_MUTE=1 (tests): the stream runs with the device's timing but is muted in the system's mixer, so
+        // CB_AUDIO_MUTE=1 (tests): the stream runs with the device's timing but gives it silence, so
         // measurements do not play through the speakers. Nothing else changes.
         const char* mute = std::getenv("CB_AUDIO_MUTE");
         const bool muted = mute && mute[0] == '1';

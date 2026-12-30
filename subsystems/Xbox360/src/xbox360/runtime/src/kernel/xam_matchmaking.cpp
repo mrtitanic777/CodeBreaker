@@ -568,13 +568,9 @@ namespace kernel::matchmaking
         return kErrorSuccess;
     }
 
-    uint32_t SessionSearchByIds(uint32_t buffer, uint32_t length)
+    uint32_t SearchByIds(uint32_t user, uint32_t count, uint32_t ids, uint32_t capacity, uint32_t results)
     {
         auto& mem = guest::g_memory;
-        if (length != 0 && length < 0x14)
-            return kErrorInvalidParameter;
-        const uint32_t user = mem.Read32(buffer), count = mem.Read32(buffer + 4), ids = mem.Read32(buffer + 8);
-        const uint32_t capacity = mem.Read32(buffer + 0xC), results = mem.Read32(buffer + 0x10);
         if (count == 0 || count > kSearchMaxIds || ids == 0 || results == 0 || capacity < 8)
             return kErrorInvalidParameter;
         mem.Write32(results, 0);
@@ -601,6 +597,21 @@ namespace kernel::matchmaking
         const std::vector<uint8_t> bytes = SerializeResults(found, results, capacity);
         std::memcpy(mem.Translate(results), bytes.data(), bytes.size());
         return kErrorSuccess;
+    }
+
+    uint32_t SessionSearchByIds(uint32_t buffer, uint32_t length)
+    {
+        auto& mem = guest::g_memory;
+        if (length != 0 && length < 0x14)
+            return kErrorInvalidParameter;
+        return SearchByIds(mem.Read32(buffer), mem.Read32(buffer + 4), mem.Read32(buffer + 8), mem.Read32(buffer + 0xC),
+                           mem.Read32(buffer + 0x10));
+    }
+
+    uint32_t SessionSearchById(uint32_t buffer)
+    {
+        auto& mem = guest::g_memory;
+        return SearchByIds(mem.Read32(buffer), 1, buffer + 4, mem.Read32(buffer + 0xC), mem.Read32(buffer + 0x10));
     }
 
     void OnLiveEvent(const live::Event& event)

@@ -328,7 +328,9 @@ void guide::host::EndTitle(const char* why, const std::vector<uint8_t>*)
         logging::Flush();
         logging::EndProcess(off ? logging::kEndConsoleOff : logging::kEndToDashboard);
     }
-    Log("System UI: {}: the game ends (no dashboard on the PC)", why);
+    if (std::strcmp(why, "Turn Off Console") != 0)
+        kernel::ReturnToDashboard(why);
+    Log("System UI: {}: the game ends", why);
     live::SignOutAllForExit(); // Turn Off Console: the player quits, party seats are given up at once
     kernel::stfs_mount::WaitForAllWrites(); // content packages still being written back
     logging::Flush();
