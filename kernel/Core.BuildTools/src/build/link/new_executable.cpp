@@ -209,7 +209,7 @@ public:
         if (automatic_) {
             // (the loader makes the heap in the segment as well)
             constexpr std::uint32_t kMost = 0xFFFD;
-            const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size;
+            const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size.value_or(0);
             if (all > kMost) throw Fault(fault::kTooMuchData, std::format("default data segment exceeds maximum size by {} bytes", all - kMost));
         }
         fill_segments();
@@ -550,7 +550,7 @@ private:
         put(h, static_cast<std::uint32_t>((is_library_ ? kLibrary : 0) | (plan_.has_no_application_type ? 0 : kUsesWindows) | (plan_.is_protected_mode_only ? kProtectedMode : 0) |
                                           (plan_.starts_each_instance ? kStartsEach : 0) | (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
         put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
-        put(h, plan_.heap_size, 2);
+        put(h, plan_.heap_size.value_or(0), 2);
         put(h, p_.stack_size(), 2);
         const auto start = p_.start();
         put(h, start ? start->offset : 0, 2);

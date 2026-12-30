@@ -100,6 +100,10 @@ private:
         const stdfs::path output = fs::from_text(plan.output);
         if (plan.map && plan.map->empty()) plan.map = fs::to_text(output.stem()) + ".map";
         else if (plan.map && !has_ending(*plan.map)) *plan.map += ".map";
+        if (plan.format == Format::Nt || plan.format == Format::NtLibrary) {
+            if (plan.module_name.empty()) plan.module_name = fs::to_text(output.filename());
+            return;
+        }
         if (plan.module_name.empty()) plan.module_name = fs::to_text(output.stem()).substr(0, 8);      // (as long as names of files were)
         std::ranges::transform(plan.module_name, plan.module_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
         if (plan.description.empty()) plan.description = fs::to_text(output.filename());

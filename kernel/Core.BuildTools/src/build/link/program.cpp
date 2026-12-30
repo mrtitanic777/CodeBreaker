@@ -436,6 +436,7 @@ void Program::load() {
     has_stack_ = plan_.stack_size || own_stack != 0;
     constexpr std::uint32_t kLeastStack = 0x200, kUsualStack = 0x1000;
     if (plan_.format == Format::Windows) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack ? own_stack : kUsualStack);
+    if (plan_.format == Format::Nt) stack_size_ = plan_.stack_size.value_or(0x100000);
     const bool is_windows_16 = plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
@@ -459,15 +460,15 @@ void Program::load() {
         l.size = s.offset + s.size;
         constexpr std::uint32_t kMost = 0x10000;
         if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
+        if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
     }
     if (!is_flat()) return;
-    constexpr std::uint32_t kPage = 0x1000;
-    std::uint32_t next = kPage;
+    std::uint32_t next = plan_.section_alignment;
     for (LoadedSegment& l : loaded_) {
         l.address = next;
-        next = up_to(next + std::max(l.size, 1u), kPage);
+        next = up_to(next + std::max(l.size, 1u), plan_.section_alignment);
     }
 }
 

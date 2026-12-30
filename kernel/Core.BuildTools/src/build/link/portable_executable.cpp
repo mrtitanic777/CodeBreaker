@@ -20,7 +20,7 @@ constexpr std::uint32_t kPage = 0x1000;
 constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 
 namespace section_flags {
-constexpr std::uint32_t kCode = 0x20, kData = 0x40, kNoData = 0x80, kDiscardable = 0x2000000, kShared = 0x10000000, kExecutable = 0x20000000, kReadable = 0x40000000, kWritable = 0x80000000;
+constexpr std::uint32_t kCode = 0x20, kData = 0x40, kNoData = 0x80, kDiscardable = 0x2000000, kStays = 0x8000000, kShared = 0x10000000, kExecutable = 0x20000000, kReadable = 0x40000000, kWritable = 0x80000000;
 }
 namespace program_flags {
 constexpr std::uint32_t kExecutable = 0x2, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;
@@ -54,6 +54,11 @@ public:
         if (const auto tables = p_.group(".idata")) parts_[index(Part::Imports)] = {sections_[*tables].address, sections_[*tables].size};
         exports();
         relocations();
+        if (!plan_.description.empty()) {
+            Bytes text = to_bytes(plan_.description);
+            text.push_back(0);
+            add(std::nullopt, ".desc", 0, std::move(text));
+        }
         if (!resources_.empty()) add(Part::Resources, ".rsrc", 0, resource_tree(resources_, next_address(), time_));
         return file();
     }
@@ -61,9 +66,9 @@ public:
 private:
     static constexpr std::size_t index(Part p) { return static_cast<std::size_t>(p); }
     std::uint32_t next_address() const {
-        if (sections_.empty()) return kPage;
+        if (sections_.empty()) return plan_.section_alignment;
         const Section& last = sections_.back();
-        return up_to(last.address + std::max(last.size, static_cast<std::uint32_t>(last.bytes.size())), kPage);
+        return up_to(last.address + std::max(last.size, static_cast<std::uint32_t>(last.bytes.size())), plan_.section_alignment);
     }
     void add(const LoadedSegment& l) {
         using namespace section_flags;
@@ -72,15 +77,15 @@ private:
         sections_.push_back({.name = first.group.empty() ? "AUTO" : first.group,
                              .address = l.address,
                              .size = l.size,
-                             .flags = kReadable | (l.is_code ? kCode | kExecutable : kData) | (can_write ? kWritable : 0) | (l.traits.is_shared.value_or(false) ? kShared : 0),
+                             .flags = kReadable | (l.is_code ? kCode | kExecutable : kData) | (can_write ? kWritable : 0) | (l.traits.is_shared.value_or(false) ? kShared : 0) | (l.traits.is_pageable.value_or(true) ? 0 : kStays),
                              .bytes = Bytes(l.size)});
     }
-    void add(Part part, std::string name, std::uint32_t flags, Bytes bytes) {
+    void add(std::optional<Part> part, std::string name, std::uint32_t flags, Bytes bytes) {
         using namespace section_flags;
         const std::uint32_t at = next_address();
         // (x86link gives the resources with what fills up their section)
         const auto size = static_cast<std::uint32_t>(bytes.size());
-        parts_[index(part)] = {at, part == Part::Resources ? up_to(size, unit()) : size};
+        if (part) parts_[index(*part)] = {at, part == Part::Resources ? up_to(size, unit()) : size};
         sections_.push_back({.name = std::move(name), .address = at, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
     }
 
@@ -120,8 +125,7 @@ private:
 
     // Of what stands in the file.
     std::uint32_t unit() const { return plan_.alignment == 0 ? 0x200 : plan_.alignment; }
-    std::uint32_t usual_base() const { return is_library_ ? 0x10000000 : 0x400000; }
-    std::uint32_t base() const { return plan_.base.value_or(usual_base()); }
+    std::uint32_t base() const { return plan_.base_address(); }
 
     void exports() {
         std::vector<PlannedExport> all = plan_.exports;
@@ -234,7 +238,7 @@ private:
         put(out, first(true), 4);
         put(out, first(false), 4);
         put(out, base(), 4);
-        put(out, kPage, 4);
+        put(out, plan_.section_alignment, 4);
         put(out, unit(), 4);
         for (const Version& v : {system, own, plan_.subsystem_version}) {
             put(out, v.major, 2);
@@ -245,11 +249,12 @@ private:
         put(out, heads_size, 4);
         put(out, 0, 4);                                 // (no check sum)
         put(out, plan_.subsystem, 2);
-        put(out, 0, 2);
-        put(out, is_library_ ? 0 : plan_.stack_size.value_or(0), 4);
-        put(out, is_library_ ? 0 : plan_.stack_commit, 4);
-        put(out, plan_.heap_size, 4);
-        put(out, plan_.heap_commit, 4);
+        put(out, plan_.starts_each_instance * 3u | plan_.ends_each_instance * 2u | plan_.starts_each_thread * 4u | plan_.ends_each_thread * 8u, 2);
+        const std::uint32_t stack = p_.stack_size(), heap = plan_.heap_size.value_or(0x2000);
+        put(out, stack, 4);
+        put(out, std::min(stack, plan_.stack_commit.value_or(0x10000)), 4);
+        put(out, heap, 4);
+        put(out, std::min(heap, plan_.heap_commit.value_or(0x1000)), 4);
         put(out, 0, 4);
         put(out, static_cast<std::uint32_t>(kParts), 4);
         for (const auto& [at, size] : parts_) {

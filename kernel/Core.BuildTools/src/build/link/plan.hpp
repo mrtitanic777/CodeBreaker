@@ -16,7 +16,7 @@ enum class Format : std::uint8_t { Dos, DosCom, RawBinary, Windows, WindowsLibra
 
 // How the loader is to treat a segment, as far as it was said.
 struct SegmentTraits {
-    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged;
+    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged, is_pageable;
     bool operator==(const SegmentTraits&) const = default;
 
     // What `other` says goes before what was said here.
@@ -32,6 +32,7 @@ struct SegmentTraits {
         one(is_read_only, other.is_read_only);
         one(is_32, other.is_32);
         one(is_io_privileged, other.is_io_privileged);
+        one(is_pageable, other.is_pageable);
     }
 };
 struct SegmentRule {
@@ -78,10 +79,11 @@ struct Plan {
     bool has_dos_order = false;             // code, data, and the data group with BSS and STACK at its end
 
     std::optional<Version> version;         // of Windows, that the program is for
-    std::uint32_t heap_size = 0, heap_commit = 0, stack_commit = 0;
+    std::optional<std::uint32_t> heap_size, heap_commit, stack_commit;
     std::optional<std::uint32_t> base;      // of a program for Windows NT: where it wants to be in memory
-    std::uint16_t subsystem = 0;            // its number in the PE file
-    Version subsystem_version;
+    std::uint32_t section_alignment = 0x1000;
+    std::uint16_t subsystem = 2;            // its number in the PE file
+    Version subsystem_version{3, 10};
     std::optional<Version> system_version, linker_version;
     std::optional<std::uint32_t> stack_size;
     std::uint32_t alignment = 0;            // of what stands in the file; 0: the smallest that does
@@ -96,6 +98,7 @@ struct Plan {
     bool is_protected_mode_only = false, is_real_mode = false;
     bool has_no_application_type = false;
     bool starts_each_instance = false;      // the start of a DLL runs for each program that uses it
+    bool ends_each_instance = false, starts_each_thread = false, ends_each_thread = false;     // (of Windows NT)
     bool is_font = false, runs_in_protected_mode = false;       // (programs of Windows 2: `memory`, `font`)
     bool keeps_far_calls = false;
     bool has_upper_case_exports = false;
@@ -106,6 +109,9 @@ struct Plan {
     bool fixes_selectors_only = false;      // a far pointer in the module: the loader gives the selector, the offset stands there
     bool fixes_offsets_by_entry = false;
     std::set<int> disabled;                 // numbers of warnings
+
+    // Where a program for Windows NT is loaded when nothing is in the way.
+    std::uint32_t base_address() const { return base.value_or(0x400000); }
 };
 
 }  // namespace cb::build::linking

@@ -53,6 +53,7 @@ private:
         while (at_ < text_.size()) {
             if (text_[at_] == '#') at_ = std::min(text_.find('\n', at_), text_.size());
             else if (is_blank(text_[at_])) ++at_;
+            else if (text_[at_] == '^' && (at_ + 1 == text_.size() || is_blank(text_[at_ + 1]))) ++at_;       // (the line goes on)
             else break;
         }
     }
@@ -135,7 +136,7 @@ private:
             {{"format", 4}, &Directives::format},      {{"name", 1}, &Directives::name},           {{"file", 1}, &Directives::file},       {{"library", 1}, &Directives::library},
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
-            {{"runtime", 2}, &Directives::runtime}, {{"commit", 3}, &Directives::commit},
+            {{"runtime", 2}, &Directives::runtime},    {{"commit", 3}, &Directives::commit},       {{"system", 2}, &Directives::system},
             {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
@@ -150,7 +151,7 @@ private:
         } else if (is(said, {"raw", 3}) && takes({"bin", 3})) {
             plan_.format = Format::RawBinary;
         } else if (is(said, {"windows", 3})) {
-            if (takes({"nt", 2})) plan_.format = takes({"dll", 3}) ? Format::NtLibrary : Format::Nt;
+            if (takes({"nt", 2})) return format_nt();
             else if (takes({"vxd", 3})) plan_.format = Format::WindowsDriver;
             else plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
             if (plan_.format == Format::WindowsLibrary && takes({"initinstance", 5})) plan_.starts_each_instance = true;
@@ -160,6 +161,36 @@ private:
         } else {
             throw Fault(fault::kNotSupported, "this linker does not know the format " + said);
         }
+    }
+    void format_nt() {
+        plan_.format = takes({"dll", 3}) ? Format::NtLibrary : Format::Nt;
+        if (plan_.format != Format::NtLibrary) return;
+        for (;;) {
+            if (takes({"initinstance", 5})) plan_.starts_each_instance = true;
+            else if (takes({"terminstance", 5})) plan_.ends_each_instance = true;
+            else if (takes({"initthread", 5})) plan_.starts_each_thread = true;
+            else if (takes({"termthread", 5})) plan_.ends_each_thread = true;
+            else if (!takes({"initglobal", 5}) && !takes({"termglobal", 5})) break;
+        }
+    }
+    // The short names of what is linked most.
+    void system() {
+        struct System {
+            std::string_view name, directives;
+        };
+        static constexpr System kAll[] = {
+            {"nt", "runtime console=4.0 format windows nt"},
+            {"nt_win", "runtime windows=4.0 format windows nt"},
+            {"win95", "runtime windows=4.0 format windows nt"},
+            {"nt_dll", "runtime windows=4.0 format windows nt dll"},
+            {"win_vxd", "format windows vxd"},
+            {"windows", "option nocaseexact, stack=8k, heapsize=1k, osname='Windows 16-bit' format windows"},
+            {"dos", "format dos"},
+        };
+        const std::string said = word();
+        const auto found = std::ranges::find_if(kAll, [&](const System& s) { return is(said, {s.name, s.name.size()}); });
+        if (found == std::end(kAll)) throw Fault(fault::kNotSupported, "this linker does not know the system " + said);
+        text_.insert(at_, std::string(" ") += found->directives);       // (what follows may say more of the format)
     }
     void name() { plan_.output = word(); }
     void file() {
@@ -246,6 +277,7 @@ private:
                 {{"executeonly", 8}, {&SegmentTraits::is_read_only, true}},    {{"executeread", 8}, {&SegmentTraits::is_read_only, false}},
                 {{"iopl", 1}, {&SegmentTraits::is_io_privileged, true}},       {{"noiopl", 3}, {&SegmentTraits::is_io_privileged, false}},
                 {{"use32", 5}, {&SegmentTraits::is_32, true}},
+                {{"pageable", 4}, {&SegmentTraits::is_pageable, true}},        {{"nonpageable", 6}, {&SegmentTraits::is_pageable, false}},
             };
             for (bool found = true; found;) {
                 found = false;
@@ -331,6 +363,7 @@ private:
             {{"osversion", 9}, &D::version<&Plan::system_version>},
             {{"linkversion", 11}, &D::version<&Plan::linker_version>},
             {{"offset", 3}, &D::set_number<&Plan::base>},
+            {{"objalign", 4}, &D::set_number<&Plan::section_alignment>},
             {{"heapsize", 1}, &D::set_number<&Plan::heap_size>},
             {{"stack", 2}, &D::set_number<&Plan::stack_size>},
             {{"start", 3}, &D::start},
@@ -376,6 +409,7 @@ private:
             {{"rwreloccheck", 2}, &D::nothing},
             {{"implib", 4}, &D::nothing},
             {{"oldlibrary", 4}, &D::nothing},
+            {{"nostdcall", 5}, &D::nothing},
         };
         return kAll;
     }
