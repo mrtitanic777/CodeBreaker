@@ -497,8 +497,12 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             args = took;
         else if (off.kind == TakenOff::Kind::Bytes && off.bytes > 0)
             args = off.bytes;
-        else if (at_leave && !put_away)
-            args = total;
+        else if (at_leave && !put_away) {
+            // (with what the prologue seems to put away and is the first call's: DEFRAG's 4:AEF2 rebuilt, `mov bp, sp / push ds / push 0F52h / push 12h / call /
+            // mov sp, bp`, "pushed four" of its six)
+            const bool first_call = std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
+            args = total + (first_call && pushed_here.exact ? prologue_pushes : 0);
+        }
         std::optional<std::int64_t> pushed;
         // (a callee whose return is not seen, a jump into 32-bit code: all that is pushed for it, as through a pointer. KRNL386's 2:564C gives 3:4194
         // three far pointers, its C gave one near one, and Windows never came up)
