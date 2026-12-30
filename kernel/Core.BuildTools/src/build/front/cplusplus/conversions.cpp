@@ -202,7 +202,7 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
     }
     const auto *const a = as<MemberPointerType>(from), *const b = as<MemberPointerType>(to);
     if (a != nullptr && b != nullptr && !same_member(a->to, b->to)) return {};
-    if (from == to || same(from, to)) return {.fit = Fit::Exact};
+    if (same(from, to)) return {.fit = Fit::Exact};
     if (to->is_arithmetic() && from->is_arithmetic()) {
         if (to->kind == TypeKind::Enum) return {};
         const bool promotes = from->is_integer() ? unit_.types.promoted(from) == to
@@ -549,13 +549,13 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
     if (w.fit == Fit::User) return made_through(e, to, w);
     if (type->kind == TypeKind::MemberPointer) {
         e = make_.value(e);
-        if (e->type.type == type) return e;
+        if (are_same(e->type.type, type)) return e;
         CastExpression* const c =
             make_.cast_node(is_null(e) ? CastKind::NullPointer : CastKind::MemberPointer, type, e);
         return c;
     }
     e = make_.value(e);
-    if (e->type.type == type) return e;
+    if (are_same(e->type.type, type)) return e;
     if (type->is_pointer() && e->type->is_pointer()) {
         const ClassDeclaration* const base = class_of(static_cast<const PointerType*>(type)->to);
         const ClassDeclaration* const from = class_of(static_cast<const PointerType*>(e->type.type)->to);

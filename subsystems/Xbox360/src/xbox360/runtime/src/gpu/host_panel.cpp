@@ -22,14 +22,14 @@ namespace gpu::host_panel
     {
         using Clock = std::chrono::steady_clock;
 
-        enum Row { kVsyncRow, kBarRow, kFullscreenRow, kRows };
+        enum Row { kVsyncRow, kUpscalerRow, kBarRow, kFullscreenRow, kRows };
 
         constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kA = 0x1000, kB = 0x2000;
 
         struct State
         {
             std::mutex mutex;
-            bool open = false, vsync = true, bar = false, fullscreen = false, hosted = false;
+            bool open = false, vsync = true, upscaler = false, bar = false, fullscreen = false, hosted = false;
             bool fullscreenRequest = false;
             int row = 0;
             bool changed = true;
@@ -54,6 +54,9 @@ namespace gpu::host_panel
             case kVsyncRow:
                 s.vsync = !s.vsync;
                 return { "vsync", s.vsync };
+            case kUpscalerRow:
+                s.upscaler = !s.upscaler;
+                return { "upscaler", s.upscaler };
             case kBarRow:
                 s.bar = !s.bar;
                 return { "fps_bar", s.bar };
@@ -124,12 +127,13 @@ namespace gpu::host_panel
         };
     }
 
-    void Start(bool vsync, bool frameRateBar, bool fullscreen, bool hosted)
+    void Start(bool vsync, bool upscaler, bool frameRateBar, bool fullscreen, bool hosted)
     {
         {
             State& s = S();
             std::lock_guard lock(s.mutex);
             s.vsync = vsync;
+            s.upscaler = upscaler;
             s.bar = frameRateBar;
             s.fullscreen = fullscreen;
             s.hosted = hosted;
@@ -192,6 +196,11 @@ namespace gpu::host_panel
     {
         std::lock_guard lock(S().mutex);
         return S().vsync;
+    }
+    bool Upscaler()
+    {
+        std::lock_guard lock(S().mutex);
+        return S().upscaler;
     }
     bool FrameRateBar()
     {
@@ -263,10 +272,11 @@ namespace gpu::host_panel
             surface.Text(int(kWidth) - 18, y + 3, on ? L"On" : L"Off", on ? kText : kDim, surface.font, true);
         };
         row(kVsyncRow, L"Vsync", s.vsync);
+        row(kUpscalerRow, L"Smooth edges when enlarged", s.upscaler);
         row(kBarRow, L"Frame rate bar (F3)", s.bar);
         if (!s.hosted)
             row(kFullscreenRow, L"Full screen (F11)", s.fullscreen);
-        surface.Text(18, top + 148, L"A / Enter: change     B / Esc: close", kDim, surface.small);
+        surface.Text(18, top + 180, L"A / Enter: change     B / Esc: close", kDim, surface.small);
         GdiFlush();
         std::memcpy(pixels.data(), surface.bits, pixels.size() * sizeof(uint32_t));
         return true;

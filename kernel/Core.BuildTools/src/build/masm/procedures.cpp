@@ -99,19 +99,21 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     p.key = key(name);
     p.distance = usual_distance();
     p.convention = language_;
-    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_private = false;
+    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_private = false, is_export = false;
     for (;;) {
         if (takes_distance(c, p.distance) || takes_language(c, p.convention)) continue;
         if (c.take_name("public")) is_public = true;
         else if (c.take_name("private")) is_said_private = true;
-        else if (c.take_name("export")) is_public = true;
+        else if (c.take_name("export")) is_public = is_export = true;
         else if (c.take_mark("<")) {        // arguments of the prologue
             while (!c.is_end() && !c.take_mark(">"))
-                if (c.take().small == "loadds") p.loads_ds = true;
+                if (const std::string how = c.take().small; how == "loadds") p.loads_ds = p.wants_frame = true;
+                else if (how == "forceframe") p.wants_frame = true;
         } else break;
     }
     if (c.take_name("uses"))
         while (c.peek().kind == Word::Kind::Name) p.saved.push_back(c.take().small);
+    if (is_export && !is_wide() && !is_far(p.distance)) throw Fault{2145, name};
     c.take_mark(",");
     while (!c.is_end()) {
         Prototype::Parameter one;
@@ -136,6 +138,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
         s.is_public = true;
         if (!is_among(publics_, &s)) publics_.push_back(&s);
     }
+    if (is_export) exports_.push_back(&s);
     const std::uint32_t word = is_wide() ? 4 : 2;
     for (const auto& one : p.parameters)
         if (one.type != nullptr) p.parameter_bytes += (std::max(one.type->size, 1u) + word - 1) / word * word;
@@ -144,7 +147,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     prototype->kind = Type::Kind::Procedure;
     prototype->prototype = {p.distance, p.convention, p.parameters};
     s.prototype = std::move(prototype);
-    p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds;
+    p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds && !p.wants_frame;
     procedure_ = std::move(p);
 
     // The parameters' places: above the saved BP and the way back.
@@ -198,11 +201,12 @@ void Assembler::begin_procedure() {
     Procedure& p = *procedure_;
     p.is_begun = true;
     if (has_no_prologue_) return;
+    const std::size_t listed = listing_ ? listing_->count() : 0;
     const bool wide = is_wide();
     const std::uint32_t word = wide ? 4 : 2;
     const char* const bp = wide ? "ebp" : "bp";
     const char* const sp = wide ? "esp" : "sp";
-    p.has_frame = !p.parameters.empty() || p.local_bytes != 0;
+    p.has_frame = !p.parameters.empty() || p.local_bytes != 0 || (p.wants_frame && !settings_.is_for_builds);
     if (p.has_frame) {
         write(std::format("push {}", bp));
         write(std::format("mov {}, {}", bp, sp));
@@ -215,13 +219,17 @@ void Assembler::begin_procedure() {
         write("mov ds, ax");
     }
     for (const std::string& reg : p.saved) write("push " + reg);
+    if (listing_) listing_->put_before(listed);     // (they stand before the instruction that is the first of the source's)
 }
 
 // RET in a procedure with a frame takes it down. True: it is written.
 bool Assembler::return_statement(const std::string& small, Cursor& c) {
     const bool wide = here().is_32;
     const auto put = [&](std::initializer_list<int> bytes) {
-        for (const int b : bytes) put_number(b, 1);
+        for (const int b : bytes) {
+            const auto byte = static_cast<std::uint8_t>(b);
+            put_bytes(std::span(&byte, 1));
+        }
     };
     if (small == "iret" || small == "iretd") {
         if (!c.is_end()) throw Fault{2008, c.peek().text};
@@ -233,6 +241,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
     if (!c.is_end()) taken = number(c);
     if (!c.is_end()) throw Fault{2008, c.peek().text};
     bool is_far_one = small == "retf" || (small == "ret" && procedure_ && is_far(procedure_->distance));
+    std::optional<Listed> listed;           // (RET itself is one of the lines written here, when there are others)
     if (small == "ret" && procedure_ && !has_no_epilogue_) {
         const Procedure& p = *procedure_;
         for (auto reg = p.saved.rbegin(); reg != p.saved.rend(); ++reg) write("pop " + *reg);
@@ -246,6 +255,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
             }
         }
         if (taken < 0 && is_cleaned_by_callee(p.convention) && p.parameter_bytes != 0) taken = p.parameter_bytes;
+        if (p.has_frame || p.loads_ds || !p.saved.empty()) listed.emplace(*this, taken > 0 ? std::format("ret {}", taken) : "ret", true);
     }
     if (taken < 0 || (taken == 0 && small == "ret")) {
         put({is_far_one ? 0xCB : 0xC3});
@@ -258,6 +268,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
 
 void Assembler::end_procedure(const std::string& name) {
     if (!procedure_ || !same_name(procedure_->name, name)) throw Fault{1010, name};
+    if (segment_ != nullptr) symbol(name).size = segment_->at - static_cast<std::uint32_t>(symbol(name).value);
     procedure_.reset();
 }
 

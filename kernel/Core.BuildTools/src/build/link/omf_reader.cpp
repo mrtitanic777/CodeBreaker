@@ -363,6 +363,7 @@ private:
         ObjectSegment& s = module_.segments.at(data_segment_);
         const auto keep = [&](std::uint32_t at) {
             f.offset = at;
+            f.number = fixup_count_++;
             if (static_cast<std::size_t>(at) + size_of(f.place) > s.bytes.size()) damaged("a fixup behind the end of its data");
             s.fixups.push_back(f);
         };
@@ -440,6 +441,7 @@ private:
     std::array<Method, 4> frames_{}, targets_{};
     std::size_t data_segment_ = 0;
     std::uint32_t data_at_ = 0;
+    std::uint32_t fixup_count_ = 0;
     std::size_t repeated_from_ = 0;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> copies_;       // of repeated data: the place in the record, the place in the data
 };

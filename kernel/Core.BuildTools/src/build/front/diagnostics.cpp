@@ -95,9 +95,9 @@ void Diagnostics::say_next() {
     all_.push_back(std::move(due_.back().second));
     due_.pop_back();
 }
-std::size_t Diagnostics::treatments_ahead() const {
+std::size_t Diagnostics::treatments_at(std::size_t token) const {
     std::size_t n = now_;
-    while (n + 1 < rules_.size() && rules_[n + 1].from <= looked_at_) ++n;
+    while (n + 1 < rules_.size() && rules_[n + 1].from <= token) ++n;
     return n;
 }
 

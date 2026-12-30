@@ -207,10 +207,115 @@ CB_TEST("build_tools.the_assembler_says_errors_as_ml_does", [] {
     CB_CHECK(run.out.find("t.asm(3) : error A2006: ") != std::string::npos);
     CB_CHECK(!std::filesystem::exists(folder.at / "t.obj"));
     // (what it cannot do yet is refused)
-    CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/Zi", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+});
+
+// /FPi: each instruction of the coprocessor has a name of the emulator's library in a place to be filled in; those that do not wait have none.
+CB_TEST("build_tools.the_assembler_marks_what_the_emulator_does_as_ml_does", [] {
+    const Folder folder("emulator");
+    fs::write_text(folder.at / "t.asm", "        .286\n        .model  small\n        .code\n        fld1\n        fld     qword ptr cs:[bx]\n        fwait\n        fninit\n"
+                                        "        option  noemulator\n        fld1\n        end\n");
+    CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "/FPi", "t.asm"}, folder.at).exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const std::string object(bytes.begin(), bytes.end());
+    CB_CHECK_EQ(code_of(object), "9BD9E89B2EDD07909BDBE3D9E8");
+    int marks = 0;
+    for (const Record& r : records_of(object)) {
+        if (r.kind == 0x8C) CB_CHECK(r.bytes.find("FIDRQQ") != std::string_view::npos);
+        if (r.kind == 0x9C) marks += static_cast<int>(r.bytes.size() / 4);
+    }
+    CB_CHECK_EQ(marks, 4);
+});
+
+// /coff: the object for Windows NT's linkers.
+CB_TEST("build_tools.the_assembler_makes_coff_objects", [] {
+    const Folder folder("coff");
+    fs::write_text(folder.at / "t.asm", "        .386\n        .model  flat, stdcall\nother   proto   :dword\n        includelib kernel32.lib\n        .data\n        dd      1\nplace   dd      offset place\n"
+                                        "        .data?\nmore    dd      ?\n        .code\nstart:  mov     eax, more\n        invoke  other, 2\n        end     start\n");
+    const tools::Run run = tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const auto number = [&](std::size_t at, unsigned size) {
+        std::uint32_t n = 0;
+        for (unsigned i = 0; i < size; ++i) n |= std::uint32_t{bytes.at(at + i)} << (8 * i);
+        return n;
+    };
+    CB_CHECK_EQ(number(0, 2), 0x14CU);
+    CB_CHECK_EQ(number(2, 2), 4U);          // .text, .data, .bss and what is said to the linker
+    const std::string text(bytes.begin(), bytes.end());
+    CB_CHECK_EQ(text.substr(20, 8), std::string(".text\0\0\0", 8));
+    CB_CHECK_EQ(number(20 + 36, 4), 0x60300020U);
+    CB_CHECK_EQ(number(20 + 32, 2), 2U);    // relocations: MORE and OTHER
+    const std::size_t code = number(20 + 20, 4), relocations = number(20 + 24, 4);
+    CB_CHECK_EQ(number(code, 1), 0xA1U);
+    CB_CHECK_EQ(number(relocations + 8, 2), 6U);
+    CB_CHECK_EQ(number(relocations + 18, 2), 0x14U);
+    CB_CHECK_EQ(number(number(60 + 20, 4) + 4, 4), 4U);     // (PLACE is four bytes into its section)
+    CB_CHECK(text.find("_other@4") != std::string::npos);
+    CB_CHECK(text.find("-defaultlib:kernel32.lib -entry:start ") != std::string::npos);
+    // Groups and segments' numbers are not in this format.
+    fs::write_text(folder.at / "g.asm", "        .386\nA       segment use32\nA       ends\nG       group   A\n        end\n");
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "g.asm"}, folder.at).out.find("g.asm(4) : error A2214: ") != std::string::npos);
 });
 
 // The distance of two places is written as wide as the instruction, a number that is known as short as it goes.
+CB_TEST("build_tools.the_assembler_writes_listings", [] {
+    const Folder folder("listing");
+    fs::write_text(folder.at / "i.inc", "five equ 5\n");
+    fs::write_text(folder.at / "t.asm", "  title The title\n.386\n.model flat, stdcall\ninclude i.inc\ntwice macro what\n  nop\n  if what\n  push what\n  endif\nendm\n"
+                                        "pair struct\none dw 7\ntwo db 3 dup (?)\npair ends\n.data\nv dd v, 1\n db 2 dup (1, 2)\np pair <>\n.code\nstart: mov eax, v\n"
+                                        "twice five\nif 0\n never\nendif\nf proc uses ebx, a:dword\n mov eax, a\n ret\nf endp\n mov ax, es:[ebx]\nend start\n");
+    const auto listed = [&](std::vector<std::string> options) {
+        options.insert(options.begin(), {"/nologo", "/c", "/Fl"});
+        options.push_back("t.asm");
+        CB_CHECK_EQ(tools::assemble(options, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.lst");
+        std::string out;                    // (tabs as blanks)
+        std::size_t column = 0;
+        for (const auto b : bytes) {
+            const char c = static_cast<char>(b);
+            if (c == '\t') {
+                out.append(8 - column % 8, ' ');
+                column += 8 - column % 8;
+            } else if (c != '\r') {
+                out += c;
+                column = c == '\n' ? 0 : column + 1;
+            }
+        }
+        return out;
+    };
+    const auto has = [](const std::string& all, std::string_view what) {
+        const bool is_there = all.find(what) != std::string::npos;
+        if (!is_there) CB_CHECK_EQ(all, std::string(what));
+    };
+    const std::string plain = listed({});
+    has(plain, "\nThe title                                                    Page 1 - 1\n");
+    has(plain, "\n = 00000005                   C five equ 5\n");
+    has(plain, "\n 00000005                       pair struct\n 00000000  0007                 one dw 7\n 00000002  00000003 [           two db 3 dup (?)\n            00\n           ]\n");
+    has(plain, "\n 00000000 00000000 R            v dd v, 1\n           00000001\n 00000008  00000002 [            db 2 dup (1, 2)\n            01 02\n           ]\n");
+    has(plain, "\n 00000000  A1 00000000 R        start: mov eax, v\n");
+    has(plain, "                                twice five\n 00000005  90                1    nop\n 00000006  6A 05             1    push five\n");
+    has(plain, "                                if 0\n                                endif\n");
+    has(plain, "\n 0000000C  8B 45 08              mov eax, a\n                                 ret\n 00000014                       f endp\n 00000014  66| 26: 8B 03         mov ax, es:[ebx]\n");
+    has(plain, "Symbols 2 - 1\n");
+    has(plain, "\nf  . . . . . . . . . . . . . . .        P Near   00000008 _TEXT Length= 0000000C Public STDCALL\n  a  . . . . . . . . . . . . . .        DWord    bp + 00000008\n");
+    has(plain, "           0 Warnings\n           0 Errors\n");
+    const std::string all = listed({"/Sa", "/Sn", "/Stanother"});
+    has(all, "\nanother  ");
+    has(all, " never\n");
+    has(all, "\n 00000008  55              *        push ebp\n");
+    CB_CHECK(all.find("Symbols") == std::string::npos);
+    // The place with `=`, given again.
+    fs::write_text(folder.at / "t.asm", ".386\n.model flat\n.data\naa db 1\nx = $\nx = x + 2\ny equ $-aa\n dd x\nend\n");
+    const std::string again = listed({});
+    has(again, "\n 00000001 = 00000001            x = $\n = 00000003                     x = x + 2\n 00000001 = 00000001            y equ $-aa\n 00000001  00000003 R            dd x\n");
+    // Errors stand under their lines; what cannot be shown is refused.
+    fs::write_text(folder.at / "t.asm", ".386\n.model flat\n.code\nmov eax, nobody\nend\n");
+    CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "/Flother.txt", "t.asm"}, folder.at).exit_code, 1);
+    has(fs::read_text(folder.at / "other.txt"), "mov eax, nobody\r\nt.asm(4) : error A2006: undefined symbol : nobody\r\n");
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/Fl", "/Sc", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+});
+
 CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] {
     const Folder folder("widths");
     fs::write_text(folder.at / "t.asm", "        .386\nT       segment use32\none:    nop\n        nop\ntwo:\nfar_by  equ     two-one\nknown   equ     3\n"
@@ -218,6 +323,20 @@ CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] 
     CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
     const Bytes bytes = fs::read_file(folder.at / "t.obj");
     CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "909081C60200000083C60368020000008B4602");
+});
+
+// WORD PTR and DWORD PTR say how much is pushed, and that the number is written whole.
+CB_TEST("build_tools.the_assembler_pushes_as_much_as_is_said", [] {
+    const Folder folder("pushes");
+    const auto code = [&](std::string_view width) {
+        fs::write_text(folder.at / "t.asm", "        .386\nT       segment " + std::string(width) + "\n        push    5\n        push    word ptr 5\n        push    dword ptr 5\n        push    word ptr -1\n"
+                                            "        push    dword ptr -2+1\n        push    byte ptr -1\n        pushw   5\n        pushd   5\n        push    0FFFFFFFFh\nT       ends\n        end\n");
+        CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        return code_of(std::string(bytes.begin(), bytes.end()));
+    };
+    CB_CHECK_EQ(code("use16"), "6A05" "680500" "666805000000" "68FFFF" "6668FFFFFFFF" "6AFF" "6A05" "666A05" "6AFF");
+    CB_CHECK_EQ(code("use32"), "6A05" "66680500" "6805000000" "6668FFFF" "68FFFFFFFF" "6AFF" "666A05" "6A05" "6AFF");
 });
 
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.

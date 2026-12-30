@@ -17,6 +17,8 @@ namespace guest
         std::atomic<bool> g_tracking{ false };
         std::atomic<uint64_t> g_stale[kTrackWords];
         std::atomic<uint64_t> g_watched[kTrackWords];
+        // Counts a page's changes between watched and stale, both ways (WatchedVersion).
+        std::atomic<uint32_t> g_changes[kTrackPages];
         // Orders watching and unwatching (the protection and both bits change together). Held only around
         // the protection change and the bits, never while touching guest memory, so no fault arrives while it is held.
         std::mutex g_trackLock;
@@ -39,6 +41,12 @@ namespace guest
                     bits[page / 64].fetch_and(~Mask(bit, n), std::memory_order_acq_rel);
                 page += n;
             }
+        }
+
+        void CountChange(uint32_t page, uint32_t count)
+        {
+            for (uint32_t p = page; p < page + count; p++)
+                g_changes[p].fetch_add(1, std::memory_order_acq_rel);
         }
 
         // The pages in every window. Each window's view maps physical 0 at the window's base (the 4 KiB window's
@@ -66,6 +74,7 @@ namespace guest
                 uint32_t run = 1;
                 while (p + run < end && Bit(g_watched, p + run))
                     run++;
+                CountChange(p, run); // before the write it lets through
                 ProtectPages(p, run, platform::Protection::kReadWrite);
                 SetBits(g_watched, p, run, false);
                 SetBits(g_stale, p, run, true);
@@ -140,7 +149,31 @@ namespace guest
             return;
         uint32_t first, count;
         PageRange(physical, size, first, count);
+        CountChange(first, count);
         SetBits(g_stale, first, count, true);
+    }
+
+    bool WatchedVersion(uint32_t physical, uint32_t size, uint64_t& version)
+    {
+        if (!WriteTracking() || size == 0)
+            return false;
+        uint32_t first, count;
+        PageRange(physical, size, first, count);
+        for (uint32_t p = first, end = first + count; p < end;)
+        {
+            const uint32_t bit = p % 64, n = std::min(64 - bit, end - p);
+            const uint64_t mask = Mask(bit, n);
+            if ((g_watched[p / 64].load(std::memory_order_acquire) & mask) != mask ||
+                (g_stale[p / 64].load(std::memory_order_acquire) & mask) != 0)
+                return false;
+            p += n;
+        }
+        // The counts only grow, so equal sums are equal counts. A page written since the look at its bit has been
+        // counted, and counts again before it is next seen as watched.
+        version = 0;
+        for (uint32_t p = first; p < first + count; p++)
+            version += g_changes[p].load(std::memory_order_acquire);
+        return true;
     }
 
     void WatchStalePages(uint32_t physical, uint32_t size, std::vector<std::pair<uint32_t, uint32_t>>& runs)
@@ -173,6 +206,7 @@ namespace guest
             // Protected before the stale bit is cleared and the copy recorded: a write from now on faults (stale
             // again), and one before it reaches the copy, which runs on the GPU later.
             ProtectPages(p, run, platform::Protection::kReadOnly);
+            CountChange(p, run);
             SetBits(g_watched, p, run, true);
             SetBits(g_stale, p, run, false);
             runs.emplace_back(p, run);

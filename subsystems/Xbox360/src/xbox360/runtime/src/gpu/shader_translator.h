@@ -142,6 +142,8 @@ namespace gpu
     TranslatedShader TranslateShader(const Shader& shader, const TranslationOptions& options);
 
     // D3DCompile with IEEE strictness; returns false and the compiler output on failure.
+    // The bytecode of an earlier CompileHlsl of the same input, from shader_cache/; false when it is not there.
+    bool ReadCompiledHlsl(const std::string& source, const char* target, std::vector<uint8_t>& bytecode);
     bool CompileHlsl(const std::string& source, const char* target, const char* name, std::vector<uint8_t>& bytecode,
                      std::string& errors);
 }

@@ -462,8 +462,18 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             // off -- Microsoft C 8 itself leaves a call's arguments there when the function ends next (SETUPX's 2:5A3C,
             // `lcall _SUFORMATMESSAGEBOX / xor ax, ax / leave`), OpenWatcom takes them off: the same. Told here; compared as
             // the same. However far away it is: LZEXPAND's 5:00D0 has forty instructions between the call and it.)
+            // (over the one jump to where several calls meet, as cleanup_from: SETUPX's 25:12A2, whose C ends both its calls at a `mov sp, bp`)
+            bool jumped = false;
             for (std::size_t q = rest; q < ins.size(); ++q) {
                 const Insn& s = ins[q];
+                if (s.mnemonic == "jmp" && s.first_is_imm && !jumped) {
+                    const std::uint64_t to = static_cast<std::uint64_t>(s.first_imm) & 0xFFFF;
+                    const auto there = std::find_if(ins.begin(), ins.end(), [&](const Insn& x) { return x.address == to; });
+                    if (there == ins.end() || there == ins.begin()) break;
+                    q = static_cast<std::size_t>(there - ins.begin()) - 1;
+                    jumped = true;
+                    continue;
+                }
                 if (s.mnemonic == "leave" || (s.mnemonic == "mov" && s.op_str == "sp, bp") ||
                     (s.mnemonic == "lea" && s.op_str.starts_with("sp, [bp"))) {   // (OpenWatcom's, before its pops)
                     at_leave = true;
@@ -487,8 +497,12 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             args = took;
         else if (off.kind == TakenOff::Kind::Bytes && off.bytes > 0)
             args = off.bytes;
-        else if (at_leave && !put_away)
-            args = total;
+        else if (at_leave && !put_away) {
+            // (with what the prologue seems to put away and is the first call's: DEFRAG's 4:AEF2 rebuilt, `mov bp, sp / push ds / push 0F52h / push 12h / call /
+            // mov sp, bp`, "pushed four" of its six)
+            const bool first_call = std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
+            args = total + (first_call && pushed_here.exact ? prologue_pushes : 0);
+        }
         std::optional<std::int64_t> pushed;
         // (a callee whose return is not seen, a jump into 32-bit code: all that is pushed for it, as through a pointer. KRNL386's 2:564C gives 3:4194
         // three far pointers, its C gave one near one, and Windows never came up)

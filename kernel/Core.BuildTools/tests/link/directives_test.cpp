@@ -20,7 +20,7 @@ CB_TEST("link.directives.files_and_options", [] {
     CB_CHECK(p.libraries == std::vector<std::string>{"x.lib"});
     CB_CHECK(p.is_quiet);
     CB_CHECK(!p.is_case_exact);
-    CB_CHECK_EQ(p.heap_size, 1024u);
+    CB_CHECK_EQ(p.heap_size.value_or(0), 1024u);
     CB_CHECK_EQ(p.stack_size.value_or(0), 512u);
     CB_CHECK_EQ(p.alignment, 16u);
     CB_CHECK_EQ(p.map.value_or(""), "m.map");

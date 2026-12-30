@@ -8,6 +8,9 @@
 //     procedures.cpp    PROC, LOCAL, INVOKE, .IF and the like, written out as plain lines
 //     instructions.cpp  instructions and jumps
 //     object_file.cpp   the object file
+//     object_coff.cpp   ... for Windows NT's linkers (/coff)
+//     listing.cpp       the listing (/Fl)
+//     listing_names.cpp what it is told, and its table of names
 //     run.cpp           the command line
 #pragma once
 
@@ -24,6 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "build/masm/listing.hpp"
 #include "build/masm/program.hpp"
 #include "build/masm/values.hpp"
 #include "build/masm/words.hpp"
@@ -42,6 +46,9 @@ struct Settings {
     bool is_510 = false;                    // /Zm
     bool has_lines = false, has_types = false;     // /Zd, /Zi
     bool makes_all_public = false;          // /Zf
+    bool is_emulated = false;               // /FPi
+    bool is_coff = false;                   // /coff
+    ListingSettings listing;
     bool is_for_builds = false;             // our builds' way: a procedure is public only when it is said, and so on
 };
 
@@ -89,6 +96,9 @@ public:
         std::uint32_t time = 0;             // as DOS writes it, the date in the upper half
     };
     std::vector<std::uint8_t> object_file(const std::string& module_name, std::span<const SourceFile> sources) const;
+    std::vector<std::uint8_t> coff_file(const std::string& module_name) const;                                          // (object_coff.cpp)
+    // The listing of what was assembled; `text_of` writes a message out.
+    std::string listing(const Listing::Heading& heading, const std::function<std::string(const Message&)>& text_of);
     const std::vector<std::string>& included() const { return included_; }
 
 private:
@@ -159,6 +169,8 @@ private:
     void define_text(std::string_view name, std::string text);
     void use_external(Symbol& s);
     std::string written_name(const Symbol& s) const;    // as the linker sees it
+    // A segment's or a group's: in capitals unless names are kept as they are.
+    std::string shown(const std::string& name) const { return letters_ == Settings::Case::Keep ? name : in_capitals(name); }
 
     // ---- Directives (directives.cpp)
     bool directive(const std::string& line, Cursor& c);
@@ -195,15 +207,17 @@ private:
     std::uint32_t put_items(const Type& type, const std::vector<Item>& items);      // how many of the type
     void put_item(const Type& type, std::string_view text);
     void put_structure(const Type& type, std::string_view inside);
+    void put_field(const Field& f, std::string_view given);      // (nothing given: its first value)
     void put_value(const Value& v, std::uint32_t size);
     void put_number(std::int64_t value, std::uint32_t size);
     void put_real(std::string_view text, bool is_negative, std::uint32_t size);
-    void put_bytes(std::span<const std::uint8_t> bytes);
+    void put_bytes(std::span<const std::uint8_t> bytes, bool is_number = false);
     void put_nothing(std::uint32_t size);
+    void fill_up_to(std::uint32_t at);
     void data(const std::string& label, const Type& type, std::string_view list, bool is_new_label);
     void structure_statement(const std::string& name, bool is_union, Cursor& c);
     bool in_structure(const std::string& line, Cursor& c);
-    void add_field(const std::string& name, const Type& type, std::string_view list);
+    void add_field(const std::string& name, const Type& type, std::string_view list, bool is_whole_structure = false);
     void end_structure();
     void record_statement(const std::string& name, std::string_view list);
     std::uint32_t length_of(const Type& type, const std::vector<Item>& items) const;
@@ -224,7 +238,7 @@ private:
         std::vector<Prototype::Parameter> parameters;
         std::uint32_t parameter_bytes = 0, local_bytes = 0;
         bool is_begun = true;               // its first instructions are written
-        bool has_frame = false, loads_ds = false;
+        bool has_frame = false, loads_ds = false, wants_frame = false;
     };
     struct Block {                          // .IF, .WHILE, .REPEAT
         enum class Kind : std::uint8_t { If, While, Repeat } kind;
@@ -244,7 +258,7 @@ private:
     void invoke(std::string_view rest);
     bool block_statement(const std::string& small, std::string_view rest);
     void jump_if(std::string_view condition, bool when, const std::string& target);
-    void write(const std::string& line) { active_statement(line, 0); }
+    void write(const std::string& line);
     std::string new_label() { return "@@C" + std::to_string(++labels_); }
 
     // ---- Instructions (instructions.cpp)
@@ -252,7 +266,30 @@ private:
     bool jump_to_name(const std::string& name, const Value& to);
     int override_of(const Value& v);                    // the segment register to be written before it; 0: none
     void refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative);
+    void mark_for_emulator(std::string_view name, std::uint32_t from);
     Fixup fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative);
+
+    // ---- The listing (listing_names.cpp)
+    class Listed {                          // a line that is worked on
+    public:
+        Listed(Assembler& of, std::string text, bool is_written = false);
+        ~Listed();
+        Listed(const Listed&) = delete;
+        Listed& operator=(const Listed&) = delete;
+    private:
+        Listing* listing_;
+        Listing::Entry* before_ = nullptr;
+    };
+    Listing::Origin origin_now(bool is_written) const;
+    void list_place();                      // where the line stands
+    void list_value(std::string_view name, bool is_worth_showing);
+    void list_reference(const Fixup& f);
+    void list_field(const Field& f);
+    void list_nothing(std::uint32_t size);
+    void listing_directive(std::string_view name, std::string_view rest);
+    std::vector<std::string> listed_names();
+    bool are_places_wide() const { return segment_ != nullptr ? segment_->is_32 : model_ == Model::Flat; }
+    Listing* told() { return listing_ ? &*listing_ : nullptr; }
 
     void warn(int number, const std::string& about = {});
     void report(const Fault& f);
@@ -273,6 +310,7 @@ private:
     std::vector<Message> messages_;
     std::string output_;
     std::unique_ptr<InstructionEncoder> encoder_;
+    std::optional<Listing> listing_;
 
     // What a pass starts anew.
     int pass_ = 0;
@@ -282,7 +320,7 @@ private:
     char comment_until_ = 0;
     Segment* segment_ = nullptr;
     std::vector<Segment*> open_;
-    std::vector<Symbol*> externals_, publics_;
+    std::vector<Symbol*> externals_, publics_, exports_;
     struct Assumed {
         enum class Kind : std::uint8_t { Nothing, Segment, Group, Flat, External } kind = Kind::Nothing;
         const Segment* segment = nullptr;
@@ -306,6 +344,7 @@ private:
         Type* type;
         std::string field;                              // its name in the one around it
         unsigned alignment;
+        Listing::Entry* listed = nullptr;               // the line it begins in
     };
     std::vector<OpenType> open_types_;
     std::size_t jumps_ = 0;
@@ -324,6 +363,7 @@ private:
     std::vector<std::uint8_t> jump_sizes_;              // of each jump that may be short, in their order: they only grow
     std::optional<Value> entry_;
     bool is_dosseg_ = false, has_ljmp_ = true, is_scoped_ = true, has_dotted_names_ = false, has_old_structures_ = false, has_old_macros_ = false, has_no_prologue_ = false, has_no_epilogue_ = false;
+    bool is_emulated_ = false;                          // OPTION EMULATOR
     bool offsets_of_segment_ = false, are_offsets_flat_ = false, are_procedures_private_ = false;
     std::optional<bool> usual_width_;                   // OPTION SEGMENT
     std::set<std::string> no_keywords_;

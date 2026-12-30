@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <unordered_map>
 
@@ -105,7 +106,9 @@ namespace gpu
     namespace
     {
         // Translation + compile of one shader variant (a worker or the caller).
-        HostShader Build(const Shader& shader, const TranslationOptions& options);
+        const char* CompileTarget(const Shader& shader, const TranslationOptions& options);
+        std::optional<TranslatedShader> Translate(const Shader& shader, const TranslationOptions& options);
+        HostShader Compile(const Shader& shader, const TranslationOptions& options, TranslatedShader translated);
 
         // Compiled shaders by (hash, options). An entry exists from the first request on; `ready` once built.
         // Shaders compile on worker threads and a draw whose shader is not ready is skipped (CB_ASYNC_SHADERS=0: the
@@ -122,33 +125,68 @@ namespace gpu
         std::mutex g_compiledMutex;
         std::condition_variable g_built;
         std::map<std::pair<uint64_t, TranslationOptions>, std::unique_ptr<Entry>> g_compiled;
-        struct Job { const Shader* shader; TranslationOptions options; Entry* entry; };
-        std::deque<Job> g_jobs;
+        struct Job
+        {
+            const Shader* shader;
+            TranslationOptions options;
+            Entry* entry;
+            std::optional<TranslatedShader> translated; // looked up on the disk already, and not there
+        };
+        // A shader is looked up on the disk first (milliseconds), and only then compiled (up to seconds). Lookups go
+        // first, and two threads do nothing else: shaders compiled in an earlier run never wait behind compiles.
+        std::deque<Job> g_lookups, g_jobs;
         std::condition_variable g_jobAdded;
         size_t g_building = 0;      // jobs a worker has taken and not finished
 
-        void Worker()
+        size_t JobsLeft() { return g_lookups.size() + g_jobs.size() + g_building; }
+
+        void Worker(bool lookupsOnly)
         {
             for (;;)
             {
                 Job job;
                 {
                     std::unique_lock lock(g_compiledMutex);
-                    g_jobAdded.wait(lock, [] { return !g_jobs.empty(); });
-                    job = g_jobs.front();
-                    g_jobs.pop_front();
+                    g_jobAdded.wait(lock, [&] { return !g_lookups.empty() || (!lookupsOnly && !g_jobs.empty()); });
+                    std::deque<Job>& queue = g_lookups.empty() ? g_jobs : g_lookups;
+                    job = std::move(queue.front());
+                    queue.pop_front();
                     if (job.entry->claimed.exchange(true))
                         continue; // a draw needed it first and builds it itself
                     g_building++;
                 }
-                HostShader host = Build(*job.shader, job.options);
+                HostShader host;
+                bool built = true;
+                if (job.translated)
+                    host = Compile(*job.shader, job.options, std::move(*job.translated));
+                else if (std::optional<TranslatedShader> translated = Translate(*job.shader, job.options))
+                {
+                    built = ReadCompiledHlsl(translated->hlsl, CompileTarget(*job.shader, job.options), host.bytecode);
+                    if (built)
+                    {
+                        host.textures = std::move(translated->textures);
+                        host.samplers = std::move(translated->samplers);
+                    }
+                    else
+                        job.translated = std::move(translated);
+                }
                 {
                     std::lock_guard lock(g_compiledMutex);
-                    job.entry->host = std::move(host);
-                    job.entry->ready = true;
                     g_building--;
+                    if (built)
+                    {
+                        job.entry->host = std::move(host);
+                        job.entry->ready = true;
+                    }
+                    else
+                    {
+                        job.entry->claimed = false;
+                        g_jobs.push_back(std::move(job));
+                    }
                 }
                 g_built.notify_all();
+                if (!built)
+                    g_jobAdded.notify_all(); // (one alone could wake a thread that only looks up)
             }
         }
 
@@ -158,12 +196,13 @@ namespace gpu
             std::call_once(once, [] {
                 // Below the title's threads in priority, so that they can use what those leave of the processor.
                 const unsigned n = std::clamp(std::thread::hardware_concurrency() * 5 / 8, 1u, 10u);
-                for (unsigned i = 0; i < n; i++)
-                    std::thread([] {
+                constexpr unsigned kLookups = 2;
+                for (unsigned i = 0; i < n + kLookups; i++)
+                    std::thread([i, n] {
                         platform::SetPriority(platform::CurrentThread(), platform::ThreadPriority::kBelowNormal);
-                        Worker();
+                        Worker(i >= n);
                     }).detach();
-                Log("GPU: {} shader compile worker(s)", n);
+                Log("GPU: {} shader compile worker(s), {} that only look up", n, kLookups);
             });
         }
 
@@ -216,7 +255,7 @@ namespace gpu
                 if (AsyncShaders() || prefetch)
                 {
                     StartWorkers();
-                    g_jobs.push_back({ &shader, options, slot.get() });
+                    g_lookups.push_back({ &shader, options, slot.get(), std::nullopt });
                     g_jobAdded.notify_one();
                 }
             }
@@ -260,16 +299,20 @@ namespace gpu
         std::unique_lock lock(g_compiledMutex);
         bool created = false;
         Entry& e = Request(shader, options, created);
-        if (e.ready)
-            return e.host;
-        if (e.claimed.exchange(true))
+        for (;;)
         {
-            g_built.wait(lock, [&] { return e.ready.load(); }); // a worker is building it
-            return e.host;
+            if (e.ready)
+                return e.host;
+            if (!e.claimed.exchange(true))
+                break;
+            // A worker has it: it builds it, or gives it back when it was not on the disk.
+            g_built.wait(lock, [&] { return e.ready.load() || !e.claimed.load(); });
         }
-        // Not started (new, or still queued by a prefetch): built here at once.
+        // Not started (new, or still queued): built here at once.
         lock.unlock();
-        HostShader host = Build(shader, options);
+        HostShader host;
+        if (std::optional<TranslatedShader> translated = Translate(shader, options))
+            host = Compile(shader, options, std::move(*translated));
         lock.lock();
         e.host = std::move(host);
         e.ready = true;
@@ -279,20 +322,29 @@ namespace gpu
 
     namespace
     {
-    HostShader Build(const Shader& shader, const TranslationOptions& options)
+    const char* CompileTarget(const Shader& shader, const TranslationOptions& options)
     {
-        TranslatedShader translated;
+        return shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.memoryExport ? "cs_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
+    }
+
+    // Nothing for a shader the translator cannot do: the renderer leaves out draws with it (logged by the translator).
+    std::optional<TranslatedShader> Translate(const Shader& shader, const TranslationOptions& options)
+    {
         try
         {
-            translated = TranslateShader(shader, options);
+            return TranslateShader(shader, options);
         }
         catch (const TranslationUnsupported&)
         {
-            return {}; // no bytecode: the renderer leaves out draws with it (logged by the translator)
+            return std::nullopt;
         }
+    }
+
+    HostShader Compile(const Shader& shader, const TranslationOptions& options, TranslatedShader translated)
+    {
         std::vector<uint8_t> bytecode;
         std::string errors;
-        const char* target = shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.memoryExport ? "cs_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
+        const char* target = CompileTarget(shader, options);
         const std::string name = std::format("{}_{:016X}{}", ucode::StageName(shader.stage), shader.hash, options.memoryExport ? "_export" : "");
         const bool ok = CompileHlsl(translated.hlsl, target, name.c_str(), bytecode, errors);
         if (!ok || !DumpDirectory().empty())
@@ -367,8 +419,8 @@ namespace gpu
     void WaitForMostShaders(uint32_t ms)
     {
         std::unique_lock lock(g_compiledMutex);
-        const size_t most = (g_jobs.size() + g_building) / 10;
-        g_built.wait_for(lock, std::chrono::milliseconds(ms), [most] { return g_jobs.size() + g_building <= most; });
+        const size_t most = JobsLeft() / 10;
+        g_built.wait_for(lock, std::chrono::milliseconds(ms), [most] { return JobsLeft() <= most; });
     }
 
     size_t CompiledShaderCount()

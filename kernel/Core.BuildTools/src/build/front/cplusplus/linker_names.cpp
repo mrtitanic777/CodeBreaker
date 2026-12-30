@@ -326,7 +326,7 @@ decorated::FunctionType LinkerNames::function_type(const front::FunctionType& f,
                                                    const ClassDeclaration* member_of) const {
     decorated::FunctionType out;
     out.result = type(f.result);
-    for (const QualifiedType& p : f.parameters) out.parameters.push_back(type(p));
+    for (const QualifiedType& p : f.written.empty() ? f.parameters : f.written) out.parameters.push_back(type(p));
     out.open_ended = f.variadic;
     front::Convention convention = f.convention;
     if (convention == front::Convention::Default) {

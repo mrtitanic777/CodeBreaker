@@ -29,7 +29,12 @@ public:
 private:
     void line(std::string_view text) { (out_ += text) += '\n'; }
     void title(std::string_view text) { out_ += std::format("\n\n{}\n{}\n\n", text, std::string(text.size(), '-')); }
-    static std::string place(const Location& at) { return std::format("{:04x}:{:04x}", at.loaded + 1, at.offset); }
+    std::string place(const Location& at) const {
+        if (p_.plan().format == Format::RawBinary) return std::format("{:08x}", p_.linear(at));
+        if (p_.is_for_dos()) return std::format("{:04x}:{:04x}", p_.paragraph(at.loaded), p_.linear(at) - p_.paragraph(at.loaded) * 16u);
+        if (p_.is_flat()) return std::format("{:08x}", p_.plan().base_address() + p_.loaded()[at.loaded].address + at.offset);
+        return std::format("{:04x}:{:04x}", at.loaded + 1, at.offset);
+    }
 
     void groups() {
         title("Groups");
@@ -67,7 +72,7 @@ private:
             for (const Symbol* const s : mine) {
                 const char mark = s->users.empty() ? '*' : std::ranges::all_of(s->users, [&](std::size_t u) { return u == m; }) ? '+' : ' ';
                 const auto at = p_.location(*s);
-                line(std::format("{}{}     {}", at ? place(*at) : std::format("0000:{:04x}", s->place->offset), s->is_wanted ? ' ' : mark, s->name));
+                line(std::format("{}{}     {}", at ? place(*at) : p_.is_flat() ? std::format("{:08x}", s->place->offset) : std::format("0000:{:04x}", s->place->offset), s->is_wanted ? ' ' : mark, s->name));
             }
         }
     }
@@ -80,7 +85,7 @@ private:
     void imports() {
         std::vector<const Symbol*> all;
         for (const auto& [key, s] : p_.symbols())
-            if (s.import != nullptr && !s.users.empty()) all.push_back(&s);
+            if (s.import != nullptr && (p_.is_flat() || !s.users.empty())) all.push_back(&s);
         if (all.empty()) return;
         title("Imported Symbols");
         for (const Symbol* const s : all) line(std::format("{:<35} {}", s->name, s->import->module));
@@ -88,9 +93,10 @@ private:
     void numbers() {
         title("Sizes");
         std::uint32_t memory = 0;
-        for (const LoadedSegment& l : p_.loaded()) memory += l.size;
-        line(std::format("Stack size:  {0:04x} ({0}.)", p_.stack_size()));
+        for (const LoadedSegment& l : p_.loaded()) memory = p_.is_for_dos() ? std::max(memory, l.address + l.size - p_.first_address()) : memory + l.size;
+        line(std::format("Stack size:  {0:0{1}x} ({0}.)", p_.stack_size(), p_.is_flat() && p_.stack_size() != 0 ? 8 : 4));
         line(std::format("Memory size:  {0:04x} ({0}.)", memory));
+        if (const auto start = p_.is_flat() || p_.is_for_dos() ? p_.start() : std::nullopt) line("Entry point address: " + place(*start));
     }
 
     const Program& p_;
