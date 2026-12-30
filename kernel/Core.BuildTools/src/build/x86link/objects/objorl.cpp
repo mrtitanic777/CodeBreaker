@@ -770,6 +770,41 @@ orl_return SymTable( Link& link, orl_sec_handle sec )
     return ORLSymbolSecScan( sec, bind_link( link, ProcSymbol ) );
 }
 
+/* CodeBreaker: a record of .debug$F, which names its function by the relocation. It keeps no function in the program. */
+bool TakeFrameRecord( Link& link, orl_reloc reloc )
+{
+    if( ( link.LinkFlags & LF_CV_DBI_FLAG ) == 0
+      || ( link.FmtData.type & MK_PE ) == 0
+      || reloc->type != ORL_RELOC_TYPE_WORD_32_NB
+      || std::string_view( ORLSecGetName( reloc->section ) ) != CoffDebugFrameName )
+        return( false );
+    unsigned char       *contents = nullptr;
+    const std::size_t   size = ORLSecGetSize( reloc->section );
+    FrameOfFunction     frame{};
+
+    ORLSecGetContents( reloc->section, &contents );
+    if( contents == nullptr
+      || size < frame.record.size()
+      || reloc->offset > size - frame.record.size() )
+        return( true );
+    memcpy( frame.record.data(), contents + reloc->offset, frame.record.size() );
+    if( const extnode *ext = FindExtHandle(link,  reloc->symbol ); ext != nullptr ) {
+        frame.sym = ext->entry;
+    } else {
+        const segnode *its_seg = FindSegNode(link,  ORLSymbolGetSecHandle( reloc->symbol ) );
+        if( its_seg == nullptr
+          || its_seg->entry == nullptr )
+            return( true );
+        unsigned_64 value;
+
+        ORLSymbolGetValue( reloc->symbol, &value );
+        frame.seg = its_seg->entry;
+        frame.off = U64Low( value );
+    }
+    link.FramesTold.push_back( frame );
+    return( true );
+}
+
 orl_return DoReloc( Link& link, orl_reloc reloc )
 {
     fix_type    type;
@@ -781,6 +816,8 @@ orl_return DoReloc( Link& link, orl_reloc reloc )
     extnode     *ext;
     bool        istoc;
 
+    if( TakeFrameRecord( link, reloc ) )
+        return ORL_OKAY;
     istoc = false;
     type = static_cast<fix_type>( 0 );
     switch( reloc->type ) {

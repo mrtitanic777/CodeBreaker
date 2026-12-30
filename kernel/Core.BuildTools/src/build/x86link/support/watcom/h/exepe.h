@@ -122,6 +122,7 @@
 #define DEBUG_TYPE_UNKNOWN      0
 #define DEBUG_TYPE_COFF         1
 #define DEBUG_TYPE_CODEVIEW     2
+#define DEBUG_TYPE_FPO          3
 #define DEBUG_TYPE_MISC         4
 
 /*
