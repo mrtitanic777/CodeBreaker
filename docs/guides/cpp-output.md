@@ -85,11 +85,11 @@ A function kept raw, a processor instruction the engine names as a function and 
 
 The test programs with known source are in `subsystems/Decompiler/tests/testdata/native_cpp` (`zoo`, `catches`, `strings`, `errors`),
 built by `build.cmd` for x64 and x86 at `/O2` and `/Od`.
-`frames` is a program of 1995: built with Visual C++ 4.0 (`cl /nologo /O2 /GX /GR /MD`), whose constructors and destructors set up their exception
+`frames` and `locals` are programs of 1995: built with Visual C++ 4.0 (`cl /nologo /O2 /GX /GR /MD`), whose constructors and destructors set up their exception
 handling themselves.
 
 - `engine.native_cpp.*` converts them, compiles the result with Visual C++, runs it beside the original and compares the printed
-  output: `zoo` and `catches` on both targets and both levels, `strings` at `/Od` only, `frames` as it is.
+  output: `zoo` and `catches` on both targets and both levels, `strings` at `/Od` only, `frames` and `locals` as they are.
 - `engine.native_vector.*` compiles one probe program of every vector intrinsic and compares each with the emulator on random
   registers (2,860 calls, none different, in the 3.0.0 notes).
 - A 64-bit check lane rebuilds a C++ program as C++ and judges it function by function against the original.

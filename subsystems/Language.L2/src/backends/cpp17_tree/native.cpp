@@ -1042,6 +1042,11 @@ void Writer::stmt(Node* s) {
     } else if (const auto* l = ir::get<ir::Local>(s)) {
         local_types_[l->sym->name] = l->type;
         std::string text = decl(l->type, l->sym->name);
+        if (const auto* made = ir::get<ir::New>(l->init); made != nullptr && std::ranges::find(l->mods, "object") != l->mods.end()) {   // (an object of its class, not a pointer to one)
+            const std::string given = made->sym && made->sym->owner ? ctor_args(*made->sym->owner, made->args) : args_text(made->args);
+            line(text + (given.empty() ? "" : "(" + given + ")") + ";");
+            return;
+        }
         if (l->init != nullptr) text += " = " + coerced(l->init, l->type, kAssign + 1);
         line(text + ";");
     } else if (const auto* e = ir::get<ir::ExprStmt>(s)) {

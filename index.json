@@ -179,9 +179,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 140,
-      "lines": 25692,
-      "publicHeaderLines": 8487,
+      "files": 143,
+      "lines": 26369,
+      "publicHeaderLines": 8547,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -627,9 +627,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 51,
-      "lines": 6780,
-      "publicHeaderLines": 1590,
+      "files": 54,
+      "lines": 6996,
+      "publicHeaderLines": 1613,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 699
     },
@@ -782,10 +782,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4764,
+      "lines": 4760,
       "publicHeaderLines": 989,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 692
+      "largestFileLines": 691
     },
     {
       "binary": "Core.KnowledgeBase.lib",
@@ -1190,7 +1190,7 @@
       "exports": [],
       "linked": true,
       "files": 103,
-      "lines": 36661,
+      "lines": 36673,
       "publicHeaderLines": 2832,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1266,11 +1266,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 121,
-      "lines": 44548,
-      "publicHeaderLines": 4062,
+      "files": 122,
+      "lines": 45224,
+      "publicHeaderLines": 4079,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 3893
+      "largestFileLines": 4406
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1512,8 +1512,8 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31624,
-      "publicHeaderLines": 3457,
+      "lines": 31716,
+      "publicHeaderLines": 3459,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1570,7 +1570,7 @@
       "exports": [],
       "linked": true,
       "files": 772,
-      "lines": 101138,
+      "lines": 101140,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1627,7 +1627,7 @@
       "exports": [],
       "linked": true,
       "files": 39,
-      "lines": 11455,
+      "lines": 11456,
       "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
@@ -1711,10 +1711,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28136,
+      "lines": 28141,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2788
+      "largestFileLines": 2793
     },
     {
       "binary": "Language.Python.lib",
@@ -1735,7 +1735,7 @@
       "exports": [],
       "linked": true,
       "files": 67,
-      "lines": 18995,
+      "lines": 18996,
       "publicHeaderLines": 2152,
       "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
       "largestFileLines": 1979
@@ -1804,7 +1804,7 @@
       "exports": [],
       "linked": true,
       "files": 760,
-      "lines": 45771,
+      "lines": 45772,
       "publicHeaderLines": 4344,
       "largestFile": "src/mend.cpp",
       "largestFileLines": 1617
@@ -1832,8 +1832,8 @@
       "exports": [],
       "linked": true,
       "files": 63,
-      "lines": 18552,
-      "publicHeaderLines": 4720,
+      "lines": 18555,
+      "publicHeaderLines": 4721,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1785
     },
@@ -1879,9 +1879,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 276,
-      "lines": 58710,
-      "publicHeaderLines": 8143,
+      "files": 281,
+      "lines": 60128,
+      "publicHeaderLines": 8216,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17037,
-      "publicHeaderLines": 2850,
+      "lines": 17305,
+      "publicHeaderLines": 2865,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -1949,10 +1949,10 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5286,
-      "publicHeaderLines": 648,
+      "lines": 5518,
+      "publicHeaderLines": 660,
       "largestFile": "tests/names_test.cpp",
-      "largestFileLines": 932
+      "largestFileLines": 1134
     },
     {
       "binary": "Toolchain.lib",
@@ -2080,7 +2080,7 @@
       "exports": [],
       "linked": true,
       "files": 328,
-      "lines": 52923,
+      "lines": 52921,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
@@ -2113,7 +2113,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8721,
+      "lines": 8726,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2128,8 +2128,8 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 278,
-      "lines": 108172,
+      "files": 279,
+      "lines": 108251,
       "publicHeaderLines": 0,
       "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
       "largestFileLines": 6594
@@ -2158,7 +2158,7 @@
       "exports": [],
       "linked": true,
       "files": 27,
-      "lines": 6704,
+      "lines": 6705,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
       "largestFileLines": 1034
@@ -2333,8 +2333,8 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49238,
-      "publicHeaderLines": 5401,
+      "lines": 49263,
+      "publicHeaderLines": 5404,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1663793,
+    "lines": 1667501,
     "exports": 114
   }
 }

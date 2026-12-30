@@ -196,6 +196,25 @@ CB_TEST("engine.native_cpp.constructors_with_exception_frames_of_the_1990s_come_
     CB_CHECK(m.same);
 });
 
+// Objects a function keeps in its frame, of the same compiler: one with a destructor and one whose destructor the compiler made, on every way out, in a
+// loop with the constructor copied in, and left by an exception. Each is one declaration again, and the compiler's destructor is written nowhere.
+CB_TEST("engine.native_cpp.objects_of_a_function_come_back_as_declarations", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "locals_vc4_O2", "x86", &text);
+    std::size_t declared = 0;
+    for (std::size_t at = text.find(" object_"); at != std::string::npos; at = text.find(" object_", at + 1)) ++declared;
+    CB_CHECK_EQ(declared, std::size_t{3});   // ask's, two_ways's, inside's
+    CB_CHECK(text.find("Dialog::~Dialog") == std::string::npos);
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {
