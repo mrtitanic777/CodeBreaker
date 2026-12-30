@@ -250,13 +250,22 @@ std::vector<TemplateParameterDeclaration*> Cplusplus::read_template_parameters(P
 }
 
 void Cplusplus::read_template(Parser& p) {
+    const bool is_elsewhere = p.accept(Word::Extern);
     const Position at = p.take().at;
-    if (!p.accept(Mark::Less)) { // template class List<int>; all of it is made here
+    if (is_elsewhere || !p.accept(Mark::Less)) { // template class List<int>; all of it is made here
         const Specifiers s = p.parse_specifiers();
-        if (auto* const c = as<ClassDeclaration>(s.defined); c != nullptr && c->made_from != nullptr) {
+        if (auto* const c = const_cast<ClassDeclaration*>(class_of(s.type)); c != nullptr && c->made_from != nullptr) {
+            if (is_elsewhere)
+                unit_.diagnostics.warning(at, 4231, 3, "nonstandard extension used : 'extern' before template explicit instantiation");
+            if (c->is_defined)
+                unit_.diagnostics.warning(at, 4660, 2, "template-class specialization '" + text_of_class(*c) + "' is already instantiated");
+            if (is_elsewhere) elsewhere_.insert(c);
+            else if (std::ranges::find(all_here_, c) == all_here_.end()) all_here_.push_back(c);
+            if (elsewhere_.contains(c) && std::ranges::find(all_here_, c) != all_here_.end())
+                unit_.diagnostics.error(at, 2949, "'" + text_of_class(*c) + "' : its members cannot be made both here and elsewhere");
             complete(p, *c);
             for (Declaration* d : c->in_order)
-                if (auto* const f = as<FunctionDeclaration>(d)) f->is_used = true;
+                if (auto* const f = as<FunctionDeclaration>(d); f != nullptr && !is_elsewhere) f->is_used = true;
         } else {
             unit_.diagnostics.error(at, 2059, "syntax error : 'template'");
         }
@@ -463,7 +472,9 @@ void Cplusplus::read_outside(Parser& p, ClassDeclaration& c, const Outside& o) {
         } else if (d.type->is_function()) {
             FunctionDeclaration* const f = declare_function(p, s, d);
             f->parameters = d.parameters;
-            if (p.at(Mark::LeftBrace) || p.at(Mark::Colon)) when_used_.push_back({f, skip_body(p), scope});
+            if (p.at(Mark::LeftBrace) || p.at(Mark::Colon)) when_used_.push_back({f, skip_body(p), scope, true});
+        } else if (elsewhere_.contains(&c)) {
+            // (its variables are in the other file, too)
         } else if (VariableDeclaration* const v = declare_variable(p, s, d)) {
             v->attributes.is_common = true;
             if (!initialize(p, v) && p.accept(Mark::Assign)) v->initializer = p.parse_initializer(v->type);

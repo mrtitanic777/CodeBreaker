@@ -909,6 +909,8 @@ void Cplusplus::read_using(Parser& p) {
                 unit_.diagnostics.error(at, 2871, "'" + *d.name + "' : does not exist or is not a namespace");
         } else if (found == nullptr) {
             unit_.diagnostics.error(at, 2039, "'" + *d.name + "' : is not a member of the namespace or class");
+        } else if (p.function() != nullptr && p.scope()->find(d.name) != nullptr && functions_of(found).empty()) {
+            unit_.diagnostics.error(at, 2874, "using-declaration causes a multiple declaration of '" + *d.name + "'");
         } else {
             auto* const u = p.make<UsingDeclaration>(at);
             u->name = d.name;
@@ -932,7 +934,7 @@ bool Cplusplus::external_declaration(Parser& p) {
     if (read_linkage(p)) return true;
     if (p.at(Word::Namespace)) return read_namespace(p), true;
     if (p.at(Word::Using)) return read_using(p), true;
-    if (p.at(Word::Template)) return read_template(p), true;
+    if (p.at(Word::Template) || (p.at(Word::Extern) && p.word(1) == Word::Template)) return read_template(p), true;
     return false;
 }
 
