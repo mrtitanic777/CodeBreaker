@@ -127,3 +127,27 @@ CB_TEST("link.ne.too_much_data", [] {
     CB_CHECK(!file("format windows dll option heapsize=5533 ", {object}).bytes.empty());
     CB_CHECK_THROWS_AS(linking::Fault, file("format windows dll option heapsize=5534 ", {object}));
 });
+
+CB_TEST("link.ne.a_selector_of_what_may_move", [] {
+    Object o("a");
+    const int text = o.code("ONE", Bytes{0xB8, 0, 0, 0xCB});
+    const int other = o.external("callee");
+    o.record(0x9D, {0xC8, 1, 0x56, static_cast<std::uint8_t>(other)});
+    static_cast<void>(text);
+    const Bytes made = o.done();
+    CB_CHECK_EQ(file("format windows dll option packcode=0 ", {made, callee()}).relocations(1), "02000100ff000100");                    // by its entry
+    CB_CHECK_EQ(file("format windows dll option packcode=0, selectorfixups ", {made, callee()}).relocations(1), "0200010002000000");
+});
+
+// An export that the object asks for says how many words of parameters it has.
+CB_TEST("link.ne.the_parameters_of_an_export", [] {
+    Object o("a");
+    o.defines("callee", o.code("ONE", Bytes{0xCB}), 0);
+    Bytes words{0x80, 0xA0, 2, 5, 6};
+    for (const char c : std::string_view("callee")) words.push_back(static_cast<std::uint8_t>(c));
+    words.push_back(0);
+    o.record(0x88, words);
+    const Bytes made = o.done();
+    CB_CHECK_EQ(file("format windows dll ", {made}).table(0x04, 0x2C).substr(0, 16), "01ff2bcd3f010000");
+    CB_CHECK_EQ(file("format windows dll option upperexports ", {made}).table(0x04, 0x2C).substr(0, 16), "01ff03cd3f010000");           // (as LINK)
+});
