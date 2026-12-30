@@ -1049,6 +1049,13 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         b.absent.clear();
         image = link();
     }
+    // (a program that calls a stand-in runs, and does something else. The usual build still delivers it and says so in its report)
+    if (own_front::wanted() && image) {
+        if (const std::string missing = missing_functions(b); !missing.empty()) {
+            b.error = missing;
+            return std::nullopt;
+        }
+    }
     if (image && all_shared) share_imports(*image);
     if (image) move_exports(*image, further);
     if (image) carry_attached(*image, pe);

@@ -39,6 +39,10 @@ std::vector<std::string> switches(x86cc::Target target, std::span<const std::str
 x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);
 
+// One compile with cl's own switches, as they are: also where the module builds use another compiler.
+x86cc::Run compile_as_cl(x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+                         const std::map<std::string, std::string>& environment = {});
+
 // The local variables of the C file `source` in `folder` that are read and that nothing gives a value, sorted and each once: what wcc's warning W200
 // names. None when the file does not compile.
 std::vector<std::string> never_set(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::string& source,

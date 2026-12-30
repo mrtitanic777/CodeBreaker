@@ -562,6 +562,22 @@ CB_TEST("build.module.report_counts_stand_ins_and_names_what_was_not_carried", [
     CB_CHECK(!mt_has(b.report(), "WITHOUT") && !mt_has(b.report(), "NOT IN ITS PLACE"));     // (nothing lacks: nothing is said)
 });
 
+CB_TEST("build.module.functions_that_are_missing_are_named_with_the_reason", [] {
+    Built b("orig.dll", "pe");
+    CB_CHECK_EQ(internal::missing_functions(b), "");
+    b.assembled.insert_or_assign("h", "its C does not compile");   // (its own instructions are there: it is not missing)
+    b.assembly_refused.insert_or_assign("h", "x");
+    CB_CHECK_EQ(internal::missing_functions(b), "");
+    b.absent = {"_sin"};
+    CB_CHECK_EQ(internal::missing_functions(b), "1 of its functions are missing: _sin (called, and nothing here is that function)");
+    b.rejected.insert_or_assign("f", "C2065: 'x'");
+    b.undefined = {"_y"};
+    const std::string all = "3 of its functions are missing: f (its C does not compile: C2065: 'x'); _sin (called, and nothing here is that function); _y (in none of the objects)";
+    CB_CHECK_EQ(internal::missing_functions(b), all + "; the instructions of h cannot be used: x");
+    b.data_error = "the module has no relocation table";
+    CB_CHECK_EQ(internal::missing_functions(b), all + "; the original's instructions cannot be used: the module has no relocation table");
+});
+
 // The counts of the first lines leave out what the compiler refused and the original's instructions stand in for: a line of its own says it.
 CB_TEST("build.module.report_tells_where_the_code_comes_from", [] {
     fs::ScopedTempDir dir("cb-module");

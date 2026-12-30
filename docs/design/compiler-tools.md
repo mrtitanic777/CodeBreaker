@@ -317,7 +317,7 @@ nor Visual Studio: the program uses only `kernel32.dll`, and `--c` writes it as 
 
 1. `Language.Swift` reads the source and works out every type. A generic function is made once for each set of types it is used with.
 2. The typed program becomes a C-shaped L2 unit, and that C text (`backends/c_l2`).
-3. x86cc compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
+3. WinCompiler (`codebreaker cl`) compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
 
 Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say what it did not let go of; the tests require nothing.
 
