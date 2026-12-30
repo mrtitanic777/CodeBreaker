@@ -325,6 +325,20 @@ CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] 
     CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "909081C60200000083C60368020000008B4602");
 });
 
+// WORD PTR and DWORD PTR say how much is pushed, and that the number is written whole.
+CB_TEST("build_tools.the_assembler_pushes_as_much_as_is_said", [] {
+    const Folder folder("pushes");
+    const auto code = [&](std::string_view width) {
+        fs::write_text(folder.at / "t.asm", "        .386\nT       segment " + std::string(width) + "\n        push    5\n        push    word ptr 5\n        push    dword ptr 5\n        push    word ptr -1\n"
+                                            "        push    dword ptr -2+1\n        push    byte ptr -1\n        pushw   5\n        pushd   5\n        push    0FFFFFFFFh\nT       ends\n        end\n");
+        CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        return code_of(std::string(bytes.begin(), bytes.end()));
+    };
+    CB_CHECK_EQ(code("use16"), "6A05" "680500" "666805000000" "68FFFF" "6668FFFFFFFF" "6AFF" "6A05" "666A05" "6AFF");
+    CB_CHECK_EQ(code("use32"), "6A05" "66680500" "6805000000" "6668FFFF" "68FFFFFFFF" "6AFF" "666A05" "6A05" "6AFF");
+});
+
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
 CB_TEST("build_tools.assemblers_at_the_same_time_write_what_one_alone_writes", [] {
     const Folder folder("same");
