@@ -24,9 +24,12 @@ public:
         for (;;) {
             out_ = {};
             grew_ = false;
+            last_way_ = Ins::Told::Way::None;
             for (std::size_t i = 0; i < code.size(); ++i) {
                 at_ = i;
+                const auto here = static_cast<std::uint32_t>(out_.bytes.size());
                 one(code[i]);
+                if (out_.bytes.size() != here) tell(code[i].told, here);
             }
             tables(code);
             if (!grew_ && places_ == before_) return std::move(out_);
@@ -37,6 +40,14 @@ public:
     const std::vector<std::uint32_t>& places() const { return places_; }
 
 private:
+    // Where the code of each line begins, the way in ends and the last way out begins.
+    void tell(const Ins::Told& told, std::uint32_t here) {
+        const auto now = static_cast<std::uint32_t>(out_.bytes.size());
+        if (told.line != 0 && (out_.lines.empty() || out_.lines.back().line != told.line)) out_.lines.push_back({here, told.line});
+        if (told.way == Ins::Told::Way::In) out_.body = now;
+        if (told.way == Ins::Told::Way::Out && last_way_ != Ins::Told::Way::Out) out_.end = here;
+        last_way_ = told.way;
+    }
     void tables(const std::vector<Ins>& code) {
         const auto here = [&] { return static_cast<std::int32_t>(out_.bytes.size()); };
         std::map<SymbolId, std::int32_t> at;
@@ -323,6 +334,7 @@ private:
     std::vector<bool> long_;
     std::size_t at_ = 0;
     bool grew_ = false;
+    Ins::Told::Way last_way_ = Ins::Told::Way::None;       // of the instruction before
     const bool even_tables_;
 };
 
@@ -451,6 +463,17 @@ MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, s
     MachineCode made = encoder.run(code);
     if (places != nullptr) *places = encoder.places();
     return made;
+}
+
+void tell_line(std::vector<Ins>& code, std::size_t first, int line) {
+    for (std::size_t i = first; i < code.size(); ++i)
+        if (code[i].told.line == 0) code[i].told.line = line;
+}
+
+void tell_end_line(std::vector<Ins>& code, int line) {
+    if (line == 0) return;
+    for (Ins& i : code)
+        if (i.told.way == Ins::Told::Way::Out || i.op == Mop::Return) i.told.line = line;
 }
 
 std::string text_of(const std::vector<Ins>& code) {

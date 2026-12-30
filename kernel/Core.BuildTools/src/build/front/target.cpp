@@ -142,6 +142,8 @@ void optimizing_switch(Target& t, std::string_view letters, bool& is_forbidden, 
 
 }  // namespace
 
+int Target::version_of(std::string_view number) { return number == "11" ? 800 : number == "20" || number == "21" ? 900 : number == "40" ? 1000 : 0; }
+
 Target Target::of_switches(std::string_view switches, Machine machine) {
     Target t = machine == Machine::Bits16 ? bits16() : bits32();
     t.optimizes = false;
@@ -167,6 +169,9 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
             else if (rest == "Pa" || rest == "Pc") t.floats = Floats::Calls;
             break;
         case 'J': t.char_is_unsigned = true; break;
+        case 'v':
+            if (const int version = rest.starts_with('c') && !t.is_16() ? version_of(rest.substr(1)) : 0; version != 0) t.version = version;
+            break;
         case 'Z':
             if (rest == "a") t.extensions = false;
             if (rest == "e") t.extensions = true;
@@ -174,6 +179,11 @@ Target Target::of_switches(std::string_view switches, Machine machine) {
             break;
         default: break;
         }
+    }
+    // (what a version had not: 1.10 no exceptions, only 4.0 type information)
+    if (!t.is_16()) {
+        t.exceptions &= t.version >= 900;
+        t.type_information &= t.version >= 1000;
     }
     if (is_for_linker && !t.is_rebuild) t.functions_apart = t.pools_texts = true;
     t.joins_texts = t.pools_texts || t.is_rebuild;

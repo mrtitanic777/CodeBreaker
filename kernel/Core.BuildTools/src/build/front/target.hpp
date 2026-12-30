@@ -31,7 +31,7 @@ struct Target {
     Machine machine = Machine::Bits16;
     Model model = Model::Small;
     Language language = Language::C;
-    int version = 800;                  // _MSC_VER: 800 is Visual C++ 1.52c, 900 is 2.0, 1000 is 4.0
+    int version = 800;                  // _MSC_VER: 800 is Visual C++ 1.52c and, for 32 bits, 1.10; 900 is 2.0 and 2.1, 1000 is 4.0
     int processor = 0;                  // 0 ... 5: /G0 ... /G5
     int packing = 2;                    // /Zp<n>: 2 bytes for 16-bit code, 8 for 32-bit code
     bool char_is_unsigned = false;      // /J
@@ -75,6 +75,8 @@ struct Target {
     bool functions_apart = false;       // /Gy, for 32 bits /O1 and /O2 too: the linker gets each function by itself (COMDAT), and leaves out those nothing calls
 
     // What cl's switches say: "/AM /G2sw /Oxs". Those that are nothing to the target are left alone.
+    // The _MSC_VER of /vc<number>, a switch of ours: 11, 20, 21 and 40; 0 for any other.
+    static int version_of(std::string_view number);
     static Target of_switches(std::string_view switches, Machine machine);
     static Target bits16(Model model = Model::Small);
     static Target bits32();

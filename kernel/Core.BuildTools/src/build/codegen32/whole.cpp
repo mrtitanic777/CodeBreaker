@@ -76,10 +76,12 @@ public:
                 lines.emplace_back(labels_++, s.line);
                 label(lines.back().first);
             }
+            const std::size_t before = code_.size();
             for (const KeptFloats& k : loops_)
                 if (k.begin == at) begin_keeping(k);
             statement(s);
             if (keeping_ != nullptr && keeping_->end == at) end_keeping(s.kind != Step::Kind::Jump);
+            tell_line(code_, before, s.line);
         }
         if (f_.cpp_frame) handler_of_cpp();
         const std::size_t behind_handler = code_.size();
@@ -87,10 +89,14 @@ public:
         if (f_.end_line != 0 && has_lines) lines.emplace_back(exit_, f_.end_line);
         if (f_.gives_registers && !f_.traced)
             if (std::optional<std::vector<Ins>> code = shortened(steps, behind_handler)) {
-                if (has_exceptions()) return with_places(around(std::move(*code), behind_handler), steps);
+                tell_end_line(*code, f_.end_line);
                 Result out;
-                out.code = encode(*code, labels_, !f_.favour_size);
-                out.end = static_cast<std::uint32_t>(out.code.bytes.size());
+                if (has_exceptions()) out = with_places(around(std::move(*code), behind_handler), steps);
+                else out.code = encode(*code, labels_, !f_.favour_size);
+                for (const int r : rooms_of_locals_) out.code.homes.push_back(homes_[static_cast<std::size_t>(r)]);
+                for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
+                out.body = out.code.body;
+                out.end = std::max(out.code.body, out.code.end);
                 return out;
             }
         for (Ins& i : code_)
@@ -102,6 +108,7 @@ public:
         if (!f_.naked) {
             code_.clear();
             leave();
+            tell_line(code_, 0, f_.end_line);
             code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         }
         if (f_.optimize) without_needless_jumps(code);
@@ -110,6 +117,8 @@ public:
         std::vector<std::uint32_t> at;
         Result out = with_places(code, steps, &at);
         for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
+        if (!has_lines)
+            for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
         out.body = at[static_cast<std::size_t>(body)];
         out.end = at[static_cast<std::size_t>(exit_)];
         return out;
@@ -148,10 +157,13 @@ private:
         framed_ = true;
         saved_ = saved();
         std::vector<Ins> code = entry(false);
+        for (Ins& i : code) i.told.way = Ins::Told::Way::In;
         for (Ins& i : body)
             if (i.op == Mop::Return) {
                 code_.clear();
                 leave();
+                tell_line(code_, 0, i.told.line);
+                for (Ins& o : code_) o.told.way = Ins::Told::Way::Out;
                 std::ranges::move(code_, std::back_inserter(code));
             } else code.push_back(std::move(i));
         std::ranges::move(handler, std::back_inserter(code));
@@ -204,7 +216,10 @@ private:
         made.shortest = f_.shortest;
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
         std::optional<std::vector<Ins>> code = shorten(made, steps);
-        if (code) labels_ = made.labels;
+        if (code) {
+            labels_ = made.labels;
+            homes_ = std::move(made.homes);
+        }
         if (code && has_exceptions()) {
             size_ = made.size;
             for (std::size_t i = 0; i < f_.locals.size(); ++i) offsets_[i] = made.places[static_cast<std::size_t>(rooms_of_locals_[i])].at;
@@ -2598,6 +2613,7 @@ private:
     const KeptFloats* keeping_ = nullptr;           // ... the one that it is in
     std::vector<std::pair<int, int>> ways_out_;     // ... a label outside, and where what is kept is stored for it
     int size_ = 0;                     // of the frame
+    std::vector<MachineCode::Home> homes_;      // of the rooms, when the code went by way of shorten.hpp
     std::vector<int> offsets_;         // of each local from EBP
     std::vector<FramedCode::Place> rooms_;      // everything that has a place in the frame
     std::vector<int> rooms_of_locals_;

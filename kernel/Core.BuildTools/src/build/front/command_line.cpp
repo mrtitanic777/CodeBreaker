@@ -70,7 +70,7 @@ bool is_beyond(std::string_view o, bool is_16) {
     return false;
 }
 
-// The switches of Visual C++ 1.52c, or those of 2.0 and 4.0 (as their cl takes them); /Oh, /NC, /TC, /TP and /Fi are ours, and in 16 bits /Gz, /G4, /G5 and /Oy, which a module's rebuild gives.
+// The switches of Visual C++ 1.52c, or those of 2.0 and 4.0 (as their cl takes them); /Oh, /NC, /TC, /TP, /Fi and /vc are ours, and in 16 bits /Gz, /G4, /G5 and /Oy, which a module's rebuild gives.
 bool is_known(std::string_view o, bool is_16) {
     const auto any = [](std::string_view what, std::initializer_list<std::string_view> all) { return std::ranges::find(all, what) != all.end(); };
     const auto starts = [&](std::initializer_list<std::string_view> all) { return std::ranges::any_of(all, [&](std::string_view s) { return o.starts_with(s); }); };
@@ -116,6 +116,7 @@ bool is_known(std::string_view o, bool is_16) {
     case 'L': return is_16 ? any(o, {"Lc", "Ld", "Ln", "Lp", "Lr", "Lw"}) : any(o, {"LD", "LDd"});
     case 'N': return is_16 && starts({"ND", "NM", "NQ", "NV"});
     case 'B': return is_16 && starts({"Bm"}) && are_digits(o.substr(2));
+    case 'v': return !is_16 && starts({"vc"}) && Target::version_of(o.substr(2)) != 0;
     case 'S': return is_16 && starts({"Sl", "Sp", "Ss", "St"});
     case 'Q': return !is_16 && starts({"QI"});
     case 'f': return is_16 && any(o, {"f", "f-"});
@@ -214,7 +215,7 @@ private:
         if (is_beyond(o, is_16())) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
         if (o == "vmb" || o == "vd1" || o == "help" || o == "HELP" || o == "batch") return;       // (what is done without them)
         switch (o[0]) {
-        case 'A': case 'G': case 'O': case 'J': code_ += " /" + std::string(o); return;
+        case 'A': case 'G': case 'O': case 'J': case 'v': code_ += " /" + std::string(o); return;
         case 'E': case 'P':
             out_.action = o == "P" ? CommandLine::Action::PreprocessToFile : CommandLine::Action::Preprocess;
             if (o == "EP") out_.with_lines = false;
@@ -302,6 +303,10 @@ private:
             if (is_on && !out_.no_predefined) out_.definitions.insert(out_.definitions.begin(), name);
         if (is_16()) entries_for_windows();
         out_.target = Target::of_switches(for_rebuild_ ? code_ + " /NF" : code_, machine_);
+        if (!is_16()) {
+            for (const auto& [name, is_done] : {std::pair{"/GX", out_.target.exceptions}, {"/GR", out_.target.type_information}})
+                if (!is_done && (code_ + ' ').find(std::string(" ") + name + ' ') != std::string::npos) warning(4002, "ignoring unknown option '" + std::string(name) + "'");
+        }
         out_.target.names_code_segment = !out_.module.code_segment.empty();
         out_.target.in_omf = for_rebuild_ && !is_16();
         out_.target.asks_for_floats = !for_rebuild_;
