@@ -284,11 +284,13 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             for (unsigned i = 0; i < width; ++i) bytes[f.at + i] = static_cast<std::uint8_t>(plus >> (8 * i));
         }
     }
-    for (const Piece& piece : pieces_) {
+    std::map<const Segment*, bool> has_instructions;
+    for (const Segment* s : segments) has_instructions[s] = is_among(s->is_instruction, true);
+    for (const Piece& piece : pieces_to_write()) {
         const Segment* const s = piece.segment;
         if (piece.is_data_place) {
             // (far calls into the segment itself may become near ones, wherever there are instructions, and not data)
-            if (sources.empty() || !is_among(s->is_instruction, true)) continue;
+            if (sources.empty() || !has_instructions[s]) continue;
             const bool needs_wide = piece.end > 0xFFFF;
             body = {0x80, kDataInCode, static_cast<std::uint8_t>(needs_wide ? 'S' : 's')};
             put_index(body, s->number);
@@ -303,7 +305,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             std::uint32_t end = piece.end;
             // (no place to be filled in is cut in two)
             for (auto f = next_fixup; f != fixups.end() && f->at < end; ++f)
-                if (f->at + f->width() > end) end = f->at;
+                if (f->at + f->width() > end) end = f->at > at ? f->at : f->at + f->width();
             const bool needs_wide = at > 0xFFFF;
             body.clear();
             put_index(body, s->number);

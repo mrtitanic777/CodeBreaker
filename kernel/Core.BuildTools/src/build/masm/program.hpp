@@ -99,6 +99,7 @@ struct Segment {
     std::vector<std::uint8_t> bytes;
     std::vector<bool> is_written;           // for each byte: a value was given (not `?`)
     std::vector<bool> is_instruction;       // ... and it was one of an instruction
+    bool is_written_twice = false;          // ORG went back over bytes that had a value
     std::vector<Fixup> fixups;
     struct Line {
         std::uint32_t at, line;

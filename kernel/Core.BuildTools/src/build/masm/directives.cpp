@@ -104,6 +104,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
         s->bytes.clear();
         s->is_written.clear();
         s->is_instruction.clear();
+        s->is_written_twice = false;
         s->fixups.clear();
         s->lines.clear();
         s->group = nullptr;
@@ -554,7 +555,9 @@ void Assembler::origin(Cursor& c) {
     const Value v = expression(c);
     Segment& s = here();
     if (v.segment != nullptr && v.segment != &s && !v.is_unknown) throw Fault{2047, ""};
-    s.at = static_cast<std::uint32_t>(v.number) & (s.is_32 ? 0xFFFFFFFFu : 0xFFFFu);
+    // (ML begins at 0 again without a word: what is written there would lie over the first instructions)
+    if (v.number > 0 && is_beyond(s, static_cast<std::size_t>(v.number))) throw Fault{2103, s.name};
+    s.at = static_cast<std::uint32_t>(v.number) & (s.is_32 || v.number > 0 ? 0xFFFFFFFFu : 0xFFFFu);
     s.size = std::max(s.size, s.at);
 }
 
