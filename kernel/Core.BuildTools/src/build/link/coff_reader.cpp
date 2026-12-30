@@ -27,7 +27,7 @@ namespace section_number {
 constexpr int kUndefined = 0, kAbsolute = -1;
 }
 namespace relocation {
-constexpr std::uint32_t kAbsolute = 0, kDir16 = 1, kRel16 = 2, kDir32 = 6, kDir32NoBase = 7, kRel32 = 0x14;
+constexpr std::uint32_t kAbsolute = 0, kDir16 = 1, kRel16 = 2, kDir32 = 6, kDir32NoBase = 7, kSection32 = 0xB, kRel32 = 0x14;
 }
 // What a weak external's record says: which names are looked for in the libraries before the other one is taken.
 constexpr std::uint32_t kNotInLibraries = 1;
@@ -205,6 +205,7 @@ private:
             case relocation::kRel16: f.place = Fixup::Place::Offset16, f.is_relative = true; break;
             case relocation::kDir32: f.place = Fixup::Place::Offset32; break;
             case relocation::kDir32NoBase: f.place = Fixup::Place::FromBase32; break;
+            case relocation::kSection32: f.place = Fixup::Place::FromSection32; break;
             case relocation::kRel32: f.place = Fixup::Place::Offset32, f.is_relative = true; break;
             default: throw Fault(fault::kBadObject, std::format("{}: a relocation of the kind {:X}h is not known", module_.called(), kind));
             }

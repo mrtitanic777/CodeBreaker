@@ -311,7 +311,8 @@ private:
         case Fixup::Place::Offset32: return Source::Offset32;
         case Fixup::Place::Far32: return Source::Far32;
         case Fixup::Place::HighByte:
-        case Fixup::Place::FromBase32: break;
+        case Fixup::Place::FromBase32:
+        case Fixup::Place::FromSection32: break;
         }
         throw Fault(fault::kNotSupported, "the loader of Windows cannot put in the high byte of an address");
     }
