@@ -4,10 +4,10 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <cstdlib>
 #include <format>
-#include <limits>
 #include <map>
-#include <set>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -37,7 +37,7 @@ constexpr std::size_t up_to_even(std::size_t v) { return v + (v & 1); }
 
 enum class Source : std::uint8_t { LowByte = 0, Selector = 2, Far16 = 3, Offset16 = 5, Far32 = 11, Offset32 = 13 };
 namespace relocation_kind {
-constexpr std::uint8_t kInternal = 0, kOrdinal = 1, kName = 2, kAdditive = 4;
+constexpr std::uint8_t kInternal = 0, kOrdinal = 1, kName = 2, kFloatingPoint = 3, kAdditive = 4;
 }
 
 struct Relocation {
@@ -112,13 +112,17 @@ public:
         by_place_.try_emplace(std::pair(e.at.loaded, e.at.offset), ordinal);
     }
     std::uint16_t add(const Entry& e) {
-        const std::uint16_t ordinal = entries_.empty() ? std::uint16_t{1} : static_cast<std::uint16_t>(entries_.rbegin()->first + 1);
+        std::uint16_t ordinal = 1;                          // (the first that is free)
+        while (entries_.contains(ordinal)) ++ordinal;
         set(ordinal, e);
         return ordinal;
     }
     std::uint16_t of(const Location& at) {
         const auto known = by_place_.find(std::pair(at.loaded, at.offset));
-        return known != by_place_.end() ? known->second : add({.at = at});
+        if (known != by_place_.end()) return known->second;
+        const std::uint16_t ordinal = entries_.empty() ? std::uint16_t{1} : static_cast<std::uint16_t>(entries_.rbegin()->first + 1);
+        set(ordinal, {.at = at});
+        return ordinal;
     }
 
     template <class IsMoveable>
@@ -160,24 +164,27 @@ private:
 // The names of DLLs and of what is taken from them by name.
 class ImportNames {
 public:
-    explicit ImportNames(const std::set<std::string>& modules) {
+    // In the order that they are to have.
+    explicit ImportNames(const std::vector<const ImportedName*>& all) {
         names_.push_back(0);
-        for (const std::string& m : modules) {
-            modules_.emplace(m, static_cast<std::uint16_t>(modules_.size() + 1));
-            put(references_, name(m), 2);
-        }
+        for (const ImportedName* const i : all)
+            if (!i->entry.empty()) name(i->entry);
+        for (const ImportedName* const i : all)
+            if (modules_.try_emplace(i->module, static_cast<std::uint16_t>(modules_.size() + 1)).second) put(references_, name(i->module), 2);
     }
     std::uint16_t module(const std::string& name) const { return modules_.at(name); }
-    std::uint16_t name(const std::string& text) {
-        const auto [at, is_new] = known_.try_emplace(text, static_cast<std::uint16_t>(names_.size()));
-        if (is_new) put_text(names_, text);
-        return at->second;
-    }
+    std::uint16_t entry(const std::string& text) const { return known_.at(text); }
     std::size_t count() const { return modules_.size(); }
     const Bytes& references() const { return references_; }
     const Bytes& names() const { return names_; }
 
 private:
+    std::uint16_t name(const std::string& text) {
+        const auto [at, is_new] = known_.try_emplace(text, static_cast<std::uint16_t>(names_.size()));
+        if (is_new) put_text(names_, text);
+        return at->second;
+    }
+
     std::map<std::string, std::uint16_t> modules_, known_;
     Bytes references_, names_;
 };
@@ -185,11 +192,10 @@ private:
 class Writer {
 public:
     Writer(const Program& program, ByteView stub, ByteView resources)
-        : p_(program), plan_(program.plan()), stub_(stub), is_library_(plan_.format == Format::WindowsLibrary), imports_(modules_used(program)) {
-        const std::uint32_t unit = plan_.alignment == 0 ? 512 : plan_.alignment;
-        if (!std::has_single_bit(unit)) throw Fault(fault::kUnknownDirective, "the alignment is not a power of two");
-        shift_ = std::countr_zero(unit);
-        if (!resources.empty()) resources_ = ResourceTable(resources, plan_.resource_alignment == 0 ? unit : plan_.resource_alignment);
+        : p_(program), plan_(program.plan()), stub_(stub), is_library_(plan_.format == Format::WindowsLibrary), imports_(all_imports(program)) {
+        for (const std::uint32_t unit : {plan_.alignment, plan_.resource_alignment})
+            if (unit != 0 && !std::has_single_bit(unit)) throw Fault(fault::kUnknownDirective, "the alignment is not a power of two");
+        if (!resources.empty()) resources_ = ResourceTable(resources);
     }
 
     Bytes run() {
@@ -200,22 +206,33 @@ public:
         for (std::size_t m = 0; m < p_.modules().size(); ++m)
             for (std::size_t s = 0; s < p_.modules()[m].segments.size(); ++s)
                 for (const Fixup& f : p_.modules()[m].segments[s].fixups) fix(m, s, f);
-        return write();
+        if (plan_.alignment != 0) shift_ = std::countr_zero(plan_.alignment);
+        for (; shift_ < 16; ++shift_) {                     // (the smallest that reaches the end of the file, when none was asked for)
+            const std::uint32_t resource_unit = plan_.resource_alignment == 0 ? 1u << shift_ : plan_.resource_alignment;
+            if (auto file = write(resource_unit)) return std::move(*file);
+            if (plan_.alignment != 0) break;
+        }
+        throw Fault(fault::kNotSupported, "the program is too large for its alignment");
     }
 
 private:
-    static std::set<std::string> modules_used(const Program& program) {
-        std::set<std::string> out;
-        for (const auto& [name, s] : program.symbols())
-            if (s.import != nullptr && !s.users.empty()) out.insert(s.import->module);
+    // What is taken from DLLs, in the order it was named.
+    static std::vector<const ImportedName*> all_imports(const Program& program) {
+        std::vector<const ImportedName*> out;
+        for (const ImportedName& i : program.plan().imports) out.push_back(&i);
+        for (const ObjectModule& m : program.modules())
+            for (const ImportedName& i : m.imports) out.push_back(&i);
         return out;
     }
     const LoadedSegment& loaded(std::size_t i) const { return p_.loaded()[i]; }
-    // Whether the loader may move or throw away the segment, so that far pointers to it go through the table of entries.
-    bool is_moveable(std::size_t i) const { return loaded(i).traits.is_moveable.value_or(false) || loaded(i).traits.is_discardable.value_or(false); }
+    bool is_moveable(std::size_t i) const { return loaded(i).traits.is_moveable.value_or(is_library_); }
+    // Whether far pointers to it go through the table of entries, so that the loader may move it. (Not when it begins with an empty segment and nothing
+    // was said of it: so x86link has it.)
+    bool goes_by_entry(std::size_t i) const { return is_moveable(i) && (loaded(i).traits.is_moveable || p_.segments()[loaded(i).combined.front()].size != 0); }
 
+    Plan::AutomaticData automatic_data() const { return plan_.automatic_data.value_or(is_library_ ? Plan::AutomaticData::One : Plan::AutomaticData::Many); }
     void find_automatic_data() {
-        if (!plan_.has_no_automatic_data) automatic_ = p_.group("DGROUP");
+        if (automatic_data() != Plan::AutomaticData::None) automatic_ = p_.group("DGROUP");
     }
     void fill_segments() {
         for (const LoadedSegment& l : p_.loaded()) bytes_.emplace_back(l.size, std::uint8_t{0});
@@ -296,6 +313,10 @@ private:
                 target = *where;
                 break;
             }
+            if (const std::uint16_t code = floating_point_code(s.name); code != 0 && f.place == Fixup::Place::Offset16) {
+                relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kFloatingPoint | relocation_kind::kAdditive, code, 0});
+                return;
+            }
             return add(at, f.place, s.place->offset + f.displacement);
         }
         }
@@ -303,6 +324,12 @@ private:
         internal(module, at, f, target);
     }
 
+    // The names that mark an instruction of the 8087, which Windows makes a call of its emulator on a machine without one: 0 for other names.
+    static std::uint16_t floating_point_code(std::string_view name) {
+        if (name.size() != 6 || name[0] != 'F' || (name[1] != 'I' && name[1] != 'J') || !name.ends_with("RQQ")) return 0;
+        const std::size_t which = std::string_view("ASCEDW").find(name[2]);     // (a segment prefix SS, CS, ES or none, or an instruction that only waits)
+        return which == std::string_view::npos ? std::uint16_t{0} : static_cast<std::uint16_t>(which + 1);
+    }
     std::uint32_t written(const Location& at, Fixup::Place place) const {
         const int size = place == Fixup::Place::LowByte || place == Fixup::Place::HighByte ? 1 : place == Fixup::Place::Offset32 || place == Fixup::Place::Far32 ? 4 : 2;
         return number_at(bytes_[at.loaded], at.offset, size);
@@ -318,7 +345,7 @@ private:
         if (f.is_relative) throw Fault(fault::kTooFar, std::format("a near reference to {}, which is in {}", from.name, from.module));
         if (f.displacement != 0) add(at, f.place, f.displacement);
         Relocation r{.source = source_of(f.place), .kind = from.entry.empty() ? relocation_kind::kOrdinal : relocation_kind::kName, .first = imports_.module(from.module), .second = from.ordinal};
-        if (!from.entry.empty()) r.second = imports_.name(from.entry);
+        if (!from.entry.empty()) r.second = imports_.entry(from.entry);
         if (written(at, f.place) != 0) r.kind |= relocation_kind::kAdditive;
         relocations_[at.loaded].add(at.offset, r);
     }
@@ -333,7 +360,7 @@ private:
         case Fixup::Place::HighByte:
         case Fixup::Place::Offset32: return add(at, f.place, target.offset);
         case Fixup::Place::Offset16:
-            if (!plan_.fixes_offsets_by_entry || !is_moveable(target.loaded) || !loaded(target.loaded).is_code) return add(at, f.place, target.offset);
+            if (!plan_.fixes_offsets_by_entry || !goes_by_entry(target.loaded) || !loaded(target.loaded).is_code) return add(at, f.place, target.offset);
             return relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         case Fixup::Place::Selector:
             return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, static_cast<std::uint16_t>(target.loaded + 1), 0});
@@ -354,15 +381,16 @@ private:
             add(at, Fixup::Place::Offset16, target.offset);
             return all.add(at.offset + 2, {Source::Selector, relocation_kind::kInternal, segment, 0});
         }
-        if (is_moveable(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+        if (goes_by_entry(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         all.add(at.offset, {Source::Far16, relocation_kind::kInternal, segment, static_cast<std::uint16_t>(target.offset)});
     }
     // A far call or jump within one segment needs no loader: `push cs / call near`, the place after it even. False: it is neither.
-    bool stays_near(const Location& at, const Location& target) {
+    bool stays_near(const Location& at, Location target) {
         constexpr std::uint8_t kCallFar = 0x9A, kJumpFar = 0xEA, kPushCs = 0x0E, kCallNear = 0xE8, kJumpNear = 0xE9, kNop = 0x90, kDs = 0x3E, kSs = 0x36;
-        if (!loaded(at.loaded).is_code || written(at, Fixup::Place::Far16) != 0) return false;
+        if (!loaded(at.loaded).is_code) return false;
         Bytes& bytes = bytes_[at.loaded];
         const std::uint8_t what = bytes[at.offset - 1];
+        target.offset += written(at, Fixup::Place::Far16);
         const auto write = [&](std::array<std::uint8_t, 3> code, std::size_t opcode_at) {
             // (opcode_at: of the near instruction in the five bytes, its number behind it)
             const std::size_t begin = at.offset - 1;
@@ -371,6 +399,8 @@ private:
             put_at(bytes, number, target.offset - static_cast<std::uint32_t>(number) - 2, 2);
             return number + 2;
         };
+        constexpr std::int64_t kReach = 0x7FF0;             // (measured: x86link leaves the few last places as they are)
+        if (std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
         if (what == kCallFar) {
             if ((at.offset & 1) != 0) bytes[write({kPushCs, kCallNear, 0}, 1)] = kNop;
             else write({kPushCs, kDs, kCallNear}, 2);
@@ -395,8 +425,8 @@ private:
             if (on) v |= flag;
         };
         put_flag(!l.is_code, kData);
-        put_flag(t.is_moveable.value_or(true), kMoveable);
-        put_flag(t.is_shared.value_or(true), kShared);
+        put_flag(is_moveable(i), kMoveable);
+        put_flag(t.is_shared.value_or(is_library_), kShared);
         put_flag(t.is_preloaded.value_or(true), kPreload);
         put_flag(t.is_discardable.value_or(false), kDiscardable);
         put_flag(t.is_read_only.value_or(false), kReadOnly);
@@ -405,7 +435,8 @@ private:
         return v;
     }
 
-    Bytes write() {
+    // Nothing: a place in the file is too far for the alignment.
+    std::optional<Bytes> write(std::uint32_t resource_unit) const {
         const std::size_t unit = std::size_t{1} << shift_, count = p_.loaded().size();
         Bytes out(stub_.begin(), stub_.end());
         if (!plan_.stub_as_it_is) fill_up_to(out, 16);
@@ -443,7 +474,7 @@ private:
         const std::size_t others_size = out.size() - others_at;
 
         for (std::size_t i = 0; i < count; ++i) {
-            fill_up_to(out, unit);
+            if (loaded(i).stored != 0) fill_up_to(out, unit);
             const LoadedSegment& l = loaded(i);
             const std::size_t record = ne + kHeaderSize + i * kSegmentSize, at = out.size();
             Bytes bytes = bytes_[i];
@@ -451,7 +482,7 @@ private:
             bytes.resize(l.stored);
             if (bytes.size() % 2 != 0) bytes.push_back(0);
             const std::size_t least = up_to_even(std::max<std::size_t>(l.size, bytes.size()));
-            if (at / unit > 0xFFFF) throw Fault(fault::kNotSupported, "the program is too large for its alignment");
+            if (at / unit > 0xFFFF) return std::nullopt;
             put_at(out, record, bytes.empty() ? 0 : static_cast<std::uint32_t>(at / unit), 2);
             put_at(out, record + 2, static_cast<std::uint32_t>(bytes.size()), 2);
             put_at(out, record + 4, flags_of(i), 2);
@@ -460,10 +491,11 @@ private:
             append(out, relocations);
         }
         if (resources_.count() != 0) {
-            fill_up_to(out, unit);
-            const Bytes table = resources_.table(out.size());
-            std::ranges::copy(table, out.begin() + static_cast<std::ptrdiff_t>(ne + resources_at));
-            append(out, resources_.data());
+            fill_up_to(out, resource_unit);
+            const auto table = resources_.table(out.size(), resource_unit);
+            if (!table) return std::nullopt;
+            std::ranges::copy(*table, out.begin() + static_cast<std::ptrdiff_t>(ne + resources_at));
+            append(out, resources_.data(resource_unit));
         }
         header(out, ne, {entries_at, entries_size, static_cast<std::uint32_t>(others_at), static_cast<std::uint32_t>(others_size), resources_at, resident_at, modules_at, names_at, static_cast<std::uint32_t>(moveable)});
         return out;
@@ -482,15 +514,15 @@ private:
         put(h, 0, 4);                       // (no check sum)
         using namespace header_flags;
         put(h, static_cast<std::uint32_t>((is_library_ ? kLibrary : 0) | (plan_.has_no_application_type ? 0 : kUsesWindows) | (plan_.is_protected_mode_only ? kProtectedMode : 0) |
-                                          (!automatic_ ? 0 : is_library_ ? kSingleData : kMultipleData)), 2);
+                                          (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
         put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
         put(h, plan_.heap_size, 2);
-        put(h, plan_.stack_size.value_or(0), 2);
+        put(h, p_.stack_size(), 2);
         const auto start = start_address();
         put(h, start ? start->offset : 0, 2);
         put(h, start ? static_cast<std::uint32_t>(start->loaded + 1) : 0, 2);
         put(h, 0, 2);
-        put(h, is_library_ || !automatic_ ? 0 : static_cast<std::uint32_t>(*automatic_ + 1), 2);
+        put(h, is_library_ || !automatic_ || !p_.has_stack() ? 0 : static_cast<std::uint32_t>(*automatic_ + 1), 2);
         put(h, static_cast<std::uint32_t>(p_.loaded().size()), 2);
         put(h, static_cast<std::uint32_t>(imports_.count()), 2);
         put(h, t.others_size, 2);
@@ -531,7 +563,7 @@ private:
     const Plan& plan_;
     ByteView stub_;
     bool is_library_;
-    int shift_ = 0;
+    int shift_ = 1;
     ResourceTable resources_;
     std::optional<std::size_t> automatic_;
     std::vector<Bytes> bytes_;                              // of the loaded segments

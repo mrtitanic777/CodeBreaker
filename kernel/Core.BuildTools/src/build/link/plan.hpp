@@ -68,6 +68,7 @@ struct Plan {
 
     std::vector<SegmentRule> segment_rules;
     std::vector<ClassOrder> order;
+    bool has_dos_order = false;             // code, data, and the data group with BSS and STACK at its end
 
     std::optional<Version> version;         // of Windows, that the program is for
     std::uint32_t heap_size = 0;
@@ -81,7 +82,9 @@ struct Plan {
     bool uses_default_libraries = true;
     bool allows_undefined = false;
     bool is_protected_mode_only = false, is_real_mode = false;
-    bool has_no_application_type = false, has_no_automatic_data = false;
+    bool has_no_application_type = false;
+    enum class AutomaticData : std::uint8_t { None, One, Many };       // the data group: one for all, or one for each time the program runs
+    std::optional<AutomaticData> automatic_data;
     bool fixes_selectors_only = false;      // a far pointer in the module: the loader gives the selector, the offset stands there
     bool fixes_offsets_by_entry = false;
     std::set<int> disabled;                 // numbers of warnings

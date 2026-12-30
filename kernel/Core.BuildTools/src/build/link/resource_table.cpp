@@ -17,7 +17,7 @@ constexpr std::uint16_t kIsNumber = 0x8000;
 constexpr std::size_t kKindSize = 8, kEntrySize = 12;
 }
 
-ResourceTable::ResourceTable(ByteView file, std::uint32_t alignment) : shift_(static_cast<std::uint32_t>(std::countr_zero(alignment))) {
+ResourceTable::ResourceTable(ByteView file) {
     const auto entries = rc::entries_of(file, false);
     if (!entries) throw Fault(fault::kBadObject, "the file of resources is not one for 16-bit Windows");
     // The kinds first, to know how long the table is before the texts.
@@ -41,12 +41,11 @@ ResourceTable::ResourceTable(ByteView file, std::uint32_t alignment) : shift_(st
 
 std::size_t ResourceTable::size() const { return all_.empty() ? 0 : 4 + kinds_ * kKindSize + all_.size() * kEntrySize + names_.size(); }
 
-Bytes ResourceTable::table(std::size_t first_at) const {
+std::optional<Bytes> ResourceTable::table(std::size_t first_at, std::uint32_t unit) const {
     Bytes out;
     if (all_.empty()) return out;
-    const std::size_t unit = std::size_t{1} << shift_;
     std::size_t at = first_at / unit;
-    put(out, shift_, 2);
+    put(out, static_cast<std::uint32_t>(std::countr_zero(unit)), 2);
     for (std::size_t i = 0; i < all_.size();) {
         const std::size_t end = static_cast<std::size_t>(std::find_if(all_.begin() + static_cast<std::ptrdiff_t>(i), all_.end(), [&](const Resource& r) { return r.kind != all_[i].kind; }) - all_.begin());
         put(out, all_[i].kind, 2);
@@ -54,7 +53,7 @@ Bytes ResourceTable::table(std::size_t first_at) const {
         put(out, 0, 4);
         for (; i < end; ++i) {
             const std::size_t units = (all_[i].data.size() + unit - 1) / unit;
-            if (at + units > 0xFFFF) throw Fault(fault::kNotSupported, "the program is too large for its alignment");
+            if (at + units > 0xFFFF) return std::nullopt;
             put(out, static_cast<std::uint32_t>(at), 2);
             put(out, static_cast<std::uint32_t>(units), 2);
             put(out, all_[i].memory, 2);
@@ -68,11 +67,11 @@ Bytes ResourceTable::table(std::size_t first_at) const {
     return out;
 }
 
-Bytes ResourceTable::data() const {
+Bytes ResourceTable::data(std::uint32_t unit) const {
     Bytes out;
     for (const Resource& r : all_) {
         append(out, r.data);
-        fill_up_to(out, std::size_t{1} << shift_);
+        fill_up_to(out, unit);
     }
     return out;
 }

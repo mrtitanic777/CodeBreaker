@@ -85,7 +85,7 @@ private:
     bool takes(const Word& wanted) {
         skip_blanks();
         const std::size_t was = at_;
-        if (at_ < text_.size() && is(word("=.({"), wanted)) return true;
+        if (at_ < text_.size() && text_[at_] != ',' && is(word("=.({"), wanted)) return true;
         at_ = was;
         return false;
     }
@@ -185,6 +185,7 @@ private:
             if (takes('=')) e.internal = word();
             for (;;) {
                 if (takes({"resident", 3})) e.is_resident = true;
+                else if (takes({"nodata", 6})) e.has_no_data = true;
                 else if (takes({"internal", 8})) e.is_entry_only = true;
                 else break;
             }
@@ -268,12 +269,15 @@ private:
             {{"packcode", 5}, &D::set_number<&Plan::packed_code>},
             {{"packdata", 5}, &D::set_number<&Plan::packed_data>},
             {{"resource", 3}, &D::set_text<&Plan::resources>},
+            {{"dosseg", 4}, &D::set<&Plan::has_dos_order, true>},
             {{"stub", 4}, &D::set_text<&Plan::stub>},
             {{"stubverbatim", 12}, &D::set<&Plan::stub_as_it_is, true>},
             {{"protmode", 4}, &D::set<&Plan::is_protected_mode_only, true>},
             {{"realmode", 8}, &D::set<&Plan::is_real_mode, true>},
             {{"noapptype", 9}, &D::set<&Plan::has_no_application_type, true>},
-            {{"noautodata", 3}, &D::set<&Plan::has_no_automatic_data, true>},
+            {{"noautodata", 3}, &D::set<&Plan::automatic_data, Plan::AutomaticData::None>},
+            {{"oneautodata", 3}, &D::set<&Plan::automatic_data, Plan::AutomaticData::One>},
+            {{"manyautodata", 4}, &D::set<&Plan::automatic_data, Plan::AutomaticData::Many>},
             {{"selectorfixups", 14}, &D::set<&Plan::fixes_selectors_only, true>},
             {{"entryoffsets", 12}, &D::set<&Plan::fixes_offsets_by_entry, true>},
         };

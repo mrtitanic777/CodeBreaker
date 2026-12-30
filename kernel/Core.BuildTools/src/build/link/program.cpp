@@ -33,6 +33,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, const FindModule&
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     resolve(find);
+    make_commons();
     combine();
     put_in_order();
     load();
@@ -71,7 +72,6 @@ void Program::ask(std::size_t m) {
     const ObjectModule& module = modules_[m];
     externals_.resize(std::max(externals_.size(), m + 1));
     for (const ExternalName& e : module.externals) {
-        if (e.common_size) throw Fault(fault::kNotSupported, std::format("{}: a variable that any module may define ({}) is not supported yet", module.file, e.name));
         if (e.is_local) {
             const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name; });
             if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("{} is an undefined reference", e.name));
@@ -117,6 +117,47 @@ std::vector<const Symbol*> Program::undefined() const {
     return out;
 }
 
+// Gives the variables that several modules may define, and no one did, their places: a module of the linker's own.
+void Program::make_commons() {
+    struct Common {
+        std::uint32_t size = 0;
+        bool is_far = false;
+    };
+    std::vector<std::pair<Symbol*, Common>> all;
+    for (std::size_t m = 0; m < modules_.size(); ++m)
+        for (std::size_t e = 0; e < modules_[m].externals.size(); ++e) {
+            const ExternalName& name = modules_[m].externals[e];
+            Symbol* const s = externals_[m][e];
+            if (!name.common_size || s->place) continue;
+            auto at = std::ranges::find(all, s, &std::pair<Symbol*, Common>::first);
+            if (at == all.end()) at = all.insert(all.end(), {s, {}});
+            at->second.size = std::max(at->second.size, *name.common_size);
+            at->second.is_far |= name.is_far_common;
+        }
+    if (all.empty()) return;
+    ObjectModule own;
+    own.name = own.file = "";
+    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = 4};
+    for (auto& [symbol, common] : all) {
+        if (common.is_far) {
+            own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private, .size = common.size});
+            symbol->place = Symbol::Place{modules_.size(), own.segments.size() - 1, 0};
+            continue;
+        }
+        near_data.size = up_to(near_data.size, near_data.alignment);
+        symbol->place = Symbol::Place{modules_.size(), std::nullopt, near_data.size};
+        near_data.size += common.size;
+    }
+    if (near_data.size != 0) {
+        for (auto& [symbol, common] : all)
+            if (!common.is_far) symbol->place->segment = own.segments.size();
+        own.groups.push_back({std::string(kDataGroup), {own.segments.size()}});
+        own.segments.push_back(std::move(near_data));
+    }
+    modules_.push_back(std::move(own));
+    externals_.emplace_back();
+}
+
 // Puts the segments of one name, class and group together.
 void Program::combine() {
     placed_.resize(modules_.size());
@@ -145,16 +186,17 @@ void Program::combine() {
     }
 }
 
-// The order that was asked for, else the usual one: code, data of its own, and the data group with BSS and STACK at its end.
+// The order that was asked for. For the rest, classes stand in the order in which the modules have them.
 void Program::put_in_order() {
-    const auto usual = [](const CombinedSegment& s) {
+    const auto dos_order = [&](const CombinedSegment& s) {
+        if (!plan_.has_dos_order) return 0;
         const std::string class_name = upper(s.class_name);
         if (s.group != kDataGroup) return s.is_code ? 0 : 1;
         return class_name == "BEGDATA" ? 2 : class_name == "BSS" ? 4 : class_name == "STACK" ? 5 : 3;
     };
     struct Rank {
         std::size_t class_at = 0, segment_at = 0;
-        int usual = 0;
+        int dos = 0;
         auto operator<=>(const Rank&) const = default;
     };
     std::map<std::string, std::size_t> first_of_class;                  // (segments of one class stand together, where the class was first seen)
@@ -162,11 +204,11 @@ void Program::put_in_order() {
     std::vector<std::pair<Rank, std::size_t>> ranks;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         const CombinedSegment& s = segments_[i];
-        Rank r{plan_.order.size(), 0, usual(s)};
+        Rank r{plan_.order.size(), 0, dos_order(s)};
         if (const auto c = std::ranges::find(plan_.order, s.class_name, &ClassOrder::name); c != plan_.order.end()) {
             r.class_at = static_cast<std::size_t>(c - plan_.order.begin());
             r.segment_at = static_cast<std::size_t>(std::ranges::find(c->segments, s.name) - c->segments.begin());
-            r.usual = 0;
+            r.dos = 0;
         }
         ranks.emplace_back(r, i);
     }
@@ -202,20 +244,29 @@ void Program::put_in_order() {
 
 // Makes the segments of the loader: a group is one, and code that may be packed goes together as far as it fits.
 void Program::load() {
+    // (What the directives say of `type data` goes for the code and the reverse: x86link has it so, and who writes directives for it counts on it.)
     using By = SegmentRule::By;
     for (CombinedSegment& s : segments_)
         for (const By by : {By::Type, By::Class, By::Name})
             for (const SegmentRule& r : plan_.segment_rules) {
-                const std::string_view mine = by == By::Name ? std::string_view(s.name) : by == By::Class ? std::string_view(s.class_name) : s.is_code ? "CODE" : "DATA";
+                const std::string_view mine = by == By::Name ? std::string_view(s.name) : by == By::Class ? std::string_view(s.class_name) : s.is_code ? "DATA" : "CODE";
                 if (r.by == by && upper(r.name) == upper(mine)) s.traits.take(r.traits);
             }
+    const auto is_stack = [](const CombinedSegment& s) { return upper(s.class_name) == "STACK"; };
+    std::uint32_t own_stack = 0;
+    for (const CombinedSegment& s : segments_)
+        if (is_stack(s)) own_stack += s.size;
+    has_stack_ = plan_.stack_size || own_stack != 0;
+    constexpr std::uint32_t kLeastStack = 0x200, kUsualStack = 0x1000;
+    if (plan_.format == Format::Windows) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack ? own_stack : kUsualStack);
+    const bool is_windows_16 = plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
         const CombinedSegment* const before = i == 0 ? nullptr : &segments_[i - 1];
         bool goes_along = false;
         if (before != nullptr && !loaded_.empty()) {
             const LoadedSegment& last = loaded_.back();
-            const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(s.is_code ? 0xFFFF : 0);
+            const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(0xFFFF);
             const std::uint32_t together = up_to(last.size, s.alignment) + s.size;
             goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && (last.size == 0 || together <= limit);
         }
@@ -224,9 +275,14 @@ void Program::load() {
         s.loaded = loaded_.size() - 1;
         s.offset = up_to(l.size, s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
+        if (is_stack(s) && is_windows_16) s.size = stack_size_;
         l.size = s.offset + s.size;
+        l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
     }
+    // (the loader of Windows makes room for the stack behind the data group)
+    for (LoadedSegment& l : loaded_)
+        if (const CombinedSegment& last = segments_[l.combined.back()]; is_windows_16 && is_stack(last)) l.size = last.offset;
 }
 
 Location Program::location(std::size_t module, std::size_t segment, std::uint32_t offset) const {

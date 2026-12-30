@@ -75,6 +75,8 @@ public:
 
     std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
     Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
+    std::uint32_t stack_size() const { return stack_size_; }
+    bool has_stack() const { return has_stack_; }                                      // a module has a segment for it, or its size was said
     std::optional<std::size_t> group(const std::string& name) const;                   // its loaded segment
     // The names nothing defines, with the modules that ask for them.
     std::vector<const Symbol*> undefined() const;
@@ -84,6 +86,7 @@ private:
     void define(std::size_t module);
     void ask(std::size_t module);
     void resolve(const FindModule& find);
+    void make_commons();
     void combine();
     void put_in_order();
     void load();
@@ -97,6 +100,8 @@ private:
     std::vector<CombinedSegment> segments_;
     std::vector<std::vector<std::pair<std::size_t, std::size_t>>> placed_;      // by module and segment: the combined segment and the part
     std::vector<LoadedSegment> loaded_;
+    std::uint32_t stack_size_ = 0;
+    bool has_stack_ = false;
 };
 
 }  // namespace cb::build::linking
