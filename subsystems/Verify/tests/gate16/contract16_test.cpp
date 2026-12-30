@@ -225,6 +225,113 @@ CB_TEST("verify.gate16.contract16.the_caller_takes_off_other_bytes", [] {
     CB_CHECK(mismatches(described(one_push(2)), described(one_push(4)), kMap, only_callee).empty());
 });
 
+// DSKMAINT's 3:0664: wsprintf with twelve bytes in one branch, taken off with SI, which is twelve there, and with fourteen in the other. C that gave it fourteen in
+// both -- a far pointer's segment twice -- was the same, all calls of one callee compared together; the right C was refused, for taking off twelve.
+CB_TEST("verify.gate16.contract16.each_branch_gives_a_callee_its_own_bytes", [] {
+    // compare / jne second / the words of the first, call callee, take off / jmp end / second: its words, call callee, take off / end
+    const auto branches = [](const Bytes& compare, std::size_t first, const Bytes& off_first, std::size_t second, const Bytes& off_second, const Bytes& end) {
+        Bytes code = compare;
+        const auto add = [&code](const Bytes& more) { code.insert(code.end(), more.begin(), more.end()); };
+        const auto call = [&](std::size_t words, const Bytes& off) {
+            add(Bytes(words, 0x50));   // push ax
+            add({0xE8, static_cast<std::uint8_t>(0x40 - (code.size() + 3)), 0});
+            add(off);
+        };
+        add({0x75, static_cast<std::uint8_t>(first + 3 + off_first.size() + 2)});
+        call(first, off_first);
+        add({0xEB, static_cast<std::uint8_t>(second + 3 + off_second.size())});
+        call(second, off_second);
+        add(end);
+        Bytes image = module_image({});
+        std::copy(code.begin(), code.end(), image.begin());
+        return described(image);
+    };
+    // enter 4, 0 / push si / mov si, [bp+6] / cmp si, 0Ch; add sp, si; add sp, 0Eh; pop si / leave / ret
+    const auto theirs = [&](std::uint8_t compared) {
+        return branches({0xC8, 4, 0, 0, 0x56, 0x8B, 0x76, 6, 0x83, 0xFE, compared}, 6, {0x03, 0xE6}, 7, {0x83, 0xC4, 0x0E}, {0x5E, 0xC9, 0xC3});
+    };
+    // enter 4, 0 / cmp word ptr [bp+6], 0Ch; add sp, what was pushed; nothing; leave / ret
+    const auto ours = [&](std::uint8_t first, std::uint8_t second) {
+        return branches({0xC8, 4, 0, 0, 0x83, 0x7E, 6, 0x0C}, first, {0x83, 0xC4, static_cast<std::uint8_t>(2 * first)}, second, {}, {0xC9, 0xC3});
+    };
+    const auto why = [](const Described& o, const Described& u) {
+        const std::map<std::string, std::string> found = mismatches(o, u, kMap, kNames);
+        return found.contains("caller") ? found.at("caller") : std::string();
+    };
+    CB_CHECK_EQ(why(theirs(0x0C), theirs(0x0C)), "");
+    CB_CHECK_EQ(why(theirs(0x0C), ours(6, 7)), "");
+    CB_CHECK_EQ(why(theirs(0x0C), ours(7, 6)), "");   // (the branches the other way round: each compiler has its own order)
+    CB_CHECK_EQ(why(theirs(0x0C), ours(7, 7)), "it pushes [14, 14] argument bytes for callee, the original [12, 14]");
+    CB_CHECK_EQ(why(theirs(0x0C), ours(6, 6)), "it pushes [12, 12] argument bytes for callee, the original [12, 14]");
+});
+
+// The number of a register is known only on the way the comparison leaves open.
+CB_TEST("verify.gate16.contract16.the_bytes_a_register_takes_off", [] {
+    // cmp si, 4 / jne +8 / push ax / push ax / call [e000:0020] / add sp, si / ret
+    CB_CHECK_EQ(calls_of("83fe04" "7509" "50" "50" "9a200000e0" "03e6" "cb", true), "[none 4 4 -]");
+    CB_CHECK_EQ(calls_of("be0400" "50" "50" "9a200000e0" "03e6" "cb", true), "[none 4 4 -]");             // mov si, 4
+    CB_CHECK_EQ(calls_of("83fe04" "7409" "50" "50" "9a200000e0" "03e6" "cb", true), "[none ?si null -]");   // je
+    CB_CHECK_EQ(calls_of("83fe04" "750a" "46" "50" "50" "9a200000e0" "03e6" "cb", true), "[none ?si null -]");   // inc si between
+    CB_CHECK_EQ(calls_of("83fe04" "7500" "50" "50" "9a200000e0" "03e6" "cb", true), "[none ?si null -]");   // and come to from the jump as well
+});
+
+// Behind a function may lie code with no name -- instructions of the original that no function known holds -- with calls of its own.
+CB_TEST("verify.gate16.contract16.a_function_ends_where_its_object_does", [] {
+    Bytes built = one_push(2);
+    const Bytes behind = hex("6a016a02e8290083c404c3");   // push 1 / push 2 / call callee / add sp, 4 / ret, at 10h
+    std::copy(behind.begin(), behind.end(), built.begin() + 0x10);
+    const Described o = described(one_push(2)), u = described(built);
+    CB_CHECK_EQ(mismatches(o, u, kMap, kNames).at("caller"), "after calling callee the original takes off [2] bytes, ours [2, 4]");
+    CB_CHECK(mismatches(o, u, kMap, kNames, {{"caller", 0x0D}}).empty());
+    // (its own calls are compared as before)
+    CB_CHECK_EQ(mismatches(o, described(one_push(4)), kMap, kNames, {{"caller", 0x0D}}).size(), 1u);
+});
+
+// (the most bytes pushed for a callee stood for the least: with a call behind it that pushes both words, a function that passes one of two went by)
+CB_TEST("verify.gate16.contract16.a_call_behind_a_function_hides_none_of_its_own", [] {
+    Bytes built = one_push(4);   // one word pushed, two taken off
+    const Bytes behind = hex("6a016a02e8290083c404c3");   // push 1 / push 2 / call callee / add sp, 4 / ret, at 10h
+    std::copy(behind.begin(), behind.end(), built.begin() + 0x10);
+    const Described o = described(two_pushes()), u = described(built);
+    CB_CHECK(mismatches(o, u, kMap, kNames).empty());   // (as it was read before)
+    CB_CHECK_EQ(mismatches(o, u, kMap, kNames, {{"caller", 0x0D}}).at("caller"), "it pushes [2] argument bytes for callee, the original [4]");
+});
+
+// Its own code goes on behind a return, a jump table and a place jumped to: all of the object is read.
+CB_TEST("verify.gate16.contract16.a_function_is_read_to_the_end_of_its_object", [] {
+    // push bp / mov bp, sp / jmp cs:[bx+0Ch] / nop / pop bp / ret / the table: 10h, 0Ah / 10h: push 1 / call callee / add sp, takes / pop bp / ret
+    const auto with_table = [](std::uint8_t takes) {
+        return module_image({0x55, 0x8B, 0xEC, 0x2E, 0xFF, 0xA7, 0x0C, 0x00, 0x90, 0x90, 0x5D, 0xC3, 0x10, 0x00, 0x0A, 0x00,
+                             0x6A, 0x01, 0xE8, 0x2B, 0x00, 0x83, 0xC4, takes, 0x5D, 0xC3});
+    };
+    const std::map<std::string, std::size_t> lengths = {{"caller", 0x1A}};
+    CB_CHECK(mismatches(described(with_table(2)), described(with_table(2)), kMap, kNames, lengths).empty());
+    CB_CHECK_EQ(mismatches(described(with_table(2)), described(with_table(4)), kMap, kNames, lengths).at("caller"),
+                "after calling callee the original takes off [2] bytes, ours [4]");
+});
+
+CB_TEST("verify.gate16.contract16.the_length_of_a_function_is_its_objects", [] {
+    fs::ScopedTempDir tmp("cb-contract16-objects");
+    CB_CHECK(lengths_in_objects(tmp.path()).empty());   // (no link)
+    const auto record = [](std::uint8_t type, const Bytes& body) {
+        Bytes out{type, static_cast<std::uint8_t>(body.size() + 1), 0};
+        out.insert(out.end(), body.begin(), body.end());
+        out.push_back(0);   // (no checksum)
+        return out;
+    };
+    // the names "", "CODE1", "CODE"; a segment of 20h bytes; two publics in it, at 0 and at 8
+    Bytes object;
+    for (const Bytes& part : {record(0x80, {1, 'a'}), record(0x96, {0, 5, 'C', 'O', 'D', 'E', '1', 4, 'C', 'O', 'D', 'E'}), record(0x98, {0x28, 0x20, 0, 2, 3, 1}),
+                              record(0x90, {0, 1, 4, '_', 'o', 'n', 'e', 0, 0, 0, 5, 't', 'w', 'o', '@', '2', 8, 0, 0}), record(0x8A, {0})})
+        object.insert(object.end(), part.begin(), part.end());
+    fs::write_file(tmp.path() / "s01" / "f0000.obj", object);
+    fs::write_text(tmp.path() / "m.lnk", "name m.dll\nfile s01/f0000.obj\nfile s01/missing.obj\n");
+    const std::map<std::string, std::size_t> lengths = lengths_in_objects(tmp.path());
+    CB_CHECK_EQ(lengths.size(), 2u);
+    CB_CHECK_EQ(lengths.at("one"), std::size_t(0x20));
+    CB_CHECK_EQ(lengths.at("two"), std::size_t(0x18));
+});
+
 CB_TEST("verify.gate16.contract16.the_build_pushes_fewer_arguments", [] {
     // the same bytes taken off (four), but the build pushed one word where the original pushed two
     const auto found = mismatches(described(two_pushes()), described(one_push(4)), kMap, kNames);

@@ -106,6 +106,38 @@ bool iso_reads_as_text(const w16::Trace16* t, const std::set<std::uint32_t>& byt
     });
 }
 
+// What a run did until it first read or wrote the byte at `place` of its data segment: the calls it had made, the bytes of that segment it had read, and what it had
+// written anywhere but in its stack. nullopt where it never came there, or its record was full before.
+struct IsoUntil {
+    std::size_t calls = 0;
+    std::set<std::uint64_t> read;
+    std::map<std::uint64_t, std::uint8_t> written;
+    bool operator==(const IsoUntil&) const = default;
+};
+
+std::optional<IsoUntil> iso_until(const w16::Trace16* t, std::int64_t place) {
+    if (t == nullptr || !t->layout.data_base) return std::nullopt;
+    const std::uint64_t base = *t->layout.data_base, at = base + static_cast<std::uint64_t>(place);
+    std::optional<std::uint64_t> first;
+    const auto look = [&](const auto& accesses) {
+        for (const auto& access : accesses)
+            if (access.addr <= at && at < access.addr + access.size && (!first || access.n < *first)) first = access.n;
+    };
+    look(t->observed.mem_reads);
+    look(t->observed.mem_writes);
+    if (!first) return std::nullopt;
+    IsoUntil out;
+    const auto before = [&](const auto& call) { return call.n < static_cast<std::int64_t>(*first); };
+    out.calls = static_cast<std::size_t>(std::count_if(t->calls_out.begin(), t->calls_out.end(), before) + std::count_if(t->imports_hit.begin(), t->imports_hit.end(), before));
+    for (const auto& read : t->observed.mem_reads)
+        if (read.n < *first && base <= read.addr && read.addr < base + 0x10000)
+            for (std::uint64_t i = 0; i < read.size; ++i) out.read.insert(read.addr + i);
+    for (const auto& write : t->observed.mem_writes)
+        if (write.n < *first && (write.addr < w16::kStackBase || write.addr >= w16::kStackBase + 0x10000ull))
+            for (std::uint64_t i = 0; i < write.size; ++i) out.written[write.addr + i] = static_cast<std::uint8_t>(write.value >> (8 * i));
+    return out;
+}
+
 bool iso_same_input(const Vector16& a, const Vector16& b) {
     if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.registers != b.registers || a.answers != b.answers || a.mem.size() != b.mem.size()) return false;
     for (std::size_t i = 0; i < a.mem.size(); ++i) {
@@ -1457,6 +1489,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return out;
         };
         std::optional<std::string> faulting_difference;   // what the first run to fault on both sides left otherwise
+        std::optional<std::string> cut_off;               // an input on which ours came to its frame through DS, and the original was cut off before it could be seen to or not
         bool original_keeps = false;   // the original has been seen to give SI, DI and DS back
         bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
         // One input beside the other: nullopt to go on, else the verdict that ends it.
@@ -1669,6 +1702,34 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     if (same) return std::nullopt;
                     last_orig = kept_orig;
                     last_ours = kept_ours;
+                }
+                // (both were cut off, and ours alone had come to its frame through DS: a loop over the made-up memory behind a pointer comes to that place in the
+                // original too, a few passes later, where its body is an instruction longer. MSACM's 4:0832. Given 16 times as long, the original comes to the same
+                // place, having done the same until then, or it is a difference; cut off again before it does, nothing is known)
+                if (!v.context && fa.print.exit == "truncated" && fb.exit == "truncated" && d == frame_difference(fa.print, fb)) {
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    const std::shared_ptr<const w16::Trace16> kept_orig_trace = orig_trace, kept_ours_trace = ours_trace;
+                    bool same = false, unknown = false;
+                    longer = 16;
+                    try {
+                        const Bytes& dimg = v.noisy ? noisy : Bytes();
+                        const GatePrint theirs = original_run(v, dimg, nullptr).print, with_time = ours_run(v, dimg);
+                        if (with_time.frame_through_ds) {
+                            const std::optional<IsoUntil> until = iso_until(orig_trace.get(), *with_time.frame_through_ds);
+                            same = theirs.frame_through_ds && until && until == iso_until(ours_trace.get(), *with_time.frame_through_ds) && !gate_difference(theirs, with_time);
+                            unknown = !until && theirs.exit == "truncated" && gate_difference(theirs, with_time) == frame_difference(theirs, with_time);
+                        }
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    longer = 1;
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                    orig_trace = kept_orig_trace;
+                    ours_trace = kept_ours_trace;
+                    if (unknown && !cut_off) cut_off = "cut off: " + gate_input_text(v) + ": " + *d;
+                    if (same || unknown) return std::nullopt;
                 }
                 if (!v.context && (d->starts_with("returns: ") || !v.answers.empty())) {
                     const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
@@ -2037,6 +2098,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         if (!verdict && faulting_difference && !original_returned) verdict = Isolated16Answer{name, store::Verdict::Divergent, *faulting_difference};
         if (verdict) {
             answers.push_back(*verdict);
+            continue;
+        }
+        if (cut_off) {
+            answers.push_back({name, store::Verdict::Inconclusive, "not judged: " + *cut_off});
             continue;
         }
         const auto unjudged = std::find_if(overruns.begin(), overruns.end(), [&](const auto& input) {
