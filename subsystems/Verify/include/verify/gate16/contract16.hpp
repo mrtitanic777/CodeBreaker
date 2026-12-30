@@ -129,9 +129,13 @@ using Describer = std::function<Described(const std::filesystem::path& module_pa
 // original's calls to the same callee: {function name: why}. `link_map` is the text of the build's map file (the
 // symbols of each segment: "ssss:oooo name" lines, with the linker's leading "_" and trailing "@n" decoration removed);
 // only functions named there and in the original are compared. A call through a function that takes its arguments in
-// registers is a mismatch of its own (C sets none of them).
+// registers is a mismatch of its own (C sets none of them). `lengths`: the bytes from a function of the build to the end of
+// its object's code; one that is not there goes on to the next name of the map.
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
-                                              std::span<const std::string> names);
+                                              std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths = {});
+
+// The bytes from each name an object of the link gives (`m.lnk` of the build's folder) to the end of that object's code.
+std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder);
 
 // The same for the modules at two paths, with the build's folder holding `m.map`: no map (the build did not link) is no
 // mismatch.
