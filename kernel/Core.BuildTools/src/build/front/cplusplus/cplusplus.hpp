@@ -61,6 +61,7 @@ public:
     Expression* cast(Parser& p, QualifiedType to, Expression* e, Position at) override;
     Expression* convert(Parser& p, Expression* e, QualifiedType to, Expressions::For why) override;
     Expression* test(Parser& p, Expression* e) override;
+    Expression* switched(Parser& p, Expression* e) override;
     Expression* full(Parser& p, Expression* e) override;
     void end_of_unit(Parser& p) override;
     std::vector<const FunctionDeclaration*> unused_members() const override;

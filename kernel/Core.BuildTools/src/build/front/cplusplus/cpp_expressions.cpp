@@ -721,7 +721,8 @@ Expression* Cplusplus::index(Parser& p, Expression* object, Expression* index, P
     Semantics& means = this->means(p);
     if (object->type->is_class())
         if (Expression* const e = means.operation(Operator::Index, {object, index}, at)) return e;
-    return p.expressions().index(means.built_in_operand(object), means.built_in_operand(index, true), at);
+    return p.expressions().index(means.built_in_operand(object, object->type->is_class() && index->type->is_pointer() ? Semantics::Takes::Integer : Semantics::Takes::Address),
+                                 means.built_in_operand(index, Semantics::Takes::Integer), at);
 }
 
 Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, Position at) {
@@ -758,7 +759,7 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
     case UnaryOperator::Complement: e = overloaded(Operator::Tilde); break;
     case UnaryOperator::Not:
         e = overloaded(Operator::Not);
-        return e != nullptr ? e : make.unary(op, means.test(operand), at);
+        return e != nullptr ? e : make.unary(op, means.test(operand, Semantics::Takes::Any), at);
     case UnaryOperator::PreIncrement: e = overloaded(Operator::Increment); break;
     case UnaryOperator::PreDecrement: e = overloaded(Operator::Decrement); break;
     case UnaryOperator::PostIncrement: e = overloaded(Operator::Increment, true); break;
@@ -779,7 +780,7 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
                          "unary operator : '" + text_of(operand->type) + "' does not define this operator");
         return make.unary(op, means.as_lvalue(operand), at);
     }
-    return is_object ? make.unary(op, means.built_in_operand(operand), at) : nullptr;
+    return is_object ? make.unary(op, means.built_in_operand(operand, op == UnaryOperator::Dereference ? Semantics::Takes::Address : Semantics::Takes::Number), at) : nullptr;
 }
 
 Expression* Cplusplus::binary(Parser& p, BinaryOperator op, Expression* left, Expression* right, Position at) {
@@ -800,10 +801,11 @@ Expression* Cplusplus::binary(Parser& p, BinaryOperator op, Expression* left, Ex
         return both;
     }
     if (op == BinaryOperator::LogicalAnd || op == BinaryOperator::LogicalOr)
-        return has_object ? make.binary(op, means.test(left), means.test(right), at) : nullptr;
+        return has_object ? make.binary(op, means.test(left, Semantics::Takes::Logical), means.test(right, Semantics::Takes::Logical), at) : nullptr;
     if (has_object) {
-        left = means.built_in_operand(left);
-        right = means.built_in_operand(right);
+        Expression* const before = left;
+        left = means.operand_beside(left, op, right, true);
+        right = means.operand_beside(right, op, before, false);
         if (is_error(left)) return left;
         if (is_error(right)) return right;
         if (left->type->is_class() || right->type->is_class())
@@ -872,14 +874,14 @@ Expression* Cplusplus::assign(Parser& p, std::optional<BinaryOperator> op, Expre
         return wrong(p, at, 2679,
                      "binary '=' : no operator defined which takes a right-hand operand of type '" +
                          text_of(value->type) + "'");
-    if (op) return p.expressions().assign_with(*op, to, means.built_in_operand(value), at);
+    if (op) return p.expressions().assign_with(*op, to, means.built_in_operand(value, Semantics::Takes::Number), at);
     value = means.convert(value, to->type.type, Expressions::For::Assignment);
     return is_error(value) ? value : p.expressions().assign(to, value, at);
 }
 
 Expression* Cplusplus::conditional(Parser& p, Expression* test, Expression* then, Expression* otherwise, Position at) {
     Semantics& means = this->means(p);
-    test = means.test(test);
+    test = means.test(test, Semantics::Takes::Condition);
     for (const Expression* const e : {test, then, otherwise})
         if (is_error(e)) return p.expressions().error(at);
     const auto made = [&](QualifiedType type, Expression* a, Expression* b) {
@@ -977,7 +979,10 @@ Expression* Cplusplus::convert(Parser& p, Expression* e, QualifiedType to, Expre
     return means(p).convert(e, to, why);
 }
 Expression* Cplusplus::test(Parser& p, Expression* e) {
-    return means(p).built_in_operand(e);
+    return means(p).built_in_operand(e, Semantics::Takes::Condition);
+}
+Expression* Cplusplus::switched(Parser& p, Expression* e) {
+    return means(p).built_in_operand(e, Semantics::Takes::Switched);
 }
 
 Expression* Cplusplus::full(Parser& p, Expression* e) {

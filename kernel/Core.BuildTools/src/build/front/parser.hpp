@@ -328,6 +328,7 @@ public:
     virtual Expression* convert(Parser& p, Expression* e, QualifiedType to, Expressions::For why) = 0;
     // What if, while, for and switch look at: an object makes itself a number.
     virtual Expression* test(Parser& p, Expression* e) = 0;
+    virtual Expression* switched(Parser& p, Expression* e) = 0;     // what a switch chooses by
     // An expression is whole: its temporaries end here.
     virtual Expression* full(Parser& p, Expression* e) = 0;
 

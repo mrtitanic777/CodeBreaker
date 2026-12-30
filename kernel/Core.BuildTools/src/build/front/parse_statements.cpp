@@ -320,7 +320,7 @@ Statement* Parser::parse_statement_alone() {
         auto* s = make<SwitchStatement>(t.at);
         numbered(4);
         expect(Mark::LeftParenthesis);
-        s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->test(*this, parse_expression()) : parse_expression()));
+        s->value = whole(expressions_.promoted(cpp_ != nullptr ? cpp_->switched(*this, parse_expression()) : parse_expression()));
         expect(Mark::RightParenthesis);
         s->head_end = last_token();
         if (!s->value->type->is_integer() && !s->value->type->is_error()) unit_.diagnostics.error(t.at, 2450, "switch expression of type '" + text_of(s->value->type) + "' is illegal");
