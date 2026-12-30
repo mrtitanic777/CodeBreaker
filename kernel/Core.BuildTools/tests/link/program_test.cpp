@@ -97,6 +97,41 @@ CB_TEST("link.program.names_apart_from_their_segment", [] {
     CB_CHECK_EQ(linked("format windows dll option likelink, packcode=0 ", {object("a", "far_one", 0x01)}).segments(), "_TEXT|COMDAT_SEG1");
 });
 
+// Far functions and far data have segments of the linker's own: LINK 5.60 fills the last one of each kind, each thing at an even place.
+CB_TEST("link.program.far_things_apart", [] {
+    Object o("a");
+    o.code("_TEXT", Bytes{0xCB});
+    const Bytes large(40000, std::uint8_t{0x90}), small(3, std::uint8_t{0x90});
+    o.apart("one", 0x01, 0, large);
+    o.apart("two", 0x01, 0, large);
+    o.apart("three", 0x01, 0, small);
+    o.apart("data", 0x02, 0, small);
+    o.apart("four", 0x01, 0, small);
+    const Linked l = linked("format windows dll option packcode=0 ", {o.done()});
+    CB_CHECK_EQ(l.segments(), "_TEXT|COMDAT_SEG1|COMDAT_SEG2|COMDAT_SEG3");
+    CB_CHECK_EQ(l.at("two"), "0003:0000");
+    CB_CHECK_EQ(l.at("three"), "0003:9c40");
+    CB_CHECK_EQ(l.at("four"), "0003:9c44");
+    CB_CHECK_EQ(l.at("data"), "0004:0000");
+});
+
+// A module may have a function for others and a static one of the same name; a number that is added is for the one it names.
+CB_TEST("link.program.two_functions_apart_of_one_name", [] {
+    Object o("a");
+    o.code("_TEXT", Bytes{0xCB});
+    o.apart("same", 0x11, 0, Bytes{0x20});
+    const std::uint8_t own = o.static_name("same");
+    o.apart(own, Bytes{0x30});
+    o.adds(own, 5);
+    const Bytes object = o.done();
+    const Linked l = linked(kLibrary, {object});
+    CB_CHECK_EQ(hex(l.program->modules()[0].segments[1].bytes), "20");
+    CB_CHECK_EQ(hex(l.program->modules()[0].segments[2].bytes), "35");
+    const Linked unused = linked("format windows dll option unusedcomdats ", {object});
+    CB_CHECK(unused.program->is_left_out(0, 1));
+    CB_CHECK(unused.program->is_left_out(0, 2));
+});
+
 // A static function that stands apart is asked for by a name that another module may have as well.
 CB_TEST("link.program.a_static_function_apart_is_the_modules_own", [] {
     const auto object = [](std::string_view mine) {

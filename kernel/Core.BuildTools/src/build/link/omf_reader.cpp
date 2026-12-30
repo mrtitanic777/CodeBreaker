@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <map>
 
 #include "build/link/fault.hpp"
 #include "build/link/output.hpp"
@@ -204,10 +205,9 @@ private:
         };
         if (is_apart) {
             read_size();
-            const std::string called = name_at(index());
-            const auto of = std::ranges::find_if(module_.segments, [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
-            if (of == module_.segments.end()) damaged("a patch of what is not there");
-            segment = static_cast<std::size_t>(of - module_.segments.begin());
+            const auto of = apart_by_name_.find(index());
+            if (of == apart_by_name_.end()) damaged("a patch of what is not there");
+            segment = of->second;
         } else {
             segment = segment_place(index());
             read_size();
@@ -232,8 +232,9 @@ private:
             index();                        // (the group: the segment says it as well)
             if (base = index(); base == 0) damaged("a function apart that stands at a fixed place");
         }
-        const std::string called = name_at(index());
+        const std::size_t name = index();
         if ((how & kGoesOn) == 0) {
+            const std::string called = name_at(name);
             ObjectSegment s{.apart = Apart{.name = called, .choice = static_cast<Apart::Choice>(attributes >> 4 & 3), .is_local = (how & kIsLocal) != 0}};
             if (room == 0) {
                 const ObjectSegment& in = module_.segments[segment_place(base)];
@@ -247,14 +248,16 @@ private:
                 s.apart->room = is_code ? Apart::Room::FarCode : Apart::Room::FarData;
                 s.class_name = is_code ? "CODE" : "FAR_DATA";
                 s.is_32 = room > 2;
+                s.alignment = s.is_32 ? 4 : 2;      // (when it gives none; 2 is LINK 5.60's)
             }
             if (alignment != 0) s.alignment = alignment_of(alignment);
             module_.publics.push_back({.name = called, .segment = module_.segments.size(), .is_local = s.apart->is_local});
+            apart_by_name_.insert_or_assign(name, module_.segments.size());
             module_.segments.push_back(std::move(s));
         }
-        const auto mine = std::ranges::find_if(module_.segments.rbegin(), module_.segments.rend(), [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
-        if (mine == module_.segments.rend()) damaged("more of a function that has not begun");
-        data_segment_ = static_cast<std::size_t>(module_.segments.rend() - mine) - 1;
+        const auto mine = apart_by_name_.find(name);
+        if (mine == apart_by_name_.end()) damaged("more of a function that has not begun");
+        data_segment_ = mine->second;
         data_at_ = at;
         copies_.clear();
         Bytes repeated;
@@ -263,8 +266,9 @@ private:
             while (!at_end()) block(repeated);
         }
         const ByteView bytes = (how & kIsRepeated) != 0 ? ByteView(repeated) : record_.subspan(next_);
-        put(*mine, at, bytes);
-        mine->size = std::max(mine->size, static_cast<std::uint32_t>(at + bytes.size()));
+        ObjectSegment& s = module_.segments[data_segment_];
+        put(s, at, bytes);
+        s.size = std::max(s.size, static_cast<std::uint32_t>(at + bytes.size()));
     }
     void data() {
         ObjectSegment& s = data_segment();
@@ -438,6 +442,7 @@ private:
     std::vector<std::string> names_;
     std::vector<std::size_t> segments_;     // the segments that have a number, by it
     std::vector<std::pair<std::size_t, std::size_t>> apart_in_;         // what stands apart, and the segment it goes into
+    std::map<std::size_t, std::size_t> apart_by_name_;                  // by the number of its name: a module may have two of one name, one of them its own
     std::array<Method, 4> frames_{}, targets_{};
     std::size_t data_segment_ = 0;
     std::uint32_t data_at_ = 0;

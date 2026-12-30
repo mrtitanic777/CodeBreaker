@@ -23,10 +23,19 @@ public:
             for (const Library& l : libraries_) line(l.name());
         }
         numbers();
-        return std::move(out_);
+        return in_lines_of_dos(out_);
     }
 
 private:
+    // (on every system)
+    static std::string in_lines_of_dos(std::string_view text) {
+        std::string out;
+        for (const char c : text) {
+            if (c == '\n') out += '\r';
+            out += c;
+        }
+        return out;
+    }
     void line(std::string_view text) { (out_ += text) += '\n'; }
     void title(std::string_view text) { out_ += std::format("\n\n{}\n{}\n\n", text, std::string(text.size(), '-')); }
     std::string place(const Location& at) const {

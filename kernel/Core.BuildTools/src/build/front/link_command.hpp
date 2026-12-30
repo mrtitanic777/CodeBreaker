@@ -20,6 +20,7 @@ struct LinkPlan {
     std::string import_list;
     std::string exports_file;               // the .exp file that is made with it
     DllExports exports;                     // both of them, but for the exports themselves
+    bool has_definitions = false;           // both are made even when nothing is exported
     std::string used_exports;               // the .exp file that was among the objects: nothing of the three above is made
     std::string differs;                    // a warning that comes when they were made
     std::string order_file;                 // /ORDER

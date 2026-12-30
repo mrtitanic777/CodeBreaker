@@ -177,7 +177,7 @@ CB_TEST("front_link.sections_have_the_attributes_they_are_given", [] {
         f.write("a.def", "LIBRARY a\n" + definitions);
         std::vector<std::string> all = {"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"};
         all.insert(all.end(), more.begin(), more.end());
-        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n   Creating library a.lib and object a.exp ...\n"));
         const std::string library = f.read("a.dll");
         return std::vector<std::uint32_t>{kind_of_section(library, ".text"), kind_of_section(library, ".data"), kind_of_section(library, ".shared")};
     };
@@ -912,6 +912,24 @@ CB_TEST("front_link.a_res_file_brings_its_resources_with_their_languages", [] {
 
 // (measured with Visual C++ 1.52c)
 // (measured with LINK 2.50)
+// LINK 2.50 makes a library and an .exp file for every definition file, also when nothing is exported.
+CB_TEST("front_link.definitions_without_exports", [] {
+    const Folder f("no-exports");
+    f.write("a.c", "int f(void) { return 1; }\n");
+    f.write("a.def", "STACKSIZE 65536\n");
+    f.run({"/c", "/Zl", "a.c"}, 0, Bits::ThirtyTwo);
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "/machine:ix86", "/subsystem:console", "/entry:f", "/def:a.def", "a.obj"}, f.path);
+    CB_CHECK_EQ(run.out, "   Creating library a.lib and object a.exp ...\n");
+    CB_CHECK_EQ(run.exit_code, 0);
+    CB_CHECK(f.read("a.lib").starts_with("!<arch>\n"));
+    CB_CHECK(f.read("a.exp").find("a_EXPORTS") != std::string::npos);
+    // CL gives the program its first file's name, LINK takes that of the definitions.
+    f.write("b.def", "NAME other\n");
+    const std::string named = "a.exp : warning LNK4070: /OUT:other.EXE directive in .EXP differs from output filename \"a.exe\"; ignoring directive\n";
+    CB_CHECK_EQ(f.run({"/Zl", "a.c", "b.def", "/link", "/subsystem:console", "/entry:f"}), "a.c\n   Creating library a.lib and object a.exp ...\n" + named);
+    CB_CHECK(f.read("a.exe").starts_with("MZ"));
+});
+
 CB_TEST("front_link.a_dll_of_resources_only", [] {
     const Folder f("resources-only");
     rc::Options options;

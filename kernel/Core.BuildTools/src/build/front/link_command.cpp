@@ -525,6 +525,7 @@ private:
     void read_definitions() {
         const auto text = read_(definitions_);
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
+        has_exports_ = out_.has_definitions = true;                         // (also when it names none, and for a program: LINK 2.50)
         description_ = description_of(*text);
         out_.exports = read_dll_definitions(*text, definitions_).dll;       // (what goes on to the .exp file)
         out_.exports.all.clear();
@@ -619,11 +620,12 @@ private:
     // The program's name, and those beside it.
     void names() {
         std::string name = !program_.empty() ? program_ : command_.link.program;
-        const std::string first = begins_with_resources_ || objects_.empty() ? resources_ : objects_[0];           // (no library)
         // (LIBRARY without an ending: that of the program's file, whatever it is; NAME without one: .EXE)
         if (!usual_ending_.empty()) out_.exports.dll = base_name(out_.exports.dll) + (extension(name).empty() ? usual_ending_ : std::string(extension(name)));
         if (names_module_) option("modname=" + in_marks(out_.exports.dll));
         const char* const ending = is_library_ ? ".dll" : ".exe";
+        const std::string first = begins_with_resources_ || objects_.empty() ? resources_ : objects_[0];           // (no library)
+        if (name.empty() && !command_.link.is_called_itself && !objects_.empty()) name = base_name(objects_[0]) + ending;       // (CL gives LINK the first file's name, whatever the definitions say)
         const std::string& said = out_.exports.dll;            // (in the definitions or in the .exp file)
         const auto file_of = [](const std::string& path) { return lower_case(std::string_view(path).substr(path.find_last_of("/\\:") + 1)); };
         const bool is_other = !said.empty() && !name.empty() && file_of(name) != file_of(said);

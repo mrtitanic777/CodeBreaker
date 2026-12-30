@@ -31,6 +31,6 @@ CB_TEST("link.map.segments_and_names", [] {
     const Linked l = linked("format windows dll ", {o.done()});
     const std::string map = linking::map_file(*l.program, "a.dll", {});
     CB_CHECK(map.find("0002:0000") != std::string::npos);
-    CB_CHECK(map.find("\nModule: 1.obj(1.obj)\n") != std::string::npos);
+    CB_CHECK(map.find("\r\nModule: 1.obj(1.obj)\r\n") != std::string::npos);
     CB_CHECK(map.find("\n0001:0001") != std::string::npos);
 });
