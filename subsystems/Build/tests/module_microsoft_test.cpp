@@ -65,6 +65,8 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    call dword [__imp__codebreaker_import_3]", "    call DWORD PTR [__imp__codebreaker_import_3]"},
         {"    call _sub_001000@16", "    call _sub_001000@16"},
         {"    jmp near L7eca1588", "    jmp NEAR PTR L7eca1588"},
+        {"    call _codebreaker_data_4+0x10e", "    call NEAR PTR _codebreaker_data_4+10Eh"},
+        {"    call dword [_codebreaker_data_4+0x3aa8]", "    call DWORD PTR [_codebreaker_data_4+3AA8h]"},
         {"    jne short L7eca1588", "    jne SHORT L7eca1588"},
         {"    lea ebx, [ebp + eax - 0x10]", "    lea ebx, DWORD PTR [ebp + eax*1 - 10h]"},
         {"    mov eax, dword [esi + eax*4 + 0x10]", "    mov eax, DWORD PTR [esi + eax*4 + 10h]"},

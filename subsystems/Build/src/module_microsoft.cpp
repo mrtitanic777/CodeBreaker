@@ -564,7 +564,8 @@ std::string operand(std::string_view mnemonic, std::string_view s) {
     if (s.size() == 3 && s.starts_with("st") && std::isdigit(static_cast<unsigned char>(s[2]))) return std::format("st({})", s[2]);
     if (is_register(s)) return std::string(s);
     const std::string value = expression(s);
-    if (is_branch(mnemonic)) return distance + value;
+    // (code among the data, KERNEL32's ways into VWIN32: the symbol is declared DWORD, and MASM would call through it, not to it)
+    if (is_branch(mnemonic)) return (distance.empty() && value.find("codebreaker_data") != std::string::npos ? "NEAR PTR " : distance) + value;
     return is_symbol(value) ? "OFFSET " + value : value;
 }
 
