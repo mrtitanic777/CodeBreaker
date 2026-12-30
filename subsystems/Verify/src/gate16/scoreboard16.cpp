@@ -125,12 +125,31 @@ struct Compile {
     std::string out, err;
 };
 
-Compile compile_with(const std::filesystem::path& wcc, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
-                     const std::map<std::string, std::string>& environment) {
-    if (build::own_front::takes(wcc)) {
-        const build::ToolOutcome r = build::own_front::compile(wcc, arguments, folder, environment);
-        return {r.exit_code == 0, r.out, r.err};
+// Our own compiler has Microsoft's switches; for a module the stack is not in the data segment (a `w` behind the model).
+Compile compile_own(std::string_view switches, const std::string& stem, const std::filesystem::path& folder) {
+    std::vector<std::string> arguments = {"/c", "/Zl", "/w"};
+    bool has_model = false;
+    for (const std::string_view given : text::split_ws(switches)) {
+        std::string one(given);
+        if (one.size() > 2 && one[1] == 'A') {
+            has_model = true;
+            if (one.find_first_of("wu", 2) == std::string::npos) one += 'w';
+        }
+        arguments.push_back(std::move(one));
     }
+    if (!has_model) arguments.emplace_back("/ASw");
+    arguments.push_back("/Fo" + stem + ".obj");
+    arguments.push_back(stem + ".c");
+    const build::ToolOutcome r = build::own_front::compile_as_cl(build::Processor::i86, arguments, folder);
+    return {r.exit_code == 0, r.out, r.err};
+}
+
+Compile compile_open_watcom(const std::filesystem::path& wcc, std::string_view switches, const std::string& stem, const std::filesystem::path& folder,
+                            const std::map<std::string, std::string>& environment) {
+    std::vector<std::string> arguments = toolchain::compiler_arguments(switches);
+    arguments.emplace_back("-zu");   // (a module's stack is not in its data segment)
+    arguments.push_back("-fo=" + stem + ".obj");
+    arguments.push_back(stem + ".c");
     process::ProcessSpec spec;
     spec.argv = {wcc.string()};
     spec.argv.insert(spec.argv.end(), arguments.begin(), arguments.end());
@@ -162,11 +181,8 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         for (std::size_t i = 0; i < names.size(); ++i) source += (i ? "\n\n" : "") + texts.at(names[i]);
         source += "\n";
         cb::fs::write_text(work.path() / (stem + ".c"), source);
-        std::vector<std::string> arguments = toolchain::compiler_arguments(switches_of(names[0]));
-        arguments.emplace_back("-zu");   // (a module's stack is not in its data segment)
-        arguments.push_back("-fo=" + stem + ".obj");
-        arguments.push_back(stem + ".c");
-        const Compile r = compile_with(wcc, arguments, work.path(), env);
+        const std::string switches = switches_of(names[0]);
+        const Compile r = build::own_front::takes(wcc) ? compile_own(switches, stem, work.path()) : compile_open_watcom(wcc, switches, stem, work.path(), env);
         const fs::path object = work.path() / (stem + ".obj");
         if (r.is_made && fs::is_regular_file(object)) return {cb::fs::read_file(object), ""};
         const std::string all = r.out + r.err;

@@ -147,7 +147,7 @@ CB_TEST("verify.scoreboard16.show_lines", [] {
     const auto lines = sb::show_lines(r);
     CB_CHECK_EQ(lines.size(), std::size_t{4});
     CB_CHECK_EQ(lines[0], r.c);
-    CB_CHECK(lines[1].starts_with("  original") && has(lines[1], "| Microsoft C 8") && has(lines[1], "| OpenWatcom -zmsc"));
+    CB_CHECK(lines[1].starts_with("  original") && has(lines[1], "| Microsoft C 8") && has(lines[1], cb::toolchain::watcom::is_replaced() ? "| WinCompiler" : "| OpenWatcom -zmsc"));
     CB_CHECK_EQ(lines[2], std::string("  push bp                         | push bp                         | ret "));
     CB_CHECK(lines[3].starts_with("  ret ") && lines[3].find('|') == 2 + 32);
 });
