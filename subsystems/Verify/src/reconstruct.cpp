@@ -603,7 +603,7 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
     const lanes::Profile profile = kind.profile(module_path);
     const std::string name = module_name(module_path);
     if (made.kind != kind.name() || made.profile != profile.digest)
-        throw UsageError(std::format("{}: made as {} ({}), but judged here as {} ({}): the settings changed in between", name, made.kind, made.profile,
+        throw UsageError(std::format("{}: was built with other settings or another compiler than those of this program: build it again (built as {} {}, judged here as {} {})", name, made.kind, made.profile,
                                      kind.name(), profile.digest));
     const lanes::Prepared& m = *made.source;
     const std::map<std::string, std::string>& sig = made.signatures;

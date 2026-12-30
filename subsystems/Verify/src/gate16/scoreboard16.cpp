@@ -8,6 +8,7 @@
 
 #include "toolchain/microsoft_switches.hpp"
 #include "toolchain/msc6.hpp"
+#include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -113,6 +114,35 @@ std::string_view word(Agreement a) {
     return "n/a";
 }
 
+namespace {
+
+// The compiler set beside Microsoft C 8, as the report names it.
+std::string_view other_compiler() { return toolchain::watcom::is_replaced() ? "WinCompiler" : "OpenWatcom -zmsc"; }
+
+// Whether it made its object, and what it said.
+struct Compile {
+    bool is_made = false;
+    std::string out, err;
+};
+
+Compile compile_with(const std::filesystem::path& wcc, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+                     const std::map<std::string, std::string>& environment) {
+    if (build::own_front::takes(wcc)) {
+        const build::ToolOutcome r = build::own_front::compile(wcc, arguments, folder, environment);
+        return {r.exit_code == 0, r.out, r.err};
+    }
+    process::ProcessSpec spec;
+    spec.argv = {wcc.string()};
+    spec.argv.insert(spec.argv.end(), arguments.begin(), arguments.end());
+    spec.cwd = folder;
+    spec.env = environment;
+    spec.timeout = std::chrono::minutes(5);
+    const process::ProcessResult r = process::run(spec);
+    return {r.exit_code == 0, text::from_cp1252(r.out), text::from_cp1252(r.err)};
+}
+
+}  // namespace
+
 WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std::vector<std::vector<std::string>>& files,
                           const std::map<std::string, std::string>& texts, std::string_view header,
                           const std::function<std::string(const std::string&)>& switches_of, const Log& log) {
@@ -132,19 +162,15 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         for (std::size_t i = 0; i < names.size(); ++i) source += (i ? "\n\n" : "") + texts.at(names[i]);
         source += "\n";
         cb::fs::write_text(work.path() / (stem + ".c"), source);
-        process::ProcessSpec spec;
-        spec.argv = {wcc.string()};
-        for (std::string& f : toolchain::compiler_arguments(switches_of(names[0]))) spec.argv.push_back(std::move(f));
-        spec.argv.emplace_back("-zu");   // (a module's stack is not in its data segment)
-        spec.argv.push_back("-fo=" + stem + ".obj");
-        spec.argv.push_back(stem + ".c");
-        spec.cwd = work.path();
-        spec.env = env;
-        spec.timeout = std::chrono::minutes(5);
-        const process::ProcessResult r = process::run(spec);
+        std::vector<std::string> arguments = toolchain::compiler_arguments(switches_of(names[0]));
+        arguments.emplace_back("-zu");   // (a module's stack is not in its data segment)
+        arguments.push_back("-fo=" + stem + ".obj");
+        arguments.push_back(stem + ".c");
+        const Compile r = compile_with(wcc, arguments, work.path(), env);
         const fs::path object = work.path() / (stem + ".obj");
-        if (r.exit_code == 0 && fs::is_regular_file(object)) return {cb::fs::read_file(object), ""};
-        const std::string all = text::from_cp1252(r.out) + text::from_cp1252(r.err);
+        if (r.is_made && fs::is_regular_file(object)) return {cb::fs::read_file(object), ""};
+        const std::string all = r.out + r.err;
+        if (const auto error = build::own_front::first_error(all, stem + ".c")) return {std::nullopt, error->text};
         for (const std::string_view line : text::lines(all))
             if (line.find("Error!") != std::string_view::npos) return {std::nullopt, std::string(line)};
         const std::string_view tail = text::trim(all);
@@ -178,7 +204,7 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
     }
     if (log && !out.refused.empty()) {
         const auto& first = *out.refused.begin();
-        log(std::format("  OpenWatcom refused {} functions, e.g. {}: {}", out.refused.size(), first.first, first.second));
+        log(std::format("  {} refused {} functions, e.g. {}: {}", other_compiler(), out.refused.size(), first.first, first.second));
     }
     return out;
 }
@@ -255,8 +281,8 @@ std::vector<std::string> report_lines(const Rows& rows) {
     std::vector<std::string> out;
     out.push_back(std::format("{} functions (runtime library aside)", n));
     out.push_back(std::format("  C        Microsoft C 8 gives the original's bytes: {:4}   (decompiler's work: {})", ident, n - ident));
-    out.push_back(std::format("  compiler OpenWatcom -zmsc gives Microsoft C 8's:   {:4}   (compiler's work: {})", same_ow, n - same_ow));
-    out.push_back(std::format("  fits     OpenWatcom's no longer than the original:  {:4}   (would move: {})", fits, n - fits));
+    out.push_back(std::format("  compiler {:<16} gives Microsoft C 8's:   {:4}   (compiler's work: {})", other_compiler(), same_ow, n - same_ow));
+    out.push_back(std::format("  fits     its code no longer than the original:      {:4}   (would move: {})", fits, n - fits));
     out.push_back(std::format("  bytes over the original's length, all together: {}", off));
     struct Tally {
         std::string pattern;
@@ -292,7 +318,7 @@ std::vector<std::string> show_lines(const Row& row) {
         for (const platforms::Insn& i : cs.disasm(bytes_of_hex(*hex), 0)) col.push_back(i.mnemonic + " " + i.op_str);
         cols.push_back(std::move(col));
     }
-    out.push_back(std::format("  {}| {}| {}", pad_to("original", 32), pad_to("Microsoft C 8", 32), "OpenWatcom -zmsc"));
+    out.push_back(std::format("  {}| {}| {}", pad_to("original", 32), pad_to("Microsoft C 8", 32), other_compiler()));
     std::size_t most = 0;
     for (const auto& col : cols) most = std::max(most, col.size());
     for (std::size_t i = 0; i < most; ++i) {
