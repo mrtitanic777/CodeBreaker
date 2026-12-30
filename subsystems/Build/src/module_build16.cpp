@@ -1276,7 +1276,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
     const Env env = ow.environment(toolchain::watcom::Target::Win16);
     Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
-            .wasm = ow.tool("wasm"), .env = env};
+            .wasm = own_front::tool(ow, "wasm"), .env = env};
     c.iface = s.interface_of(original);
     for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();

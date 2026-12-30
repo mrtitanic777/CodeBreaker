@@ -13,7 +13,7 @@ Two things use it:
 
 It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it only when asked; the usual compiler there is Open Watcom's ([compiler tools](../design/compiler-tools.md)).
 
-**Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) ·
+**Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) · [Resources](#resources) ·
 [Module builds](#module-builds) · [How it works](#how-it-works) · [Different on purpose](#different-on-purpose) · [What is missing](#what-is-missing) · [How it is checked](#how-it-is-checked)
 
 ## At a glance
@@ -31,12 +31,13 @@ The 16-bit number is with Open Watcom's front end before our generators; with ou
 
 ## Calling it
 
-Three commands stand for `cl`, `link` and `lib`. They take the arguments of Microsoft's:
+Four commands stand for `cl`, `link`, `lib` and `rc`. They take the arguments of Microsoft's:
 
 ```text
 codebreaker cl /O2 /MT hello.c user32.lib /link /subsystem:console
 codebreaker link /subsystem:console /out:hello.exe hello.obj shapes.lib
 codebreaker lib /out:shapes.lib circle.obj square.obj
+codebreaker rc /fo hello.res hello.rc
 ```
 
 They work for 32 bits. `--target i86`, in front of everything else, chooses 16 bits:
@@ -45,6 +46,7 @@ They work for 32 bits. `--target i86`, in front of everything else, chooses 16 b
 codebreaker cl --target i86 /AS /Ox hello.c
 codebreaker link --target i86 hello,hello.exe,nul,slibce;
 codebreaker lib --target i86 shapes.lib +circle +square;
+codebreaker rc --target i86 hello.rc hello.exe
 ```
 
 `codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
@@ -57,12 +59,12 @@ codebreaker lib --target i86 shapes.lib +circle +square;
 | `CL`, `LINK` | Switches that stand before the others |
 | Without `/c` | The program is linked too. What follows `/link` goes to the linker. |
 | Messages | In `cl`'s form and mostly with its numbers: `a.c(3) : error C2065: 'x' : undeclared identifier` |
-| Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. |
+| Exit code | `cl`: 0, or 2 after an error. `link` and `lib` for 32 bits: LINK's own number for the last error, where it was measured, else 2. For 16 bits: 0 or 2. `rc`: 0, or another number after an error. |
 
 It reads and writes files on the disk. The linker is the kernel's own, x86link; its messages are given in LINK's words.
 
-A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link` or `lib`. Only the variables given with
-the call count there. Inside the kernel they are `compile_c`, `link_c` and `library_c` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`).
+A program calls the same through the kernel's C interface, `kernel/Core/include/CbBuild.h`: `BdCompileSource` with `CB_COMPILER_OWN_16` or `CB_COMPILER_OWN_32` is `cl`, `BdRunOwnTool` is `link`, `lib` or `rc`. Only the variables given with
+the call count there. Inside the kernel they are `compile_c`, `link_c`, `library_c` and `compile_resources` (`kernel/Core.BuildTools/include/build/own_compiler.hpp`).
 
 ## Building a project
 
@@ -78,7 +80,7 @@ A makefile that names its tools by macros needs only other values for them. You 
 2. Run `nmake` with our commands in the place of the tools. The macros on its command line win over those in the makefile:
 
    ```text
-   nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib"
+   nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib" "RC=codebreaker rc"
    ```
 
    For a 16-bit project the values are `codebreaker cl --target i86` and so on.
@@ -106,7 +108,7 @@ $**
     $(CC) /c $(CFLAGS) $<
 ```
 
-An error ends `nmake` as it does with `cl`, by the exit code. Resources need Microsoft's `rc`; the `.res` file it makes goes to `link` in 32 bits.
+An error ends `nmake` as it does with `cl`, by the exit code. A resource script is made with `codebreaker rc`: in 32 bits the `.res` file goes to `link`, in 16 bits `rc` puts it into the finished program.
 
 ## Switches of cl
 
@@ -198,6 +200,25 @@ A DLL gets an import library as well, which Microsoft's LINK can use. An export 
 
 **16 bits.** DOS programs of every model, `.com` files (`/TINY`), and Windows 3.1 programs and DLLs with 1.52c's libraries. Options may be shortened, as LINK allows. Overlays are not made.
 
+## Resources
+
+`codebreaker rc` makes a resource script into a `.res` file: in 32 bits as the RC of Visual C++ 2.0 does, in 16 bits as RC 3.11, that of 1.52c. In 16 bits it also puts the resources into a finished program or DLL, and brings its segments
+into the order that Windows 3.1 loads fast, as RC does. In 32 bits `link` takes the `.res` file.
+
+| | Switches for 32 bits | Switches for 16 bits |
+|---|---|---|
+| Done | `/r`, `/fo`, `/d`, `/i`, `/x`, `/v`, `/l`, `/c` with 1252, 28591 or 65001 | `/r`, `/fo`, `/fe`, `/d`, `/i`, `/x`, `/v`, `/k`, `/t`, `/l`, `/m`, `/e`, `/p`, `/30`, `/31` |
+| Refused | `/s`, other code pages, and what RC does not know | What RC does not know |
+
+`/l` is the language of the resources in 32 bits and expanded memory in 16. The script goes through WinCompiler's preprocessor, with `RC_INVOKED` defined. A message has RC's number: `a.rc(3) : error RC2104: ...` in 32 bits, `RW` in 16.
+
+Different from Microsoft's:
+
+- After an error there is no `.res` file. The RC of 2.0 goes on and writes one.
+- Bytes that Microsoft's RC leaves to chance are 0: the last one of `DLGINCLUDE`, the end of the directory for a very short font.
+- 32 bits: the data of a control in a `DIALOG` is written where it belongs, and a control behind data of an odd size in a `DIALOGEX` is aligned. RC 2.0 does neither.
+- In a text over several lines, macros behind its end in the same line are replaced too.
+
 ## Module builds
 
 `codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). All are off by default.
@@ -205,7 +226,7 @@ A DLL gets an import library as well, which Microsoft's LINK can use. An export 
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. In a 16-bit build our assembler and our resource compiler do the rest, so no other program is started. |
+| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
@@ -221,10 +242,13 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Part | Made by | Command |
 |---|---|---|
 | Functions that keep the original's instructions, written in MASM's words | `own_assembler` of `subsystems/Toolchain`, over [x86asm](../design/compiler-tools.md#x86asm-the-assembler) | `codebreaker assemble PIECE.asm --target i86` |
-| Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
+| Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. 32-bit builds still need the folder, for its assembler, its resource compiler and its libraries.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still need the folder, for its libraries.
+
+`--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
+Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
 
 **Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
@@ -242,7 +266,9 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `front/cplusplus` | What only C++ has. `lookup`, `classes`, `templates`, `overloads`, `conversions`: the language. `class_layout`, `class_members`, `implicit_members`, `member_pointers`: classes. `names`, `linker_names`: decorated names. `lowering*`, `compiler_made`, `exception_tables`: C++ made plain C, so that the generators never see any. |
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
+| `rc` | The resource compiler. `preprocess`, `script_text`, `reader`: the script. `menu`, `dialog`, `images`, `version_info`, `data`: the statements. `resource_file`: `.res` files. `bind`: resources into a 16-bit program. `command_line`, `command`, `messages`: RC. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
+| `x86masm` | Open Watcom's assembler for files ([compiler tools](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files)) |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
 
@@ -299,10 +325,12 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 - 215 samples that come with Visual C++ 2.0, built and linked: their section tables are the same as LINK's. They were not run. Of 80 samples of 1.52c, 76 programs have the relocations that LINK writes; the other four differ in the number of marks for the coprocessor. (Five DOS programs were only linked: their lengths differ.)
 - MFC 3.0: 145 of 148 sources compile as a static library, and all 111 as a DLL.
 - The headers of 1.52c (153) and 2.0 (294) are read without an error.
+- Resource scripts, against Microsoft's RC: of 165 of 1.52c's samples 159 give the same `.res` file, of 267 of 2.0's 245 (five differ in the byte of `DLGINCLUDE`); the rest are refused by both. Of 194 bindings of small 16-bit programs 193 are the same, byte for byte.
 - Two small projects with a library, one for 32 bits and one for DOS, are built by the `nmake` of Visual C++ 2.0 and run.
 
 **What has not been tested**
 
 - 16-bit programs outside CodeBreaker's emulator: Windows 3.1, Windows 95 and real DOS.
-- Debug information in a debugger, the speed of the code, exceptions that pass through `_pascal` functions, MFC with Unicode or in debug form, resources in 16-bit links.
+- Debug information in a debugger, the speed of the code, exceptions that pass through `_pascal` functions, MFC with Unicode or in debug form.
+- Resource scripts in Japanese, Chinese or Korean code pages, and `/c 65001` against Microsoft's.
 - How GCC and Clang build it, beyond checking the syntax.

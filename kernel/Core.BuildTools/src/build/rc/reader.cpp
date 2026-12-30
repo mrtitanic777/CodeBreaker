@@ -63,6 +63,7 @@ std::u16string characters_of_utf8(std::string_view s) {
 std::u16string Text::characters(int code_page) const {
     if (is_wide) return wide;
     if (code_page == 65001) return characters_of_utf8(narrow);
+    if (code_page == 28591) return {reinterpret_cast<const std::uint8_t*>(narrow.data()), reinterpret_cast<const std::uint8_t*>(narrow.data()) + narrow.size()};
     std::u16string out;
     for (const char c : narrow) {
         const auto b = static_cast<unsigned char>(c);

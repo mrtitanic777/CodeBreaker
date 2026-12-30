@@ -328,6 +328,8 @@ struct Known {
     }
     // Something was written to the word `p` of the frame.
     void lose(Place p) { put(p, made_again(static_cast<std::uint32_t>(p) | 0x10000000u)); }
+    // A word that has one byte in common with what was written; its bytes are still what they were, each for itself.
+    void lose_word(Place p) { values[p] = made_again(static_cast<std::uint32_t>(p) | 0x10000000u); }
     void lose_pointed() {
         memory.clear();
         for (const Place from : pointed_to)
@@ -473,6 +475,17 @@ private:
         if (o.kind != OperandKind::Memory || o.base != X86_REG_BP || o.index != X86_REG_INVALID || (o.segment != X86_REG_INVALID && o.segment != X86_REG_SS)) return std::nullopt;
         return (o.size == 1 ? kFrameBytes : kFrame) + o.disp;
     }
+    // A byte of the frame that is known, as itself or as a half of a word.
+    std::optional<std::uint8_t> byte_in_frame(const desc::Operand& o) const {
+        const std::optional<Place> p = frame(o);
+        if (!p) return std::nullopt;
+        const Place word = *p - kFrameBytes + kFrame;
+        const Value itself = k_.at(*p), lower = k_.at(word), upper = k_.at(word - 1);
+        if (itself.is_number()) return static_cast<std::uint8_t>(itself.number);
+        if (lower.is_number()) return static_cast<std::uint8_t>(lower.number);
+        if (upper.is_number()) return static_cast<std::uint8_t>(upper.number >> 8);
+        return std::nullopt;
+    }
     Where where(const desc::Operand& o, std::int64_t more) const {
         const auto value = [&](std::uint32_t reg) { return reg == X86_REG_INVALID ? Value{} : k_.at(static_cast<Place>(word_register(reg) != 0 ? word_register(reg) : reg)); };
         const std::uint32_t segment = o.segment != X86_REG_INVALID ? o.segment : o.base == X86_REG_BP ? X86_REG_SS : X86_REG_DS;
@@ -511,6 +524,8 @@ private:
                 return;
             }
             for (Place part = 0; part < static_cast<Place>(o.size); part += 2) k_.lose(*p + part);
+            k_.lose_word(*p - 1);
+            k_.lose_word(*p + static_cast<Place>(o.size) - 1);
             if (v) k_.put(*p, *v);
             if (upper) k_.put(*p + 2, *upper);
         } else if (o.kind == OperandKind::Memory) {
@@ -637,7 +652,12 @@ private:
         }
         if (m_ == "test" || m_ == "and") {
             if (from.kind != OperandKind::Immediate || is_wide) return m_ == "test" ? forget_flags() : false;
-            if (to.size == 1 && !is_register(to)) return m_ == "test" ? forget_flags() : false;
+            if (to.size == 1 && !is_register(to)) {
+                if (m_ != "test") return false;
+                if (const std::optional<std::uint8_t> byte = byte_in_frame(to)) compared(number_of(*byte & from.imm), {});
+                else forget_flags();
+                return true;
+            }
             std::optional<Value> v = a;
             auto mask = static_cast<std::uint16_t>(from.imm);
             if (to.size == 1) {

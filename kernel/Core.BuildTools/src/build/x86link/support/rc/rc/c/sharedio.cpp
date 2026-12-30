@@ -137,6 +137,11 @@ bool OpenResFiles(Link& link,  ExtraRes *resnames, ResFileInfo **presfiles, bool
             }
             return fail();
         }
+        if( dup_discarded ) {
+            const WResDirWindow twice = resfile->Dir->Duplicate;
+            ReportDupResource(link,  &WResGetResInfo( twice )->ResName, &WResGetTypeInfo( twice )->TypeName, nullptr, nullptr, false );
+            return fail();
+        }
         if( rescnt >= MAX_OPEN_RESFILES ) {
             RCCloseFile( &(resfile->fp) );
             *allopen = false;

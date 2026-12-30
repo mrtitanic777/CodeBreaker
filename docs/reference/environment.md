@@ -99,7 +99,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C; in 16 bits its own assembler and resource compiler too (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C, with its own resource compiler and assembler (docs/development/own-compiler.md) |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
@@ -115,6 +115,7 @@ Set them the same way in the runs you compare.
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
+| `CB_WASM` | text | With CB_OWN_FRONT, set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker |
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WINCOMPILER` | flag | 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER_OD` | flag | with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od |
@@ -506,7 +507,7 @@ Not CodeBreaker's: it reads them to find things.
 | `FORCE` | text | The Open Watcom compiler's FORCE variable (a file to include first) |
 | `GDK_SCALE` | number | How large the window's things are where the desktop sets no Xft.dpi (Linux) |
 | `HOME` | path | The user's home folder (not Windows) |
-| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs) |
+| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
 | `JAVA_HOME` | path | The Java development kit folder |
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |

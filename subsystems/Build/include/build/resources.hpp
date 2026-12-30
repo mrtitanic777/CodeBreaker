@@ -16,7 +16,7 @@
 //     opaque    kinds with no source form here (fonts, type libraries, raw data, anything user-defined) are carried
 //               as a payload file named by a raw-data statement
 //
-// The `.rc` is compiled with OpenWatcom's resource compiler and the result is compared with the original, resource by
+// The `.rc` is compiled with OpenWatcom's resource compiler, or with CB_OWN_FRONT=1 by WinCompiler's (compile_own), and the result is compared with the original, resource by
 // resource: IDENTICAL bytes, or EQUIVALENT (it decodes to the same thing -- the compiler pads, orders or numbers
 // something differently). A resource that comes back different, or whose statement the compiler rejects, is written
 // again as a payload of its original bytes ("fallback"), so the `.res` always holds the module's resources; how many
@@ -25,7 +25,7 @@
 // EQUIVALENT covers three things the compiler decides for itself: it numbers the member images of an icon or cursor
 // group, it pads, and it stamps the build time into a version block's file date (the original's is zero).
 //
-// Facts about the compiler, each found by a round trip that failed:
+// Facts about OpenWatcom's compiler, each found by a round trip that failed:
 //
 //   * `-zm` makes it write the Microsoft `.res` layout (its default is a layout of its own). That file is for
 //     comparing; the LINKER must be given the default layout (`Rebuilt::link_res`), because from a Microsoft-layout
@@ -174,9 +174,9 @@ struct Compiled {
 Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& rc, Text text,
                     bool microsoft = true);
 
-// The same for a 16-bit module's script by CodeBreaker's own compiler (build/own_resources), written to `res` in Microsoft's layout. compile_rc uses it
-// with CB_OWN_FRONT=1: then no program is started.
-Compiled compile_own(const std::filesystem::path& rc, const std::filesystem::path& res);
+// The same by WinCompiler's own resource compiler (build/own_tools), written to `res` in Microsoft's layout. compile_rc uses it with CB_OWN_FRONT=1: then no
+// program is started. The linker takes that file: ours reads the languages in it.
+Compiled compile_own(const std::filesystem::path& rc, const std::filesystem::path& res, Text text = Text::Narrow);
 
 // The resources in a compiled `.res` file (Microsoft layout). FormatError for a file the layout does not fit.
 std::vector<fr::Resource> read_res(ByteView file, bool wide);

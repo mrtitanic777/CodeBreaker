@@ -25,9 +25,13 @@ bool wanted();
 // Whether it is wanted, and `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
-// One of Open Watcom's programs, by its name (`wcc`, `wlink`), for a 16-bit build. When our own front end is wanted that is the name alone: this
-// program does the work of both itself, and nothing of Open Watcom's folder is needed. Else it is the installed one, empty when there is none.
+// One of Open Watcom's programs, by its name (`wcc`, `wlink`, `wasm`), for a 16-bit build. When our own front end is wanted that is the name alone: this
+// program does the work of them all itself, and nothing of Open Watcom's folder is needed. Else it is the installed one, empty when there is none.
 std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name);
+
+// From now on process::run runs `wasm` / `wasm.exe` inside this program (Core.dll's CB_ASSEMBLER_X86) where it is wanted, unless CB_WASM=exe.
+// The program calls it at startup.
+void install_assembler();
 
 // What it is made of, for the keys of cached compiles.
 std::string_view identity();

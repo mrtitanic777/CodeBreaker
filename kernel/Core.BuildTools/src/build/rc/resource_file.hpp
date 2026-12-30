@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 #include "build/rc/options.hpp"
 #include "build/rc/reader.hpp"
@@ -12,7 +14,7 @@ namespace cb::build::rc {
 // The numbers of the kinds.
 enum class Kind : std::uint16_t {
     Cursor = 1, Bitmap = 2, Icon = 3, Menu = 4, Dialog = 5, String = 6, FontDirectory = 7, Font = 8, Accelerators = 9, RcData = 10, MessageTable = 11, GroupCursor = 12,
-    GroupIcon = 14, Version = 16, DialogInclude = 17, PlugPlay = 19, Vxd = 20,
+    GroupIcon = 14, NameTable = 15, Version = 16, DialogInclude = 17, PlugPlay = 19, Vxd = 20,
 };
 
 namespace memory {
@@ -39,5 +41,14 @@ private:
     Options options_;
     Bytes out_;
 };
+
+// One resource of a .res file.
+struct Entry {
+    Heading heading;
+    ByteView data;
+};
+
+// What a .res file holds, without the empty resource that a file of 32 bits begins with; nothing when it is not such a file.
+std::optional<std::vector<Entry>> entries_of(ByteView file, bool is_32);
 
 }  // namespace cb::build::rc
