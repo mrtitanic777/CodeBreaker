@@ -371,26 +371,14 @@ were C, 51% were assembly that looks hand-written (a heuristic), and 40% were co
 > [!TIP]
 > You don't need any other tools to open a program and read its source. Some checks and builds use extra ones, such as Visual C++.
 
-<table>
-<tr><th width="50%">💻 This computer</th><th width="50%">🔌 A USB stick, or an older Windows</th></tr>
-<tr><td valign="top">
+One download for every Windows from XP to 11. CodeBreaker runs in 64-bit or 32-bit mode, whichever the computer needs.
 
-For 64-bit Windows 10 and 11.
-
-1. Get the `win64` ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
+1. Get the ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
 2. Unzip it.
 3. Open `CodeBreaker.exe`.
 
-</td><td valign="top">
-
-For Windows XP and later, 32- or 64-bit.
-
-1. Get the `usb` ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
-2. Copy what's in it to the top of the stick.
-3. Open `CodeBreaker.exe` on any computer. It picks the right build.
-
-</td></tr>
-</table>
+To take it with you, copy the unzipped files to a [USB stick](docs/guides/usb.md). It works on any of those computers from there.
+For Linux there is a [download](docs/guides/linux.md#install-it) of its own.
 
 **Staying up to date.** Once a day CodeBreaker asks GitHub whether a newer version is out. If there is one, a box says what's
 new and you choose: **Update now**, **Later** or **Skip this version**. Updating keeps your settings and converted projects.
@@ -405,12 +393,12 @@ updates**, or run `codebreaker update`.
 Open PowerShell in the unzipped folder:
 
 ```powershell
-.\bin\codebreaker.exe settings
-.\bin\codebreaker.exe convert C:\path\to\program.exe --out C:\path\to\source
+.\CodeBreaker.com settings
+.\CodeBreaker.com convert C:\path\to\program.exe --out C:\path\to\source
 ```
 
 `settings` lists the tools CodeBreaker can use and whether it found them. To use `codebreaker` from any folder, as in the
-other examples here, add `bin` to your `PATH`.
+other examples here, add that folder to your `PATH`.
 
 <img src="docs/images/readme/convert.gif" width="860" alt="Animation: convert identifies, decompiles and checks the test program, then writes a C++ file.">
 

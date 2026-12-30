@@ -16,7 +16,7 @@ the other pages; for each release's changes read the [changelog](../CHANGELOG.md
 | 3.1.0 | 2026-12-10 | `capture` for self-decrypting programs, Xbox 360 NAND tool, Windows 1.01 rebuilt |
 | 4.0.0 | 2026-12-23 | Rebuilt as layers and components; CodeBreaker's own solver instead of Z3; runs on Windows XP |
 | 4.0.1 | 2026-12-26 | One kernel that does the work (`Core.dll`); starts in a third of the time; crash and Windows XP fixes |
-| 4.0.2 | 2026-12-29 | A Linux download; Xbox 360 games are compiled as they are converted; works with 256 MB of memory; a Swift compiler; a log of every run |
+| 4.0.2 | 2026-12-30 | One Windows download for XP to 11, without the source code; a Linux download; Xbox 360 games are compiled as they are converted; works with 256 MB of memory; a Swift compiler; a log of every run |
 
 3.0.0 was refreshed: on 2026-11-29 the history was rewritten to remove a product key and attribution lines (every commit id changed,
 so ids in older records do not match), and on 2026-11-30 earlier downloads were withdrawn because they held a private signing key.

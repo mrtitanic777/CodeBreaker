@@ -29,7 +29,8 @@ with all ten architectures (the default `UNICORN_ARCH` list). The archive holds 
 
 ## Written offer
 
-The complete corresponding source of `unicorn.dll` is the archive in this folder, which is part of every CodeBreaker
-download and of the repository. For at least three years after the last CodeBreaker release that contains
+The complete corresponding source of `unicorn.dll` is `unicorn-2.1.4-source.zip`: in this folder of
+the repository, and in the "Source code" that every release has beside its downloads
+(https://github.com/mrtitanic777/CodeBreaker/releases). For at least three years after the last CodeBreaker release that contains
 `unicorn.dll`, anyone may also ask for a copy of that source on a physical medium, for no more than the cost of
 making and sending it, by opening an issue at https://github.com/mrtitanic777/CodeBreaker/issues.

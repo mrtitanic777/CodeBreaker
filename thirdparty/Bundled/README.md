@@ -36,7 +36,7 @@ Notes:
 * **Unicorn is GPL-2.0.** Its README and `COPYING` at tag 2.1.4 say so; only its C headers say LGPL-2. An earlier version of this
   page called the DLL LGPL-2, which was wrong. CodeBreaker loads it as a separate DLL. It is shipped unmodified, with its licence
   beside it (`bin/unicorn-LICENSE.txt`) and its complete source, licence files and a written offer in `unicorn/`
-  (`unicorn-2.1.4-source.zip`, the `git archive` of tag 2.1.4); both go into every download. Do not link it statically.
+  (`unicorn-2.1.4-source.zip`, the `git archive` of tag 2.1.4); the source is in the repository and in every release's "Source code", the rest in every download. Do not link it statically.
   If the DLL is ever replaced, replace the source archive and the README in `unicorn/` with the new version's.
 * To update a library: replace the DLL and the matching `include/<name>/` headers together, update the table and
   the hashes above, and run `cb_tests --filter core.unicorn`: it runs one real

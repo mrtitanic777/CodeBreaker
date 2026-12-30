@@ -7,8 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
-## 4.0.2 — 2026-12-29
+## 4.0.2 — 2026-12-30
 
+- **One download for Windows, `CodeBreaker-4.0.2.zip`** (2026-12-30): it holds the 64-bit and the 32-bit program and runs the one the computer needs, from Windows XP on and from a USB
+  stick too. It and the Linux download hold no source code any more, only the programs and the files they read. 4.0.0 and 4.0.1 look for the ZIPs of before, so they say that 4.0.2 is
+  out but can't install it: get it by hand once.
 - **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
   an array of another structure no longer stops the writing.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
