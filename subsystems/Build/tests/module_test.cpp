@@ -227,6 +227,28 @@ CB_TEST("build.module.pack_holes_puts_each_function_in_its_own_hole_when_it_fits
     CB_CHECK(packed.no_room_far.empty() && packed.no_room_near.empty());
 });
 
+CB_TEST("build.module.the_data_segments_are_loaded_as_the_originals", [] {
+    internal::Segments segs;
+    segs[1].flags = 0x1C50;   // code: not told here
+    segs[2].flags = 0x0C71;
+    segs[3].flags = 0x0D01;
+    formats::ne::Header header;
+    header.autodata_segment = 3;
+    header.flags = 0x0301;
+    const std::vector<std::string> expected{"option oneautodata",
+                                            "segment 'CODEBREAKER_SEGMENT_2' preload moveable shared",
+                                            "segment class 'BEGDATA' loadoncall fixed nonshared",
+                                            "segment class 'DATA' loadoncall fixed nonshared",
+                                            "segment class 'BSS' loadoncall fixed nonshared",
+                                            "segment class 'CONST' loadoncall fixed nonshared",
+                                            "segment class 'STACK' loadoncall fixed nonshared"};
+    CB_CHECK(internal::data_segment_lines(segs, header) == expected);
+    header.flags = 0x0302;
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+    header.flags = 0x8301;   // a library's is single without a word
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+});
+
 CB_TEST("build.module.pack_holes_aligns_to_a_word_and_says_who_found_no_room", [] {
     using namespace internal;
     OrderedMap<std::string, std::uint32_t> size;

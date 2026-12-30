@@ -17,6 +17,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
     ended a game while memory was watched, and a crash of the profiler, are gone.
   - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
+- **A rebuilt 16-bit program's data segments are loaded as the original's** (2026-12-29): the linker made them fixed and not shared, since only two of the classes in the automatic
+  one were named. SUWIN's and DEFRAG's are moveable, and SUWIN has one data segment for all its tasks.
 - **A 16-bit build says which calls a function lost** (2026-12-29): the calls of each function rebuilt from C are read beside the original's, all of them, also where no input of the
   check gets to. The report names a call that is gone, one that can no longer come where it did, and a loop with no way out.
 - **What follows an `int 3` in a function is no longer lost** (2026-12-29): the decompiler took the stop for a debugger as the function's end. NETDI of Windows 95 goes on

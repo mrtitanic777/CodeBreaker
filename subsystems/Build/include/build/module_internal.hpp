@@ -49,6 +49,8 @@ std::string quote_symbol(std::string_view symbol);
 std::string read_text_lossy(const stdfs::path& file);
 // Whether `text` has `word` as a whole identifier (not part of a longer one).
 bool has_identifier(std::string_view text, std::string_view word);
+// The linker's lines that load a module's data segments as the original's were (preload, moveable, discardable, shared), and give each task its own or not.
+std::vector<std::string> data_segment_lines(const Segments& segs, const formats::ne::Header& header);
 // The far addresses kept as numbers whose function is no longer at that number, by the linker's map.
 std::vector<std::string> numbers_of_moved(const std::vector<Built::KeptNumber>& kept, std::string_view map_text);
 // `codebreaker_code_<segment>` as a whole identifier in `text`: the C reads its segment's own bytes through CS.
