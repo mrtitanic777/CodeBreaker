@@ -191,11 +191,15 @@ The command line of `link` is LINK's: for 32 bits files and options in any order
 
 | | Options |
 |---|---|
-| Done | `/ALIGN`, `/BASE`, `/DEF`, `/DEFAULTLIB`, `/DLL`, `/ENTRY`, `/EXPORT`, `/FIXED`, `/FORCE`, `/HEAP`, `/IMPLIB`, `/INCLUDE`, `/MAP`, `/NODEFAULTLIB`, `/NOENTRY`, `/OPT:REF` and `NOREF`, `/OUT`, `/RELEASE`, `/SECTION`, `/STACK`, `/SUBSYSTEM`, `/VERSION` |
+| Done | `/ALIGN`, `/BASE`, `/COMMENT`, `/DEF`, `/DEFAULTLIB`, `/DLL`, `/ENTRY`, `/EXETYPE`, `/EXPORT`, `/FIXED`, `/FORCE`, `/HEAP`, `/IMPLIB`, `/INCLUDE`, `/MAP`, `/MERGE`, `/NODEFAULTLIB`, `/NOENTRY`, `/OPT:REF` and `NOREF`, `/ORDER`, `/OUT`, `/RELEASE`, `/SECTION`, `/STACK`, `/STUB`, `/SUBSYSTEM`, `/VERSION`, `/VXD` |
 | Taken, with less effect | `/INCREMENTAL` only keeps what nothing refers to: every link is a whole one |
-| Refused | `/COMMENT`, `/DRIVER`, `/EXETYPE`, `/MERGE`, `/ORDER`, `/PROFILE`, `/STUB`, `/VXD`, and those for the Macintosh |
+| Refused | `/PROFILE`, those for the Macintosh, and `/MERGE` of the sections the linker makes itself (`.idata`, `.edata`, `.reloc`, `.rsrc`) |
+| Not known, as to LINK 2.50 | `/DRIVER` |
 
-A DLL gets an import library as well, which Microsoft's LINK can use. An export may be written with the plain name of a function or variable, C or C++. No `.exp` file and no `.pdb` is written.
+A DLL, and a program with exports, gets an import library and a `.exp` file as well, which Microsoft's LINK can use; `link` says so with LINK's line `Creating library a.lib and object a.exp ...`, also behind `cl`. An export may be written with the plain name of a function or variable, C or C++.
+A `.exp` file among the objects says all the exports; those of `/DEF`, `/EXPORT` and the objects are then ignored, with LINK's warning. No `.pdb` is written.
+
+`/VXD` makes a device driver for Windows 3.x and 95 (an `LE` file). The segments of one `CLASS` in the definition file's `SEGMENTS` become one object of the file. `/EXETYPE:DYNAMIC`, or `VXD name DYNAMIC` in the definition file, makes one that can be loaded later; `/EXETYPE:DEV386` one for Windows 3.x.
 
 **Libraries.** `lib` puts object files into a library and takes them out again: in 32 bits `/OUT`, `/LIST`, `/REMOVE`, `/EXTRACT`, and libraries among the files, in 16 bits the commands `+`, `-`, `-+`, `*` and `-*`, `/PAGESIZE` and `/NOIGNORECASE`.
 In 16 bits no extended dictionary is written, and the listing leaves out sizes.
@@ -265,7 +269,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 
 | Folder | What it does |
 |---|---|
-| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. `librarian`, `librarian16`, `archive`, `library_dictionary`: LIB. `dll_definitions`, `dll_library`, `dll_exports`, `object_writer`: the library and the exports of a DLL. `import_librarian16`: IMPLIB. |
+| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. `librarian`, `librarian16`, `archive`, `library_dictionary`: LIB. `dll_definitions`, `dll_library`, `dll_exports`, `object_writer`: the library and the exports of a DLL. `link_exports`: the exports of a link and the `.exp` file. `import_librarian16`: IMPLIB. |
 | `front/cplusplus` | What only C++ has. `lookup`, `classes`, `templates`, `overloads`, `conversions`: the language. `class_layout`, `class_members`, `implicit_members`, `member_pointers`: classes. `names`, `linker_names`: decorated names. `lowering*`, `compiler_made`, `exception_tables`: C++ made plain C, so that the generators never see any. |
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
@@ -295,6 +299,8 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 - Options that are not done are errors where LINK would do them, never silence.
 - An import table's names have the numbers 1, 2, 3 beside them, where LINK writes their places in the DLL. Windows searches when the number does not fit.
+- `/VXD` writes no `.exp` file. When exports are missing no `.lib` and `.exp` are left behind.
+- `/MERGE:.bss=.data` leaves the data without a value out of the file; LINK writes zeros.
 
 ## What is missing
 

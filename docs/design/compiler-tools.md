@@ -144,11 +144,15 @@ The following options make a link look like Microsoft's LINK had made it. WinCom
 
 | Option | Bits | What it does |
 |---|---|---|
-| `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error |
-| `unusedcomdats` | both | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`). With `likelink` (16 bits) it is LINK 5.60's rule: what no object names as an external one goes |
+| `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error; the list of `impfile` has a line of its own form for each export; with `format windows vxd`, the header and the objects as LINK's `/VXD` |
+| `unusedcomdats` | both | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`). With `likelink` (16 bits) it is LINK 5.60's rule: what no object names as an external one goes. With `likelink32` a variable without a value goes too |
 | `onedefinition` | 32 | Says which module had a name first when it is defined twice |
 | `leaveoutlib='NAME'` | 32 | Does not take this library though an object asks for it |
 | `sectionflags='NAME:HEX'` | 32 | Keeps a section of the objects apart and gives it these flags |
+| `mergesection='A:B'` | 32 | Puts one section into another (LINK's `/MERGE`) |
+| `firstcomdat='SYMBOL'` | 32 | This function stands before the others; given once for each, in their order (`/ORDER`) |
+| `headercomment='TEXT'` | 32 | A text behind the table of sections (`/COMMENT`) |
+| `noobjectexports` | 32 | The exports that objects ask for are ignored (a `.exp` file says them all) |
 | `rdata` | 32 | Data that is only read gets a section of its own |
 | `likelink` | 16 | Libraries' modules in the library's order, COMMON segments whole, true lengths of segments, offsets within the module written in |
 | `upperexports` | 16 | Exported names in upper case, numbered as LINK numbers them |
