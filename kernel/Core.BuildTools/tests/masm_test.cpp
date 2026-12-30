@@ -353,6 +353,44 @@ CB_TEST("build_tools.the_assembler_for_builds_pushes_negative_numbers_as_wasm_do
 });
 
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
+// ML goes on at 0 without a word where ORG leads beyond the segment; we say what it says of data there.
+CB_TEST("build_tools.a_16_bit_segment_of_more_than_64_kb", [] {
+    const Folder folder("beyond");
+    const auto source = [](const std::string& text) { return ".386\n_TEXT segment para public use16 'CODE'\nassume cs:_TEXT\n" + text + "_TEXT ends\nend\n"; };
+    const auto as_ml = [&](const std::string& text) {
+        fs::write_text(folder.at / "m.asm", source(text));
+        return tools::assemble({"/nologo", "/c", "m.asm"}, folder.at);
+    };
+    for (const char* const text : {"org 10020h\nnop\n", "org 0FFF0h\nnop\norg $+20h\nnop\n", "org 0FFFFh\nmov al, 1\n", "db 0C000h dup (1)\ndb 0C000h dup (2)\n", "org 10000h\nnop\n"}) {
+        const tools::Run made = as_ml(text);
+        CB_CHECK_EQ(made.exit_code, 1);
+        CB_CHECK(made.out.find("error A2103: segment exceeds 64K limit : _TEXT") != std::string::npos);
+    }
+    for (const char* const text : {"org 0FFFFh\nnop\n", "org 10000h\n", "org -1\nnop\n"}) CB_CHECK_EQ(as_ml(text).exit_code, 0);
+    // For builds, as wasm: from there on the records have places of 32 bits.
+    const std::string object = assembled(folder, source("nop\norg 10020h\nl1: nop\npublic l1\nmov ax, offset l1\n")).object;
+    std::string wide;
+    for (const Record& r : records_of(object))
+        if (r.kind == 0xA1 || r.kind == 0x91) wide += std::string(r.bytes) + "|";
+    CB_CHECK_EQ(wide, std::string("\x00\x01\x02l1\x20\x00\x01\x00\x00|\x01\x20\x00\x01\x00\x90\xB8\x20\x00|", 21));
+});
+
+// (this went on for ever, with more memory at each turn)
+CB_TEST("build_tools.code_that_org_writes_over_stands_once", [] {
+    const Folder folder("over");
+    const std::string head = ".386\n_TEXT segment para public use16 'CODE'\nassume cs:_TEXT\nx1 dw 0\n", tail = "_TEXT ends\nend\n";
+    const std::string object = assembled(folder, head + "org 10h\nmov ax, offset x1\norg 11h\nnop\norg 0Fh\nmov bx, offset x1\nmov cx, offset x1\n" + tail).object;
+    CB_CHECK_EQ(code_of(object), "0000BB0000B90000");
+    std::size_t places = 0;
+    for (const Record& r : records_of(object))
+        if (r.kind == 0x9C) places += r.bytes.size();
+    CB_CHECK_EQ(places, std::size_t{8});            // two, of 4 bytes each
+    // Many instructions far from each other: the object grows with their number.
+    std::string many = head;
+    for (int i = 1; i <= 5000; ++i) many += "org " + std::to_string(32 * i) + "\nmov ax, offset x1\n";
+    CB_CHECK_EQ(code_of(assembled(folder, many + tail).object).size(), std::size_t{4 + 5000 * 6});
+});
+
 CB_TEST("build_tools.assemblers_at_the_same_time_write_what_one_alone_writes", [] {
     const Folder folder("same");
     const std::string alone = assembled(folder, SIXTEEN).object;

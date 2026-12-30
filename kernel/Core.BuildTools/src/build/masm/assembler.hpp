@@ -189,6 +189,8 @@ private:
     void publics(Cursor& c);
     void align(std::uint32_t to);
     void origin(Cursor& c);
+    // More than a segment of 16 bits holds. (In our builds it may have more, with places of 32 bits in the object, as wasm's have; 16 MB are the most.)
+    bool is_beyond(const Segment& s, std::size_t end) const { return !s.is_32 && end > (settings_.is_for_builds ? 0x1000000u : 0x10000u); }
     void libraries_seen(std::string_view name);
     const Type* data_type(std::string_view small) const;
     bool takes_language(Cursor& c, Convention& to) const;
@@ -355,6 +357,7 @@ private:
         bool is_data_place = false;                     // only says that no instructions are there
     };
     std::vector<Piece> pieces_;
+    std::vector<Piece> pieces_to_write() const;         // ... in which nothing stands twice
     std::optional<Piece> open_piece_, open_data_;       // not at their end yet
     void end_piece();
     void keep_whole(std::uint32_t from, std::uint32_t end);     // a place to be filled in stands in one piece: the piece it begins in is made longer

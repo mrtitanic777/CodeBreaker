@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
+#include <set>
 #include <utility>
 
 #include "build/masm/assembler.hpp"
@@ -75,7 +77,7 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
     if (bytes.empty()) return;
     Segment& s = here();
     const std::size_t end = std::size_t{s.at} + bytes.size();
-    if (!s.is_32 && end > 0x10000) throw Fault{2103, s.name};
+    if (is_beyond(s, end)) throw Fault{2103, s.name};
     if (s.bytes.size() < end) {
         s.bytes.resize(end);
         s.is_written.resize(end);
@@ -99,6 +101,11 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
         if (is_number) listing_->number(s.at, bytes);
         else listing_->bytes(s.at, bytes, in_instruction_);
     }
+    if (const auto from = s.is_written.begin() + s.at; std::find(from, from + static_cast<std::ptrdiff_t>(bytes.size()), true) != from + static_cast<std::ptrdiff_t>(bytes.size())) {
+        // (what is written last stands: a place the linker was to fill in there is none any more)
+        s.is_written_twice = true;
+        std::erase_if(s.fixups, [&](const Fixup& f) { return f.at < end && f.at + f.width() > s.at; });
+    }
     std::ranges::copy(bytes, s.bytes.begin() + s.at);
     std::fill_n(s.is_written.begin() + s.at, bytes.size(), true);
     std::fill_n(s.is_instruction.begin() + s.at, bytes.size(), in_instruction_);
@@ -108,6 +115,36 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
     }
     s.at = static_cast<std::uint32_t>(end);
     s.size = std::max(s.size, s.at);
+}
+
+std::vector<Assembler::Piece> Assembler::pieces_to_write() const {
+    std::vector<Piece> out;
+    std::set<const Segment*> done;
+    for (const Piece& p : pieces_) {
+        if (p.is_data_place || !p.segment->is_written_twice) {
+            out.push_back(p);
+            continue;
+        }
+        if (!done.insert(p.segment).second) continue;
+        // All of this segment at once, in the order of the places.
+        std::vector<Piece> own;
+        std::ranges::copy_if(pieces_, std::back_inserter(own), [&](const Piece& other) { return other.segment == p.segment && !other.is_data_place; });
+        std::ranges::sort(own, {}, &Piece::start);
+        std::vector<Fixup> fixups = p.segment->fixups;
+        std::ranges::sort(fixups, {}, &Fixup::at);
+        for (std::size_t i = 0; i < own.size();) {
+            std::uint32_t start = own[i].start, end = own[i].end;
+            for (++i; i < own.size() && own[i].start <= end; ++i) end = std::max(end, own[i].end);
+            while (start < end) {
+                std::uint32_t cut = std::min(end, start + kLongestPiece);
+                const auto behind = std::ranges::lower_bound(fixups, cut, {}, &Fixup::at);
+                if (behind != fixups.begin() && std::prev(behind)->at > start && std::prev(behind)->at + std::prev(behind)->width() > cut) cut = std::prev(behind)->at;
+                out.push_back({p.segment, start, cut});
+                start = cut;
+            }
+        }
+    }
+    return out;
 }
 
 void Assembler::keep_whole(std::uint32_t from, std::uint32_t end) {
@@ -134,7 +171,7 @@ void Assembler::end_data() {
 
 void Assembler::put_nothing(std::uint32_t size) {
     Segment& s = here();
-    if (!s.is_32 && std::size_t{s.at} + size > 0x10000) throw Fault{2103, s.name};
+    if (is_beyond(s, std::size_t{s.at} + size)) throw Fault{2103, s.name};
     list_place();
     s.at += size;
     s.size = std::max(s.size, s.at);
