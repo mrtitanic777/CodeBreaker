@@ -149,6 +149,21 @@ CB_TEST("source.readable.one_name_in_two_spellings", [] {
     CB_CHECK(text.find("ReleaseDC(0,hdc);") != std::string::npos);
 });
 
+// A POINT passed by value is written as its two words: they get no name, what stands before and after them does.
+CB_TEST("source.readable.a_structure_by_value_is_its_words", [] {
+    Machine m;
+    translate::l2::Made stored("m", "");
+    stored.add("sub_1", "int4 __stdcall sub_1(int4 a1,int4 a2,int4 a3)\n\n{\n  return PtInRect(a1,a2,a3);\n}\n");
+    stored.add("sub_2", "int4 __stdcall sub_2(int4 a1,int4 a2,int4 a3,int4 a4)\n\n{\n  return ChildWindowFromPointEx(a1,a2,a3,a4);\n}\n");
+    stored.add("sub_3", "int4 __stdcall sub_3(int4 a1,int4 a2,int4 a3)\n\n{\n  return ChildWindowFromPointEx(a1,a2,a3);\n}\n");
+    stored.add("sub_4", "int4 __stdcall sub_4(int4 a1,int4 a2)\n\n{\n  return ReleaseDC(0,a1,a2);\n}\n");
+    const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({}));
+    CB_CHECK(pass->function("sub_1").find("PtInRect(lprc,a2,a3)") != std::string::npos);
+    CB_CHECK(pass->function("sub_2").find("ChildWindowFromPointEx(hwnd,a2,a3,flags)") != std::string::npos);
+    CB_CHECK(pass->function("sub_3").find("ChildWindowFromPointEx(hwnd,pt,flags)") != std::string::npos);
+    CB_CHECK(pass->function("sub_4").find("ReleaseDC(0,a1,a2)") != std::string::npos);
+});
+
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
     translate::l2::Made stored("m", "");
