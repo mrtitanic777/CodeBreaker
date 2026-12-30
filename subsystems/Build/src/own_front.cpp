@@ -1,9 +1,11 @@
 // own_front.cpp -- see own_front.hpp.
 #include "build/own_front.hpp"
 
+#include <mutex>
 #include <set>
 #include <utility>
 
+#include "build/x86link/x86link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -50,18 +52,30 @@ ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& argu
     }
 }
 
+namespace {
+
+void install_assembler() {
+    auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
+        return tool_calls::run("the own assembler", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
+    };
+    tool_calls::install("CB_WASM", {{"wasm.exe", run}, {"wasm", run}});
+}
+
+}  // namespace
+
 bool wanted() {
     return toolchain::watcom::is_replaced();
 }
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
 
-void install_assembler() {
+void install_tools() {
+    static std::once_flag once;
     if (!wanted()) return;
-    auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
-        return tool_calls::run("the own assembler", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
-    };
-    tool_calls::install("CB_WASM", {{"wasm.exe", run}, {"wasm", run}});
+    std::call_once(once, [] {
+        x86link::install();
+        install_assembler();
+    });
 }
 
 std::string_view identity() { return tool_calls::calls().own_compiler; }

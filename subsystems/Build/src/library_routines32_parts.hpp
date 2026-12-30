@@ -20,4 +20,7 @@ std::vector<Routine> exception_routines();
 // Types known at run time (library_routines32_types.cpp).
 std::vector<Routine> type_routines();
 
+// The mathematics (library_routines32_math.cpp).
+std::vector<Routine> math_routines();
+
 }  // namespace cb::build::library_routines32

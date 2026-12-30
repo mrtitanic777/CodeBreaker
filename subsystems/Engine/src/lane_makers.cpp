@@ -7,6 +7,7 @@
 #include <set>
 
 #include "build/module.hpp"
+#include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "decompile/c_text.hpp"
@@ -259,6 +260,7 @@ void install_lane_makers() {
     static constexpr LaneMakers makers{KitMakers::win32, KitMakers::win16, KitMakers::win64,   KitMakers::powerpc,  KitMakers::driver,
                                        KitMakers::dos,   KitMakers::java,  KitMakers::console, KitMakers::identify, KitMakers::workers};
     set_lane_makers(makers);
+    build::own_front::install_tools();   // (the assembler and the linker the builds start by name)
 }
 
 }  // namespace cb::engine

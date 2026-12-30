@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "build/own_tools.hpp"
 #include "cb/binary.h"
 #include "cb/cb.h"
 #include "cb/emulate.h"
@@ -16,6 +17,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "toolchain/watcom.hpp"
 
 #ifndef SDK_REQUIRE
 #define SDK_REQUIRE(...)                                             \
@@ -289,4 +291,26 @@ CB_TEST("sdk.judge.errors", [] {
     CB_CHECK_EQ(cb_module_judge(text, &o, &info), CB_ERROR_CANCELLED);
     cb_cancel_free(cancel);
     cb_binary_close(text);
+});
+
+// A small DLL made here, judged with our own compiler, assembler and linker. (Run it with CB_OWN_FRONT=1; it is read once in a process.)
+CB_TEST("sdk.judge.a_library_with_the_own_front_end", [] {
+    if (!cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("runs with CB_OWN_FRONT=1");
+    if (!cb::build::own_tools::available()) throw cb::testing::Skipped("needs the build tools in the kernel");
+    namespace own = cb::build::own_tools;
+    const cb::fs::ScopedTempDir dir("sdkjudge");
+    cb::fs::write_text(dir.path() / "flat.c", "int counted = 3;\nint twice(int n) { return n * 2; }\nint count(int by) { counted += by; return counted; }\n"
+                                              "int __stdcall entry(void *module, unsigned reason, void *reserved) { return 1; }\n");
+    CB_CHECK_EQ(own::run(own::Tool::Compiler, cb::build::Processor::i386, {"/c", "/O1", "/Zl", "flat.c"}, dir.path(), {}).exit_code, 0);
+    CB_CHECK_EQ(own::run(own::Tool::Linker, cb::build::Processor::i386, {"/dll", "/entry:entry", "/export:twice", "/export:count", "/out:flat.dll", "flat.obj"}, dir.path(), {}).exit_code, 0);
+    EngSession s;
+    SDK_REQUIRE(s.status() == CB_OK);
+    cb_binary* flat = nullptr;
+    SDK_REQUIRE(cb_binary_open(cb::fs::to_text(dir.path() / "flat.dll").c_str(), &flat) == CB_OK);
+    cb_judge_info info{};
+    CB_CHECK_EQ(cb_module_judge(flat, nullptr, &info), CB_OK);
+    CB_CHECK_EQ(info.functions, std::size_t{3});
+    CB_CHECK_EQ(info.by_class[CB_VERDICT_NO_COMPILE], std::size_t{0});
+    CB_CHECK_EQ(info.by_class[CB_VERDICT_VERIFIED] + info.by_class[CB_VERDICT_WEAK], std::size_t{3});
+    cb_binary_close(flat);
 });
