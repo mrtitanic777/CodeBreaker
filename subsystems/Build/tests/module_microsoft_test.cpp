@@ -18,6 +18,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "formats/pe.hpp"
 #include "symbols/libraries/coff.hpp"
 
 namespace {
@@ -39,6 +40,39 @@ CB_TEST("build.module_microsoft.a_function_whose_c_leaves_out_its_result_is_foun
 CB_TEST("build.module_microsoft.a_function_goes_to_the_section_it_was_in", [] {
     CB_CHECK_EQ(microsoft::in_section("#include \"m.h\"\n\nint f(void)\n{\n}\n", "_INIT"), std::string("#include \"m.h\"\n#pragma code_seg(\"_INIT\")\n\nint f(void)\n{\n}\n"));
     CB_CHECK_EQ(microsoft::in_section("int f(void);\n", "_INIT"), std::string("#pragma code_seg(\"_INIT\")\nint f(void);\n"));
+});
+
+CB_TEST("build.module_microsoft.a_linked_file_has_the_rights_of_the_originals_sections", [] {
+    // a file of headers alone: its sections by name and rights, 1000h apart, and where its imports are
+    const auto file = [](const std::vector<std::pair<std::string, std::uint32_t>>& sections, std::uint32_t imports) {
+        cb::Bytes b(0x400 + 0x200 * sections.size(), 0);
+        const auto put = [&](std::size_t at, std::uint32_t v, int n) { for (int k = 0; k < n; ++k) b[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(v >> (8 * k)); };
+        put(0, 0x5A4D, 2), put(60, 0x40, 4), put(0x40, 0x4550, 4), put(0x44, 0x14C, 2), put(0x46, static_cast<std::uint32_t>(sections.size()), 2), put(0x54, 0xE0, 2), put(0x56, 0x2102, 2);
+        put(0x58, 0x10B, 2), put(0x58 + 28, 0xBFF60000, 4), put(0x58 + 32, 0x1000, 4), put(0x58 + 36, 0x200, 4);
+        put(0x58 + 56, 0x1000 * static_cast<std::uint32_t>(sections.size() + 1), 4), put(0x58 + 60, 0x400, 4), put(0x58 + 92, 16, 4), put(0x58 + 104, imports, 4), put(0x58 + 108, 0x28, 4);
+        for (std::size_t n = 0; n < sections.size(); ++n) {
+            const std::size_t row = 0x138 + 40 * n;
+            for (std::size_t k = 0; k < sections[n].first.size(); ++k) b[row + k] = static_cast<std::uint8_t>(sections[n].first[k]);
+            put(row + 8, 0x200, 4), put(row + 12, static_cast<std::uint32_t>(0x1000 * (n + 1)), 4), put(row + 16, 0x200, 4), put(row + 20, static_cast<std::uint32_t>(0x400 + 0x200 * n), 4);
+            put(row + 36, sections[n].second, 4);
+        }
+        return b;
+    };
+    const auto rights = [&](const std::vector<std::pair<std::string, std::uint32_t>>& ours, const cb::Bytes& original) {
+        std::vector<std::uint32_t> out;
+        for (const auto& s : cb::formats::pe::Image::parse(microsoft::with_rights_of(file(ours, 0), cb::formats::pe::Image::parse(original))).sections()) out.push_back(s.characteristics);
+        return out;
+    };
+    // USER32's: the imports shared and only read; the program's data stays as the build made it
+    CB_CHECK(rights({{".text", 0x60000020}, {".data", 0xC0000040}, {".idata", 0xC0000040}, {".rsrc", 0xC0000040}},
+                    file({{".text", 0x60000020}, {".data", 0xD0000040}, {".idata", 0x50000040}, {".rsrc", 0x40000040}}, 0x3000)) ==
+             std::vector<std::uint32_t>{0x60000020, 0xC0000040, 0x50000040, 0x40000040});
+    // imports the original has among its shared code, and exports of our own
+    CB_CHECK(rights({{".text", 0x60000020}, {".idata", 0xC0000040}, {".edata", 0x40000040}}, file({{".text", 0x70000020}}, 0x1010)) ==
+             std::vector<std::uint32_t>{0x70000020, 0x50000040, 0x40000040});
+    // a driver's code and data are never paged out
+    CB_CHECK(rights({{".text", 0x60000020}, {".data", 0xC0000040}, {".bss", 0xC0000080}}, file({{".text", 0x68000020}, {".data", 0xC8000040}}, 0)) ==
+             std::vector<std::uint32_t>{0x68000020, 0xC8000040, 0xC8000080});
 });
 
 CB_TEST("build.module_microsoft.a_section_of_masms_is_marked_as_code", [] {
