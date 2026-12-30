@@ -33,7 +33,7 @@ struct Symbol {
 // The names an object file gives to others. Nothing: it is no object file for these processors.
 std::optional<std::vector<Symbol>> symbols_of(const Bytes& object) {
     constexpr std::size_t kHeader = 20, kSection = 40, kSymbol = 18;
-    constexpr std::uint32_t kProcessor = 0x14C, kMayRepeat = 0x1000, kExternal = 2;
+    constexpr std::uint32_t kProcessor = 0x14C, kMayRepeat = 0x1000, kExternal = 2, kWeak = 105;
     const auto number = [&](std::size_t at, int size) {
         std::uint32_t v = 0;
         for (int i = 0; i < size; ++i) v |= static_cast<std::uint32_t>(object[at + static_cast<std::size_t>(i)]) << (8 * i);
@@ -48,7 +48,9 @@ std::optional<std::vector<Symbol>> symbols_of(const Bytes& object) {
         const std::size_t at = table + i * kSymbol;
         i += object[at + 17];       // (what follows it is more about the same symbol)
         const std::uint32_t section = number(at + 12, 2);
-        if (object[at + 16] != kExternal || (section == 0 && number(at + 8, 4) == 0)) continue;
+        // (a weak one gives its name, too: it has another to take. So are the older names in OLDNAMES.LIB.)
+        const bool is_weak = object[at + 16] == kWeak && section == 0;
+        if (!is_weak && (object[at + 16] != kExternal || (section == 0 && number(at + 8, 4) == 0))) continue;
         std::size_t from = at, end = at + 8;
         if (number(at, 4) == 0) {
             from = names + number(at + 4, 4);
@@ -57,7 +59,8 @@ std::optional<std::vector<Symbol>> symbols_of(const Bytes& object) {
         if (from > end) return std::nullopt;
         const auto start = object.begin() + static_cast<std::ptrdiff_t>(from);
         Symbol s{std::string(start, std::find(start, object.begin() + static_cast<std::ptrdiff_t>(end), 0))};
-        if (section == 0) s.kind = Symbol::Kind::Common;
+        if (is_weak) s.kind = Symbol::Kind::Defined;
+        else if (section == 0) s.kind = Symbol::Kind::Common;
         else if (section <= sections && (number(first_section + (section - 1) * kSection + 36, 4) & kMayRepeat) != 0) s.kind = Symbol::Kind::OneOfMany;
         out.push_back(std::move(s));
     }
