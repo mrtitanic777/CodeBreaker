@@ -1,6 +1,8 @@
 // The stack: the registers kept for the caller, room for what is in memory, and where everything is.
 #pragma once
 
+#include <optional>
+
 #include "build/codegen32/unit.hpp"
 
 namespace cb::build::codegen32 {
@@ -12,8 +14,8 @@ void place_operands(Unit& u);
 // ... from EBP, of a function that keeps its frame: `above` bytes below it are taken. How many are when all has its place.
 int place_from_ebp(Unit& u, int above);
 
-// Where each of the first `count` slots, or what stands for it, is when all is in its place: for a debugger. A place on a stack that has no EBP is not told:
-// it would need the records of frames without one (.debug$F), which are not made.
+// Where each of the first `count` slots, or what stands for it, is when all is in its place, and the stack of a function without EBP: for a debugger.
 std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count);
+std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u);
 
 }  // namespace cb::build::codegen32

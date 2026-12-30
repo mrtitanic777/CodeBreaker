@@ -646,6 +646,66 @@ CB_TEST("front_compile.debug_information_changes_no_code", [] {
     }
 });
 
+// .debug$F: one record for each function that has no EBP as its frame, and for each part of a __try that the library calls. (The numbers of the
+// functions whose code is Microsoft's own are those of Visual C++ 2.0.)
+CB_TEST("front_compile.frames_without_ebp_are_told", [] {
+    const char* const source =
+        "int g(int); int h(int *);\n"
+        "int one(int a) { return a + 1; }\n"
+        "int __stdcall two(int a, char b) { return g(a) + b; }\n"
+        "int __fastcall three(int a, int b, int c) { return g(a) + g(b) * c; }\n"
+        "int four(int a) { int b[3000]; h(b); return b[a]; }\n"
+        "int five(int a) { int x[4]; int i; for (i = 0; i < 4; i++) x[i] = g(a + i); return x[a & 3]; }\n"
+        "int six(int a) { __try { a = g(a); } __except (1) { a = 0; } return a; }\n"
+        "int seven(int a) { __try { a = g(a); } __finally { g(1); } return a; }\n";
+    struct Record {
+        std::size_t begin, size, locals, parameters, prolog, flags;
+        bool operator==(const Record&) const = default;
+    };
+    const auto records = [&](std::vector<std::string> switches, std::size_t* sections) {
+        switches.insert(switches.end(), {"/c", "/w", "a.c"});
+        const Bytes b = run(switches, {{"a.c", source}}, Machine::Bits32, true).written.at("a.obj");
+        const auto number = [&](std::size_t at, int size) {
+            std::size_t v = 0;
+            while (size-- > 0) v = v << 8 | b.at(at + static_cast<std::size_t>(size));
+            return v;
+        };
+        std::vector<Record> all;
+        *sections = 0;
+        for (std::size_t i = 0; i < number(2, 2); ++i) {
+            const std::size_t s = 20 + 40 * i, size = number(s + 16, 4), at = number(s + 20, 4), references = number(s + 24, 4);
+            if (std::string(b.begin() + static_cast<std::ptrdiff_t>(s), b.begin() + static_cast<std::ptrdiff_t>(s + 8)) != ".debug$F") continue;
+            ++*sections;
+            CB_CHECK_EQ(number(s + 32, 2), size / 16);
+            for (std::size_t r = 0; r * 16 < size; ++r) {
+                CB_CHECK_EQ(number(references + 10 * r, 4), r * 16);
+                CB_CHECK_EQ(number(references + 10 * r + 8, 2), 7u);       // (from where the program begins in memory)
+                const std::size_t p = at + 16 * r;
+                all.push_back({number(p, 4), number(p + 4, 4), number(p + 8, 4), number(p + 12, 2), number(p + 14, 1), number(p + 15, 1)});
+            }
+        }
+        return all;
+    };
+    std::size_t sections = 0;
+    const std::vector<Record> fast = records({"/O2"}, &sections);
+    CB_CHECK_EQ(sections, 7u);      // (each function is a common section, and its records go with it)
+    CB_CHECK_EQ(fast.size(), 7u);
+    CB_CHECK(fast.at(0) == (Record{0, 6, 0, 1, 0, 0}));
+    CB_CHECK(fast.at(1) == (Record{0, 0x17, 0, 2, 0, 0}));
+    CB_CHECK(fast.at(2) == (Record{0, 0x24, 0, 1, 2, 2}));
+    CB_CHECK(fast.at(3) == (Record{0, 0x29, 3000, 1, 10, 0}));
+    CB_CHECK(fast.at(4) == (Record{0, 0x2E, 4, 1, 5, 2}));
+    for (const std::size_t part : {5, 6}) CB_CHECK(fast.at(part).begin > 0 && fast.at(part).size > 0 && fast.at(part).flags == 8);
+    // One section for all without /Gy, and a function's size with what fills it up.
+    const std::vector<Record> together = records({"/Ox"}, &sections);
+    CB_CHECK_EQ(sections, 1u);
+    CB_CHECK_EQ(together.size(), 7u);
+    CB_CHECK(together.at(0) == (Record{0, 0x10, 0, 1, 0, 0}));
+    // With EBP there are only the parts of __try.
+    CB_CHECK_EQ(records({"/Od"}, &sections).size(), 2u);
+    CB_CHECK_EQ(records({"/O2", "/Oy-"}, &sections).size(), 2u);
+});
+
 // (measured with Visual C++ 1.10, 2.0, 2.1 and 4.0)
 CB_TEST("front_compile.version_of_visual_c", [] {
     const auto said = [](std::vector<std::string> switches, const char* text) {

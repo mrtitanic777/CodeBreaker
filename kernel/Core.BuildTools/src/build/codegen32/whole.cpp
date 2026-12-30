@@ -94,6 +94,7 @@ public:
                 if (has_exceptions()) out = with_places(around(std::move(*code), behind_handler), steps);
                 else out.code = encode(*code, labels_, !f_.favour_size);
                 for (const int r : rooms_of_locals_) out.code.homes.push_back(homes_[static_cast<std::size_t>(r)]);
+                out.code.no_frame = no_frame_;
                 for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
                 out.body = out.code.body;
                 out.end = std::max(out.code.body, out.code.end);
@@ -115,12 +116,21 @@ public:
         if (f_.shortest) jump_to_last_calls(code, &Ins::pushed);
         if (!framed_) from_esp(code);
         std::vector<std::uint32_t> at;
-        Result out = with_places(code, steps, &at);
+        Result out = with_places(std::move(code), steps, &at);
         for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
         if (!has_lines)
             for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
         out.body = at[static_cast<std::size_t>(body)];
         out.end = at[static_cast<std::size_t>(exit_)];
+        out.code.body = out.body;
+        if (!framed_ && !f_.naked) {
+            // (from the return address: the caller's EBP is not between it and the locals)
+            for (const int o : offsets_) out.code.homes.push_back({MachineCode::Home::Kind::Frame, o > 0 ? o - 4 : o});
+            MachineCode::NoFrame stack{.room = size_, .saved = static_cast<int>(saved_.size())};
+            for (const FramedCode::Place& p : rooms_)
+                if (p.parameter) stack.parameters = std::max(stack.parameters, p.at - 8 + ((p.size + 3) & ~3));
+            out.code.no_frame = stack;
+        }
         return out;
     }
 
@@ -135,15 +145,27 @@ private:
     bool has_exceptions() const { return f_.cpp_frame || !f_.scopes.empty(); }
 
     // The code's bytes, and where the library finds what it is told of.
-    Result with_places(const std::vector<Ins>& code, std::string* steps, std::vector<std::uint32_t>* places = nullptr) {
+    Result with_places(std::vector<Ins> code, std::string* steps, std::vector<std::uint32_t>* places = nullptr) {
         if (steps != nullptr) *steps += "-- whole\n" + text_of(code);
+        std::vector<int> behind;        // of each __finally: a label behind its body
+        for (const int handler : handlers_) {
+            behind.push_back(labels_++);
+            auto i = std::ranges::find_if(code, [&](const Ins& x) { return x.op == Mop::Label && x.label == handler; });
+            while (i != code.end() && i->op != Mop::ReturnPart && !(i->op == Mop::JumpAway && i + 1 != code.end() && (i + 1)->op == Mop::Nothing)) ++i;
+            if (i == code.end()) continue;
+            Ins here;
+            here.op = Mop::Label;
+            here.label = behind.back();
+            code.insert(i + 1, std::move(here));
+        }
         std::vector<std::uint32_t> at;
         Result out;
         out.code = encode(code, labels_, !f_.favour_size, &at);
         if (framed_) out.places = offsets_;
         for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
             const Scope& s = f_.scopes[i];
-            out.scopes.push_back({s.parent, s.is_finally ? 0 : at[static_cast<std::size_t>(filters_[i])], at[static_cast<std::size_t>(handlers_[i])], s.is_finally});
+            const auto place = [&](const std::vector<int>& labels) { return at[static_cast<std::size_t>(labels[i])]; };
+            out.scopes.push_back({s.parent, s.is_finally ? 0 : place(filters_), place(handlers_), s.is_finally ? at[static_cast<std::size_t>(behind[i])] : place(handlers_), s.is_finally});
         }
         for (const int l : cleanups_) out.cleanups.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
         for (const int l : catches_) out.catches.push_back(l < 0 ? 0 : at[static_cast<std::size_t>(l)]);
@@ -219,6 +241,7 @@ private:
         if (code) {
             labels_ = made.labels;
             homes_ = std::move(made.homes);
+            no_frame_ = made.no_frame;
         }
         if (code && has_exceptions()) {
             size_ = made.size;
@@ -2613,6 +2636,7 @@ private:
     const KeptFloats* keeping_ = nullptr;           // ... the one that it is in
     std::vector<std::pair<int, int>> ways_out_;     // ... a label outside, and where what is kept is stored for it
     int size_ = 0;                     // of the frame
+    std::optional<MachineCode::NoFrame> no_frame_;     // ... and its stack
     std::vector<MachineCode::Home> homes_;      // of the rooms, when the code went by way of shorten.hpp
     std::vector<int> offsets_;         // of each local from EBP
     std::vector<FramedCode::Place> rooms_;      // everything that has a place in the frame
