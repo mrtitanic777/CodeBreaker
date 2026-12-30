@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "../link/small_objects.hpp"
 #include "build/front/link_command.hpp"
 #include "build/own_compiler.hpp"
 #include "build/rc/compiler.hpp"
@@ -430,12 +431,32 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     f.write("a.c", "int main(void) { return 0; }\n");
     CB_CHECK_EQ(compile_c(Bits::Sixteen, {"/c", "/nologo", "a.c"}, f.path).exit_code, 0);
     const auto said = [&](const std::string& options) { return link_c(Bits::Sixteen, {"/NOLOGO", options, "/NOD", "a,a.exe,nul,;"}, f.path).out; };
-    CB_CHECK(said("/EXEPACK").find("LINK : warning: /EXEPACK : not done by this linker: the program is not packed\n") != std::string::npos);
+    CB_CHECK(said("/LINE").find("LINK : warning: /LINE : not done by this linker: the map has no line numbers\n") != std::string::npos);
     CB_CHECK(said("/CO").find("not done") == std::string::npos);
     CB_CHECK(said("/BATCH").find("not done") == std::string::npos);
     CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
     // (a .res is an object file to it)
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
+});
+
+// (what a packed program is made of: exe_packing_test.cpp)
+CB_TEST("front_link.a_program_is_packed", [] {
+    const Folder f("packed");
+    const auto linked = [&](std::size_t zeros, std::string_view options) {
+        small_objects::Object o("a");
+        cb::Bytes code{0xB8, 0, 0x4C, 0xCD, 0x21};
+        code.resize(code.size() + zeros);
+        const int s = o.code("C", code);
+        o.segment("STACK", "STACK", 0x100, small_objects::Object::kStack);
+        const cb::Bytes object = o.done(s);
+        f.write("a.obj", std::string(object.begin(), object.end()));
+        return link_c(Bits::Sixteen, {"/NOLOGO", std::string(options), "a,a.exe,nul,;"}, f.path);
+    };
+    CB_CHECK_EQ(linked(800, "/E").out, "");
+    CB_CHECK_EQ(f.read("a.exe").substr(512 + 16 + 14, 2), "RB");
+    const auto small = linked(20, "/EXEPACK");
+    CB_CHECK_EQ(small.out, "LINK : fatal error L4050: file not suitable for /EXEPACK; relink without\n");
+    CB_CHECK_EQ(small.exit_code, 2);
 });
 
 // (measured with 1.52c: it makes far what it stands directly before)
