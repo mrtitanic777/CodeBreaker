@@ -34,6 +34,11 @@ std::string as_c_text(std::string_view path) {
 
 constexpr std::array kMonths{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
+// What stands behind a directive that is complete.
+void unexpected_rest(Unit& unit, Position at, std::string_view directive) {
+    unit.diagnostics.warning(at, 4067, 1, unit.target.version >= 1000 ? "unexpected tokens following pragma directive - expected a newline" : std::format("unexpected characters following '{}' directive - newline expected", directive));
+}
+
 // The value of #if. Numbers have 32 bits in 16-bit code, or 64 when one is written so; in 32-bit code all have 64. (Measured with 1.52c and 2.0.)
 class Condition {
 public:
@@ -43,7 +48,7 @@ public:
         const Value v = conditional();
         if (!failed_ && at_ != tokens_.size()) {
             if (tokens_[at_].is(Mark::RightParenthesis)) unit_.diagnostics.fatal(start_, 1012, "unmatched parenthesis : missing '('");
-            unit_.diagnostics.warning(start_, 4067, 1, "unexpected characters following '#if/#elif' directive - newline expected");
+            unexpected_rest(unit_, start_, "#if/#elif");
         }
         return !failed_ && v.bits != 0;
     }
@@ -184,7 +189,10 @@ private:
         }
         if (at_ >= tokens_.size()) return fail();
         const Token& t = tokens_[at_++];
-        if (t.kind == TokenKind::Name) return {};       // (what is no macro is 0)
+        if (t.kind == TokenKind::Name) {        // (what is no macro is 0; the parenthesis of what looks like one is said a second time)
+            if (at_ < tokens_.size() && tokens_[at_].is(Mark::LeftParenthesis)) unexpected_rest(unit_, start_, "#if/#elif");
+            return {};
+        }
         if (t.kind == TokenKind::Character) return fitted(static_cast<std::uint64_t>(value_of(unit_, read_characters(unit_, *t.text, t.at), t.at)), false, has_64_bits());
         if (t.kind != TokenKind::Number) return fail();
         const Number n = read_number(unit_, *t.text, t.at);
@@ -470,7 +478,7 @@ std::optional<std::vector<std::vector<Token>>> Preprocessor::arguments(const Tok
     }
     if (macro.parameters.empty() && out.size() == 1 && out[0].empty()) out.clear();
     if (out.size() > macro.parameters.size()) unit_.diagnostics.warning(name.at, 4002, 1, "too many actual parameters for macro '" + *name.text + "'");
-    if (out.size() < macro.parameters.size()) unit_.diagnostics.warning(name.at, 4003, 1, "not enough actual parameters for macro '" + *name.text + "'");
+    if (out.size() < macro.parameters.size() || (out.size() == 1 && out[0].empty())) unit_.diagnostics.warning(name.at, 4003, 1, "not enough actual parameters for macro '" + *name.text + "'");
     out.resize(macro.parameters.size());
     return out;
 }
@@ -585,8 +593,10 @@ void Preprocessor::directive(Position at) {
     if (word == "if" || word == "ifdef" || word == "ifndef" || word == "elif" || word == "else" || word == "endif") return conditional(word, at);
     if (word == "undef") {
         const std::vector<Token> rest = line();
-        if (rest.empty() || rest[0].kind != TokenKind::Name) return unit_.diagnostics.error(at, 2007, "#undef syntax");
-        macros_.erase(rest[0].text);
+        const bool has_name = !rest.empty() && rest[0].kind == TokenKind::Name;
+        if (has_name) macros_.erase(rest[0].text);
+        else unit_.diagnostics.warning(at, 4006, 1, "#undef expected an identifier");
+        if (rest.size() > (has_name ? 1u : 0u)) unexpected_rest(unit_, at, "#undef");
         return;
     }
     if (word == "error") return unit_.diagnostics.error(at, 2189, "#error :  " + source.rest_of_line());      // (1.52c to 4.0 read on)
@@ -613,6 +623,12 @@ void Preprocessor::define_directive(Position at) {
     }
     macro->body.assign(tokens.begin() + static_cast<std::ptrdiff_t>(i), tokens.end());
     if (!macro->body.empty()) macro->body.front().space_before = false;
+    if (!macro->body.empty() && macro->body.front().is(Mark::HashHash)) return unit_.diagnostics.error(at, 2160, "'##' cannot occur at the beginning of a macro definition");
+    if (!macro->body.empty() && macro->body.back().is(Mark::HashHash)) return unit_.diagnostics.error(at, 2161, "'##' cannot occur at the end of a macro definition");
+    if (macro->takes_arguments)
+        for (std::size_t k = 0; k < macro->body.size(); ++k)
+            if (macro->body[k].is(Mark::Hash) && (k + 1 == macro->body.size() || std::ranges::find(macro->parameters, macro->body[k + 1].text) == macro->parameters.end()))
+                return unit_.diagnostics.error(at, 2162, "expected macro formal parameter");
     const auto known = macros_.find(name);
     if (known != macros_.end()) {
         const Macro& old = *known->second;
@@ -633,6 +649,7 @@ void Preprocessor::include_directive(Position at) {
 
     std::string name;
     bool is_quoted = false;
+    if (!tokens.empty() && tokens.size() > 1 && (tokens[0].kind == TokenKind::Header || tokens[0].kind == TokenKind::Text)) unexpected_rest(unit_, at, "#include");
     if (!tokens.empty() && tokens[0].kind == TokenKind::Header) {
         name = tokens[0].text->substr(1, tokens[0].text->size() - 2);
     } else if (!tokens.empty() && tokens[0].kind == TokenKind::Text) {
@@ -664,6 +681,7 @@ void Preprocessor::line_directive(std::vector<Token> tokens, Position at) {
     if (tokens.size() > 1) {
         if (tokens[1].kind != TokenKind::Text) return unit_.diagnostics.error(at, 2130, "#line expected a string containing the filename");
         file = unit_.files.add(read_characters(unit_, *tokens[1].text, at).bytes);
+        if (tokens.size() > 2) unexpected_rest(unit_, at, "#line");
     }
     open_.back().source->rename(static_cast<std::uint32_t>(n.integer), file);
 }
@@ -778,6 +796,7 @@ void Preprocessor::conditional(std::string_view name, Position at) {
         } else {
             if (tokens.empty() || tokens[0].kind != TokenKind::Name) unit_.diagnostics.fatal(at, 1016, "#if[n]def expected an identifier");
             on = macros_.contains(tokens[0].text) == (name == "ifdef");
+            if (tokens.size() > 1) unexpected_rest(unit_, at, "#" + std::string(name));
         }
         groups_.push_back({at, on, on, true, false});
     } else {

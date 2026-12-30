@@ -1,6 +1,7 @@
 #include "build/front/literals.hpp"
 
 #include <charconv>
+#include <format>
 #include <string>
 
 namespace cb::build::front {
@@ -78,7 +79,7 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
     bool too_big = false;
     for (; i < text.size() && digit(text[i]) < static_cast<int>(base == 16 ? 16 : 10); ++i) {
         const auto d = static_cast<unsigned>(digit(text[i]));
-        if (d >= base) return wrong(unit, at, 2020, std::string("bad octal number '") + text[i] + "'");
+        if (d >= base) return wrong(unit, at, 2041, std::format("illegal digit '{}' for base '8'", text[i]));
         too_big = too_big || value > (UINT64_MAX - d) / base;
         value = value * base + d;
     }

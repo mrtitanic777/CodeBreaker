@@ -189,13 +189,61 @@ CB_TEST("front_warnings.pragma_warning_holds_from_its_line_on", [] {
     // A level of its own, a short number, and what is wrong with the line itself.
     CB_CHECK_EQ(numbers({900, Language::C, 3}, "#pragma warning(3:100)\nint a(int x) { return 1; }\n"),
                 std::string("4100(2)"));
-    CB_CHECK_EQ(numbers(kC20, "#pragma warning(disable:4900)\n#pragma warning(never:4100)\n#pragma warning(push)\n"),
+    CB_CHECK_EQ(numbers(kC20, "#pragma warning(disable:4900)\n#pragma warning(never:4100)\n#pragma warning(push)\nint z;\n"),
                 std::string("4616(1) 4615(2) 4612(3)"));
-    CB_CHECK_EQ(numbers(kC40, "#pragma warning(disable:4900)\n#pragma warning(disable:5000)\n"), std::string("4616(2)"));
-    CB_CHECK_EQ(numbers(kC16, "#pragma warning(disable:99999)\n"), std::string("4617(1)"));
+    CB_CHECK_EQ(numbers(kC40, "#pragma warning(disable:4900)\n#pragma warning(disable:5000)\nint z;\n"), std::string("4616(2)"));
+    CB_CHECK_EQ(numbers(kC16, "#pragma warning(disable:99999)\nint z;\n"), std::string("4617(1)"));
 });
 
 CB_TEST("front_warnings.those_of_the_preprocessor_come_in_the_order_of_the_file", [] {
     CB_CHECK_EQ(numbers(kC20, "int a(int x) { return 1; }\n#pragma warning(disable:4900)\nint b(int x) { return 1; }\n"),
                 std::string("4100(1) 4616(2) 4100(3)"));
+});
+
+CB_TEST("front_warnings.the_end_of_a_function", [] {
+    const std::string text = "void t(void) { int a; int b = 1; extern int e; static int s; { int c; } l: ; }\n"
+                             "int w(void) { return; }\n"
+                             "z() { }\n"
+                             "int m(int n) { if (n) return 1; }\n";
+    CB_CHECK_EQ(numbers(kC16, text), std::string("4102(1) 4101(1) 4101(1) 4033(2) 4035(2) 4035(3)"));
+    CB_CHECK_EQ(numbers(kC20, text), std::string("4102(1) 4101(1) 4101(1) 4033(2) 4035(3)"));
+    CB_CHECK(says(kC20, text, "'l' : unreferenced label"));
+    CB_CHECK(says(kC20, text, "'c' : unreferenced local variable"));
+    CB_CHECK(says(kC20, text, "'w' must return a value"));
+    CB_CHECK(says(kC20, text, "'z' : no return value"));
+    // Its size alone is no use of a variable; a value given to it is one.
+    CB_CHECK_EQ(numbers(kC20, "int c(void) { int x; return sizeof(x); }\nint a(void) { int x; x = 1; return 2; }\n"), std::string("4101(1)"));
+});
+
+CB_TEST("front_warnings.declarations_that_declare_nothing", [] {
+    const std::string text = "int;\nstruct { int a; };\nstruct s { int a; };\nenum { A };\nconst int k;\nchar *const p;\nextern const int e;\nint f(a) int a; { return a; }\n";
+    CB_CHECK_EQ(numbers(kC16, text), std::string("4091(1) 4094(2) 4132(5) 4132(6) 4131(8)"));
+    CB_CHECK_EQ(numbers(kC20, text), std::string("4094(2) 4132(5) 4132(6) 4131(8)"));
+    CB_CHECK(says(kC16, text, "no symbols were declared"));
+    CB_CHECK(says(kC16, text, "untagged 'struct' declared no symbols"));
+    CB_CHECK(says(kC16, text, "'k' : const object should be initialized"));
+    CB_CHECK_EQ(numbers(kC16, "\n"), std::string("4206(2)"));
+    CB_CHECK_EQ(numbers(kC20, "\n"), std::string("4206(0)"));
+    CB_CHECK_EQ(numbers(kC40, "\n"), std::string());
+});
+
+CB_TEST("front_warnings.pointers_and_calls_in_c", [] {
+    const std::string with = "int i; char *p; int *q; const char *cp; long l; int f1(int); int none(void); int (*fp)(void);\nvoid t(void) {\n";
+    CB_CHECK_EQ(numbers(kC16, with + "p = i;\np = q;\np = cp;\nf1(1, 2);\nnone(1);\nf1(p);\n}\n"),
+                std::string("4047(3) 4049(4) 4090(5) 4020(6) 4087(7) 4047(8) 4024(8)"));
+    CB_CHECK_EQ(numbers(kC20, with + "p = i;\np = q;\np = cp;\nf1(1, 2);\nnone(1);\nf1(p);\n}\n"),
+                std::string("4047(3) 4133(4) 4090(5) 4020(6) 4087(7) 4047(8) 4024(8)"));
+    CB_CHECK_EQ(numbers(kC40, with + "none(1);\n}\n"), std::string("4087(3)"));
+    CB_CHECK(says(kC20, with + "p = q;\n}\n", "'=' : incompatible types - from 'int *' to 'char *'"));
+    CB_CHECK(says(kC20, with + "f1(1, 2);\n}\n", "'f1' : too many actual parameters"));
+});
+
+CB_TEST("front_warnings.how_pragmas_and_directives_are_written", [] {
+    CB_CHECK_EQ(numbers(kC16, "#pragma pack(pop)\n#pragma pack(push, 4)\n#pragma pack 2\n#pragma pack(2\n#pragma check_stack on\n#pragma function\n#pragma function(\n"
+                              "#pragma optimize(\"g\", maybe)\n#pragma comment(foo)\n#pragma code_seg\n#pragma linesize(3)\nint z;\n"),
+                std::string("4109(1) 4109(2) 4095(2) 4083(3) 4095(4) 4077(5) 4083(6) 4082(7) 4085(8) 4109(9) 4612(10) 4108(11)"));
+    CB_CHECK_EQ(numbers(kC20, "#pragma pack(pop)\n#pragma linesize(3)\nint z;\n"), std::string("4161(1) 4068(2)"));
+    CB_CHECK_EQ(numbers(kC20, "#ifndef X y\n#endif\n#define ONE(a) a\n#undef ONE junk\n#if 1 2\n#endif\nint z;\n"), std::string("4067(1) 4067(4) 4067(5)"));
+    CB_CHECK(says(kC20, "#ifndef X y\n#endif\n", "unexpected characters following '#ifndef' directive - newline expected"));
+    CB_CHECK(says(kC40, "#ifndef X y\n#endif\n", "unexpected tokens following pragma directive - expected a newline"));
 });
