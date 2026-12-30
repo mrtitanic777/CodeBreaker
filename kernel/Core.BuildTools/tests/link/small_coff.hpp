@@ -67,6 +67,14 @@ public:
         symbols_.insert(symbols_.end(), {storage, more});
         return symbol_count_++;
     }
+    // `name` is another name for `other`, in all modules.
+    void second_name(std::string_view name, std::string_view other) {
+        constexpr std::uint8_t kWeak = 105;
+        constexpr std::uint32_t kAlias = 3;
+        const std::uint32_t target = symbol(other, 0, 0);
+        symbol(name, 0, 0, kWeak, 1);
+        more(target, kAlias);
+    }
     // The source file that what follows comes from.
     void file(std::string_view name) {
         symbol(".file", kDebugging, 0, 103, 1);
@@ -175,5 +183,36 @@ private:
     std::uint32_t symbol_count_ = 0;
     Bytes symbols_, texts_;
 };
+
+struct ArchiveMember {
+    std::string defines;                    // what the archive's index says of it
+    Bytes object;
+};
+inline Bytes archive(const std::vector<ArchiveMember>& members) {
+    const auto head = [](std::string_view name, std::size_t size) { return cb::to_bytes(std::format("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", name, 0, "", "", 0, size)); };
+    const auto put_big = [](Bytes& out, std::size_t v) {
+        for (const int shift : {24, 16, 8, 0}) out.push_back(static_cast<std::uint8_t>(v >> shift));
+    };
+    Bytes names, bodies;
+    for (const ArchiveMember& m : members) {
+        cb::append(names, cb::as_bytes(m.defines));
+        names.push_back(0);
+    }
+    const std::size_t index = 4 + 4 * members.size() + names.size();
+    const std::size_t first = 8 + 60 + index + index % 2;
+    Bytes out = cb::to_bytes("!<arch>\n");
+    cb::append(out, head("/", index));
+    put_big(out, members.size());
+    for (const ArchiveMember& m : members) {
+        put_big(out, first + bodies.size());
+        cb::append(bodies, head("m.obj/", m.object.size()));
+        cb::append(bodies, m.object);
+        if (m.object.size() % 2 != 0) bodies.push_back('\n');
+    }
+    cb::append(out, names);
+    if (index % 2 != 0) out.push_back('\n');
+    cb::append(out, bodies);
+    return out;
+}
 
 }  // namespace small_objects

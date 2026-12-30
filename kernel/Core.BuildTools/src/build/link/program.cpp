@@ -15,7 +15,7 @@ namespace cb::build::linking {
 namespace {
 
 constexpr int kRedefined = 1027, kNoClass = 1047, kNoSegment = 1046;    // warnings
-constexpr std::string_view kDataGroup = "DGROUP", kAddressOfImport = "__imp_";
+constexpr std::string_view kDataGroup = "DGROUP";
 
 std::string upper(std::string_view s) {
     std::string out(s);
@@ -45,7 +45,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
@@ -53,7 +53,10 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
-    if (is_flat()) make_imports();
+    if (is_flat()) {
+        make_imports();
+        make_own_addresses();
+    }
     combine();
     put_in_order();
     load();
@@ -100,12 +103,13 @@ void Program::link_sections(Libraries& libraries) {
     for (const PlannedExport& e : plan_.exports)
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
     libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
     take_stand_ins();
     doubles_ = left_out_;
+    make_own_addresses();
     make_common_section();
     if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
     if (plan_.has_code_view) make_debug_directory();
@@ -116,7 +120,16 @@ std::string Program::key(const std::string& name) const { return plan_.is_case_e
 
 const Symbol* Program::symbol(const std::string& name) const {
     std::string mine = key(name);
-    for (auto other = aliases_.find(mine); other != aliases_.end() && !symbols_.contains(mine); other = aliases_.find(mine)) mine = key(other->second);
+    // (who asked before the alias was known has left the symbol there, without a place)
+    const auto is_there = [&] {
+        const auto at = symbols_.find(mine);
+        return at != symbols_.end() && !at->second.is_missing();
+    };
+    for (std::size_t steps = 0; steps <= aliases_.size() && !is_there(); ++steps) {     // (they may lead round in a circle)
+        const auto other = aliases_.find(mine);
+        if (other == aliases_.end()) break;
+        mine = key(other->second);
+    }
     const auto at = symbols_.find(mine);
     return at == symbols_.end() ? nullptr : &at->second;
 }
@@ -238,7 +251,7 @@ void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
         if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
-            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
@@ -270,7 +283,7 @@ bool Program::take_by_name(Libraries& libraries) {
         if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
         for (std::size_t l = 0; l < libraries.all().size(); ++l) {
             const auto at = module_with(s.name, libraries.all()[l]);
-            if (!at) continue;
+            if (!at || !taken_.emplace(l, *at).second) continue;
             bring(libraries.all()[l].module(*at), l, libraries);
             has_taken = true;
             break;
@@ -342,7 +355,7 @@ void Program::take_stand_ins() {
 // What stands apart and no module names as an external goes, whoever refers to it: LINK 5.60's rule.
 void Program::leave_out_unused() {
     for (const auto& [key, s] : symbols_)
-        if (s.place && s.place->segment && modules_[s.place->module].segments[*s.place->segment].apart && s.users.empty() && !s.is_wanted) left_out_.emplace(s.place->module, *s.place->segment);
+        if (s.place && s.place->segment && modules_[s.place->module].segments[*s.place->segment].apart && s.users.empty() && !s.is_wanted && !is_imported_from_itself(s)) left_out_.emplace(s.place->module, *s.place->segment);
     for (std::size_t m = 0; m < modules_.size(); ++m)
         for (const PublicName& p : modules_[m].publics) {
             if (!p.is_local || !p.segment || !modules_[m].segments[*p.segment].apart) continue;
@@ -410,27 +423,6 @@ void Program::make_commons() {
         own.segments.push_back(std::move(near_data));
     }
     modules_.push_back(std::move(own));
-    externals_.emplace_back();
-}
-
-// The functions of DLLs get their places in a module of our own: the jump to it, and for __imp_NAME the place with its address.
-void Program::make_imports() {
-    std::vector<const ImportedName*> all;
-    const auto take = [&](const std::vector<ImportedName>& some) {
-        for (const ImportedName& i : some)
-            if (const Symbol* const s = symbol(i.name); s != nullptr && s->import == &i) all.push_back(&i);
-    };
-    take(plan_.imports);
-    for (const ObjectModule& m : modules_) take(m.imports);
-    if (all.empty()) return;
-    ImportModule made = import_module(all);
-    imports_ = modules_.size();
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        symbols_.at(key(all[i]->name)).place = Symbol::Place{*imports_, ImportModule::kJumps, made.jumps[i]};
-        const auto address = symbols_.find(key(std::string(kAddressOfImport) + all[i]->name));
-        if (address != symbols_.end() && address->second.is_missing()) address->second.place = Symbol::Place{*imports_, ImportModule::kTables, made.addresses[i]};
-    }
-    modules_.push_back(std::move(made.module));
     externals_.emplace_back();
 }
 

@@ -16,6 +16,8 @@ namespace cb::build::linking {
 
 // A library's name as two of them are compared: without its folder and .lib, in small letters.
 std::string plain_library_name(std::string_view path);
+// The file that is meant: with .lib, if the name has no ending.
+std::string library_file_name(const std::string& name);
 
 class Library {
 public:

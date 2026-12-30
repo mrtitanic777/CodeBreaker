@@ -5,6 +5,7 @@
 #include "base/part.hpp"
 #include "build/boot_image.hpp"
 #include "build/disc_image.hpp"
+#include "build/own_tools.hpp"
 #include "build/period16.hpp"
 #include "build/resources.hpp"
 #include "build/source_score.hpp"
@@ -24,7 +25,7 @@ namespace {
 
 constexpr CommandDoc kDocs[] = {
     {"build16", "build16 <source folder>", "a 16-bit DLL built with Microsoft C 6 and LINK 5.60, compared by segment"},
-    {"flat-thunk", "flat-thunk <module> [--recover DIR] [--build DIR] [--ow-build DIR]", "a 32-to-16-bit thunk DLL (lz32 and its kind): its source recovered, built with the thunk compiler, ML, CL and LINK, and compared"},
+    {"flat-thunk", "flat-thunk <module> [--recover DIR] [--build DIR] [--own-build DIR]", "a 32-to-16-bit thunk DLL (lz32 and its kind): its source recovered, built with the thunk compiler, ML, CL and LINK, and compared"},
     {"boot-image", "boot-image WIN100.BIN OUTDIR [MODULE ...]", "a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of the original's"},
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},
     {"resources", "resources <module> [--out DIR]", "a module's resources as .rc and files, compiled and compared"},
@@ -44,10 +45,15 @@ cli::Command flat_thunk(const Surroundings& around) {
     }
     if (!reference.empty()) services.locations.reference_roots.push_back(reference);
     services.locations.period_compiler = around.config.path("period_compiler").value_or(std::filesystem::path{});
-    services.locations.openwatcom = open_watcom(around);
+    if (build::own_tools::available())
+        services.locations.own_tools = [](build::flat_thunk::OwnTool tool, const std::vector<std::string>& arguments, const std::filesystem::path& folder) {
+            const auto which = tool == build::flat_thunk::OwnTool::Compiler ? build::own_tools::Tool::Compiler : build::own_tools::Tool::Linker;
+            const build::ToolOutcome made = build::own_tools::run(which, build::Processor::i386, arguments, folder, {});
+            return build::flat_thunk::ToolAnswer{made.exit_code, made.out + made.err};
+        };
     services.retail = around.retail();
-    services.sdk = [root = services.locations.openwatcom.root(), reference, checkout = around.config.checkout_root()] {
-        const auto folders = symbols::prototypes::HeaderFolders::standard(root, reference, checkout);
+    services.sdk = [reference, checkout = around.config.checkout_root()] {
+        const auto folders = symbols::prototypes::HeaderFolders::standard(reference, checkout);
         return build::flat_thunk::sdk_prototypes(symbols::prototypes::PrototypeTable(symbols::prototypes::read_headers(folders)));
     };
     return build::flat_thunk::command(std::move(services));

@@ -159,6 +159,8 @@ private:
     void find_asked_sections();
     void place_parts(CombinedSegment& segment, std::uint32_t begin);
     void make_imports();
+    bool is_imported_from_itself(const Symbol& s) const;
+    void make_own_addresses();
     void combine();
     void combine(std::size_t module, std::size_t segment);
     bool has_dos_order() const;
@@ -171,7 +173,7 @@ private:
     Say say_;
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
-    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what take_wave() has brought
+    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what has been brought; nothing is twice
     std::vector<Symbol*> asked_in_turn_;                // each symbol once, in the order in which they were asked for
     std::vector<std::size_t> source_;                   // of each module: 0 for the objects given, else the number of the library from 1 on
     std::map<std::string, std::string> aliases_;        // by key(): the other name
