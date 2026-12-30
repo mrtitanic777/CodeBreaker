@@ -91,7 +91,7 @@ private:
         const bool has_bytes = begin != 0 && (flags & kNoData) == 0;
         if (has_bytes && (begin > file_.size() || size > file_.size() - begin)) damaged();
         if ((flags & kForLinker) != 0) {
-            if (name == ".drectve") read_words_for_linker(as_text(file_.subspan(begin, size)), module_);
+            if (name == ".drectve" && has_bytes) read_words_for_linker(as_text(file_.subspan(begin, size)), module_);
             place_of_.emplace_back();
             return;
         }
@@ -229,8 +229,8 @@ private:
             const std::uint32_t kind = number(r + 8, 2), record = number(r + 4, 4);
             if (kind == relocation::kAbsolute) continue;
             if (kind != relocation::kSection32 && kind != relocation::kSectionNumber && kind != relocation::kDir32NoBase) throw Fault(fault::kBadObject, std::format("{}: a relocation of the kind {:X}h is not known in what is for debuggers", module_.called(), kind));
-            DebugPart::Place p{.what = kind == relocation::kSection32 ? What::Offset : kind == relocation::kSectionNumber ? What::Section : What::FromBase, .offset = number(r, 4) - base};
-            if (record >= symbol_count_ || part.bytes.size() < 4 || p.offset > part.bytes.size() - (p.what == What::Section ? 2 : 4)) damaged();
+            DebugPart::Place p{.what = kind == relocation::kSection32 ? What::Offset : kind == relocation::kSectionNumber ? What::Section : What::FromBase, .offset = number(r, 4) - base, .size = static_cast<std::uint8_t>(kind == relocation::kSectionNumber ? 2 : 4)};
+            if (record >= symbol_count_ || part.bytes.size() < 4 || p.offset > part.bytes.size() - p.size) damaged();
             const SymbolRecord to = symbol(record);
             if (const auto segment = segment_of(to); segment && !is_for_others(to)) {
                 p.segment = *segment;
@@ -260,14 +260,16 @@ private:
         constexpr std::uint32_t kSameLine = 0x7FFF;                     // (as that where the function begins; 0 has another meaning)
         const std::uint32_t size = number(symbols_ + (first + 1) * kSymbolSize + 4, 4), base = number(section + 12, 4);
         std::size_t at = number(symbols_ + (first + 1) * kSymbolSize + 8, 4);
-        const std::size_t end = number(section + 28, 4) + number(section + 34, 2) * kLineSize, segment = *segment_of(function);
-        if (at >= end || end > file_.size()) return first;
+        const std::size_t begin = number(section + 28, 4), end = begin + number(section + 34, 2) * kLineSize, segment = *segment_of(function);
+        const std::uint32_t most = module_.segments[segment].size;
+        if (at < begin || at >= end || end > file_.size() || function.value > most || size > most - function.value) return first;       // (they are not lines of it)
         std::uint32_t line = 0;
         std::vector<LineRun> runs;
         const auto take = [&](std::size_t count) {
             for (; count != 0 && at + kLineSize <= end; --count, at += kLineSize) {
                 const std::uint32_t behind = number(at + 4, 2);
                 if (behind == 0 && !runs.empty()) return;               // (the next function)
+                if (behind != 0 && number(at, 4) - base > most) damaged();
                 if (runs.empty() || runs.back().file != file) runs.push_back({.file = file, .segment = segment, .end = 0, .lines = {}});
                 runs.back().lines.push_back({behind == 0 ? function.value : number(at, 4) - base, static_cast<std::uint16_t>(line + (behind == kSameLine ? 0 : behind))});
             }
@@ -280,8 +282,7 @@ private:
             else if (s.storage != storage::kFunction) {                 // (a name that the function refers to may stand here)
                 i += s.more;
                 continue;
-            }
-            else if (s.name == ".bf" && s.more != 0) line = number(symbols_ + (i + 1) * kSymbolSize + 4, 2);
+            } else if (s.name == ".bf" && s.more != 0) line = number(symbols_ + (i + 1) * kSymbolSize + 4, 2);
             else if (s.name == ".lf") take(s.value);
             last = i;
             i += s.more;

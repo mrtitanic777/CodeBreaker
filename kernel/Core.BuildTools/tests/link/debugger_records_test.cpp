@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "build/link/fault.hpp"
 #include "build/link/output.hpp"
 #include "build/link/portable_executable.hpp"
 #include "core/testing.hpp"
@@ -136,6 +137,46 @@ CB_TEST("link.debug.modules_names_symbols_and_lines", [] {
 
     CB_CHECK(p.at({kLibraries, kNoModule}) == Bytes{0});
     CB_CHECK_EQ(linking::number_at(p.at({kSections, kNoModule}), 0, 2), 5u);        // (.reloc as well, and one for what has no section)
+});
+
+// A damaged object is refused, or what is damaged is left out: no byte of it leads the reader or the writer astray.
+CB_TEST("link.debug.damaged_objects", [] {
+    const Bytes whole = object_with_lines();
+    int refused = 0, taken = 0;
+    const auto attempt = [&](Bytes object) {
+        try {
+            const auto made = linked("debug codeview all format windows nt name t.exe option rdata, likelink32, start=start ", {std::move(object)});
+            static_cast<void>(linking::portable_executable(*made.program, Bytes(0x80), {}, 0));
+            ++taken;
+        } catch (const linking::Fault&) {
+            ++refused;
+        }
+    };
+    constexpr std::size_t kHeader = 20, kSection = 40, kLinesPlace = 28, kLinesCount = 34, kSymbol = 18;
+    const std::size_t code = kHeader + 2 * kSection, symbols = linking::number_at(whole, 8, 4), count = linking::number_at(whole, 12, 4);
+    // Where the lines are, and how many: outside of the file.
+    for (const std::uint32_t place : {static_cast<std::uint32_t>(whole.size()) - 1, 0x7FFFFFFFu, 0xFFFFFFFFu}) {
+        Bytes o = whole;
+        linking::put_at(o, code + kLinesPlace, place, 4);
+        attempt(std::move(o));
+    }
+    Bytes many = whole;
+    linking::put_at(many, code + kLinesCount, 0xFFFF, 2);
+    attempt(std::move(many));
+    CB_CHECK_EQ(taken, 4);                                              // (without lines)
+    // Every double word of the symbols and of the records behind them (.file, .bf, .lf, .ef, functions).
+    for (std::size_t at = symbols; at + 4 <= symbols + count * kSymbol; ++at)
+        for (const std::uint32_t v : {0xFFFFFFFFu, 0x7FFFFFFFu, static_cast<std::uint32_t>(whole.size())}) {
+            Bytes o = whole;
+            linking::put_at(o, at, v, 4);
+            attempt(std::move(o));
+        }
+    // More records behind the last symbol than there are, and an object that ends early.
+    Bytes last = whole;
+    last[symbols + count * kSymbol - 1] = 0xFF;
+    attempt(std::move(last));
+    for (std::size_t size = kHeader; size < whole.size(); size += 7) attempt(Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(size)));
+    CB_CHECK(refused > 0 && taken > 4);
 });
 
 // What belongs to a function that another module has as well goes with it.
