@@ -705,6 +705,24 @@ CB_TEST("front_link.a_device_of_windows", [] {
     CB_CHECK_EQ(link({"/exetype:dynamic", "/opt:noref"}), std::string("38000 2 _LTE"));
 });
 
+// (as LINK 2.50: an assembler writes the start of a program so)
+CB_TEST("front_link.an_object_says_where_it_starts", [] {
+    const Folder f("object-entry");
+    f.write("a.c", "#pragma comment(linker, \"-entry:go\")\nint first(void) { return 1; }\nint go(void) { return 5; }\nint other(void) { return 6; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto start = [&](std::vector<std::string> more) {
+        more.insert(more.begin(), {"/nologo", "/subsystem:console", "a.obj"});
+        CB_CHECK_EQ(link_c(Bits::ThirtyTwo, more, f.path).out, std::string());
+        const std::string program = f.read("a.exe");
+        return number(program, number(program, 0x3C) + 0x28);
+    };
+    const std::size_t by_object = start({});
+    CB_CHECK(by_object != 0);
+    CB_CHECK_EQ(start({"/entry:go"}), by_object);
+    CB_CHECK_EQ(start({"/noentry"}), by_object);
+    CB_CHECK(start({"/entry:other"}) != by_object);         // (the command goes first)
+});
+
 CB_TEST("front_link.an_exp_file_says_the_exports", [] {
     const Folder f("exp");
     f.write("a.c", "int one(void) { return 1; }\nint two(void) { return 2; }\nint value = 3;\n");

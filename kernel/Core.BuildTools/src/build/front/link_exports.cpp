@@ -151,6 +151,21 @@ bool exports_something(std::string_view object) {
     return notes != nullptr && lower_case(notes->bytes).find("export:") != std::string::npos;
 }
 
+std::string entry_of_object(std::string_view object) {
+    const ObjectReader reader(object);
+    const ObjectReader::Part* const notes = reader.part(".drectve");
+    if (notes == nullptr) return {};
+    constexpr std::string_view kEntry = "entry:";
+    const std::string all = lower_case(notes->bytes);
+    for (std::size_t at = 0; (at = all.find(kEntry, at)) != std::string::npos; at += kEntry.size()) {
+        const bool is_option = at != 0 && (all[at - 1] == '-' || all[at - 1] == '/') && (at == 1 || all[at - 2] == ' ');
+        if (!is_option) continue;
+        const std::string_view rest = notes->bytes.substr(at + kEntry.size());
+        return std::string(rest.substr(0, rest.find_first_of(std::string_view(" \0", 2))));
+    }
+    return {};
+}
+
 std::string export_directive(const Export& e) {
     std::string out = std::format("export '{}'", e.name);
     if (e.number != 0) out += std::format(".{}", e.number);

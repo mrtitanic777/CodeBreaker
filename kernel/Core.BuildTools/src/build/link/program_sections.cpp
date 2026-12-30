@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "build/link/fault.hpp"
+#include "build/link/output.hpp"
 #include "build/link/program.hpp"
 #include "build/link/quick_sort.hpp"
 
@@ -19,7 +20,6 @@ namespace {
 using namespace section_flags;
 constexpr std::uint32_t kAccess = kExecutable | kReadable | kWritable;
 
-constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 // .text$b is a part of .text
 std::string whole_name(const std::string& name) { return name.substr(0, name.find('$', 1)); }
 

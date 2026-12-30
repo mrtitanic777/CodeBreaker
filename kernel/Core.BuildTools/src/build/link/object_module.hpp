@@ -35,6 +35,7 @@ struct Fixup {
     Reference target;
     std::optional<Reference> frame;         // none: the target's own
     std::uint32_t displacement = 0;         // added to what stands at the place
+    std::uint32_t number = 0;               // of an OMF object: the how many-eth of the module it is
 };
 
 constexpr std::uint32_t size_of(Fixup::Place place) {

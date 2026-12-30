@@ -1,10 +1,8 @@
 #include "build/link/new_executable.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cctype>
-#include <cstdlib>
 #include <format>
 #include <map>
 #include <optional>
@@ -13,6 +11,7 @@
 #include <utility>
 
 #include "build/link/fault.hpp"
+#include "build/link/near_calls.hpp"
 #include "build/link/output.hpp"
 #include "build/link/resource_table.hpp"
 #include "build/link/table_of_link.hpp"
@@ -411,43 +410,9 @@ private:
         if (goes_by_entry(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         all.add(at.offset, {Source::Far16, relocation_kind::kInternal, segment, static_cast<std::uint16_t>(target.offset)});
     }
-    // A far call or jump within one segment needs no loader: `push cs / call near`, the place after it even. False: it is neither.
-    bool stays_near(const Location& at, Location target) {
-        constexpr std::uint8_t kCallFar = 0x9A, kJumpFar = 0xEA, kPushCs = 0x0E, kCallNear = 0xE8, kJumpNear = 0xE9, kNop = 0x90, kDs = 0x3E, kSs = 0x36;
-        if (!loaded(at.loaded).is_code) return false;
-        Bytes& bytes = bytes_[at.loaded];
-        const std::uint8_t what = bytes[at.offset - 1];
-        target.offset += written(at, Fixup::Place::Far16);
-        const auto write = [&](std::array<std::uint8_t, 3> code, std::size_t opcode_at) {
-            // (opcode_at: of the near instruction in the five bytes, its number behind it)
-            const std::size_t begin = at.offset - 1;
-            for (std::size_t i = 0; i <= opcode_at; ++i) bytes[begin + i] = code[i];
-            const std::size_t number = begin + opcode_at + 1;
-            put_at(bytes, number, target.offset - static_cast<std::uint32_t>(number) - 2, 2);
-            return number + 2;
-        };
-        constexpr std::int64_t kReach = 0x7FF0;             // (measured: x86link leaves the few last places as they are; LINK makes all near)
-        if (!plan_.is_like_link && std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
-        if (plan_.is_like_link && what == kCallFar) return write({kNop, kPushCs, kCallNear}, 2), true;
-        if (what == kCallFar) {
-            if ((at.offset & 1) != 0) {
-                const std::size_t rest = write({kPushCs, kCallNear, 0}, 1);
-                bytes[rest] = kNop;
-                last_nop_ = {at.loaded, static_cast<std::uint32_t>(rest)};
-                return true;
-            }
-            write({kPushCs, kDs, kCallNear}, 2);
-            // (the nop behind the call before becomes part of this one, as x86link has it; another byte 90h may be the end of an instruction)
-            if (last_nop_ && last_nop_->loaded == at.loaded && last_nop_->offset + 2 == at.offset) bytes[last_nop_->offset] = kSs;
-            return true;
-        }
-        if (what == kJumpFar) {
-            const std::size_t rest = write({kJumpNear, 0, 0}, 0);
-            constexpr std::uint32_t kMoveAxToAx = 0xC089, kTwoNops = 0x9090;
-            put_at(bytes, rest, plan_.is_like_link ? kTwoNops : kMoveAxToAx, 2);
-            return true;
-        }
-        return false;
+    // A far call or jump within one segment needs no loader. False: it is neither.
+    bool stays_near(const Location& at, const Location& target) {
+        return loaded(at.loaded).is_code && near_calls_.make_near(bytes_[at.loaded], at.loaded, at.offset, target.offset + written(at, Fixup::Place::Far16));
     }
 
     std::uint16_t flags_of(std::size_t i) const {
@@ -593,7 +558,7 @@ private:
     ResourceTable resources_;
     std::optional<std::size_t> automatic_;
     std::vector<Bytes> bytes_;                              // of the loaded segments
-    std::optional<Location> last_nop_;                      // behind the last far call that became a near one
+    NearCalls near_calls_{plan_.is_like_link};
     std::vector<RelocationList> relocations_;
     EntryTable entries_;
     std::vector<Export> exports_;
