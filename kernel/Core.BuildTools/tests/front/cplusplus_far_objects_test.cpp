@@ -37,6 +37,15 @@ CB_TEST("front.cplusplus.far_objects.within_reach", [] {
     CB_CHECK_EQ(errors("struct P { int k; }; P _far* a(int n) { return new _far P[n]; } P _far b;", "/AS"), "");
 });
 
+// MFC 2.5 does this with its _AFXFLOAT in every file.
+CB_TEST("front.cplusplus.far_objects.bytes_that_are_copied", [] {
+    for (const char* const model : {"/AS", "/AM"})
+        CB_CHECK_EQ(errors("struct A { char b[4]; }; struct D : A { A m[2]; };\n"
+                           "void a(D _far* p, D _far* q, D* n) { *p = *q; *p = *n; *n = *q; }",
+                           model),
+                    "");
+});
+
 CB_TEST("front.cplusplus.far_objects.parts", [] {
     const std::string base = "struct B { int b; B(); }; ", with_table = "struct B { virtual void f() _far; }; ";
     CB_CHECK_EQ(errors(base + "struct D : B { D() _far; }; D::D() _far {}", "/AS"), "2512");

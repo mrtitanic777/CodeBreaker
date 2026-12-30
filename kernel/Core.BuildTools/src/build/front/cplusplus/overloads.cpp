@@ -140,7 +140,8 @@ bool Semantics::is_near_object(QualifiedType type) const {
     return unit_.target.of_data(distance) == Distance::Near;
 }
 bool Semantics::reaches(const FunctionDeclaration& f, QualifiedType object) const {
-    return !unit_.target.is_16() || !is_near_this(f) || is_near_object(object);
+    // (what only copies bytes is no call and has no `this`)
+    return !unit_.target.is_16() || is_trivial(f) || !is_near_this(f) || is_near_object(object);
 }
 bool Semantics::makes_far(const FunctionDeclaration& f, QualifiedType object) const {
     return unit_.target.is_16() && is_near_object(object) && !is_near_this(f);
