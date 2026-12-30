@@ -265,7 +265,7 @@ private:
         else if (f_.result != Type::Void && !is_float(f_.result)) made.result = bit(EAX);
         made.favour_size = f_.favour_size;
         made.shortest = f_.shortest;
-        made.asks_frame = f_.framed;
+        made.asks_frame = f_.framed || std::ranges::any_of(made.code, &Ins::pops_unknown);
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
         return made;
     }
@@ -2202,6 +2202,7 @@ private:
         if (named) call(function->symbol, n->callee_pops ? bytes : 0);
         else emit(Mop::CallThrough, direct(function->a)).pushed = n->callee_pops ? bytes : 0;
         code_.back().takes = given;
+        code_.back().pops_unknown = n->pops_unknown && bytes != 0;
         if (!n->callee_pops) take_off(bytes);
         if (n->type != Type::Record || by_place) return 0;
         store_result(place_of, n->size);

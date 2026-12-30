@@ -19,9 +19,16 @@ struct Reference {
     std::size_t index = 0;
 };
 
+// What a section of a COFF object or a program for Windows NT is.
+namespace section_flags {
+inline constexpr std::uint32_t kNoPadding = 0x8, kCode = 0x20, kData = 0x40, kNoData = 0x80, kForLinker = 0x200, kLeftOut = 0x800, kApart = 0x1000;
+inline constexpr std::uint32_t kManyRelocations = 0x1000000, kDiscardable = 0x2000000, kNotCached = 0x4000000, kStays = 0x8000000;
+inline constexpr std::uint32_t kShared = 0x10000000, kExecutable = 0x20000000, kReadable = 0x40000000, kWritable = 0x80000000;
+}  // namespace section_flags
+
 struct Fixup {
     // What is written at the place.
-    enum class Place : std::uint8_t { LowByte, HighByte, Offset16, Selector, Far16, Offset32, Far32 };
+    enum class Place : std::uint8_t { LowByte, HighByte, Offset16, Selector, Far16, Offset32, Far32, FromBase32, FromSection32 };      // (the last two: from the program's base and from its section on)
     Place place = Place::Offset16;
     bool is_relative = false;               // to the end of the place
     std::uint32_t offset = 0;               // in the segment
@@ -37,7 +44,9 @@ constexpr std::uint32_t size_of(Fixup::Place place) {
     case Fixup::Place::Offset16:
     case Fixup::Place::Selector: return 2;
     case Fixup::Place::Far16:
-    case Fixup::Place::Offset32: return 4;
+    case Fixup::Place::Offset32:
+    case Fixup::Place::FromBase32:
+    case Fixup::Place::FromSection32: return 4;
     case Fixup::Place::Far32: return 6;
     }
     return 0;
@@ -45,12 +54,13 @@ constexpr std::uint32_t size_of(Fixup::Place place) {
 
 // What the compiler put apart under a name, so that the linker keeps one of all modules' (COMDAT).
 struct Apart {
-    enum class Choice : std::uint8_t { Only, Any, SameSize, SameBytes };
+    enum class Choice : std::uint8_t { Only, Any, SameSize, SameBytes, Largest, With };     // With: it is there when another segment is
     enum class Room : std::uint8_t { InSegment, FarCode, FarData };
     std::string name;
     Choice choice = Choice::Any;
     Room room = Room::InSegment;
     bool is_local = false;
+    std::size_t with = 0;                   // for Choice::With: that segment of the module
 };
 
 struct ObjectSegment {
@@ -59,6 +69,7 @@ struct ObjectSegment {
     std::uint32_t alignment = 1;
     Joining joining = Joining::Public;
     bool is_32 = false;
+    std::uint32_t section_flags = 0;        // of a COFF object
     std::optional<std::uint16_t> paragraph; // it stands at a fixed place in memory
     std::uint32_t size = 0;
     Bytes bytes;                            // up to the last byte that was given; the rest is zeros
@@ -85,6 +96,8 @@ struct ExternalName {
     std::optional<std::uint32_t> common_size;       // a variable that any module may define
     bool is_far_common = false;
     std::optional<std::size_t> otherwise;   // the external that stands in for it when nothing defines it
+    bool is_section = false;                // the first section of this name out of the modules that are called as this one
+    bool is_in_libraries = false;           // it is looked for there before that
 };
 
 // A name that the module takes from a DLL, or gives to others.
@@ -98,6 +111,8 @@ struct ExportedName {
     bool is_resident = false;
     bool has_no_data = false;
     bool is_private = false;                // it is not to be in the import library
+    bool has_no_name = false;               // others know it by its number alone
+    bool is_data = false, is_constant = false;                  // (for the import library)
     std::uint8_t parameter_words = 0;
 };
 
@@ -123,6 +138,9 @@ struct ObjectModule {
     std::vector<ExportedName> exports;
     std::vector<Alias> aliases;
     std::vector<std::string> libraries;     // it asks for
+    std::vector<std::string> wanted;        // names that are to be there though nothing asks for them
+    std::string entry;                      // the function where the program begins, as the source has it
+    std::vector<std::pair<std::string, std::string>> merged_sections;           // the first becomes a part of the second
     std::optional<StartAddress> start;
     bool wants_dos_order = false;           // code, then data, then the data group with BSS and STACK at its end
 

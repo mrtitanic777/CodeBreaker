@@ -250,8 +250,9 @@ CB_TEST("verify.gate16.contract16.arguments_left_far_from_the_end_are_told_by_ho
     const std::string map = "0001:0000       _callee\r\n0001:0004       caller\r\n";
     const Described takes_off = module("83c402", "5dc3");
     // LEAVE, `mov sp, bp` and `lea sp, [bp-2]` set the stack right
-    for (const std::string_view end : {"c9c3", "8be55dc3", "8d66fe1f5dc3"}) CB_CHECK(mismatches(takes_off, module("", end), map, kNames).empty());
-    // a frame that ends by popping BP alone returns to a wrong place; so does one that jumps, whose end is not seen here
+    // (and past one jump: `jmp $+3 / nop / leave`)
+    for (const std::string_view end : {"c9c3", "8be55dc3", "8d66fe1f5dc3", "eb0190c9c3", "eb01908be55dc3"}) CB_CHECK(mismatches(takes_off, module("", end), map, kNames).empty());
+    // a frame that ends by popping BP alone returns to a wrong place; so does one that jumps to such an end
     for (const std::string_view end : {"5dc3", "1f5dc3", "eb005dc3"}) {
         const auto found = mismatches(takes_off, module("", end), map, kNames);
         CB_CHECK_EQ(found.size(), 1u);

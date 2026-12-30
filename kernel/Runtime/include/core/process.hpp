@@ -57,6 +57,7 @@ enum class Priority { Normal, BelowNormal };   // BelowNormal for background swe
 
 struct ProcessSpec {
     std::vector<std::string> argv;                    // argv[0] is found through PATH (and PATHEXT) as given below
+    std::string as_written;                           // stands behind argv as it is, not quoted: a whole command for a shell (cmd.exe's /c, sh's -c)
     std::optional<std::filesystem::path> cwd;         // default: ours
     std::map<std::string, std::string> env;           // overrides on top of the inherited environment
     std::vector<std::string> env_remove;              // variables to drop from the inherited environment

@@ -8,6 +8,7 @@
 //     procedures.cpp    PROC, LOCAL, INVOKE, .IF and the like, written out as plain lines
 //     instructions.cpp  instructions and jumps
 //     object_file.cpp   the object file
+//     object_coff.cpp   ... for Windows NT's linkers (/coff)
 //     run.cpp           the command line
 #pragma once
 
@@ -42,6 +43,8 @@ struct Settings {
     bool is_510 = false;                    // /Zm
     bool has_lines = false, has_types = false;     // /Zd, /Zi
     bool makes_all_public = false;          // /Zf
+    bool is_emulated = false;               // /FPi
+    bool is_coff = false;                   // /coff
     bool is_for_builds = false;             // our builds' way: a procedure is public only when it is said, and so on
 };
 
@@ -89,6 +92,7 @@ public:
         std::uint32_t time = 0;             // as DOS writes it, the date in the upper half
     };
     std::vector<std::uint8_t> object_file(const std::string& module_name, std::span<const SourceFile> sources) const;
+    std::vector<std::uint8_t> coff_file(const std::string& module_name) const;                                          // (object_coff.cpp)
     const std::vector<std::string>& included() const { return included_; }
 
 private:
@@ -159,6 +163,8 @@ private:
     void define_text(std::string_view name, std::string text);
     void use_external(Symbol& s);
     std::string written_name(const Symbol& s) const;    // as the linker sees it
+    // A segment's or a group's: in capitals unless names are kept as they are.
+    std::string shown(const std::string& name) const { return letters_ == Settings::Case::Keep ? name : in_capitals(name); }
 
     // ---- Directives (directives.cpp)
     bool directive(const std::string& line, Cursor& c);
@@ -224,7 +230,7 @@ private:
         std::vector<Prototype::Parameter> parameters;
         std::uint32_t parameter_bytes = 0, local_bytes = 0;
         bool is_begun = true;               // its first instructions are written
-        bool has_frame = false, loads_ds = false;
+        bool has_frame = false, loads_ds = false, wants_frame = false;
     };
     struct Block {                          // .IF, .WHILE, .REPEAT
         enum class Kind : std::uint8_t { If, While, Repeat } kind;
@@ -252,6 +258,7 @@ private:
     bool jump_to_name(const std::string& name, const Value& to);
     int override_of(const Value& v);                    // the segment register to be written before it; 0: none
     void refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative);
+    void mark_for_emulator(std::string_view name, std::uint32_t from);
     Fixup fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative);
 
     void warn(int number, const std::string& about = {});
@@ -282,7 +289,7 @@ private:
     char comment_until_ = 0;
     Segment* segment_ = nullptr;
     std::vector<Segment*> open_;
-    std::vector<Symbol*> externals_, publics_;
+    std::vector<Symbol*> externals_, publics_, exports_;
     struct Assumed {
         enum class Kind : std::uint8_t { Nothing, Segment, Group, Flat, External } kind = Kind::Nothing;
         const Segment* segment = nullptr;
@@ -324,6 +331,7 @@ private:
     std::vector<std::uint8_t> jump_sizes_;              // of each jump that may be short, in their order: they only grow
     std::optional<Value> entry_;
     bool is_dosseg_ = false, has_ljmp_ = true, is_scoped_ = true, has_dotted_names_ = false, has_old_structures_ = false, has_old_macros_ = false, has_no_prologue_ = false, has_no_epilogue_ = false;
+    bool is_emulated_ = false;                          // OPTION EMULATOR
     bool offsets_of_segment_ = false, are_offsets_flat_ = false, are_procedures_private_ = false;
     std::optional<bool> usual_width_;                   // OPTION SEGMENT
     std::set<std::string> no_keywords_;

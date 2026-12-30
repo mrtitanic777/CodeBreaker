@@ -295,6 +295,7 @@ corpus.
 | Compile C for x86 | x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
 | Link x86 | x86link: OpenWatcom's `wlink` in the program | |
 | Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it unless `CB_OWN_FRONT=0` is set | Its instructions' bytes are x86asm's |
+| Make a project from its makefile | nmake (`codebreaker nmake`), called as Microsoft's NMAKE is | Runs our own compiler, assembler, linker and resource compiler without starting a program; everything else through the shell |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |
 | Recompile Xbox 360 | The p-code translator, `subsystems/Recompile` ([recompiler](../xbox360/recompiler.md)) | |
 

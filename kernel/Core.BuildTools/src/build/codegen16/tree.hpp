@@ -140,6 +140,7 @@ struct Node {
     bool is_volatile = false;       // Load, Assign, Update
     bool pascal = false;            // Call: arguments pushed first to last
     bool callee_pops = false;       // Call: the function called takes them off the stack
+    bool pops_unknown = false;      // Call: ... or not, the C does not say: the way out sets ESP again (32 bits)
     bool same_segment = false;      // Call: of a far function in the caller's own segment
     Library library = Library::None;   // Call: of this function, done in place (`a` is null). What strcpy, strcat, memcpy and memset give is not made
     bool of_variable = false;       // Call: its result was put in a variable that has other values too

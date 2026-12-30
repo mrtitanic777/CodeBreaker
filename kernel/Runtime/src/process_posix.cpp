@@ -224,6 +224,7 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe) 
 
     // Everything the child needs is made before the fork: the child may only call async-signal-safe functions.
     std::vector<std::string> arg_storage = as_started(spec.argv);
+    if (!spec.as_written.empty()) arg_storage.push_back(spec.as_written);
     std::vector<char*> argv;
     for (auto& a : arg_storage) argv.push_back(a.data());
     argv.push_back(nullptr);

@@ -214,3 +214,25 @@ CB_TEST("library_routines32.what_the_module_imports_is_not_missing", [] {
     const std::vector<std::string> lines = {"import 'codebreaker_part' 'MSVCRT'.'part'"};
     CB_CHECK(!build::library_routines32_missing({&object, 1}, lines).contains("codebreaker_part"));
 });
+
+// What a link lacks is read out of the linker's messages; the library has a member for each routine, and an index that leads to it.
+CB_TEST("library_routines32.a_library_of_what_a_link_lacks", [] {
+    const std::set<std::string> names = build::library_routines32_named(
+        "a.obj : error LNK2001: unresolved external symbol \"__alldiv\"\r\na.obj : error LNK2001: unresolved external symbol \"void __cdecl terminate(void)\" (?terminate@@YAXXZ)\r\n"
+        "a.obj : error LNK2001: unresolved external symbol \"_mine\"\r\na.exe : error LNK1120: 3 unresolved externals\r\n");
+    CB_CHECK(names.contains("__alldiv") && names.contains("codebreaker_divide") && names.contains("?terminate@@YAXXZ") && names.contains("codebreaker_on_terminate"));
+    CB_CHECK_EQ(names.size(), std::size_t{4});
+    CB_CHECK(build::library_routines32_named("a.obj : error LNK2001: unresolved external symbol \"_mine\"\r\n").empty());
+
+    const Bytes library = build::library_routines32_archive(names);
+    const std::string text(library.begin(), library.end());
+    constexpr std::size_t kMagic = 8, kHead = 60;
+    CB_CHECK(text.starts_with("!<arch>\n/ "));
+    const auto number = [&](std::size_t at) { return std::size_t{library.at(at)} << 24 | std::size_t{library.at(at + 1)} << 16 | std::size_t{library.at(at + 2)} << 8 | library.at(at + 3); };
+    CB_CHECK_EQ(number(kMagic + kHead), names.size());
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const std::size_t at = number(kMagic + kHead + 4 + 4 * i);
+        CB_CHECK_EQ(text.substr(at, 8), "routine" + std::to_string(i));
+        CB_CHECK_EQ(int{library.at(at + kHead)} | library.at(at + kHead + 1) << 8, 0x14C);      // (an object for the i386)
+    }
+});
