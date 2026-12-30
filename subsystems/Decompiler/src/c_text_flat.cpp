@@ -214,6 +214,66 @@ std::string without_leftover_halves(std::string text) {
     return text;
 }
 
+std::string with_fs_reads(std::string text) {
+    static constexpr std::string_view kBase = "(unaff_FS_OFFSET + ";
+    struct Width { std::string_view type, helper; };
+    static constexpr Width kWidths[] = {{"int4", "fs_dword"}, {"uint4", "fs_dword"}, {"xunknown4", "fs_dword"}, {"int2", "fs_word"},  {"uint2", "fs_word"},
+                                        {"xunknown2", "fs_word"}, {"int1", "fs_byte"}, {"uint1", "fs_byte"}, {"xunknown1", "fs_byte"}, {"char", "fs_byte"}, {"bool", "fs_byte"}};
+    bool changed = false;
+    for (std::size_t at = text.find(kBase); at != std::string::npos; at = text.find(kBase, at + 1)) {
+        // the cast before it, `*(int4 *)` or `*(int4 **)`: what is read, and how much
+        if (at < 4 || text[at - 1] != ')') continue;
+        const std::size_t open = text.rfind('(', at - 1);
+        if (open == std::string::npos || open == 0 || text[open - 1] != '*') continue;
+        std::string type(text::trim(std::string_view(text).substr(open + 1, at - open - 2)));
+        if (!type.ends_with('*')) continue;
+        type = std::string(text::trim(std::string_view(type).substr(0, type.size() - 1)));
+        std::string_view helper = type.ends_with('*') ? "fs_dword" : "";
+        for (const Width& w : kWidths)
+            if (type == w.type) helper = w.helper;
+        if (helper.empty()) continue;
+        std::size_t end = at;
+        for (int depth = 0; end < text.size(); ++end) {
+            if (text[end] == '(') ++depth;
+            if (text[end] == ')' && --depth == 0) break;
+        }
+        if (end >= text.size()) continue;
+        // a place written to, or whose address is taken, is not a read
+        const std::size_t next = text.find_first_not_of(" \t\r\n", end + 1), before = text.find_last_not_of(" \t\r\n", open - 2);
+        const std::string_view after = next == std::string::npos ? std::string_view() : std::string_view(text).substr(next, 3);
+        const bool compared = after.starts_with("==") || after.starts_with("<=") || after.starts_with(">=") || after.starts_with("!=");
+        const bool stored = !compared && (after.starts_with("=") || after.starts_with("++") || after.starts_with("--") || after == "<<=" || after == ">>=" ||
+                                          (after.size() > 1 && after[1] == '=' && std::string_view("+-*/%&|^").find(after[0]) != std::string_view::npos));
+        const char left = before == std::string::npos ? ' ' : text[before];
+        const bool address = left == '&' && (before == 0 || text[before - 1] != '&') && text[before + 1] != ' ';
+        const bool stepped = before != std::string::npos && before > 0 && (left == '+' || left == '-') && text[before - 1] == left;
+        if (stored || address || stepped) continue;
+        const std::string offset = text.substr(at + kBase.size(), end - at - kBase.size());
+        const std::string made = std::format("({}){}({})", type, helper, offset);
+        text.replace(open - 1, end + 1 - (open - 1), made);
+        at = open - 1 + type.size();
+        changed = true;
+    }
+    if (!changed) return text;
+    // the variable goes when nothing reads it any more
+    const std::size_t name = text.find("unaff_FS_OFFSET");
+    if (name != std::string::npos && text.find("unaff_FS_OFFSET", name + 1) == std::string::npos) {
+        const std::size_t line = text.rfind('\n', name) + 1, end = text.find('\n', name);
+        if (end != std::string::npos && text[end - 1] == ';' && text.find_first_of("=(", line) > end) text.erase(line, end + 1 - line);
+    }
+    return text;
+}
+
+// The helpers with_fs_reads names. (`__asm` is every Microsoft compiler's for the x86, and OpenWatcom's.)
+static std::string fs_helpers() {
+    std::string out;
+    struct Helper { std::string_view name, type, reg, suffix; };
+    for (const Helper& h : {Helper{"fs_dword", "uint4", "eax", "l"}, Helper{"fs_word", "uint2", "ax", "w"}, Helper{"fs_byte", "uint1", "al", "b"}})
+        out += std::format("static {1} {0}(uint4 at)\n{{\n  {1} value;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__(\"mov{3} %%fs:(%1), %0\" : \"=q\"(value) : \"r\"(at));\n#else\n"
+                           "  __asm {{\n    mov eax, at\n    mov {2}, fs:[eax]\n    mov value, {2}\n  }}\n#endif\n  return value;\n}}\n", h.name, h.type, h.reg, h.suffix);
+    return out;
+}
+
 // ---- 32-bit ---------------------------------------------------------------------------------------------------
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
@@ -511,6 +571,15 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& name : order)
         if (const std::string* text = out.find(name); text != nullptr && text->find("unaff_E") != std::string::npos)
             if (std::string without = without_leftover_halves(*text); without != *text) out.insert_or_assign(name, std::move(without));
+
+    bool reads_fs = false;
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr && text->find("unaff_FS_OFFSET + ") != std::string::npos)
+            if (std::string with = with_fs_reads(*text); with != *text) {
+                out.insert_or_assign(name, std::move(with));
+                reads_fs = true;
+            }
+    if (reads_fs) preamble += fs_helpers();
 
     // Each `__try` the decompiler was shown, in its own words.
     for (const auto& [va, frame] : got.tries) {

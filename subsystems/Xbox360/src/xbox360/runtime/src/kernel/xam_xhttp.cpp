@@ -718,3 +718,26 @@ GUEST_IMPORT(XamVerifyXSignerSignature)
     Log("XamVerifyXSignerSignature: {} unsigned bytes, flags {:X}: {}", size, flags,
         (flags & 2) ? "accepted (unsigned content allowed)" : "no signature");
 }
+
+// XAuth (xauth.lib): signs a title's web requests with tokens from Xbox LIVE's authorization service, which no longer exists.
+// HRESULT XampXAuthStartup({ XAUTH_SETTINGS, work buffer }) fails as on a console with no one signed in to Xbox LIVE; the
+// library then frees its buffer, and the title goes on without its web service (Story Mode: 0x829BDE48, 0x82736548).
+GUEST_IMPORT(XampXAuthStartup)
+{
+    Log("XampXAuthStartup: no Xbox LIVE authorization service");
+    ctx.r3.u64 = 0x80151802; // XONLINE_E_LOGON_NOT_LOGGED_ON
+}
+
+// The work buffer that XampXAuthStartup was given, for the library to free: it never keeps one.
+GUEST_IMPORT(XampXAuthGetTitleBuffer)
+{
+    ctx.r3.u64 = 0;
+}
+
+// XampXAuthShutdown(DWORD* StillInUse): INFER from Story Mode's 0x829BDF20, which frees the buffer when the value is 0.
+GUEST_IMPORT(XampXAuthShutdown)
+{
+    if (ctx.r3.u32)
+        guest::g_memory.Write32(ctx.r3.u32, 0);
+    ctx.r3.u64 = 0;
+}
