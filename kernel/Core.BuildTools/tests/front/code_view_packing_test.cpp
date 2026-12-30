@@ -188,3 +188,21 @@ CB_TEST("front_code_view_packing.lines_of_several_files", [] {
     const std::vector<std::string> link_16{"/NOLOGO", "/CO", "/NOI", "/NOD", "a+b,a.exe,nul,,a;"};
     CB_CHECK_EQ(lines(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c", "b.c"}, link_16), first + "b.c: 1 2\n");
 });
+
+// The jumps to functions of a DLL have names too, and get their places after all modules: they stand over nobody else's.
+CB_TEST("front_code_view_packing.names_of_a_dll_and_a_library", [] {
+    const auto path = cb::testing::work_path("front-code-view-test") / "dll";
+    std::error_code error;
+    stdfs::remove_all(path, error);
+    stdfs::create_directories(path);
+    cb::fs::write_text(path / "d.c", "__declspec(dllexport) int __stdcall far_one(int a) { return a; }\n__declspec(dllexport) int __stdcall far_two(int a) { return a; }\n");
+    cb::fs::write_text(path / "l.c", "int __stdcall far_two(int);\nint near_one(int a) { return far_two(a) + 1; }\n");
+    cb::fs::write_text(path / "m.c", "int __stdcall far_one(int); int near_one(int);\nint main(void) { return far_one(1) + near_one(2); }\n");
+    CB_CHECK_EQ(cb::build::tools::compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "d.c", "l.c", "m.c"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/out:d.dll", "/implib:d.lib", "d.obj"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::library_c(Bits::ThirtyTwo, {"/nologo", "/out:l.lib", "l.obj"}, path).exit_code, 0);
+    const auto linked = cb::build::tools::link_c(Bits::ThirtyTwo, {"/nologo", "/debug", "/entry:main", "/subsystem:console", "/out:a.exe", "m.obj", "l.lib", "d.lib"}, path);
+    CB_CHECK_EQ(linked.exit_code == 0 ? linked.out : "failed: " + linked.out, std::string());
+    const std::string names = Information(cb::fs::read_text(path / "a.exe")).part(0x12A);
+    for (const char* const name : {"\x05_main", "\x09_near_one", "\x0A_far_one@4", "\x0A_far_two@4"}) CB_CHECK_EQ(times(names, name), 1);
+});

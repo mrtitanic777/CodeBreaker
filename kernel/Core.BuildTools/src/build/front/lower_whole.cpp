@@ -751,7 +751,7 @@ private:
                 }
             break;
         case StatementKind::Compound:
-            compound(static_cast<const CompoundStatement*>(s)->statements);
+            block(*static_cast<const CompoundStatement*>(s));
             break;
         case StatementKind::If: {
             const auto* i = static_cast<const IfStatement*>(s);
@@ -848,6 +848,20 @@ private:
         line_ = 0;
     }
 
+    void block(const CompoundStatement& c) {
+        std::vector<LoweredWhole::Block>& blocks = out_->blocks;
+        const bool has_names = c.scope != nullptr && std::ranges::any_of(c.scope->all(), [](const Declaration* d) { return as<VariableDeclaration>(d) != nullptr; });
+        const bool is_told = !f_.optimize && (blocks.empty() || has_names);
+        const int around = block_;
+        if (is_told) {
+            blocks.push_back({c.scope, blocks.empty() ? -1 : around});
+            block_ = static_cast<int>(blocks.size()) - 1;
+            out_->lines.enter(block_);
+        }
+        compound(c.statements);
+        block_ = around;
+        out_->lines.enter(around);
+    }
     void compound(const std::vector<Statement*>& all) {
         for (std::size_t i = 0; i < all.size(); ++i) {
             if (all[i]->kind != StatementKind::Assembly) {
@@ -1159,6 +1173,7 @@ private:
     Loop* loops_ = nullptr;
     int labels_ = 0;
     int line_ = 0;              // of the statement whose first step is not made yet
+    int block_ = 0;             // of the code that is made now (LoweredWhole::blocks)
     int scope_ = -1;            // the __try around this
     int handled_ = -1;          // the one whose filter or handler this is
     int leave_label_ = 0;

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <tuple>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -45,10 +46,15 @@ public:
     int of(const Position& at);     // from 1 on; 0: a place that is not known
     int of(const Statement* s) { return of(place_of(s)); }
     const Position& operator[](int number) const { return places_.at(static_cast<std::size_t>(number) - 1); }
+    // From here on the lines are in this block: one with two blocks on it has a number for each.
+    void enter(int block) { block_ = block; }
+    int block_of(int number) const { return blocks_.at(static_cast<std::size_t>(number) - 1); }
 
 private:
     std::vector<Position> places_;
-    std::map<std::pair<std::uint32_t, std::uint32_t>, int> known_;      // by file and line
+    std::vector<int> blocks_;       // of each place
+    int block_ = 0;
+    std::map<std::tuple<std::uint32_t, std::uint32_t, int>, int> known_;      // by file, line and block
 };
 
 struct Lowered {

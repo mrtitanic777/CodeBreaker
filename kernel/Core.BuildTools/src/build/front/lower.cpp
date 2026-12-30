@@ -2525,8 +2525,11 @@ Position place_of(const Statement* s) {
 
 int LineNumbers::of(const Position& at) {
     if (!at.is_known()) return 0;
-    const auto [place, is_new] = known_.try_emplace({at.file, at.line}, static_cast<int>(places_.size()) + 1);
-    if (is_new) places_.push_back(at);
+    const auto [place, is_new] = known_.try_emplace({at.file, at.line, block_}, static_cast<int>(places_.size()) + 1);
+    if (is_new) {
+        places_.push_back(at);
+        blocks_.push_back(block_);
+    }
     return place->second;
 }
 
