@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -68,7 +69,9 @@ struct Call {
     // not known.
     std::optional<std::int64_t> pushed;
     bool at_leave = false;                 // the frame's LEAVE follows, so the stack is set back from BP whatever was taken off
-    bool counted = false;                  // `pushed` is this call's alone and all of it
+    // The argument bytes pushed for it on each way to it; empty where a byte on some way is not accounted for (a table's jump, a count that differs from
+    // what is taken off, something an earlier call may have left, a register put away).
+    std::set<std::int64_t> on_each_way;
     friend bool operator==(const Call&, const Call&) = default;
 };
 
@@ -91,6 +94,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
 // The selector of a segment in a described module (moves to describe.hpp when that module
 // is refactored) and the address of an offset in it.
 inline constexpr std::uint32_t kFirstSelector = 0x1000;
+inline constexpr std::uint32_t kFirstImport = 0xE0000000;   // (where a description puts the functions of other modules)
 constexpr std::uint32_t address_of(unsigned segment, std::uint32_t offset) {
     return ((kFirstSelector + 8 * (segment - 1)) << 16) + offset;
 }

@@ -29,6 +29,7 @@ static int as_text(struct open_file *f, char *text, size_t count, size_t *kept) 
                 if (error != 0) return error;
                 if (read == 1 && next == '\n' && to == 0) {
                     c = next;
+                    ++f->taken;
                 } else if (read == 1) {
                     if (f->flags & (IS_DEVICE | IS_PIPE)) {
                         f->has_next = 1;
@@ -52,6 +53,7 @@ int __cdecl _read(int file, void *to, unsigned int count) {
     size_t have = 0, read = 0;
     int error;
     if (f == 0) return -1;
+    f->taken = 0;
     if (count == 0 || (f->flags & AT_END)) return 0;
     if (f->has_next) {
         f->has_next = 0;
@@ -68,6 +70,7 @@ int __cdecl _read(int file, void *to, unsigned int count) {
         if (error != 0) return _lib_no(error);
         have += read;
     }
+    f->taken = have;
     if (have != 0 && (f->flags & IS_TEXT)) {
         error = as_text(f, text, have, &have);
         if (error != 0) return _lib_no(error);

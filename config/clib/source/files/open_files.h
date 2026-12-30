@@ -21,6 +21,7 @@ struct open_file {
     long handle;
     unsigned char flags;
     unsigned char has_next, next;       /* a character read too much where nothing can be read again */
+    unsigned taken;                     /* so many bytes of the file made the text that _read gave last */
 };
 extern struct open_file _lib_files[MOST_FILES];
 
@@ -28,6 +29,10 @@ extern struct open_file _lib_files[MOST_FILES];
 struct open_file *__cdecl _lib_file(int number);
 /* A number for this handle; -1, with errno EMFILE, when all are in use. */
 int __cdecl _lib_new_file(long handle, int flags);
+/* For ungetc: the character put back is the one byte that was read last. */
+void __cdecl _lib_took(int number);
+/* How many bytes of the text that begins at `place` make its first `count` characters. The file is read on from elsewhere then. */
+long __cdecl _lib_bytes_of(struct open_file *f, long place, long count);
 /* errno for `error`, and -1. */
 int __cdecl _lib_no(int error);
 

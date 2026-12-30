@@ -44,6 +44,7 @@ int __cdecl _lib_new_file(long handle, int flags) {
         _lib_files[i].flags = (unsigned char)(flags | IS_OPEN);
     }
     _sys_unlock(&lock);
+    if (i < 3) _sys_make_standard(i, handle);
     if (i < MOST_FILES) return i;
     _doserrno = 0;
     errno = EMFILE;
