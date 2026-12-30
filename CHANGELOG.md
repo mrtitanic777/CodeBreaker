@@ -16,6 +16,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
 - **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as
   32767, and the rebuilt GDI refused every page it played back to a printer.
+- **The download's 1,700 loose files are built into the program** (2026-12-30): its tables and processor descriptions are in `Core.dll`, and it reads them there without unpacking
+  anything. Beside the 64-bit and the 32-bit program only the licenses, a settings example and the folder for a console's own keys are left. CodeBreaker's own code that is compiled
+  into converted programs is written into the state folder when something is converted that needs it, as a compiler wants files. An update from 4.0.2 removes the loose files.
 - **The address of something imported is written as that, not as a made-up number** (2026-12-29): `return -475715312;` was the decompiler's own placeholder for it.
   376 places in 28 files of Windows 95 had one, most of them in programs made with MFC. The C reads the import's slot, the C++ names the import, and a rebuilt program
   reads its own slot.

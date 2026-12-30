@@ -4,6 +4,7 @@
 #include <format>
 #include <functional>
 
+#include "base/shipped.hpp"
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/json.hpp"
@@ -91,7 +92,7 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
     const std::string name = fs::to_text(input.stem());
     const stdfs::path checkout = environment.config.checkout_root();
     const stdfs::path judged = work / "judge";
-    const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", environment.config.state());
+    const frontends::csharp::Frontend frontend(*sdk, shipped::on_disk(checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs"), environment.config.state());
     Arena arena;
     pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
     Result result;

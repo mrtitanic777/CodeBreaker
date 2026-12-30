@@ -24,7 +24,7 @@ HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_ro
     const auto existing = [](std::initializer_list<std::filesystem::path> dirs) {
         std::vector<std::filesystem::path> out;
         for (const auto& d : dirs) {
-            if (!d.empty() && std::filesystem::is_directory(d)) out.push_back(d);
+            if (!d.empty() && fs::is_folder(d)) out.push_back(d);
         }
         return out;
     };

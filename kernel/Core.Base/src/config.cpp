@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 
+#include "core/data_file.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -62,8 +63,9 @@ std::string as_text(const Value& v) {
 bool has_checkout_marks(const stdfs::path& dir) {
     std::error_code ec;
     // CodeBreaker's root: config/ beside kernel/ (up to 3.1.0: beside src/)
-    return stdfs::is_directory(dir / "config", ec) &&
-           (stdfs::is_directory(dir / "kernel", ec) || stdfs::is_directory(dir / "src", ec));
+    // ... and a download's has its files in one (up to 4.0.2: in the same folders)
+    return data_file::is_root(dir) || (stdfs::is_directory(dir / "config", ec) &&
+                                       (stdfs::is_directory(dir / "kernel", ec) || stdfs::is_directory(dir / "src", ec)));
 }
 
 std::optional<stdfs::path> checkout_at_or_above(stdfs::path dir) {
@@ -188,8 +190,7 @@ struct Config::Host {
             return it == given->end() ? std::nullopt : std::optional<std::string>(it->second);
         }
         // (a tool that fills a setting is described in the file of that name, so any other setting, such as "state", reads no file of the catalog)
-        std::error_code ec;
-        if (key.empty() || !finder && !stdfs::exists(root / "config" / "tools" / fs::from_text(std::string(key) + ".json"), ec)) return std::nullopt;
+        if (key.empty() || !finder && !fs::is_there(root / "config" / "tools" / fs::from_text(std::string(key) + ".json"))) return std::nullopt;
         return tools_here().value_of(key);
     }
     std::map<std::string, std::string> all() {

@@ -212,7 +212,7 @@ Banked banked_of(const nlohmann::ordered_json& j) {
 
 Description read_description(std::string_view name) {
     const std::filesystem::path file = config::current().config_root() / "platforms" / (std::string(name) + ".json");
-    if (!std::filesystem::exists(file)) throw UsageError(std::format("no console platform {} (config/platforms/{}.json)", name, name));
+    if (!fs::is_there(file)) throw UsageError(std::format("no console platform {} (config/platforms/{}.json)", name, name));
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(fs::read_text(file));
     Description d;
     d.name = std::string(name);

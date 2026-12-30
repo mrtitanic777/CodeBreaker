@@ -460,10 +460,9 @@ PrototypeMap read_header(const std::filesystem::path& path, const string& header
 // The headers (lower-cased names, sorted) of a folder.
 std::vector<std::filesystem::path> header_files(const std::filesystem::path& dir) {
     std::vector<std::filesystem::path> files;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        const string name = text::lower(fs::to_text(entry.path().filename()));
-        if (name.ends_with(".h") && name.find("win386") == string::npos) files.push_back(entry.path());
+    for (const std::filesystem::path& file : fs::files_in(dir)) {
+        const string name = text::lower(fs::to_text(file.filename()));
+        if (name.ends_with(".h") && name.find("win386") == string::npos) files.push_back(file);
     }
     // by the names as written (capitals before small letters): which header declares a name first decides whose
     // declaration is kept
@@ -506,9 +505,8 @@ std::string stamp(const HeaderFolders& folders) {
         for (const auto& d : dirs) {
             std::error_code ec;
             std::size_t count = 0;
-            for (const auto& entry : std::filesystem::directory_iterator(d, ec)) {
-                if (text::iends_with(fs::to_text(entry.path().filename()), ".h")) ++count;
-            }
+            for (const std::filesystem::path& file : fs::files_in(d))
+                if (text::iends_with(fs::to_text(file.filename()), ".h")) ++count;
             const std::int64_t seconds = fs::kept_time(cb::fs::last_write_time(d, ec)) / 10'000'000;
             parts.push_back(std::format("{}:{}:{}", fs::to_text(d), count, seconds));
         }

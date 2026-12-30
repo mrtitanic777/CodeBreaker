@@ -1,0 +1,4 @@
+LICENSE
+NOTICE
+keys/README.txt
+settings.example.json

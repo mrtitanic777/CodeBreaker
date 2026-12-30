@@ -431,7 +431,7 @@ std::vector<std::string> lanes_omitted(const cpp_l2::Stats& stats, const std::ve
 std::map<std::string, std::string> lanes_std_calls(const std::filesystem::path& checkout) {
     std::map<std::string, std::string> out;
     const std::filesystem::path table = checkout / "config" / "symbols" / "std_calls.txt";
-    const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
+    const std::string table_text = fs::is_file(table) ? fs::read_text(table) : std::string();
     for (const std::string_view line : text::lines(table_text)) {
         const std::size_t tab = line.find('\t');
         if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) out[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));

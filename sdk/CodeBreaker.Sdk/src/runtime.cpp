@@ -206,7 +206,7 @@ cb_status cb_init(const cb_init_options* options) {
         }
         const stdfs::path root = stdfs::absolute(given_root != nullptr ? cb::fs::from_text(given_root) : default_root());
         std::error_code ec;
-        if (!stdfs::is_directory(root / "config", ec))
+        if (!cb::fs::is_folder(root / "config"))
             return fail(CB_ERROR_NOT_FOUND, "cb_init",
                         std::format("{} has no config folder: give cb_init_options.data_root the folder the SDK installed as share/codebreaker "
                                     "(or a CodeBreaker checkout)",

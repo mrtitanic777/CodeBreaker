@@ -127,6 +127,7 @@
 {"CB_GATE_JOBS", N, S, "How many gate cases run at once (default 8)", "tool"},
 {"CB_SHADER_CACHE", F, S, "Cache translated shaders on disk (on by default; 0 turns it off)", "runtime"},
 {"CB_ASYNC_SHADERS", F, S, "Translate shaders and build pipelines on background threads (on by default; 0 turns it off)", "runtime"},
+{"CB_BUILD_SHADERS", T, S, "Compile the pixel shaders the title carries instead of running it: 1, or a file or folder with more of them", "runtime"},
 {"CB_DXC", F, S, "Compile shaders with DXC (on by default; 0 uses the older compiler)", "runtime"},
 {"CB_HOST_1X", F, S, "Render at one sample per pixel instead of the title's multisampling", "runtime"},
 {"CB_LOCAL_MEMORY", F, S, "The graphics card's copy of the console's memory is in its own memory, on unless `0`", "runtime"},

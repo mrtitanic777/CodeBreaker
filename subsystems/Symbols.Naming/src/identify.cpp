@@ -230,7 +230,7 @@ int learn_command(const symbols::Environment& environment, const std::vector<std
     rl::Learned learned = rl::learn(sources, decoders, [](const std::string& line) { cb::out("{}\n", line); });
     std::filesystem::path file = environment.signature_file;
     if (file.empty()) file = environment.config->checkout_root() / "config" / "symbols" / "runtime_signatures.json";
-    if (add && std::filesystem::exists(file)) {   // (what is already learned stays; the new libraries come after it)
+    if (add && fs::is_file(file)) {   // (what is already learned stays; the new libraries come after it)
         const Bytes kept = fs::read_file(file);
         rl::Learned all = rl::read_signature_file(as_text(kept));
         rl::merge(all, learned);
@@ -249,7 +249,7 @@ int learn_function_command(const symbols::Environment& environment, const std::v
     std::filesystem::path file = environment.signature_file;
     if (file.empty()) file = environment.config->checkout_root() / "config" / "symbols" / "runtime_signatures.json";
     rl::Learned all;
-    if (std::filesystem::exists(file)) {
+    if (fs::is_file(file)) {
         const Bytes kept = fs::read_file(file);
         all = rl::read_signature_file(as_text(kept));
     }

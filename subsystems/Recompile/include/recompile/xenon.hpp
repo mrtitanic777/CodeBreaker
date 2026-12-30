@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "core/process.hpp"
+#include "base/shipped.hpp"
 #include "recompile/driver.hpp"
 #include "recompile/emit.hpp"
 #include "recompile/pcode_emit.hpp"
@@ -106,9 +107,9 @@ public:
     // src/recompile/ppc_tests: Xenia's tests (xenia/) and ours (own/)
     stdfs::path tests_dir() const { return config_.checkout_root / "subsystems" / "Recompile" / "src" / "ppc_tests"; }
     // the runtime's ppc_context.h, the header every program is written against
-    stdfs::path context_header() const { return config_.checkout_root / "subsystems" / "Xbox360" / "src" / "xbox360" / "runtime" / "ppc_shared" / "ppc_context.h"; }
+    stdfs::path context_header() const { return shipped::xbox360_root(config_.checkout_root, config_.state_dir) / "subsystems" / "Xbox360" / "src" / "xbox360" / "runtime" / "ppc_shared" / "ppc_context.h"; }
     // the SIMDe headers ppc_context.h includes
-    stdfs::path simde_dir() const { return config_.checkout_root / "thirdparty" / "Bundled" / "simde"; }
+    stdfs::path simde_dir() const { return shipped::xbox360_root(config_.checkout_root, config_.state_dir) / "thirdparty" / "Bundled" / "simde"; }
     // the Xenon's SLEIGH description as the console computes (XENON_EXACT): what the p-code translator reads
     stdfs::path sla() const { return config_.checkout_root / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla"; }
 

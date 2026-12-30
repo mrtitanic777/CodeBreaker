@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/shipped.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -161,8 +162,8 @@ std::string cf_stamp(const config::Config& config) {
     const std::string identity = std::format("{}:{}:{}\n", fs::to_text(self.filename()), stdfs::file_size(self, ec),
                                              static_cast<long long>(cb::fs::last_write_time(self, ec).time_since_epoch().count()));
     key.insert(key.end(), identity.begin(), identity.end());
-    cf_stamp_tree(key, config.checkout_root() / "config" / "translate");
-    cf_stamp_tree(key, config.checkout_root() / "config" / "java" / "api_maps");
+    cf_stamp_tree(key, shipped::on_disk(config.checkout_root() / "config" / "translate"));
+    cf_stamp_tree(key, shipped::on_disk(config.checkout_root() / "config" / "java" / "api_maps"));
     return crypto::to_hex(crypto::sha1(key));
 }
 

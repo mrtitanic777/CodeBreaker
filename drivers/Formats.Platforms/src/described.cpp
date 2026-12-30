@@ -41,7 +41,7 @@ std::vector<std::string> strings(const nlohmann::ordered_json& j, const char* ke
 Platform read_described(std::string_view name) {
     const std::string file_name = std::format("config/platforms/{}.json", name);
     const std::filesystem::path file = config::current().config_root() / "platforms" / (std::string(name) + ".json");
-    if (!std::filesystem::exists(file)) throw UsageError(std::format("no platform {} ({})", name, file_name));
+    if (!fs::is_there(file)) throw UsageError(std::format("no platform {} ({})", name, file_name));
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(fs::read_text(file));
     const auto m = j.find("machine");
     if (m == j.end()) throw UsageError(std::format("{} has no \"machine\" section", file_name));

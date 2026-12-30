@@ -6,6 +6,7 @@
 #include <functional>
 #include <sstream>
 
+#include "base/shipped.hpp"
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -69,7 +70,7 @@ void tf_copy(const stdfs::path& from, const stdfs::path& to, std::vector<stdfs::
 void tf_write_cpp17(const stdfs::path& built_dir, const std::string& name, const std::vector<std::string>& headers, const std::vector<std::string>& sources,
                     const stdfs::path& out, Result& result) {
     const stdfs::path checkout = config::current().checkout_root();
-    const stdfs::path runtime = checkout / "config" / "translate" / "runtime" / "cpp17";
+    const stdfs::path runtime = shipped::on_disk(checkout / "config" / "translate" / "runtime" / "cpp17");
     for (const std::string& s : sources) tf_copy(built_dir / s, out / s, result.files, out);
     for (const std::string& h : headers) tf_copy(runtime / h, out / "runtime" / h, result.files, out);
     const stdfs::path note = out / "BUILD.txt";
@@ -82,7 +83,7 @@ void tf_write_cpp17(const stdfs::path& built_dir, const std::string& name, const
 
 // A Java program's C++17: the files of its classes in their package folders, the runtime header, and how to build them.
 void tf_write_cpp17_program(const std::vector<backends::cpp17::File>& program, const std::string& name, const stdfs::path& out, Result& result) {
-    const stdfs::path runtime = config::current().checkout_root() / "config" / "translate" / "runtime" / "cpp17";
+    const stdfs::path runtime = shipped::on_disk(config::current().checkout_root() / "config" / "translate" / "runtime" / "cpp17");
     std::string sources;
     for (const backends::cpp17::File& f : program) {
         const stdfs::path to = out / fs::from_text(f.path);
@@ -145,7 +146,7 @@ Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const 
     };
     const stdfs::path checkout = environment.config.checkout_root();
     const stdfs::path judged = work / "judge";
-    const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", environment.config.state());
+    const frontends::csharp::Frontend frontend(*sdk, shipped::on_disk(checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs"), environment.config.state());
     Arena arena;
     pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
     Result result;
@@ -465,9 +466,9 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         fs::write_file(copy, fs::read_file(file));
     }
     Arena arena;
-    const java::frontend::DumpTools tools{*java, javac, environment.config.checkout_root() / "config" / "translate" / "frontends" / "java" / "TreeDump.java",
+    const java::frontend::DumpTools tools{*java, javac, shipped::on_disk(environment.config.checkout_root() / "config" / "translate" / "frontends" / "java" / "TreeDump.java"),
                                           environment.config.state(), {},
-                                          environment.config.checkout_root() / "config" / "translate" / "frontends" / "java" / "library"};
+                                          shipped::on_disk(environment.config.checkout_root() / "config" / "translate" / "frontends" / "java" / "library")};
     std::vector<ir::Node*> units = java::frontend::lower_program(arena, sources, tools);
     const JavaMain main_class = tf_java_main(units, name);
     if (main_class.simple.empty()) {
@@ -546,7 +547,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         const java::apimap::Registry registry = java::apimap::Registry::load(backends::cpp17::api_maps_dir());
         cs::CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
         options.restate_java = rules::java_csharp::csharp_restater(registry);
-        options.runtime_dir = environment.config.checkout_root() / "config" / "translate" / "dotnet" / "runtime";
+        options.runtime_dir = shipped::on_disk(environment.config.checkout_root() / "config" / "translate" / "dotnet" / "runtime");
         const cs::CSharp written = cs::write_csharp(units, options);
         csharp_files = written.write(judged / "cs");
         std::vector<std::string> why = written.reasons();

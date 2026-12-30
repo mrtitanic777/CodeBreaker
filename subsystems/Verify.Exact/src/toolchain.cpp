@@ -189,9 +189,8 @@ stdfs::path Locations::kit_path(const std::optional<std::string>& kit_name, std:
 
 std::vector<std::string> Locations::profile_names() const {
     std::vector<std::string> out;
-    std::error_code ec;
-    for (stdfs::directory_iterator it(profiles, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file(ec) && it->path().extension() == ".json") out.push_back(fs::to_text(it->path().stem()));
+    for (const stdfs::path& file : fs::files_in(profiles))
+        if (file.extension() == ".json") out.push_back(fs::to_text(file.stem()));
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -305,8 +304,7 @@ Profile parse_profile(std::string_view text) {
 
 Profile read_profile(const Locations& locations, std::string_view name) {
     const stdfs::path file = locations.profiles / (std::string(name) + ".json");
-    std::error_code ec;
-    if (!stdfs::is_regular_file(file, ec)) throw NotFoundError(file, 2, "no toolchain profile");
+    if (!fs::is_file(file)) throw NotFoundError(file, 2, "no toolchain profile");
     return parse_profile(fs::read_text(file));
 }
 

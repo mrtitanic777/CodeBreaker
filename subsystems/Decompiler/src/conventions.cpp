@@ -318,13 +318,11 @@ string Model::result_register(unsigned bytes, bool is_float) const {
 
 Service::Service(const stdfs::path& languages) : folder_(languages) {
     std::vector<stdfs::path> ldefs, cspecs;
-    for (const stdfs::directory_entry& entry : stdfs::directory_iterator(folder_)) {
-        const string ext = fs::to_text(entry.path().extension());
-        if (ext == ".ldefs") ldefs.push_back(entry.path());
-        else if (ext == ".cspec") cspecs.push_back(entry.path());
+    for (const stdfs::path& file : fs::files_in(folder_)) {
+        const string ext = fs::to_text(file.extension());
+        if (ext == ".ldefs") ldefs.push_back(file);
+        else if (ext == ".cspec") cspecs.push_back(file);
     }
-    std::sort(ldefs.begin(), ldefs.end());
-    std::sort(cspecs.begin(), cspecs.end());
     for (const stdfs::path& file : cspecs) specs_[fs::to_text(file.stem())].models = read_spec(file);
     for (const stdfs::path& file : ldefs) {
         const Element document = read_xml(file);
@@ -339,22 +337,16 @@ Service::Service(const stdfs::path& languages) : folder_(languages) {
     }
     // The facts the specs lack: config/abi/*.json beside the checkout's other configuration (absent in a copy of the specs alone).
     const stdfs::path abi = config::current().checkout_root() / "config" / "abi";
-    std::error_code ec;
-    if (stdfs::is_directory(abi, ec)) {
-        std::vector<stdfs::path> files;
-        for (const stdfs::directory_entry& entry : stdfs::directory_iterator(abi))
-            if (entry.path().extension() == ".json") files.push_back(entry.path());
-        std::sort(files.begin(), files.end());
-        for (const stdfs::path& file : files) {
-            const Json document = json::load(file);
-            if (!document.contains("models")) continue;
-            for (const auto& [name, value] : document["models"].items()) {
-                Extra& e = extras_[name];
-                e.decoration = value.value("decoration", e.decoration);
-                e.notes = value.value("notes", e.notes);
-                if (value.contains("compiler_keyword"))
-                    for (const auto& [compiler, keyword] : value["compiler_keyword"].items()) e.compiler_keyword[compiler] = keyword.get<string>();
-            }
+    for (const stdfs::path& file : fs::files_in(abi)) {
+        if (file.extension() != ".json") continue;
+        const Json document = json::load(file);
+        if (!document.contains("models")) continue;
+        for (const auto& [name, value] : document["models"].items()) {
+            Extra& e = extras_[name];
+            e.decoration = value.value("decoration", e.decoration);
+            e.notes = value.value("notes", e.notes);
+            if (value.contains("compiler_keyword"))
+                for (const auto& [compiler, keyword] : value["compiler_keyword"].items()) e.compiler_keyword[compiler] = keyword.get<string>();
         }
     }
 }
