@@ -347,6 +347,41 @@ constexpr std::pair<std::string_view, std::pair<int, int>> kPrefixes[] = {
 // The string instructions that can be written with operands: those say only how wide they are, and which segment is read.
 constexpr std::string_view kStrings[] = {"movs", "cmps", "stos", "lods", "scas", "ins", "outs", "xlat"};
 
+// How many operands a string instruction has when they are written, and what each may be. `own_size` is that of MOVSW and the like, 0 for MOVS.
+// (wasm lets sizes that differ and any port pass, and builds made for it stay as they are)
+void check_string_operands(std::string_view name, std::uint32_t own_size, const std::vector<Value>& values, bool is_for_builds) {
+    if (name == "xlat") {
+        if (values.size() > 1) throw Fault{2070, ""};
+        if (!values.empty() && values[0].kind != Kind::Address) throw Fault{2150, ""};
+        return;
+    }
+    const bool has_port = name == "ins" || name == "outs";
+    const std::size_t count = has_port || name == "movs" || name == "cmps" ? 2 : 1;
+    if (values.size() > count) throw own_size != 0 ? Fault{2141, ""} : Fault{2008, ","};
+    if (values.size() < count) throw own_size != 0 ? Fault{2009, ""} : Fault{2008, "in instruction"};
+    std::uint32_t size = own_size;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Value& v = values[i];
+        if (has_port && i == (name == "ins" ? 1U : 0U)) {
+            if (v.kind != Kind::Register || (v.reg != R_DX && !is_for_builds)) throw Fault{2070, ""};
+            continue;
+        }
+        if (v.kind != Kind::Address) throw Fault{2070, ""};
+        if (is_for_builds || v.type == nullptr || v.type->kind == Type::Kind::Code || v.type->size == 0) continue;
+        if (size != 0 && size != v.type->size) throw Fault{2070, ""};
+        size = v.type->size;
+    }
+}
+
+// The coprocessor's sums name both registers or none, and what compares, loads or exchanges names one.
+void check_coprocessor_operands(std::string_view name, const std::vector<Value>& values, bool is_for_builds) {
+    constexpr std::string_view kSumsOfTwo[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"}, kPops[] = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"},
+                               kOfOne[] = {"fcom", "fcomp", "fucom", "fucomp", "fxch", "fld"};
+    const bool pops = is_among(kPops, name), has_register = !values.empty() && values[0].kind == Kind::Register;
+    if ((values.size() == 1 && has_register && (pops || is_among(kSumsOfTwo, name))) || (values.empty() && pops && !is_for_builds) || (values.size() == 2 && has_register && is_among(kOfOne, name)))
+        throw Fault{2152, ""};
+}
+
 // Those whose memory operand has no size that matters.
 constexpr std::string_view kFarLoads[] = {"lds", "les", "lss", "lfs", "lgs"};
 constexpr std::string_view kSizeless[] = {"lea",  "lds",   "les",    "lss",     "lfs",   "lgs",    "lgdt",   "lidt",  "sgdt",   "sidt",  "bound",  "invlpg", "fldenv", "fstenv", "fnstenv",
@@ -455,13 +490,14 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
             v = Value{.number = v.type->size};
         }
 
+    if (is_string) check_string_operands(name, string_size, values, settings_.is_for_builds);
+    else if (name.starts_with('f')) check_coprocessor_operands(name, values, settings_.is_for_builds);
     if (is_string) {
         if (name == "xlat") {
             ins.opcode = I_XLATB;
             if (!values.empty())
                 if (const int reg = override_of(values[0])) ins.prefixes[PPS_SEG] = reg;
         } else {
-            if (values.empty()) throw Fault{2008, name};
             std::uint32_t size = 0;
             const Value* source = nullptr;
             for (const Value& v : values) {
