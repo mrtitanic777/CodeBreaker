@@ -37,6 +37,7 @@
 #include "base/corpus.hpp"
 #include "toolchain/watcom.hpp"
 #include "build/own_front.hpp"
+#include "build/nmake.hpp"
 #include "build/own_tools.hpp"
 #include "build/swift_program.hpp"
 #include "build/x86cc/x86cc.hpp"
@@ -389,6 +390,13 @@ int ml(std::span<const std::string> args) {
     return own_tool(build::own_tools::Tool::Assembler, "ml /c [/Fo NAME] ARGUMENTS SOURCE.asm ...   (sources in MASM's language to objects, with the arguments of Microsoft's ML: `ml /c /Cx /Fo a.obj a.asm`; then `link`)", args);
 }
 
+int nmake(std::span<const std::string> args) {
+    const build::own_tools::Call call = build::own_tools::call_of(args);
+    build::nmake::Surroundings surroundings = build::nmake::Surroundings::of_this_process();
+    surroundings.target = call.target;
+    return build::nmake::run(call.arguments, surroundings);
+}
+
 int rc(std::span<const std::string> args) {
     return own_tool(build::own_tools::Tool::ResourceCompiler, "rc [--target i86|i386] ARGUMENTS   (a resource script to a .res file, with the arguments of Microsoft's RC: `rc /fo a.res a.rc`; with --target i86 also into a program: `rc a.res a.exe`)", args);
 }
@@ -505,6 +513,7 @@ void register_role_commands(CommandTable& table, std::shared_ptr<base::Corpus> c
     table.set("lib", lib);
     table.set("implib", implib);
     table.set("ml", ml);
+    table.set("nmake", nmake);
     table.set("rc", rc);
     // decompile FILE: a DOS or Windows module through the decompiler's lanes (as it was); any other program (a console ROM, an Xbox
     // 360 game, a Java or .NET program) through `convert`, which knows every lane. A folder is every module in it, unless a lane takes it whole (a Java

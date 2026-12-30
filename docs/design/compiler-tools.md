@@ -48,7 +48,7 @@ codebreaker compile SOURCE.c [--target i86|i386]
 codebreaker link <wlink's arguments>
 ```
 
-`codebreaker cl`, `link`, `lib`, `implib`, `ml` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
+`codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
 programs instead.
