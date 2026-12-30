@@ -152,3 +152,78 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
     spec.timeout = std::chrono::seconds(20);
     CB_CHECK_EQ(process::run(spec).exit_code, 100u);
 });
+
+// What the library of Visual C++ 2.0 gives for these, bit for bit. (Its functions of one number have 0 for the second.)
+CB_TEST("library_routines32.the_mathematics_gives_the_librarys_results", [] {
+    struct Case {
+        std::string_view name;
+        std::uint64_t first, second, result;
+    };
+    static constexpr Case kCases[] = {
+        {"_exp", 0x3ff0000000000000, 0x0000000000000000, 0x4005bf0a8b145769},
+        {"_exp", 0xc02a000000000000, 0x0000000000000000, 0x3ec2f6053b981d98},
+        {"_exp", 0xc085b89f5f150000, 0x0000000000000000, 0x0142912f5b077ccd},
+        {"_acos", 0x3ff0000000000000, 0x0000000000000000, 0x0000000000000000},
+        {"_acos", 0xbfecd71f84000000, 0x0000000000000000, 0x40058c37a37238fd},
+        {"_acos", 0xbfec9e14ec800000, 0x0000000000000000, 0x40056bd5f807461f},
+        {"_asin", 0x3ff0000000000000, 0x0000000000000000, 0x3ff921fb54442d18},
+        {"_asin", 0xbfecd71f84000000, 0x0000000000000000, 0xbff1f673f2a044e2},
+        {"_asin", 0xbfec9e14ec800000, 0x0000000000000000, 0xbff1b5b09bca5f25},
+        {"_cosh", 0x3ff0000000000000, 0x0000000000000000, 0x3ff8b07551d9f550},
+        {"_cosh", 0xc084ab9373570000, 0x0000000000000000, 0x7b833e591f83c663},
+        {"_cosh", 0x3fec7ad30b800000, 0x0000000000000000, 0x3ff6c423eeed96fb},
+        {"_sinh", 0x3ff0000000000000, 0x0000000000000000, 0x3ff2cd9fc44eb982},
+        {"_sinh", 0xc084ab9373570000, 0x0000000000000000, 0xfb833e591f83c663},
+        {"_sinh", 0x3fec7ad30b800000, 0x0000000000000000, 0x3ff032153e6cb987},
+        {"_tanh", 0x3ff0000000000000, 0x0000000000000000, 0x3fe85efab514f394},
+        {"_tanh", 0xc026000000000000, 0x0000000000000000, 0xbfefffffffb352dd},
+        {"_tanh", 0xc010000000000000, 0x0000000000000000, 0xbfeffa81708a0b42},
+        {"_sin", 0x3ff0000000000000, 0x0000000000000000, 0x3feaed548f090cee},
+        {"_sin", 0x404fa8b83ef00000, 0x0000000000000000, 0x3fdde8c1395f65df},
+        {"_sin", 0x400de69a45800000, 0x0000000000000000, 0xbfe1f6832047dfcb},
+        {"_cos", 0x3ff0000000000000, 0x0000000000000000, 0x3fe14a280fb5068c},
+        {"_cos", 0x404fa8b83ef00000, 0x0000000000000000, 0x3fec4a66fac5a718},
+        {"_cos", 0x400de69a45800000, 0x0000000000000000, 0xbfea7b918b2184cf},
+        {"_tan", 0x3ff0000000000000, 0x0000000000000000, 0x3ff8eb245cbee3a6},
+        {"_tan", 0x404fa8b83ef00000, 0x0000000000000000, 0x3fe0ea5728b2db13},
+        {"_tan", 0x400de69a45800000, 0x0000000000000000, 0x3fe5b48cd1ddad4c},
+        {"_atan", 0x3ff0000000000000, 0x0000000000000000, 0x3fe921fb54442d18},
+        {"_atan", 0xc026000000000000, 0x0000000000000000, 0xbff7aea38c1acbd1},
+        {"_atan", 0xc010000000000000, 0x0000000000000000, 0xbff5368c951e9cfd},
+        {"_log", 0x3fe0000000000000, 0x0000000000000000, 0xbfe62e42fefa39ef},
+        {"_log", 0x404fa8b83ef00000, 0x0000000000000000, 0x401097ba4ae74421},
+        {"_log", 0x400de69a45800000, 0x0000000000000000, 0x3ff518581debe2cf},
+        {"_log10", 0x3fe0000000000000, 0x0000000000000000, 0xbfd34413509f79ff},
+        {"_log10", 0x404fa8b83ef00000, 0x0000000000000000, 0x3ffcd30f0e543361},
+        {"_log10", 0x400de69a45800000, 0x0000000000000000, 0x3fe252adebc12884},
+        {"_sqrt", 0x3ff0000000000000, 0x0000000000000000, 0x3ff0000000000000},
+        {"_sqrt", 0x407efaa34ae90000, 0x0000000000000000, 0x40364376d8c55de5},
+        {"_sqrt", 0x3fe412cb7d800000, 0x0000000000000000, 0x3fe958387ef701fe},
+        {"_floor", 0x3ff0000000000000, 0x0000000000000000, 0x3ff0000000000000},
+        {"_floor", 0x404fa8b83ef00000, 0x0000000000000000, 0x404f800000000000},
+        {"_floor", 0x401e7275dec00000, 0x0000000000000000, 0x401c000000000000},
+        {"_ceil", 0x3ff0000000000000, 0x0000000000000000, 0x3ff0000000000000},
+        {"_ceil", 0xc026000000000000, 0x0000000000000000, 0xc026000000000000},
+        {"_ceil", 0xc010000000000000, 0x0000000000000000, 0xc010000000000000},
+        {"_fabs", 0x3ff0000000000000, 0x0000000000000000, 0x3ff0000000000000},
+        {"_fabs", 0xc026000000000000, 0x0000000000000000, 0x4026000000000000},
+        {"_fabs", 0xc010000000000000, 0x0000000000000000, 0x4010000000000000},
+        {"_pow", 0x4014000000000000, 0x403ae1f932f00000, 0x43d5671337950548},
+        {"_pow", 0x407b18e5bd600000, 0xbff85b8110000000, 0x3f195ad62b1a40f3},
+        {"_pow", 0x3fc3eee0b8000000, 0x4028000000000000, 0x3debf506bb0a79c8},
+        {"_fmod", 0x0010000000000000, 0x0000000000000001, 0x0000000000000000},
+        {"_fmod", 0xc014427c39800000, 0x422eae9619c813e8, 0xc014427c39800000},
+        {"_fmod", 0x7edab24051d2b2a0, 0xc033000000000000, 0x0000000000000000},
+        {"_atan2", 0x0000000000000001, 0xbff0000000000000, 0x400921fb54442d18},
+        {"_atan2", 0xb409b04092e01a44, 0x6d2f422ccd534594, 0x86ca4c40804411e6},
+        {"_atan2", 0xbff0000000000000, 0xbfe3696025000000, 0xc000edb32016f200},
+    };
+    const std::set<std::string> together = {"codebreaker_power_of_two", "__CIexp", "__CIacos", "__CIasin", "__CIcosh", "__CIsinh", "__CItanh", "__CIpow", "__CIfmod"};
+    for (const Case& c : kCases) {
+        std::set<std::string> names = together;
+        names.emplace(c.name);
+        const Outcome o = run(pushed(c.second) + pushed(c.first) + std::format("    call {}\n    add esp, 8\n    fstp qword [esp]\n    pop eax\n    pop edx\n", c.name), names);
+        CB_CHECK_EQ(std::format("{} {:x} {:x}: {:x}", c.name, c.first, c.second, o.result), std::format("{} {:x} {:x}: {:x}", c.name, c.first, c.second, c.result));
+        CB_CHECK_EQ(o.esp, kTop);
+    }
+});

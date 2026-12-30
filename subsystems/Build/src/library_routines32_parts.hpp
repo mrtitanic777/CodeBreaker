@@ -17,4 +17,7 @@ struct Routine {
 // Exceptions of C++ (library_routines32_exceptions.cpp).
 std::vector<Routine> exception_routines();
 
+// The mathematics (library_routines32_math.cpp).
+std::vector<Routine> math_routines();
+
 }  // namespace cb::build::library_routines32

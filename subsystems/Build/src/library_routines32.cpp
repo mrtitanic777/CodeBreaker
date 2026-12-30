@@ -112,6 +112,7 @@ const std::vector<Routine>& routines() {
             "    mov ecx, [fs:0]\n    xor eax, eax\n    cmp dword [ecx+4], codebreaker_unwinding\n    jne .no\n    mov edx, [ecx+8]\n    add edx, 16\n    cmp edx, ebp\n    jne .no\n    inc eax\n.no:\n    ret\n", {kUnwinding});
         add(kUnwinding, "    mov eax, 1\n    ret\n");
         std::ranges::move(library_routines32::exception_routines(), std::back_inserter(out));
+        std::ranges::move(library_routines32::math_routines(), std::back_inserter(out));
         return out;
     }();
     return all;
