@@ -1,0 +1,90 @@
+// What a link is asked for, whoever asked: the directives, or the commands `link` and `cl`.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "build/link/object_module.hpp"
+
+namespace cb::build::linking {
+
+enum class Format : std::uint8_t { Dos, DosCom, RawBinary, Windows, WindowsLibrary, WindowsDriver, Nt, NtLibrary };
+
+// How the loader is to treat a segment, as far as it was said.
+struct SegmentTraits {
+    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged;
+
+    // What `other` says goes before what was said here.
+    void take(const SegmentTraits& other) {
+        const auto one = [](std::optional<bool>& mine, const std::optional<bool>& its) {
+            if (its) mine = its;
+        };
+        one(is_preloaded, other.is_preloaded);
+        one(is_moveable, other.is_moveable);
+        one(is_discardable, other.is_discardable);
+        one(is_shared, other.is_shared);
+        one(is_read_only, other.is_read_only);
+        one(is_32, other.is_32);
+        one(is_io_privileged, other.is_io_privileged);
+    }
+};
+struct SegmentRule {
+    enum class By : std::uint8_t { Type, Class, Name };
+    By by = By::Name;
+    std::string name;                       // of the segment or the class; `code` or `data`
+    SegmentTraits traits;
+};
+
+// The classes in the order they are to have, each with the segments that come first in it.
+struct ClassOrder {
+    std::string name;
+    std::vector<std::string> segments;
+};
+
+struct PlannedExport : ExportedName {
+    bool is_entry_only = false;             // a place in the table of entries, without a name
+};
+
+struct Version {
+    std::uint16_t major = 0, minor = 0;
+};
+
+struct Plan {
+    Format format = Format::Dos;
+    std::string output;                     // the program's file
+    std::vector<std::string> objects, libraries, library_folders;
+    std::optional<std::string> map;         // its file
+    std::string resources;                  // a .res file
+    std::string stub;                       // the program for DOS in front
+    bool stub_as_it_is = false;             // its header is not touched
+    std::string module_name, description;
+    std::string start;
+    std::vector<ImportedName> imports;
+    std::vector<PlannedExport> exports;
+
+    std::vector<SegmentRule> segment_rules;
+    std::vector<ClassOrder> order;
+
+    std::optional<Version> version;         // of Windows, that the program is for
+    std::uint32_t heap_size = 0;
+    std::optional<std::uint32_t> stack_size;
+    std::uint32_t alignment = 0;            // of what stands in the file; 0: the smallest that does
+    std::uint32_t resource_alignment = 0;
+    std::optional<std::uint32_t> packed_code, packed_data;      // segments are put together up to this size
+
+    bool is_quiet = false;
+    bool is_case_exact = true;
+    bool uses_default_libraries = true;
+    bool allows_undefined = false;
+    bool is_protected_mode_only = false, is_real_mode = false;
+    bool has_no_application_type = false, has_no_automatic_data = false;
+    bool fixes_selectors_only = false;      // a far pointer in the module: the loader gives the selector, the offset stands there
+    bool fixes_offsets_by_entry = false;
+    std::set<int> disabled;                 // numbers of warnings
+};
+
+}  // namespace cb::build::linking
