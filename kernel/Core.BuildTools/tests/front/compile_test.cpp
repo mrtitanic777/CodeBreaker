@@ -827,8 +827,8 @@ CB_TEST("front_compile.a_number_of_8_bytes_in_16_bits_is_not_cut_silently", [] {
     CB_CHECK(made("w >> 7"));
     CB_CHECK(made("((U8)a + b) >> 1"));
     CB_CHECK(made("w < 5"));
-    // (multiplied and divided only with /G3)
-    for (const char* wrong : {"(U8)a * b / 10", "w / 3"}) CB_CHECK(!made(wrong));
+    // (multiplied and divided without /G3 too: programs16 has what they give)
+    for (const char* right : {"(U8)a * b / 10", "w / 3"}) CB_CHECK(made(right));
 });
 
 CB_TEST("front_compile.the_far_address_of_something_in_a_named_segment_is_a_first_value", [] {
