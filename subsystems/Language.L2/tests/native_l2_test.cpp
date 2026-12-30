@@ -8,6 +8,7 @@
 #include "l2/backends/cpp17_tree/native.hpp"
 #include "l2/native_l2.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 
+#include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -111,6 +113,30 @@ CB_TEST("translate.native_l2.a_line_of_cpp_before_1998", [] {
     CB_CHECK_EQ(before_1998("class A : public ::B { void f() override; };"), std::string("class A : public B { void f(); };"));
     CB_CHECK_EQ(before_1998("p->::B::f(); A::g();"), std::string("p->B::f(); A::g();"));
     CB_CHECK_EQ(before_1998("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"), std::string("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"));
+});
+
+// CRTDLL of Windows NT 4 has expressions a hundred deep: written on a thread's own 1 MB of stack, they ended the program.
+CB_TEST("translate.native_l2.an_expression_nested_deep_is_written_as_cpp", [] {
+    namespace ir = cb::translate::ir;
+    cb::Arena arena;
+    const ir::TypeP number = ir::i32_type();
+    const ir::SymP x = ir::make_sym(ir::SymKind::Param, "x", std::nullopt, false, number);
+    constexpr int kDeep = 3000;
+    ir::Node* e = ir::make(arena, ir::Name{.sym = x}, number);
+    for (int i = 0; i < kDeep; ++i) e = ir::make(arena, ir::Binary{.op = "-", .left = ir::make(arena, ir::Name{.sym = x}, number), .right = e}, number);
+    ir::MethodDecl f;
+    f.sym = ir::make_sym(ir::SymKind::Function, "f", std::nullopt, false, number);
+    f.name = "f";
+    f.kind = "function";
+    f.ret = number;
+    f.params = {ir::make(arena, ir::Param{.sym = x, .type = number})};
+    f.body = ir::make(arena, ir::Block{.stmts = {ir::make(arena, ir::Return{.expr = e})}});
+    ir::Unit unit;
+    unit.lang = "cpp";
+    unit.types = {ir::make(arena, std::move(f))};
+    ir::Node* units[] = {ir::make(arena, std::move(unit))};
+    const std::string text = cb::translate::cpp17tree::native::write(units).text;
+    CB_CHECK(std::ranges::count(text, '-') >= kDeep);
 });
 
 CB_TEST("translate.native_l2.brackets_and_conditions", [] {

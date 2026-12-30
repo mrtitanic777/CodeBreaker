@@ -11,6 +11,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `print_format`, `do_CreateFile_ReadFile`, `WinMain_part2`) and no longer `sub_4019CB`; a comment over it says the name is made up, from what, and where the function is. This needs no
   symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
   The headers of the Windows NT 4 SDK and DDK are read when they are in the `reference` folder.
+- **A C++ program with a very long expression no longer ends CodeBreaker** (2026-12-30). CRTDLL, MSVCRT and MSVCRT20 of Windows NT 4 did (exception 0xC00000FD).
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
