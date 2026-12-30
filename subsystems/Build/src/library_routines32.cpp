@@ -117,6 +117,7 @@ const std::vector<Routine>& routines() {
         std::ranges::move(library_routines32::exception_routines(), std::back_inserter(out));
         std::ranges::move(library_routines32::math_routines(), std::back_inserter(out));
         std::ranges::move(library_routines32::type_routines(), std::back_inserter(out));
+        std::ranges::move(library_routines32::name_routines(), std::back_inserter(out));
         return out;
     }();
     return all;

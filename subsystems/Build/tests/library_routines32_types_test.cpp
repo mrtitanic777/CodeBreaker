@@ -12,7 +12,7 @@ using library_routines32_test::Ran;
 using library_routines32_test::run;
 
 const std::string kClasses = R"(
-class type_info { public: virtual ~type_info(); int operator==(const type_info&) const; int operator!=(const type_info&) const; int before(const type_info&) const; const char* raw_name() const;
+class type_info { public: virtual ~type_info(); int operator==(const type_info&) const; int operator!=(const type_info&) const; int before(const type_info&) const; const char* raw_name() const; const char* name() const;
 private: void* d; char n[1]; type_info(const type_info&); };
 class exception { public: exception(); exception(const char* const&); exception(const exception&); exception& operator=(const exception&); virtual ~exception(); virtual const char* what() const;
 private: const char* w; int f; };
@@ -77,4 +77,34 @@ void program() {
 CB_TEST("library_routines32.a_function_that_is_not_there_ends_the_program", [] {
     if (!sys::kWindows) return;
     CB_CHECK_EQ(run("struct K { K() { g(); } void g() { f(); } virtual void f() = 0; }; struct L : K { void f() {} }; void program() { L l; }").exit, 255);
+});
+
+// The texts are those that Visual C++ 4.0's library gives for the same types.
+CB_TEST("library_routines32.type_info_has_the_name_in_cpp_words", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(kClasses + R"(
+namespace n { struct T {}; namespace m { class D { public: class X {}; }; } }
+struct Me { int a; int go(int) const; }; enum E { e1 }; union L { int a; };
+template <class T> struct V { T t; }; template <class T, int I> class W2 { T t; }; template <class T, class K> struct H {};
+typedef void (*F1)(); typedef int (__stdcall* F2)(int, const char*, const char*, ...); typedef F1 (*F3)(F1, F1); typedef int (Me::*M1)(int) const; typedef int Me::*M2; typedef int (*A1)[3];
+typedef int (*(*A2)())[3]; typedef Me (*S1)(Me, const Me&); typedef const Me (*S2)(); typedef int (*A3[4])(int); typedef H<V<int>, V<int> > H2; typedef char* const A4[2][3]; typedef int F4(int, ...); typedef W2<Me, -7> W7; typedef W2<int, 100000> Wb;
+#define SAY(t) say(typeid(t).name()); say("|");
+void program() {
+    SAY(int) SAY(unsigned char) SAY(__int64) SAY(void) SAY(P) SAY(n::m::D::X) SAY(E) SAY(L) say("\n");
+    SAY(const int*) SAY(const char* const*) SAY(void**) SAY(n::T*) SAY(A1) SAY(M1) SAY(M2) say("\n");
+    SAY(F1) SAY(F2) SAY(F3) SAY(A2) SAY(S1) SAY(S2) SAY(A3) say("\n");
+    SAY(V<n::T>) SAY(H2) SAY(W7) SAY(Wb) SAY(V<const char*>*) say("\n");
+    struct Local { int a; }; SAY(Local) SAY(V<Local>*) SAY(A4) SAY(F4) say("\n");
+    P* p = new R; const char* name = typeid(*p).name(); say(name); if (name == typeid(R).name()) say(" kept"); delete p;
+}
+)", {"/vc40", "/GR"});
+    CB_CHECK_EQ(ran.out,
+                "int|unsigned char|__int64|void|struct P|class n::m::D::X|enum E|union L|\n"
+                "int const *|char const * const *|void * *|struct n::T *|int (*)[3]|int (__thiscall Me::*)(int)const|int Me::*|\n"
+                "void (__cdecl*)(void)|int (__stdcall*)(int,char const *,char const *,...)|void (__cdecl*(__cdecl*)(void (__cdecl*)(void),void (__cdecl*)(void)))(void)|"
+                "int (* (__cdecl*)(void))[3]|struct Me  (__cdecl*)(struct Me,struct Me const &)|struct Me const  (__cdecl*)(void)|int (__cdecl*[4])(int)|\n"
+                "struct V<struct n::T>|struct H<struct V<int>,struct V<int>>|class W2<struct Me,-7>|class W2<int,100000>|struct V<char const *> *|\n"
+                "struct Local|struct V<struct Local> *|char * [2][3]|int __cdecl(int,...)|\n"
+                "struct R kept");
+    CB_CHECK_EQ(ran.exit, 0);
 });
