@@ -92,12 +92,14 @@ void Program::link_sections(Libraries& libraries) {
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
         if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+    libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
     take_stand_ins();
     doubles_ = left_out_;
     make_common_section();
     if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
+    if (plan_.has_code_view) make_debug_directory();
     make_sections();
 }
 

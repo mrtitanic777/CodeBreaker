@@ -113,6 +113,11 @@ public:
     bool is_common(const Symbol& symbol) const { return symbol.place && symbol.place->module == commons_; }
     // The module of our own with the tables of imports.
     bool is_imports(std::size_t module) const { return module == imports_; }
+    // The room for the directory of what is for debuggers: a module of our own with one segment.
+    std::optional<std::size_t> debug_directory() const { return debug_directory_; }
+    // 0: it was given as an object; otherwise the number of its library, from 1 on.
+    std::size_t libraries_searched() const { return libraries_searched_; }              // the first so many, when a debugger is to know them
+    std::size_t library_of(std::size_t module) const { return module < source_.size() ? source_[module] : 0; }
     // It was left out, for another module has it as well or because nothing asks for it.
     bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
     bool is_double(std::size_t module, std::size_t segment) const { return doubles_.contains({module, segment}); }
@@ -145,6 +150,7 @@ private:
     bool find_export(PlannedExport& e) const;
     void check_first_functions() const;
     std::string merged_into(const std::string& section) const;
+    void make_debug_directory();
     void make_sections();
     void sort_imports(CombinedSegment& segment);
     void find_asked_sections();
@@ -176,6 +182,8 @@ private:
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
     std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
     std::optional<std::size_t> imports_;                // as well
+    std::size_t libraries_searched_ = 0;
+    std::optional<std::size_t> debug_directory_;        // as well
     std::size_t sections_left_out_ = 0;
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;

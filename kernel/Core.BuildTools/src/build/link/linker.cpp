@@ -95,7 +95,8 @@ public:
         if (program.is_driver()) return write(p.output, linear_executable(program, stub));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
-        write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub, *resources));
+        const std::vector<std::string> paths(libraries.paths().begin(), libraries.paths().begin() + static_cast<std::ptrdiff_t>(std::min(program.libraries_searched(), libraries.paths().size())));
+        write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr)), paths) : new_executable(program, stub, *resources));
     }
 
 private:
