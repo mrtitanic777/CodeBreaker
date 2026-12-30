@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A `char` in 32-bit C has a sign when it is built** (2026-12-30), as Microsoft's compilers give it and as the C means it: `case -1`, `c < 0`. Before, such a test never came true in the
+  rebuilt program. In ten modules of Windows 95, 11 more functions are found right.
 - **Assembly source of DOS programs and drivers is written in words every assembler takes** (2026-12-30): `les di, dword ptr [si]`, `lods word ptr es:[si]`, `fmul st, st(5)`. The first had
   no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
