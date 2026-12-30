@@ -1,6 +1,8 @@
 // Makefiles as Microsoft's NMAKE 1.50 works through them: what it says and runs for each of these was compared with it.
 #include "build/nmake.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -29,6 +31,8 @@ public:
         std::filesystem::remove_all(path_, error);
         std::filesystem::create_directories(path_);
     }
+    // (as when one file more is put into it)
+    void make_newer(const std::string& folder) const { std::filesystem::last_write_time(path_ / folder, std::filesystem::file_time_type::clock::now() + std::chrono::hours(1)); }
     // `age` in hours.
     void file(const std::string& name, const std::string& text = "", int age = 0) const {
         std::filesystem::create_directories((path_ / name).parent_path());
@@ -223,4 +227,29 @@ CB_TEST("nmake.a_program_with_our_own_tools", [] {
     CB_CHECK_EQ(d.code, 0);
     CB_CHECK(f.has("a.exe"));
     CB_CHECK_EQ(f.run(text).out, "'a.exe' is up-to-date\n");
+});
+
+// As the makefiles of Visual C++ 2.0 ask for its browser's file: there is none, and only that step is done again.
+CB_TEST("nmake.a_folder_is_as_old_as_it_was_made", [] {
+    const Folder f("folder");
+    f.file("d/first", "");
+    f.make_newer("d");
+    f.file("a", "");
+    CB_CHECK_EQ(f.run("a : d\n\techo made\n").out, "'a' is up-to-date\n");
+});
+
+CB_TEST("nmake.a_browser_file_is_not_made", [] {
+    if (!build::x86cc::available()) return;
+    const Folder f("browser");
+    f.file("a.c", "int start(void) { return 0; }\n");
+    const std::string text = "all : a.exe a.bsc\na.obj a.sbr : a.c\n\tcl /nologo /c /FR a.c\na.exe : a.obj\n\tlink /nologo /subsystem:console /entry:start /nodefaultlib a.obj\n"
+                             "a.bsc : a.sbr\n\tbscmake.exe @<<\n/nologo /oa.bsc a.sbr\n<<\n";
+    const Done d = f.run(text);
+    CB_CHECK_EQ(d.code, 0);
+    CB_CHECK(f.has("a.exe") && f.has("a.sbr") && !f.has("a.bsc"));
+    CB_CHECK_EQ(f.text("a.sbr"), "");
+    const Done again = f.run(text);
+    CB_CHECK_EQ(again.code, 0);
+    CB_CHECK(again.out.starts_with("\tbscmake.exe @") && again.out.ends_with("\nBSCMAKE: no browser file is made, CodeBreaker has none\n"));
+    CB_CHECK_EQ(std::ranges::count(again.out, '\t'), 1);
 });

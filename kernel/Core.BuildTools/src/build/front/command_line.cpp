@@ -284,12 +284,14 @@ private:
             else if (o.starts_with("Fo") || o.starts_with("Fe") || o.starts_with("Fi")) {
                 if (o.size() == 2) return warning(4020, "'/" + std::string(o) + "' : missing argument; option ignored");
                 (o[1] == 'o' ? out_.object : o[1] == 'e' ? out_.link.program : out_.preprocessed) = o.substr(2);
+            } else if (o.starts_with("FR") || o.starts_with("Fr")) {
+                out_.browser_file = o.substr(2);
             } else if (o.starts_with("Fs")) {
                 out_.assembly.listing = o.substr(2);
             } else if (o.starts_with("Fa") || o.starts_with("FA") || o.starts_with("Fc") || o.starts_with("Fl")) {
                 listing(o);
             }
-            return;                                 // (/Fd, /Fp, /Fr: files that are not made)
+            return;                                 // (/Fd, /Fp: files that are not made)
         case 'M': runtime(o[1], o.ends_with('d')); return;
         case 'L':
             if (is_16()) {
@@ -377,6 +379,7 @@ private:
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
         if (out_.sources.size() > 1 && !out_.object.empty() && !out_.object.ends_with('/') && !out_.object.ends_with('\\')) error(2036, "'/Fo" + out_.object + "' not allowed with multiple source files");
         if (const auto& l = out_.code_listing; l && !is_16() && out_.sources.size() > 1 && !l->path.empty() && !is_folder(l->path)) error(2036, listing_word_ + " not allowed with multiple source files");
+        if (const auto& b = out_.browser_file; b && out_.sources.size() > 1 && !b->empty() && !is_folder(*b)) error(2036, "'/FR" + *b + "' not allowed with multiple source files");
         if (!no_libraries_) out_.module.libraries = libraries(is_calls, is_87);
         if (is_16()) for_windows(is_calls, is_87);
     }
@@ -481,6 +484,7 @@ std::string CommandLine::listing_of(const Source& source, const std::string& pat
     return extension(path).empty() ? path + ending : path;
 }
 std::string CommandLine::code_listing_of(const Source& source) const { return listing_of(source, code_listing->path, code_listing->ending); }
+std::string CommandLine::browser_file_of(const Source& source) const { return listing_of(source, *browser_file, ".sbr"); }
 std::string CommandLine::source_listing_of(const Source& source) const { return listing_of(source, *assembly.listing, ".lst"); }
 
 std::string CommandLine::object_of(const Source& source) const {

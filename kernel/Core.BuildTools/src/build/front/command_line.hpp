@@ -71,6 +71,7 @@ struct CommandLine {
     bool with_lines = true;                     // /EP: without #line
     std::string object;                         // /Fo; ends in \ or /: a folder
     std::string preprocessed;                   // /Fi
+    std::optional<std::string> browser_file;    // /FR, /Fr; empty or a folder: the source's name
     std::vector<std::string> include_folders;   // /I, then those of INCLUDE
     bool no_standard_folders = false;           // /X
     bool no_predefined = false;                 // /u: none of the compiler's own macros
@@ -91,6 +92,7 @@ struct CommandLine {
     // The listings' files. (In 16 bits a name that was given is for the first of several sources.)
     std::string code_listing_of(const Source& source) const;
     std::string source_listing_of(const Source& source) const;
+    std::string browser_file_of(const Source& source) const;
 
 private:
     std::string listing_of(const Source& source, const std::string& path, const std::string& ending) const;

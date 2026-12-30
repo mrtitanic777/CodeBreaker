@@ -138,6 +138,7 @@ CB_TEST("rc.where_files_are_and_what_they_are_called", [] {
 
 CB_TEST("rc.what_is_wrong_with_the_command_line", [] {
     Folder f = with_program();
+    CB_CHECK_EQ(f.run({"/NOLOGO", "-r", "a.rc"}), "");
     CB_CHECK_EQ(f.run({"-l407", "a.rc"}), "RC : fatal error RW1006: Invalid switch: -407.\n");
     CB_CHECK_EQ(f.run({"/nologo", "a.rc"}, true), "RC : fatal error RC1106: invalid option: /nologo\n");
     CB_CHECK_EQ(f.run({"/xk", "a.rc"}, true), "RC : fatal error RC1106: invalid option: -k\n");

@@ -169,7 +169,7 @@ std::optional<int> Shell::own_tool(const std::string& command) {
     const auto words = split(command);
     const std::string name = bare_name(words->words[0]);
     const auto own = std::ranges::find(kOwn, name, &Own::name);
-    if (own == kOwn.end() && name != "nmake") return std::nullopt;
+    if (own == kOwn.end() && name != "nmake" && name != "bscmake") return std::nullopt;
     const std::vector<std::string> arguments(words->words.begin() + 1, words->words.end());
     x86cc::Run result;
     const bool is_shown = words->file.empty();
@@ -183,6 +183,8 @@ std::optional<int> Shell::own_tool(const std::string& command) {
             if (words->are_both) inner.err = inner.out;
         }
         result.exit_code = nmake::run(arguments, inner);
+    } else if (name == "bscmake") {
+        result.out = "BSCMAKE: no browser file is made, CodeBreaker has none\n";
     } else {
         own_tools::Call call = own_tools::call_of(arguments);
         if (!call.has_target) call.target = s_.target;

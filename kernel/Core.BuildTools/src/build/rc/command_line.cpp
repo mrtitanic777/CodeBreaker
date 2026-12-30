@@ -133,6 +133,10 @@ bool Parser::switch_16(std::string_view& rest) {
         out_.binding.marks |= bits;
         is_for_program_ = true;
     };
+    if (text::lower(rest) == "nologo") {        // (as every makefile of Visual C++ 1.5 gives it; no version is shown anyway)
+        rest = {};
+        return true;
+    }
     const char c = lower(rest[0]);
     const char next = rest.size() > 1 ? lower(rest[1]) : '\0';
     std::size_t count = 1;
