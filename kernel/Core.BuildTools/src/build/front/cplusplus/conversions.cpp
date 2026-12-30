@@ -130,6 +130,8 @@ Semantics::Way Semantics::way_of_pointers(QualifiedType from, QualifiedType to) 
     if (farther && far(to) == Distance::Near) return w; // (that must be written)
     if (same(from, to)) {
         w.fit = farther ? Fit::Standard : Fit::Exact;
+    } else if (make_.same_to_4(from, to)) {
+        w.fit = Fit::Standard;
     } else if (to->is_void()) { // (a function too)
         w.fit = Fit::Standard;
         w.to_void = true;
@@ -150,8 +152,8 @@ bool Semantics::same_member(QualifiedType a, QualifiedType b) const {
     if (f != nullptr && g != nullptr &&
         (f->of_this.is_const != g->of_this.is_const || f->of_this.is_volatile != g->of_this.is_volatile))
         return false;
-    if (f == nullptr || g == nullptr) return same(a, b);
-    const auto as_member = [&](const FunctionType* one) -> const Type* {
+    if (f == nullptr || g == nullptr) return same(a, b) || are_same(a.type, b.type);
+    const auto as_member = [&](const FunctionType* one) {
         if (one->convention != Convention::Default) return one;
         FunctionType type = *one;
         type.convention = one->variadic          ? Convention::Cdecl
@@ -159,7 +161,9 @@ bool Semantics::same_member(QualifiedType a, QualifiedType b) const {
                                                  : Convention::Thiscall;
         return unit_.types.function(type);
     };
-    return same(as_member(f), as_member(g));
+    // (how parameters are written in the result is not looked at)
+    const FunctionType *const x = as_member(f), *const y = as_member(g);
+    return same(x, y) || (are_same(x, y) && take_the_same(*x, *y));
 }
 
 Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool functions_too) {

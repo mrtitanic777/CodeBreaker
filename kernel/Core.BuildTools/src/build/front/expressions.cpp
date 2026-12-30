@@ -226,7 +226,7 @@ std::optional<std::int64_t> Expressions::constant(const Expression* e) const {
 
 bool Expressions::same(QualifiedType a, QualifiedType b, bool with_qualifiers) const {
     if (with_qualifiers && (a.qualifiers.is_const != b.qualifiers.is_const || a.qualifiers.is_volatile != b.qualifiers.is_volatile)) return false;
-    if (are_same(a.type, b.type)) return true;
+    if (are_same(a.type, b.type)) return are_written_the_same(a.type, b.type);
     if (a->kind != b->kind) {
         // (an enum is the integer it is kept as)
         const auto number = [&](const Type* t) { return as<EnumType>(t) != nullptr ? static_cast<const EnumType*>(t)->declaration->number : t; };
@@ -249,10 +249,15 @@ bool Expressions::same(QualifiedType a, QualifiedType b, bool with_qualifiers) c
         const auto how = [&](Convention c) { return c == Convention::Default ? unit_.target.convention : c; };
         if (!same(x->result, y->result) || how(x->convention) != how(y->convention) || unit_.target.of_code(x->distance) != unit_.target.of_code(y->distance)) return false;
         if (!x->has_prototype || !y->has_prototype) return true;
-        return x->variadic == y->variadic && std::ranges::equal(x->parameters, y->parameters, [&](const QualifiedType& p, const QualifiedType& q) { return same(p, q, false); });
+        return x->variadic == y->variadic && take_the_same(*x, *y) && std::ranges::equal(x->parameters, y->parameters, [&](const QualifiedType& p, const QualifiedType& q) { return same(p, q, false); });
     }
     default: return false;
     }
+}
+
+bool Expressions::same_to_4(QualifiedType a, QualifiedType b) const {
+    if (unit_.target.version < 1000 || !are_same(a.type, b.type)) return false;
+    return !a->is_function() || take_the_same(static_cast<const FunctionType&>(*a.type), static_cast<const FunctionType&>(*b.type));
 }
 
 Expressions::Likeness Expressions::likeness(QualifiedType before, QualifiedType now) const {
@@ -813,7 +818,7 @@ Expression* Expressions::conditional(Expression* tested, Expression* then, Expre
     else if (a->is_void() || b->is_void()) {
         if (a != b && !unit_.target.is_cpp()) unit_.diagnostics.warning(at, 4053, 1, "one void operand for '?:'");
         type = unit_.types.basic(TypeKind::Void);
-    } else if (same(a, b, false)) {
+    } else if (same(a, b, false) || (a->is_pointer() && b->is_pointer() && same_to_4(pointed_to(then), pointed_to(otherwise)))) {
         type = a;
         // (what either leads to and is const stays so)
         if (!unit_.target.is_cpp() && a->is_pointer()) {

@@ -707,7 +707,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         const FunctionType& before = *f->function_type();
         if (is_member_here)
             unit_.diagnostics.error(d.at, 2535, "'" + name_of(*f) + "' : member function already defined or declared");
-        if (!means.same(type.result, before.result))
+        if (!means.same(type.result, before.result) && !are_same(type.result.type, before.result.type))
             unit_.diagnostics.error(d.at, 2556,
                                     "'" + name_of(*f) + "' : overloaded functions only differ by return type");
         if (!means_the_same_call(unit_, *f, before, type)) p.other_modifiers(d.name, d.at);

@@ -223,6 +223,31 @@ TypeTable::QualifiedKey TypeTable::key(QualifiedType t) const {
     return {t.type, bits};
 }
 
+// (an array and a function among the parameters are what they become)
+bool take_the_same(const FunctionType& a, const FunctionType& b) {
+    const auto is_own = [](QualifiedType x, QualifiedType y) {
+        const auto becomes_another = [](QualifiedType t) { return t->kind == TypeKind::Array || t->is_function(); };
+        return becomes_another(x) || becomes_another(y) || (x.qualifiers.is_const == y.qualifiers.is_const && x.qualifiers.is_volatile == y.qualifiers.is_volatile);
+    };
+    return std::ranges::equal(a.written.empty() ? a.parameters : a.written, b.written.empty() ? b.parameters : b.written, is_own) &&
+           std::ranges::equal(a.parameters, b.parameters, [](QualifiedType x, QualifiedType y) { return are_written_the_same(x.type, y.type); });
+}
+
+bool are_written_the_same(const Type* a, const Type* b) {
+    if (a == b || a->kind != b->kind) return true;
+    const auto inside = [&]<class T>(QualifiedType T::* what) {
+        return are_written_the_same((static_cast<const T*>(a)->*what).type, (static_cast<const T*>(b)->*what).type);
+    };
+    switch (a->kind) {
+    case TypeKind::Pointer: return inside(&PointerType::to);
+    case TypeKind::Reference: return inside(&ReferenceType::to);
+    case TypeKind::MemberPointer: return inside(&MemberPointerType::to);
+    case TypeKind::Array: return inside(&ArrayType::element);
+    case TypeKind::Function: return inside(&FunctionType::result) && take_the_same(static_cast<const FunctionType&>(*a), static_cast<const FunctionType&>(*b));
+    default: return true;
+    }
+}
+
 namespace {
 
 QualifiedType itself(QualifiedType t) { return {t.type->itself(), t.qualifiers}; }
