@@ -161,9 +161,9 @@ private:
     void publics(bool is_local) {
         index();                            // (the group: the segment says it as well)
         const std::size_t segment = index();
-        if (segment == 0) number(2);
+        const auto paragraph = static_cast<std::uint16_t>(segment == 0 ? number(2) : 0);
         while (!at_end()) {
-            PublicName p{.name = name(), .segment = std::nullopt, .offset = offset(), .is_local = is_local};
+            PublicName p{.name = name(), .segment = std::nullopt, .offset = offset(), .is_local = is_local, .paragraph = paragraph};
             if (segment != 0) p.segment = segment_place(segment);
             index();
             module_.publics.push_back(std::move(p));

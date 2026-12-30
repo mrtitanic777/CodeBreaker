@@ -88,6 +88,15 @@ public:
         r.push_back(0);
         record(0x90, r);
     }
+    // No place in the program: `offset` from a paragraph of memory.
+    void defines_in_memory(std::string_view name, std::uint16_t paragraph, std::uint16_t offset) {
+        Bytes r{0, 0};
+        linking::put(r, paragraph, 2);
+        linking::put_text(r, name);
+        linking::put(r, offset, 2);
+        r.push_back(0);
+        record(0x90, r);
+    }
     void data(int segment, ByteView bytes) {
         Bytes r{static_cast<std::uint8_t>(segment), 0, 0};
         r.insert(r.end(), bytes.begin(), bytes.end());

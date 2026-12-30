@@ -89,6 +89,7 @@ struct PublicName {
     std::optional<std::size_t> segment;     // none: `offset` is a number of its own
     std::uint32_t offset = 0;
     bool is_local = false;                  // to the module
+    std::uint16_t paragraph = 0;            // of a number: where in memory it is counted from
 };
 
 struct ExternalName {
