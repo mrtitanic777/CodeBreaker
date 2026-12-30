@@ -49,7 +49,7 @@ codebreaker lib --target i86 shapes.lib +circle +square;
 codebreaker rc --target i86 hello.rc hello.exe
 ```
 
-`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike. With `/FPi` its 16-bit floating point instructions can also be done by the emulator's library, on a PC without a coprocessor.
+`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike. With `/FPi` its 16-bit floating point instructions can also be done by the emulator's library, on a PC without a coprocessor. `/coff` makes the object that `link` for Windows NT and 95 takes beside those of `cl`; without it the object is in the older format, OMF.
 
 `codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
 
