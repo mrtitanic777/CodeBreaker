@@ -718,6 +718,8 @@ cb_embed_folder("${CMAKE_BINARY_DIR}/formats_embedded.cpp" cb::formats::engine E
 cb_embed_file("${CMAKE_BINARY_DIR}/language_embedded.cpp" cb::formats::language kEmbeddedSignatures "${CB_CONFIG}/knowledge/language/signatures.txt")   # (formats/language)
 cb_embed_folder("${CMAKE_BINARY_DIR}/nids_embedded.cpp" cb::formats::nids EmbeddedNids kEmbeddedNids kEmbeddedNidsCount "${CB_CONFIG}/nids/*.nids")   # (formats/nid_data: the consoles' function-ID tables)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp" "${CMAKE_BINARY_DIR}/language_embedded.cpp" "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
+cb_embed_folder("${CMAKE_BINARY_DIR}/c_library_headers_embedded.cpp" cb::build::c_library EmbeddedHeader kHeaders kHeaderCount "${CB_CONFIG}/clib/include/*.h")   # (WinCompiler's own C library: build/c_library)
+target_sources(cb_build PRIVATE "${CMAKE_BINARY_DIR}/c_library_headers_embedded.cpp")
 include("${CB_REPO}/drivers/Formats/src/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
 add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/drivers/Formats.Platforms/src/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
 cb_apply_flags(format_check)
