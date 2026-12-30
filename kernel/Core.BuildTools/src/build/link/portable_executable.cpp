@@ -24,7 +24,7 @@ namespace program_flags {
 constexpr std::uint32_t kIsFixed = 0x1, kExecutable = 0x2, kHasNoLines = 0x4, kHasNoLocals = 0x8, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;
 }
 // The parts of a program that the loader finds by their number.
-enum class Part : std::uint8_t { Exports, Imports, Resources, Exceptions, Security, Relocations };
+enum class Part : std::uint8_t { Exports, Imports, Resources, Exceptions, Security, Relocations, ThreadData = 9 };
 constexpr std::size_t kParts = 16;
 
 constexpr std::uint8_t kStop = 0xCC;                // LINK fills the gaps in code with it
@@ -63,6 +63,7 @@ public:
                     for (const Fixup& f : p_.modules()[m].segments[s].fixups) fix(m, s, f);
         for (std::size_t i = 0; i < p_.loaded().size(); ++i) sections_[i].bytes.resize(p_.loaded()[i].stored);
         if (const auto tables = p_.group(".idata")) parts_[index(Part::Imports)] = {sections_[*tables].address, sections_[*tables].size};
+        thread_data();
         exports();
         if (is_like_link_) resources();
         relocations();
@@ -106,6 +107,14 @@ private:
         sections_.push_back({.name = std::move(name), .address = at, .size = is_like_link_ ? size : 0, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
     }
 
+    // The table of the variables that each thread has for itself: the C library gives it under this name.
+    void thread_data() {
+        constexpr std::uint32_t kSize = 24;
+        const Symbol* const table = p_.symbol("__tls_used");
+        if (table == nullptr) return;
+        if (const auto at = p_.location(*table)) parts_[index(Part::ThreadData)] = {address(*at), kSize};
+    }
+
     void resources() {
         if (!resources_.empty()) add(Part::Resources, ".rsrc", 0, resource_tree(resources_, next_address(), time_, is_like_link_));
     }
@@ -141,6 +150,7 @@ private:
         if (f.is_relative) return add(has_place ? to - place - size_of(f.place) : to - base() - place - size_of(f.place));
         switch (f.place) {
         case Fixup::Place::FromBase32: return add(to);
+        case Fixup::Place::FromSection32: return add(target ? target->offset + number : number);
         case Fixup::Place::Offset32:
             if (has_place) relocated_.push_back(place);
             return add(has_place ? to + base() : to);

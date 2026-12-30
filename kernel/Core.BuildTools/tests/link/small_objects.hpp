@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/link/coff_reader.hpp"
 #include "build/link/directives.hpp"
 #include "build/link/new_executable.hpp"
 #include "build/link/omf_reader.hpp"
@@ -177,7 +178,7 @@ inline Linked linked(const std::string& directives, const std::vector<Bytes>& ob
     Linked out;
     linking::Plan plan = linking::read_directives(directives, [](const std::string&) { return std::optional<Bytes>(); });
     std::vector<linking::ObjectModule> modules;
-    for (std::size_t i = 0; i < objects.size(); ++i) modules.push_back(linking::read_omf(objects[i], std::format("{}.obj", i + 1)));
+    for (std::size_t i = 0; i < objects.size(); ++i) modules.push_back((linking::is_coff(objects[i]) ? linking::read_coff : linking::read_omf)(objects[i], std::format("{}.obj", i + 1)));
     for (std::size_t i = 0; i < libraries.size(); ++i) plan.libraries.push_back(std::format("{}.lib", i + 1));
     linking::Libraries all(
         [&](const std::string& name) {
