@@ -80,7 +80,8 @@ public:
     void reach(std::size_t taken, std::size_t looked_at);           // so many tokens are behind us, and what is said of so many is due
     void finish() { reach(SIZE_MAX, SIZE_MAX); }
     std::size_t treatments() const { return now_; }                 // those that hold here
-    std::size_t treatments_ahead() const;                           // those that hold for the token looked at
+    std::size_t treatments_at(std::size_t token) const;             // those that hold for this one, not before the present ones
+    std::size_t treatments_ahead() const { return treatments_at(looked_at_); }      // those that hold for the token looked at
     void go_to(std::size_t treatments) { now_ = treatments; }       // (for what is said of a function later)
 
     const std::vector<Diagnostic>& all() const { return all_; }
