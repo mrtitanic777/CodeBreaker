@@ -179,12 +179,13 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
 extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
     const bool isLinker = tool == CB_LINKER_OWN_16 || tool == CB_LINKER_OWN_32;
     const bool isLibrarian = tool == CB_LIBRARIAN_OWN_16 || tool == CB_LIBRARIAN_OWN_32;
-    if ((!isLinker && !isLibrarian && tool != CB_RESOURCE_COMPILER_OWN_16 && tool != CB_RESOURCE_COMPILER_OWN_32) || !IsRun(run) || run->fileCount != 0 || run->wrote != nullptr) {
+    const bool isImportLibrarian = tool == CB_IMPORT_LIBRARIAN_OWN_16;
+    if ((!isLinker && !isLibrarian && !isImportLibrarian && tool != CB_RESOURCE_COMPILER_OWN_16 && tool != CB_RESOURCE_COMPILER_OWN_32) || !IsRun(run) || run->fileCount != 0 || run->wrote != nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     const tools::Bits bits = tool == CB_LINKER_OWN_16 || tool == CB_LIBRARIAN_OWN_16 || tool == CB_RESOURCE_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo;
     const CbStatus status = RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
-        return isLinker ? tools::link_c(bits, arguments, folder, variables) : isLibrarian ? tools::library_c(bits, arguments, folder) : tools::compile_resources(bits, arguments, folder, variables);
+        return isLinker ? tools::link_c(bits, arguments, folder, variables) : isLibrarian ? tools::library_c(bits, arguments, folder) : isImportLibrarian ? tools::import_library_c(arguments, folder) : tools::compile_resources(bits, arguments, folder, variables);
     });
     if (status == CB_STATUS_UNHANDLED_EXCEPTION && isLinker) {
         tools::abandon_link();

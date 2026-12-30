@@ -139,7 +139,7 @@ std::string in_words_of_link(const std::string& said, const std::string& program
 
 int exit_code_of_link(const std::string& words) {
     // (measured, each of them: the last error's place among LINK's messages)
-    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1120", 24}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1147", 43}, {"1169", 64}, {"1561", 94}};
+    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1119", 23}, {"1120", 24}, {"1121", 25}, {"1122", 26}, {"1131", 32}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1147", 43}, {"1152", 48}, {"1159", 54}, {"1169", 64}, {"1561", 94}};
     constexpr std::string_view kError = " : error LNK";
     const std::size_t at = words.rfind(kError);
     if (at == std::string::npos) return 2;

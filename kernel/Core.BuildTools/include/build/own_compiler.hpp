@@ -23,6 +23,9 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
 // LIB, which makes libraries of object files: in 32 bits files and options, in 16 bits `library commands,listing,new library;`. It takes no variables.
 Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder);
 
+// IMPLIB, which makes the import library of 16-bit DLLs, from the DLLs or from their definition files. It takes no variables.
+Run import_library_c(const std::vector<std::string>& arguments, const std::filesystem::path& folder);
+
 // RC, the resource compiler: a script to a .res file and, in 16 bits, the .res file into a finished program. INCLUDE holds folders for the files a
 // script includes and names.
 Run compile_resources(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables = {});
