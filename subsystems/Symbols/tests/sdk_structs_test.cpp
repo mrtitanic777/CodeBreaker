@@ -152,6 +152,10 @@ CB_TEST("symbols.sdk_structs.definitions", [] {
     CB_CHECK(rest.find("typedef struct SIZEPAIR {") != std::string::npos);
     // arrays keep their length
     CB_CHECK(t.definition("WITHARRAY").find("    int1 name[32];\n    uint2 w[4];\n") != std::string::npos);
+    // an array of structures: its element is defined first (WANGIMG.EXE's source was not written: the element was looked for as `POINT[3]`)
+    const std::string points = t.definition("WITHPOINTS");
+    CB_CHECK(points.find("typedef struct POINT {") < points.find("typedef struct WITHPOINTS {"));
+    CB_CHECK(points.find("    POINT p[3];\n") != std::string::npos);
     // a structure with no layout is a bug of the caller
     CB_CHECK_THROWS_AS(cb::InternalError, (void)t.definition("UNKNOWNFIELD"));
 });

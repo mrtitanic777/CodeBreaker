@@ -195,7 +195,7 @@ void TestOwnResourceCompiler() {
     }
 }
 
-// OpenWatcom's assembler: an object, and the number of errors as the exit code
+// The assembler for files: an object, and the number of errors as the exit code
 void TestAssemblerForFiles() {
     const Folder folder("wasm");
     folder.Write("a.asm", "_TEXT segment\n mov ax, 1234h\n_TEXT ends\n end\n");

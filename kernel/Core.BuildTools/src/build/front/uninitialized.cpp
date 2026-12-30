@@ -445,8 +445,10 @@ void warn_of_uninitialized(Unit& unit) {
         const auto* const f = as<FunctionDeclaration>(d);
         if (f == nullptr || f->body == nullptr || f->is_implicit || !f->options.optimizes || f->frame != nullptr || has_try(f->body)) continue;
         const std::vector<const VariableDeclaration*> variables = Followed(*f, unit.target.is_16()).all();
+        unit.diagnostics.go_to(f->options.treatments);
         if (!variables.empty()) Ways(unit, *f, variables);
     }
+    unit.diagnostics.finish();
 }
 
 }  // namespace cb::build::front

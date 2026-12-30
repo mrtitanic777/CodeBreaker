@@ -510,7 +510,6 @@ std::string StructTable::definition(std::string_view name, const std::vector<std
         std::vector<string> lines;
         std::uint32_t off = 0;
         for (const Field& f : st->fields) {
-            if (f.ctype.starts_with("struct ")) emit(f.ctype.substr(7));
             if (f.offset > off) lines.push_back(std::format("    uint1 codebreaker_pad_{:x}[{}];", off, f.offset - off));
             // `type[count]`
             string base = f.ctype;
@@ -523,7 +522,10 @@ std::string StructTable::definition(std::string_view name, const std::vector<std
                     base.resize(open);
                 }
             }
-            if (base.starts_with("struct ")) base = base.substr(7);
+            if (base.starts_with("struct ")) {
+                base = base.substr(7);
+                emit(base);   // (an array's is its element's)
+            }
             lines.push_back(std::format("    {} {}{};", base, f.name, count));
             off = f.offset + f.size;
         }

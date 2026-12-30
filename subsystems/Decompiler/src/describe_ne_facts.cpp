@@ -1837,6 +1837,9 @@ std::optional<std::int64_t> published_arguments(std::string_view module, std::in
         }
     }
     if (module == "KERNEL" && ordinal == 150) return 2;   // DirectedYield(HTASK)
+    // (Windows 95's KEYBOARD puts a handle of its own under its return address first, which its `retf` takes off with the arguments: four bytes too many)
+    if (module == "KEYBOARD" && ordinal == 129) return 2;   // VkKeyScan(UINT)
+    if (module == "KEYBOARD" && ordinal == 131) return 4;   // MapVirtualKey(UINT, UINT)
     return std::nullopt;
 }
 

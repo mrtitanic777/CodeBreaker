@@ -72,6 +72,18 @@ struct CodeDataPlaces {
 };
 CodeDataPlaces code_data_places(const std::filesystem::path& folder, const std::map<std::string, core16::SegOff>& built);
 
+// What the module's own code pushes for a Windows function: the bytes most of its calls have pushed right before them, registers saved around the call apart
+// (the least of these where two are as many). `cleared`: its callers take them off again (`add sp, n`), so it removes none.
+struct PushedArguments {
+    std::uint32_t bytes = 0;
+    std::uint32_t calls = 0, agreeing = 0;   // the calls that tell, and those with `bytes`
+    bool cleared = false;
+};
+// ... of every Windows function `original` calls, by name ("SHELL.@166"). `known`: the bytes a function removes, where that is known: what is left pushed
+// after a call of one.
+std::map<std::string, PushedArguments> pushed_for_imports(emulate::windows16::Runner& runner, const std::filesystem::path& original, const IsolatedTables& tables,
+                                                          const std::function<std::optional<std::uint32_t>(std::string_view api)>& known);
+
 struct Isolated16Answer {
     std::string name;
     store::Verdict verdict = store::Verdict::Inconclusive;
