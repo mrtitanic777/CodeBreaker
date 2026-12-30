@@ -112,7 +112,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
         } else break;
     }
     if (c.take_name("uses"))
-        while (c.peek().kind == Word::Kind::Name) p.saved.push_back(c.take().small);
+        while (c.peek().kind == Word::Kind::Name && !c.is_mark(":", 1)) p.saved.push_back(c.take().small);
     if (is_export && !is_wide() && !is_far(p.distance)) throw Fault{2145, name};
     c.take_mark(",");
     while (!c.is_end()) {
@@ -130,9 +130,12 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
         if (!c.take_mark(",")) break;
     }
     const Type* const type = p.distance == Distance::Far16 ? &kFar16 : p.distance == Distance::Far32 ? &kFar32 : &kNear;
+    end_run();
     define_label(name, type, 1, false);
     Symbol& s = symbol(name);
     s.is_procedure = true;
+    s.first_instruction = 0;
+    if (settings_.is_coff && settings_.has_lines) code_ranges_.push_back({&s, nullptr, file_source().file, file_source().line});
     if (p.convention != Convention::None) s.convention = p.convention;
     if (is_public && !is_said_private) {
         s.is_public = true;
@@ -148,6 +151,8 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     prototype->prototype = {p.distance, p.convention, p.parameters};
     s.prototype = std::move(prototype);
     p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds && !p.wants_frame;
+    p.line = file_source().line;
+    p.file = file_source().file;
     procedure_ = std::move(p);
 
     // The parameters' places: above the saved BP and the way back.
@@ -190,7 +195,10 @@ void Assembler::local_statement(Cursor& c) {
         s.name = name;
         s.type = type;
         s.count = s.first_count = count;
-        const std::uint32_t to = std::min(word, std::max(1u, type->is_structure() ? type->alignment : type->size));
+        // (a structure's place goes by its size: by its lowest bits, and three bytes stand like four)
+        const std::uint32_t rest = type->size % word;
+        const std::uint32_t of_structure = settings_.is_for_builds ? type->alignment : rest == 0 || rest == 3 ? word : rest;
+        const std::uint32_t to = std::min(word, std::max(1u, type->is_structure() ? of_structure : type->size));
         p.local_bytes = (p.local_bytes + count * type->size + to - 1) / to * to;
         s.value = -static_cast<std::int64_t>(p.local_bytes);
     } while (c.take_mark(","));
@@ -206,6 +214,7 @@ void Assembler::begin_procedure() {
     const std::uint32_t word = wide ? 4 : 2;
     const char* const bp = wide ? "ebp" : "bp";
     const char* const sp = wide ? "esp" : "sp";
+    is_before_first_ = true;
     p.has_frame = !p.parameters.empty() || p.local_bytes != 0 || (p.wants_frame && !settings_.is_for_builds);
     if (p.has_frame) {
         write(std::format("push {}", bp));
@@ -219,6 +228,8 @@ void Assembler::begin_procedure() {
         write("mov ds, ax");
     }
     for (const std::string& reg : p.saved) write("push " + reg);
+    is_before_first_ = false;
+    if (Symbol& s = symbol(p.name); s.segment != nullptr) s.first_instruction = s.segment->at - static_cast<std::uint32_t>(s.value);
     if (listing_) listing_->put_before(listed);     // (they stand before the instruction that is the first of the source's)
 }
 

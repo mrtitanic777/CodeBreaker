@@ -83,6 +83,7 @@ public:
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
     // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
     std::uint32_t first_address() const { return first_address_; }
+    std::size_t section_count() const { return section_count_; }                        // of a COFF program, with those that were left out
     void begin_at(std::uint32_t address);
 
     // In a program for DOS or a raw image: the place in memory from the program's beginning on, and the paragraphs that a segment register holds for a
@@ -102,8 +103,9 @@ public:
     const Symbol& external(std::size_t module, std::size_t index) const { return *externals_[module][index]; }
 
     std::optional<Location> start() const;
-    // All of it is one space of 32 bits.
+    bool is_driver() const { return plan_.format == Format::WindowsDriver; }
     bool is_for_dos() const { return plan_.format == Format::Dos || plan_.format == Format::DosCom || plan_.format == Format::RawBinary; }
+    // All of it is one space of 32 bits.
     bool is_flat() const { return plan_.format == Format::Nt || plan_.format == Format::NtLibrary; }
     std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
     Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
@@ -174,6 +176,7 @@ private:
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
     std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
     std::optional<std::size_t> imports_;                // as well
+    std::size_t section_count_ = 0;
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
     std::uint32_t stack_size_ = 0, first_address_ = 0;

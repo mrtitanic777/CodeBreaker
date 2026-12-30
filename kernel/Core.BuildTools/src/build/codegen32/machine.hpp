@@ -110,7 +110,7 @@ struct Ins {
     std::vector<Patch> patches;
     int extension = 0;
     bool written = false;           // a Jump or JumpIf of assembly: it stays as it is, if it goes to the next instruction too
-    bool pops_unknown = false;      // a call after which ESP is not known: the way out sets it again (frame.cpp)
+    bool pops_unknown = false;      // a call after which ESP is not known: it is set again (frame.hpp: set_stack)
     int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
     struct Told {                   // for a debugger alone: no code depends on it, and two instructions are the same without it

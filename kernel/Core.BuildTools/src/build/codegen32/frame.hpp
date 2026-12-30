@@ -2,6 +2,8 @@
 #pragma once
 
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "build/codegen32/unit.hpp"
 
@@ -12,6 +14,9 @@ bool is_over_a_page(Unit& u);
 void add_entry_and_exit(Unit& u);
 // Gives every operand on the stack its address. The instructions are in their last order.
 void place_operands(Unit& u);
+// Behind each of these calls ESP is set again from EBP: the C does not say who takes the arguments off the stack, and in a loop the difference would grow
+// into the frame. A call's place in the code, and the bytes between ESP and the return address when it has come back.
+void set_stack(std::vector<Ins>& code, const std::vector<std::pair<std::size_t, int>>& lost);
 // ... from EBP, of a function that keeps its frame: `above` bytes below it are taken. How many are when all has its place.
 int place_from_ebp(Unit& u, int above);
 

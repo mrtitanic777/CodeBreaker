@@ -154,3 +154,13 @@ CB_TEST("link.dos.the_place_of_a_segment_itself_in_a_com_file", [] {
     const Bytes made = file("format dos com option likelink, dosseg ", {o.done(code)}).bytes;
     CB_CHECK_EQ(hex(ByteView(made).subspan(0, 4)), "90900200");
 });
+
+CB_TEST("link.dos.most_memory", [] {
+    Object o("a");
+    const Bytes made = o.done(o.code("_TEXT", Bytes{0xC3}));
+    constexpr std::size_t kLeast = 10, kMost = 12;
+    CB_CHECK_EQ(file("format dos ", {made}).word(kMost), 0xFFFFu);
+    CB_CHECK_EQ(file("format dos option maxalloc=0x300 ", {made}).word(kMost), 0x300u);
+    const File f = file("format dos option maxalloc=1, stack=0x800 ", {made});
+    CB_CHECK_EQ(f.word(kMost), std::max(f.word(kLeast), 1u));       // (never less than it needs)
+});

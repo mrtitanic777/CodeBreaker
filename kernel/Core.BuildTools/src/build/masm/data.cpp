@@ -109,9 +109,15 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
     std::ranges::copy(bytes, s.bytes.begin() + s.at);
     std::fill_n(s.is_written.begin() + s.at, bytes.size(), true);
     std::fill_n(s.is_instruction.begin() + s.at, bytes.size(), in_instruction_);
-    if (settings_.has_lines && source_ != nullptr && s.line_seen != source_->line) {
+    if (settings_.has_lines && source_ != nullptr && settings_.is_for_builds && s.line_seen != source_->line) {
         s.lines.push_back({s.at, source_->line});
         s.line_seen = source_->line;
+    }
+    if (settings_.has_lines && source_ != nullptr && !settings_.is_for_builds && in_instruction_) {
+        code_goes_on(s.at);
+        const Source& from = file_source();
+        const Segment::Line now = is_before_first_ ? Segment::Line{s.at, procedure_->line, procedure_->file} : Segment::Line{s.at, from.line, from.file};
+        if (s.lines.empty() || s.lines.back().line != now.line || s.lines.back().file != now.file) s.lines.push_back(now);
     }
     s.at = static_cast<std::uint32_t>(end);
     s.size = std::max(s.size, s.at);
@@ -145,6 +151,13 @@ std::vector<Assembler::Piece> Assembler::pieces_to_write() const {
         }
     }
     return out;
+}
+
+// The file that is read, with its line: not the macro.
+const Assembler::Source& Assembler::file_source() const {
+    const Source* s = source_;
+    while (s->file == nullptr && s->caller != nullptr) s = s->caller;
+    return *s;
 }
 
 void Assembler::keep_whole(std::uint32_t from, std::uint32_t end) {

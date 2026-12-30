@@ -75,6 +75,6 @@ function 9 1009 102a
 function 9 102a 103a 
 function 9 103a 1084 Fe0000250,0,4,-
 function 9 1084 1098 Fe0000090,0,2,leave
-function 9 1098 10f2 N9_103a,2,2,-;N9_1084,2,-2,-;Fe0000080,0,2,-;Fe0000250,0,-4,leave
+function 9 1098 10f2 N9_103a,2,2,leave;N9_1084,2,-2,leave;Fe0000080,0,2,-;Fe0000250,0,-4,leave
 function 9 10f2 1100 Fe0000230,0,2,leave
 function 9 1100 1114 

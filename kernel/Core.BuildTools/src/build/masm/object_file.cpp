@@ -14,7 +14,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint8_t kHeader = 0x80, kComment = 0x88, kEnd = 0x8A, kExternal = 0x8C, kPublic = 0x90, kLines = 0x94, kNames = 0x96, kSegment = 0x98, kGroup = 0x9A, kFixups = 0x9C,
                        kData = 0xA0, kCommon = 0xB0;
 constexpr std::uint8_t kWide = 1;                    // a record's kind, when its numbers are of 32 bits
-constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8, kOmfExtension = 0xA0, kExport = 2;
+constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8, kOmfExtension = 0xA0, kExport = 2, kDebuggerForm = 0xA1;
 constexpr std::size_t kUsualLongest = 1000;          // of a record of names, as MASM has it; our builds take them whole
 
 class Records {
@@ -64,6 +64,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
     Bytes body;
     put_text(body, module_name);
     r.put(kHeader, body);
+    if (settings_.has_types) r.put(kComment, {0, kDebuggerForm, 1, 'C', 'V'});
     if (!sources.empty()) {
         for (const SourceFile& s : sources) {
             body = {0x80, kDependency};
@@ -239,7 +240,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         put_index(body, number_of_external[other->second.get()]);
         r.put(kComment, body);
     }
-    r.put(kComment, {0, kPassTwo, 1});
+    if (settings_.is_for_builds || !entry_) r.put(kComment, {0, kPassTwo, 1});      // (the place to start at stands behind it)
 
     // MASM's way: the place of the name stands in the fixup, only what is added to it in the bytes.
     const auto is_apart = [&](const Fixup& f) { return sources.empty() && f.origin != 0; };
@@ -337,23 +338,39 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             at = end;
         }
     }
+    // (the lines of a file that was included stand behind its name)
+    const std::string* file = &settings_.source_name;
+    const auto now_of = [&](const std::string* next) {
+        if (next == nullptr || next == file) return;
+        file = next;
+        Bytes name_of_file;
+        put_text(name_of_file, next == &settings_.source_name ? module_name : *next);
+        r.put(kHeader, name_of_file);
+    };
     for (const Segment* s : segments) {
         if (s->lines.empty()) continue;
+        const bool is_wide = s->size > 0xFFFF || (s->is_32 && settings_.is_for_builds);
         body.clear();
         for (std::size_t line = 0; line < s->lines.size(); ++line) {
+            if (s->lines[line].file != nullptr && s->lines[line].file != file) {
+                if (!body.empty()) r.put(is_wide ? kLines | kWide : kLines, body);
+                body.clear();
+                now_of(s->lines[line].file);
+            }
             if (body.empty()) {
                 put_index(body, s->group != nullptr ? number_of_group(s->group) : 0);
                 put_index(body, s->number);
             }
             put_plain(body, s->lines[line].line, 2);
-            put_plain(body, s->lines[line].at, s->is_32 ? 4 : 2);
+            put_plain(body, s->lines[line].at, is_wide ? 4 : 2);
             if (body.size() > kLongest) {
-                r.put(s->is_32 ? kLines | kWide : kLines, body);
+                r.put(is_wide ? kLines | kWide : kLines, body);
                 body.clear();
             }
         }
-        if (!body.empty()) r.put(s->is_32 ? kLines | kWide : kLines, body);
+        if (!body.empty()) r.put(is_wide ? kLines | kWide : kLines, body);
     }
+    now_of(&settings_.source_name);
 
     if (!entry_) {
         r.put(kEnd, {0});
