@@ -22,6 +22,9 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects,
 // Is the symbol one of those that the compiler calls without its C saying so (__ftol; not _sin)? A program that has the C library in it has a function of that
 // name. That one is never compiled from C: the cast in its C is a call of __ftol, which would be itself, and every other function's casts would come to it.
 bool is_compilers_routine32(std::string_view symbol);
+// Of a module's imports, by the names they have there, those that the compiler calls for a sum or a cast (MSVCRT's _ftol, _CIpow): its C does not name them,
+// and a build of it calls them where the module does.
+std::vector<std::string> imported_routines32(std::span<const std::string> imports);
 
 // What these call of KERNEL32, by its name there and the one they use: RtlUnwind, _RtlUnwind@16.
 struct SystemRoutine {

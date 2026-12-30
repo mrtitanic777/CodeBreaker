@@ -422,6 +422,39 @@ CB_TEST("emulate.emulator.what_a_caller_takes_off_later_is_not_taken_off_twice",
     }
 });
 
+// The same in functions that save registers: those are none of the arguments, whether the beginning of the function is among the 64 bytes looked at or not. A register
+// that was given is an argument.
+CB_TEST("emulate.emulator.registers_saved_before_an_import_are_not_given_to_it", [] {
+    constexpr std::uint32_t kNear = 0x1A0, kFar = 0x40, kGivenRegisters = 0xA0, kGivenAndRoom = 0x120;
+    Bytes code(0x200, 0xCC);
+    for (const auto& [from, to] : {std::pair{kFar, kFar + 55}, std::pair{kGivenRegisters, kGivenRegisters + 0x60}, std::pair{kGivenAndRoom, kGivenAndRoom + 0x60}})
+        std::fill(code.begin() + from, code.begin() + to, std::uint8_t{0x90});
+    // push ebp / mov ebp,esp / push esi, edi / mov esi,1 / mov edi,2 / push 2 / push 1 / call [Sleep slot] / lea eax,[esp+8] / add esp,8 / pop edi, esi, ebp / ret
+    emu_place(code, kNear, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0, 0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0x5F, 0x5E, 0x5D, 0xC3});
+    // the same with 40 times nop: the first instruction is 65 bytes before the call's end
+    emu_place(code, kFar, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0});
+    emu_place(code, kFar + 55, {0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0x5F, 0x5E, 0x5D, 0xC3});
+    // push ebp / mov ebp,esp / push esi, edi / mov esi,1 / mov edi,2 / nops / push edi, esi / call / pop edi, esi, ebp / ret: both are given, and nobody else removes them
+    emu_place(code, kGivenRegisters, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0});
+    emu_place(code, kGivenRegisters + 0x60, {0x57, 0x56, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5F, 0x5E, 0x5D, 0xC3});
+    // push ebp / mov ebp,esp / push esi / sub esp,4 / mov esi,1 / nops / push esi / push 1 / call / mov eax,esi / add esp,4 / pop esi, ebp / ret: the 4 are the function's room
+    emu_place(code, kGivenAndRoom, {0x55, 0x8B, 0xEC, 0x56, 0x83, 0xEC, 0x04, 0xBE, 1, 0, 0, 0});
+    emu_place(code, kGivenAndRoom + 0x60, {0x56, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0xC6, 0x83, 0xC4, 0x04, 0x5E, 0x5D, 0xC3});
+    Modules mods;
+    fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    for (const std::uint32_t function : {kNear, kFar, kGivenRegisters, kGivenAndRoom}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK_EQ(t.func_off, function);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
 // Unicorn resizes a table of its own at most every 100 ms: a jump back past address 0 crashed it when that happened in the middle of one.
 CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_comes", [] {
     Modules mods;
