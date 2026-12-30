@@ -415,14 +415,18 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             head = head.substr(0, head.find('(')) + "()";
         }
         decls.push_back(head + ";");
-        if (in_ecx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];");
-        else if (in_edx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx] [edx] value [eax] modify [eax ecx edx];");
+        // (a floating-point result is in ST0 and one of 8 bytes in EDX:EAX, the compiler's own places for them: `value [eax]` said of such a function is
+        // an error, and one in every function that calls it)
+        static constexpr std::string_view kNotInEax[] = {"float", "double", "int8", "uint8", "xunknown8", "undefined8"};
+        const std::string& heading = it->second;
+        const bool in_eax = std::ranges::none_of(kNotInEax, [&](std::string_view t) { return heading.starts_with(t); });
+        const std::string value = in_eax ? " value [eax]" : "";
+        if (in_ecx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx]" + value + " modify [eax ecx edx];");
+        else if (in_edx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx] [edx]" + value + " modify [eax ecx edx];");
         else if (const std::string taken = flat_registers_taken(it->second); !taken.empty()) {
             // (registers no convention names, the function's first parameters: said, or its callers in C put them on the stack, where the function --
             // assembly, most of the time -- has its first stack argument)
-            const std::string& heading = it->second;
-            const bool in_eax = !heading.starts_with("float") && !heading.starts_with("double") && !heading.starts_with("int8") && !heading.starts_with("uint8") && !heading.starts_with("xunknown8") && !heading.starts_with("undefined8");
-            decls.push_back("#pragma aux " + n + " \"_*\" parm " + (internal::has(heading, "__cdecl") ? "caller" : "routine") + taken + (in_eax ? " value [eax]" : "") + " modify exact [eax ecx edx];");
+            decls.push_back("#pragma aux " + n + " \"_*\" parm " + (internal::has(heading, "__cdecl") ? "caller" : "routine") + taken + value + " modify exact [eax ecx edx];");
         }
     }
     // the core's names for values of sizes C has no type for (5 bytes of a 64-bit product, 10 of a floating-point register): each is
