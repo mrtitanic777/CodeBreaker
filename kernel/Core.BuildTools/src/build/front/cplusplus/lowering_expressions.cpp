@@ -737,6 +737,7 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
     } else {
         for (Expression* const a : e->arguments) arguments.push_back(argument(a));
     }
+    if (h.makes_virtual_bases) arguments.push_back(c_.number(1)); // (p->C::C(): all of it)
     Expression* hidden = nullptr;
     if (h.hidden) hidden = c_.pointer((*where)(), h.type->result.type);
     arguments = arranged(h, self, hidden, std::move(arguments));

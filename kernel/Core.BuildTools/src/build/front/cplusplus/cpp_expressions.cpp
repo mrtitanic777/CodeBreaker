@@ -93,6 +93,9 @@ Expression* Cplusplus::named(Parser& p, const Found& found, Position at, bool is
         e->type = unit_.types.template_parameter(t);
         return e;
     }
+    if (const auto* const field = as<FieldDeclaration>(d))
+        if (VariableDeclaration* const whole = means.variable_of(field))
+            return means.member(p.expressions().reference(whole, at), d, class_of(whole->type), at, false);
     if (!ValueDeclaration::is(d->kind) && d->kind != DeclarationKind::Enumerator)
         return wrong(p, at, 2275, "'" + *d->name + "' : illegal use of this type as an expression");
     Expression* const e = p.expressions().reference(d, at);
@@ -180,6 +183,8 @@ Expression* Cplusplus::read_name(Parser& p) {
             return wrong(p, at, 2039, "'" + *d.name + "' : is not a member of '" + text_of_class(*q.of) + "'");
         return wrong(p, at, 2065, "'" + *d.name + "' : undeclared identifier");
     }
+    // C::C(x) is C(x)
+    if (q.of != nullptr && found.declaration == q.of && p.at(Mark::LeftParenthesis)) return read_made_of(p, q.of->type, at);
     Expression* const e = named(p, found, at, q.is_there);
     if (e->kind == ExpressionKind::PointerToMember && found.declaration->kind == DeclarationKind::Field)
         if (Expression* const said = without_object(p, found, start, at, q.is_there)) return said;
@@ -276,7 +281,7 @@ Expression* Cplusplus::primary(Parser& p) {
     const Declaration* const d = found.declaration;
     const auto* const v = as<ValueDeclaration>(d);
     const bool is_plain_one = d == nullptr || d->kind == DeclarationKind::Enumerator ||
-                              (v != nullptr && as<ReferenceType>(v->type.type) == nullptr);
+                              (v != nullptr && v->kind != DeclarationKind::Field && as<ReferenceType>(v->type.type) == nullptr);
     return found.in == nullptr && is_plain_one ? nullptr : read_name(p);
 }
 
@@ -284,25 +289,29 @@ Expression* Cplusplus::primary(Parser& p) {
 Expression* Cplusplus::read_made(Parser& p) {
     const Position at = p.peek().at;
     const Specifiers s = p.parse_specifiers();
+    return read_made_of(p, s.type, at);
+}
+
+Expression* Cplusplus::read_made_of(Parser& p, QualifiedType type, Position at) {
     if (!p.expect(Mark::LeftParenthesis)) return p.expressions().error(at);
     std::vector<Expression*> arguments = p.parse_arguments();
     for (Expression* const a : arguments)
         if (is_error(a)) return a;
     Semantics& means = this->means(p);
-    if (s.type->is_class() && arguments.size() != 1) {
-        Expression* const e = means.construct(s.type, std::move(arguments), at);
+    if (type->is_class() && arguments.size() != 1) {
+        Expression* const e = means.construct(type, std::move(arguments), at);
         if (auto* const c = as<ConstructExpression>(e); c != nullptr && c->constructor == nullptr) c->zeroes = true;
-        if (!is_error(e)) uses_destructor(p, s.type, at);
+        if (!is_error(e)) uses_destructor(p, type, at);
         return e;
     }
     if (arguments.empty())
-        return s.type->is_void()
-                   ? p.expressions().cast(s.type, p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), at)
-                   : means.convert(p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), s.type.type,
+        return type->is_void()
+                   ? p.expressions().cast(type, p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), at)
+                   : means.convert(p.expressions().integer(unit_.types.basic(TypeKind::Int), 0, at), type.type,
                                    Expressions::For::Initializer);
     if (arguments.size() > 1)
-        return wrong(p, at, 2440, "'type cast' : cannot convert several values to '" + text_of(s.type) + "'");
-    return means.cast(s.type, arguments[0], at);
+        return wrong(p, at, 2440, "'type cast' : cannot convert several values to '" + text_of(type) + "'");
+    return means.cast(type, arguments[0], at);
 }
 
 Expression* Cplusplus::read_named_cast(Parser& p) {
@@ -626,6 +635,19 @@ Expression* Cplusplus::member(Parser& p, Expression* object, bool through_pointe
         return wrong(p, at, 2385, "'" + *d.name + "' : is ambiguous in '" + text_of_class(*c) + "'");
     if (found.in != nullptr && found.in != c && !is_base(*found.in, *c))
         return wrong(p, at, 2039, "'" + *d.name + "' : is not a member of '" + text_of_class(*c) + "'");
+    const DeclarationKind kind = found.declaration->kind;
+    if (!ValueDeclaration::is(kind) && kind != DeclarationKind::Enumerator && kind != DeclarationKind::Overloads && kind != DeclarationKind::Template) {
+        // p->C::C(...)
+        if (q.of != nullptr && found.declaration == q.of && p.accept(Mark::LeftParenthesis)) {
+            std::vector<Expression*> arguments = p.parse_arguments();
+            for (Expression* const a : arguments)
+                if (is_error(a)) return a;
+            if (q.of != c) object = means.to_base(object, *q.of);
+            return means.construct_again(object, std::move(arguments), at);
+        }
+        return wrong(p, at, through_pointer ? 2273 : 2274,
+                     "'" + *d.name + "' : illegal as right side of '" + (through_pointer ? "->" : ".") + "' operator");
+    }
     if (d.special == SpecialMember::Conversion) {
         for (FunctionDeclaration* f : functions_of(found.declaration))
             if (means.same(f->function_type()->result, d.converts_to))
@@ -721,7 +743,8 @@ Expression* Cplusplus::index(Parser& p, Expression* object, Expression* index, P
     Semantics& means = this->means(p);
     if (object->type->is_class())
         if (Expression* const e = means.operation(Operator::Index, {object, index}, at)) return e;
-    return p.expressions().index(means.built_in_operand(object), means.built_in_operand(index, true), at);
+    return p.expressions().index(means.built_in_operand(object, object->type->is_class() && index->type->is_pointer() ? Semantics::Takes::Integer : Semantics::Takes::Address),
+                                 means.built_in_operand(index, Semantics::Takes::Integer), at);
 }
 
 Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, Position at) {
@@ -758,7 +781,7 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
     case UnaryOperator::Complement: e = overloaded(Operator::Tilde); break;
     case UnaryOperator::Not:
         e = overloaded(Operator::Not);
-        return e != nullptr ? e : make.unary(op, means.test(operand), at);
+        return e != nullptr ? e : make.unary(op, means.test(operand, Semantics::Takes::Any), at);
     case UnaryOperator::PreIncrement: e = overloaded(Operator::Increment); break;
     case UnaryOperator::PreDecrement: e = overloaded(Operator::Decrement); break;
     case UnaryOperator::PostIncrement: e = overloaded(Operator::Increment, true); break;
@@ -779,7 +802,7 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
                          "unary operator : '" + text_of(operand->type) + "' does not define this operator");
         return make.unary(op, means.as_lvalue(operand), at);
     }
-    return is_object ? make.unary(op, means.built_in_operand(operand), at) : nullptr;
+    return is_object ? make.unary(op, means.built_in_operand(operand, op == UnaryOperator::Dereference ? Semantics::Takes::Address : Semantics::Takes::Number), at) : nullptr;
 }
 
 Expression* Cplusplus::binary(Parser& p, BinaryOperator op, Expression* left, Expression* right, Position at) {
@@ -800,10 +823,11 @@ Expression* Cplusplus::binary(Parser& p, BinaryOperator op, Expression* left, Ex
         return both;
     }
     if (op == BinaryOperator::LogicalAnd || op == BinaryOperator::LogicalOr)
-        return has_object ? make.binary(op, means.test(left), means.test(right), at) : nullptr;
+        return has_object ? make.binary(op, means.test(left, Semantics::Takes::Logical), means.test(right, Semantics::Takes::Logical), at) : nullptr;
     if (has_object) {
-        left = means.built_in_operand(left);
-        right = means.built_in_operand(right);
+        Expression* const before = left;
+        left = means.operand_beside(left, op, right, true);
+        right = means.operand_beside(right, op, before, false);
         if (is_error(left)) return left;
         if (is_error(right)) return right;
         if (left->type->is_class() || right->type->is_class())
@@ -872,14 +896,14 @@ Expression* Cplusplus::assign(Parser& p, std::optional<BinaryOperator> op, Expre
         return wrong(p, at, 2679,
                      "binary '=' : no operator defined which takes a right-hand operand of type '" +
                          text_of(value->type) + "'");
-    if (op) return p.expressions().assign_with(*op, to, means.built_in_operand(value), at);
+    if (op) return p.expressions().assign_with(*op, to, means.built_in_operand(value, Semantics::Takes::Number), at);
     value = means.convert(value, to->type.type, Expressions::For::Assignment);
     return is_error(value) ? value : p.expressions().assign(to, value, at);
 }
 
 Expression* Cplusplus::conditional(Parser& p, Expression* test, Expression* then, Expression* otherwise, Position at) {
     Semantics& means = this->means(p);
-    test = means.test(test);
+    test = means.test(test, Semantics::Takes::Condition);
     for (const Expression* const e : {test, then, otherwise})
         if (is_error(e)) return p.expressions().error(at);
     const auto made = [&](QualifiedType type, Expression* a, Expression* b) {
@@ -977,7 +1001,10 @@ Expression* Cplusplus::convert(Parser& p, Expression* e, QualifiedType to, Expre
     return means(p).convert(e, to, why);
 }
 Expression* Cplusplus::test(Parser& p, Expression* e) {
-    return means(p).built_in_operand(e);
+    return means(p).built_in_operand(e, Semantics::Takes::Condition);
+}
+Expression* Cplusplus::switched(Parser& p, Expression* e) {
+    return means(p).built_in_operand(e, Semantics::Takes::Switched);
 }
 
 Expression* Cplusplus::full(Parser& p, Expression* e) {

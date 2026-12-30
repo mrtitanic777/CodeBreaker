@@ -747,6 +747,38 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     return f;
 }
 
+// A union without a name is a variable without one, and its members are names of the scope it is in.
+VariableDeclaration* Cplusplus::nameless_union(Parser& p, const Specifiers& s) {
+    auto* const c = as<ClassDeclaration>(s.defined);
+    if (c == nullptr || c->name != nullptr || c->key != ClassKey::Union || c->members == nullptr) return nullptr;
+    const bool is_in_function = p.function() != nullptr;
+    if (s.is_typedef || s.storage == Storage::Extern || (!is_in_function && s.storage != Storage::Static))
+        unit_.diagnostics.error(s.at, 2646, "global anonymous unions must be declared static");
+    Semantics& means = this->means(p);
+    Declarator d;
+    d.at = s.at;
+    d.name = unit_.arena.name("$U" + std::to_string(++unions_));
+    d.type = s.type;
+    auto* const v = as<VariableDeclaration>(p.declare(s, d));
+    if (v == nullptr) return nullptr;
+    v->is_used = true;
+    for (Declaration* const one : c->members->all()) {
+        const auto* const inner = as<UsingDeclaration>(one);
+        auto* const field = as<FieldDeclaration>(inner != nullptr ? inner->target : one);
+        if (field == nullptr || field->name == nullptr) continue;
+        if (p.scope()->find(field->name) != nullptr) {
+            unit_.diagnostics.error(field->at, 2371, "'" + *field->name + "' : redefinition; different basic types");
+            continue;
+        }
+        auto* const u = p.make<UsingDeclaration>(field->at);
+        u->name = field->name;
+        u->target = field;
+        p.scope()->add(u);
+        means.set_variable_of(field, v);
+    }
+    return v;
+}
+
 VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s, const Declarator& d) {
     in_first_value_.reset();
     if (d.of == nullptr) return nullptr;
