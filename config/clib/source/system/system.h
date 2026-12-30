@@ -86,6 +86,9 @@ int __cdecl _sys_lock_part(long handle, long place, long length, int locked);
 /* The handles a program begins with: 0 input, 1 output, 2 errors (DOS: 3 the serial line, 4 the printer). -1: none. */
 long __cdecl _sys_standard(int number);
 
+/* That handle takes the place of one of the first three, also for the programs that this one starts. */
+void __cdecl _sys_make_standard(int number, long handle);
+
 #define SYS_DISK 0                      /* what a handle leads to */
 #define SYS_DEVICE 1                    /* the console, a printer, NUL */
 #define SYS_PIPE 2
