@@ -506,6 +506,7 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         ParameterDeclaration* const p = added(d.name, d.type, d.at);
         p->storage = s.storage;
         type.parameters.emplace_back(p->type.type);
+        if (unit_.target.is_cpp()) type.written.push_back(p->written);
         if (unit_.target.is_cpp() && accept(Mark::Assign)) p->default_value = parse_assignment();
         if (unit_.target.is_cpp() && at(Mark::Ellipsis)) continue;
         if (!accept(Mark::Comma)) break;
@@ -1015,7 +1016,7 @@ Initializer* Parser::parse_element(QualifiedType& type) {
             bool is_whole = false;
             {
                 const Diagnostics::Silence silence(unit_.diagnostics);
-                is_whole = parse_assignment()->type.type == type.type;
+                is_whole = are_same(parse_assignment()->type.type, type.type);
             }
             rewind(start);
             if (is_whole) {

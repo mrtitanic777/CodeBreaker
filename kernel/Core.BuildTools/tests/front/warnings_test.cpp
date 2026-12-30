@@ -195,6 +195,42 @@ CB_TEST("front_warnings.pragma_warning_holds_from_its_line_on", [] {
     CB_CHECK_EQ(numbers(kC16, "#pragma warning(disable:99999)\nint z;\n"), std::string("4617(1)"));
 });
 
+CB_TEST("front_warnings.pragma_warning_holds_for_a_pragma_on_the_next_line", [] {
+    const std::string text = "#pragma warning(disable:4068)\n"
+                             "#pragma foo\n"
+                             "#pragma warning(default:4068)\n"
+                             "#pragma foo\n"
+                             "int a(unsigned u, int i) { int x;\n"
+                             "x = u == i;\n"
+                             "#pragma warning(disable:4018)\n"
+                             "#pragma foo\n"
+                             "x = u == i;\n"
+                             "return x; }\n";
+    for (const Compiler& with : {kC16, kC20, kC40, kCpp16, kCpp20, kCpp40}) CB_CHECK_EQ(numbers(with, text), std::string("4068(4) 4018(6) 4068(8)"));
+    for (const Compiler& with : {kCpp16, kCpp20, kCpp40})
+        CB_CHECK_EQ(numbers(with, "struct A { A(); };\n#pragma warning(disable:4073)\n#pragma init_seg(lib)\nA a;\n"), std::string());
+});
+
+// Measured with some 4000 comparisons of 90 kinds of numbers for each compiler, in C and in C++.
+CB_TEST("front_warnings.numbers_with_a_sign_beside_those_without", [] {
+    const auto compared = [](const Compiler& with, const std::string& one) {
+        return !numbers({with.version, with.language, 3}, "struct T { unsigned b : 3; int s : 3; unsigned char uc; }; enum E { e1 };\n"
+                                                          "int f(unsigned char uc, unsigned short us, signed char sc, char c, short s, int i, long l, unsigned u, struct T t, enum E e, unsigned char *p) {\n"
+                                                          "return (" + one + ") != u; }\n").empty();
+    };
+    for (const Compiler& with : {kC16, kC20, kC40, kCpp16, kCpp20, kCpp40}) {
+        const bool is_16 = with.version == 800, is_cpp = with.language == Language::Cpp;
+        for (const char* const one : {"uc", "us", "t.b", "t.uc", "*p", "uc++", "uc = 1", "i, uc", "(unsigned char)i", "5", "-1"}) CB_CHECK(!compared(with, one));
+        for (const char* const one : {"sc", "c", "s", "i", "l", "t.s", "e", "uc + 1", "uc & 3", "-uc", "!u", "(short)uc", "(long)uc", "(long)u", "(int)c", "i ? uc : 3", "i ? uc : s", "i, (int)u"})
+            CB_CHECK(compared(with, one));
+        // An unsigned short is an int only where that is longer.
+        for (const char* const one : {"us + 1", "us & 3", "~us", "i ? us : i"}) CB_CHECK_EQ(compared(with, one), !is_16);
+        for (const char* const one : {"(int)uc", "(int)us", "(int)u", "(int)(int)uc", "(int)(u + 1)"}) CB_CHECK_EQ(compared(with, one), is_16);
+        for (const char* const one : {"i ? uc : uc", "i ? c : uc"}) CB_CHECK_EQ(compared(with, one), !is_cpp);
+        for (const char* const one : {"i ? us : us", "i ? us : s", "i ? c : us"}) CB_CHECK_EQ(compared(with, one), !is_cpp && !is_16);
+    }
+});
+
 CB_TEST("front_warnings.those_of_the_preprocessor_come_in_the_order_of_the_file", [] {
     CB_CHECK_EQ(numbers(kC20, "int a(int x) { return 1; }\n#pragma warning(disable:4900)\nint b(int x) { return 1; }\n"),
                 std::string("4100(1) 4616(2) 4100(3)"));

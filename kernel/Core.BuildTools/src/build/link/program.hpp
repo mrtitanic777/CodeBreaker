@@ -31,7 +31,6 @@ struct Symbol {
     std::vector<std::size_t> users;                     // the modules that ask for it, each once
     bool is_wanted = false;                             // the directives ask for it: the start, an export
     bool may_be_common = false;                         // a module has it as a variable that any may define
-    bool can_wait = false;                              // it is looked for in the libraries when nothing else is missing
     bool is_reached = false;                            // something that is in the program refers to it (of COFF objects)
     bool has_stand_in = false;                          // a module says what to take when nothing defines it
 
@@ -85,6 +84,17 @@ public:
     // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
     std::uint32_t first_address() const { return first_address_; }
     void begin_at(std::uint32_t address);
+
+    // In a program for DOS or a raw image: the place in memory from the program's beginning on, and the paragraphs that a segment register holds for a
+    // loaded segment and for a module's segment.
+    std::uint32_t linear(const Location& at) const;
+    std::uint16_t paragraph(std::size_t loaded) const;
+    const CombinedSegment& combined(std::size_t module, std::size_t segment) const { return segments_[placed_[module][segment]->segment]; }
+    std::uint16_t paragraph(std::size_t module, std::size_t segment) const;
+    struct Stack {
+        std::uint16_t segment = 0, end = 0;
+    };
+    std::optional<Stack> stack() const;
     const std::map<std::string, Symbol>& symbols() const { return symbols_; }
 
     const Symbol* symbol(const std::string& name) const;
@@ -93,6 +103,7 @@ public:
 
     std::optional<Location> start() const;
     // All of it is one space of 32 bits.
+    bool is_for_dos() const { return plan_.format == Format::Dos || plan_.format == Format::DosCom || plan_.format == Format::RawBinary; }
     bool is_flat() const { return plan_.format == Format::Nt || plan_.format == Format::NtLibrary; }
     std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
     Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
@@ -120,8 +131,8 @@ private:
     void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
     bool take_once(std::size_t library, Libraries& libraries);
+    bool take_wave(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
-    void sort_library_modules();
     void take_stand_ins();
     void leave_out_unused();
     void make_commons();
@@ -141,17 +152,14 @@ private:
     void combine(std::size_t module, std::size_t segment);
     void put_in_order();
     void load();
+    void load_for_dos();
+    void name_ends_of_data();
 
     Plan plan_;
     Say say_;
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
-    struct Taken {
-        std::size_t round = 0, library = 0, number = 0;                         // (the number in the library)
-        auto operator<=>(const Taken&) const = default;
-    };
-    std::vector<Taken> taken_from_;                     // of the modules behind those given
-    std::size_t round_ = 0;
+    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what take_wave() has brought
     std::vector<Symbol*> asked_in_turn_;                // each symbol once, in the order in which they were asked for
     std::vector<std::size_t> source_;                   // of each module: 0 for the objects given, else the number of the library from 1 on
     std::map<std::string, std::string> aliases_;        // by key(): the other name

@@ -253,7 +253,7 @@ Value Assembler::operand(Cursor& c) {
         const Type* const type = take_type(c);
         if (type == nullptr) throw Fault{2006, first};
         c.take();
-        Value v = operand(c);
+        Value v = c.is_mark("-") || c.is_mark("+") ? expression(c, kSign) : operand(c);
         if (v.kind == Kind::Type) v = number_value(v.type->size);
         if (v.kind == Kind::Register && v.reg != 0) {
             if (type->size != size_of_register(v.reg)) throw Fault{2136, ""};

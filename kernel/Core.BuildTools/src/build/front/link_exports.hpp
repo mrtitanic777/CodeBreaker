@@ -20,6 +20,9 @@ std::optional<DllExports> read_exports_object(std::string_view bytes);
 // Whether an object asks for exports of its own (__declspec(dllexport)).
 bool exports_something(std::string_view object);
 
+// Where an object asks for the program to begin (-entry:NAME, as assemblers write it); empty: it does not.
+std::string entry_of_object(std::string_view object);
+
 // An export for the linker: export 'name'.3='_symbol' noname
 std::string export_directive(const Export& e);
 

@@ -139,17 +139,33 @@ private:
     int segments_ = 0, externals_ = 0;
 };
 
-// A library: its header, the objects each at a multiple of 16, its end.
-inline Bytes library(const std::vector<Bytes>& objects) {
+// A library: its header, the objects each at a multiple of 16, its end. `needs`: for each object the numbers of others, for an extended dictionary.
+inline Bytes library(const std::vector<Bytes>& objects, const std::vector<std::vector<int>>& needs = {}) {
     constexpr std::size_t kPage = 16;
     Bytes out{0xF0, kPage - 3, 0};
     linking::fill_up_to(out, kPage);
+    std::vector<std::size_t> pages;
     for (const Bytes& o : objects) {
+        pages.push_back(out.size() / kPage);
         cb::append(out, o);
         linking::fill_up_to(out, kPage);
     }
     out.insert(out.end(), {0xF1, kPage - 3, 0});
     linking::fill_up_to(out, kPage);
+    if (needs.empty()) return out;
+    linking::put_at(out, 3, static_cast<std::uint32_t>(out.size()), 4);         // (a dictionary of no blocks)
+    Bytes lists, table;
+    for (std::size_t i = 0; i < needs.size(); ++i) {
+        linking::put(table, static_cast<std::uint32_t>(pages[i]), 2);
+        linking::put(table, static_cast<std::uint32_t>(4 * needs.size() + lists.size()), 2);
+        linking::put(lists, static_cast<std::uint32_t>(needs[i].size()), 2);
+        for (const int n : needs[i]) linking::put(lists, static_cast<std::uint32_t>(n), 2);
+    }
+    out.push_back(0xF2);
+    linking::put(out, static_cast<std::uint32_t>(table.size() + lists.size()), 2);
+    linking::put(out, static_cast<std::uint32_t>(needs.size()), 2);
+    cb::append(out, table);
+    cb::append(out, lists);
     return out;
 }
 

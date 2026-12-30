@@ -276,6 +276,7 @@ FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclara
     elsewhere.distance = distance;
     const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), elsewhere});
     FunctionType changed = *f.function_type();
+    changed.written.clear();
     (f.op == Operator::New ? changed.result : changed.parameters.front()) = memory;
     if (is_huge && f.op == Operator::New) {
         changed.parameters = {c_.basic(TypeKind::UnsignedLong), c_.basic(TypeKind::UnsignedInt)};
