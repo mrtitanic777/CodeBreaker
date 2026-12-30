@@ -37,7 +37,7 @@ const std::vector<Source>& sources(System system);
 std::set<std::string> missing(std::span<const Bytes> objects);
 
 struct Object {
-    std::string source;
+    std::string source;           // (or the older name of a variable, for which it is a second name)
     Bytes bytes;
 };
 // The library's objects that a program of these objects needs, and all those that they need in turn, compiled now. `also`: symbols that no object calls for (the

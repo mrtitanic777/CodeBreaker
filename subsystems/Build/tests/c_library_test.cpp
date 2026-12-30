@@ -91,6 +91,9 @@ std::string output_of(const std::filesystem::path& dir, const std::string& name,
     spec.as_written = arguments;
     spec.env = environment;
     spec.cwd = dir;
+    spec.err = process::Capture::Merge;
+    const std::filesystem::path input = testing::data_path("build/testdata/c_library") / (name + ".in");
+    if (std::filesystem::exists(input)) spec.stdin_data = fs::read_file(input);
     const process::ProcessResult done = process::run(spec);
     std::string text(done.out.begin(), done.out.end());
     std::erase(text, '\r');
@@ -186,7 +189,7 @@ CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
 
 CB_TEST("c_library.a_program_with_names_of_its_own_links_and_runs", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    CB_CHECK_EQ(output_of(program("own_names"), "own_names"), "exit 0\n 0 [copied< 0>] 1 1aabcdf 2 3 3 98mine 1 47\n");
+    CB_CHECK_EQ(output_of(program("own_names"), "own_names"), "exit 0\n 0 [copied< 0>] 1 1aabcdf 2 3 3 98mine 1 47\n 1\n47 by stdio\n");
 });
 
 // What these write was recorded with Microsoft's library of Visual C++ 2.0.
@@ -210,7 +213,7 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program"}) {
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams"}) {
         const std::string expected = fs::read_text(testing::data_path("build/testdata/c_library") / (std::string(name) + ".expected"));
         CB_CHECK_EQ(output_of(program(name), name), expected);
     }
@@ -224,6 +227,19 @@ CB_TEST("c_library.numbers_are_exact", [] {
  1128267776 1 1128267776 0 1128267776 0 0 1 0 0 0 1 1048575 -1
  1128267776 1
  0 1 100000000000000005551115123125782702118158340454101562500000 99999999999999991611392
+)");
+});
+
+CB_TEST("c_library.printf_and_scanf_as_c_says", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    CB_CHECK_EQ(output_of(program("print_exact"), "print_exact"), R"(exit 0
+errors at once
+0.00000 0.00|-0.000000 -0
+0.1000000000000000055511151 99999999999999991611392
+602 602
+0 -1 0 -1 1 0 -1 0
+1
+0
 )");
 });
 

@@ -1,0 +1,49 @@
+/* streams.h -- what the sources of stdio share. */
+#ifndef STREAMS_H
+#define STREAMS_H
+
+#include <stdio.h>
+#include "../library.h"
+
+#define OWN_BUFFER _IOMYBUF             /* from _sys_allocate */
+#define GIVEN_BUFFER 0x0100             /* the program's */
+#define HAS_BUFFER (OWN_BUFFER | GIVEN_BUFFER)
+#define COMMITS 0x4000                  /* a flush goes to the disk */
+#define IN_USE (_IOREAD | _IOWRT | _IORW)
+#define BUFFER_SIZE 4096
+
+/* A stream is one thread's from _lib_hold to _lib_let_go; the same thread may hold it again. */
+void __cdecl _lib_hold(FILE *stream);
+void __cdecl _lib_let_go(FILE *stream);
+
+/* A stream that is not in use; null, there is no memory. It is held. */
+FILE *__cdecl _lib_free_stream(void);
+/* Calls that for every stream in use, held; gives how many times it gave 0, or EOF if it gave anything else once. */
+int __cdecl _lib_each_stream(int (__cdecl *f)(FILE *stream), FILE *from);
+
+/* fflush(NULL). It is in the source that writes out what is left at the end of the program: whoever opens or writes a stream names it. */
+int __cdecl _lib_flush_written(void);
+
+/* setvbuf. */
+int __cdecl _lib_set_buffer(FILE *stream, char *buffer, int how, size_t size);
+
+/* These want the stream held. */
+int __cdecl _lib_get(FILE *stream);
+int __cdecl _lib_put(int c, FILE *stream);
+/* So many of `count` were written, read. */
+size_t __cdecl _lib_write(const char *from, size_t count, FILE *stream);
+int __cdecl _lib_unget(int c, FILE *stream);
+int __cdecl _lib_flush(FILE *stream);
+int __cdecl _lib_close(FILE *stream);
+int __cdecl _lib_seek(FILE *stream, long distance, int from);
+long __cdecl _lib_tell(FILE *stream);
+void __cdecl _lib_drop_buffer(FILE *stream);
+/* What fopen does, for a stream that is held; null and not in use if it fails. */
+FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *stream);
+/* How a mode's letters open a file, and the stream's flags; -1: they are none. */
+int __cdecl _lib_mode(const char *mode, int *flags);
+/* A name for a file that is not there, for tmpfile and _tempnam; a block from malloc. */
+char *__cdecl _lib_new_name(const char *folder, const char *begins);
+void __cdecl _lib_free_name(char *name);
+
+#endif

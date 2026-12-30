@@ -7,6 +7,7 @@ static const struct {
     int number;
     const char *text;
 } messages[] = {
+    {2, "floating point not loaded"},
     {8, "not enough space for arguments"},
     {9, "not enough space for environment"},
     {10, "abnormal program termination"},

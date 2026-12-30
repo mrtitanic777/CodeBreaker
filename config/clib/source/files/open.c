@@ -126,5 +126,6 @@ int __cdecl _dup2(int file, int as) {
     if (_lib_files[as].flags & IS_OPEN) _close(as);
     _lib_files[as] = *f;
     _lib_files[as].handle = handle;
+    if (as < 3) _sys_make_standard(as, handle);
     return 0;
 }
