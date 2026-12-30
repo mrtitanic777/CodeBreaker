@@ -288,6 +288,33 @@ CB_TEST("front_cplusplus_lowering.this_is_pushed_last_in_16_bits", [] {
                 "{ (call {constructor} (value k) (value $result)); return (value $result); }");
 });
 
+// (the object files of 1.52c and these were linked both ways and gave the same, in all memory models)
+CB_TEST("front_cplusplus_lowering.pointers_to_members_as_results_in_16_bits", [] {
+    const std::string classes = "struct S { int a; }; struct T { int t; }; struct M : S, T { int h(int); }; "
+                                "struct V : virtual S { int k(int); }; typedef int (M::*Two)(int); typedef int (V::*Three)(int); "
+                                "struct P { Two m(int); Three _cdecl c(int); static Three s(int); Three v(int, ...); }; ";
+    // Whether the function has a parameter for the place of its result, and where.
+    const auto parameters = [&](const std::string& declared) {
+        const Reading r(classes + declared + " { return 0; }", target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        std::string names;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d))
+                for (const ParameterDeclaration* const p : f->parameters) names += (p->name != nullptr ? *p->name : "?") + " ";
+        return names;
+    };
+    for (const char* const declared : {"Two _cdecl f(int n)", "Three _cdecl f(int n)", "Three _pascal f(int n)", "Two _fastcall f(int n)", "Three P::s(int n)"})
+        CB_CHECK_EQ(parameters(declared), "n ");
+    CB_CHECK_EQ(parameters("Three P::c(int n)"), "this n ");
+    CB_CHECK_EQ(parameters("Three P::v(int n, ...)"), "this n ");
+    CB_CHECK_EQ(parameters("Two P::m(int n)"), "n $result this ");
+    const std::string all = classes + "Two _cdecl a(int n) { return n ? &M::h : 0; } Three _cdecl b(int n) { return n ? &V::k : 0; } "
+                                      "Two P::m(int n) { return n ? &M::h : 0; } Three P::c(int n) { return n ? &V::k : 0; }\n"
+                                      "struct D { ~D(); }; Three _cdecl late(int n) { D d; return n ? &V::k : 0; } "
+                                      "int use(P* p, M* m, V* v) { a(1); b(1); p->m(1); p->c(1); Two t = p->m(2); Three u = p->c(3); return (m->*a(4))(5) + (v->*b(6))(7) + (m->*t)(8) + (v->*u)(9); }\n";
+    for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
+});
+
 CB_TEST("front_cplusplus_lowering.only_what_is_used_is_made", [] {
     const Reading r("struct A { int x; int f() { return x; } int g() { return 1; } }; inline int h() { return 2; } "
                     "int k(A* a) { return a->g(); }",
