@@ -257,6 +257,10 @@ CB_TEST("decompile.data.data32_carries_what_the_code_section_holds", [] {
     CB_CHECK(!plain.place(lo + 0x40).has_value());
     CB_CHECK_EQ(d.place(lo + 0x40).value_or(""), "((char *)&codebreaker_code_data_1_20 + 0x20)");
     CB_CHECK(!d.place(lo + 0x100).has_value());
+    // (the address behind it is its own end: a loop over the table compares with it)
+    CB_CHECK(d.ends_at(lo + 0x100, true) == &*part);
+    CB_CHECK(d.ends_at(lo + 0x100, false) == nullptr);
+    CB_CHECK(d.ends_at(lo + 0xff, true) == nullptr);
 });
 
 // DESK.CPL keeps its module handle in .idata, in front of the imports: the linker that makes the imports anew would leave it out.

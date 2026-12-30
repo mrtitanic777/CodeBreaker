@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "build/codegen32/left_over.hpp"
 #include "build/codegen32/machine.hpp"
 
 namespace cb::build::codegen32::whole {
@@ -178,6 +179,7 @@ struct Local {
     int offset = 0;                 // a parameter's, from the first one on the stack
     int passed = -1;                // ... or the register it arrives in
     Parts parts;                    // ... or, with Function::passing, what it arrives in
+    LeftOver left_over;             // no parameter, and nothing gives it a value: what it stands for
 };
 
 struct Scope {

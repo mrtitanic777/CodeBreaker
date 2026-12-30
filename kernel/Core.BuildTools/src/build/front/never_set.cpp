@@ -1,6 +1,7 @@
 #include "build/front/never_set.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_set>
 
 #include "build/front/cplusplus/tree_walk.hpp"

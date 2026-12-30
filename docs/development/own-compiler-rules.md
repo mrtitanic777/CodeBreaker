@@ -279,3 +279,17 @@ How the versions differ on the set:
 | 2.0 `/O1` and 1.10 `/Oxs` | 111 of 207 |
 
 So 2.0 and 2.1 are one target, 4.0 is that target with a few switches of its own, and 1.10 is another compiler.
+
+### Where 4.0 differs, by kind
+
+Of the 806 functions that both compilers are recorded for, 76 are not the same in 2.0 and 4.0. Our code follows 2.0. The kinds are sorted by the look of the code, and no rule of them is in the generators.
+
+| What 4.0 does | Functions where ours is 2.0's | Where ours is neither |
+|---|---|---|
+| `/O1`: a parameter stays on the stack and is compared, pushed or changed there; more functions have a frame by EBP; `and`, `or` and `inc` on a global in place | 16 | 6 |
+| `/O2`: the register is cleared before a byte or a word is loaded into it, and the address is in another one: `xor eax,eax; mov ecx,[p]; mov al,[ecx]`, not `mov eax,[p]; mov al,[eax]; and eax,255` | 8 | 7 |
+| `/O1`: the same choice of another register before `movzx` | 4 | 2 |
+| A test for the Pentium's faulty division around `fdiv` | 2 | 0 |
+| Order of operands, registers in another order, a zero kept in a register for two stores, `shld` for a shift of 8 bytes by a number, others | 10 | 15 |
+
+In six more functions ours is 4.0's.

@@ -116,8 +116,8 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
 std::optional<std::string> stand_in_from_header(std::string_view header, std::string_view symbol);
 
 // The functions that the linked image lacks, each with the reason: refused by the compiler with nothing in their place, called but in no object, or
-// left unresolved. "" when it lacks none.
-std::string missing_functions(const Built& b);
+// left unresolved; and its data, when they are missing. "" when it lacks nothing.
+std::string missing_parts(const Built& b);
 
 // The original's DOS part (the bytes before its NE header) as a stub for the linker: its MZ header made to say just that much.
 // -> the file's name in `folder`, or nullopt.

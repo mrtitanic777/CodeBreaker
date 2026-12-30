@@ -151,6 +151,11 @@ std::optional<std::string> Data::place(std::uint64_t va) const {
     return std::nullopt;
 }
 
+const Part* Data::ends_at(std::uint64_t va, bool apart) const {
+    const auto p = std::ranges::find_if(parts, [&](const Part& x) { return x.apart == apart && x.va + x.size == va; });
+    return p != parts.end() ? &*p : nullptr;
+}
+
 std::string object(std::string_view struct_name, std::string_view name, std::span<const Piece> pieces, bool far,
                    std::optional<std::string_view> based) {
     // zeros at the very end need no initialiser (when they are not all there is)

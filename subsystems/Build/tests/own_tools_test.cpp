@@ -46,19 +46,19 @@ CB_TEST("own_tools.the_two_linkers_are_told_apart", [] {
 
 CB_TEST("own_tools.the_target_stands_first", [] {
     const own_tools::Call plain = own_tools::call_of(Words{"/c", "a.c"});
-    CB_CHECK(!plain.has_target && plain.target == build::x86cc::Target::i386 && plain.arguments == (Words{"/c", "a.c"}));
+    CB_CHECK(!plain.has_target && plain.target == build::Processor::i386 && plain.arguments == (Words{"/c", "a.c"}));
     const own_tools::Call dos = own_tools::call_of(Words{"--target", "i86", "/c", "a.c"});
-    CB_CHECK(dos.has_target && dos.target == build::x86cc::Target::i86 && dos.arguments == (Words{"/c", "a.c"}));
+    CB_CHECK(dos.has_target && dos.target == build::Processor::i86 && dos.arguments == (Words{"/c", "a.c"}));
     CB_CHECK_THROWS_AS(UsageError, own_tools::call_of(Words{"--target", "z80"}));
     CB_CHECK_THROWS_AS(UsageError, own_tools::call_of(Words{"--target"}));
 });
 
 CB_TEST("own_tools.a_library_from_source_to_program", [] {
-    if (!build::x86cc::available()) return;       // (the build tools are not in this system's kernel)
+    if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = empty_folder("library");
     fs::write_text(dir / "a.c", "int twice(int a) { return a * 2; }\n");
     fs::write_text(dir / "b.c", "int twice(int);\nint start(void) { return twice(21); }\n");
-    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::x86cc::Target::i386, words, dir, {}); };
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {}); };
     CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/c", "/Zl", "a.c", "b.c"}).exit_code, 0);
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/out:a.lib", "a.obj"}).exit_code, 0);
     CB_CHECK_EQ(run(own_tools::Tool::Linker, {"/entry:start", "/subsystem:console", "/out:b.exe", "b.obj", "a.lib"}).exit_code, 0);

@@ -2,25 +2,23 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
 #include "core/error.hpp"
 #include "formats/omf.hpp"
+#include "library_routines32_parts.hpp"
 #include "toolchain/x86asm/x86asm.hpp"
 
 namespace cb::build {
 
 namespace {
 
+using library_routines32::Routine;
+
 // Behind some of the routines, under names no C has.
 constexpr std::string_view kDivide = "codebreaker_divide", kUnwinding = "codebreaker_unwinding";
-
-struct Routine {
-    std::string_view name;
-    std::vector<std::string_view> calls;
-    std::string code;
-};
 
 // The numbers a and b of 8 bytes, from the stack behind three saved registers, into EDX:EAX and ECX:EBX.
 constexpr std::string_view kSaveAndLoad =
@@ -85,7 +83,7 @@ constexpr std::string_view kLocalUnwind =
 const std::vector<Routine>& routines() {
     static const std::vector<Routine> all = [] {
         std::vector<Routine> out;
-        const auto add = [&](std::string_view name, std::string code, std::vector<std::string_view> calls = {}) { out.push_back({name, std::move(calls), std::move(code)}); };
+        const auto add = [&](std::string_view name, std::string code, std::vector<std::string_view> calls = {}) { out.push_back({name, std::move(calls), std::move(code), false, {}}); };
         add("__allmul", "    mov eax, [esp+8]\n    imul eax, [esp+12]\n    mov ecx, [esp+16]\n    imul ecx, [esp+4]\n    add ecx, eax\n    mov eax, [esp+4]\n    mul dword [esp+12]\n    add edx, ecx\n    ret 16\n");
         add("__alldiv", signed_division(false), {kDivide});
         add("__allrem", signed_division(true), {kDivide});
@@ -108,11 +106,13 @@ const std::vector<Routine>& routines() {
         add("__local_unwind2", std::string(kLocalUnwind), {kUnwinding});
         add("__global_unwind2",   // (the system comes back to the place it is given, with what registers it likes)
             "    push ebp\n    mov ebp, esp\n    push ebx\n    push esi\n    push edi\n    push ebp\n    push 0\n    push 0\n    push dword .back\n    push dword [ebp+8]\n    call _RtlUnwind@16\n"
-            ".back:\n    pop ebp\n    pop edi\n    pop esi\n    pop ebx\n    pop ebp\n    ret\n");
+            ".back:\n    pop ebp\n    pop edi\n    pop esi\n    pop ebx\n    pop ebp\n    ret\n", {"_RtlUnwind@16"});
         // Whether a __finally runs because something left its block: __local_unwind2's record is in front, for the function of this EBP.
         add("__abnormal_termination",
             "    mov ecx, [fs:0]\n    xor eax, eax\n    cmp dword [ecx+4], codebreaker_unwinding\n    jne .no\n    mov edx, [ecx+8]\n    add edx, 16\n    cmp edx, ebp\n    jne .no\n    inc eax\n.no:\n    ret\n", {kUnwinding});
         add(kUnwinding, "    mov eax, 1\n    ret\n");
+        std::ranges::move(library_routines32::exception_routines(), std::back_inserter(out));
+        std::ranges::move(library_routines32::type_routines(), std::back_inserter(out));
         return out;
     }();
     return all;
@@ -122,13 +122,16 @@ constexpr std::string_view kFirstRecord = "__except_list";   // the word at FS:0
 
 }  // namespace
 
-std::set<std::string> library_routines32_missing(std::span<const Bytes> objects) {
+std::set<std::string> library_routines32_missing(std::span<const Bytes> objects, std::span<const std::string> lines) {
     std::set<std::string> held, wanted;
     for (const Bytes& object : objects) {
         auto [publics, externals] = formats::omf::names_of(object);
         held.merge(publics);
         wanted.merge(externals);
     }
+    constexpr std::string_view kImport = "import '";
+    for (const std::string& line : lines)
+        if (line.starts_with(kImport)) held.insert(line.substr(kImport.size(), line.find('\'', kImport.size()) - kImport.size()));
     std::set<std::string> out;
     const auto want = [&](const auto& self, std::string_view name) -> void {
         const auto r = std::ranges::find(routines(), name, &Routine::name);
@@ -140,25 +143,53 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects)
     return out;
 }
 
-std::string library_routines32_source(const std::set<std::string>& names) {
-    std::string out = "bits 32\n";
-    if (names.contains("__global_unwind2")) out += "extern _RtlUnwind@16\n";
-    for (const Routine& r : routines())   // (one the program has itself)
-        if (names.contains(std::string(r.name)))
-            for (const std::string_view other : r.calls)
-                if (!names.contains(std::string(other))) out += std::format("extern {}\n", other);
-    if (names.contains(std::string(kFirstRecord))) out += std::format("absolute 0\nglobal {0}\n{0}:\n", kFirstRecord);
-    out += "segment _TEXT use32 class=CODE align=16\n";
-    for (const Routine& r : routines())
-        if (names.contains(std::string(r.name))) out += std::format("align 4\nglobal {0}\n{0}:\n{1}", r.name, r.code);
+std::vector<SystemRoutine> library_routines32_imports(const std::set<std::string>& names) {
+    std::vector<SystemRoutine> out;
+    for (const Routine& r : routines()) {
+        if (!names.contains(std::string(r.name))) continue;
+        for (const std::string_view symbol : r.calls)
+            if (std::ranges::find(routines(), symbol, &Routine::name) == routines().end() && std::ranges::find(out, symbol, &SystemRoutine::symbol) == out.end())
+                out.push_back({std::string(symbol.substr(1, symbol.find('@') - 1)), std::string(symbol)});
+    }
     return out;
 }
 
-Bytes library_routines32_object(const std::set<std::string>& names) {
-    const std::string source = library_routines32_source(names);
+void library_routines32_import_lines(const std::set<std::string>& names, std::vector<std::string>& lines, const std::function<bool(const std::string&)>& is_own) {
+    for (const auto& [name, symbol] : library_routines32_imports(names)) {
+        if (is_own && is_own(name)) continue;
+        const std::string head = std::format("import '{}' ", symbol);
+        if (std::ranges::none_of(lines, [&](const std::string& line) { return line.starts_with(head); })) lines.push_back(std::format("{}'KERNEL32'.'{}'", head, name));
+    }
+}
+
+std::string library_routines32_source(const std::set<std::string>& names, ObjectForm form) {
+    std::string out = "bits 32\n";
+    std::set<std::string_view> elsewhere;   // (the system's, and those the program has itself)
+    for (const Routine& r : routines())
+        if (names.contains(std::string(r.name)))
+            for (const std::string_view other : r.calls)
+                if (!names.contains(std::string(other)) && elsewhere.insert(other).second) out += std::format("extern {}\n", other);
+    if (names.contains(std::string(kFirstRecord))) out += std::format("absolute 0\nglobal {0}\n{0}:\n", kFirstRecord);
+    const auto section = [&](std::string_view head, bool data) {
+        bool any = false;
+        for (const Routine& r : routines()) {
+            if (r.is_data != data || !names.contains(std::string(r.name))) continue;
+            if (!any) out += head;
+            any = true;
+            out += std::format("align 4\n{2}global {0}\n{0}:\n{1}", r.name, r.code, r.before);
+        }
+    };
+    const bool omf = form == ObjectForm::Omf;
+    section(omf ? "segment _TEXT use32 class=CODE align=16\n" : "section .text align=16\n", false);
+    section(omf ? "segment _DATA use32 class=DATA align=4\n" : "section .data align=4\n", true);
+    return out;
+}
+
+Bytes library_routines32_object(const std::set<std::string>& names, ObjectForm form) {
+    const std::string source = library_routines32_source(names, form);
     x86asm::Request request;
     request.cwd = "C:/library";
-    request.args = {"-f", "obj", "-w-all", "-o", "library.obj", "library.asm"};
+    request.args = {"-f", form == ObjectForm::Omf ? "obj" : "win32", "-w-all", "-o", "library.obj", "library.asm"};
     request.files["C:/library/library.asm"] = Bytes(source.begin(), source.end());
     x86asm::Result made = x86asm::assemble(request);
     if (made.exit != 0 || made.files.size() != 1) throw Error("the routines of the C library: " + made.messages);

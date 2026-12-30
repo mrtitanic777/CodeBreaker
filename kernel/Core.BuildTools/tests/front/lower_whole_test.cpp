@@ -408,3 +408,18 @@ CB_TEST("front_lower_whole.pointers_to_members_in_their_own_class", [] {
     is("class __multiple_inheritance G; struct B { int c; int (G::*f)(); };", "B", 16);
     CB_CHECK(made_of("struct F; int F::*d;", {"/O2", "/TP"}).said.find("error C2644") != std::string::npos);
 });
+
+// Names of a decompiler's: the variable is what the register holds, at the entry or after a call.
+CB_TEST("front_lower_whole.what_is_left_in_a_register", [] {
+    const auto has = [](const Made& m, std::initializer_list<std::uint8_t> bytes) { return std::search(m.object.begin(), m.object.end(), bytes.begin(), bytes.end()) != m.object.end(); };
+    // mov [ecx+4], edx or the like: from EDX, with nothing put in it
+    const std::string after = "__int64 g(void);\nvoid f(int *p) { int extraout_EDX; p[0] = (int)g(); p[1] = extraout_EDX; }";
+    CB_CHECK(has(made_of(after, {"/O1"}), {0x89, 0x51, 0x04}));
+    // a try makes it the general generator's: no 0 is stored
+    CB_CHECK(!has(made_of("__int64 g(void);\nvoid f(int *p) { int extraout_EDX; __try { g(); } __finally { p[1] = 5; } p[2] = extraout_EDX; }", {"/O1"}), {0xC7, 0x40, 0x08, 0x00, 0x00, 0x00, 0x00}));
+    // or al,1 / ret: the rest of EAX as it came
+    const Made entered = made_of("int f(void) { int in_EAX; return in_EAX | 1; }", {"/O1"});
+    CB_CHECK(has(entered, {0x0C, 0x01, 0xC3}));
+    // one that has a value is a variable as any other
+    CB_CHECK(has(made_of("int f(void) { int in_EAX = 5; return in_EAX; }", {"/O1"}), {0xB8, 0x05, 0x00, 0x00, 0x00, 0xC3}));
+});

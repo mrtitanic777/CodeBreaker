@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-#include "build/x86cc/x86cc.hpp"
+#include "build/tool_run.hpp"
 #include "toolchain/watcom.hpp"
 
 namespace cb::build::own_front {
@@ -33,14 +33,14 @@ void install_assembler();
 std::string_view identity();
 
 // wcc's (or wcc386's) switches as cl's; a source file stays as it is. Throws Error at one that it does not know: it may change the code.
-std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc);
+std::vector<std::string> switches(Processor target, std::span<const std::string> wcc);
 
 // One compile of the files in `folder`; its messages are in `out`.
-x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
+ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);
 
 // One compile with cl's own switches, as they are: also where the module builds use another compiler.
-x86cc::Run compile_as_cl(x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                          const std::map<std::string, std::string>& environment = {});
 
 // The local variables of the C file `source` in `folder` that are read and that nothing gives a value, sorted and each once: what wcc's warning W200

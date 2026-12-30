@@ -260,10 +260,12 @@ private:
         std::ranges::sort(references, {}, &ObjectFile::Reference::at);
         std::vector<std::uint8_t> bytes = s.bytes;
         // What is in a segment of this file is named by the segment; the offset in it stands in the bytes.
+        // A common section is named by its name, which stands at its start in OMF: where the name belongs further in (a table of virtual functions behind
+        // the address of its class's record), that distance stands in the bytes, too.
         for (const ObjectFile::Reference& r : references) {
             if (r.symbol < 0 || r.kind == ObjectFile::Reference::Kind::Segment) continue;
             const ObjectFile::Symbol& to = file_.symbols[static_cast<std::size_t>(r.symbol)];
-            if (to.kind != ObjectFile::Symbol::Kind::Defined || is_common(to)) continue;
+            if (to.kind != ObjectFile::Symbol::Kind::Defined) continue;
             const std::uint32_t offset_bytes = has_32_bits(r.kind) ? 4 : 2;
             std::uint32_t sum = to.offset;
             for (std::uint32_t i = 0; i < offset_bytes; ++i) sum += static_cast<std::uint32_t>(bytes[r.at + i]) << 8 * i;

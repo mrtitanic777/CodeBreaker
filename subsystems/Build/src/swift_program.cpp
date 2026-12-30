@@ -11,12 +11,13 @@
 
 #include "build/library_routines32.hpp"
 #include "build/own_front.hpp"
-#include "build/x86cc/x86cc.hpp"
+#include "build/tool_run.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
+#include "tool_calls.hpp"
 
 namespace cb::build::swift {
 
@@ -32,7 +33,7 @@ std::optional<Bytes> swift_object(std::string_view text, const std::string& name
     fs::write_text(folder / "runtime.h", front::runtime_h());
     fs::write_text(folder / "swift" / "runtime.h", front::runtime_h());
     // (an object that x86link takes; optimised; no C library; no stack checks; a char has no sign; no warnings, which are about C nobody wrote)
-    const x86cc::Run r = own_front::compile_as_cl(x86cc::Target::i386, {"/c", "/NF", "/O2", "/Zl", "/Gs", "/J", "/w", "/vc40", "/Fo" + name + ".obj", name + ".c"}, folder);
+    const ToolOutcome r = own_front::compile_as_cl(Processor::i386, {"/c", "/NF", "/O2", "/Zl", "/Gs", "/J", "/w", "/vc40", "/Fo" + name + ".obj", name + ".c"}, folder);
     if (r.exit_code == 0) return fs::read_file(folder / (name + ".obj"));
     log = r.out + r.err;
     return std::nullopt;
@@ -90,7 +91,7 @@ struct SwiftFolder {
 
 }  // namespace
 
-bool available() { return x86cc::available() && x86link::available(); }
+bool available() { return tool_calls::calls().available && x86link::available(); }
 bool runs_here() { return sys::kWindows && available(); }
 
 Built build(const std::vector<SourceText>& sources, const stdfs::path& exe, const LowerOptions& options) {

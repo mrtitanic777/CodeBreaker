@@ -750,8 +750,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto data = [&](std::uint64_t address) -> std::optional<std::string> {
             for (const decompile::data::Part& p : d->parts)
                 if (p.va <= address && address < p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);
-            for (const decompile::data::Part& p : d->parts)
-                if (!p.apart && address == p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);   // (the end of a table)
+            const auto end_of = [&](bool apart) -> std::optional<std::string> {
+                const decompile::data::Part* const p = d->ends_at(address, apart);
+                return p != nullptr ? std::optional(std::format("_{}+0x{:x}", p->symbol, p->size)) : std::nullopt;
+            };
+            if (const auto end = end_of(false)) return end;
             // (a place no section reaches: the end of a table that is the last of its section, SAGE's, or `[table - one element + ecx]` of one that is
             // the first of the next, DPLAY's)
             static constexpr std::uint64_t kBeside = 0x1000;
@@ -761,6 +764,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 if (address >= from && address < from + s.virtual_size) return std::nullopt;
                 if (address >= from && (before == nullptr || s.virtual_address > before->virtual_address)) before = &s;
             }
+            // (a table beside the code that is the last thing of its section: SYNCUI's menu was filled from there on to the data, and Explorer ended)
+            if (const auto end = end_of(true)) return end;
             const auto beside = [&](bool after) -> std::optional<std::string> {
                 const decompile::data::Part* best = nullptr;
                 for (const decompile::data::Part& p : d->parts) {
@@ -1032,9 +1037,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (functions::with_wincompiler()) {
         std::vector<Bytes> made;
         for (const std::string& o : objects) made.push_back(builder.object(folder / o));
-        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+        if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
             fs::write_file(folder / "library.obj", library_routines32_object(wanted));
             lines.push_back("file library.obj");
+            const auto system = pe.exports();
+            library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
         }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
@@ -1049,9 +1056,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         b.absent.clear();
         image = link();
     }
-    // (a program that calls a stand-in runs, and does something else. The usual build still delivers it and says so in its report)
+    // (a program that calls a stand-in, or has 0 for its data, runs and does something else. The usual build still delivers it and says so in its report)
     if (own_front::wanted() && image) {
-        if (const std::string missing = missing_functions(b); !missing.empty()) {
+        if (const std::string missing = missing_parts(b); !missing.empty()) {
             b.error = missing;
             return std::nullopt;
         }

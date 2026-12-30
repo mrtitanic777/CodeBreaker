@@ -256,6 +256,8 @@ private:
         for (std::size_t i = 0; i < f_.locals.size(); ++i)
             if (const Local& l = f_.locals[i]; l.parameter && (l.passed >= 0 || !l.parts.empty()))
                 made.places[static_cast<std::size_t>(rooms_of_locals_[i])].passed = l.parts.empty() ? static_cast<Reg>(l.passed) : l.parts[0].reg;
+        for (std::size_t i = 0; i < f_.locals.size(); ++i)
+            if (f_.locals[i].left_over.reg >= 0) made.places[static_cast<std::size_t>(rooms_of_locals_[i])].left_over = f_.locals[i].left_over;
         made.labels = labels_;
         const bool pointer = f_.result == Type::Record && by_pointer();
         if (pointer) made.result = bit(EAX);

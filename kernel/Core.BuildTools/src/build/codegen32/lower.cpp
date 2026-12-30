@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
+#include "build/codegen32/left_over.hpp"
 #include "build/codegen32/products.hpp"
 #include "build/codegen32/simplify.hpp"
 #include "build/codegen32/switches.hpp"
@@ -69,6 +70,10 @@ public:
         Ins& ret = emit(Mop::Return);
         ret.pops = f_.pops;
         if (f_.result != Type::Void) ret.takes = bit(EAX);
+        std::vector<LeftValue> left;
+        for (std::size_t i = 0; i < f_.locals.size(); ++i)
+            if (const Local& l = f_.locals[i]; l.left_in >= 0 && in_register_[i]) left.push_back({registers_[i], {l.left_in, l.left_by_call}});
+        take_left_over(u_, left);
         return std::move(u_);
     }
 

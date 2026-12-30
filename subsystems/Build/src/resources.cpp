@@ -856,8 +856,8 @@ Compiled compile_own(const stdfs::path& rc, const stdfs::path& res, Text text) {
     std::vector<std::string> arguments = {"--module", "-r", "-fo", fs::to_text(stdfs::absolute(res))};
     if (text != Text::Narrow) arguments.insert(arguments.end(), {"-c", text == Text::Unicode ? "65001" : "28591"});    // (UTF-8; Latin-1, which write_rc's octal numbers are)
     arguments.push_back(fs::to_text(rc.filename()));
-    const auto target = text == Text::Narrow ? x86cc::Target::i86 : x86cc::Target::i386;
-    x86cc::Run ran = own_tools::run(own_tools::Tool::ResourceCompiler, target, arguments, stdfs::absolute(rc).parent_path(), {});
+    const auto target = text == Text::Narrow ? Processor::i86 : Processor::i386;
+    ToolOutcome ran = own_tools::run(own_tools::Tool::ResourceCompiler, target, arguments, stdfs::absolute(rc).parent_path(), {});
     if (ran.exit_code != 0) return {std::nullopt, std::move(ran.out)};
     return {res, std::move(ran.out)};
 }
