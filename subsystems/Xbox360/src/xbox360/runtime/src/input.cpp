@@ -307,6 +307,12 @@ namespace input
             std::array<bool, kUsers> guidePrevious{};
             std::function<void(uint32_t)> guideHandler;
             std::function<bool()> textActive;          // SetTextInput
+            // The PC settings panel (SetHostPanelHandlers)
+            bool panelOpen = false;
+            std::function<void()> panelToggle;
+            std::function<void(uint16_t)> panelPress;
+            std::array<uint16_t, kUsers> panelPrevious{};
+            std::array<int64_t, kUsers> panelHeldSince{}; // BACK + START down since then (NowMs), 0: not both; -1: done
             std::function<void(char16_t)> textType;
         };
         State& G()
@@ -438,7 +444,7 @@ namespace input
             if (!ReadPad(user, pad))
                 return false;
             g.suppressed[user] &= pad.buttons;
-            if (g.uiActive || g.titleHeld)
+            if (g.uiActive || g.titleHeld || g.panelOpen)
                 pad = {};
             pad.buttons &= ~g.suppressed[user];
             pad.guide = false;
@@ -651,6 +657,11 @@ namespace input
         std::vector<uint32_t> guidePresses;
         std::vector<std::pair<uint32_t, std::string>> shows; // SHOW= entries, opened after the lock
         std::function<void(uint32_t)> guideHandler;
+        constexpr int64_t kPanelHoldMs = 500;
+        bool panelToggled = false;
+        uint16_t panelPressed = 0;
+        std::function<void()> panelToggle;
+        std::function<void(uint16_t)> panelPress;
         {
             std::lock_guard lock(g.mutex);
             g.frame = frame;
@@ -720,7 +731,7 @@ namespace input
                         continue;
                     PadState pad;
                     const uint16_t buttons = ReadPad(user, pad) ? UiButtons(pad) : 0;
-                    const uint16_t pressed = buttons & ~g.uiPrevious[user];
+                    const uint16_t pressed = g.panelOpen ? 0 : buttons & ~g.uiPrevious[user];
                     g.uiPrevious[user] = buttons;
                     if (pressed)
                         g.lastActiveUser = user;
@@ -731,6 +742,28 @@ namespace input
                     }
                 }
             }
+            // The PC settings panel, any controller.
+            if (g.panelToggle)
+                for (uint32_t user = 0; user < kUsers; user++)
+                {
+                    PadState pad;
+                    const uint16_t buttons = ReadPad(user, pad) ? UiButtons(pad) : 0;
+                    if (g.panelOpen)
+                        panelPressed |= buttons & ~g.panelPrevious[user];
+                    g.panelPrevious[user] = buttons;
+                    int64_t& since = g.panelHeldSince[user];
+                    if ((buttons & (kBack | kStart)) != (kBack | kStart))
+                        since = 0;
+                    else if (since == 0)
+                        since = NowMs();
+                    else if (since > 0 && NowMs() - since >= kPanelHoldMs)
+                    {
+                        since = -1;
+                        panelToggled = true;
+                    }
+                }
+            panelToggle = g.panelToggle;
+            panelPress = g.panelPress;
             // Guide button presses, any controller.
             for (uint32_t user = 0; user < kUsers; user++)
             {
@@ -745,6 +778,10 @@ namespace input
             }
             guideHandler = g.guideHandler;
         }
+        if (panelToggled)
+            panelToggle();
+        else if (panelPressed)
+            panelPress(panelPressed);
         if (guideHandler)
             for (uint32_t user : guidePresses)
                 guideHandler(user);
@@ -811,6 +848,32 @@ namespace input
                 PadState pad;
                 g.suppressed[user] = ReadPad(user, pad) ? pad.buttons : 0;
             }
+    }
+
+    void SetHostPanelHandlers(std::function<void()> toggle, std::function<void(uint16_t pressed)> press)
+    {
+        State& g = G();
+        std::lock_guard lock(g.mutex);
+        g.panelToggle = std::move(toggle);
+        g.panelPress = std::move(press);
+    }
+
+    void HoldForHostPanel(bool hold)
+    {
+        State& g = G();
+        std::lock_guard lock(g.mutex);
+        g.panelOpen = hold;
+        for (uint32_t user = 0; user < kUsers; user++)
+        {
+            PadState pad;
+            const bool read = ReadPad(user, pad);
+            g.panelPrevious[user] = read ? UiButtons(pad) : 0;
+            if (!hold)
+            {
+                g.suppressed[user] |= read ? pad.buttons : 0;
+                g.uiPrevious[user] = g.panelPrevious[user];
+            }
+        }
     }
 
     void WindowOpened()

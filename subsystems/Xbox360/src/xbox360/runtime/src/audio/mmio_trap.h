@@ -2,8 +2,9 @@
 
 #include <cstdint>
 
-// Write traps for MMIO register pages that the title accesses with ordinary loads and stores (the recompiled code
-// has no hook there). The page is kept read-only on the host: a guest store faults, the faulting instruction is
+// Write traps for MMIO register pages, for the stores the recompiler does not mark as MMIO (the marked ones, a store
+// followed by eieio, call the runtime: ppc_shared/ppc_lookup.h). While one thread's store is handled the page is open to
+// every thread, so another thread's store may be handled late, on the first thread, or be lost. The page is kept read-only on the host: a guest store faults, the faulting instruction is
 // completed with the page writable under the trap flag, and the handler then sees every 32-bit register the store
 // wrote (and any other word that changed meanwhile). Reads need no trap: the runtime keeps register values in the
 // page itself. Handlers run on the storing thread, before the store "returns", one at a time per page.

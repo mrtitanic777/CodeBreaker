@@ -16,6 +16,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace gpu
 {
@@ -332,6 +333,17 @@ namespace gpu
                                RegFloat(0x4001 + ((psConst & 0x1FF) + c) * 4), RegFloat(0x4002 + ((psConst & 0x1FF) + c) * 4),
                                RegFloat(0x4003 + ((psConst & 0x1FF) + c) * 4));
         out << "\n";
+        // CB_GPU_TRACE_CONSTANTS=1: every float constant of both windows that is not zero.
+        static const bool constants = [] { const char* v = std::getenv("CB_GPU_TRACE_CONSTANTS"); return v && v[0] == '1'; }();
+        if (constants)
+            for (const auto& [name, window] : { std::pair("vs", vsConst), std::pair("ps", psConst) })
+                for (uint32_t c = 0; c <= ((window >> 12) & 0x1FF); c++)
+                {
+                    const uint32_t at = 0x4000 + (((window & 0x1FF) + c) & 0x1FF) * 4;
+                    if (Reg(at) | Reg(at + 1) | Reg(at + 2) | Reg(at + 3))
+                        out << std::format("  {} c{} = ({} {} {} {})\n", name, c, RegFloat(at), RegFloat(at + 1),
+                                           RegFloat(at + 2), RegFloat(at + 3));
+                }
         out << std::format("  colorcontrol={:08X} alpha_ref={} su_sc_mode={:08X} clip_cntl={:08X} vte={:08X}"
                            " stencilref={:08X} vtx_cntl={:08X} indx_offset={} reset_indx={:X} vtx_indx={:X}-{:X}\n",
                            Reg(0x2202), RegFloat(0x210E), Reg(0x2205), Reg(0x2204), Reg(0x2206), Reg(0x210D),

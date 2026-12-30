@@ -381,7 +381,8 @@ bool Driver::copy() {
                 fail(Verdict::FailStuck, "copy", "Setup went back to DOS during the copy");
                 return false;
             }
-            if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still)) &&
+            // (a copy that stands still is no Finish page: Enter would be its Exit, and Setup asks whether to quit)
+            if (!is_copying(*now) && c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still)) &&
                 (!t_.recognise || c_.clock() - start >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least)))) {
                 stage_ends("copy", std::format("the copy is done after {}s: Finish", std::chrono::duration_cast<seconds>(c_.clock() - start).count()));
                 return true;
@@ -668,6 +669,23 @@ bool is_fault_box(const Picture& screen) {
 
 bool is_finish_page(const Picture& screen) { return shows(screen, kFinishPrint); }
 
+bool is_copying(const Picture& screen) {
+    if (screen.width() != kGraphicsWidth) return false;
+    // above and below the number in its middle: one run of navy, one of white, between two black edges
+    for (const std::uint32_t y : {451u, 466u}) {
+        const auto black = [](const std::optional<Rgb>& p) { return p && p->r < 40 && p->g < 40 && p->b < 40; };
+        if (!black(screen.at(169, y)) || !black(screen.at(501, y))) return false;
+        bool white = false;
+        for (std::uint32_t x = 170; x < 501; ++x) {
+            const std::optional<Rgb> p = screen.at(x, y);
+            const bool light = p && p->r >= 230 && p->g >= 230 && p->b >= 230;
+            if (!light && (white || !p || p->r >= 40 || p->g >= 40 || p->b < 100)) return false;
+            white = light;
+        }
+    }
+    return true;
+}
+
 bool is_known_question(const Picture& screen) {
     return shows(screen, kTimeZonePrint) || shows(screen, kPrinterPrint) || shows(screen, kRestartPrint);
 }
@@ -678,6 +696,13 @@ bool is_wizard_page_ready(const Picture& screen) {
     const auto navy = [](const std::optional<Rgb>& p) { return p && p->r < 40 && p->g < 40 && p->b >= 150 && p->b <= 190; };
     for (const std::uint32_t x : {60u, 150u, 500u, 590u})
         if (!navy(screen.at(x, 73))) return false;
+    // Cancel framed as the default button: Setup works ("Preparing Directory" stands at 0% with Next still enabled for a moment)
+    bool cancel = true;
+    for (std::uint32_t x = 505; x < 580; ++x) {
+        const std::optional<Rgb> p = screen.at(x, 383);
+        cancel = cancel && p && p->r < 40 && p->g < 40 && p->b < 40;
+    }
+    if (cancel) return false;
     // Next's label: black when the button is enabled (some 80 pixels of "Next >"), grey when it is not (none)
     unsigned black = 0;
     for (std::uint32_t y = 386; y < 400; ++y)

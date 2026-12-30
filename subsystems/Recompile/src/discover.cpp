@@ -457,6 +457,28 @@ FunctionList function_list(const Memory& image, Symbols symbols, const ListOptio
             }
         }
     }
+    // a branch out of a function is a tail call, or a catch block going back into the function it belongs to: where it lands inside
+    // another function, that function gets an entry there, running to its end. The new pieces have branches of their own.
+    {
+        const Ranges all = ranges_of(functions);
+        for (std::size_t i = 0; i < functions.size(); ++i) {   // (grows as entries are added)
+            const ListedFunction fn = functions[i];
+            if (!image.holds(fn.base, fn.size)) continue;
+            for (std::uint32_t offset = 0; offset + 4 <= fn.size; offset += 4) {
+                const std::uint32_t w = image.word(std::uint64_t{fn.base} + offset);
+                const std::uint32_t op = op_of(w);
+                if ((op != kOpB && op != kOpBc) || (w & 3) != 0) continue;   // (a call, or an absolute branch)
+                const std::int64_t target = std::int64_t{fn.base} + offset + (op == kOpB ? li_of(w) : bd_of(w));
+                if (target >= fn.base && target < std::int64_t{fn.base} + fn.size) continue;
+                if (target < image.base || !image.holds(static_cast<std::uint64_t>(target), 4)) continue;
+                const std::uint32_t a = static_cast<std::uint32_t>(target);
+                if (names.contains(a)) continue;
+                const auto* r = last_starting_by(all, a);
+                if (r == nullptr || !(a > r->first && a < r->second)) continue;
+                add(a, static_cast<std::uint32_t>(r->second - a), sub_name(a, fsuffix));
+            }
+        }
+    }
     std::stable_sort(functions.begin(), functions.end(), [](const ListedFunction& a, const ListedFunction& b) { return a.base < b.base; });
     out.log.push_back(std::format("analysis: {} functions", functions.size()));
     if (options.non_volatile_as_local) out.non_volatile_in_context = non_volatile_in_context(image, functions, out.symbols, out.log);

@@ -184,6 +184,10 @@ CB_TEST("recompile.config.extra_functions_meaning", [] {
     CB_CHECK(has(gap, at(0x500)));
     for (const cfg::ExtraFunction& f : gap)
         if (f.address == at(0x500)) CB_CHECK_EQ(f.size, 0x38u);
+    // the code that builds an inline jump table's address makes the table look like a start: it is none, and does not cut the function
+    recompile::discover::Functions with_table = found.functions;
+    with_table[at(0x508)] = 0;
+    CB_CHECK(cfg::extra_functions(g.title, with_table, dis(), gap_switch()) == gap);
     // a switch with no case labels is passed over
     cfg::SwitchTables empty;
     empty.insert_or_assign(at(0x504), std::vector<std::uint32_t>{});
