@@ -413,7 +413,16 @@ void compile_functions(Ctx16& c) {
     for (const auto& [seg, names] : c.by_segment) {
         const functions::Compiled& done = compiled[i++];
         for (const auto& [name, stem] : done.stems) c.stems[name] = std::format("s{:02d}/{}", seg, stem);
-        for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
+        for (const auto& [name, why] : done.dropped) {
+            b.rejected.insert_or_assign(name, why);
+            if (done.stems.contains(name)) continue;
+            // (its own first lines do not compile either: a stand-in with the header's declaration. The original's instructions take the place of
+            // a function that has an object, and a call of one that has none cannot be linked)
+            const std::optional<std::string> text = stand_in_from_header(c.mheader, "_" + name);
+            const std::string file = std::format("f{:04d}", std::ranges::find(names, name) - names.begin());
+            if (text && c.builder().compile(c.cc, c.flags_for(seg), c.folder / std::format("s{:02d}", seg), file, *text).empty())
+                c.stems[name] = std::format("s{:02d}/{}", seg, file);
+        }
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
     if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
