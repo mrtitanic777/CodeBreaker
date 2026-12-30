@@ -38,9 +38,48 @@ std::vector<std::string> names_in_front(std::string_view text) {
 std::vector<Source> read_sources(const stdfs::path& system) {
     const stdfs::path root = folder() / "source";
     std::vector<Source> out;
-    for (const stdfs::path& place : {stdfs::path(), stdfs::path("system") / system})
-        for (const stdfs::path& file : fs::files_in(root / place))
-            if (file.extension() == ".c") out.push_back({(place / file.filename()).generic_string(), names_in_front(fs::read_text(file))});
+    for (const stdfs::path& file : fs::files_in(root, true)) {
+        const stdfs::path name = file.lexically_relative(root);
+        if (file.extension() != ".c" || (*name.begin() == "system" && name.parent_path() != stdfs::path("system") / system)) continue;
+        out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
+    }
+    return out;
+}
+
+// How a COFF symbol is stored.
+constexpr std::uint8_t kExternal = 2, kWeak = 105;
+
+// Older names of variables. A function can pass on, a variable cannot: these are a second name for the same place.
+constexpr std::pair<std::string_view, std::string_view> kSecondNames[] = {{"_environ", "__environ"}};       // (as the linker sees them)
+
+// An object (COFF) that says no more than: if nothing else has `name`, it is `other`.
+Bytes second_name(std::string_view name, std::string_view other) {
+    constexpr std::uint32_t kAlias = 3;         // (IMAGE_WEAK_EXTERN_SEARCH_ALIAS)
+    Bytes out;
+    const auto put = [&](std::uint32_t value, int size) {
+        for (int i = 0; i < size; ++i) out.push_back(static_cast<std::uint8_t>(value >> 8 * i));
+    };
+    std::string names;
+    const auto symbol = [&](std::string_view text, std::uint8_t storage, std::uint32_t more) {
+        put(0, 4);
+        put(static_cast<std::uint32_t>(4 + names.size()), 4);
+        names.append(text).push_back('\0');
+        put(0, 4 + 2 + 2);                      // value, section (none), type
+        put(storage, 1);
+        put(more, 1);
+    };
+    put(0x14c, 2);                              // i386; no section, no time
+    put(0, 2 + 4);
+    put(20, 4);                                 // the symbols stand behind this header: three, one of them the second record of the first
+    put(3, 4);
+    put(0, 2 + 2);
+    symbol(name, kWeak, 1);
+    put(2, 4);                                  // ... which says that the other one is number 2
+    put(kAlias, 4);
+    put(0, 10);
+    symbol(other, kExternal, 0);
+    put(static_cast<std::uint32_t>(4 + names.size()), 4);
+    out.insert(out.end(), names.begin(), names.end());
     return out;
 }
 
@@ -48,11 +87,13 @@ bool is_coff(ByteView object) { return object.size() > 2 && object[0] == 0x4c &&
 
 std::pair<std::set<std::string>, std::set<std::string>> names_of(ByteView object) {
     if (!is_coff(object)) return formats::omf::names_of(object);
-    constexpr std::uint8_t kExternal = 2;
     std::pair<std::set<std::string>, std::set<std::string>> out;
     const auto parsed = symbols::libraries::coff::Object::parse(object);
-    for (const auto& symbol : parsed.symbols())
-        if (symbol && symbol->cls == kExternal) (symbol->sec == 0 && symbol->value == 0 ? out.second : out.first).insert(symbol->name);      // (with a value: a common one)
+    for (const auto& symbol : parsed.symbols()) {
+        if (!symbol) continue;
+        if (symbol->cls == kWeak) out.first.insert(symbol->name);           // (it has another to take)
+        else if (symbol->cls == kExternal) (symbol->sec == 0 && symbol->value == 0 ? out.second : out.first).insert(symbol->name);      // (with a value: a common one)
+    }
     return out;
 }
 
@@ -86,7 +127,7 @@ std::set<std::string> missing(std::span<const Bytes> objects) {
     return wanted;
 }
 
-std::vector<Object> needed(const std::set<std::string>& symbols, System system) {
+std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system) {
     const std::vector<Source>& all = sources(system);
     std::map<std::string, std::size_t, std::less<>> source_of;
     for (std::size_t i = 0; i < all.size(); ++i)
@@ -95,10 +136,19 @@ std::vector<Object> needed(const std::set<std::string>& symbols, System system) 
     const stdfs::path root = shipped::on_disk(folder() / "source");
     const fs::ScopedTempDir place("cb-clib");
     std::vector<Object> out;
-    std::vector<Bytes> made;
+    std::vector<Bytes> made(program.begin(), program.end());
     std::set<std::size_t> taken;
-    for (std::set<std::string> wanted = symbols; !wanted.empty(); wanted = missing(made)) {
+    std::set<std::string_view> named;
+    std::set<std::string> wanted = missing(made);
+    wanted.insert(also.begin(), also.end());
+    for (; !wanted.empty(); wanted = missing(made)) {
         std::vector<std::size_t> round;
+        for (const auto& [name, other] : kSecondNames) {
+            if (!wanted.contains(std::string(name)) || !named.insert(name).second) continue;
+            out.push_back({std::string(name), second_name(name, other)});
+            made.push_back(out.back().bytes);
+            wanted.insert(std::string(other));
+        }
         for (const std::string& name : wanted)
             if (const auto found = source_of.find(name); found != source_of.end() && taken.insert(found->second).second) round.push_back(found->second);
         if (round.empty()) break;

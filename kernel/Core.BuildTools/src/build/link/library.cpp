@@ -57,7 +57,8 @@ void Library::read_modules() {
         const ObjectModule m = read_omf(rest.first(size), name_);
         for (const PublicName& p : m.publics)
             if (!p.is_local) defines_.try_emplace(key(p.name), modules_.size());
-        for (const ImportedName& i : m.imports) defines_.try_emplace(key(i.name), modules_.size());
+        for (const ImportedName& i : m.imports)
+            if (defines_.try_emplace(key(i.name), modules_.size()).second) imports_.emplace(key(i.name), modules_.size());
         for (const Alias& a : m.aliases) defines_.try_emplace(key(a.name), modules_.size());
         modules_.push_back({at, at + size, {}});
         at = (at + size + page - 1) / page * page;
@@ -147,6 +148,11 @@ void Library::read_archive() {
 std::optional<std::size_t> Library::find(const std::string& symbol) const {
     const auto at = defines_.find(key(symbol));
     return at == defines_.end() ? std::nullopt : std::optional(at->second);
+}
+
+std::optional<std::size_t> Library::find_import(const std::string& symbol) const {
+    const auto at = imports_.find(key(symbol));
+    return at == imports_.end() ? std::nullopt : std::optional(at->second);
 }
 
 ObjectModule Library::module(std::size_t number) const {

@@ -236,11 +236,15 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 ## The C library
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
-program, the heap, `string.h`, `ctype.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 - What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
 - The first line of a source names what it gives, up to the colon. By that line it is found; a test compares it with the objects.
+- A program may have functions of its own by the library's names. The older names without an underscore (`open`, `read`, `strdup`), which standard C leaves to the program, are in
+  `source/old_names`, one in each file; they only pass on to `_open` and so on, and nothing in the library calls them. Each function of standard C has a file to itself, too, so that a program
+  may replace one and use the others.
+- An older name of a variable (`environ`) is a second name for the same place, a weak external of COFF, which `c_library::needed` adds where a program asks for it.
 - Functions, variables and their layout have the names and forms of Microsoft's, so that an object links with either library.
 
 It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the tests, but for these:
@@ -250,6 +254,19 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `atexit` functions registered while the program ends | lost | run |
 | `atexit` functions after `_cexit` | run again at the end | run once |
 | `_close` of a file closed already | 0 | -1, `EBADF` |
+| `strtol("0x", &end, 16)` | `end` before the 0 | `end` behind the 0 |
+| `strtoul` of a negative number that is too large | 1 | `ULONG_MAX` |
+| `strtod`, `atof` | some 20 digits count | all digits count: the nearest double |
+| Digits of a double (`printf`, `_ecvt`, `_fcvt`) | 17, then zeros | all of them |
+| `printf` of -0.0 | `0.000000` | `-0.000000` |
+| `printf("%#g", 0.0)` | `0.000000` | `0.00000`, the six digits asked for |
+| `scanf` of `0x` alone, of `.` as a number, of a wrong character at the end | -1 | 0: something was there, but no number |
+| `scanf("%1x")` of `0x1f` | 1 | 0: one character |
+| `ftell` in a text with single LFs | may be wrong | the place |
+| `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
+| `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
+| `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
+| `qsort` | the order of equal members is one way | another way; C leaves it open |
 
 ## Resources
 
