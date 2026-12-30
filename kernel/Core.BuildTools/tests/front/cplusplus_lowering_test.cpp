@@ -185,7 +185,7 @@ CB_TEST("front.cplusplus.lowering.a_pointers_own_const_makes_a_function_of_its_o
         CB_CHECK_EQ(names.size(), std::size_t{2});
         CB_CHECK(names.front() != names.back());
         CB_CHECK_EQ(Reading("void d(int*) {} void d(int* const) {} void g(int* p) { d(p); }", target_of(version)).said().empty(), false);
-        CB_CHECK(Reading("void d(int*) {} void d(int*) {}", target_of(version)).said().contains("C2084"));
+        CB_CHECK(Reading("void d(int*) {} void d(int*) {}", target_of(version)).said().find("C2084") != std::string::npos);
     }
 });
 
