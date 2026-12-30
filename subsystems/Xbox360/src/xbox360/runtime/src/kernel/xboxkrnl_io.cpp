@@ -126,6 +126,16 @@ namespace
                                             [](char x, char y) { return Fold(x) < Fold(y); });
     }
 
+    // The number that names a file on its volume: the same for each handle to it, however the title spelled the name. A hash of
+    // the host path (FNV-1a), as titles only compare it.
+    uint64_t FileIndex(const std::filesystem::path& path)
+    {
+        uint64_t hash = 0xCBF29CE484222325ull;
+        for (const char8_t c : path.lexically_normal().generic_u8string())
+            hash = (hash ^ uint8_t(Fold(char(c)))) * 0x100000001B3ull;
+        return hash;
+    }
+
     uint32_t GuestAttributes(const HostAttributes& a)
     {
         return a.directory ? kAttributeDirectory : kAttributeNormal;
@@ -411,6 +421,10 @@ GUEST_IMPORT(NtQueryInformationFile)
         mem.Write8(info + 0x14, 0);
         mem.Write8(info + 0x15, a.directory ? 1 : 0);
         written = 0x18;
+        break;
+    case 6: // FileInternalInformation: IndexNumber (u64), which GetFileInformationByHandle gives as the file's index
+        mem.Write64(info, FileIndex(file->path));
+        written = 8;
         break;
     case 14: // FilePositionInformation: CurrentByteOffset
         mem.Write64(info, file->position);

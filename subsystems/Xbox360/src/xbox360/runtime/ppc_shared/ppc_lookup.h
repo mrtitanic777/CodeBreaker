@@ -26,7 +26,22 @@
 // Stores the recompiler marks as MMIO (a store followed by eieio) also tell the runtime, so the GPU command processor
 // can sleep until the title writes the ring buffer's write pointer instead of polling it (gpu/command_processor.cpp).
 void PpcMmioStore32(uint32_t address) noexcept;
-#define PPC_MM_STORE_U32(x, y) do { PPC_STORE_U32(x, y); PpcMmioStore32(uint32_t(x)); } while (0)
+// The sound decoder's kick, lock and clear registers go to the runtime instead of memory (audio/apu.cpp): the decoder has
+// finished with them when the store returns, whatever the title's other threads store at the same time.
+void PpcApuStore32(uint32_t address, uint32_t value) noexcept;
+#define PPC_MM_STORE_U32(x, y)                                  \
+    do                                                          \
+    {                                                           \
+        const uint32_t mmioAddress = uint32_t(x);               \
+        const uint32_t mmioValue = uint32_t(y);                 \
+        if (mmioAddress - 0x7FEA1000u < 0x1000u)                \
+            PpcApuStore32(mmioAddress, mmioValue);              \
+        else                                                    \
+        {                                                       \
+            PPC_STORE_U32(mmioAddress, mmioValue);              \
+            PpcMmioStore32(mmioAddress);                        \
+        }                                                       \
+    } while (0)
 // mftb reads the runtime's guest clock (src/guest_clock.h: repeatable under CB_FIXED_CLOCK=1).
 uint64_t PpcQueryTimebase() noexcept;
 #define PPC_QUERY_TIMEBASE() PpcQueryTimebase()

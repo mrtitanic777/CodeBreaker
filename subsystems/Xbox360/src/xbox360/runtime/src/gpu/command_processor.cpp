@@ -16,6 +16,7 @@
 
 #include "input.h"
 #include "kernel/kernel.h"
+#include "platform/platform.h"
 #include "settings.h"
 #include "transition/transition.h"
 
@@ -225,7 +226,7 @@ namespace gpu
         void StoreRegister(uint32_t index, uint32_t value)
         {
             if (index < 0x4000)
-                __atomic_store_n(RegisterSlot(index), __builtin_bswap32(value), __ATOMIC_SEQ_CST);
+                __atomic_store_n(RegisterSlot(index), __builtin_bswap32(value), __ATOMIC_RELEASE);
             else if (index < reg::kCount)
             {
                 uint32_t& slot = g_hostRegisters[index];
@@ -373,6 +374,13 @@ namespace gpu
             return kernel::CreateThread(params);
         }
 
+        int64_t ConsolePeriod()
+        {
+            return int64_t(1e9 / Settings().refreshRate);
+        }
+        // Nanoseconds from one vertical blank to the next, as the vblank thread has it now.
+        std::atomic<int64_t> g_vblankPeriod = int64_t(1e9 / 60);
+
         // Fixed-value registers (hardware status the title polls).
         void WriteFixedRegisters()
         {
@@ -391,10 +399,10 @@ namespace gpu
         {
             constexpr uint32_t kD1ModeVCounter = 0x194C;
             const uint32_t lines = std::min(Settings().videoHeight, 0xFFFu - 45) + 45;
-            const auto period = std::chrono::nanoseconds(int64_t(1e9 / Settings().refreshRate));
             const auto start = Clock::now();
             for (;;)
             {
+                const auto period = std::chrono::nanoseconds(g_vblankPeriod.load(std::memory_order_relaxed));
                 const auto inFrame = (Clock::now() - start) % period;
                 StoreRegister(kD1ModeVCounter, uint32_t(uint64_t(inFrame.count()) * lines / uint64_t(period.count())));
                 std::this_thread::sleep_for(std::chrono::microseconds(250));
@@ -405,10 +413,28 @@ namespace gpu
         {
             kernel::GuestThread* thread = CreateSystemThread();
             PPCContext* ctx = kernel::AttachHostThread(thread);
-            const auto period = std::chrono::nanoseconds(int64_t(1e9 / Settings().refreshRate));
+            // Settings().vblankRate may give the title more of them; the system UI's clock (g_vblanks) stays at the
+            // console's rate. "display" is looked at again now and then: the window may have gone to another monitor.
+            const int64_t consolePeriod = ConsolePeriod();
+            const bool display = Settings().vblankRate < 0 && !guest_clock::Fixed();
+            auto period = std::chrono::nanoseconds(consolePeriod);
+            int64_t owed = 0; // of the system UI's clock
+            Clock::time_point look{};
+            if (Settings().vblankRate > 0 && !guest_clock::Fixed())
+                period = std::chrono::nanoseconds(int64_t(1e9 / Settings().vblankRate));
             auto next = Clock::now() + period;
             for (;;)
             {
+                if (display && Clock::now() >= look)
+                {
+                    const double rate = platform::window::DisplayRefreshRate() * 2;
+                    const auto wanted = std::chrono::nanoseconds(int64_t(1e9 / rate));
+                    if (wanted != period)
+                        Log("GPU: {:.0f} vertical blanks a second (vblank_rate = display)", rate);
+                    period = wanted;
+                    look = Clock::now() + std::chrono::seconds(2);
+                }
+                g_vblankPeriod.store(period.count(), std::memory_order_relaxed);
                 std::this_thread::sleep_until(next);
                 next += period;
                 guest_clock::Vblank(uint64_t(period.count()));
@@ -416,7 +442,8 @@ namespace gpu
                     next = std::max(next, Clock::now()); // frame-locked: no catching up after a wait
                 WriteFixedRegisters();
                 g_counter++;
-                g_vblanks++;
+                for (owed += period.count(); owed >= consolePeriod; owed -= consolePeriod)
+                    g_vblanks++;
                 DispatchInterrupt(thread, *ctx, 0, 2); // source 0 = vblank, delivered on hardware thread 2
             }
         }
@@ -495,6 +522,20 @@ namespace gpu
             StoreRegister(reg::kCoherStatusHost, 0);
         }
 
+        // Whether a poll of memory is for a value the command processor itself has written and that waits for the GPU in
+        // g_deferred (D3D writes a fence and then has the command processor wait for it). The GPU runs the work in order
+        // anyway, so the packets after the poll can be recorded at once; the title still sees the value only when it is due.
+        bool AnsweredByDeferredWrite(uint32_t waitInfo, uint32_t address, uint32_t reference, uint32_t mask)
+        {
+            if (!(waitInfo & 0x10))
+                return false;
+            const uint8_t* host = Physical(address & ~3u);
+            for (auto write = g_deferred.rbegin(); write != g_deferred.rend(); ++write)
+                if (write->host == host) // the newest one is what the poll would end up reading
+                    return Compare(waitInfo, SwapMode(write->raw, address & 3) & mask, reference);
+            return false;
+        }
+
         // WAIT_REG_MEM / COND_WRITE poll source: memory (with endian mode) or a register.
         uint32_t PollValue(uint32_t waitInfo, uint32_t address)
         {
@@ -520,6 +561,22 @@ namespace gpu
             }
         }
 
+        // Where occlusion reports were written lately (physical address of the 32 bytes), and in which frame.
+        std::map<uint32_t, uint64_t> g_occlusionReports;
+
+        // D3D resets a query's report with MEM_WRITE before it is used again. The reports are made up and written without
+        // waiting for the GPU, so their resets need no wait either.
+        bool InOcclusionReport(uint32_t address, uint32_t bytes)
+        {
+            address &= 0x1FFFFFFF;
+            auto report = g_occlusionReports.upper_bound(address);
+            if (report == g_occlusionReports.begin())
+                return false;
+            --report;
+            constexpr uint64_t kFrames = 8; // later, the memory may be something else's
+            return address + bytes <= report->first + 32 && g_swapCount.load(std::memory_order_relaxed) <= report->second + kFrames;
+        }
+
         void WriteOcclusionReport()
         {
             const uint32_t address = ReadRegister(reg::kRbSampleCountAddr) & 0x1FFFFFFF;
@@ -532,6 +589,9 @@ namespace gpu
             const uint32_t report[8] = { a, b, 0, 0, a, b, 0, 0 }; // Total, ZFail, ZPass, StencilFail (A, B), little-endian
             memcpy(Physical(address), report, 16);
             memcpy(Physical(address + 16), report + 4, 16);
+            if (g_occlusionReports.size() > 4096)
+                g_occlusionReports.clear();
+            g_occlusionReports[address] = g_swapCount.load(std::memory_order_relaxed);
         }
 
         kernel::GuestThread* g_cpThread = nullptr;
@@ -629,8 +689,9 @@ namespace gpu
 
         void ExecuteType3(uint32_t opcode, uint32_t count, Stream& s)
         {
-            g_currentOpcode = opcode;
-            g_currentPacket = s.Address();
+            // (relaxed: they only name the packet in a stall report, and an ordered store at every packet is a locked exchange)
+            g_currentOpcode.store(opcode, std::memory_order_relaxed);
+            g_currentPacket.store(s.Address(), std::memory_order_relaxed);
             if (g_pm4Log && g_pm4Logged++ < g_pm4Log)
             {
                 std::string words;
@@ -753,7 +814,8 @@ namespace gpu
                 WaitStat* stat = g_stats ? &g_waitStats[{ info, address, reference, mask, wait }] : nullptr;
                 if (stat)
                     stat->count++;
-                while (!g_replaying && !Compare(info, PollValue(info, address) & mask, reference))
+                while (!g_replaying && !AnsweredByDeferredWrite(info, address, reference, mask) &&
+                       !Compare(info, PollValue(info, address) & mask, reference))
                 {
                     if (stat)
                         stat->misses++;
@@ -796,7 +858,8 @@ namespace gpu
             case 0x3D: // MEM_WRITE
             {
                 const uint32_t address = s.Read();
-                CpSync(SyncReason::kMemWrite);
+                if (!InOcclusionReport(address & ~3u, (end - s.pos) * 4))
+                    CpSync(SyncReason::kMemWrite);
                 for (uint32_t i = 0; s.pos < end; i++)
                     GpuWrite(((address & ~3u) + i * 4) | (address & 3), s.Read());
                 break;
@@ -1023,8 +1086,8 @@ namespace gpu
                     const uint32_t base = header & 0x7FFF;
                     if (count > s.Remaining())
                         { ReportTruncated(std::format("type-0 packet {:08X}", header), s); return; }
-                    g_currentOpcode = 0x10000 | base; // type 0: register writes from `base`
-                    g_currentPacket = s.Address() - 4;
+                    g_currentOpcode.store(0x10000 | base, std::memory_order_relaxed); // type 0: register writes from `base`
+                    g_currentPacket.store(s.Address() - 4, std::memory_order_relaxed);
                     for (uint32_t i = 0; i < count; i++)
                         WriteRegister((header & 0x8000) ? base : base + i, s.Read());
                     break;

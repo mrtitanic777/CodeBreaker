@@ -68,6 +68,8 @@ double changed_share(const Picture& before, const Picture& after);
 bool is_fault_box(const Picture& screen);
 // Setup's "Finishing Setup" page (the copy is done; Finish restarts the machine): the heading's pixels, 97% alike.
 bool is_finish_page(const Picture& screen);
+// Setup copies files: the bar at the bottom, navy up to where it is and white from there. (Its slides can stand still for minutes on a busy machine)
+bool is_copying(const Picture& screen);
 // A page of Windows' second part that waits for a key: the Date/Time Properties dialog, the Add Printer Wizard, Setup's "restart your computer" box.
 bool is_known_question(const Picture& screen);
 // A page of Setup's wizard that takes a key: the wizard's window is the active one (its title bar navy -- not the white of a window behind a

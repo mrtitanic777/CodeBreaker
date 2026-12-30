@@ -12,6 +12,8 @@ namespace kernel::sessions
     // Another session message, seen before it is answered.
     void Seen(uint32_t message, uint32_t buffer, uint32_t length);
     // The answer to the messages that read or move a session; nullopt for any other:
+    //   0xB001A XSessionArbitrationRegister { session object, flags, nonce (64 bits), 300, size of the results,
+    //                                  XSESSION_REGISTRATION_RESULTS* }
     //   0xB001B XSessionSearchByID   { user index, XNKID, size of the results, XSESSION_SEARCHRESULT_HEADER* }
     //   0xB001D XSessionGetDetails   { session object, DWORD* size, XSESSION_LOCAL_DETAILS* }
     //   0xB001E XSessionMigrateHost  { session object, user index, XSESSION_INFO* }

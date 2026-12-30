@@ -22,7 +22,7 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork
                                Both are under the Sybase Open Watcom Public License 1.0 (LICENSE.txt in each
                                folder). They are present in object form in Core.dll. Their complete source, with CodeBreaker's
-                               changes, is in those folders (in the repository and in every download) and at
+                               changes, is in those folders of the repository, in the "Source code" of every release, and at
                                https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
                                changed and when: OPEN_WATCOM.md in each folder.
   - config/knowledge/windows/openwatcom    declarations from Open Watcom's Windows headers, read as data and compiled into nothing
@@ -102,7 +102,7 @@ licence texts are beside them). Versions and hashes are in thirdparty/Bundled/RE
     capstone-LICENSE_LLVM.txt, capstone-CREDITS.txt) - https://www.capstone-engine.org
   - Unicorn 2.1.4 (GPL-2.0; parts LGPL-2.0, LGPL-2.1 and QEMU's per-file licences; unicorn-LICENSE.txt). Its
     complete source, its licence files, its authors and a written offer are in thirdparty/Bundled/unicorn
-    (unicorn-2.1.4-source.zip, in the repository and in every download) - https://github.com/unicorn-engine/unicorn
+    (unicorn-2.1.4-source.zip, in the repository and in the "Source code" of every release) - https://github.com/unicorn-engine/unicorn
 
 By the same author, under the MIT License:
   - subsystems/Java                   the Java transpiler (config/java/LICENSE)

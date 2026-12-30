@@ -38,6 +38,9 @@ namespace kernel
     void ArmWatchpoint(void* hostThread);
     // CB_SCAN and CB_PROFILE diagnostics (watchpoint.cpp, profiler.cpp), called after each presented frame.
     void DiagnosticsFrame(uint64_t frame);
+    // CB_FAULT_DUMP=<file>: a guest memory fault is about to end the program: guest memory as it is now goes to the file and
+    // the registers to the log (watchpoint.cpp). Nothing without the switch.
+    void WriteFaultDump(const PPCContext* context);
     void ProfilerFrame(uint64_t frame);
     bool ProfilerWalking();     // the calling thread is following another thread's stack
     // Logs every guest thread's last import, its caller and backtrace (e.g. when no frame was presented for a while).
@@ -320,6 +323,7 @@ namespace kernel
         constexpr uint32_t kProcess = 0x084;
         constexpr uint32_t kMsrMask = 0x09C;
         constexpr uint32_t kBasePriority = 0x0B9;
+        constexpr uint32_t kDisableBoost = 0x0BB;
         constexpr uint32_t kSuspendCount = 0x0BC;
         constexpr uint32_t kCurrentCpu = 0x0BF;
         constexpr uint32_t kPrcbPointer = 0x0C0;

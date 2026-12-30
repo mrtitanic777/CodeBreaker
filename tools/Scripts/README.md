@@ -8,9 +8,10 @@ the root, and `tools/Scripts/src/Measure.py` runs the unit tests on their own.
 | In `src/` | What it does |
 |---|---|
 | `gate.cmd` | The gate: builds, runs what the change can affect (`--full`: everything), the window's screenshots and the SDK samples |
-| `package_release.cmd` | Makes a release's ZIP from the commit and the built program ([releasing](../../docs/development/releasing.md)) |
+| `package_release.cmd` | Makes a release's Windows ZIP, both programs in one, from the commit and what is built ([releasing](../../docs/development/releasing.md)) |
 | `build_linux.sh` | Builds CodeBreaker on Linux ([guide](../../docs/guides/linux.md)) |
 | `package_linux.sh` | Makes a release's Linux ZIP from the commit and the built program |
+| `package/` | `files.txt`: the files the program reads, all that a download holds besides the programs; and the downloads' `README.txt` |
 | `linux/` | What that ZIP and build need: `install.sh` (the menu entry), the icon, `older_glibc.c` (for older systems) |
 | `clean_builds.cmd` | Deletes build output that can be made again; `--dry-run` only lists it. It never touches `build/msvc` or follows a link |
 | `prepush.sh`, `hooks/` | The check before a push. Turn it on with `git config core.hooksPath tools/Scripts/src/hooks` |

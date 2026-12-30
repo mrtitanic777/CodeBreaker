@@ -17,7 +17,7 @@ With no command either opens its window.
 When the build it chose is not on the stick, it runs the other one if this Windows can. `ProgramChoice.cpp` holds the whole rule.
 `CodeBreaker.com --this-computer` prints what was found and what was chosen, and runs nothing.
 
-`tools\Scripts\src\make_usb.cmd` builds the folder to copy to a stick.
+`tools\Scripts\src\package_release.cmd` makes the Windows download, which can be copied to a stick as it is.
 
 ## Exports
 
