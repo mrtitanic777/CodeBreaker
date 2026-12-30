@@ -60,6 +60,10 @@ private:
         skip_blanks();
         return at_ >= text_.size();
     }
+    bool ends_line() const {
+        const std::size_t next = text_.find_first_not_of(" \t", at_);
+        return next == std::string::npos || text_[next] == '\r' || text_[next] == '\n' || text_[next] == ',';
+    }
     bool takes(char c) {
         skip_blanks();
         if (at_ >= text_.size() || text_[at_] != c) return false;
@@ -131,6 +135,9 @@ private:
             {{"format", 4}, &Directives::format},      {{"name", 1}, &Directives::name},           {{"file", 1}, &Directives::file},       {{"library", 1}, &Directives::library},
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
+            {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
+            {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
+            {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
         };
         return kAll;
     }
@@ -145,6 +152,10 @@ private:
             if (takes({"nt", 2})) plan_.format = takes({"dll", 3}) ? Format::NtLibrary : Format::Nt;
             else if (takes({"vxd", 3})) plan_.format = Format::WindowsDriver;
             else plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
+            if (plan_.format == Format::WindowsLibrary && takes({"initinstance", 5})) plan_.starts_each_instance = true;
+            else if (plan_.format == Format::WindowsLibrary) takes({"initglobal", 5});
+            if (plan_.format == Format::Windows && takes({"memory", 3})) plan_.runs_in_protected_mode = true;
+            if (plan_.format == Format::Windows && takes({"font", 1})) plan_.is_font = true;
         } else {
             throw Fault(fault::kNotSupported, "this linker does not know the format " + said);
         }
@@ -152,6 +163,10 @@ private:
     void name() { plan_.output = word(); }
     void file() {
         each([&] { plan_.objects.push_back(word()); });
+    }
+    void first_file() {
+        std::size_t at = 0;
+        each([&] { plan_.objects.insert(plan_.objects.begin() + static_cast<std::ptrdiff_t>(at++), word()); });
     }
     void library() {
         each([&] { plan_.libraries.push_back(word()); });
@@ -161,6 +176,27 @@ private:
         do {
             plan_.library_folders.push_back(all);
         } while (takes(';') && (all = word(";"), true));
+    }
+    void reference() {
+        each([&] { plan_.wanted.push_back(word()); });
+    }
+    // What says something about the linker's own work or messages, not about the program.
+    void one_word() { word(); }
+    void names_only() {
+        each([&] { word(); });
+    }
+    void alias() {
+        each([&] {
+            Alias a;
+            a.name = word("=");
+            a.target = text_value();
+            plan_.aliases.push_back(std::move(a));
+        });
+    }
+    // (the order of the names in the map: ours is always that of the modules)
+    void sort() {
+        takes({"global", 2});
+        takes({"alphabetical", 2});
     }
     void disable() {
         each([&] { plan_.disabled.insert(static_cast<int>(number(word()))); });
@@ -187,6 +223,7 @@ private:
                 if (takes({"resident", 3})) e.is_resident = true;
                 else if (takes({"nodata", 6})) e.has_no_data = true;
                 else if (takes({"internal", 8})) e.is_entry_only = true;
+                else if (takes({"private", 3})) e.is_private = true;
                 else break;
             }
             plan_.exports.push_back(std::move(e));
@@ -239,7 +276,16 @@ private:
         plan_.*Member = text_value();
     }
     void map() {
-        plan_.map = takes('=') ? word() : std::string();
+        plan_.map = takes('=') && !ends_line() ? word() : std::string();
+    }
+    void nothing() {
+        if (takes('=')) word();
+    }
+    // The start may be said twice, but not two of them.
+    void start() {
+        std::string name = text_value();
+        if (!plan_.start.empty() && plan_.start != name) throw Fault(fault::kTwoStarts, "both " + plan_.start + " and " + name + " are to be the start");
+        plan_.start = std::move(name);
     }
     void description() { plan_.description = word(); }
     void version() {
@@ -263,13 +309,24 @@ private:
             {{"version", 4}, &D::version},
             {{"heapsize", 1}, &D::set_number<&Plan::heap_size>},
             {{"stack", 2}, &D::set_number<&Plan::stack_size>},
-            {{"start", 3}, &D::set_text<&Plan::start>},
+            {{"start", 3}, &D::start},
             {{"alignment", 1}, &D::set_number<&Plan::alignment>},
             {{"resalignment", 8}, &D::set_number<&Plan::resource_alignment>},
             {{"packcode", 5}, &D::set_number<&Plan::packed_code>},
             {{"packdata", 5}, &D::set_number<&Plan::packed_data>},
             {{"resource", 3}, &D::set_text<&Plan::resources>},
             {{"dosseg", 4}, &D::set<&Plan::has_dos_order, true>},
+            {{"nostub", 6}, &D::set<&Plan::has_stub, false>},
+            {{"osname", 3}, &D::set_text<&Plan::system_name>},
+            {{"noextension", 5}, &D::set<&Plan::keeps_names, true>},
+            {{"nofarcalls", 5}, &D::set<&Plan::keeps_far_calls, true>},
+            {{"farcalls", 3}, &D::set<&Plan::keeps_far_calls, false>},
+            {{"noundefsok", 7}, &D::set<&Plan::allows_undefined, false>},
+            {{"redefsok", 5}, &D::set<&Plan::allows_two_definitions, true>},
+            {{"noredefsok", 7}, &D::set<&Plan::allows_two_definitions, false>},
+            {{"upperexports", 12}, &D::set<&Plan::has_upper_case_exports, true>},
+            {{"likelink", 8}, &D::set<&Plan::is_like_link, true>},
+            {{"unusedcomdats", 13}, &D::set<&Plan::leaves_out_functions, true>},
             {{"stub", 4}, &D::set_text<&Plan::stub>},
             {{"stubverbatim", 12}, &D::set<&Plan::stub_as_it_is, true>},
             {{"protmode", 4}, &D::set<&Plan::is_protected_mode_only, true>},
@@ -280,6 +337,21 @@ private:
             {{"manyautodata", 4}, &D::set<&Plan::automatic_data, Plan::AutomaticData::Many>},
             {{"selectorfixups", 14}, &D::set<&Plan::fixes_selectors_only, true>},
             {{"entryoffsets", 12}, &D::set<&Plan::fixes_offsets_by_entry, true>},
+            // Of the linker's own work and messages, or of what this linker never does.
+            {{"verbose", 1}, &D::nothing},
+            {{"cache", 3}, &D::nothing},
+            {{"nocache", 5}, &D::nothing},
+            {{"statics", 4}, &D::nothing},
+            {{"artificial", 3}, &D::nothing},
+            {{"mangled", 3}, &D::nothing},
+            {{"maxerrors", 4}, &D::nothing},
+            {{"namelen", 4}, &D::nothing},
+            {{"symfile", 4}, &D::nothing},
+            {{"vfremoval", 3}, &D::nothing},
+            {{"hllpack", 3}, &D::nothing},
+            {{"rwreloccheck", 2}, &D::nothing},
+            {{"implib", 4}, &D::nothing},
+            {{"oldlibrary", 4}, &D::nothing},
         };
         return kAll;
     }

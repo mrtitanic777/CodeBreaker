@@ -1,9 +1,11 @@
 #include "build/link/omf_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 
 #include "build/link/fault.hpp"
+#include "build/link/output.hpp"
 
 namespace cb::build::linking {
 namespace {
@@ -11,7 +13,7 @@ namespace {
 // Kinds of records; the odd number after each is the same record with 32-bit offsets.
 enum class RecordKind : std::uint8_t {
     ModuleBegin = 0x80, Comment = 0x88, ModuleEnd = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C,
-    Data = 0xA0, RepeatedData = 0xA2, Commons = 0xB0, LocalExternals = 0xB4, LocalPublics = 0xB6, LocalNames = 0xCA,
+    Data = 0xA0, RepeatedData = 0xA2, Commons = 0xB0, LocalExternals = 0xB4, LocalPublics = 0xB6, ApartExternals = 0xBC, Apart = 0xC2, ApartLines = 0xC4, Patches = 0xB2, ApartPatches = 0xC8, Aliases = 0xC6, LocalNames = 0xCA, Version = 0xCC, OfOthers = 0xCE,
 };
 enum class CommentKind : std::uint8_t { LibraryOld = 0x81, LibrarySearch = 0x9F, LinkerWords = 0xA0, WeakExternal = 0xA8, DataInCode = 0xFD };
 constexpr std::uint8_t kImport = 1, kExport = 2;                                // of the linker's words
@@ -64,6 +66,8 @@ private:
         if (index > names_.size()) damaged("a name that is not there");
         return index == 0 ? std::string() : names_[index - 1];
     }
+    // The number of a segment, and where it is in the module's list: what stands apart is in the list as well.
+    std::size_t segment_place(std::size_t index) { return segments_[place(index, segments_.size())]; }
     // An index as records have it, from 1 on, for a list that begins at 0.
     std::size_t place(std::size_t index, std::size_t count) {
         if (index == 0 || index > count) damaged("a number of a list that is not there");
@@ -94,18 +98,39 @@ private:
         case RecordKind::Data: data(); break;
         case RecordKind::RepeatedData: repeated_data(); break;
         case RecordKind::Fixups: fixups(); break;
-        case RecordKind::Lines: break;
+        case RecordKind::Apart: apart(); break;
+        case RecordKind::ApartExternals:
+            while (!at_end()) {
+                module_.externals.push_back({.name = name_at(index())});
+                index();
+            }
+            break;
+        case RecordKind::Patches:
+        case RecordKind::ApartPatches: patches(kind == RecordKind::ApartPatches); break;
+        case RecordKind::Aliases:
+            while (!at_end()) {
+                std::string alias = name();
+                module_.aliases.push_back({std::move(alias), name()});
+            }
+            break;
+        case RecordKind::Version:
+        case RecordKind::OfOthers:
+        case RecordKind::Lines:
+        case RecordKind::ApartLines: break;
         default: damaged(std::format("a record of the kind {:02X}h", static_cast<unsigned>(kind)));
         }
     }
 
-    void segment() {
+    std::uint32_t alignment_of(unsigned number) const {
         constexpr std::array<std::uint32_t, 7> kAlignments = {1, 1, 2, 16, 256, 4, 4096};
+        if (number >= kAlignments.size()) damaged("a segment's alignment");
+        return kAlignments[number];
+    }
+    void segment() {
         ObjectSegment s;
         const std::uint8_t how = byte();
         const unsigned alignment = how >> 5;
-        if (alignment >= kAlignments.size()) damaged("a segment's alignment");
-        s.alignment = kAlignments[alignment];
+        s.alignment = alignment_of(alignment);
         if (alignment == 0) {
             s.paragraph = static_cast<std::uint16_t>(number(2));
             byte();
@@ -121,13 +146,14 @@ private:
         if ((how & 2) != 0 && s.size == 0 && !is_32_) s.size = 0x10000;        // (exactly 64 KB does not fit its field)
         s.name = name_at(index());
         s.class_name = name_at(index());
+        segments_.push_back(module_.segments.size());
         module_.segments.push_back(std::move(s));
     }
     void group() {
         ObjectGroup g{.name = name_at(index()), .segments = {}};
         while (!at_end()) {
             if (byte() != 0xFF) damaged("a group of something else than segments");
-            g.segments.push_back(place(index(), module_.segments.size()));
+            g.segments.push_back(segment_place(index()));
         }
         module_.groups.push_back(std::move(g));
     }
@@ -137,7 +163,7 @@ private:
         if (segment == 0) number(2);
         while (!at_end()) {
             PublicName p{.name = name(), .segment = std::nullopt, .offset = offset(), .is_local = is_local};
-            if (segment != 0) p.segment = place(segment, module_.segments.size());
+            if (segment != 0) p.segment = segment_place(segment);
             index();
             module_.publics.push_back(std::move(p));
         }
@@ -158,7 +184,7 @@ private:
     }
 
     ObjectSegment& data_segment() {
-        const std::size_t at = place(index(), module_.segments.size());
+        const std::size_t at = segment_place(index());
         data_segment_ = at;
         data_at_ = offset();
         return module_.segments[at];
@@ -166,6 +192,79 @@ private:
     static void put(ObjectSegment& s, std::uint32_t at, ByteView bytes) {
         if (s.bytes.size() < at + bytes.size()) s.bytes.resize(at + bytes.size());
         std::ranges::copy(bytes, s.bytes.begin() + at);
+    }
+    // Numbers that are added to what is there: the compiler knew them only after it had written the bytes.
+    void patches(bool is_apart) {
+        std::size_t segment = 0;
+        int size = 0;
+        const auto read_size = [&] {
+            const std::uint8_t place = byte();
+            size = place == 0 ? 1 : place == 1 ? 2 : place == 9 || place == 2 ? 4 : 0;
+            if (size == 0) damaged("a patch of an unknown size");
+        };
+        if (is_apart) {
+            read_size();
+            const std::string called = name_at(index());
+            const auto of = std::ranges::find_if(module_.segments, [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
+            if (of == module_.segments.end()) damaged("a patch of what is not there");
+            segment = static_cast<std::size_t>(of - module_.segments.begin());
+        } else {
+            segment = segment_place(index());
+            read_size();
+        }
+        while (!at_end()) {
+            const std::uint32_t at = offset(), value = offset();
+            Bytes& bytes = module_.segments[segment].bytes;
+            if (at + static_cast<std::size_t>(size) > bytes.size()) damaged("a patch behind the end of its data");
+            put_at(bytes, at, number_at(bytes, at, size) + value, size);
+        }
+    }
+
+    // One name with its bytes, or more bytes of the last such name.
+    void apart() {
+        constexpr std::uint8_t kGoesOn = 1, kIsRepeated = 2, kIsLocal = 4;
+        const std::uint8_t how = byte(), attributes = byte(), alignment = byte();
+        const std::uint32_t at = offset();
+        index();                            // (its type)
+        const unsigned room = attributes & 15;
+        std::size_t base = 0;
+        if (room == 0) {
+            index();                        // (the group: the segment says it as well)
+            if (base = index(); base == 0) damaged("a function apart that stands at a fixed place");
+        }
+        const std::string called = name_at(index());
+        if ((how & kGoesOn) == 0) {
+            ObjectSegment s{.apart = Apart{.name = called, .choice = static_cast<Apart::Choice>(attributes >> 4 & 3), .is_local = (how & kIsLocal) != 0}};
+            if (room == 0) {
+                const ObjectSegment& in = module_.segments[segment_place(base)];
+                s.name = in.name;
+                s.class_name = in.class_name;
+                s.alignment = in.alignment;
+                s.is_32 = in.is_32;
+                apart_in_.emplace_back(module_.segments.size(), segment_place(base));
+            } else {
+                const bool is_code = (room & 1) != 0;
+                s.apart->room = is_code ? Apart::Room::FarCode : Apart::Room::FarData;
+                s.class_name = is_code ? "CODE" : "FAR_DATA";
+                s.is_32 = room > 2;
+            }
+            if (alignment != 0) s.alignment = alignment_of(alignment);
+            module_.publics.push_back({.name = called, .segment = module_.segments.size(), .is_local = s.apart->is_local});
+            module_.segments.push_back(std::move(s));
+        }
+        const auto mine = std::ranges::find_if(module_.segments.rbegin(), module_.segments.rend(), [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
+        if (mine == module_.segments.rend()) damaged("more of a function that has not begun");
+        data_segment_ = static_cast<std::size_t>(module_.segments.rend() - mine) - 1;
+        data_at_ = at;
+        copies_.clear();
+        Bytes repeated;
+        if ((how & kIsRepeated) != 0) {
+            repeated_from_ = next_;
+            while (!at_end()) block(repeated);
+        }
+        const ByteView bytes = (how & kIsRepeated) != 0 ? ByteView(repeated) : record_.subspan(next_);
+        put(*mine, at, bytes);
+        mine->size = std::max(mine->size, static_cast<std::uint32_t>(at + bytes.size()));
     }
     void data() {
         ObjectSegment& s = data_segment();
@@ -208,7 +307,7 @@ private:
     };
     Reference reference(const Method& m) {
         switch (m.method) {
-        case 0: return {Reference::Kind::Segment, place(m.index, module_.segments.size())};
+        case 0: return {Reference::Kind::Segment, segment_place(m.index)};
         case 1: return {Reference::Kind::Group, place(m.index, module_.groups.size())};
         case 2: return {Reference::Kind::External, place(m.index, module_.externals.size())};
         default: damaged("a fixup's target");
@@ -287,7 +386,7 @@ private:
             break;
         case CommentKind::DataInCode:
             if (byte() == 's') {
-                const std::size_t segment = place(index(), module_.segments.size());
+                const std::size_t segment = segment_place(index());
                 const std::uint32_t from = offset();
                 module_.segments[segment].data.emplace_back(from, offset());
             }
@@ -320,6 +419,9 @@ private:
     }
     void end() {
         ended_ = true;
+        for (const auto& [apart, base] : apart_in_)
+            for (ObjectGroup& g : module_.groups)
+                if (std::ranges::find(g.segments, base) != g.segments.end()) g.segments.push_back(apart);
         if ((byte() & 0x40) == 0) return;
         Fixup f;
         target_of(f);
@@ -331,6 +433,8 @@ private:
     bool is_32_ = false, ended_ = false;
     ObjectModule module_;
     std::vector<std::string> names_;
+    std::vector<std::size_t> segments_;     // the segments that have a number, by it
+    std::vector<std::pair<std::size_t, std::size_t>> apart_in_;         // what stands apart, and the segment it goes into
     std::array<Method, 4> frames_{}, targets_{};
     std::size_t data_segment_ = 0;
     std::uint32_t data_at_ = 0;
@@ -340,6 +444,15 @@ private:
 
 }  // namespace
 
+std::size_t omf_size(ByteView bytes) {
+    if (!is_omf(bytes)) return 0;
+    for (std::size_t at = 0; at + 4 <= bytes.size();) {
+        const bool is_last = (bytes[at] & 0xFE) == static_cast<std::uint8_t>(RecordKind::ModuleEnd);
+        at += 3 + (bytes[at + 1] | static_cast<std::size_t>(bytes[at + 2]) << 8);
+        if (is_last) return at <= bytes.size() ? at : 0;
+    }
+    return 0;
+}
 bool is_omf(ByteView file) { return file.size() > 4 && file[0] == static_cast<std::uint8_t>(RecordKind::ModuleBegin); }
 ObjectModule read_omf(ByteView bytes, const std::string& file) { return Reader(bytes, file).run(); }
 

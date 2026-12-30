@@ -57,14 +57,19 @@ struct Plan {
     Format format = Format::Dos;
     std::string output;                     // the program's file
     std::vector<std::string> objects, libraries, library_folders;
-    std::optional<std::string> map;         // its file
+    std::optional<std::string> map;         // its file; empty: beside the program
+    bool keeps_names = false;               // files are named as they were said, without an ending of our own
     std::string resources;                  // a .res file
     std::string stub;                       // the program for DOS in front
+    std::string system_name = "Microsoft Windows";      // that our own stub asks for
+    bool has_stub = true;
     bool stub_as_it_is = false;             // its header is not touched
     std::string module_name, description;
     std::string start;
+    std::vector<std::string> wanted;        // names that are to be there though nothing asks for them
     std::vector<ImportedName> imports;
     std::vector<PlannedExport> exports;
+    std::vector<Alias> aliases;
 
     std::vector<SegmentRule> segment_rules;
     std::vector<ClassOrder> order;
@@ -81,8 +86,15 @@ struct Plan {
     bool is_case_exact = true;
     bool uses_default_libraries = true;
     bool allows_undefined = false;
+    bool allows_two_definitions = true;     // of one name: the first counts
     bool is_protected_mode_only = false, is_real_mode = false;
     bool has_no_application_type = false;
+    bool starts_each_instance = false;      // the start of a DLL runs for each program that uses it
+    bool is_font = false, runs_in_protected_mode = false;       // (programs of Windows 2: `memory`, `font`)
+    bool keeps_far_calls = false;
+    bool has_upper_case_exports = false;
+    bool is_like_link = false;              // details as LINK 5.60 has them, where x86link differs
+    bool leaves_out_functions = false;      // what nothing refers to
     enum class AutomaticData : std::uint8_t { None, One, Many };       // the data group: one for all, or one for each time the program runs
     std::optional<AutomaticData> automatic_data;
     bool fixes_selectors_only = false;      // a far pointer in the module: the loader gives the selector, the offset stands there

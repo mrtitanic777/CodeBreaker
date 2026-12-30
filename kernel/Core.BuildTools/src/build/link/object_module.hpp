@@ -43,6 +43,16 @@ constexpr std::uint32_t size_of(Fixup::Place place) {
     return 0;
 }
 
+// What the compiler put apart under a name, so that the linker keeps one of all modules' (COMDAT).
+struct Apart {
+    enum class Choice : std::uint8_t { Only, Any, SameSize, SameBytes };
+    enum class Room : std::uint8_t { InSegment, FarCode, FarData };
+    std::string name;
+    Choice choice = Choice::Any;
+    Room room = Room::InSegment;
+    bool is_local = false;
+};
+
 struct ObjectSegment {
     enum class Joining : std::uint8_t { Private, Public, Stack, Common };
     std::string name, class_name;
@@ -53,6 +63,7 @@ struct ObjectSegment {
     std::uint32_t size = 0;
     Bytes bytes;                            // up to the last byte that was given; the rest is zeros
     std::vector<Fixup> fixups;              // in the order of the file
+    std::optional<Apart> apart;             // then name and class are those of the segment it goes into
     std::vector<std::pair<std::uint32_t, std::uint32_t>> data;      // the places in code that are not instructions: from, to
 };
 
@@ -86,7 +97,13 @@ struct ExportedName {
     std::optional<std::uint16_t> ordinal;
     bool is_resident = false;
     bool has_no_data = false;
+    bool is_private = false;                // it is not to be in the import library
     std::uint8_t parameter_words = 0;
+};
+
+// Who asks for `name` gets `target`.
+struct Alias {
+    std::string name, target;
 };
 
 struct StartAddress {
@@ -96,15 +113,20 @@ struct StartAddress {
 
 struct ObjectModule {
     std::string name;                       // as the object calls itself
-    std::string file;                       // as the link names it: a.obj, or c.lib(a)
+    std::string file;                       // as the link names it: a.obj, or c.lib
+    bool is_member = false;                 // of a library
     std::vector<ObjectSegment> segments;
     std::vector<ObjectGroup> groups;
     std::vector<PublicName> publics;
     std::vector<ExternalName> externals;
     std::vector<ImportedName> imports;
     std::vector<ExportedName> exports;
+    std::vector<Alias> aliases;
     std::vector<std::string> libraries;     // it asks for
     std::optional<StartAddress> start;
+
+    // As messages and the map name it: a.obj(a.obj), c.lib(a.c)
+    std::string called() const { return file + "(" + (is_member ? name : file) + ")"; }
 };
 
 }  // namespace cb::build::linking

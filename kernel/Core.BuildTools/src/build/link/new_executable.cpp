@@ -22,7 +22,7 @@ constexpr std::size_t kHeaderSize = 0x40, kSegmentSize = 8, kNewHeader = 0x3C;
 constexpr std::uint8_t kMajor = 5, kMinor = 1;              // the linker's version in the header
 
 namespace header_flags {
-constexpr std::uint16_t kSingleData = 0x1, kMultipleData = 0x2, kProtectedMode = 0x8, kUsesWindows = 0x300, kLibrary = 0x8000;
+constexpr std::uint16_t kSingleData = 0x1, kMultipleData = 0x2, kStartsEach = 0x4, kProtectedMode = 0x8, kUsesWindows = 0x300, kLibrary = 0x8000;
 }
 namespace segment_flags {
 constexpr std::uint16_t kData = 0x1, kMoveable = 0x10, kShared = 0x20, kPreload = 0x40, kReadOnly = 0x80, kHasRelocations = 0x100, kPrivilege3 = 0xC00, kDiscardable = 0x1000, k32 = 0x2000;
@@ -205,7 +205,8 @@ public:
         make_exports();
         for (std::size_t m = 0; m < p_.modules().size(); ++m)
             for (std::size_t s = 0; s < p_.modules()[m].segments.size(); ++s)
-                for (const Fixup& f : p_.modules()[m].segments[s].fixups) fix(m, s, f);
+                if (!p_.is_left_out(m, s))
+                    for (const Fixup& f : p_.modules()[m].segments[s].fixups) fix(m, s, f);
         if (plan_.alignment != 0) shift_ = std::countr_zero(plan_.alignment);
         for (; shift_ < 16; ++shift_) {                     // (the smallest that reaches the end of the file, when none was asked for)
             const std::uint32_t resource_unit = plan_.resource_alignment == 0 ? 1u << shift_ : plan_.resource_alignment;
@@ -263,15 +264,14 @@ private:
                 if (e.ordinal.has_value() != with_ordinal) continue;
                 const Symbol* const s = p_.symbol(e.internal);
                 EntryTable::Entry entry;
-                if (s == nullptr || !s->place) {
-                    if (!plan_.allows_undefined) throw Fault(fault::kUndefined, std::format("export symbol {} not found", e.internal));
-                } else if (const auto at = p_.location(*s)) {
+                if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+                if (const auto at = p_.location(*s)) {
                     entry.at = *at;
                 } else {
                     entry.at.offset = s->place->offset;
                     entry.is_number = true;
                 }
-                if (!e.is_entry_only) entry.flags = entry_flags::kExported | (e.has_no_data ? 0 : entry_flags::kSharedData);
+                if (!e.is_entry_only) entry.flags = entry_flags::kExported | (e.has_no_data || automatic_data() != Plan::AutomaticData::One ? 0 : entry_flags::kSharedData);
                 std::uint16_t ordinal = e.ordinal.value_or(0);
                 if (e.ordinal) entries_.set(ordinal, entry);
                 else ordinal = entries_.add(entry);
@@ -352,7 +352,7 @@ private:
 
     void internal(std::size_t module, const Location& at, const Fixup& f, const Location& target) {
         if (f.is_relative) {
-            if (target.loaded != at.loaded) throw Fault(fault::kTooFar, std::format("{}: a near reference to another segment", p_.modules()[module].file));
+            if (target.loaded != at.loaded) throw Fault(fault::kNotNear, std::format("file {}: the target of {:04x}:{:04x} is not in the same segment", p_.modules()[module].called(), at.loaded + 1, at.offset));
             return add(at, f.place, target.offset - at.offset - size_of(f.place));
         }
         switch (f.place) {
@@ -365,7 +365,7 @@ private:
         case Fixup::Place::Selector:
             return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, static_cast<std::uint16_t>(target.loaded + 1), 0});
         case Fixup::Place::Far16:
-            if (target.loaded == at.loaded && f.offset != 0 && stays_near(at, target)) return;
+            if (!plan_.keeps_far_calls && target.loaded == at.loaded && f.offset != 0 && stays_near(at, target)) return;
             return far(at, target);
         case Fixup::Place::Far32:
             add(at, f.place, target.offset);
@@ -514,7 +514,7 @@ private:
         put(h, 0, 4);                       // (no check sum)
         using namespace header_flags;
         put(h, static_cast<std::uint32_t>((is_library_ ? kLibrary : 0) | (plan_.has_no_application_type ? 0 : kUsesWindows) | (plan_.is_protected_mode_only ? kProtectedMode : 0) |
-                                          (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
+                                          (plan_.starts_each_instance ? kStartsEach : 0) | (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
         put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
         put(h, plan_.heap_size, 2);
         put(h, p_.stack_size(), 2);
@@ -536,11 +536,12 @@ private:
         put(h, static_cast<std::uint32_t>(shift_), 2);
         put(h, static_cast<std::uint32_t>(resources_.count()), 2);
         put(h, 2, 1);                       // (for Windows)
-        put(h, 0, 7);
+        put(h, static_cast<std::uint32_t>((plan_.runs_in_protected_mode ? 2 : 0) | (plan_.is_font ? 4 : 0)), 1);
+        put(h, 0, 6);
         const Version v = plan_.version.value_or(Version{3, 0});
         put(h, static_cast<std::uint32_t>(v.major << 8 | v.minor), 2);
         std::ranges::copy(h, out.begin() + static_cast<std::ptrdiff_t>(ne));
-        if (!plan_.stub_as_it_is) put_at(out, kNewHeader, static_cast<std::uint32_t>(ne), 4);
+        if (!plan_.stub_as_it_is && !stub_.empty()) put_at(out, kNewHeader, static_cast<std::uint32_t>(ne), 4);
     }
     std::optional<Location> start_address() const {
         if (!plan_.start.empty()) {

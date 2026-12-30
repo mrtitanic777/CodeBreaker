@@ -3,14 +3,17 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
-#include <map>
 #include <optional>
+#include <set>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
 #include "build/link/directives.hpp"
 #include "build/link/fault.hpp"
+#include "build/link/library.hpp"
+#include "build/link/map_file.hpp"
 #include "build/link/new_executable.hpp"
 #include "build/link/omf_reader.hpp"
 #include "build/link/output.hpp"
@@ -23,9 +26,9 @@ namespace {
 namespace stdfs = std::filesystem;
 
 // The program for DOS in front of a program for Windows when none was named: it says one line and ends.
-Bytes usual_stub(bool is_library) {
+Bytes usual_stub(bool is_library, const std::string& system) {
     constexpr std::size_t kHeader = 0x40;
-    const std::string_view line = is_library ? "This is a library for Microsoft Windows.\r\n$" : "This needs Microsoft Windows.\r\n$";
+    const std::string line = std::format("This {} {}.\r\n$", is_library ? "is a library for" : "needs", system);
     Bytes out = to_bytes("MZ");
     for (const int word : {0, 1, 0, 4, 0, 0xFFFF, 0, 0xB8, 0, 0, 0, 0x40}) put(out, static_cast<std::uint32_t>(word), 2);
     out.resize(kHeader);
@@ -37,6 +40,8 @@ Bytes usual_stub(bool is_library) {
     return out;
 }
 
+bool has_ending(const std::string& name) { return !fs::from_text(name).extension().empty(); }
+
 class Link {
 public:
     Link(Run& run, const stdfs::path& folder) : run_(run), folder_(folder) {}
@@ -46,55 +51,81 @@ public:
         for (const std::string& a : arguments) (text += a) += ' ';
         Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
         if (plan.format != Format::Windows && plan.format != Format::WindowsLibrary) throw Fault(fault::kNotSupported, "this linker does not know the format yet");
-        const std::string output = fs::from_text(plan.output).filename().string();
-        if (plan.module_name.empty()) plan.module_name = fs::from_text(output).stem().string();
-        std::ranges::transform(plan.module_name, plan.module_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        if (plan.description.empty()) plan.description = output;
+        disabled_ = plan.disabled;
+        complete(plan);
         std::vector<ObjectModule> modules;
         for (const std::string& name : plan.objects) {
-            const auto file = read(name);
-            if (!file) throw Fault(fault::kNotFound, "cannot open " + name);
-            if (!is_omf(*file)) throw Fault(fault::kBadObject, name + " is not an object file");
-            modules.push_back(read_omf(*file, name));
+            const std::string file = plan.keeps_names || has_ending(name) ? name : name + ".obj";
+            const auto bytes = read(file);
+            if (!bytes) throw Fault(fault::kNotFound, std::format("cannot open {} : no such file", file));
+            if (!is_omf(*bytes)) throw Fault(fault::kBadObject, file + " is not an object file");
+            modules.push_back(read_omf(*bytes, file));
         }
-        const auto warn = [&, disabled = plan.disabled](int number, const std::string& said) {
-            if (!disabled.contains(number)) run_.err += std::format("Warning! W{:04}: {}\n", number, said);
-        };
-        const Program program(std::move(plan), std::move(modules), [](const std::string&) { return std::optional<ObjectModule>(); }, warn);
-        if (const auto missing = program.undefined(); !missing.empty()) {
-            const bool is_allowed = program.plan().allows_undefined;
-            for (const Symbol* const s : missing) run_.err += std::format("{}{:04}: {} is an undefined reference\n", is_allowed ? "Warning! W" : "Error! E", is_allowed ? 1028 : fault::kUndefined, s->name);
-            if (!is_allowed) {
-                run_.exit_code = 1;
-                return;
-            }
+        Libraries libraries([&](const std::string& name) { return read(name); }, plan.library_folders, plan.is_case_exact);
+        const Program program(std::move(plan), std::move(modules), libraries, [&](int number, const std::string& said) { say(number, said); });
+        const Plan& p = program.plan();
+        missing(program);
+        if (p.format == Format::Windows) {
+            if (!program.has_stack()) say(1014, "stack segment not found");
+            if (program.stack_size() < 512) say(1172, "stack size is less than 512 bytes");
+            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, "no starting address found, using 0001:0000");
         }
-        if (program.plan().format == Format::Windows) {
-            if (!program.has_stack()) warn(1014, "stack segment not found");
-            if (program.stack_size() < 512) warn(1172, "stack size is less than 512 bytes");
-            if (program.plan().start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) warn(1023, "no starting address found, using 0001:0000");
-        }
-        const Bytes stub = program.plan().stub.empty() ? usual_stub(program.plan().format == Format::WindowsLibrary) : needed(program.plan().stub), resources = needed(program.plan().resources);
-        write(program.plan().output, new_executable(program, stub, resources));
+        if (has_failed_) return;
+        if (p.map) write(*p.map, as_bytes(map_file(program, p.output, libraries.all())));
+        const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
+        if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
+        write(p.output, new_executable(program, stub(p), *resources));
     }
 
 private:
+    void say(int number, const std::string& said) {
+        constexpr int kErrors = 2000;
+        if (number >= kErrors) {
+            has_failed_ = true;
+            run_.exit_code = 1;
+            run_.err += std::format("Error! E{:04}: {}\n", number, said);
+        } else if (!disabled_.contains(number)) {
+            run_.err += std::format("Warning! W{:04}: {}\n", number, said);
+        }
+    }
+    // The names that were left to us.
+    static void complete(Plan& plan) {
+        const bool is_library = plan.format == Format::WindowsLibrary;
+        if (plan.output.empty() && !plan.objects.empty()) plan.output = fs::to_text(fs::from_text(plan.objects.front()).stem());
+        if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : ".exe";
+        const stdfs::path output = fs::from_text(plan.output);
+        if (plan.map && plan.map->empty()) plan.map = fs::to_text(output.stem()) + ".map";
+        else if (plan.map && !has_ending(*plan.map)) *plan.map += ".map";
+        if (plan.module_name.empty()) plan.module_name = fs::to_text(output.stem()).substr(0, 8);      // (as long as names of files were)
+        std::ranges::transform(plan.module_name, plan.module_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (plan.description.empty()) plan.description = fs::to_text(output.filename());
+    }
+    void missing(const Program& program) {
+        const auto all = program.undefined();
+        for (const Symbol* const s : all)
+            for (const std::size_t m : s->users) run_.err += std::format("file {}: undefined symbol {}\n", program.modules()[m].called(), s->name);
+        for (const Symbol* const s : all) say(program.plan().allows_undefined ? 1028 : fault::kUndefined, s->name + " is an undefined reference");
+    }
+    Bytes stub(const Plan& plan) {
+        if (!plan.has_stub) return {};
+        if (!plan.stub.empty()) {
+            if (auto file = read(plan.stub)) return std::move(*file);
+            say(1093, std::format("cannot open {}", plan.stub));
+        }
+        return usual_stub(plan.format == Format::WindowsLibrary, plan.system_name);
+    }
     std::optional<Bytes> read(const std::string& name) const {
         const stdfs::path path = folder_ / fs::from_text(name);
         std::error_code error;
         if (!stdfs::is_regular_file(path, error)) return std::nullopt;
         return fs::read_file(path);
     }
-    Bytes needed(const std::string& name) const {
-        if (name.empty()) return {};
-        auto file = read(name);
-        if (!file) throw Fault(fault::kNotFound, "cannot open " + name);
-        return std::move(*file);
-    }
-    void write(const std::string& name, const Bytes& bytes) const { fs::write_file(folder_ / fs::from_text(name), bytes); }
+    void write(const std::string& name, ByteView bytes) const { fs::write_file(folder_ / fs::from_text(name), Bytes(bytes.begin(), bytes.end())); }
 
     Run& run_;
     stdfs::path folder_;
+    std::set<int> disabled_;
+    bool has_failed_ = false;
 };
 
 }  // namespace
@@ -105,7 +136,8 @@ Run link(const std::vector<std::string>& arguments, const stdfs::path& folder) {
     try {
         Link(run, folder).go(arguments);
     } catch (const Fault& f) {
-        run.err += std::format("Error! E{:04}: {}\n", f.number(), f.what());
+        constexpr int kErrors = 2000;
+        run.err += std::format("{}{:04}: {}\n", f.number() < kErrors ? "Error! W" : "Error! E", f.number(), f.what());
         run.exit_code = 1;
     }
     return run;
