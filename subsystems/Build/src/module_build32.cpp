@@ -610,6 +610,15 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             by_code.try_emplace(*in, "the data points into the middle of it");
             middles.insert(target);
         }
+        // (an export no function was made at: its instructions are carried with the piece they are in -- VSWPF's VwStreamRead, one switch of 7 KB)
+        for (const definitions::Export& e : iface.exports) {
+            const auto* address = std::get_if<std::uint64_t>(&e.address);
+            if (e.kind != definitions::ExportKind::Code || address == nullptr || at.contains(*address) || !in_code(*address)) continue;
+            const auto in = std::ranges::binary_search(starts, *address) ? std::optional<std::uint64_t>(*address) : pieces->holder(*address);
+            if (!in || !pieces->instruction(*address) || !pieces->code(*address)) continue;
+            by_code.try_emplace(*in, "an export no C was made for is in it");
+            middles.insert(*address);
+        }
         for (const auto& [start, why] : by_code)
             if (!at.contains(start))
                 if (const auto n = m.by_va.find(static_cast<ct::Va>(start)); n != m.by_va.end()) at[start] = n->second;
@@ -1017,6 +1026,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             return it == exported.end() ? inside(e, addr) : std::optional<std::string>("_" + it->second);
         }
         const auto fn = at.find(addr);
+        if (fn == at.end() && middles.contains(addr) && !b.assembly_refused.contains("(the module)")) return std::format("_codebreaker_at_{:x}", addr);
         if (fn == at.end() || !publics.contains(fn->second)) return inside(e, addr);
         return publics.at(fn->second).symbol;
     };

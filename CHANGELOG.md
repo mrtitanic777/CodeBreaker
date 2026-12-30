@@ -76,6 +76,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
   A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
   A call to code that stands among the data is a direct call for Microsoft's assembler too: it had made 14 of `KERNEL32.DLL`'s calls through what is there, and programs of Windows 95 ended in a blue or black screen.
+  A function no C was made for keeps its place among a library's exports: `VSWPF.DLL` was built without its `VwStreamRead`.
 - **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
   (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
   destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in
