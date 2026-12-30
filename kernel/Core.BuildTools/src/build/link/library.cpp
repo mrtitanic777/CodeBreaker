@@ -163,8 +163,13 @@ bool Libraries::add(const std::string& name) {
     const std::string file = has_ending ? name : name + ".lib";
     if (std::ranges::any_of(all_, [&](const Library& l) { return upper(l.name()) == upper(file); })) return true;
     auto bytes = read_(file);
-    for (auto folder = folders_.begin(); !bytes && folder != folders_.end(); ++folder) bytes = read_(*folder + "/" + file);
+    std::string path = file;
+    for (auto folder = folders_.begin(); !bytes && folder != folders_.end(); ++folder) {
+        bytes = read_(*folder + "/" + file);
+        path = *folder + (folder->ends_with('/') || folder->ends_with('\\') ? "" : "\\") + file;
+    }
     if (!bytes) return false;
+    paths_.push_back(std::move(path));
     all_.emplace_back(file, std::move(*bytes), is_case_exact_);
     return true;
 }

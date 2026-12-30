@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "build/link/program.hpp"
 #include "core/bytes.hpp"
@@ -12,6 +14,7 @@ namespace cb::build::linking {
 std::uint32_t first_address(const Program& program, std::size_t stub_size);
 
 // `stub`: the program for DOS in front, whole. `resources`: a .res file, or nothing. `time`: of the link, in seconds since 1970.
-Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time);
+// `libraries`: their paths, for debuggers.
+Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time, const std::vector<std::string>& libraries = {});
 
 }  // namespace cb::build::linking

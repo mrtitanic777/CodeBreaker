@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/link/debugger_records.hpp"
 #include "build/link/export_table.hpp"
 #include "build/link/fault.hpp"
 #include "build/link/output.hpp"
@@ -23,7 +24,7 @@ namespace program_flags {
 constexpr std::uint32_t kIsFixed = 0x1, kExecutable = 0x2, kHasNoLines = 0x4, kHasNoLocals = 0x8, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;
 }
 // The parts of a program that the loader finds by their number.
-enum class Part : std::uint8_t { Exports, Imports, Resources, Exceptions, Security, Relocations, ThreadData = 9 };
+enum class Part : std::uint8_t { Exports, Imports, Resources, Exceptions, Security, Relocations, ForDebuggers, ThreadData = 9 };
 constexpr std::size_t kParts = 16;
 
 constexpr std::uint8_t kStop = 0xCC;                // LINK fills the gaps in code with it
@@ -49,8 +50,8 @@ struct Section {
 
 class Writer {
 public:
-    Writer(const Program& program, ByteView stub, ByteView resources, std::uint32_t time)
-        : p_(program), plan_(program.plan()), stub_(stub), resources_(resources), time_(time), is_library_(plan_.format == Format::NtLibrary), is_like_link_(plan_.is_like_link_32) {}
+    Writer(const Program& program, ByteView stub, ByteView resources, std::uint32_t time, const std::vector<std::string>& libraries)
+        : p_(program), plan_(program.plan()), stub_(stub), resources_(resources), libraries_(libraries), time_(time), is_library_(plan_.format == Format::NtLibrary), is_like_link_(plan_.is_like_link_32) {}
 
     Bytes run() {
         for (const LoadedSegment& l : p_.loaded()) add(l);
@@ -63,6 +64,7 @@ public:
                     for (const Fixup& f : p_.modules()[m].segments[s].fixups) fix(m, s, f);
         for (std::size_t i = 0; i < p_.loaded().size(); ++i) sections_[i].bytes.resize(p_.loaded()[i].stored);
         if (const auto tables = p_.group(".idata")) parts_[index(Part::Imports)] = {sections_[*tables].address, sections_[*tables].size};
+        if (const auto m = p_.debug_directory()) parts_[index(Part::ForDebuggers)] = {address(p_.location(*m, 0, 0)), kDebugEntrySize * (frame_records(p_).empty() ? 2u : 3u)};
         thread_data();
         exports();
         if (is_like_link_) resources();
@@ -217,6 +219,37 @@ private:
         return 2 * count + 10 * std::min(count, pages);
     }
 
+    // Behind the sections, and only the directory in one of them says where: the program's name, the frames and the CodeView information.
+    void for_debuggers(Bytes& out, const std::vector<std::size_t>& places) const {
+        enum class Type : std::uint8_t { CodeView = 2, Frames = 3, Name = 4 };
+        const auto [address, size] = parts_[index(Part::ForDebuggers)];
+        const auto section = std::ranges::find_if(sections_, [&](const Section& s) { return s.address <= address && address < s.address + s.size; });
+        std::size_t entry = places[static_cast<std::size_t>(section - sections_.begin())] + address - section->address;
+        const auto add = [&](Type type, const Bytes& bytes) {
+            constexpr std::size_t kTime = 4, kType = 12;
+            put_at(out, entry + kTime, time_, 4);
+            put_at(out, entry + kType, static_cast<std::uint32_t>(type), 4);
+            put_at(out, entry + kType + 4, static_cast<std::uint32_t>(bytes.size()), 4);
+            put_at(out, entry + kType + 12, static_cast<std::uint32_t>(out.size()), 4);
+            append(out, bytes);
+            entry += kDebugEntrySize;
+        };
+        constexpr std::size_t kNameRoom = 260;
+        Bytes name;
+        put(name, 1, 4);
+        put(name, 12 + kNameRoom, 4);
+        put(name, 0, 4);
+        append(name, as_bytes(std::string_view(plan_.output).substr(0, kNameRoom - 1)));
+        name.resize(12 + kNameRoom);
+        add(Type::Name, name);
+        if (size > 2 * kDebugEntrySize) add(Type::Frames, frame_records(p_));
+        SectionsForDebugger sections;
+        for (const LoadedSegment& l : p_.loaded()) sections.numbers.push_back(static_cast<std::uint16_t>(std::ranges::find(sections_, l.address, &Section::address) - sections_.begin() + 1));
+        if (const auto exported = parts_[index(Part::Exports)].first; exported != 0) sections.exports = static_cast<std::uint16_t>(std::ranges::find(sections_, exported, &Section::address) - sections_.begin() + 1);
+        for (const Section& s : sections_) sections.all.push_back({s.flags, up_to(std::max(s.size, static_cast<std::uint32_t>(s.bytes.size())), unit())});
+        add(Type::CodeView, code_view(p_, sections, libraries_));
+    }
+
     Bytes file() const {
         const std::uint32_t unit = this->unit();
         Bytes out(stub_.begin(), stub_.end());
@@ -226,6 +259,7 @@ private:
         const std::uint32_t heads_size = headers_size(p_, stub_.size(), sections_.size());
         std::uint32_t code_size = 0, data_size = 0, no_data_size = 0;
         Bytes heads, contents;
+        std::vector<std::size_t> places;                                // of the sections, in the file
         for (const Section& s : sections_) {
             const std::uint32_t given = is_like_link_ && s.name == ".reloc" ? s.size : static_cast<std::uint32_t>(s.bytes.size());
             const auto stored = up_to(given, unit);
@@ -244,6 +278,7 @@ private:
             put(heads, 0, 4);
             put(heads, 0, 4);
             put(heads, s.flags, 4);
+            places.push_back(heads_size + contents.size());
             append(contents, s.bytes);
             contents.resize(contents.size() - s.bytes.size() + stored);
         }
@@ -255,6 +290,7 @@ private:
         }
         out.resize(heads_size);
         append(out, contents);
+        if (p_.debug_directory()) for_debuggers(out, places);
         return out;
     }
     void head(Bytes& out, std::uint32_t code_size, std::uint32_t data_size, std::uint32_t no_data_size, std::uint32_t heads_size) const {
@@ -267,7 +303,7 @@ private:
         put(out, 0, 4);                                 // (no symbols)
         put(out, 0, 4);
         put(out, kOptionalSize, 2);
-        put(out, kExecutable | (is_like_link_ ? kHasNoLines | kHasNoLocals : kIsLittle) | kIs32 | (plan_.has_relocations ? 0 : kIsFixed) | (is_library_ ? kLibrary : 0), 2);
+        put(out, kExecutable | (!is_like_link_ ? kIsLittle : plan_.has_code_view ? 0 : kHasNoLines | kHasNoLocals) | kIs32 | (plan_.has_relocations ? 0 : kIsFixed) | (is_library_ ? kLibrary : 0), 2);
 
         const auto first = [&](bool is_code, std::uint32_t if_none) {
             const auto s = std::ranges::find_if(p_.loaded(), [&](const LoadedSegment& l) { return l.is_code == is_code; });
@@ -317,6 +353,7 @@ private:
     const Program& p_;
     const Plan& plan_;
     ByteView stub_, resources_;
+    const std::vector<std::string>& libraries_;
     std::uint32_t time_;
     bool is_library_, is_like_link_;
     std::vector<Section> sections_;                     // first the loaded segments, in their order
@@ -333,6 +370,6 @@ std::uint32_t first_address(const Program& program, std::size_t stub_size) {
     return up_to(headers_size(program, stub_size, sections), plan.section_alignment);
 }
 
-Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time) { return Writer(program, stub, resources, time).run(); }
+Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time, const std::vector<std::string>& libraries) { return Writer(program, stub, resources, time, libraries).run(); }
 
 }  // namespace cb::build::linking

@@ -1,7 +1,9 @@
 // Debug information in linked programs (build/front/code_view_packing.hpp): what LINK 2.0 (32 bits) and LINK 5.60 (16 bits) leave in the same programs.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -177,16 +179,20 @@ CB_TEST("front_code_view_packing.lines_of_several_files", [] {
         CB_CHECK_EQ(cb::build::tools::compile_c(bits, compile, path).exit_code, 0);
         const auto linked = cb::build::tools::link_c(bits, link, path);
         CB_CHECK_EQ(linked.exit_code == 0 ? std::string() : linked.out, std::string());
+        // (LINK numbers the modules from the last to the first, x86link the other way round)
+        std::vector<std::string> all;
+        for (const std::string& l : Information(cb::fs::read_text(path / "a.exe")).parts(kLines)) all.push_back(files_and_lines(l) + "\n");
+        std::ranges::sort(all);
         std::string out;
-        for (const std::string& l : Information(cb::fs::read_text(path / "a.exe")).parts(kLines)) out += files_and_lines(l) + "\n";
+        for (const std::string& l : all) out += l;
         return out;
     };
-    const std::string first = "h.h: 2 3 4 5; a.c: 4 | 6 7 9 10 | 3 4; part.h: 4 5; other.y: 40\n";
+    const std::string both = "b.c: 1 2\nh.h: 2 3 4 5; a.c: 4 | 6 7 9 10 | 3 4; part.h: 4 5; other.y: 40\n";
     const std::vector<std::string> link_32{"/nologo", "/debug", "/entry:main", "/subsystem:console", "/out:a.exe", "a.obj", "b.obj"};
-    CB_CHECK_EQ(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "a.c", "b.c"}, link_32), first + "b.c: 1 2\n");
-    CB_CHECK_EQ(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gy", "b.c", "a.c"}, link_32).substr(0, 4), std::string("h.h:"));
+    CB_CHECK_EQ(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "a.c", "b.c"}, link_32), both);
+    CB_CHECK(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gy", "b.c", "a.c"}, link_32).find("h.h: 2 3 4 5; a.c: 4 ") != std::string::npos);
     const std::vector<std::string> link_16{"/NOLOGO", "/CO", "/NOI", "/NOD", "a+b,a.exe,nul,,a;"};
-    CB_CHECK_EQ(lines(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c", "b.c"}, link_16), first + "b.c: 1 2\n");
+    CB_CHECK_EQ(lines(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c", "b.c"}, link_16), both);
 });
 
 // The jumps to functions of a DLL have names too, and get their places after all modules: they stand over nobody else's.
@@ -205,4 +211,39 @@ CB_TEST("front_code_view_packing.names_of_a_dll_and_a_library", [] {
     CB_CHECK_EQ(linked.exit_code == 0 ? linked.out : "failed: " + linked.out, std::string());
     const std::string names = Information(cb::fs::read_text(path / "a.exe")).part(0x12A);
     for (const char* const name : {"\x05_main", "\x09_near_one", "\x0A_far_one@4", "\x0A_far_two@4"}) CB_CHECK_EQ(times(names, name), 1);
+});
+
+// A module that uses a precompiled header (/Yu) says only where the types of its first numbers are: in the module that made the header (/Yc).
+CB_TEST("front_code_view_packing.types_of_a_precompiled_header", [] {
+    constexpr std::uint32_t kMark = 0x12345678, kPrecompiledTypes = 0x12F, kOwnTypes = 0x121;
+    const auto put = [](std::vector<std::uint8_t>& to, std::initializer_list<std::uint32_t> words) {
+        for (const std::uint32_t w : words) to.insert(to.end(), {static_cast<std::uint8_t>(w), static_cast<std::uint8_t>(w >> 8)});
+    };
+    std::vector<std::uint8_t> maker, user;
+    put(maker, {1, 0, 6, 0x1, 1, 0x74});                                // 1000h: const int
+    put(maker, {6, 0x14, kMark & 0xFFFF, kMark >> 16});                 // the end of the header
+    put(maker, {6, 0x2, 0xA, 0x1000});                                  // 1002h: a pointer to it
+    put(user, {1, 0, 12, 0x13, 0x1000, 1, kMark & 0xFFFF, kMark >> 16, 0});
+    put(user, {6, 0x2, 0xA, 0x1000});                                   // 1001h: the same pointer
+    const auto program = [&](std::uint32_t mark_of_user) {
+        std::vector<std::uint8_t> theirs = user, out{'N', 'B', '0', '5', 0, 0, 0, 0};
+        theirs[12] = static_cast<std::uint8_t>(mark_of_user);
+        const std::size_t first = out.size(), second = first + maker.size(), directory = second + theirs.size();
+        out.insert(out.end(), maker.begin(), maker.end());
+        out.insert(out.end(), theirs.begin(), theirs.end());
+        out[4] = static_cast<std::uint8_t>(directory);
+        const auto low = [](std::size_t v) { return static_cast<std::uint32_t>(v); };
+        put(out, {16, 12, 2, 0, 0, 0, 0, 0});
+        put(out, {kOwnTypes, 1, low(second), 0, low(theirs.size()), 0});
+        put(out, {kPrecompiledTypes, 2, low(first), 0, low(maker.size()), 0});
+        out.insert(out.end(), {'N', 'B', '0', '5'});
+        put(out, {low(out.size()) + 4, 0});
+        return out;
+    };
+    std::vector<std::uint8_t> packed = program(kMark & 0xFF);
+    CB_CHECK_EQ(cb::build::front::pack_code_view(packed), "");
+    const std::string types = Information(std::string(packed.begin(), packed.end())).part(kTypes);
+    CB_CHECK_EQ(number(types, 4), 2u);                                  // const int and the pointer, once each
+    std::vector<std::uint8_t> other = program(0);
+    CB_CHECK_EQ(cb::build::front::pack_code_view(other), "the types of a precompiled header are not there");
 });
