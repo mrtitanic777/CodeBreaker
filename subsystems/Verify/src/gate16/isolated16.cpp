@@ -2020,7 +2020,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 for (const Vector16& v : varied_runs)
                     if (!v.noisy) from.push_back(v);
                 if (kind == lanes::ReachKind::Wide)
-                    for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers, &other_registers})
+                    for (const std::vector<Vector16>* some : std::initializer_list<const std::vector<Vector16>*>{&in_registers, &varied_in_registers, &other_registers})
                         for (const Vector16& v : *some)
                             if (!v.noisy) from.push_back(v);
                 for (std::size_t i = 0; i < (kind == lanes::ReachKind::Wide ? explored_runs.size() : plain_runs); ++i) from.push_back(explored_runs[i].first);
