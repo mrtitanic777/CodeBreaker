@@ -155,8 +155,8 @@ private:
             if (takes({"nt", 2})) return format_nt();
             if (takes({"vxd", 3})) {
                 plan_.format = Format::WindowsDriver;
-                if (takes({"dynamic", 3})) plan_.is_dynamic_driver = true;
-                else if (takes({"static", 4})) plan_.is_dynamic_driver = false;
+                if (takes({"dynamic", 3}) || takes({"virtdevice", 4})) plan_.is_dynamic_driver = true;
+                else if (takes({"static", 4}) || takes({"physdevice", 4})) plan_.is_dynamic_driver = false;
                 return;
             }
             plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;

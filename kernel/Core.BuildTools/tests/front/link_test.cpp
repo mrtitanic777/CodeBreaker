@@ -911,6 +911,25 @@ CB_TEST("front_link.a_res_file_brings_its_resources_with_their_languages", [] {
 });
 
 // (measured with Visual C++ 1.52c)
+// (measured with LINK 2.50)
+CB_TEST("front_link.a_dll_of_resources_only", [] {
+    const Folder f("resources-only");
+    rc::Options options;
+    options.is_32 = true;
+    const auto resources = rc::compile("1 RCDATA { \"abc\" }\n", "a.rc", options, [](const std::string&) { return std::optional<cb::Bytes>(); });
+    f.write("a.res", std::string(resources.res->begin(), resources.res->end()));
+    const std::string unsaid = "LINK : warning LNK4068: /MACHINE not specified; defaulting to IX86\n";
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "a.res"}, f.path);
+    CB_CHECK_EQ(run.out, unsaid);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const std::string made = f.read("a.dll");
+    CB_CHECK(made.find(".rsrc") != std::string::npos);
+    CB_CHECK_EQ(number(made, number(made, 0x3C) + 0x28), std::size_t{0});           // no beginning
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/machine:ix86", "/dll", "/noentry", "a.res"}, f.path).out, std::string());
+    // /NOENTRY is for DLLs only.
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/noentry", "a.res"}, f.path).out, unsaid + "LINK : error LNK1561: entry point must be defined\n");
+});
+
 CB_TEST("front_link.far_data_of_more_than_64_kb_takes_several_segments", [] {
     const Folder f("huge");
     const auto segments = [&](const char* text) {
