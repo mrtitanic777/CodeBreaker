@@ -1920,6 +1920,8 @@ static void CreateTransferSegment(Link& link,  class_entry *class_ )
     }
     WALK_IMPORT_SYMBOLS( sym ) {
         RegisterImport(link,  sym->p.import_dll );
+    }
+    WALK_STUB_SYMBOLS( sym ) {      /* (CodeBreaker: those whose names are written at the end) */
         DBIAddGlobal(link,  sym );
     }
     size += st.NumLocalImports * sizeof( pe_va );

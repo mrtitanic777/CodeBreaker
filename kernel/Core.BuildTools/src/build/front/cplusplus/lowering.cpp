@@ -1199,9 +1199,15 @@ void Lowering::unit_ended() {
         call_before_main(*all);
     }
     // Now nobody asks any more what the types were in C++.
-    for (const auto& [f, type] : types_) const_cast<FunctionDeclaration*>(f)->type = type;
+    for (const auto& [f, type] : types_) {
+        auto& changed = *const_cast<FunctionDeclaration*>(f);
+        changed.in_cpp = std::exchange(changed.type, type);
+    }
     for (auto& [f, all] : parameters_) f->parameters = std::move(all);
-    const auto as_c = [&](VariableDeclaration& v) { v.type = c_.type(v.type); };
+    const auto as_c = [&](VariableDeclaration& v) {
+        const QualifiedType type = c_.type(v.type);
+        if (type != v.type) v.in_cpp = std::exchange(v.type, type);
+    };
     for (const Declaration* const d : known_)
         if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && is_elsewhere(*f))
             const_cast<FunctionDeclaration*>(f)->is_defined = false;

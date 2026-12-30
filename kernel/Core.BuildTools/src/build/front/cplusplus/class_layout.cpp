@@ -117,8 +117,8 @@ bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& b
     if (&function == &base || !base.is_virtual || function.is_static_member) return false;
     if (function.special != base.special) return false;
     if (function.special == SpecialMember::Destructor) return true;
-    const FunctionType& a = *function.function_type();
-    const FunctionType& b = *base.function_type();
+    const FunctionType& a = *function.type_in_source();
+    const FunctionType& b = *base.type_in_source();
     if (function.special == SpecialMember::Conversion && a.result != b.result) return false;
     return function.name == base.name && function.op == base.op && a.parameters == b.parameters &&
            a.variadic == b.variadic && a.of_this.is_const == b.of_this.is_const &&

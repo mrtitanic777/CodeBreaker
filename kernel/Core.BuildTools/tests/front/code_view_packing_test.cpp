@@ -137,3 +137,72 @@ CB_TEST("front_code_view_packing.what_is_not_whole_stays", [] {
     CB_CHECK(!cb::build::front::pack_code_view(program).empty());
     CB_CHECK_EQ(program.size(), broken.size());
 });
+
+namespace {
+
+// A module's lines: each file with the numbers of its lines, a bar between places that do not follow each other.
+std::string files_and_lines(std::string_view l) {
+    std::string out;
+    for (std::size_t i = 0; i < number(l, 0, 2); ++i) {
+        const std::size_t file = number(l, 4 + 4 * i), runs = number(l, file, 2), name = file + 4 + 12 * runs;
+        out += (i == 0 ? "" : "; ") + std::string(l.substr(name + 1, number(l, name, 1))) + ":";
+        for (std::size_t r = 0; r < runs; ++r) {
+            const std::size_t table = number(l, file + 4 + 4 * r), count = number(l, table + 2, 2);
+            if (r != 0) out += " |";
+            for (std::size_t n = 0; n < count; ++n) out += " " + std::to_string(number(l, table + 4 + 4 * count + 2 * n, 2));
+            // (what the header of the file says of a place: from its first line on, to its last byte)
+            const std::size_t range = file + 4 + 4 * runs + 8 * r;
+            CB_CHECK_EQ(number(l, range), number(l, table + 4));
+            CB_CHECK(number(l, range + 4) >= number(l, table + 4 * count));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+// Functions in a header, statements in a file read inside of a function, #line, and functions the linker may leave out: as LINK 2.0 has them.
+CB_TEST("front_code_view_packing.lines_of_several_files", [] {
+    const auto path = cb::testing::work_path("front-code-view-test") / "files";
+    std::error_code error;
+    stdfs::remove_all(path, error);
+    stdfs::create_directories(path);
+    cb::fs::write_text(path / "h.h", "static int inh(int a)\n{\n    g += a;\n    return a * 2;\n}\n");
+    cb::fs::write_text(path / "part.h", "\n\n\n    g = 5;\n    g += 7;\n");     // (4 is the function's own first line too)
+    cb::fs::write_text(path / "a.c", "int g, _acrtused;\n#include \"h.h\"\nint two(void)\n{\n#include \"part.h\"\n    return g;\n}\nint main(void)\n{\n    g = inh(two());\n"
+                                     "#line 40 \"other.y\"\n    g--;\n#line 3 \"a.c\"\n    return g;\n}\n");
+    cb::fs::write_text(path / "b.c", "int p(void) { return 1; }\nint q(void) { return 2; }\n");
+    cb::fs::write_text(path / "a.def", "LIBRARY a\nEXETYPE WINDOWS\n");
+    const auto lines = [&](Bits bits, const std::vector<std::string>& compile, const std::vector<std::string>& link) {
+        CB_CHECK_EQ(cb::build::tools::compile_c(bits, compile, path).exit_code, 0);
+        const auto linked = cb::build::tools::link_c(bits, link, path);
+        CB_CHECK_EQ(linked.exit_code == 0 ? std::string() : linked.out, std::string());
+        std::string out;
+        for (const std::string& l : Information(cb::fs::read_text(path / "a.exe")).parts(kLines)) out += files_and_lines(l) + "\n";
+        return out;
+    };
+    const std::string first = "h.h: 2 3 4 5; a.c: 4 | 6 7 9 10 | 3 4; part.h: 4 5; other.y: 40\n";
+    const std::vector<std::string> link_32{"/nologo", "/debug", "/entry:main", "/subsystem:console", "/out:a.exe", "a.obj", "b.obj"};
+    CB_CHECK_EQ(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "a.c", "b.c"}, link_32), first + "b.c: 1 2\n");
+    CB_CHECK_EQ(lines(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gy", "b.c", "a.c"}, link_32).substr(0, 4), std::string("h.h:"));
+    const std::vector<std::string> link_16{"/NOLOGO", "/CO", "/NOI", "/NOD", "a+b,a.exe,nul,,a;"};
+    CB_CHECK_EQ(lines(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c", "b.c"}, link_16), first + "b.c: 1 2\n");
+});
+
+// The jumps to functions of a DLL have names too, and get their places after all modules: they stand over nobody else's.
+CB_TEST("front_code_view_packing.names_of_a_dll_and_a_library", [] {
+    const auto path = cb::testing::work_path("front-code-view-test") / "dll";
+    std::error_code error;
+    stdfs::remove_all(path, error);
+    stdfs::create_directories(path);
+    cb::fs::write_text(path / "d.c", "__declspec(dllexport) int __stdcall far_one(int a) { return a; }\n__declspec(dllexport) int __stdcall far_two(int a) { return a; }\n");
+    cb::fs::write_text(path / "l.c", "int __stdcall far_two(int);\nint near_one(int a) { return far_two(a) + 1; }\n");
+    cb::fs::write_text(path / "m.c", "int __stdcall far_one(int); int near_one(int);\nint main(void) { return far_one(1) + near_one(2); }\n");
+    CB_CHECK_EQ(cb::build::tools::compile_c(Bits::ThirtyTwo, {"/c", "/nologo", "/Zl", "/Z7", "d.c", "l.c", "m.c"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/out:d.dll", "/implib:d.lib", "d.obj"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::library_c(Bits::ThirtyTwo, {"/nologo", "/out:l.lib", "l.obj"}, path).exit_code, 0);
+    const auto linked = cb::build::tools::link_c(Bits::ThirtyTwo, {"/nologo", "/debug", "/entry:main", "/subsystem:console", "/out:a.exe", "m.obj", "l.lib", "d.lib"}, path);
+    CB_CHECK_EQ(linked.exit_code == 0 ? linked.out : "failed: " + linked.out, std::string());
+    const std::string names = Information(cb::fs::read_text(path / "a.exe")).part(0x12A);
+    for (const char* const name : {"\x05_main", "\x09_near_one", "\x0A_far_one@4", "\x0A_far_two@4"}) CB_CHECK_EQ(times(names, name), 1);
+});
