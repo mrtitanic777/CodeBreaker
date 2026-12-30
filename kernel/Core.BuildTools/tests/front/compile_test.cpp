@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "build/codegen16/codegen16.hpp"
+#include "build/codegen32/codegen32.hpp"
+#include "build/codegen32/whole.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "core/testing.hpp"
@@ -21,7 +23,7 @@ struct Done {
     std::map<std::string, Bytes> written;
 };
 
-Done run(const std::vector<std::string>& arguments, const std::map<std::string, std::string>& files, Machine machine = Machine::Bits16) {
+Done run(const std::vector<std::string>& arguments, const std::map<std::string, std::string>& files, Machine machine = Machine::Bits16, bool with_code_of_32 = false) {
     Done done;
     Host host;
     host.read = [&](const std::string& path) -> std::optional<std::string> {
@@ -38,6 +40,12 @@ Done run(const std::vector<std::string>& arguments, const std::map<std::string, 
         r.why = "not here";
         return r;
     };
+    if (with_code_of_32) {
+        namespace codegen32 = cb::build::codegen32;
+        host.generators_32.optimizing = [](cb::build::codegen16::Function& f) { return codegen32::generate(f); };
+        host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
+        host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
+    }
     host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
     const Compiled made = compile(CommandLine::parse(arguments, machine, host.read), host);
     done.exit_code = made.exit_code;
@@ -597,6 +605,45 @@ CB_TEST("front_compile.switches_of_each_machine", [] {
     CB_CHECK(run({"/c", "/Foq.obj", "a.c", "b.c"}, {{"a.c", ""}, {"b.c", ""}}).out.find("D2036") != std::string::npos);
     CB_CHECK(run({"/EP", "/u", "/DQ", "a.c"}, {{"a.c", "_MSC_VER Q __LINE__"}}).out.find("_MSC_VER 1 1") != std::string::npos);
     CB_CHECK(run({"/EP", "/u", "/MT", "/D", "Q", "a.cpp"}, {{"a.cpp", "_MT Q __cplusplus"}}).out.find("_MT 1 1") != std::string::npos);
+});
+
+// A program for a debugger is the same program: with 32 bits /Zd and /Z7 change no byte of the code, whichever generator makes it.
+CB_TEST("front_compile.debug_information_changes_no_code", [] {
+    const char* const source =
+        "int g(int); int h(int *);\n"
+        "int sum(int *p, int n) {\n    int s = 0, i;\n    for (i = 0; i < n; i++)\n        s += p[i];\n    return s;\n}\n"
+        "int two(int a, int b) {\n    int x = g(a), y;\n    h(&y);\n    if (x > b)\n        x = g(x) * y;\n    return x + y;\n}\n"
+        "int big(int a) {\n    char buf[5000];\n    int k = g(a);\n    h((int *)buf);\n    return buf[k];\n}\n"
+        "double real(double d, float e) {\n    double t = d * e;\n    g(1);\n    return t + d;\n}\n";
+    struct Text {
+        std::string code;
+        std::size_t lines = 0;
+    };
+    const auto made = [&](const char* optimized, const char* told) {
+        const Bytes b = run({"/c", optimized, told, "a.c"}, {{"a.c", source}}, Machine::Bits32, true).written.at("a.obj");
+        const auto number = [&](std::size_t at, int size) {
+            std::size_t v = 0;
+            while (size-- > 0) v = v << 8 | b.at(at + static_cast<std::size_t>(size));
+            return v;
+        };
+        std::vector<Text> all;
+        for (std::size_t i = 0; i < number(2, 2); ++i) {
+            const std::size_t s = 20 + 40 * i, size = number(s + 16, 4), at = number(s + 20, 4);
+            if (std::string(b.begin() + static_cast<std::ptrdiff_t>(s), b.begin() + static_cast<std::ptrdiff_t>(s + 5)) != ".text" || size == 0) continue;
+            all.push_back({std::string(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size)), number(s + 34, 2)});
+        }
+        return all;
+    };
+    for (const char* o : {"/O1", "/O2", "/Ox", "/Od"}) {
+        const std::vector<Text> plain = made(o, "/W3");
+        CB_CHECK(!plain.empty());
+        for (const char* told : {"/Zd", "/Z7"}) {
+            const std::vector<Text> with = made(o, told);
+            CB_CHECK_EQ(with.size(), plain.size());
+            for (std::size_t i = 0; i < std::min(with.size(), plain.size()); ++i) CB_CHECK(with[i].code == plain[i].code && with[i].lines >= 4);      // (the function, and more than one of its lines)
+        }
+        for (const Text& t : plain) CB_CHECK_EQ(t.lines, 0u);
+    }
 });
 
 // (measured with Visual C++ 1.10, 2.0, 2.1 and 4.0)

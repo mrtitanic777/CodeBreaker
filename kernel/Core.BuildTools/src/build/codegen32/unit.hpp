@@ -18,6 +18,7 @@ struct Value {
     int name = -1;          // a variable as it is: the number of its name; -1: a value that was worked out
     int local = -1;         // it is the variable `local`, which may have more than one
     bool no_spill = false;  // it was made to take a value to or from memory
+    int variable = -1;      // for a debugger: what the slot of this number stands for is here, and not in the slot
 };
 
 // A place on the stack: the function's locals first, by their numbers, then those made here.
@@ -28,6 +29,7 @@ struct Slot {
     bool is_array = false;
     bool stays = false;     // it has room though nothing names it
     bool is_fixed = false;  // `offset` says where it is, from EBP
+    bool has_room = false;  // it has a place in the frame
     bool is_spill = false;  // of a value that found no register: only ever loaded and stored whole
 };
 
@@ -43,6 +45,13 @@ struct Unit {
     bool keeps_frame = false;       // EBP is the frame's whatever is done: a function with exceptions
     bool loads_may_fault = false;   // ... and one of them may be handled: such a load is made though nothing wants it, and does not change places with a store
     std::vector<int> ways_in;       // labels that are come to from outside, with no register but EBP as it was
+    struct Kept {           // for a debugger: the register, or the slot, a variable (Value::variable) was given in some of the code
+        int variable = -1;
+        Reg reg = kNoReg;
+        int slot = -1;
+    };
+    std::vector<Kept> kept;
+    int room = 0;           // the bytes of the slots, when they are laid out from ESP
     int entry = 0;          // the bytes on the stack below the return address between statements
 
     Reg make(Value v = {}) {
