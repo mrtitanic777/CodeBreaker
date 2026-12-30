@@ -9,7 +9,7 @@
 #include "build/masm/assembler.hpp"
 #include "build/masm/instructions.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -475,4 +475,4 @@ void Assembler::record_statement(const std::string& name, std::string_view list)
     types_.push_back(std::move(type));
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

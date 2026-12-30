@@ -12,7 +12,7 @@
 
 #include "toolchain/x86asm/types.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 class InstructionEncoder {
 public:
@@ -48,4 +48,4 @@ private:
     bool is_32_ = false, waits_ = true;
 };
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

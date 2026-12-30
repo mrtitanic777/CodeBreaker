@@ -6,7 +6,7 @@
 #include "build/masm/assembler.hpp"
 #include "build/masm/registers.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -148,7 +148,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     procedure_ = std::move(p);
 
     // The parameters' places: above the saved BP and the way back.
-    const std::uint32_t back = (is_far(procedure_->distance) ? 2 : 1) * (masm::is_wide(procedure_->distance) || is_wide() ? 4u : 2u);
+    const std::uint32_t back = (is_far(procedure_->distance) ? 2 : 1) * (own_masm::is_wide(procedure_->distance) || is_wide() ? 4u : 2u);
     std::uint32_t at = word + back;
     const auto place = [&](const Prototype::Parameter& one) {
         Symbol& local = symbol(one.name, true);
@@ -627,4 +627,4 @@ bool Assembler::block_statement(const std::string& name, std::string_view rest) 
     return false;
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

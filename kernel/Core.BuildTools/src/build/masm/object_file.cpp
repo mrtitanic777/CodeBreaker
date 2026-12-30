@@ -5,7 +5,7 @@
 
 #include "build/masm/assembler.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -355,4 +355,4 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
     return std::move(r.out);
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

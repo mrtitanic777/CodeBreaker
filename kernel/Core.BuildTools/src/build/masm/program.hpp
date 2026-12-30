@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 enum class Distance : std::uint8_t { None, Near16, Far16, Near32, Far32 };
 inline bool is_far(Distance d) { return d == Distance::Far16 || d == Distance::Far32; }
@@ -149,4 +149,4 @@ struct Symbol {
     int number = 0;                         // among the external names, from 1
 };
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

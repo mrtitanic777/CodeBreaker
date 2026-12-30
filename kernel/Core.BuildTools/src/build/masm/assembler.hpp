@@ -28,7 +28,7 @@
 #include "build/masm/values.hpp"
 #include "build/masm/words.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 struct Settings {
     enum class Case : std::uint8_t { Capitals, KeepOutside, Keep };     // /Cu, /Cx, /Cp
@@ -331,4 +331,4 @@ private:
     int if_depth_ = 0;
 };
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

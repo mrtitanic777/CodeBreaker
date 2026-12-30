@@ -5,7 +5,7 @@
 
 #include "build/masm/assembler.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -861,4 +861,4 @@ bool Assembler::assemble(const std::string& text) {
     return std::ranges::none_of(messages_, &Message::is_error);
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

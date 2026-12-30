@@ -6,7 +6,7 @@
 #include "build/masm/assembler.hpp"
 #include "build/masm/registers.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 namespace {
 
@@ -613,7 +613,7 @@ Value Assembler::operator_value(const std::string& name, Cursor& c) {
             if (v.is_number() || v.type == nullptr) return number_value(0);
             if (v.type->kind == Type::Kind::Code) {
                 const bool is_far_place = is_far(v.type->distance);
-                const bool is_wide_place = v.type->distance == Distance::None ? is_wide() : masm::is_wide(v.type->distance);
+                const bool is_wide_place = v.type->distance == Distance::None ? is_wide() : own_masm::is_wide(v.type->distance);
                 return number_value((is_far_place ? (is_wide_place ? 0xFF06 : 0xFF05) : is_wide_place ? 0xFF04 : 0xFF02));
             }
             return number_value(v.type->size);
@@ -748,4 +748,4 @@ const Type* Assembler::take_type(Cursor& c) {
     return type;
 }
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm
