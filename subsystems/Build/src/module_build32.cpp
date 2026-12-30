@@ -1032,9 +1032,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (functions::with_wincompiler()) {
         std::vector<Bytes> made;
         for (const std::string& o : objects) made.push_back(builder.object(folder / o));
-        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+        if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
             fs::write_file(folder / "library.obj", library_routines32_object(wanted));
             lines.push_back("file library.obj");
+            const auto system = pe.exports();
+            library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
         }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
