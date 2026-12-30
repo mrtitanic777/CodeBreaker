@@ -8,6 +8,7 @@
 
 #include "build/front/cplusplus/class_members.hpp"
 #include "build/front/cplusplus/lowering.hpp"
+#include "build/front/placing.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -148,12 +149,51 @@ void Lowering::structured_try(Position at) {
         unit_.diagnostics.error(at, 2713, "Only one form of exception handling permitted per function");
 }
 
+// longjmp destroys what was made after its setjmp, when that was told the state and the function's table. In the place that setjmp fills stands who
+// was told; so a function that has nothing to say has to say so, or longjmp takes what another call left there.
+void Lowering::tell_return_places(VariableDeclaration* table) {
+    if (unit_.target.version < 900) return;
+    const Type* const number = c_.word();
+    const Type* const address = c_.pointer_to(c_.basic(TypeKind::Void));
+    constexpr std::int64_t kMark = 32;
+    for (const auto& [call, state] : now_.return_places) {
+        if (table == nullptr && now_.has_structured) { // (_setjmp finds the state of a __try itself, but does not write the mark)
+            Expression* first = nullptr;
+            const Again place = c_.once(call->arguments[0], first);
+            Expression* const cleared = c_.assign(c_.part(place(), kMark, number), c_.number(0));
+            call->arguments[0] = c_.comma(c_.comma(first, cleared), place());
+            continue;
+        }
+        std::vector<Expression*> arguments{c_.pointer(call->arguments[0], address), c_.number(0)};
+        if (table != nullptr) {
+            FunctionDeclaration* const unwind =
+                library_function("__CxxLongjmpUnwind", c_.basic(TypeKind::Void), {address}, Convention::Stdcall);
+            arguments = {arguments[0], c_.number(3), c_.pointer(c_.address_of(unwind), address), c_.number(state),
+                         c_.pointer(c_.address(c_.name(table)), address)};
+        }
+        FunctionDeclaration*& jump = own_functions_["_setjmp3"];
+        if (jump == nullptr) {
+            FunctionType type;
+            type.result = call->type.type;
+            type.parameters = {address, number};
+            type.variadic = true;
+            type.convention = Convention::Cdecl;
+            jump = outside_function("_setjmp3", type);
+            jump->link_name = unit_.arena.name(object_name(unit_, *jump));
+        }
+        const auto* const told = static_cast<const CallExpression*>(c_.call(jump, arguments));
+        call->function = told->function;
+        call->arguments = told->arguments;
+    }
+}
+
 void Lowering::finish_frame(FunctionDeclaration& f) {
     if (now_.has_frame && now_.has_structured && !now_.is_mixed && unit_.target.exceptions)
         unit_.diagnostics.error(f.body != nullptr ? f.body->end : f.at, 2712,
                                 "Cannot use __try in functions that require object unwinding");
     if (!now_.has_frame) {
         for (ExpressionStatement* const s : now_.state_changes) s->expression = c_.nothing();
+        tell_return_places(nullptr);
         return;
     }
     CppFrame& frame = *now_.frame;
@@ -242,6 +282,7 @@ void Lowering::finish_frame(FunctionDeclaration& f) {
         "$function", {number, number, address, number, address, number, address},
         {{c_.number(kFunctionInformation), c_.number(static_cast<std::int64_t>(states.size())), at_start(unwinding),
           c_.number(static_cast<std::int64_t>(tries.size())), try_map, c_.number(0), none()}});
+    tell_return_places(frame.table);
     f.frame = &frame;
 }
 

@@ -315,6 +315,21 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
     }
 });
 
+// setjmp is told the state and the function's table, that there is nothing to tell, or (in a function with __try, whose state it finds) nothing.
+CB_TEST("front_cplusplus.lowering.setjmp_is_told_the_state", [] {
+    const std::string head = "extern \"C\" int __cdecl _setjmp(int*); struct A { A(); ~A(); }; int b[16]; void g();\n";
+    const auto calls = [&](const std::string& body, int version) {
+        const std::string text = made(Reading(head + "int f() { " + body + " }\n", with_exceptions(version), true), "?f@@YAHXZ");
+        return std::pair(text.find("_setjmp3") != std::string::npos, text.find("CxxLongjmpUnwind") != std::string::npos);
+    };
+    for (const int version : {900, 1000}) {
+        CB_CHECK(calls("A a; A c; return _setjmp(b);", version) == std::pair(true, true));
+        CB_CHECK(calls("return _setjmp(b);", version) == std::pair(true, false));
+        CB_CHECK(calls("__try { return _setjmp(b); } __except (1) { return 2; }", version) == std::pair(false, false));
+    }
+    CB_CHECK(calls("return _setjmp(b);", 800) == std::pair(false, false));
+});
+
 CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
     // Of a function the linker gets by itself no other object may have one of the same name; of an inline one it takes
     // any. The table that says what a function destroys goes with it, whatever its kind.
