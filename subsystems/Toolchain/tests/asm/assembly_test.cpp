@@ -356,14 +356,20 @@ CB_TEST("build.assembly.probe_says_which_texts_assemble_back", [] {
     // what it established is remembered, in a file that anything can read
     const auto known = prober.known();
     CB_CHECK_EQ(known.size(), 3u);
-    CB_CHECK(known.at("flat32|nop|90|00"));
-    CB_CHECK(known.at("flat32|mov ax, 1|66b80100|00000000"));
-    CB_CHECK(!known.at("flat32|BADINSN|90|00"));
-    CB_CHECK(has(fs::read_text(known_file), "\"flat32|nop|90|00\": true"));
+    CB_CHECK(known.at("flat32 2|nop|90|00"));
+    CB_CHECK(known.at("flat32 2|mov ax, 1|66b80100|00000000"));
+    CB_CHECK(!known.at("flat32 2|BADINSN|90|00"));
+    CB_CHECK(has(fs::read_text(known_file), "\"flat32 2|nop|90|00\": true"));
 
     // asked again, nothing is assembled: the answers come from the file, even with no assembler at all
     Prober offline(Tools{}, known_file);
     CB_CHECK(offline.probe(candidates, {}, {}, fake.dir.path(), Mode::Flat32) == good);
+
+    // another assembler's answers, and those of a number that holds no more, are not taken: they are asked again
+    fs::write_text(known_file, R"({"flat32|nop|90|00": true, "flat32 ours 1|nop|90|00": true})");
+    CB_CHECK(offline.probe(std::vector<Candidate>{candidates[0]}, {}, {}, fake.dir.path(), Mode::Flat32).empty());
+    CB_CHECK(!offline.known().contains("flat32|nop|90|00"));
+    CB_CHECK(offline.known().at("flat32 ours 1|nop|90|00"));
 });
 
 CB_TEST("build.assembly.probe_compares_only_the_bytes_outside_patched_fields", [] {
@@ -377,8 +383,8 @@ CB_TEST("build.assembly.probe_compares_only_the_bytes_outside_patched_fields", [
     CB_CHECK(good == std::set<Candidate>{right});
     CB_CHECK(has(fs::read_text(fake.dir.path() / "probe.asm"), "assume cs:PC, ds:nothing, es:nothing, ss:nothing"));
     CB_CHECK(has(fs::read_text(fake.dir.path() / "probe.asm"), "use16"));
-    CB_CHECK(prober.known().at("real16|mov eax, label|b8|0001010101"));
-    CB_CHECK(!prober.known().at("real16|mov ebx, label|bb|0001010101"));
+    CB_CHECK(prober.known().at("real16 2|mov eax, label|b8|0001010101"));
+    CB_CHECK(!prober.known().at("real16 2|mov ebx, label|bb|0001010101"));
 });
 
 CB_TEST("build.assembly.probe_without_an_assembler_trusts_nothing", [] {
@@ -386,7 +392,7 @@ CB_TEST("build.assembly.probe_without_an_assembler_trusts_nothing", [] {
     Prober prober(Tools{}, dir.path() / "known.json");
     const Candidate c{"nop", bytes_of({0x90}), bytes_of({0})};
     CB_CHECK(prober.probe(std::vector<Candidate>{c}, {}, {}, dir.path()).empty());
-    CB_CHECK(!prober.known().at("flat32|nop|90|00"));   // remembered as not assembling, so it is not tried again
+    CB_CHECK(!prober.known().at("flat32 2|nop|90|00"));   // remembered as not assembling, so it is not tried again
     // a damaged file of known answers is the same as none
     fs::write_text(dir.path() / "damaged.json", "{ not json");
     CB_CHECK(Prober(Tools{}, dir.path() / "damaged.json").known().empty());
