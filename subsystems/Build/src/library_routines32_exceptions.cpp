@@ -74,7 +74,7 @@ constexpr std::string_view kThrow = R"(    mov eax, [esp+4]
 // (exception, record, registers, unused), the function's table in EAX. It comes back when the function does not catch.
 constexpr std::string_view kFrameHandler = R"(    push ebp
     mov ebp, esp
-    sub esp, 24
+    sub esp, 28
     push ebx
     push esi
     push edi
@@ -94,6 +94,7 @@ constexpr std::string_view kFrameHandler = R"(    push ebp
     mov [ebp-4], edi
     xor eax, eax
     mov [ebp-8], eax
+    mov [ebp-28], eax
     cmp dword [esi], 0E06D7363h
     jne .known
     cmp dword [esi+16], 3
@@ -116,6 +117,17 @@ constexpr std::string_view kFrameHandler = R"(    push ebp
     jl .next_try
     cmp eax, [esi+4]
     jg .next_try
+    cmp dword [ebp-8], 0
+    jne .handlers
+    cmp dword [ebp-28], 0
+    jne .handlers
+    inc dword [ebp-28]
+    push dword [ebp+16]
+    push dword [ebp+8]
+    call codebreaker_translate
+    pop eax
+    pop eax
+.handlers:
     mov eax, [esi+12]
     mov [ebp-16], eax
     mov edi, [esi+16]
@@ -171,6 +183,64 @@ constexpr std::string_view kFrameHandler = R"(    push ebp
     pop ebx
     mov esp, ebp
     pop ebp
+    ret
+)";
+
+// (exception, registers): the system's exception goes to the function that the thread has set with _set_se_translator, which may throw one of C++.
+constexpr std::string_view kTranslate = R"(    mov eax, [codebreaker_translator_place]
+    test eax, eax
+    jz .done
+    mov ecx, [esp+4]
+    cmp dword [ecx], 0E06D7363h
+    je .done
+    dec eax
+    push eax
+    call _TlsGetValue@4
+    test eax, eax
+    jz .done
+    mov ecx, [esp+4]
+    push dword [esp+8]
+    push ecx
+    mov edx, esp
+    push edx
+    push dword [ecx]
+    call eax
+    add esp, 16
+.done:
+    ret
+)";
+
+// The place of the thread's own word is one more than the system's number for it, 0 while there is none; only one thread at a time looks for it.
+constexpr std::string_view kSetTranslator = R"(    push ebx
+.wait:
+    mov eax, 1
+    xchg eax, [codebreaker_translator_lock]
+    test eax, eax
+    jz .alone
+    push 0
+    call _Sleep@4
+    jmp .wait
+.alone:
+    mov ebx, [codebreaker_translator_place]
+    test ebx, ebx
+    jnz .there
+    call _TlsAlloc@0
+    lea ebx, [eax+1]
+    mov [codebreaker_translator_place], ebx
+.there:
+    mov dword [codebreaker_translator_lock], 0
+    xor eax, eax
+    dec ebx
+    js .done
+    push ebx
+    call _TlsGetValue@4
+    push eax
+    push dword [esp+12]
+    push ebx
+    call _TlsSetValue@8
+    pop eax
+.done:
+    pop ebx
     ret
 )";
 
@@ -534,6 +604,19 @@ constexpr std::string_view kTerminate = R"(    mov eax, [codebreaker_on_terminat
     call _ExitProcess@4
 )";
 
+constexpr std::string_view kUnexpected = R"(    mov eax, [codebreaker_on_unexpected]
+    test eax, eax
+    jz .end
+    call eax
+.end:
+    call ?terminate@@YAXXZ
+)";
+
+constexpr std::string_view kSetUnexpected = R"(    mov eax, [esp+4]
+    xchg eax, [codebreaker_on_unexpected]
+    ret
+)";
+
 constexpr std::string_view kSetTerminate = R"(    mov eax, [esp+4]
     xchg eax, [codebreaker_on_terminate]
     ret
@@ -544,10 +627,15 @@ constexpr std::string_view kSetTerminate = R"(    mov eax, [esp+4]
 std::vector<Routine> exception_routines() {
     std::vector<Routine> out;
     const auto add = [&](std::string_view name, std::string_view code, std::vector<std::string_view> calls = {}, bool is_data = false) {
-        out.push_back({name, std::move(calls), std::string(code), is_data});
+        out.push_back({name, std::move(calls), std::string(code), is_data, {}});
     };
     add("__CxxThrowException@8", kThrow, {"codebreaker_caught", "codebreaker_unhandled", "codebreaker_unhandled_before", "?terminate@@YAXXZ", "_RaiseException@16", "_SetUnhandledExceptionFilter@4"});
-    add("___CxxFrameHandler", kFrameHandler, {"codebreaker_catches", "codebreaker_catch", "codebreaker_unwind_to"});
+    add("___CxxFrameHandler", kFrameHandler, {"codebreaker_catches", "codebreaker_catch", "codebreaker_unwind_to", "codebreaker_translate"});
+    add("codebreaker_translate", kTranslate, {"codebreaker_translator_place", "_TlsGetValue@4"});
+    add("?_set_se_translator@@YAP6AXIPAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z", kSetTranslator,
+        {"codebreaker_translator_place", "codebreaker_translator_lock", "_Sleep@4", "_TlsAlloc@0", "_TlsGetValue@4", "_TlsSetValue@8"});
+    add("codebreaker_translator_place", "    dd 0\n", {}, true);
+    add("codebreaker_translator_lock", "    dd 0\n", {}, true);
     add("codebreaker_catches", kCatches);
     add("codebreaker_part", kPart);
     add("codebreaker_catch", kCatch, {"codebreaker_part", "codebreaker_unwind_to", "codebreaker_caught", "codebreaker_nothing_thrown", "codebreaker_destroy_thrown", "_RtlUnwind@16"});
@@ -559,10 +647,10 @@ std::vector<Routine> exception_routines() {
     add("codebreaker_unhandled_before", "    dd 0\n", {}, true);
     add("?terminate@@YAXXZ", kTerminate, {"codebreaker_on_terminate", "_ExitProcess@4"});
     add("?set_terminate@@YAP6AXXZP6AXXZ@Z", kSetTerminate, {"codebreaker_on_terminate"});
+    add("?unexpected@@YAXXZ", kUnexpected, {"codebreaker_on_unexpected", "?terminate@@YAXXZ"});
+    add("?set_unexpected@@YAP6AXXZP6AXXZ@Z", kSetUnexpected, {"codebreaker_on_unexpected"});
+    add("codebreaker_on_unexpected", "    dd 0\n", {}, true);
     add("codebreaker_on_terminate", "    dd 0\n", {}, true);
-    // The class of what `typeid` gives, for the types' own tables; nothing deletes such an object.
-    add("??_7type_info@@6B@", "    dd codebreaker_no_deleting\n", {"codebreaker_no_deleting"}, true);
-    add("codebreaker_no_deleting", "    mov eax, ecx\n    ret 4\n");
     return out;
 }
 
