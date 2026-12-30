@@ -160,6 +160,7 @@ public:
             else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
             else if (option == "NF") for_rebuild_ = true;
+            else if (option == "NV") out_.names_never_set = true;
             else if (option == "F" || (option.starts_with("F") && option[1] >= '0' && option[1] <= '9')) stack(text(1));
             else if (option == "V" || option == "H" || option == "W") one(std::string(option) + text(1));
             else if (!option.empty()) one(option);

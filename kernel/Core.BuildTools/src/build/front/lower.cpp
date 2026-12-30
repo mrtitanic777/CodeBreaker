@@ -350,7 +350,8 @@ private:
             }
         }
         const bool own_segment = f_.ds_from == Function::DsFrom::Ds || f_.ds_from == Function::DsFrom::DataGroup;
-        if (type.result->is_class() && target_.is_16()) {
+        if ((type.result->is_class() && target_.is_16()) || is_wide(type.result.type)) {        // (a number of 8 bytes goes the way of a record of that size)
+            if (is_wide(type.result.type) && c.rules != nullptr && c.rules->result) throw NotTaken("a number of 8 bytes as a result in registers");
             result_size_ = bytes_of(type.result);
             given_ = record_given(result_size_, c);
             result_ = given_ == Given::InRegisters ? type_of_size(result_size_) : address_given(given_);
@@ -1325,7 +1326,8 @@ private:
         }
         // (of a record that a function gives)
         if (e->kind == ExpressionKind::Member && bit_field(e) == nullptr) return wide_at(trees_.steady(trees_.without_comma(address(e), first), first), false, first);
-        throw NotTaken("a number of 8 bytes that a function gives");
+        if (const auto* c = as<CallExpression>(e)) return wide_at(trees_.steady(trees_.without_comma(record_of_call(c), first), first), false, first);
+        throw NotTaken("a number of 8 bytes made in another way");
     }
     Wide wide_shifted(BinaryOperator op, const Wide& a, bool with_sign, const Expression* by, Node*& first) {
         Node* const count = cast(narrow(by), Type16::U16);
@@ -1398,10 +1400,17 @@ private:
         const Wide right = wide(b->right, first);
         return trees_.after(first, wides_.compare(relation, left, right, !types_.is_unsigned(b->left->type.type)));
     }
+    // The address of a new variable that has the number.
+    Node* wide_in_variable(const Expression* e, Node*& first) {
+        Node* const at = trees_.record_variable(8);
+        first = trees_.after(first, wide_put(trees_.clone(at), e, false));
+        return at;
+    }
     // An argument of 8 bytes is pushed as a record of that size is.
     Node* wide_argument(const Expression* e) {
-        Node* const at = trees_.record_variable(8);
-        Node* const n = make(Op::Record, Type16::Void, trees_.after(wide_put(trees_.clone(at), e, false), at));
+        Node* first = nullptr;
+        Node* const at = wide_in_variable(e, first);
+        Node* const n = make(Op::Record, Type16::Void, trees_.after(first, at));
         n->value = 8;
         return n;
     }
@@ -1831,6 +1840,7 @@ private:
         const auto* function = as<FunctionType>(of);
         if (function == nullptr) throw NotTaken("a call of another form");
         const Calling how = calling(*function, called != nullptr ? called->name : nullptr);
+        if (is_wide(c) && how.rules != nullptr && how.rules->result) throw NotTaken("a number of 8 bytes as a result in registers");
         n->pascal = how.first_to_last;
         n->callee_pops = how.callee_pops;
         if (how.in_registers) {
@@ -2302,7 +2312,7 @@ private:
             return returned(cast(to(), result_));
         }
         Node* first = nullptr;
-        Node* const from = record_place(record_address(e), first);
+        Node* const from = is_wide(e) ? wide_in_variable(e, first) : record_place(record_address(e), first);
         if (given_ == Given::InRegisters) return returned(trees_.after(first, load(from, result_, false)));
         Node* copy = nullptr;
         if (result_size_ == 1 || result_size_ == 2 || result_size_ == 4) {
@@ -2323,28 +2333,32 @@ private:
     }
 
     void switch_statement(const SwitchStatement* s) {
-        Node* v = value(s->value);
+        const bool is_of_8_bytes = is_wide(s->value);
+        Node* v = is_of_8_bytes ? constant(Type16::U32, 0) : value(s->value);
         if (size_of(v->type) < target_.int_size()) v = cast(v, word());
         const bool is_unsigned = types_.is_unsigned(s->value->type.type);
-        const bool is_long = target_.is_16() && size_of(v->type) == 4 && !f_.quick;
+        const bool is_long = is_of_8_bytes || (target_.is_16() && size_of(v->type) == 4 && !f_.quick);
         const std::size_t at = f_.body.size();
         if (!is_long) step(Step::Kind::Switch).value = v;
         Loop loop;
         loop.is_switch = true;
         std::vector<codegen16::Case> cases;
+        std::vector<WideCase> wide_cases;
         int otherwise = 0;
         const CaseStatement* before = nullptr;
         for (const CaseStatement* c : s->cases) {
             const int label = before != nullptr && before->body == c ? cases_.at(before) : new_label();
             cases_[c] = label;
             if (c->value == nullptr) otherwise = label;
-            else cases.push_back({static_cast<std::uint32_t>(static_cast<const IntegerExpression*>(c->value)->value), label});
+            else if (const std::uint64_t n = static_cast<const IntegerExpression*>(c->value)->value; is_of_8_bytes) wide_cases.push_back({n, label});
+            else cases.push_back({static_cast<std::uint32_t>(n), label});
             before = c;
         }
         std::ranges::sort(cases, [&](const codegen16::Case& a, const codegen16::Case& b) { return is_unsigned ? a.value < b.value : static_cast<std::int32_t>(a.value) < static_cast<std::int32_t>(b.value); });
         if (is_long) {
             if (otherwise == 0) otherwise = loop.break_label = new_label();
-            long_switch(v, cases, is_unsigned, otherwise);
+            if (is_of_8_bytes) wide_switch(s->value, wide_cases, otherwise);
+            else long_switch(v, cases, is_unsigned, otherwise);
         }
         loop.outer = std::exchange(loops_, &loop);
         inner(s->body);
@@ -2368,9 +2382,30 @@ private:
         v = trees_.steady(v, first);
         if (first != nullptr) evaluate(first);
         const Type16 type = is_unsigned ? Type16::U32 : Type16::I32;
-        const auto ask = [&](Relation relation, const codegen16::Case& c, int label) {
+        compare_cases(cases, otherwise, [&](Relation relation, const codegen16::Case& c) {
             Node* const n = make(Op::Compare, Type16::I16, cast(trees_.clone(v), type), f_.constant(type, static_cast<std::int32_t>(c.value)));
             n->relation = relation;
+            return n;
+        });
+    }
+    // ... and one on 8 bytes.
+    struct WideCase {
+        std::uint64_t value = 0;
+        int label = 0;
+    };
+    void wide_switch(const Expression* e, std::vector<WideCase>& cases, int otherwise) {
+        const bool is_unsigned = types_.is_unsigned(e->type.type);
+        std::ranges::sort(cases, [&](const WideCase& a, const WideCase& b) { return is_unsigned ? a.value < b.value : static_cast<std::int64_t>(a.value) < static_cast<std::int64_t>(b.value); });
+        Node* first = nullptr;
+        const Wide w = wides_.kept(wide(e, first), first);
+        if (first != nullptr) evaluate(first);
+        compare_cases(cases, otherwise, [&](Relation relation, const WideCase& c) { return wides_.compare(relation, wides_.clone(w), wides_.constant(c.value), !is_unsigned); });
+    }
+    // The comparisons with the cases, which are sorted. `compared` makes one.
+    template <class C, class F>
+    void compare_cases(const std::vector<C>& cases, int otherwise, const F& compared) {
+        const auto ask = [&](Relation relation, const C& c, int label) {
+            Node* const n = compared(relation, c);
             Step& s = step(Step::Kind::Branch);
             s.value = n;
             s.label = label;
