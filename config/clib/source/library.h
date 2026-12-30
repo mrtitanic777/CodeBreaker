@@ -11,6 +11,7 @@
 #define LIBRARY_H
 
 #include <stddef.h>
+#include <time.h>
 #include "system/system.h"
 
 /* ---- what runs before main and after it
@@ -34,6 +35,8 @@ struct thread {
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
     char message[96];                   /* _strerror */
+    struct tm calendar;                 /* gmtime, localtime */
+    char date[26];                      /* asctime, ctime */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };
 /* The first thread's; its errno and _doserrno are the variables by these names. */
