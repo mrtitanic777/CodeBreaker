@@ -60,6 +60,7 @@ rules.
 | Data members | At their offsets, with padding where needed |
 | Constructors and destructors | Base constructors as the initialiser list; where an optimised build inlined them they can come back as `ctor_<rva>` methods |
 | Methods no table holds (x86) | The object comes in `ECX`. One a class's own functions call on their object is that class's, or its base's; the others are methods of `Class_<address>`, a class for the functions called on one object |
+| Values kept in a register (x86) | Written where they are used: `return f();`, not `v = f(); return v;`. A function that only gives back what a call left, and whose value nobody takes, is `void`, and so is every function of a virtual function's slot when one of them gives nothing back |
 | `new`, `delete`, `dynamic_cast`, virtual calls | Named from the runtime's calls and the tables; `cb_vcall<R>(object, slot, ...)` where the class is unknown |
 | `try`, `catch`, `throw` | From the unwinding tables (x86 FH3, x64 FH4); the handler funclets become the catch blocks |
 | `std::string`, `std::vector` | Identified by signature (`config/symbols/runtime_signatures.json`, `std_calls.txt`) and written as library calls |

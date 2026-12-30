@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 45583,
-      "publicHeaderLines": 4079,
+      "lines": 45970,
+      "publicHeaderLines": 4082,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 4680
+      "largestFileLines": 4981
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31738,
+      "lines": 31740,
       "publicHeaderLines": 3459,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28258,
+      "lines": 28284,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2826
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17305,
-      "publicHeaderLines": 2865,
+      "lines": 17319,
+      "publicHeaderLines": 2866,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -2333,7 +2333,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49263,
+      "lines": 49264,
       "publicHeaderLines": 5404,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1668203,
+    "lines": 1668633,
     "exports": 114
   }
 }

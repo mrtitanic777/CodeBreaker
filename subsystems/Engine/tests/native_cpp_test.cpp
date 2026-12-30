@@ -233,6 +233,8 @@ CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
     };
     CB_CHECK(times("std::int32_t Class_") >= std::size_t{3});   // Counter's start, add and total
     CB_CHECK_EQ(times("std::int32_t Door::sub_"), std::size_t{2});   // room and Sleep
+    CB_CHECK(times("cbx::Sleep(") >= std::size_t{1});   // (what the last call left is given back by the return itself, in no variable)
+    CB_CHECK_EQ(times("iVar1 = cb_cast<std::int32_t>(cbx::Sleep("), std::size_t{0});
     CB_CHECK(m.compiled);
     CB_CHECK(m.same);
 });
