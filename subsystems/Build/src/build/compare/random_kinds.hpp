@@ -15,8 +15,8 @@
 
 namespace cb::build::compare {
 
-enum class Kind : std::uint8_t { Inline, Chains, Huge, Records, Conventions, BitFields, Wide, Floats, Switches, Alloca, Unreachable, Endings, Jumps, All };
-inline constexpr std::array<std::string_view, 14> kKindNames = {"inline", "chains", "huge", "records", "conventions", "bitfields", "wide", "floats", "switches", "alloca", "unreachable", "endings", "jumps", "all"};
+enum class Kind : std::uint8_t { Inline, Chains, Huge, Records, Conventions, BitFields, Wide, Floats, Switches, Alloca, Unreachable, Endings, Jumps, Longs, All };
+inline constexpr std::array<std::string_view, 15> kKindNames = {"inline", "chains", "huge", "records", "conventions", "bitfields", "wide", "floats", "switches", "alloca", "unreachable", "endings", "jumps", "longs", "all"};
 std::optional<Kind> kind_named(std::string_view name);
 
 struct KindProgram {

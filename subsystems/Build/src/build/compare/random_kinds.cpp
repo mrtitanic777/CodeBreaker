@@ -391,6 +391,7 @@ private:
         return a.bytes != b.bytes ? (a.bytes > b.bytes ? a : b) : Type{a.bytes, a.is_signed && b.is_signed};
     }
     Type whole_type() {
+        if (kind_ == Kind::Longs && pick(2)) return {4, pick(2) == 0};
         const bool is_wide = has(Kind::Wide) && pick(2) == 0;
         const int bytes = is_wide ? (has_eight_ && pick(3) != 0 ? 8 : 4) : pick(8) == 0 ? 4 : pick(2) ? word_ : pick(2) ? 1 : 2;
         return {bytes, pick(3) != 0};
@@ -499,6 +500,7 @@ private:
         return all.empty() || pick(6) == 0 ? number() : load(any(all), word_);
     }
     NodeP leaf(bool floats) {
+        if (recent_ && !floats && pick(3) == 0) return pick(3) ? half(recent_) : recent_;
         if (pick(4) == 0) {
             if (!floats) return number();
             NodeP n = make(Op::Number, {pick(2) ? 4 : 8, true, true}, {});
@@ -613,6 +615,57 @@ private:
         });
     }
     std::string fresh(std::string_view letter) { return std::format("{}{}", letter, named_++); }
+    // One of the words of a long, as LOWORD and HIWORD take it.
+    NodeP half(const NodeP& of) {
+        const Type word = {2, pick(2) == 0};
+        if (pick(3) == 0) return cast(of, word, false);
+        const NodeP from = pick(2) ? cast(of, {4, false}, true) : of;
+        return cast(make(Op::Shr, from->type, {from, number(16, int_type())}), word, false);
+    }
+    // A long that is put somewhere, compared in the very next step, and wanted after that: as a whole, or a word of it.
+    void longs() {
+        const auto only_longs = [&](bool changed) {
+            std::vector<Place> all = places(changed, false);
+            std::erase_if(all, [](const Place& p) { return p.type.bytes != 4 || p.width != 0; });
+            return all;
+        };
+        const std::vector<Place> to = only_longs(true), from = only_longs(false);
+        if (to.empty() || from.empty()) return assignment();
+        const auto one = [&] { return load(any(from), word_); };
+        static constexpr Op kPlain[] = {Op::Sub, Op::Sub, Op::Add, Op::And, Op::Or, Op::Xor};
+        const int kind = pick(6);
+        const NodeP put_there = kind < 2 ? one() : kind < 4 ? binary(kPlain[pick(6)], one(), pick(2) ? one() : number()) : kind == 4 ? cast(value(1), {4, pick(2) == 0}, false) : value(2);
+        const Place place = any(to);
+        std::vector<Place> all{place};
+        if (const Place other = any(to); pick(3) == 0 && !place.index && !other.index && (other.slot != place.slot || other.is_global != place.is_global)) all.push_back(other);
+        assign(std::move(all), put_there);
+        const NodeP kept = load(place, word_);
+        if (!place.index) recent_ = kept;
+        static constexpr Op kRelations[] = {Op::Less, Op::LessEqual, Op::Greater, Op::GreaterEqual, Op::Equal, Op::NotEqual};
+        const NodeP asked = compared(kRelations[pick(6)], pick(3) ? kept : put_there, pick(3) ? number(number()->value.i, {4, pick(2) == 0}) : one());
+        const auto wanted = [&] {
+            const std::vector<Place> places_for_it = places(true, false);
+            const NodeP first = pick(4) ? half(kept) : kept;
+            assign({any(places_for_it)}, pick(2) ? first : binary(kPlain[pick(6)], first, pick(2) ? half(kept) : simple()));
+        };
+        const auto few = [&] {
+            return inside([&] {
+                if (pick(2)) wanted();
+                else assignment();
+            });
+        };
+        if (pick(4) == 0) {     // (its answer is a number)
+            assign({any(places(true, false))}, pick(2) ? asked : make(Op::Choose, int_type(), {asked, cast(half(kept), int_type(), false), number(pick(100), int_type())}));
+        } else if (pick(4) == 0) {
+            const Statement out = leave();
+            put({[=](Writer& w) { w.line(std::format("if ({}) {{", w.text(*asked))); ++w.indent; out.write(w); --w.indent; w.line("}"); },
+                 [=](Run& r, Frame& f) { return r.value(*asked, f).i != 0 ? out.run(r, f) : Flow::Next; }});
+        } else {
+            put_condition(asked, few(), pick(2) ? few() : nullptr);
+        }
+        if (pick(3)) wanted();
+        else if (pick(2)) call_statement();
+    }
     // A variable of a block inside, which the C there declares itself.
     Place inner_variable(std::string_view letter, Type t) {
         Place p;
@@ -732,7 +785,10 @@ private:
     }
     void condition(int depth) {
         const NodeP t = test(1);
-        const Block yes = body(depth - 1), no = pick(2) ? body(depth - 1) : nullptr;
+        const Block yes = body(depth - 1);
+        put_condition(t, yes, pick(2) ? body(depth - 1) : nullptr);
+    }
+    void put_condition(const NodeP& t, const Block& yes, const Block& no) {
         put({[=](Writer& w) {
                  w.line(std::format("if ({}) {{", w.text(*t)));
                  write_block(yes, w);
@@ -809,7 +865,7 @@ private:
         static constexpr int kSteps[] = {1, 1, 2, 3, 4, 7, 16, 100, 300};
         NodeP of = pick(3) ? simple() : value(1);
         if (pick(2)) of = cast(of, whole_type(), false);
-        if (of->type.bytes > 4) of = cast(of, {4, of->type.is_signed}, false);
+        if (of->type.bytes > 4 && word_ == 4) of = cast(of, {4, of->type.is_signed}, false);
         const Type t = widest(of->type);
         const int kind = pick(6), step = kSteps[pick(9)], most = 1 + pick(12);
         const std::int64_t from = kind == 4 ? held(std::int64_t{1} << (8 * t.bytes - 1), t) : kind == 5 ? held((std::int64_t{1} << (8 * t.bytes - 1)) - 1 - most * step, t) : t.is_signed ? pick(20) - 8 : pick(12);
@@ -1520,6 +1576,7 @@ private:
                 if (!is_pure_) return endings();
                 break;
             case Kind::Jumps: if (depth > 0) return jumps(); break;
+            case Kind::Longs: return longs();
             case Kind::Inline: return call_statement();
             default: break;
             }
@@ -1590,6 +1647,16 @@ private:
             head_ += std::format("{} {} = ({}){};\n", w.name(p.type), p.before, w.name(p.type), first_value(p.type, memory_[static_cast<std::size_t>(p.slot)]));
             globals_.push_back(std::move(p));
         }
+        if (has(Kind::Longs)) {        // (each long by way of a pointer too)
+            const std::size_t many = globals_.size();
+            for (std::size_t i = 0; i < many; ++i) {
+                Place p = globals_[i];
+                if (p.type.bytes != 4 || p.type.is_float) continue;
+                head_ += std::format("{0} *q{1} = &{2};\n", w.name(p.type), i, p.before);
+                p.before = std::format("*q{}", i);
+                globals_.push_back(std::move(p));
+            }
+        }
         for (int i = 0; i < 3; ++i) {
             Place p;
             p.before = std::format("a{}[", i);
@@ -1633,6 +1700,7 @@ private:
         wholes_.clear();
         counters_.clear();
         slots_ = loops_ = breakable_ = 0;
+        recent_ = nullptr;
         block_ = std::make_shared<std::vector<Statement>>();
     }
     std::string conventions(bool is_inline) {
@@ -1648,7 +1716,6 @@ private:
         const bool is_inline = has(Kind::Inline) && pick(3) != 0;
         f.is_pure = is_pure_ = pick(2) == 0;
         result_ = f.result = type();
-        if (word_ == 2 && result_.bytes == 8 && !result_.is_float) result_.bytes = f.result.bytes = 4;      // (no function of 16 bits gives such a number)
         record_ = f.record = has(Kind::Records) && pick(3) == 0 ? pick(static_cast<int>(records_.size())) : has(Kind::BitFields) && pick(5) == 0 ? pick(static_cast<int>(records_.size())) : -1;
         const Writer w{word_, {}, 0};
         std::string parameters;
@@ -1820,6 +1887,7 @@ private:
     std::vector<Place> variables_, counters_;
     std::vector<Whole> wholes_;
     Block block_;
+    NodeP recent_;                          // longs: the long that was stored last
     Type result_;
     int record_ = -1, slots_ = 0, loops_ = 0, breakable_ = 0, named_ = 0;
     bool is_pure_ = false;
