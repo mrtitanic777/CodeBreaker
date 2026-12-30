@@ -75,6 +75,7 @@ FlowInfo::FlowInfo(Funcdata &d,PcodeOpBank &o,BlockGraph &b,vector<FuncCallSpecs
   insn_look = look_ahead_at;
   baddata_count = 0;
   pcode_override_present = data.getOverride().hasPCodeOverride();
+  findCodeSegment();
 }
 
 /// Prepare a new flow cloned from an existing flow.
@@ -111,6 +112,9 @@ FlowInfo::FlowInfo(Funcdata &d,PcodeOpBank &o,BlockGraph &b,vector<FuncCallSpecs
   insn_look = op2->insn_look;
   baddata_count = op2->baddata_count;
   pcode_override_present = data.getOverride().hasPCodeOverride();
+  cs_told = op2->cs_told;
+  cs_value = op2->cs_value;
+  cs_reg = op2->cs_reg;
 }
 
 void FlowInfo::clearProperties(void)
@@ -409,6 +413,44 @@ PcodeOp *FlowInfo::xrefControlFlow(list<PcodeOp *>::const_iterator oiter,bool &s
   return op;
 }
 
+/// A real-mode address does not say its segment: the instructions' description takes the 64K the address is in, right only for a program whose
+/// segments begin at a multiple of 1000h. The function's own is given as the value that CS holds at its start. (CodeBreaker, not in upstream Ghidra:
+/// NET.EXE's switches read their tables from the wrong place, and what a function keeps in its code was a variable elsewhere.)
+void FlowInfo::findCodeSegment(void)
+
+{
+  cs_told = false;
+  cs_value = 0;
+  if (glb->loader->getArchType().compare(0,19,"x86:LE:16:Real Mode") != 0) return;
+  cs_reg = glb->translate->getRegister("CS");
+  const TrackedSet &known( glb->context->getTrackedSet(data.getAddress()) );
+  for(TrackedSet::const_iterator iter=known.begin();iter!=known.end();++iter) {
+    if ((*iter).loc.space != cs_reg.space || (*iter).loc.offset != cs_reg.offset) continue;
+    cs_told = true;
+    cs_value = (*iter).val;
+  }
+}
+
+/// \param oiter points at the first p-code op of the instruction
+void FlowInfo::tellCodeSegment(list<PcodeOp *>::const_iterator oiter)
+
+{
+  const PcodeOp *before = (const PcodeOp *)0;
+  for(;oiter!=obank.endDead();++oiter) {
+    PcodeOp *op = *oiter;
+    const PcodeOp *mask = before;
+    before = op;
+    const Varnode *out = op->getOut();
+    if (out == (const Varnode *)0 || out->getSpace() != cs_reg.space || out->getOffset() != cs_reg.offset || out->getSize() != 2) continue;
+    // (CS = (address >> 4) & f000h: a far return's CS is read from the stack and stays)
+    if (mask == (const PcodeOp *)0 || mask->code() != CPUI_INT_AND || !mask->getIn(1)->isConstant() || mask->getIn(1)->getOffset() != 0xf000) continue;
+    while(op->numInput() > 1)
+      data.opRemoveInput(op,op->numInput()-1);
+    if (op->code() != CPUI_COPY) data.opSetOpcode(op,CPUI_COPY);
+    data.opSetInput(op,data.newConstant(2,cs_value),0);
+  }
+}
+
 /// \brief Whether a trap instruction, described as a call and a return, is followed by more of the function (CodeBreaker, not in upstream Ghidra)
 ///
 /// `int 3` stands where a program stops for a debugger and goes on, and where nothing gets to: between functions, and after a call that does not return.
@@ -548,6 +590,7 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
   if (oiter != obank.endDead()) {
     stat.seqnum = (*oiter)->getSeqNum();
     data.opMarkStartInstruction(*oiter); // Mark the first op in the instruction
+    if (cs_told) tellCodeSegment(oiter);
     if (pCodeOverride != (const Override::Record *)0)
       pCodeOverride->performOverride(curaddr,data);
     else {

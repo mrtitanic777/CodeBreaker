@@ -1086,6 +1086,7 @@ DosProgramC Decompiler::decompile_dos(const std::filesystem::path& module, const
     result.library = library.found;
     result.header = library.header;
     result.library_pointers = library.pointers;
+    result.library_at = library.skipped;
     result.library_void = library.nothing;
     for (const Va va : library.skipped)   // (the segments the library's code is in)
         if (const auto fn = d->analysis->functions.find(static_cast<std::uint32_t>(va)); fn != d->analysis->functions.end())
@@ -1503,6 +1504,13 @@ void Decompiler::as_c_dos(AsCParts& p, const std::filesystem::path& module) {
         texts = std::move(r.functions.texts);
         order = std::move(r.functions.order);
         total = r.description->names.size();
+        {   // (one that was described and never came back, nor was the library's)
+            for (const auto& [va, name] : r.description->names)
+                if (!r.functions.by_va.contains(va) && !r.library_at.contains(va)) {
+                    const std::scoped_lock hold(not_made_lock_);
+                    not_made_.try_emplace(va, NotMade{name, "the decompiler gave nothing for it"});
+                }
+        }
         header = std::move(r.header);
         library = r.library.size();
     } else {   // programs one after another: each its own
@@ -1580,6 +1588,11 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }
+    if (const std::scoped_lock hold(not_made_lock_); !not_made_.empty()) {
+        text += std::format("\n/* {} without C:\n", not_made_.size() == 1 ? "1 function" : std::to_string(not_made_.size()) + " functions");
+        for (const auto& [va, f] : not_made_) text += std::format("     {}  {}\n", f.name, f.why.empty() ? "no reason was given" : f.why);
+        text += "*/\n";
+    }
     return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw, std::move(class_files)};
 }
 
@@ -1587,6 +1600,10 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
 // executable this can read.
 AsC Decompiler::make_c(const std::filesystem::path& module) {
     AsCParts parts;
+    {
+        const std::scoped_lock hold(not_made_lock_);
+        not_made_.clear();
+    }
     parts.stem = text::lower(fs::to_text(module.filename()));
     const bool nes = formats::nes::probe(module);
     std::optional<formats::detect::Lane> kind;

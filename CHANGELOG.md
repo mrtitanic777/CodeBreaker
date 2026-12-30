@@ -17,6 +17,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
     ended a game while memory was watched, and a crash of the profiler, are gone.
   - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
+- **The `switch` of a DOS program is read in its own segment** (2026-12-29): its table was looked for in the 64K that the code's address lies in, right only for a program
+  whose segments begin there. NET.EXE of Windows 95 lost three functions to it; its SELECT.EXE has 10 switches now, where 3 were found.
+- **A local's far address given to a function is both of its words** (2026-12-29): the stack's segment, pushed as it is, was taken for a register saved, and the call had the
+  offset alone. Open Watcom's compiler made up for it, others passed too little.
+- **A decompiled file says which functions have no C, and why** (2026-12-29), in a list at its end.
 - **A rebuilt 16-bit program's data segments are loaded as the original's** (2026-12-29): the linker made them fixed and not shared, since only two of the classes in the automatic
   one were named. SUWIN's and DEFRAG's are moveable, and SUWIN has one data segment for all its tasks.
 - **A 16-bit build says which calls a function lost** (2026-12-29): the calls of each function rebuilt from C are read beside the original's, all of them, also where no input of the
