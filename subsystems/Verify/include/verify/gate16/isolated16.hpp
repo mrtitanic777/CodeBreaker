@@ -60,6 +60,10 @@ struct IsolatedTables {
     static IsolatedTables from_value(const knowledge::Value& doc);
 };
 
+// What a varied input has behind its far pointers, 64K, another for each seed: most words a scratch segment's selector (one of two), so that two words anywhere
+// are often a far pointer back into it (a record's pointer to a record, a list's next); of the others some 0, some small, the rest places in it.
+Bytes behind_pointers(std::uint32_t seed);
+
 // {name: (segment, offset)} of the functions in a build, from its linker map (`m.map` in the build's folder): the first place a name is given.
 std::map<std::string, core16::SegOff> built_places(const std::filesystem::path& folder);
 
