@@ -7,6 +7,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 32-bit function gives its result back where it ended in a bare `return;`** (2026-12-29): one that hands on what a call gave it, or uses the value for something else
+  first, was written without it, and its callers got whatever was in the register (`MFCANS32.DLL`'s memory function, called 156 times; a list search of `MFC40.DLL`).
+  In eight files of Windows 95, 137 such functions had a caller that uses the result; 3 are left. The check finds C wrong that gives nothing back where a caller in the
+  program reads it.
+- **A method that only hands its object on to another call is seen to take it** (2026-12-29): `push ecx` before a call was read as room for a local, and the callers gave
+  the method no object. Wang Imaging of Windows 95 crashed as it opened a picture; its `SetProperty` functions are of this shape, as in other MFC programs.
 - **A 16-bit module's own function addresses follow a function that moved, also at offset 0** (2026-12-29): instructions kept from the original that give a far address
   named its segment but left an offset of 0 to 9 a number, so a callback could go to another function. `USER.EXE`, `MNMNET_.DLL` and `TYPELIB.DLL` of Windows 95 had
   five such places. The report of a build says when an address could not be followed.

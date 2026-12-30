@@ -1274,6 +1274,35 @@ CB_TEST("decompile.decompiler.a_register_known_at_one_function_is_known_there_on
     CB_CHECK_EQ(dt_has(texts.at("other"), "EDX") ? string() : texts.at("other"), string());
 });
 
+// A result its callers read is given back, also when a call left it there or it is used for something else before (MFCANS32's `LocalAlloc(0x40, a1); return;`,
+// called 156 times for the memory; MFC40's list that gives back the place its loop ended at).
+CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 401000: push [esp + 4] / push 40h / call [403000h] / ret;  401010: push 1 / call 401030 / test eax, eax / je +7 / mov [eax + 4], 1 / ret;  401030: mov eax, [403000h] / ret 4
+    cb::Bytes code(0x40, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xFF, 0x74, 0x24, 0x04, 0x6A, 0x40, 0xFF, 0x15, 0x00, 0x30, 0x40, 0x00, 0xC3});
+    put(0x10, {0x6A, 0x01, 0xE8, 0x19, 0x00, 0x00, 0x00, 0x85, 0xC0, 0x74, 0x07, 0xC7, 0x40, 0x04, 0x01, 0x00, 0x00, 0x00, 0xC3});
+    put(0x30, {0xA1, 0x00, 0x30, 0x40, 0x00, 0xC2, 0x04, 0x00});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    const string plain = "arch\tx86:LE:32:default:windows\nX\t403000\tLocalAlloc\t8\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                         "\t0\t40\nF\t401000\tpasses_on\t0\nP\t401000\t-\t4\nF\t401010\tused_before\t0\nF\t401030\tfinds\t4\n";
+    const auto returns_nothing = [](const string& text) { return dt_has(text, "return;") || !dt_has(text, "return "); };
+    cb::fs::write_text(f.description, plain);
+    const auto before = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK(returns_nothing(before.at("passes_on")));
+    cb::fs::write_text(f.description, plain + "resultread\t401000\nresultread\t401010\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(returns_nothing(texts.at("passes_on")) ? texts.at("passes_on") : string(), string());
+    CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
+});
+
 // A double computed on the stack and passed by its two words is a double (the 3D savers' sprintf of their speed: made a whole number, its bits were read as one).
 CB_TEST("decompile.decompiler.a_double_passed_by_its_two_words_is_declared_a_double", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

@@ -262,6 +262,32 @@ CB_TEST("analyze.conventions.a_register_where_any_value_does_is_no_argument", []
     CB_CHECK(facts.at(0x401020).reg_args == std::vector<std::string>{"edx"});
 });
 
+CB_TEST("analyze.conventions.an_object_only_pushed_on_to_a_call_is_taken_in_ecx", [] {
+    test::Asm a(0x401000);
+    // WANGIMG's 40E830: mov eax, [esp + 4] / push eax / push 3 / push 11h / push ecx / call 401060 / add esp, 10h / ret 4
+    a.raw({0x8B, 0x44, 0x24, 0x04, 0x50, 0x6A, 0x03, 0x6A, 0x11, 0x51, 0xE8, 0x51, 0, 0, 0, 0x83, 0xC4, 0x10, 0xC2, 0x04, 0}).pad_to(0x401020);
+    // a local's room: push ecx / push 1 / call 401060 / add esp, 4 / pop ecx / ret
+    a.raw({0x51, 0x6A, 0x01, 0xE8, 0x38, 0, 0, 0, 0x83, 0xC4, 0x04, 0x59, 0xC3}).pad_to(0x401030);
+    // ... taken off with the argument, its address handed over: push ecx / lea eax, [esp] / push eax / call 401060 / add esp, 8 / ret
+    a.raw({0x51, 0x8D, 0x04, 0x24, 0x50, 0xE8, 0x26, 0, 0, 0, 0x83, 0xC4, 0x08, 0xC3}).pad_to(0x401040);
+    // a float argument's room: push ecx / fld1 / fstp dword ptr [esp] / call 401060 / add esp, 4 / ret
+    a.raw({0x51, 0xD9, 0xE8, 0xD9, 0x1C, 0x24, 0xE8, 0x15, 0, 0, 0, 0x83, 0xC4, 0x04, 0xC3}).pad_to(0x401050);
+    a.raw({0x51, 0xE8, 0x1A, 0, 0, 0, 0xC3}).pad_to(0x401060);   // push ecx / call 401070, which takes 4 bytes off / ret
+    a.raw({0x33, 0xC0, 0xC3}).pad_to(0x401070);
+    a.raw({0x8B, 0x44, 0x24, 0x04, 0xC2, 0x04, 0}).pad_to(0x401080);
+    // OPENGL32's 7D2C3F03: push 1 / push [esp + 8] / push edx / push ecx / call 401060 / add esp, 10h / ret 4
+    a.raw({0x6A, 0x01, 0xFF, 0x74, 0x24, 0x08, 0x52, 0x51, 0xE8, 0xD3, 0xFF, 0xFF, 0xFF, 0x83, 0xC4, 0x10, 0xC2, 0x04, 0}).pad_to(0x4010A0);
+    Image image = program(a, {0x401000, 0x401020, 0x401030, 0x401040, 0x401050, 0x401060, 0x401070, 0x401080}, 0x4010A0);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).convention == "thiscall");
+    CB_CHECK(facts.at(0x401020).convention == "cdecl");
+    CB_CHECK(facts.at(0x401030).convention == "cdecl");
+    CB_CHECK(facts.at(0x401040).convention == "cdecl");
+    CB_CHECK(facts.at(0x401050).convention == "thiscall");
+    CB_CHECK(facts.at(0x401080).convention == "fastcall");
+});
+
 CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
     test::Asm a(0x401000);
     a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret

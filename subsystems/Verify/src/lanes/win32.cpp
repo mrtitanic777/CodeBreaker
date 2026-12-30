@@ -174,6 +174,9 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     const decompile::c_text::Compilable32& m = p.module;
     auto ctx = std::make_shared<Context>(services_, module_path);
     if (services_.pointer_calls) ctx->pointer_calls = services_.pointer_calls(module_path);
+    std::set<std::uint64_t> read;   // the functions whose result a caller reads
+    if (services_.results_read)
+        for (const std::uint64_t va : services_.results_read(module_path)) read.insert(va);
 
     // A flat thunk's stubs are the thunk compiler's, not C: not rebuilt, so a call to one goes to the original's (build32: a jump to it), which the
     // judge enters as an import.
@@ -229,7 +232,8 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         item.entry = where->second;
         item.regs = m.in_edx.contains(name) ? 2 : m.in_ecx.contains(name) ? 1 : 0;
         if (const auto d = m.declarations.find(name); d != m.declarations.end()) item.result = result_of(d->second);
-        if (const std::string* const t = m.texts.find(name); t != nullptr && item.result == Result::Word && gives_nothing(*t)) item.result = Result::Nothing;
+        if (const std::string* const t = m.texts.find(name); t != nullptr && item.result == Result::Word && gives_nothing(*t))
+            item.result = read.contains(item.va) ? Result::Lost : Result::Nothing;
         built.items.push_back(name);
         items[name] = std::move(item);
     }
@@ -404,6 +408,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             return b;
         };
 
+        const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
         bool leaves = false;   // (the original came back with a value its C does not give)
         std::shared_ptr<concolic::Stats> found;
         const std::vector<Vector> fixed = vectors();
@@ -412,11 +417,18 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true, .only_ended = true},
             [&](const std::set<std::int64_t>&, const std::set<std::int64_t>& reached) { return win32::directed_and_guided(context, item.va, reached, shape, &found); },
             [&](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) {
-                if (const std::uint32_t bits = undefined_ret_bits(retail, v, a); bits != 0 || item.result != Result::Nothing) return bits;
+                if (const std::uint32_t bits = undefined_ret_bits(retail, v, a); bits != 0 || !gives_none) return bits;
                 leaves = true;
                 return 0xFFFFFFFFu;
             });
         std::vector<std::string> limits = outcome.limit_codes();
+        // (also where the build left the right value there: by chance, and only as this compiler builds it)
+        const auto gives = [&](const Vector& v) {
+            const compare::Fingerprint a = original(v);
+            return !a.err && a.ret && undefined_ret_bits(original, v, a) == 0;
+        };
+        if (item.result == Result::Lost && outcome.verdict != store::Verdict::Divergent && (leaves || std::ranges::any_of(fixed, gives)))
+            return {store::Verdict::Divergent, "result-lost", limits, "a caller reads the original's result, and its C gives none", false};
         if (lost && outcome.verdict != store::Verdict::Divergent) return {store::Verdict::Divergent, "registers-lost", limits, "the original comes back with EBX, ESI, EDI or EBP changed", false};
         // The stack is all zeros here and never in Windows: C that reads a variable nothing gave a value looks right on zeros. (NOTEPAD's Find: a field of the
         // structure its frame was made into, whose value the original has from elsewhere.)
@@ -428,7 +440,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 const compare::Fingerprint a = original(v), again = original(other);
                 if (a.err || again.err || compare::first_difference(a, again) != compare::Difference::None) continue;   // (the original follows them itself)
                 const compare::Fingerprint b = rebuilt(other);
-                const std::uint32_t no_result = item.result == Result::Nothing ? 0xFFFFFFFFu : undefined_ret_bits(original, v, a);
+                const std::uint32_t no_result = gives_none ? 0xFFFFFFFFu : undefined_ret_bits(original, v, a);
                 if (const compare::Difference d = b.err ? compare::Difference::None : compare::first_difference(again, b, no_result); d != compare::Difference::None)
                     return {store::Verdict::Divergent, "reads-what-nothing-gave", limits, std::format("with other values on the stack: {}", compare::reason(d)), false};
             }

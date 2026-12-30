@@ -1154,10 +1154,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14702,
+      "lines": 14772,
       "publicHeaderLines": 2377,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1122
+      "largestFileLines": 1166
     },
     {
       "binary": "Build.lib",
@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 44011,
-      "publicHeaderLines": 4050,
+      "lines": 44078,
+      "publicHeaderLines": 4052,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3654
     },
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 201,
-      "lines": 31584,
+      "lines": 31588,
       "publicHeaderLines": 3457,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31378,
-      "publicHeaderLines": 5064,
+      "lines": 31402,
+      "publicHeaderLines": 5068,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1681
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1656932,
+    "lines": 1657097,
     "exports": 114
   }
 }
