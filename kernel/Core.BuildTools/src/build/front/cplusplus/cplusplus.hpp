@@ -185,11 +185,14 @@ private:
         FunctionDeclaration* function;
         TokenRange tokens;
         Scope* scope;
+        bool is_outside = false;                   // of a class's template, but written outside it
     };
     std::vector<Waiting> waiting_;                 // bodies in classes, read when the outermost class has ended
     std::vector<FunctionDeclaration*> in_classes_; // those that were read
     std::vector<Waiting> when_used_;               // of templates
     std::unordered_map<const ClassDeclaration*, bool> made_; // of a template, by its tokens
+    std::unordered_set<const ClassDeclaration*> elsewhere_;  // extern template class List<int>; another file has its members
+    std::vector<ClassDeclaration*> all_here_;      // template class List<int>;
     std::unordered_map<const TemplateDeclaration*, std::vector<Outside>> outside_;
     std::unordered_map<const TemplateDeclaration*, TokenRange> declared_only_; // functions without a body yet
     bool in_static_list_ = false;                     // what is read are the first values in { } of a static variable
