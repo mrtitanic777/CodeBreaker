@@ -155,6 +155,8 @@ struct Data {
 
     // The C expression for an address inside a carried section, or nullopt.
     std::optional<std::string> place(std::uint64_t va) const;
+    // The part that ends right before `va`, among those beside the code (`apart`) or the others; none: null.
+    const Part* ends_at(std::uint64_t va, bool apart) const;
 };
 
 // ---- writing an object -------------------------------------------------------------------------------------------
