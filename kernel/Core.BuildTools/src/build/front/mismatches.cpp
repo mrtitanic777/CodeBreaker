@@ -200,7 +200,9 @@ Mismatches::Added Mismatches::of_pointers(QualifiedType to, QualifiedType from, 
     }
     const Found found = any ? Found::Same : look(x, y, true, seen, at);
     if (seen.other_attributes) {
-        d.error(at, 2152, std::format("'{}' : pointers to functions with different attributes", place));
+        const std::string text = std::format("'{}' : pointers to functions with different attributes", place);
+        if (unit_.target.is_rebuild) d.warning(at, 2152, 1, text);      // (decompiled C does not say what a pointer's function is called with)
+        else d.error(at, 2152, text);
         return Added::Nothing;
     }
     if (use == Use::Converted && (seen.drops_const || seen.drops_volatile)) {

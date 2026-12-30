@@ -131,7 +131,10 @@ front::Machine machine_of(Bits bits) { return bits == Bits::Sixteen ? front::Mac
 
 Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
     const front::Host host = host_in(folder, variables);
-    return run_of(front::compile(front::CommandLine::parse(arguments, machine_of(bits), host.read, value_of(variables, "CL")), host));
+    front::CommandLine line = front::CommandLine::parse(arguments, machine_of(bits), host.read, value_of(variables, "CL"));
+    // (CB_OWN_CODE_COFF=1: the code of a rebuild in an object that the tests can run)
+    if (value_of(variables, "CB_OWN_CODE_COFF") == "1") line.target.in_omf = false;
+    return run_of(front::compile(line, host));
 }
 
 Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
