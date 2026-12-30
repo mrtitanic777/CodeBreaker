@@ -1,5 +1,6 @@
 // The types of C and C++ with Microsoft's additions. Each type is there once (TypeTable), so two that are the same have one address; a typedef's name is
-// no type of its own.
+// no type of its own. In C++ a type may be there again, as a function's parameters in it are written: `int (*)(int* const)` is the type `int (*)(int*)`, but the
+// linker's names tell them apart. Both lead to one `itself`, so ask are_same, or compare QualifiedTypes.
 #pragma once
 
 #include <cstdint>
@@ -85,12 +86,15 @@ struct QualifiedType {
 
     explicit operator bool() const { return type != nullptr; }
     const Type* operator->() const { return type; }
-    friend bool operator==(const QualifiedType&, const QualifiedType&) = default;
+    friend bool operator==(const QualifiedType& a, const QualifiedType& b);
 };
 
 struct Type {
     TypeKind kind;
+    const Type* plain = nullptr;    // the same type with no parameters written in it (FunctionType::written); none: this is it
     explicit Type(TypeKind k) : kind(k) {}
+
+    const Type* itself() const { return plain != nullptr ? plain : this; }
 
     bool is_void() const { return kind == TypeKind::Void; }
     bool is_error() const { return kind == TypeKind::Error; }
@@ -103,6 +107,9 @@ struct Type {
     bool is_function() const { return kind == TypeKind::Function; }
     bool is_dependent() const;      // it has a template's parameter in it
 };
+
+inline bool are_same(const Type* a, const Type* b) { return a == b || (a != nullptr && b != nullptr && a->itself() == b->itself()); }
+inline bool operator==(const QualifiedType& a, const QualifiedType& b) { return are_same(a.type, b.type) && a.qualifiers == b.qualifiers; }
 
 struct PointerType : Type {
     QualifiedType to;       // (the pointer's own const and volatile are on what has the pointer's type)
@@ -136,6 +143,7 @@ struct CallRules;       // (call_rules.hpp)
 struct FunctionType : Type {
     QualifiedType result;
     std::vector<QualifiedType> parameters;  // as the function sees them: an array is a pointer by now
+    std::vector<QualifiedType> written;     // C++: the same as they are written, with their own const, when that is something else; else empty
     bool has_prototype = true;              // false: `int f()` in C, or parameters named only
     bool variadic = false;                  // `...`
     Convention convention = Convention::Default;

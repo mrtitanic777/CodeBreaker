@@ -9,6 +9,7 @@
 #include "build/codegen16/codegen16.hpp"
 #include "build/codegen32/codegen32.hpp"
 #include "build/front/compile.hpp"
+#include "build/front/cplusplus/linker_names.hpp"
 #include "build/front/tree_text.hpp"
 #include "core/testing.hpp"
 #include "cplusplus_reading.hpp"
@@ -117,6 +118,34 @@ std::string through_the_generators(const char* source, int version, std::string*
     const Compiled done = compile(line, host);
     return bytes == 0 ? "nothing written: " + done.out : done.out;
 }
+
+// `int (*)(int* const)` and `int (*)(int*)` are one type, and go together without a word; the linker's names are Microsoft's, which tell them apart.
+CB_TEST("front.cplusplus.lowering.a_parameters_own_const_in_a_function_pointer_is_in_the_name", [] {
+    const std::string types = "typedef int (*K)(int* const); typedef int (*P)(int*); struct S { int a; ~S(); static K s; void m(K); };\n";
+    const auto names = [&](const std::string& source, int version = 1000) {
+        const Reading r(types + source, target_of(version));
+        const LinkerNames writer(r.unit);
+        std::string out = r.said();
+        for (const char* const name : {"a", "b", "c", "d"}) {
+            const Declaration* const d = r.unit.file_scope->find(const_cast<Arena&>(r.unit.arena).name(name));
+            if (const auto* const f = as<FunctionDeclaration>(d)) out += writer.of(*f) + " ";
+            if (const auto* const v = as<VariableDeclaration>(d)) out += writer.of(*v) + " ";
+        }
+        return out;
+    };
+    for (const int version : {900, 1000}) {
+        CB_CHECK_EQ(names("void a(K) {} void b(P x, K y, K z) {} K c; const K d = 0;", version),
+                    "?a@@YAXP6AHQAH@Z@Z ?b@@YAXP6AHPAH@ZP6AHQAH@Z3@Z ?c@@3P6AHQAH@ZA ?d@@3Q6AHQAH@ZA ");
+        CB_CHECK_EQ(names("void a(void (*)(int*, int* const, int[3])) {} K* b(K*, P*); void c(int (*)(K), int (*)(P), int (*)(const K));", version),
+                    "?a@@YAXP6AXPAHQAHQAH@Z@Z ?b@@YAPAP6AHQAH@ZPAP6AH0@ZPAP6AHPAH@Z@Z ?c@@YAXP6AHP6AHQAH@Z@ZP6AHP6AHPAH@Z@ZP6AHQ6AH0@Z@Z@Z ");
+        // The words of the last declaration count.
+        CB_CHECK_EQ(names("void a(P); void a(K) {} void b(K); void b(P) {}", version), "?a@@YAXP6AHQAH@Z@Z ?b@@YAXP6AHPAH@Z@Z ");
+        CB_CHECK_EQ(names("template <class T> struct V { T t; }; void a(V<K>*, V<P>*);", version), "?a@@YAXPAU?$V@P6AHQAH@Z@@PAU?$V@P6AHPAH@Z@@@Z ");
+    }
+    CB_CHECK_EQ(names("void a(K, int (S::*)(const int, int* const));", 800), "?a@@YAXP6AHQAH@ZP8S@@CHH0@Z@Z ");
+    // One type: assigned, compared, given, chosen between and pointed to.
+    CB_CHECK_EQ(names("int f(int* const); int g(int*); void u(P*); void u(int); void t(K k, P p) { k = p; p = k; k = f; p = f; k = g; K* q = &p; u(&k); P x = k == p ? k : p; x = 0; q = 0; }"), "");
+});
 
 } // namespace
 
