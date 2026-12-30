@@ -113,6 +113,8 @@ public:
     std::pair<std::uint64_t, std::uint64_t> image_span(const std::filesystem::path& module) const;
     // The module's writable data sections as loaded.
     std::vector<std::pair<std::uint64_t, std::uint64_t>> writable(const std::filesystem::path& module) const;
+    // Whether an address is in one of the original's writable data sections: what a run finds there is this lane's, not the file's.
+    bool in_data(std::uint64_t address) const;
     // A decoder of 32-bit x86 with the operands' detail.
     const platforms::Decoder& decoder() const;
 
@@ -150,6 +152,7 @@ private:
     mutable std::map<std::uint64_t, std::int64_t> insns_;
     mutable std::map<std::uint64_t, Harvest> harvest_;
     mutable std::optional<std::vector<guided::MemInit>> filled_;
+    mutable std::optional<std::vector<std::pair<std::uint64_t, std::uint64_t>>> data_;
     mutable std::set<std::uint64_t> strayed_;
     mutable std::map<std::uint64_t, std::shared_ptr<Runs>> runs_;
     mutable std::mutex footprints_lock_;

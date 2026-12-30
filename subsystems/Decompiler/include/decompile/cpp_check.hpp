@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+#include "base/cache.hpp"
+
 namespace cb::decompile::cpp_check {
 
 struct Verdict {
@@ -26,8 +28,10 @@ struct Verdict {
     std::string log;        // its messages
 };
 
-// `x86`: the program is 32-bit (Visual C++ is run for that target). `c_language`: the text is C (the companion unit), read as C.
-Verdict check(std::string_view text, bool x86, const std::filesystem::path& work, bool c_language = false);
+// `x86`: the program is 32-bit (Visual C++ is run for that target). `c_language`: the text is C (the companion unit), read as C. `kept`: where it is
+// remembered what Visual Studio said of its compiler (kVisualStudio); without it, in `work`.
+inline constexpr std::string_view kVisualStudio = "visual_studio";
+Verdict check(std::string_view text, bool x86, const std::filesystem::path& work, bool c_language = false, base::cache::Cache* kept = nullptr);
 
 // What reads the program, as text to key a kept verdict on: the compiler's kind, where it is and its version (for Visual C++ the newest
 // toolset of that Visual Studio, so 2022 and 18 differ, and a toolset update does too). "none" when no compiler is found. The same
@@ -40,7 +44,8 @@ std::string compiler_identity(bool x86);
 struct Part {
     std::size_t first = 0, last = 0;
 };
-Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work, bool c_language = false);
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work, bool c_language = false,
+                    base::cache::Cache* kept = nullptr);
 
 // Whether what Visual C++ printed says that it could not read a unit: a fatal error or an error of the command line that names no line of the text.
 bool says_unread(std::string_view log);

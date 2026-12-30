@@ -1160,6 +1160,9 @@ void Decompiler::declare_kinds() {
         context_.cache->declare_kind("decompiled", {.scope = base::cache::Scope::State, .generation = generation_text});
         context_.cache->declare_kind("decompiled_source", {.scope = base::cache::Scope::State, .generation = generation_text});
         context_.cache->declare_kind("decompiled_fn", {.scope = base::cache::Scope::State, .generation = generation_text});
+        // (these depend on the compiler of the machine alone, which their keys name)
+        context_.cache->declare_kind("cpp_tiers", {.scope = base::cache::Scope::State, .generation = "1"});
+        context_.cache->declare_kind("visual_studio", {.scope = base::cache::Scope::State, .generation = "1"});
     });
 }
 

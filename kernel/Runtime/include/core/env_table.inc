@@ -294,7 +294,7 @@
 {"CB_BUILD_THREADS", F, S, "Module build: build the modules on threads, not one process at a time"},
 {"CB_CORES", F, S, "Keep the busy threads on a processor core each (off by default; no faster in MS.PAC-MAN)", "runtime"},
 {"CB_L2CC_KEEP", F, D, "Keep the C the L2 C compiler check writes, even when it agrees"},
-{"CB_BUILD_FILES", F, R, "Write every source and object a build makes to its folder (they are kept in memory otherwise)"},
+{"CB_BUILD_FILES", F, R, "Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends"},
 {"CB_WASM", T, R, "With CB_OWN_FRONT, set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker"},
 {"CB_WCC", T, R, "Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler"},
 {"CB_WLINK", T, R, "Set to exe: run the real wlink.exe instead of CodeBreaker's own linker"},

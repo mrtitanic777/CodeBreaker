@@ -100,7 +100,7 @@ bool says_unread(std::string_view log) {
 namespace {
 
 // One reading, `at_once` units side by side.
-Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once);
+Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once, base::cache::Cache* kept);
 
 // What Visual Studio's batch file sets up, as far as reading a program needs it: the compiler and the folders of its headers.
 struct Msvc {
@@ -116,9 +116,9 @@ bool holds(const Msvc& m) {
     return true;
 }
 
-// The batch file starts some eighty programs and takes seconds, for a check that takes one: it is asked once, and its answer kept in `work`
-// under the Visual Studio, its newest toolset and the batch file's time. nullopt: it gave no compiler.
-std::optional<Msvc> msvc(const stdfs::path& bat, const stdfs::path& work) {
+// The batch file starts some eighty programs and takes seconds, for a check that takes one: it is asked once, and its answer kept in the cache
+// or `work` under the Visual Studio, its newest toolset and the batch file's time. nullopt: it gave no compiler.
+std::optional<Msvc> msvc(const stdfs::path& bat, const stdfs::path& work, base::cache::Cache* cache) {
     static std::mutex lock;
     static std::map<std::string, Msvc> known;
     std::error_code ec;
@@ -126,9 +126,9 @@ std::optional<Msvc> msvc(const stdfs::path& bat, const stdfs::path& work) {
     const std::lock_guard hold(lock);
     if (const auto it = known.find(id); it != known.end()) return it->second;
     const stdfs::path kept = work / (fs::to_text(bat.stem()) + ".txt");
-    if (is_file(kept)) {
-        const std::string saved = fs::read_text(kept);   // (three lines: what it was asked of, the compiler, its header folders)
-        const std::vector<std::string_view> l = text::lines(saved);
+    const std::optional<std::string> saved = cache != nullptr ? cache->value<std::string>(kVisualStudio, base::cache::key({id})) : is_file(kept) ? std::optional(fs::read_text(kept)) : std::nullopt;
+    if (saved) {   // (three lines: what it was asked of, the compiler, its header folders)
+        const std::vector<std::string_view> l = text::lines(*saved);
         if (l.size() >= 3 && l[0] == id)
             if (Msvc m{fs::from_text(l[1]), std::string(l[2])}; holds(m)) return known[id] = std::move(m);
     }
@@ -148,24 +148,26 @@ std::optional<Msvc> msvc(const stdfs::path& bat, const stdfs::path& work) {
         else if (m.cl.empty() && text::lower(std::string(line)).ends_with("cl.exe")) m.cl = fs::from_text(line);
     }
     if (!holds(m)) return std::nullopt;
-    fs::write_text(kept, id + "\n" + fs::to_text(m.cl) + "\n" + m.include + "\n");
+    const std::string answer = id + "\n" + fs::to_text(m.cl) + "\n" + m.include + "\n";
+    if (cache != nullptr) cache->keep(kVisualStudio, base::cache::key({id}), answer);
+    else fs::write_text(kept, answer);
     return known[id] = std::move(m);
 }
 
 }  // namespace
 
-Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
+Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language, base::cache::Cache* kept) { return check_parts(text, 0, {}, x86, work, c_language, kept); }
 
-Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language) {
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, base::cache::Cache* kept) {
     const int at_once = parallel::little_memory() ? 1 : 8;
-    Verdict v = read_parts(text, header_lines, parts, x86, work, c_language, at_once);
-    if (v.unread) v = read_parts(text, header_lines, parts, x86, work, c_language, 1);   // (once more, a unit at a time: the least memory it can be done in)
+    Verdict v = read_parts(text, header_lines, parts, x86, work, c_language, at_once, kept);
+    if (v.unread) v = read_parts(text, header_lines, parts, x86, work, c_language, 1, kept);   // (once more, a unit at a time: the least memory it can be done in)
     return v;
 }
 
 namespace {
 
-Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once) {
+Verdict read_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language, int at_once, base::cache::Cache* kept) {
     Verdict v;
     fs::make_dirs(work);
     // where each line of the text starts
@@ -205,7 +207,7 @@ Verdict read_parts(std::string_view text, std::size_t header_lines, const std::v
         const std::string flags = c_language ? "/TC /std:c11" : "/std:c++17 /EHsc";
         const std::string listed = "@" + fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"));
         fs::write_text(bat, std::format("@echo off""\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo {} /utf-8 /w /bigobj /MP{} /Zs @\"{}\"" "\r\n", fs::to_text(*vc), flags, at_once, fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"))));
-        if (const std::optional<Msvc> direct = msvc(*vc, work)) {
+        if (const std::optional<Msvc> direct = msvc(*vc, work, kept)) {
             spec.argv = {fs::to_text(direct->cl), "/nologo"};
             for (const std::string_view f : text::split(flags, ' ')) spec.argv.emplace_back(f);
             for (const std::string& f : {std::string("/utf-8"), std::string("/w"), std::string("/bigobj"), "/MP" + std::to_string(at_once), std::string("/Zs"), listed}) spec.argv.push_back(f);
