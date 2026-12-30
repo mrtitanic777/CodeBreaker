@@ -28,8 +28,9 @@ Bytes program(const Bytes& image, const std::vector<std::size_t>& relocated = {}
     const std::size_t size = kHeaderSize + image.size();
     for (const std::size_t v : {size % 512, (size + 511) / 512, relocated.size(), kHeaderSize / 16, std::size_t{16}, std::size_t{0xFFFF}, std::size_t{3}, std::size_t{0x200}, std::size_t{0}, std::size_t{5}, std::size_t{1}, std::size_t{0x1E}, std::size_t{0}, std::size_t{1}}) put(v);
     for (const std::size_t at : relocated) {
-        put(at % 16);
-        put(at / 16);
+        const std::size_t segment = std::min<std::size_t>(at / 16, 0xFFFF);
+        put(at - 16 * segment);
+        put(segment);
     }
     out.resize(kHeaderSize);
     out.insert(out.end(), image.begin(), image.end());
@@ -116,6 +117,12 @@ CB_TEST("front_exe_packing.what_is_left_as_it_is", [] {
     CB_CHECK(pack_program(one_more) == Packing::Done);
     Bytes text{'t', 'e', 'x', 't'};
     CB_CHECK(pack_program(text) == Packing::NotForDos);
+    // A place at 1 MB or above is none that DOS can reach, however large the file is.
+    const Bytes large(0x100020);
+    Bytes beyond = program(large, {0xFFFFE, 0x100000});
+    CB_CHECK(pack_program(beyond) == Packing::NotForDos);
+    Bytes across = program(large, {0xFFFFF});
+    CB_CHECK(pack_program(across) == Packing::NotForDos);
     Bytes windows = program(joined({Bytes{1}, Bytes(500)}));
     windows[24] = 0x40;
     windows[0x3C] = 0x80;

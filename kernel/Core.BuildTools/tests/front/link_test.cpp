@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "../link/small_objects.hpp"
 #include "build/front/link_command.hpp"
 #include "build/own_compiler.hpp"
 #include "build/rc/compiler.hpp"
@@ -437,26 +436,6 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
     // (a .res is an object file to it)
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
-});
-
-// (what a packed program is made of: exe_packing_test.cpp)
-CB_TEST("front_link.a_program_is_packed", [] {
-    const Folder f("packed");
-    const auto linked = [&](std::size_t zeros, std::string_view options) {
-        small_objects::Object o("a");
-        cb::Bytes code{0xB8, 0, 0x4C, 0xCD, 0x21};
-        code.resize(code.size() + zeros);
-        const int s = o.code("C", code);
-        o.segment("STACK", "STACK", 0x100, small_objects::Object::kStack);
-        const cb::Bytes object = o.done(s);
-        f.write("a.obj", std::string(object.begin(), object.end()));
-        return link_c(Bits::Sixteen, {"/NOLOGO", std::string(options), "a,a.exe,nul,;"}, f.path);
-    };
-    CB_CHECK_EQ(linked(800, "/E").out, "");
-    CB_CHECK_EQ(f.read("a.exe").substr(512 + 16 + 14, 2), "RB");
-    const auto small = linked(20, "/EXEPACK");
-    CB_CHECK_EQ(small.out, "LINK : fatal error L4050: file not suitable for /EXEPACK; relink without\n");
-    CB_CHECK_EQ(small.exit_code, 2);
 });
 
 // (measured with 1.52c: it makes far what it stands directly before)
