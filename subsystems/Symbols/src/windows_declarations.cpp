@@ -135,8 +135,7 @@ Declarations parse(string_view text) {
 }
 
 Declarations read(const std::filesystem::path& file) {
-    std::error_code ec;
-    if (file.empty() || !std::filesystem::is_regular_file(file, ec)) return {};
+    if (!fs::is_file(file)) return {};
     return parse(fs::read_text(file));
 }
 

@@ -517,8 +517,7 @@ std::string stamp(const HeaderFolders& folders) {
     };
     if (!folders.declarations.empty()) {
         for (const auto& list : {windows_declarations::list16(folders.declarations), windows_declarations::list32(folders.declarations)}) {
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(list, ec)) parts.push_back(crypto::to_hex(crypto::sha256(fs::read_file(list))).substr(0, 16));
+            if (fs::is_file(list)) parts.push_back(crypto::to_hex(crypto::sha256(fs::read_file(list))).substr(0, 16));
         }
     }
     add(folders.w16);
