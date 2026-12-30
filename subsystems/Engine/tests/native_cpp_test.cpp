@@ -73,17 +73,30 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
                                 "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\""+ companion + " > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     m.compiled = stdfs::exists(re);
-    if (!m.compiled) {   // (what the compiler said, its first errors: the folder goes with the test -- CB_NATIVE_CPP_KEEP=<dir> keeps its C++)
+    std::string printed, expected;
+    if (m.compiled) {
+        printed = run_text(re);
+        expected = run_text(exe);
+        m.same = printed == expected;
+    }
+    if (!m.same)   // (the folder goes with the test: CB_NATIVE_CPP_KEEP=<dir> keeps its C++)
         if (const auto keep = env::get("CB_NATIVE_CPP_KEEP")) {
             stdfs::create_directories(fs::from_text(*keep));
             stdfs::copy_file(cpp, fs::from_text(*keep) / cpp.filename(), stdfs::copy_options::overwrite_existing);
         }
+    if (!m.compiled) {   // (what the compiler said, its first errors)
         std::size_t shown = 0;
         const std::string log = fs::read_text(dir.path() / "cl.log");
         for (const std::string_view line : text::lines(log))
             if (line.find(" error ") != std::string_view::npos && shown++ < 8) std::cout << "  " << line << "\n";
     }
-    if (m.compiled) m.same = run_text(re) == run_text(exe);
+    if (m.compiled && !m.same) {   // (the first line that differs)
+        const auto mine = text::lines(printed), theirs = text::lines(expected);
+        std::size_t k = 0;
+        while (k < mine.size() && k < theirs.size() && mine[k] == theirs[k]) ++k;
+        std::cout << std::format("  line {}: the original prints '{}', the C++ '{}'\n", k + 1, k < theirs.size() ? std::string(theirs[k]) : "nothing",
+                                 k < mine.size() ? std::string(mine[k]) : "nothing");
+    }
     std::cout << std::format("native_cpp {}: {} classes, {} members, compiles {}, behaves the same {}\n", build, m.classes, m.members, m.compiled ? "yes" : "no",
                              m.same ? "yes" : "no");
     return m;
