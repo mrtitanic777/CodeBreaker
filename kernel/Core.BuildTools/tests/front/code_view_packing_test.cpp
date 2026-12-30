@@ -11,6 +11,7 @@
 
 #include "build/front/code_view_packing.hpp"
 #include "build/own_compiler.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
@@ -123,6 +124,85 @@ CB_TEST("front_code_view_packing.a_program_of_16_bits", [] {
     CB_CHECK_EQ(times(has.part(kFiles), "\x03" "a.c"), 1);
     // without the switch there is none
     CB_CHECK(Information(Program("ne-plain", Bits::Sixteen, {"/NOLOGO", "/NOI", "/NOD", "a+b,a.exe,nul,,a;"}).bytes).all.empty());
+});
+
+namespace {
+
+// How many records of a kind a table has, from its first record on; and whether one goes over the end of a page.
+struct Counted {
+    int records = 0;
+    bool goes_over = false;
+};
+Counted count(std::string_view table, std::size_t from, std::uint32_t kind) {
+    constexpr std::size_t kPage = 0x1000;
+    Counted out;
+    for (std::size_t at = from; at + 4 <= table.size();) {
+        const std::size_t size = number(table, at, 2) + 2;
+        if (size == 2) break;
+        out.records += number(table, at + 2, 2) == kind ? 1 : 0;
+        out.goes_over |= (at - from) / kPage != (at - from + size - 1) / kPage;
+        at += size;
+    }
+    return out;
+}
+
+}  // namespace
+
+// Fillers at the end of a page are for the tables of names; a module's own symbols go on over it. Of a function that two modules have one is told of.
+CB_TEST("front_code_view_packing.pages_and_functions_that_are_there_twice", [] {
+    const Program p("pages", Bits::Sixteen, {"/NOLOGO", "/CO", "/NOI", "/NOD", "a+b,a.exe,nul,,a;"});       // (its folder and a.def)
+    std::string many = "inline int twice(int x) { return 2 * x; }\n";
+    for (int i = 0; i < 150; ++i) many += "int function_with_a_long_name_" + std::to_string(i) + "(int first, int second) { return first - second; }\n";
+    cb::fs::write_text(p.path / "c.cpp", many + "int c(int x) { return twice(x); }\n");
+    cb::fs::write_text(p.path / "d.cpp", "inline int twice(int x) { return 2 * x; }\nextern \"C\" { int _acrtused; }\nint d(int x) { return twice(x); }\n");
+    CB_CHECK_EQ(cb::build::tools::compile_c(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "c.cpp", "d.cpp"}, p.path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::link_c(Bits::Sixteen, {"/NOLOGO", "/CO", "/NOI", "/NOD", "c+d,c.exe,nul,,a;"}, p.path).exit_code, 0);
+    const Information has(cb::fs::read_text(p.path / "c.exe"));
+    constexpr std::uint32_t kFiller = 0x402;
+    constexpr std::size_t kSignature = 4, kTableHead = 16;
+    const std::vector<std::string> symbols = has.parts(kSymbols);
+    std::string all;
+    bool goes_over = false;
+    for (const std::string& s : symbols) {
+        all += s;
+        CB_CHECK_EQ(count(s, kSignature, kFiller).records, 0);
+        goes_over |= count(s, kSignature, kFiller).goes_over;
+    }
+    CB_CHECK(goes_over);
+    if (cb::env::flag("CB_NEW_LINKER")) CB_CHECK_EQ(times(all, "\x05twice"), 1);      // (x86link leaves both, Microsoft's has one)
+    const Counted names = count(std::string_view(has.part(kGlobals)).substr(0, kTableHead + number(has.part(kGlobals), 4)), kTableHead, kFiller);
+    CB_CHECK(names.records > 0 && !names.goes_over);
+});
+
+// With the C library 16 bytes of 0 stand before the code of a program for DOS: an object that no debugger is told of. (That a.obj asks for it is enough.)
+CB_TEST("front_code_view_packing.a_program_for_dos", [] {
+    const stdfs::path path = cb::testing::work_path("front-code-view-test") / "dos";
+    std::error_code error;
+    stdfs::remove_all(path, error);
+    stdfs::create_directories(path);
+    cb::fs::write_text(path / "a.c", "int _acrtused;\nint main(void)\n{\n    return 7;\n}\n");
+    CB_CHECK_EQ(cb::build::tools::compile_c(Bits::Sixteen, {"/c", "/nologo", "/Z7", "/Od", "/Gs", "a.c"}, path).exit_code, 0);
+    // (where the program starts: a segment of one RETF, and a stack)
+    const auto record = [](char kind, std::string_view body) { return std::string{kind, static_cast<char>(body.size() + 1), '\0'} + std::string(body) + '\0'; };
+    using namespace std::string_view_literals;
+    cb::fs::write_text(path / "start.obj", record('\x80', "\5start"sv) + record('\x96', "\0\5_TEXT\4CODE\5STACK"sv) + record('\x98', "\x48\1\0\2\3\1"sv) + record('\x98', "\x74\0\2\4\4\1"sv)
+                                               + record('\xA0', "\1\0\0\xCB"sv) + record('\x8A', "\xC0\x50\1\0\0"sv));
+    constexpr std::size_t kPage = 16;
+    const auto linked = cb::build::tools::link_c(Bits::Sixteen, {"/NOLOGO", "/CO", "/NOD", "a+start,a.exe,nul,;"}, path);
+    CB_CHECK_EQ(linked.exit_code, 0);
+    const std::string program = cb::fs::read_text(path / "a.exe");
+    CB_CHECK_EQ(program.substr(kPage * number(program, 8, 2), kPage), std::string(kPage, '\0'));
+    CB_CHECK_EQ(times(Information(program).part(kFiles), "\x03" "a.c"), 1);
+    if (!cb::env::flag("CB_NEW_LINKER")) return;
+    // A .com file is loaded as it is: Microsoft's LINK writes a file of its own beside it. (Without the C library and its start.)
+    CB_CHECK_EQ(cb::build::tools::compile_c(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::link_c(Bits::Sixteen, {"/NOLOGO", "/CO", "/TINY", "/NOD", "a+start,b.com,nul,;"}, path).exit_code, 0);
+    CB_CHECK_EQ(cb::build::tools::link_c(Bits::Sixteen, {"/NOLOGO", "/TINY", "/NOD", "a+start,c.com,nul,;"}, path).exit_code, 0);
+    CB_CHECK(cb::fs::read_text(path / "b.com") == cb::fs::read_text(path / "c.com"));
+    CB_CHECK(!stdfs::exists(path / "c.dbg"));
+    const Information beside(cb::fs::read_text(path / "b.dbg"));
+    CB_CHECK_EQ(beside.start, 4u);                                      // (the time)
+    CB_CHECK_EQ(times(beside.part(kFiles), "\x03" "a.c"), 1);
 });
 
 CB_TEST("front_code_view_packing.what_is_not_whole_stays", [] {

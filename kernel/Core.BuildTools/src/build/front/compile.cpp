@@ -68,7 +68,11 @@ private:
         if (has_failed) result_.exit_code = 2;
         if (has_failed || plan.import_list.empty()) result_.out += words;
         if (has_failed && exit_code == 0 && host_.remove) host_.remove(plan.program);
-        if (!has_failed && plan.has_debug_information) pack_debug_information(plan.program);
+        if (!has_failed && plan.has_debug_information) {
+            pack_debug_information(plan.program);
+            // (a .com file has it beside itself)
+            if (plan.is_one_segment) pack_debug_information(std::filesystem::path(plan.program).replace_extension(".dbg").string());
+        }
         if (!has_failed && plan.is_packed && !pack(plan)) {
             if (host_.remove) host_.remove(plan.program);
             failed("LINK : fatal error L4050: file not suitable for /EXEPACK; relink without");

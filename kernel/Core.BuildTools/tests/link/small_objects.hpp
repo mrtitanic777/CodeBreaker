@@ -97,6 +97,23 @@ public:
         r.push_back(0);
         record(0x90, r);
     }
+    // The lines from here on are of another source file.
+    void source(std::string_view name) {
+        Bytes r;
+        linking::put_text(r, name);
+        record(0x80, r);
+    }
+    struct Line {
+        std::uint16_t number = 0, offset = 0;
+    };
+    void lines(int segment, std::initializer_list<Line> all) {
+        Bytes r{0, static_cast<std::uint8_t>(segment)};
+        for (const Line& l : all) {
+            linking::put(r, l.number, 2);
+            linking::put(r, l.offset, 2);
+        }
+        record(0x94, r);
+    }
     void data(int segment, ByteView bytes) {
         Bytes r{static_cast<std::uint8_t>(segment), 0, 0};
         r.insert(r.end(), bytes.begin(), bytes.end());

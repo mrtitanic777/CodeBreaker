@@ -77,7 +77,7 @@ private:
 
     void one(RecordKind kind) {
         switch (kind) {
-        case RecordKind::ModuleBegin: module_.name = name(); break;
+        case RecordKind::ModuleBegin: begin(); break;
         case RecordKind::ModuleEnd: end(); break;
         case RecordKind::Comment: comment(); break;
         case RecordKind::Names:
@@ -115,10 +115,87 @@ private:
             }
             break;
         case RecordKind::Version:
-        case RecordKind::OfOthers:
-        case RecordKind::Lines:
-        case RecordKind::ApartLines: break;
+        case RecordKind::OfOthers: break;
+        case RecordKind::Lines: lines(); break;
+        case RecordKind::ApartLines: lines_apart(); break;
         default: damaged(std::format("a record of the kind {:02X}h", static_cast<unsigned>(kind)));
+        }
+    }
+
+    // Another one in the middle of the module says what file the lines from there on are of.
+    void begin() {
+        source_ = name();
+        if (!has_begun_) module_.name = source_;
+        has_begun_ = true;
+    }
+    void lines() {
+        index();                            // (the group: the segment says it as well)
+        lines_of(segment_place(index()));
+    }
+    void lines_apart() {
+        byte();                             // (whether they go on: they do so by themselves)
+        const auto of = apart_by_name_.find(index());
+        if (of == apart_by_name_.end()) damaged("lines of what is not there");
+        lines_of(of->second);
+    }
+    void lines_of(std::size_t segment) {
+        std::vector<LineRun>& runs = module_.line_runs;
+        while (!at_end()) {
+            const auto line = static_cast<std::uint16_t>(number(2));
+            const std::uint32_t at = offset();
+            if (at > module_.segments[segment].size) damaged("a line behind the end of its segment");
+            if (runs.empty() || runs.back().segment != segment || runs.back().file != source_) runs.push_back({.file = source_, .segment = segment, .end = 0, .lines = {}});
+            runs.back().lines.push_back({at, line});
+            runs.back().end = std::max(runs.back().end, at + 1);
+        }
+    }
+
+    // Types and symbols stand in segments of their own. Fixups say where the symbols are.
+    void take_debug_parts() {
+        for (ObjectSegment& s : module_.segments) {
+            const bool has_symbols = s.name == "$$SYMBOLS" && s.class_name == "DEBSYM";
+            if (!has_symbols && (s.name != "$$TYPES" || s.class_name != "DEBTYP")) continue;
+            s.is_for_debuggers = true;
+            DebugPart part{.kind = has_symbols ? DebugPart::Kind::Symbols : DebugPart::Kind::Types, .bytes = std::move(s.bytes), .places = {}, .with = std::nullopt};
+            for (const Fixup& f : s.fixups) add_places(f, part);
+            s.bytes.clear();
+            s.fixups.clear();
+            s.size = 0;
+            module_.debug_parts.push_back(std::move(part));
+        }
+    }
+    void add_places(const Fixup& f, DebugPart& part) const {
+        using What = DebugPart::Place::What;
+        DebugPart::Place p{.what = What::Offset, .offset = f.offset, .size = 2, .symbol = {}, .segment = f.target.index, .displacement = f.displacement};
+        if (f.target.kind == Reference::Kind::Group) damaged("a symbol for debuggers that is in a group");
+        if (f.target.kind == Reference::Kind::External) {
+            const ExternalName& to = module_.externals[f.target.index];
+            // (what is the module's own, or stands apart: another module may have that as well, and then this one's is not in the program)
+            const auto local = std::ranges::find_if(module_.publics, [&](const PublicName& n) { return n.segment && n.name == to.name && (n.is_local || module_.segments[*n.segment].apart); });
+            if (local != module_.publics.end()) {
+                p.segment = *local->segment;
+                p.displacement += local->offset;
+            } else {
+                p.symbol = to.name;
+            }
+        }
+        const auto add_one = [&](What what, std::uint32_t at, std::uint8_t size) {
+            p.what = what;
+            p.offset = f.offset + at;
+            p.size = size;
+            part.places.push_back(p);
+        };
+        switch (f.place) {
+        case Fixup::Place::Offset16: return add_one(What::Offset, 0, 2);
+        case Fixup::Place::Offset32: return add_one(What::Offset, 0, 4);
+        case Fixup::Place::Selector: return add_one(What::Section, 0, 2);
+        case Fixup::Place::Far16:
+            add_one(What::Offset, 0, 2);
+            return add_one(What::Section, 2, 2);
+        case Fixup::Place::Far32:
+            add_one(What::Offset, 0, 4);
+            return add_one(What::Section, 4, 2);
+        default: damaged("a fixup's kind in what is for debuggers");
         }
     }
 
@@ -429,6 +506,7 @@ private:
         for (const auto& [apart, base] : apart_in_)
             for (ObjectGroup& g : module_.groups)
                 if (std::ranges::find(g.segments, base) != g.segments.end()) g.segments.push_back(apart);
+        take_debug_parts();
         if ((byte() & 0x40) == 0) return;
         Fixup f;
         target_of(f);
@@ -437,6 +515,8 @@ private:
 
     ByteView bytes_, record_;
     std::size_t next_ = 0;
+    std::string source_;                    // the file that the lines are of
+    bool has_begun_ = false;
     bool is_32_ = false, ended_ = false;
     ObjectModule module_;
     std::vector<std::string> names_;
