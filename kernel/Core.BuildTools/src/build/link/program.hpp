@@ -1,6 +1,7 @@
 // The modules of a link put together: which module has each name, and where every segment stands.
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -29,6 +30,7 @@ struct Symbol {
     std::vector<std::size_t> users;                     // the modules that ask for it, each once
     bool is_wanted = false;                             // the directives ask for it: the start, an export
     bool may_be_common = false;                         // a module has it as a variable that any may define
+    bool can_wait = false;                              // it is looked for in the libraries when nothing else is missing
     bool has_stand_in = false;                          // a module says what to take when nothing defines it
 
     bool is_missing() const { return !place && import == nullptr; }
@@ -54,6 +56,7 @@ struct CombinedSegment {
 struct LoadedSegment {
     std::vector<std::size_t> combined;
     std::uint32_t size = 0, stored = 0;
+    std::uint32_t stack = 0;                            // so much of `size` is the stack, whose room the loader of Windows makes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
 };
@@ -102,6 +105,7 @@ private:
     void take_libraries_of(std::size_t module, Libraries& libraries);
     bool take_once(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
+    void sort_library_modules();
     void take_stand_ins();
     void leave_out_unused();
     void make_commons();
@@ -114,6 +118,12 @@ private:
     Say say_;
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
+    struct Taken {
+        std::size_t round = 0, library = 0, number = 0;                         // (the number in the library)
+        auto operator<=>(const Taken&) const = default;
+    };
+    std::vector<Taken> taken_from_;                     // of the modules behind those given
+    std::size_t round_ = 0;
     std::map<std::string, std::string> aliases_;        // by key(): the other name
     std::vector<std::unique_ptr<Symbol>> local_;
     std::vector<std::vector<Symbol*>> externals_;       // by module

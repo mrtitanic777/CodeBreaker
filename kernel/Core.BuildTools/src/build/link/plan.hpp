@@ -25,6 +25,7 @@ struct SegmentTraits {
         };
         one(is_preloaded, other.is_preloaded);
         one(is_moveable, other.is_moveable);
+        if (other.is_moveable == false) is_discardable.reset();     // (what stays at its place is not thrown away either)
         one(is_discardable, other.is_discardable);
         one(is_shared, other.is_shared);
         one(is_read_only, other.is_read_only);

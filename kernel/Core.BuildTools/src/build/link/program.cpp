@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <numeric>
 #include <utility>
 
 #include "build/link/fault.hpp"
+#include "build/link/table_of_link.hpp"
 
 namespace cb::build::linking {
 namespace {
@@ -43,6 +45,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve(libraries);
+    if (plan_.is_like_link) sort_library_modules();
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
@@ -99,6 +102,7 @@ void Program::define(const Alias& alias) {
     if (at == symbols_.end()) return;
     Symbol& from = at->second;
     Symbol& to = asked(alias.target);
+    to.can_wait = plan_.is_like_link && to.is_missing() && to.users.empty() && !to.is_wanted;
     for (const std::size_t m : from.users)
         if (std::ranges::find(to.users, m) == to.users.end()) to.users.push_back(m);
     from.users.clear();
@@ -123,12 +127,21 @@ Symbol& Program::asked(const std::string& name) {
 void Program::ask(std::size_t m) {
     const ObjectModule& module = modules_[m];
     externals_.resize(std::max(externals_.size(), m + 1));
+    const auto tie = [&](const PublicName& p) {
+        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset}, .import = nullptr, .users = {m}}));
+        externals_[m].push_back(local_.back().get());
+    };
     for (const ExternalName& e : module.externals) {
         if (e.is_local) {
             const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name; });
             if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("{} is an undefined reference", e.name));
-            local_.push_back(std::make_unique<Symbol>(Symbol{.name = e.name, .place = Symbol::Place{m, own->segment, own->offset}, .import = nullptr, .users = {m}}));
-            externals_[m].push_back(local_.back().get());
+            tie(*own);
+            continue;
+        }
+        // (a function of the module's own that stands apart: the module may name it as if it were anybody's)
+        const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name && p.segment && module.segments[*p.segment].apart; });
+        if (own != module.publics.end()) {
+            tie(*own);
             continue;
         }
         Symbol& s = asked(e.name);
@@ -158,12 +171,13 @@ bool Program::take_once(std::size_t library, Libraries& libraries) {
     for (std::size_t from = 0;;) {
         std::optional<std::size_t> next;
         for (const auto& [key, s] : symbols_) {
-            if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
+            if (!s.is_missing() || s.may_be_common || s.can_wait || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
             const auto at = libraries.all()[library].find(s.name);
             if (at && *at >= from && (!next || *at < *next)) next = at;
         }
         if (!next) return has_taken;
         bring(libraries.all()[library].module(*next), libraries);
+        taken_from_.push_back({round_, library, *next});
         has_taken = true;
         from = *next + 1;
     }
@@ -176,7 +190,38 @@ void Program::resolve(Libraries& libraries) {
         has_taken = false;
         for (std::size_t i = 0; i < libraries.all().size(); ++i)
             while (take_once(i, libraries)) has_taken = true;
+        // (the other name of an alias is looked for when nothing else is missing any more: LINK does it so, and the order of the modules shows it)
+        for (auto& [key, s] : symbols_) has_taken |= std::exchange(s.can_wait, false);
+        ++round_;
     }
+}
+
+// LINK has the modules of a library in the order of the library, whichever was asked for first.
+void Program::sort_library_modules() {
+    const std::size_t given = modules_.size() - taken_from_.size();
+    std::vector<std::size_t> order(modules_.size());                    // which module is to stand at each place
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::sort(order.begin() + static_cast<std::ptrdiff_t>(given), order.end(), {}, [&](std::size_t m) { return taken_from_[m - given]; });
+    std::vector<std::size_t> now(order.size());
+    std::vector<ObjectModule> modules;
+    std::vector<std::vector<Symbol*>> externals;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        now[order[i]] = i;
+        modules.push_back(std::move(modules_[order[i]]));
+        externals.push_back(std::move(externals_[order[i]]));
+    }
+    modules_ = std::move(modules);
+    externals_ = std::move(externals);
+    const auto move = [&](Symbol& s) {
+        if (s.place) s.place->module = now[s.place->module];
+        for (std::size_t& m : s.users) m = now[m];
+        std::ranges::sort(s.users);
+    };
+    for (auto& [key, s] : symbols_) move(s);
+    for (const auto& s : local_) move(*s);
+    std::set<std::pair<std::size_t, std::size_t>> left_out;
+    for (const auto& [m, segment] : left_out_) left_out.emplace(now[m], segment);
+    left_out_ = std::move(left_out);
 }
 
 // Names that nothing defines, but for which a module said what is to be taken then.
@@ -222,17 +267,26 @@ void Program::make_commons() {
             at->second.is_far |= name.is_far_common;
         }
     if (all.empty()) return;
+    const bool is_like_link = plan_.is_like_link;
+    if (is_like_link) std::ranges::stable_sort(all, {}, [](const auto& c) { return place_in_table_of_link(c.first->name); });
+    // (x86link gives each its own four bytes, LINK what an even size needs)
+    const auto next_place = [&](std::uint32_t used, std::uint32_t size) { return up_to(used, !is_like_link ? 4 : size % 2 == 0 ? 2 : 1); };
+    constexpr std::uint32_t kMost = 0x10000;
     commons_ = modules_.size();
     ObjectModule own;
-    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = 4};
+    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u};
     for (auto& [symbol, common] : all) {
         if (common.is_far) {
-            own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private, .size = common.size});
-            symbol->place = Symbol::Place{modules_.size(), own.segments.size() - 1, 0};
+            const bool fits = is_like_link && !own.segments.empty() && next_place(own.segments.back().size, common.size) + common.size <= kMost;
+            if (!fits) own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private});
+            ObjectSegment& s = own.segments.back();
+            const std::uint32_t at = next_place(s.size, common.size);
+            symbol->place = Symbol::Place{*commons_, own.segments.size() - 1, at};
+            s.size = at + common.size;
             continue;
         }
-        near_data.size = up_to(near_data.size, near_data.alignment);
-        symbol->place = Symbol::Place{modules_.size(), std::nullopt, near_data.size};
+        near_data.size = next_place(near_data.size, common.size);
+        symbol->place = Symbol::Place{*commons_, std::nullopt, near_data.size};
         near_data.size += common.size;
     }
     if (near_data.size != 0) {
@@ -259,11 +313,20 @@ void Program::combine(std::size_t m, std::size_t i) {
     const ObjectSegment& s = module.segments[i];
     const auto group = std::ranges::find_if(module.groups, [&](const ObjectGroup& g) { return std::ranges::find(g.segments, i) != g.segments.end(); });
     const std::string in = group == module.groups.end() ? std::string() : group->name;
+    // (LINK has segments of its own for far functions that stand apart, each filled before the next)
+    std::string name = s.name;
+    constexpr std::uint32_t kMost = 0x10000;
+    if (plan_.is_like_link && s.apart && s.apart->room == Apart::Room::FarCode)
+        for (int n = 1;; ++n) {
+            name = std::format("COMDAT_SEG{}", n);
+            const auto mine = std::ranges::find(segments_, name, &CombinedSegment::name);
+            if (mine == segments_.end() || up_to(mine->size, s.alignment) + s.size <= kMost) break;
+        }
     auto at = s.joining == ObjectSegment::Joining::Private
                   ? segments_.end()
-                  : std::ranges::find_if(segments_, [&](const CombinedSegment& c) { return c.name == s.name && c.class_name == s.class_name && c.is_32 == s.is_32 && (c.group == in || in.empty() || c.group.empty()); });
+                  : std::ranges::find_if(segments_, [&](const CombinedSegment& c) { return c.name == name && c.class_name == s.class_name && c.is_32 == s.is_32 && (c.group == in || in.empty() || c.group.empty()); });
     if (at == segments_.end()) {
-        segments_.push_back({.name = s.name, .class_name = s.class_name, .group = in, .is_code = is_code(s.class_name), .is_32 = s.is_32});
+        segments_.push_back({.name = name, .class_name = s.class_name, .group = in, .is_code = is_code(s.class_name), .is_32 = s.is_32});
         at = segments_.end() - 1;
     }
     if (at->group.empty()) at->group = in;
@@ -277,8 +340,9 @@ void Program::combine(std::size_t m, std::size_t i) {
 
 // The order that was asked for. For the rest, classes stand in the order in which the modules have them.
 void Program::put_in_order() {
+    const bool has_dos_order = plan_.has_dos_order || (plan_.is_like_link && !plan_.order.empty()) || std::ranges::any_of(modules_, &ObjectModule::wants_dos_order);
     const auto dos_order = [&](const CombinedSegment& s) {
-        if (!plan_.has_dos_order) return 0;
+        if (!has_dos_order) return 0;
         const std::string class_name = upper(s.class_name);
         if (s.group != kDataGroup) return s.is_code ? 0 : 1;
         return class_name == "BEGDATA" ? 2 : class_name == "BSS" ? 4 : class_name == "STACK" ? 5 : 3;
@@ -358,21 +422,22 @@ void Program::load() {
             const LoadedSegment& last = loaded_.back();
             const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(0xFFFF);
             const std::uint32_t together = up_to(last.size, s.alignment) + s.size;
-            goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && (last.size == 0 || together <= limit);
+            const bool may_pack = s.is_code || plan_.packed_data || !plan_.is_like_link;        // (LINK packs data only when it was told to)
+            goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
         }
         if (!goes_along) loaded_.push_back({.combined = {}, .is_code = s.is_code, .is_32 = s.is_32, .traits = s.traits});
         LoadedSegment& l = loaded_.back();
+        if (l.size == 0) l.traits = s.traits;               // (those of the first that is not empty)
         s.loaded = loaded_.size() - 1;
         s.offset = up_to(l.size, s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
-        if (is_stack(s) && is_windows_16) s.size = stack_size_;
+        if (is_stack(s) && is_windows_16) l.stack = s.size = stack_size_;
         l.size = s.offset + s.size;
+        constexpr std::uint32_t kMost = 0x10000;
+        if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
     }
-    // (the loader of Windows makes room for the stack behind the data group)
-    for (LoadedSegment& l : loaded_)
-        if (const CombinedSegment& last = segments_[l.combined.back()]; is_windows_16 && is_stack(last)) l.size = last.offset;
 }
 
 Location Program::location(std::size_t module, std::size_t segment, std::uint32_t offset) const {

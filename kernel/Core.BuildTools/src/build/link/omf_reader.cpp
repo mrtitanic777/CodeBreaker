@@ -15,7 +15,7 @@ enum class RecordKind : std::uint8_t {
     ModuleBegin = 0x80, Comment = 0x88, ModuleEnd = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C,
     Data = 0xA0, RepeatedData = 0xA2, Commons = 0xB0, LocalExternals = 0xB4, LocalPublics = 0xB6, ApartExternals = 0xBC, Apart = 0xC2, ApartLines = 0xC4, Patches = 0xB2, ApartPatches = 0xC8, Aliases = 0xC6, LocalNames = 0xCA, Version = 0xCC, OfOthers = 0xCE,
 };
-enum class CommentKind : std::uint8_t { LibraryOld = 0x81, LibrarySearch = 0x9F, LinkerWords = 0xA0, WeakExternal = 0xA8, DataInCode = 0xFD };
+enum class CommentKind : std::uint8_t { LibraryOld = 0x81, DosOrder = 0x9E, LibrarySearch = 0x9F, LinkerWords = 0xA0, WeakExternal = 0xA8, DataInCode = 0xFD };
 constexpr std::uint8_t kImport = 1, kExport = 2;                                // of the linker's words
 constexpr std::uint8_t kByOrdinal = 0x80, kResident = 0x40, kNoData = 0x20, kParameters = 0x1F;       // of an export
 constexpr std::uint8_t kFarCommon = 0x61;
@@ -367,8 +367,9 @@ private:
             s.fixups.push_back(f);
         };
         if (copies_.empty()) return keep(data_at_ + f.offset);
+        const std::uint32_t in_record = f.offset;
         for (const auto& [from, to] : copies_)
-            if (from == f.offset) keep(data_at_ + to);
+            if (from == in_record) keep(data_at_ + to);
     }
 
     void comment() {
@@ -377,6 +378,7 @@ private:
         switch (kind) {
         case CommentKind::LibraryOld:
         case CommentKind::LibrarySearch: module_.libraries.emplace_back(as_text(record_.subspan(next_))); break;
+        case CommentKind::DosOrder: module_.wants_dos_order = true; break;
         case CommentKind::LinkerWords: words(); break;
         case CommentKind::WeakExternal:
             while (!at_end()) {

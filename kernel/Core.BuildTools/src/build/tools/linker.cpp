@@ -12,6 +12,8 @@ void end_link();       // (directives/state.cpp: its header needs wlink's own)
 void abandon_link();
 }
 #include "build/x86link/link/run_state.hpp"
+#include "build/link/linker.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 
@@ -29,7 +31,9 @@ const owide::Tool& tool() {
 }  // namespace
 
 Run link(const std::vector<std::string>& args, const stdfs::path& folder, const Environment& environment) {
-    Environment env = environment;
+    // (the linker of our own, build/link: not yet the usual one)
+    if (env::flag("CB_NEW_LINKER")) return linking::link(args, folder);
+    Environment variables = environment;
     // wlink.exe reads its system definitions from wlink.lnk beside itself (found through PATH: cmdline.c, FindPath); in
     // this program that file is OpenWatcom's, <WATCOM>/binnt64/wlink.lnk, named through WLINK_LNK unless the run names one
     if (!owide::environment_value(environment, "WLINK_LNK")) {
@@ -38,7 +42,7 @@ Run link(const std::vector<std::string>& args, const stdfs::path& folder, const 
                 const stdfs::path lnk = fs::from_text(*watcom) / bin / "wlink.lnk";
                 std::error_code ec;
                 if (stdfs::is_regular_file(lnk, ec)) {
-                    env["WLINK_LNK"] = fs::to_text(lnk);
+                    variables["WLINK_LNK"] = fs::to_text(lnk);
                     break;
                 }
             }
@@ -53,7 +57,7 @@ Run link(const std::vector<std::string>& args, const stdfs::path& folder, const 
         cb_wlink::RunState::end_run();
     };
     try {
-        Run done = owide::run(tool(), command, folder, env);
+        Run done = owide::run(tool(), command, folder, variables);
         end();
         return done;
     } catch (...) {   // (a crash is none of these: abandon_link)

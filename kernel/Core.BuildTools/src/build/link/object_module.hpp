@@ -124,6 +124,7 @@ struct ObjectModule {
     std::vector<Alias> aliases;
     std::vector<std::string> libraries;     // it asks for
     std::optional<StartAddress> start;
+    bool wants_dos_order = false;           // code, then data, then the data group with BSS and STACK at its end
 
     // As messages and the map name it: a.obj(a.obj), c.lib(a.c)
     std::string called() const { return file + "(" + (is_member ? name : file) + ")"; }

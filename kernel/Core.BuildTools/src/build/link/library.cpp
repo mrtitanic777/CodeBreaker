@@ -54,7 +54,9 @@ std::optional<std::size_t> Library::find(const std::string& symbol) const {
 
 ObjectModule Library::module(std::size_t number) const {
     const Extent& e = modules_.at(number);
-    return read_omf(ByteView(file_).subspan(e.begin, e.end - e.begin), name_);
+    ObjectModule m = read_omf(ByteView(file_).subspan(e.begin, e.end - e.begin), name_);
+    m.is_member = true;
+    return m;
 }
 
 bool Libraries::add(const std::string& name) {

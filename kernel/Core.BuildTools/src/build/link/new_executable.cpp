@@ -14,12 +14,13 @@
 #include "build/link/fault.hpp"
 #include "build/link/output.hpp"
 #include "build/link/resource_table.hpp"
+#include "build/link/table_of_link.hpp"
 
 namespace cb::build::linking {
 namespace {
 
 constexpr std::size_t kHeaderSize = 0x40, kSegmentSize = 8, kNewHeader = 0x3C;
-constexpr std::uint8_t kMajor = 5, kMinor = 1;              // the linker's version in the header
+constexpr std::uint8_t kMajor = 5, kMinor = 1, kMinorOfLink = 60;       // the linker's version in the header
 
 namespace header_flags {
 constexpr std::uint16_t kSingleData = 0x1, kMultipleData = 0x2, kStartsEach = 0x4, kProtectedMode = 0x8, kUsesWindows = 0x300, kLibrary = 0x8000;
@@ -31,6 +32,11 @@ namespace entry_flags {
 constexpr std::uint8_t kExported = 1, kSharedData = 2;
 constexpr std::uint8_t kMoveable = 0xFF;                    // the kind of a bundle, and the segment of a relocation that goes through an entry
 constexpr std::uint16_t kInterrupt = 0x3FCD;                // `int 3Fh` stands in the entry of a moveable segment
+}
+
+std::string capitals(std::string s) {
+    std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return s;
 }
 
 constexpr std::size_t up_to_even(std::size_t v) { return v + (v & 1); }
@@ -152,7 +158,7 @@ public:
                 put(out, e->second.at.offset, 2);
             }
         }
-        put(out, 0, 2);
+        put(out, 0, 1);
         return out;
     }
 
@@ -165,12 +171,12 @@ private:
 class ImportNames {
 public:
     // In the order that they are to have.
-    explicit ImportNames(const std::vector<const ImportedName*>& all) {
+    ImportNames(const std::vector<const ImportedName*>& all, bool in_capitals) {
         names_.push_back(0);
         for (const ImportedName* const i : all)
             if (!i->entry.empty()) name(i->entry);
         for (const ImportedName* const i : all)
-            if (modules_.try_emplace(i->module, static_cast<std::uint16_t>(modules_.size() + 1)).second) put(references_, name(i->module), 2);
+            if (modules_.try_emplace(i->module, static_cast<std::uint16_t>(modules_.size() + 1)).second) put(references_, name(in_capitals ? capitals(i->module) : i->module), 2);
     }
     std::uint16_t module(const std::string& name) const { return modules_.at(name); }
     std::uint16_t entry(const std::string& text) const { return known_.at(text); }
@@ -192,7 +198,7 @@ private:
 class Writer {
 public:
     Writer(const Program& program, ByteView stub, ByteView resources)
-        : p_(program), plan_(program.plan()), stub_(stub), is_library_(plan_.format == Format::WindowsLibrary), imports_(all_imports(program)) {
+        : p_(program), plan_(program.plan()), stub_(stub), is_library_(plan_.format == Format::WindowsLibrary), imports_(all_imports(program), plan_.is_like_link) {
         for (const std::uint32_t unit : {plan_.alignment, plan_.resource_alignment})
             if (unit != 0 && !std::has_single_bit(unit)) throw Fault(fault::kUnknownDirective, "the alignment is not a power of two");
         if (!resources.empty()) resources_ = ResourceTable(resources);
@@ -200,6 +206,12 @@ public:
 
     Bytes run() {
         find_automatic_data();
+        if (automatic_) {
+            // (the loader makes the heap in the segment as well)
+            constexpr std::uint32_t kMost = 0xFFFD;
+            const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size;
+            if (all > kMost) throw Fault(fault::kTooMuchData, std::format("default data segment exceeds maximum size by {} bytes", all - kMost));
+        }
         fill_segments();
         relocations_.resize(p_.loaded().size());
         make_exports();
@@ -251,14 +263,17 @@ private:
     };
     void make_exports() {
         std::vector<PlannedExport> all = plan_.exports;
+        const bool is_as_link = plan_.has_upper_case_exports;
         for (const ObjectModule& m : p_.modules())
-            for (const ExportedName& e : m.exports) {
-                const auto said = std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || p.internal == e.internal; });
+            for (ExportedName e : m.exports) {
+                if (is_as_link) e.name = capitals(std::move(e.name));
+                const auto said = std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || (p.internal == e.internal && !is_as_link); });
                 if (said != all.end()) continue;
                 PlannedExport more;
                 static_cast<ExportedName&>(more) = e;
                 all.push_back(std::move(more));
             }
+        if (is_as_link) sort_as_link(all);
         for (const bool with_ordinal : {true, false})
             for (const PlannedExport& e : all) {
                 if (e.ordinal.has_value() != with_ordinal) continue;
@@ -277,7 +292,13 @@ private:
                 else ordinal = entries_.add(entry);
                 if (!e.is_entry_only) exports_.push_back({e, ordinal});
             }
-        std::ranges::stable_sort(exports_, {}, &Export::ordinal);
+        if (!is_as_link) std::ranges::stable_sort(exports_, {}, &Export::ordinal);
+        else std::ranges::stable_sort(exports_, {}, [&](const Export& x) { return std::ranges::find(all, x.what.name, &PlannedExport::name) - all.begin(); });
+    }
+    // LINK numbers and writes the exports in the order of its table of names. Of two in one place the later one comes first.
+    static void sort_as_link(std::vector<PlannedExport>& all) {
+        std::ranges::reverse(all);
+        std::ranges::stable_sort(all, {}, [](const PlannedExport& e) { return place_in_table_of_link(e.name); });
     }
 
     static Source source_of(Fixup::Place place) {
@@ -314,9 +335,11 @@ private:
                 break;
             }
             if (const std::uint16_t code = floating_point_code(s.name); code != 0 && f.place == Fixup::Place::Offset16) {
+                if (plan_.is_like_link && s.name[1] == 'J') return;            // (LINK marks an instruction once, where it begins)
                 relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kFloatingPoint | relocation_kind::kAdditive, code, 0});
                 return;
             }
+            if (plan_.is_like_link && f.place == Fixup::Place::Far16) return;           // (LINK leaves a far pointer to a number at 0)
             return add(at, f.place, s.place->offset + f.displacement);
         }
         }
@@ -375,9 +398,10 @@ private:
     void far(const Location& at, const Location& target) {
         const auto segment = static_cast<std::uint16_t>(target.loaded + 1);
         RelocationList& all = relocations_[at.loaded];
-        if (written(at, Fixup::Place::Far16) != 0)
+        const bool has_more = written(at, Fixup::Place::Far16) != 0;
+        if (has_more && !plan_.is_like_link)
             return all.add(at.offset, {Source::Far16, relocation_kind::kInternal | relocation_kind::kAdditive, segment, static_cast<std::uint16_t>(target.offset)});
-        if (plan_.fixes_selectors_only) {
+        if (plan_.fixes_selectors_only || has_more) {
             add(at, Fixup::Place::Offset16, target.offset);
             return all.add(at.offset + 2, {Source::Selector, relocation_kind::kInternal, segment, 0});
         }
@@ -464,6 +488,7 @@ private:
         const std::uint32_t entries_at = here();
         std::size_t moveable = 0;
         append(out, entries_.write([&](std::size_t i) { return is_moveable(i); }, moveable));
+        if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; x86link writes two)
         const std::uint32_t entries_size = here() - entries_at;
 
         const std::size_t others_at = out.size();
@@ -480,8 +505,14 @@ private:
             Bytes bytes = bytes_[i];
             const Bytes relocations = relocations_[i].empty() ? Bytes() : relocations_[i].finish(bytes);
             bytes.resize(l.stored);
-            if (bytes.size() % 2 != 0) bytes.push_back(0);
-            const std::size_t least = up_to_even(std::max<std::size_t>(l.size, bytes.size()));
+            std::size_t least = std::max<std::size_t>(l.size - l.stack, bytes.size());
+            if (plan_.is_like_link) {                       // (LINK rounds nothing, and leaves zeros at the end to the loader)
+                const auto last = std::find_if(bytes.rbegin(), bytes.rend(), [](std::uint8_t b) { return b != 0; });
+                bytes.erase(last.base(), bytes.end());
+            } else {
+                if (bytes.size() % 2 != 0) bytes.push_back(0);
+                least = up_to_even(least);
+            }
             if (at / unit > 0xFFFF) return std::nullopt;
             put_at(out, record, bytes.empty() ? 0 : static_cast<std::uint32_t>(at / unit), 2);
             put_at(out, record + 2, static_cast<std::uint32_t>(bytes.size()), 2);
@@ -508,7 +539,7 @@ private:
         Bytes h;
         append(h, as_bytes("NE"));
         put(h, kMajor, 1);
-        put(h, kMinor, 1);
+        put(h, plan_.is_like_link ? kMinorOfLink : kMinor, 1);
         put(h, t.entries, 2);
         put(h, t.entries_size, 2);
         put(h, 0, 4);                       // (no check sum)

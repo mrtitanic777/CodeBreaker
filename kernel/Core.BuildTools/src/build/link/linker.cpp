@@ -18,6 +18,7 @@
 #include "build/link/omf_reader.hpp"
 #include "build/link/output.hpp"
 #include "build/link/program.hpp"
+#include "build/tool_files.hpp"
 #include "core/fs.hpp"
 
 namespace cb::build::linking {
@@ -116,6 +117,7 @@ private:
     }
     std::optional<Bytes> read(const std::string& name) const {
         const stdfs::path path = folder_ / fs::from_text(name);
+        if (const std::string_view* const given = tool_files::find(fs::to_text(path))) return to_bytes(*given);
         std::error_code error;
         if (!stdfs::is_regular_file(path, error)) return std::nullopt;
         return fs::read_file(path);
