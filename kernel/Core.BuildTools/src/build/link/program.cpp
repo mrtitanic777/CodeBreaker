@@ -316,6 +316,12 @@ void Program::take_stand_ins() {
 void Program::leave_out_unused() {
     for (const auto& [key, s] : symbols_)
         if (s.place && s.place->segment && modules_[s.place->module].segments[*s.place->segment].apart && s.users.empty() && !s.is_wanted) left_out_.emplace(s.place->module, *s.place->segment);
+    for (std::size_t m = 0; m < modules_.size(); ++m)
+        for (const PublicName& p : modules_[m].publics) {
+            if (!p.is_local || !p.segment || !modules_[m].segments[*p.segment].apart) continue;
+            const bool is_named = std::ranges::any_of(externals_[m], [&](const Symbol* s) { return s->place && s->place->module == m && s->place->segment == p.segment; });
+            if (!is_named) left_out_.emplace(m, *p.segment);
+        }
 }
 
 std::vector<const Symbol*> Program::undefined() const {
@@ -353,12 +359,13 @@ void Program::make_commons() {
     const auto next_place = [&](std::uint32_t used, std::uint32_t size) { return up_to(used, !is_like_link ? 4 : size % 2 == 0 ? 2 : 1); };
     constexpr std::uint32_t kMost = 0x10000;
     commons_ = modules_.size();
+    const bool is_32 = std::ranges::any_of(modules_, [](const ObjectModule& m) { return std::ranges::any_of(m.segments, &ObjectSegment::is_32); });
     ObjectModule own;
-    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u};
+    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u, .is_32 = is_32};
     for (auto& [symbol, common] : all) {
         if (common.is_far) {
             const bool fits = is_like_link && !own.segments.empty() && next_place(own.segments.back().size, common.size) + common.size <= kMost;
-            if (!fits) own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private});
+            if (!fits) own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private, .is_32 = is_32});
             ObjectSegment& s = own.segments.back();
             const std::uint32_t at = next_place(s.size, common.size);
             symbol->place = Symbol::Place{*commons_, own.segments.size() - 1, at};
@@ -414,15 +421,18 @@ void Program::combine(std::size_t m, std::size_t i) {
     const ObjectSegment& s = module.segments[i];
     const auto group = std::ranges::find_if(module.groups, [&](const ObjectGroup& g) { return std::ranges::find(g.segments, i) != g.segments.end(); });
     const std::string in = group == module.groups.end() ? std::string() : group->name;
-    // (LINK has segments of its own for far functions that stand apart, each filled before the next)
+    // (LINK has segments of its own for far functions and far data that stand apart, each filled before the next)
     std::string name = s.name;
-    constexpr std::uint32_t kMost = 0x10000;
-    if (plan_.is_like_link && s.apart && s.apart->room == Apart::Room::FarCode)
-        for (int n = 1;; ++n) {
-            name = std::format("COMDAT_SEG{}", n);
-            const auto mine = std::ranges::find(segments_, name, &CombinedSegment::name);
-            if (mine == segments_.end() || up_to(mine->size, s.alignment) + s.size <= kMost) break;
-        }
+    std::uint32_t alignment = s.alignment;
+    constexpr std::uint32_t kMost = 0x10000, kParagraph = 16;
+    if (s.apart && s.apart->room != Apart::Room::InSegment) {
+        if (!s.is_32) alignment = std::max(alignment, kParagraph);
+        constexpr std::string_view kName = "COMDAT_SEG";
+        const auto is_ours = [&](const CombinedSegment& c) { return c.name.starts_with(kName); };
+        const auto last = std::ranges::find_if(segments_.rbegin(), segments_.rend(), [&](const CombinedSegment& c) { return is_ours(c) && c.class_name == s.class_name && c.is_32 == s.is_32; });
+        const bool fits = last != segments_.rend() && (s.is_32 || up_to(last->size, s.alignment) + s.size <= kMost);
+        name = fits ? last->name : std::format("{}{}", kName, std::ranges::count_if(segments_, is_ours) + 1);
+    }
     auto at = s.joining == ObjectSegment::Joining::Private
                   ? segments_.end()
                   : std::ranges::find_if(segments_, [&](const CombinedSegment& c) { return c.name == name && c.class_name == s.class_name && c.is_32 == s.is_32 && (c.group == in || in.empty() || c.group.empty()); });
@@ -434,7 +444,7 @@ void Program::combine(std::size_t m, std::size_t i) {
     const std::uint32_t offset = s.joining == ObjectSegment::Joining::Common ? 0 : up_to(at->size, s.alignment);
     placed_[m][i] = Placed{static_cast<std::size_t>(at - segments_.begin()), at->parts.size()};
     at->parts.push_back({m, i, offset});
-    at->alignment = std::max(at->alignment, s.alignment);
+    at->alignment = std::max(at->alignment, alignment);
     if (s.size != 0 || plan_.is_like_link) at->size = std::max(at->size, offset + s.size);
     if (!s.bytes.empty()) at->stored = std::max(at->stored, offset + static_cast<std::uint32_t>(s.bytes.size()));
 }

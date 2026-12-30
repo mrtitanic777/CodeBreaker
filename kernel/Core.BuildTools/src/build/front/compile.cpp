@@ -81,7 +81,7 @@ private:
     void write_exports(const LinkPlan& plan, std::string_view list) {
         DllExports dll = plan.exports;
         dll.all = listed_exports(list);
-        if (dll.all.empty()) return;
+        if (dll.all.empty() && !plan.has_definitions) return;
         constexpr int kSecond = 1000;       // (Visual C++ 4.0)
         say("   Creating library " + plan.import_library + " and object " + plan.exports_file + " ...");
         write(plan.import_library, command_.target.version < kSecond ? import_library_of(dll, plan.has_debug_information) : import_library_of_4(dll));
