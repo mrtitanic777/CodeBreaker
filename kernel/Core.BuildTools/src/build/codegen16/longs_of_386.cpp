@@ -241,6 +241,8 @@ private:
 
     // Everything so far with 32 bits. `high`: the register that is given the high half again, after the last step.
     void write_wide(Reg high) {
+        // (with no step since it was written, nothing here gives the high half again: it stays as it was kept beside it)
+        if (high != kNoReg && std::ranges::none_of(items_, [](const Item& item) { return item.step.has_value(); })) beside_.clear();
         // (the high half that was kept beside it is not wanted)
         for (; !beside_.empty(); beside_.pop_back()) out_.erase(out_.begin() + static_cast<std::ptrdiff_t>(beside_.back()));
         std::size_t last = items_.size();
