@@ -4,6 +4,7 @@
 
 #include "gpu/gpu.h"
 #include "kernel/kernel.h"
+#include "mods.h"
 #include "settings.h"
 
 #include <atomic>
@@ -350,6 +351,7 @@ GUEST_IMPORT(VdSwap)
         put(v);
     while (dword < 64)
         put(0x80000000);                                        // type-2 NOP
+    mods::Swap(ctx);                                            // the commands typed in the window (mods.h)
 }
 
 // VOID VdSetStudioRGBMode(): applies the user's "reference levels" setting (studio 16-235 or full-range RGB) to the

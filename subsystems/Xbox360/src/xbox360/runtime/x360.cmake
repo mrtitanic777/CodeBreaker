@@ -80,6 +80,21 @@ function(x360_title target library_dir module_info)
         list(APPEND module_mappings "${module_dir}/ppc/ppc_func_mapping.cpp")
     endforeach()
 
+    # the project's own additions (mods/*.cpp beside src/, src/mods.h): objects, not a library, so that all of them are linked and a
+    # title's function that one defines takes the place of the title's own
+    get_filename_component(mods_dir "${library_dir}/../../mods" ABSOLUTE)
+    file(GLOB mod_sources CONFIGURE_DEPENDS "${mods_dir}/*.cpp")
+    set(mod_objects "")
+    if (mod_sources)
+        add_library(${target}_mods OBJECT ${mod_sources})
+        target_include_directories(${target}_mods PRIVATE "${library_dir}" "${X360_PPC_SHARED}" "${X360_RUNTIME}/src"
+            "${X360_SIMDE}" "${settings_dir}")
+        target_compile_options(${target}_mods PRIVATE "/FI${X360_PPC_SHARED}/ppc_lookup.h" -fno-strict-aliasing
+            -march=${X360_MARCH} /fp:strict)
+        target_compile_definitions(${target}_mods PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+        set(mod_objects $<TARGET_OBJECTS:${target}_mods>)
+    endif()
+
     # stubs for the imports the runtime does not implement
     file(GLOB_RECURSE kernel_sources CONFIGURE_DEPENDS "${X360_RUNTIME}/src/kernel/*.cpp")
     set(stubs "${CMAKE_CURRENT_BINARY_DIR}/${target}_imports_unimplemented.cpp")
@@ -126,7 +141,7 @@ namespace kernel
         COMMAND "${CMAKE_COMMAND}" --build "${runtime_dir}" --target x360_runtime
         BYPRODUCTS "${runtime_lib}"
         COMMENT "The shared Xbox 360 runtime (${runtime_dir})" USES_TERMINAL)
-    add_executable(${target} "${stubs}" "${linked}")
+    add_executable(${target} "${stubs}" "${linked}" ${mod_objects})
     add_dependencies(${target} ${target}_runtime)
     target_include_directories(${target} PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"
         "${X360_SIMDE}")
@@ -174,7 +189,7 @@ namespace kernel
     # The same title as a module of a dashboard's process (src/title_module.cpp X360RunTitle): one
     # console, the title under the dashboard's system. <target>.title.dll beside <target>.exe; the dashboard's game.ini names
     # it ("module").
-    add_library(${target}_module SHARED "${stubs}" "${linked}")
+    add_library(${target}_module SHARED "${stubs}" "${linked}" ${mod_objects})
     set_target_properties(${target}_module PROPERTIES OUTPUT_NAME "${target}.title")
     add_dependencies(${target}_module ${target}_runtime)
     target_include_directories(${target}_module PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"

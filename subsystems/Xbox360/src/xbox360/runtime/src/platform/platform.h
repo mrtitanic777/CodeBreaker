@@ -224,6 +224,7 @@ namespace platform
             int key = 0;
             bool down = false, repeat = false;
             bool alt = false;    // Alt was held
+            bool leftOfOne = false; // the key left of 1, whatever the keyboard layout calls it
             bool system = false; // a key the system sees with Alt (Windows' WM_SYSKEY*): unhandled ones reach it
             char16_t character = 0;
             int button = 0;

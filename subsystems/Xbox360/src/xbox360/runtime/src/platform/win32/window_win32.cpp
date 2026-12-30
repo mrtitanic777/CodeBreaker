@@ -91,6 +91,7 @@ namespace platform::window
                 e.repeat = (lParam & (1 << 30)) != 0 && e.down;
                 e.alt = (lParam & (1 << 29)) != 0;
                 e.key = int(wParam);
+                e.leftOfOne = ((lParam >> 16) & 0x1FF) == 0x29;
                 if (e.key == VK_SHIFT)
                     e.key = int(MapVirtualKeyW(UINT(lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX));
                 else if (e.key == VK_CONTROL)

@@ -11,6 +11,7 @@
 #include "gpu/gpu.h"
 #include "gpu/presenter.h"
 #include "gpu/renderer.h"
+#include "gpu/shader_cache.h"
 #include "gpu/shader_tests.h"
 #include "input.h"
 #include "kernel/kernel.h"
@@ -215,6 +216,20 @@ int RunTitleHost(const std::filesystem::path& folder)
         const char* frames = std::getenv("CB_REPLAY_FRAMES");
         gpu::ReplayTrace(trace, frames ? std::strtoull(frames, nullptr, 10) : 0);
         platform::EndProcess(0);
+    }
+    // The pixel shaders the title carries, compiled before they are drawn with (gpu/shader_cache.h). CB_BUILD_SHADERS=1, or a file or
+    // folder: that, for all of its files, instead of running the title; the exit code is the number that failed.
+    {
+        const uint8_t* image = guest::g_memory.Translate(title.imageBase);
+        const char* build = std::getenv("CB_BUILD_SHADERS");
+        if (build && *build && std::string(build) != "0")
+        {
+            const int failures = gpu::BuildShaders(image, title.imageSize, std::string(build) == "1" ? folder : std::filesystem::path(build));
+            logging::PauseIfOwnConsole();
+            platform::EndProcess(failures);
+        }
+        if (!std::getenv("CB_SHADER_TEST") && !std::getenv("CB_KERNEL_TEST") && !std::getenv("CB_REPLAY_TRACE"))
+            gpu::CompileShadersAhead(image, title.imageSize);
     }
     // CB_SHADER_TEST=1: the GPU's verification instead of the title (gpu/shader_tests.cpp: the shader translator, the
     // output merger and resolves; gpu/renderer.cpp SelfTest: the display gamma and present pass, then the texture untile
