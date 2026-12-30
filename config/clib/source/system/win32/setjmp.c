@@ -1,6 +1,10 @@
 /* _setjmp _setjmp3: a place to come back to */
 #include <setjmp.h>
 
+#ifdef _MSC_VER
+#pragma warning(disable : 4035 4100)     /* the arguments and the result are in the instructions */
+#endif
+
 #undef setjmp
 #define COOKIE 56433230h                /* "VC20": what follows it is there, too */
 

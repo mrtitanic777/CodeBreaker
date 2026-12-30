@@ -2,6 +2,10 @@
 #include <setjmp.h>
 #include "win32.h"
 
+#ifdef _MSC_VER
+#pragma warning(disable : 4035 4100)     /* the arguments and the result are in the instructions */
+#endif
+
 API void SYSTEM RtlUnwind(void *frame, void *place, void *record, void *value);
 
 /* Leaves the functions with a __try that were called since then. */
