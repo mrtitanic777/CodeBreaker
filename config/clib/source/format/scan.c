@@ -89,29 +89,62 @@ static int scan_whole(struct source *s, unsigned base, struct whole *w) {
     return any;
 }
 
-#define MOST_CHARACTERS 350
-/* A number with a point; 0: there is none. */
+#define MOST_DIGITS 350
+#define MOST_EXPONENT 100000000L
+/* A number with a point; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
+   others it only counts whether one is not 0. */
 static int scan_double(struct source *s, double *value) {
-    char text[MOST_CHARACTERS + 1];
+    char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
     const char *end;
-    int c = next_of_value(s), n = 0, any = 0, range;
-#define TAKE() (n < MOST_CHARACTERS ? (void)(text[n++] = (char)c) : (void)0, c = next_of_value(s))
-    if (c == '-' || c == '+') TAKE();
-    for (; _isctype(c, _DIGIT); any = 1) TAKE();
-    if (c == '.') {
-        TAKE();
-        for (; _isctype(c, _DIGIT); any = 1) TAKE();
+    long power = 0, exponent = 0;
+    int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, range, i;
+    if (c == '-' || c == '+') {
+        if (c == '-') text[n++] = '-';
+        c = next_of_value(s);
+    }
+    for (;; c = next_of_value(s)) {
+        if (c == '.' && !behind_point) {
+            behind_point = 1;
+            continue;
+        }
+        if (!_isctype(c, _DIGIT)) break;
+        any = 1;
+        if (digits == MOST_DIGITS) {
+            has_more |= c != '0';
+            power += !behind_point;
+        } else {
+            if (digits > 0 || c != '0') {
+                text[n++] = (char)c;
+                ++digits;
+            }
+            power -= behind_point;
+        }
     }
     if (any && (c == 'e' || c == 'E')) {
-        TAKE();
-        if (c == '-' || c == '+') TAKE();
-        while (_isctype(c, _DIGIT)) TAKE();
+        c = next_of_value(s);
+        if (c == '-' || c == '+') {
+            is_negative = c == '-';
+            c = next_of_value(s);
+        }
+        for (; _isctype(c, _DIGIT); c = next_of_value(s))
+            if (exponent < MOST_EXPONENT) exponent = exponent * 10 + (c - '0');
     }
-#undef TAKE
     back(s, c);
-    text[n] = 0;
     if (!any) return 0;
     if (_lib_scan_double == 0) _amsg_exit(2);
+    if (digits == 0) text[n++] = '0';
+    if (has_more) {
+        text[n++] = '1';
+        --power;
+    }
+    power += is_negative ? -exponent : exponent;
+    text[n++] = 'e';
+    if (power < 0) {
+        text[n++] = '-';
+        power = -power;
+    }
+    for (i = 10; i-- > 0; power /= 10) text[n + i] = (char)('0' + power % 10);
+    text[n + 10] = 0;
     *value = (*_lib_scan_double)(text, &end, &range);
     return 1;
 }

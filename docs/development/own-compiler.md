@@ -266,7 +266,7 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
 | `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
 | `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
-| `qsort` | the order of equal members is one way | another way; C leaves it open |
+| `qsort` that takes more than some 8 million comparisons | slow: up to each member with each | quick, and equal members stand otherwise; else they stand as with Microsoft's |
 
 ## Resources
 

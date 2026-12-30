@@ -33,6 +33,17 @@ typedef unsigned short wchar_t;
 #define offsetof(type, member) ((size_t)&((type *)0)->member)
 #endif
 
-#include <errno.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#ifdef _LIB_16
+extern int _LIB_NEAR _LIB_CALL errno;
+#else
+int *_LIB_CALL _errno(void);            /* each thread has its own */
+#define errno (*_errno())
+#endif
+#ifdef __cplusplus
+}
+#endif
 
 #endif
