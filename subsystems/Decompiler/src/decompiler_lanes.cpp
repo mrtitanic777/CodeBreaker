@@ -276,7 +276,9 @@ std::vector<cpp_check::Part> lanes_parts(const std::vector<translate::cpp17tree:
     return parts;
 }
 
-NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::filesystem::path& work) {
+constexpr std::string_view kTiers = "cpp_tiers";
+
+NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::filesystem::path& work, base::cache::Cache* cache) {
     namespace native = translate::cpp17tree::native;
     translate::ir::Node* units[] = {unit};
     native::Options options;
@@ -307,10 +309,10 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         std::uint64_t compiler_hash = 1469598103934665603ull;   // (and the compiler that reads it: another Visual Studio or clang judges the same text differently)
         for (const char c : cpp_check::compiler_identity(x86)) compiler_hash = (compiler_hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
         key = std::format("{:016x}-{}-{}-{:08x}-v4", h, out.text.size(), x86 ? "x86" : "x64", static_cast<std::uint32_t>(compiler_hash ^ (compiler_hash >> 32)));
-        const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
-        if (std::filesystem::exists(cached) && !env::get("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
-            const std::string listed = fs::read_text(cached);
-            for (const std::string_view l : text::lines(listed)) {
+        const std::optional<std::string> listed = cache == nullptr || env::get("CB_CPP_CHECK_KEEP") ? std::nullopt   // (a study of the reasons reads the program again)
+                                                                                                    : cache->value<std::string>(kTiers, key);
+        if (listed) {
+            for (const std::string_view l : text::lines(*listed)) {
                 if (l.size() > 2 && l[0] == 'c' && l[1] == ' ') options.as_c.insert(std::string(l.substr(2)));
                 else if (l.size() > 2 && l[0] == 't' && l[1] == ' ') options.as_text.insert(std::string(l.substr(2)));
             }
@@ -331,9 +333,9 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             std::thread other;   // (one side thread, not a pool: the C++ check and the companion check overlap, and the caller joins it)
             const bool side_by_side = !parallel::little_memory();   // (the companion is read at the same time as the C++, where there is memory for two compilers)
             if (!out.c_spans.empty())
-                other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true); });
+                other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true, cache) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true, cache); });
             if (!side_by_side && other.joinable()) other.join();
-            cv = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);
+            cv = parts.empty() ? cpp_check::check(out.text, x86, work, false, cache) : cpp_check::check_parts(out.text, header_lines, parts, x86, work, false, cache);
             if (other.joinable()) other.join();
             result.compiler = cv.compiler;
             if (round == 0)
@@ -402,12 +404,11 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         fs::write_text(fs::from_text(*keep) / "study.cpp", study.text);
         fs::write_text(fs::from_text(*keep) / "study_declined.txt", text::join(study.declined, "\n"));
     }
-    if (!key.empty() && !result.compiler.empty() && !result.unchecked && result.errors == 0) {
+    if (cache != nullptr && !key.empty() && !result.compiler.empty() && !result.unchecked && result.errors == 0) {
         std::string listed;
         for (const std::string& n : options.as_c) listed += "c " + n + "\n";
         for (const std::string& n : options.as_text) listed += "t " + n + "\n";
-        fs::make_dirs(work);
-        fs::write_text(work / ("tiers-" + key + ".txt"), listed);
+        cache->keep(kTiers, key, listed);
     }
     finish(out);
     return result;
@@ -1139,7 +1140,8 @@ namespace {
 // An x64 program's classes declared and its methods written as their members, the whole a .cpp file: through L2 and the C++17 back end when the
 // program is C++ (`as_cpp`), else the class model's own text.
 void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbols::cpp_classes::x64::Classes& classes, bool as_cpp, const Run& r,
-                      const describe::PeDescription& d, const std::filesystem::path& checkout, Arena* arena, const std::filesystem::path& check_scratch) {
+                      const describe::PeDescription& d, const std::filesystem::path& checkout, Arena* arena, const std::filesystem::path& check_scratch,
+                      base::cache::Cache* cache) {
     auto& texts = p.texts;
     auto& order = p.order;
     auto& header = p.header;
@@ -1173,7 +1175,7 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
         const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true, true, nullptr, &slots});
         if (l2.unit != nullptr) {
             {
-                NativeText made = lanes_native_text(l2.unit, false, check_scratch);
+                NativeText made = lanes_native_text(l2.unit, false, check_scratch, cache);
                 p.unchecked = made.unchecked;
                 native_text = std::move(made.text);
                 native_written = made.functions;
@@ -1334,7 +1336,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     c_texts.clear();   // (the unit has its own)
     raw_out.notes.clear();
     {
-        NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
+        NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}), context_.cache);
         p.unchecked = made.unchecked;
         native_text = std::move(made.text);
         native_written = made.functions;
@@ -1444,7 +1446,7 @@ void Decompiler::as_c_x64(AsCParts& p, const std::filesystem::path& module, cons
     library = identified.size();
     // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
     if (as_cpp || !classes.classes.empty())
-        as_c_x64_classes(p, image, classes, as_cpp, r, d, context_.settings.checkout, arena_.get(), scratch_for({"decompiler", stem, "cpp_check"}));
+        as_c_x64_classes(p, image, classes, as_cpp, r, d, context_.settings.checkout, arena_.get(), scratch_for({"decompiler", stem, "cpp_check"}), context_.cache);
 }
 
 // A PowerPC image, as the decompiler gives it.
