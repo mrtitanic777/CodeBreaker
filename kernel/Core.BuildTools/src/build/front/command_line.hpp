@@ -18,6 +18,7 @@ struct CommandLine {
     struct Source {
         std::string path;
         Language language = Language::C;
+        bool is_assembly = false;               // 16 bits: for MASM
     };
     enum class Action : std::uint8_t {
         Compile,
@@ -30,6 +31,12 @@ struct CommandLine {
     struct Piece {
         std::string path;
         std::optional<std::size_t> source;      // its place in `sources`
+    };
+    // What cl 1.52c hands on to MASM (assembly_call.hpp), beside /I, /Zi and /Zd.
+    struct Assembly {
+        std::vector<std::string> definitions;   // /D as it was written
+        std::vector<std::string> arguments;     // /MA
+        std::optional<std::string> listing;     // /Fs; empty or a folder: the source's name
     };
     // What cl hands on to the linker.
     struct Link {
@@ -49,7 +56,9 @@ struct CommandLine {
     Target target;                              // (its language is the source's)
     std::vector<Source> sources;
     bool only_compiles = false;                 // /c
+    bool has_nothing_to_do = false;             // /c, and all files are for the linker
     Link link;
+    Assembly assembly;
     Action action = Action::Compile;
     bool with_lines = true;                     // /EP: without #line
     std::string object;                         // /Fo; ends in \ or /: a folder
@@ -57,6 +66,7 @@ struct CommandLine {
     std::vector<std::string> include_folders;   // /I, then those of INCLUDE
     bool no_standard_folders = false;           // /X
     bool no_predefined = false;                 // /u: none of the compiler's own macros
+    bool names_never_set = false;               // /NV, no switch of Microsoft's: only read, and say which variables nothing gives a value (never_set.hpp)
     std::vector<std::string> definitions;       // /D as `NAME=text`, /U as `!NAME`, in their order
     std::vector<std::string> forced_includes;   // /FI
     int warning_level = 1;

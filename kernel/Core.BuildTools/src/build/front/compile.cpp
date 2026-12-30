@@ -3,12 +3,15 @@
 #include <exception>
 #include <utility>
 
+#include "build/front/assembly_call.hpp"
 #include "build/front/code_view_packing.hpp"
 #include "build/front/inline_expansion.hpp"
 #include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
+#include "build/front/link_exports.hpp"
 #include "build/front/link_words.hpp"
 #include "build/front/returns_twice.hpp"
+#include "build/front/never_set.hpp"
 #include "build/front/uninitialized.hpp"
 
 namespace cb::build::front {
@@ -24,11 +27,15 @@ public:
             if (s.starts_with("Command line error") || (s.starts_with("LINK : ") && s.find("error L") != std::string::npos)) result_.exit_code = 2;
         }
         if (result_.exit_code != 0) return std::move(result_);
+        if (command_.has_nothing_to_do) return std::move(result_);
         if (command_.sources.empty() && !command_.link.is_called_itself && (command_.link.pieces.empty() || command_.only_compiles)) {
             say("Command line error D2003 : missing source filename");
             result_.exit_code = 2;
         }
-        for (const CommandLine::Source& s : command_.sources) one(s);
+        for (const CommandLine::Source& s : command_.sources) {
+            if (s.is_assembly) assemble(s);
+            else one(s);
+        }
         if (result_.exit_code == 0 && !command_.only_compiles && command_.action == CommandLine::Action::Compile) link();
         if (result_.exit_code != 0 && command_.link.is_called_itself && !command_.target.is_16()) result_.exit_code = exit_code_of_link(result_.out);
         return std::move(result_);
@@ -50,11 +57,11 @@ private:
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
         const auto [exit_code, said] = host_.link(plan.directives, plan.files);
-        const std::string words = in_words_of_link(said, plan.program, command_.target.is_16(), plan.import_library);
-        result_.out += words;
+        const std::string words = in_words_of_link(said, {.program = plan.program, .library = plan.import_library, .exports = plan.used_exports, .order = plan.order_file}, command_.target.is_16());
         // (LINK makes nothing without a library that an object asks for)
         const bool has_failed = exit_code != 0 || words.starts_with("LINK : error LNK1104") || words.find("LINK : fatal error L4") != std::string::npos;
         if (has_failed) result_.exit_code = 2;
+        if (has_failed || plan.import_list.empty()) result_.out += words;
         if (has_failed && exit_code == 0 && host_.remove) host_.remove(plan.program);
         if (!has_failed && plan.has_debug_information) pack_debug_information(plan.program);
         if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
@@ -62,8 +69,20 @@ private:
         const std::string list = host_.read(plan.import_list).value_or("");
         if (host_.remove) host_.remove(plan.import_list);
         if (has_failed) return;
-        const std::vector<std::uint8_t> library = import_library(list, command_.target.version);
-        if (!library.empty()) write(plan.import_library, library);
+        write_exports(plan, list);
+        result_.out += words;
+    }
+
+    // What others need to use a DLL, and the .exp file, for a link that is to make it again.
+    void write_exports(const LinkPlan& plan, std::string_view list) {
+        DllExports dll = plan.exports;
+        dll.all = listed_exports(list);
+        if (dll.all.empty()) return;
+        constexpr int kSecond = 1000;       // (Visual C++ 4.0)
+        say("   Creating library " + plan.import_library + " and object " + plan.exports_file + " ...");
+        write(plan.import_library, command_.target.version < kSecond ? import_library_of(dll, plan.has_debug_information) : import_library_of_4(dll));
+        write(plan.exports_file, exports_object_of(dll));
+        if (!plan.differs.empty()) say(plan.differs);
     }
 
     void pack_debug_information(const std::string& program) {
@@ -73,6 +92,13 @@ private:
         const std::string why = pack_code_view(bytes);
         if (why.empty()) write(program, bytes);
         else say("LINK : warning: " + program + " : debug information not packed: " + why);
+    }
+
+    void assemble(const CommandLine::Source& source) {
+        const auto done = host_.assemble ? host_.assemble(masm_arguments(command_, source, host_.standard_folders)) : std::nullopt;
+        if (!done) say("Command line error D2027 : cannot execute 'masm.exe'");
+        else result_.out += done->second;
+        if (!done || done->first != 0) result_.exit_code = 2;
     }
 
     void one(const CommandLine::Source& source) {
@@ -139,6 +165,11 @@ private:
             cpp = host_.cpp(unit, source.path);
         }
         Parser(unit, std::move(tokens), cpp.get()).parse_unit();
+        if (command_.names_never_set) {
+            if (unit.diagnostics.errors() == 0)
+                for (const std::string& name : never_set(unit)) say(source.path + " : never set: " + name);
+            return;
+        }
         if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
         warn_of_uninitialized(unit);
         expand_inline(unit);

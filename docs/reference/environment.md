@@ -34,6 +34,7 @@ Set them the same way in the runs you compare.
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
 | `CB_CONTINUE_UNIMPLEMENTED` | flag | Game runtime: go on after a call that is not implemented instead of stopping *(game runtime)* |
+| `CB_CPP_BEFORE_1998` | flag | Write a C++ program in the C++ that Visual C++ 2 and 4 read (before 1998): (T)x casts, 0, no override |
 | `CB_CPP_CHECK` | flag | Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing) |
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
 | `CB_C_FROM` | text | Module build experiment: a folder of <function>.c files compiled in place of the decompiler's C for those functions |

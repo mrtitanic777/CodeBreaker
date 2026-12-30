@@ -2024,6 +2024,34 @@ void ActionReturnRecovery::buildReturnOutput(ParamActive *active,PcodeOp *retop,
   }
 }
 
+/// A value that is also used for something else, or that a call left there, is not taken for a result by the data-flow alone.
+/// Where callers are known to read a result and none was found, it is what the first storage of a result (EAX) holds at the returns.
+/// \param active is the collection of output trials, all of them checked
+/// \param data is the function being analyzed
+void ActionReturnRecovery::markReadResult(ParamActive *active,Funcdata &data)
+
+{
+  for(int4 i=0;i<active->getNumTrials();++i)
+    if (active->getTrial(i).isActive()) return;
+  int4 best = -1;
+  for(int4 i=0;i<active->getNumTrials();++i) {
+    const ParamTrial &trial(active->getTrial(i));
+    if (trial.getSize() != 4 || trial.getAddress().getSpace()->getType() != IPTR_PROCESSOR) continue;
+    if (best < 0 || trial.getAddress() < active->getTrial(best).getAddress()) best = i;
+  }
+  if (best < 0) return;
+  int4 slot = active->getTrial(best).getSlot();
+  bool isset = false;
+  list<PcodeOp *>::const_iterator iter;
+  for(iter=data.beginOp(CPUI_RETURN);iter!=data.endOp(CPUI_RETURN);++iter) {
+    PcodeOp *op = *iter;
+    if (op->isDead() || op->getHaltType() != 0 || slot >= op->numInput()) continue;
+    if (op->getIn(slot)->isWritten()) isset = true;
+  }
+  if (isset)				// (never set: what the function was entered with, no result of its own)
+    active->getTrial(best).markActive();
+}
+
 int4 ActionReturnRecovery::apply(Funcdata &data)
 
 {
@@ -2058,6 +2086,8 @@ int4 ActionReturnRecovery::apply(Funcdata &data)
       active->markFullyChecked();
 
     if (active->isFullyChecked()) {
+      if (data.getFuncProto().isResultRead())
+	markReadResult(active,data);
       data.getFuncProto().deriveOutputMap(active);
       iterend = data.endOp(CPUI_RETURN);
       for(iter=data.beginOp(CPUI_RETURN);iter!=iterend;++iter) {
@@ -4914,6 +4944,28 @@ void ActionPrototypeTypes::extendInput(Funcdata &data,Varnode *invn,ProtoParamet
   data.opInsertBegin(op,topbl);
 }
 
+/// Only a register the function's own code names is looked at for a result. One that ends in a call and names none (x86: `call f / ret`)
+/// gives back what the call left in EAX: read it at the returns, where callers are known to.
+/// \param data is the function being analyzed
+void ActionPrototypeTypes::readResultAtReturns(Funcdata &data)
+
+{
+  const VarnodeData &reg(data.getArch()->translate->getRegister("EAX"));
+  Address addr = reg.getAddr();
+  for(int4 i=0;i<2;++i)		// (AL, AX and EAX, then AH)
+    if (data.beginLoc(addr + i) != data.endLoc(addr + i)) return;
+  list<PcodeOp *>::const_iterator iter;
+  for(iter=data.beginOp(CPUI_RETURN);iter!=data.endOp(CPUI_RETURN);++iter) {
+    PcodeOp *op = *iter;
+    if (op->isDead() || op->getHaltType() != 0) continue;
+    PcodeOp *copyop = data.newOp(1,op->getAddr());
+    data.opSetOpcode(copyop,CPUI_COPY);
+    data.newUniqueOut(reg.size,copyop);
+    data.opSetInput(copyop,data.newVarnode(reg.size,addr),0);
+    data.opInsertBefore(copyop,op);
+  }
+}
+
 int4 ActionPrototypeTypes::apply(Funcdata &data)
 
 {
@@ -4955,8 +5007,11 @@ int4 ActionPrototypeTypes::apply(Funcdata &data)
       }
     }
   }
-  else
+  else {
     data.initActiveOutput(); // Initiate gathering potential return values
+    if (data.getFuncProto().isResultRead())
+      readResultAtReturns(data);
+  }
 
   AddrSpace *spc = data.getArch()->getDefaultCodeSpace();
   if (spc->isTruncated()) {

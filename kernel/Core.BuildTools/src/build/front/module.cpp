@@ -341,9 +341,9 @@ private:
             if (has_floats || f.drops_float) has_floats_ = true;
             if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, l, made.code);
-            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) at(in).lines.push_back({start, f.body->at.line});      // (the way in)
+            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) add_line(in, start, f.body->at);      // (the way in)
             if (options_.line_numbers)
-                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                for (const codegen16::MachineCode::Line& line : made.code.lines) add_line(in, start + line.at, l.lines[line.line]);
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -374,8 +374,14 @@ private:
             if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, *l, made);
             if (options_.line_numbers) {
-                if (made.lines.empty() || made.lines.front().at != 0) at(in).lines.push_back({start, f.body->at.line});       // (the way in)
-                for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                if (made.lines.empty() || made.lines.front().at != 0) add_line(in, start, f.body->at);       // (the way in)
+                const Position* before = nullptr;
+                for (const codegen32::whole::Result::Line& line : made.lines) {
+                    // (two blocks on one line are one line)
+                    const Position& place = l->lines[line.line];
+                    if (before == nullptr || before->file != place.file || before->line != place.line) add_line(in, start + line.at, place);
+                    before = &place;
+                }
             }
             if (f.frame != nullptr) {
                 Frame& frame = frames_[&f];
@@ -394,6 +400,16 @@ private:
         }
     }
     // ---- for a debugger
+    void add_line(int in, std::uint32_t where, const Position& place) {
+        const std::string& name = unit_.files.name(place.file);
+        std::uint32_t file = 0;
+        if (name != options_.source) {
+            const auto known = std::ranges::find(out_.other_sources, name);
+            file = static_cast<std::uint32_t>(known - out_.other_sources.begin()) + 1;
+            if (known == out_.other_sources.end()) out_.other_sources.push_back(name);
+        }
+        at(in).lines.push_back({where, place.line, file});
+    }
     // The static variables of each function, by the scope of its body.
     void find_statics() {
         for (const ValueDeclaration* d : unit_.defined) {
@@ -430,22 +446,22 @@ private:
             d.variables.push_back({v, {h.kind == Home::Kind::Frame ? CodeView::Place::Kind::Frame : CodeView::Place::Kind::Register, h.at}});
         }
     }
+    // Code that is a block's: the block reaches as far as those in it.
+    static void reach(CodeView::Function& d, int block, std::uint32_t begin, std::uint32_t end) {
+        for (int n = block; n > 0; n = d.blocks.at(static_cast<std::size_t>(n)).outer) {
+            CodeView::Block& to = d.blocks.at(static_cast<std::size_t>(n));
+            to.begin = to.end == 0 ? begin : std::min(to.begin, begin);
+            to.end = std::max(to.end, end);
+        }
+    }
     void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
         CodeView::Function d = described(f, code.bytes.size());
         d.body = code.body;
         d.end = std::max(code.body, code.end);
         put_homes(d, l.locals, code);
         if (!code.blocks.empty()) {
-            const std::vector<int>& outer = l.function.blocks;
-            for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], outer.at(i), 0, 0});
-            for (const codegen16::MachineCode::Block& b : code.blocks) {
-                // (a block reaches as far as those in it)
-                for (int n = b.number; n > 0; n = outer.at(static_cast<std::size_t>(n))) {
-                    CodeView::Block& to = d.blocks.at(static_cast<std::size_t>(n));
-                    to.begin = to.end == 0 ? b.begin : std::min(to.begin, b.begin);
-                    to.end = std::max(to.end, b.end);
-                }
-            }
+            for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], l.function.blocks.at(i), 0, 0});
+            for (const codegen16::MachineCode::Block& b : code.blocks) reach(d, b.number, b.begin, b.end);
         }
         debug_->function(d);
     }
@@ -456,6 +472,10 @@ private:
         if (!made.code.homes.empty()) put_homes(d, l.locals, made.code);
         else for (const auto& [number, v] : by_number(l.locals))
             if (static_cast<std::size_t>(number) < made.places.size()) d.variables.push_back({v, {CodeView::Place::Kind::Frame, made.places[static_cast<std::size_t>(number)]}});
+        if (l.blocks.size() > 1) {
+            for (const LoweredWhole::Block& b : l.blocks) d.blocks.push_back({b.scope, b.outer, 0, 0});
+            for (std::size_t i = 0; i < made.lines.size(); ++i) reach(d, l.lines.block_of(made.lines[i].line), made.lines[i].at, i + 1 < made.lines.size() ? made.lines[i + 1].at : made.end);
+        }
         debug_->function(d);
     }
     // .debug$F, as Microsoft's compiler writes it whether a debugger is asked for or not: how a function without EBP as its frame uses the stack.

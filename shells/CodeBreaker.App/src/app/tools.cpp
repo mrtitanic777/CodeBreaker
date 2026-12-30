@@ -49,6 +49,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"link", "it takes the linker's own directives, typed (the command line has it; Rebuild from source links a source folder)"},
     {"cl", "it takes the options of Microsoft's cl, for makefiles and the command line"},
     {"lib", "it takes the options of Microsoft's LIB, for makefiles and the command line"},
+    {"implib", "it takes the options of Microsoft's IMPLIB, for makefiles and the command line"},
     {"rc", "it takes the options of Microsoft's RC, for makefiles and the command line"},
     {"port-check", "it reads a list of cases a person writes: what to run and with which files (the command line has it)"},
     {"dos-run", "it runs a DOS program with the program's own command line, for scripts and checks"},

@@ -60,6 +60,7 @@ typedef struct lineinfo {
     struct lineinfo *   next;
     segdata *           seg;
     size_t              size;
+    const char *        source;         // CodeBreaker: the file its lines are of; nullptr: the module's
     char                data[1];
 } lineinfo;
 

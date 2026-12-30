@@ -24,6 +24,7 @@
 {"CB_CODE_DATA", F, R, "Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data)"},
 {"CB_PROTOTYPES", F, R, "Write function prototypes at the top of 16-bit C (on by default; 0 leaves them out)"},
 {"CB_CPP_CHECK", F, R, "Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing)"},
+{"CB_CPP_BEFORE_1998", F, R, "Write a C++ program in the C++ that Visual C++ 2 and 4 read (before 1998): (T)x casts, 0, no override"},
 {"CB_CPP_TEXT", F, R, "Write a C++ program through the C++ text writer instead of L2"},
 {"CB_ASM_BLOCKS", F, R, "Decompiler policy: write assembly blocks into the C"},
 {"CB_C_FROM_L2", F, R, "Decompiler policy: write the C from L2 instead of the engine's text"},

@@ -79,7 +79,105 @@ CB_TEST("front_librarian.what_is_wrong_is_said_as_LIB_says_it", [] {
     CB_CHECK_EQ(f.lib({"/list:x", "a.obj"}, 21), std::string("LIB : error LNK1117: syntax error in option \"list:x\"\n"));
     CB_CHECK_EQ(f.lib({"/foo", "/out:t.lib", "a.obj", "a.obj"}), std::string("LIB : warning LNK4044: unrecognized option \"foo\"; ignored\na.obj : warning LNK4042: object specified more than once; extras ignored\n"));
     CB_CHECK_EQ(f.lib({"/out:t.lib", "a.obj", "b.obj"}), std::string("b.obj : warning LNK4006: _one already defined in a.obj; second definition ignored\n"));
-    f.lib({"/def:a.def"}, 2);       // (not built in)
+});
+
+// ---- the library of a DLL
+
+// What the texts say is what LIB 2.50 says; the two files have been compared with its, member by member.
+CB_TEST("front_librarian.the_library_of_a_dll", [] {
+    const Folder f("dll", Bits::ThirtyTwo);
+    f.objects({"int __stdcall add(int a, int b) { return a + b; }\nint next(int a) { return a + 1; }\nint value = 7;\n__declspec(dllexport) int marked(void) { return 9; }\n",
+               "int __stdcall add(int, int);\nint other(int);\nextern __declspec(dllimport) int value;\nint marked(void);\nint start(void) { return add(1, 2) + other(3) + value + marked(); }\n"});
+    cb::fs::write_text(f.path / "a.def", "LIBRARY SHAPES\nEXPORTS\n  add @3\n  other=next @7 NONAME\n  value DATA\n  hidden=next PRIVATE\n");
+    CB_CHECK_EQ(f.lib({"/def:a.def", "a.obj"}), std::string("   Creating library a.lib and object a.exp ...\n"));
+    const std::string library = f.read("a.lib"), for_dll = f.read("a.exp");
+    for (const char* name : {"SHAPES_IMPORT_DESCRIPTOR", "__imp__add@8", "_other", "__imp__value", "_marked"}) CB_CHECK(library.find(name) != std::string::npos);
+    CB_CHECK(library.find("hidden") == std::string::npos && for_dll.find("hidden") != std::string::npos);
+    CB_CHECK(for_dll.find(" -DLL -OUT:SHAPES.dll") != std::string::npos);
+    CB_CHECK_EQ(f.link({"/entry:start", "/subsystem:console", "b.obj", "a.lib"}), std::string());
+    const std::string program = f.read("b.exe");
+    CB_CHECK(program.find("SHAPES.dll") != std::string::npos && program.find("marked") != std::string::npos);
+    CB_CHECK(program.find("other") == std::string::npos);       // (asked for by its number)
+});
+
+CB_TEST("front_librarian.a_definition_file_alone_is_of_functions_of_c", [] {
+    const Folder f("def", Bits::ThirtyTwo);
+    cb::fs::write_text(f.path / "a.def", "; for LIB alone\nEXPORTS\n  one\n  two = OTHER.two\n  @three@4\n");
+    CB_CHECK_EQ(f.lib({"/def:a.def", "/machine:ix86", "/name:zz.drv", "/out:z.lib"}), std::string("   Creating library z.lib and object z.exp ...\n"));
+    const std::string library = f.read("z.lib"), for_dll = f.read("z.exp");
+    CB_CHECK(library.find("zz.drv") != std::string::npos && library.find("__imp__two") != std::string::npos && library.find("__imp_@three@4") != std::string::npos);
+    CB_CHECK(for_dll.find("OTHER.two") != std::string::npos && for_dll.find("-DLL") == std::string::npos);
+});
+
+CB_TEST("front_librarian.what_is_wrong_with_a_dll", [] {
+    const Folder f("dll-faults", Bits::ThirtyTwo);
+    f.objects({"int next(int a) { return a + 1; }\n"});
+    const auto said = [&](std::string_view definitions, int exit_code) {
+        cb::fs::write_text(f.path / "x.def", definitions);
+        const std::string out = f.lib({"/def:x.def", "a.obj"}, exit_code);
+        CB_CHECK(!f.has("x.lib") && !f.has("x.exp"));
+        return out;
+    };
+    CB_CHECK_EQ(said("LIBRARY S\nEXPORTS\n nothere\n next\n", 24), std::string("LIB : error LNK2001: unresolved external symbol \"nothere\"\nx.lib : error LNK1120: 1 unresolved externals\n"));
+    CB_CHECK_EQ(said("EXPORTS\n next @3\n b=next @3\n", 25), std::string("x.def : error LNK1121: duplicate ordinal number \"3\"\n"));
+    CB_CHECK_EQ(said("EXPORTS\n next @0\n", 23), std::string("x.def : error LNK1119: invalid ordinal number \"0\"\n"));
+    CB_CHECK_EQ(said("EXPORTS\n next NONAME\n", 26), std::string("x.def : error LNK1122: invalid keyword \"NONAME\"\n"));
+    CB_CHECK_EQ(f.lib({"/def:none.def", "a.obj"}, 9), std::string("LIB : error LNK1104: cannot open file \"none.def\"\n"));
+    CB_CHECK_EQ(f.lib({"/def:", "/machine:ix86"}, 54), std::string("LIB : error LNK1159: no output file specified\n"));
+    CB_CHECK_EQ(f.lib({"/def:", "/include:_gone", "a.obj"}, 24), std::string("LIB : error LNK2001: unresolved external symbol \"_gone\"\na.lib : error LNK1120: 1 unresolved externals\n"));
+});
+
+// ---- IMPLIB
+
+CB_TEST("front_librarian.the_import_library_of_16_bits", [] {
+    const Folder f("implib", Bits::Sixteen);
+    const auto implib = [&](const Words& arguments, int exit_code = 0) {
+        const Run run = cb::build::tools::import_library_c(arguments, f.path);
+        CB_CHECK_EQ(run.exit_code, exit_code);
+        return run.out;
+    };
+    cb::fs::write_text(f.path / "x.def", "LIBRARY MYDLL\nDESCRIPTION 'a few'\nEXPORTS\n  WEP @1 RESIDENTNAME\n  _one @3\n  _two=_deux ; by its name\n");
+    CB_CHECK_EQ(implib({"/nologo", "x.lib", "x.def"}), std::string());
+    // (the bytes of IMPLIB 1.50)
+    const auto module = [](std::string_view begin, std::string_view comment, std::size_t zeros) { return std::string(begin) + std::string(comment) + "\x8A\x02" + std::string(zeros, '\0'); };
+    using namespace std::string_view_literals;
+    CB_CHECK_EQ(f.read("x.lib").substr(16, 0x60), module("\x80\x05\0\x03WEP\0"sv, "\x88\x11\0\0\xA0\x01\x01\x03WEP\x05MYDLL\x01\0\0"sv, 18) + module("\x80\x06\0\x04_one\0"sv, "\x88\x12\0\0\xA0\x01\x01\x04_one\x05MYDLL\x03\0\0"sv, 16));
+    CB_CHECK_EQ(implib({"/nowep", "/noi", "y.lib", "x.def"}), std::string());
+    CB_CHECK(f.read("y.lib").find("WEP") == std::string::npos);
+    f.objects({"int one(void);\nint two(void);\nint start(void) { return one() + two(); }\n"});
+    CB_CHECK_EQ(f.link({"/NOE a,a.exe,nul,x.lib;"}, 2).find("unresolved"), std::string::npos);
+
+    CB_CHECK_EQ(implib({"z.lib", "none.def"}, 1), std::string("IMPLIB : fatal error IM1604: none.def : cannot open file - No such file or directory\n"));
+    CB_CHECK_EQ(implib({"z.lib"}, 1), std::string("IMPLIB : fatal error IM1608: no .DLL or .DEF file specified\n"));
+    cb::fs::write_text(f.path / "bad.def", "LIBRARY A\nEXPORTS\n f @x\n");
+    CB_CHECK_EQ(implib({"z.lib", "bad.def"}, 1), std::string("bad.def(3) : fatal error IM1602: syntax error in module-definition file\n"));
+    CB_CHECK(!f.has("z.lib"));
+    cb::fs::write_text(f.path / "twice.def", "LIBRARY A\nEXPORTS\n f\n F\n");
+    CB_CHECK_EQ(implib({"z.lib", "twice.def"}, 1), std::string("IMPLIB : error IM2601: F multiply defined\n"));
+    CB_CHECK_EQ(implib({"/noi", "z.lib", "twice.def"}), std::string());
+});
+
+// The names that stay in memory are asked for by name, the others by number; a DLL's own name and description are no exports.
+CB_TEST("front_librarian.the_import_library_from_a_dll", [] {
+    const Folder f("implib-dll", Bits::Sixteen);
+    std::string dll(0x100, '\0');
+    const auto put = [&](std::size_t at, std::string_view bytes) { dll.replace(at, bytes.size(), bytes); };
+    put(0, "MZ");
+    put(0x3C, "\x40");
+    put(0x40, "NE");
+    put(0x60, "\x10");                                 // the size of the names that do not stay
+    put(0x66, "\x40");                                 // where those are that stay
+    put(0x6C, "\xA0");
+    put(0x80, std::string_view("\4MYLI\0\0\3ONE\1\0\0", 14));
+    put(0xA0, std::string_view("\4text\0\0\3TWO\2\0\0", 14));
+    cb::fs::write_text(f.path / "my.dll", dll);
+    CB_CHECK_EQ(cb::build::tools::import_library_c({"my.lib", "my.dll"}, f.path).exit_code, 0);
+    const std::string made = f.read("my.lib");
+    CB_CHECK(made.find(std::string_view("\1\0\3ONE\4MYLI\3ONE", 14)) != std::string::npos);
+    CB_CHECK(made.find(std::string_view("\1\1\3TWO\4MYLI\2\0", 13)) != std::string::npos);
+    CB_CHECK(made.find("text") == std::string::npos);
+    cb::fs::write_text(f.path / "no.dll", "MZ");
+    CB_CHECK_EQ(cb::build::tools::import_library_c({"no.lib", "no.dll"}, f.path).out, std::string("IMPLIB : error IM2603: no.dll : invalid .DLL file\n"));
 });
 
 CB_TEST("front_librarian.names_that_are_long", [] {

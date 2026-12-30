@@ -118,15 +118,46 @@ void Semantics::check_access(const Declaration& member, const ClassDeclaration* 
 
 // ---- the best of several
 
+bool Semantics::is_near_this(const FunctionDeclaration& f) const {
+    const Distance own = f.function_type()->of_this.distance;
+    return unit_.target.of_data(own != Distance::Default ? own : f.of->distance) == Distance::Near;
+}
+QualifiedType Semantics::innermost_object(QualifiedType type) {
+    Distance distance = type.qualifiers.distance;
+    while (const auto* const a = as<ArrayType>(type.type)) {
+        type = a->element;
+        if (distance == Distance::Default) distance = type.qualifiers.distance;
+    }
+    QualifiedType object = type.type;
+    object.qualifiers.distance = distance;
+    return object;
+}
+bool Semantics::is_near_object(QualifiedType type) const {
+    type = innermost_object(type);
+    Distance distance = type.qualifiers.distance;
+    if (const ClassDeclaration* const c = class_of(type); c != nullptr && distance == Distance::Default)
+        distance = c->distance;
+    return unit_.target.of_data(distance) == Distance::Near;
+}
+bool Semantics::reaches(const FunctionDeclaration& f, QualifiedType object) const {
+    return !unit_.target.is_16() || !is_near_this(f) || is_near_object(object);
+}
+bool Semantics::makes_far(const FunctionDeclaration& f, QualifiedType object) const {
+    return unit_.target.is_16() && is_near_object(object) && !is_near_this(f);
+}
+
 Semantics::Way Semantics::way_of_object(Expression* object, const FunctionDeclaration& f) {
     if (!is_for_object(f)) return {.fit = Fit::Exact};
     if (object == nullptr) return {};
     const Qualifiers& self = f.function_type()->of_this;
     const Qualifiers& own = object->type.qualifiers;
     if ((own.is_const && !self.is_const) || (own.is_volatile && !self.is_volatile)) return {};
+    // (a near `this` has no segment)
+    if (!reaches(f, object->type)) return {};
     Way w;
     w.fit = Fit::Exact;
     w.adds_qualifiers = (self.is_const && !own.is_const) || (self.is_volatile && !own.is_volatile);
+    w.makes_far = makes_far(f, object->type);
     const ClassDeclaration* const c = class_of(object->type);
     if (c != nullptr && f.of != c) {
         w.fit = Fit::Standard;
@@ -365,14 +396,40 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
         functions = all->functions;
     else if (known != nullptr)
         functions.push_back(known);
+    // Only those whose `this` leads as far as the object is; of near and far ones that do, those just for it.
+    if (unit_.target.is_16() && !functions.empty()) {
+        const auto drop = [&](const auto& unfit) {
+            std::erase_if(functions, [&](Declaration* d) {
+                const auto* const f = as<FunctionDeclaration>(d);
+                return f != nullptr && !is_trivial(*f) && unfit(*f);
+            });
+        };
+        drop([&](const FunctionDeclaration& f) { return !reaches(f, type); });
+        if (functions.empty())
+            return wrong(at, 2512,
+                         "'" + text_of_class(*c) + "' : no appropriate " + (arguments.empty() ? "default " : "") +
+                             "constructor available");
+        const auto fits = [&](const Declaration* d) {
+            const auto* const f = as<FunctionDeclaration>(d);
+            return f != nullptr && !makes_far(*f, type);
+        };
+        if (std::ranges::any_of(functions, fits))
+            drop([&](const FunctionDeclaration& f) {
+                return makes_far(f, type) && std::ranges::any_of(functions, [&](const Declaration* d) {
+                           return fits(d) && static_cast<const FunctionDeclaration*>(d)->function_type()->parameters ==
+                                                 f.function_type()->parameters;
+                       });
+            });
+    }
     if (functions.empty()) {
         if (arguments.empty()) return made;
         return wrong(at, 2512, "'" + text_of_class(*c) + "' : no appropriate constructor available");
     }
     if (arguments.empty()) {
         // (says so in its own words)
-        const bool there = std::ranges::any_of(functions_of(known), [](const FunctionDeclaration* f) {
-            return f->parameters.empty() || f->parameters[0]->default_value != nullptr;
+        const bool there = std::ranges::any_of(functions, [](const Declaration* d) {
+            const auto* const f = as<FunctionDeclaration>(d);
+            return f != nullptr && (f->parameters.empty() || f->parameters[0]->default_value != nullptr);
         });
         if (!there)
             return wrong(at, 2512, "'" + text_of_class(*c) + "' : no appropriate default constructor available");

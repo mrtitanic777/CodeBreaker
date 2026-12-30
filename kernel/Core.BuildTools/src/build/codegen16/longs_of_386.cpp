@@ -135,7 +135,10 @@ private:
     std::optional<Move> alone(std::size_t i) const {
         const Ins *x = at(i), *y = at(i + 1);
         if (!y) return std::nullopt;
-        if (auto compared = compare(i, kNoReg, kNoReg)) return compared;
+        if (auto compared = compare(i, kNoReg, kNoReg)) {
+            if (wanted_after(i, compared->count, FLAGS)) return std::nullopt;   // (what a jump leads to may ask for the words' own flags)
+            return compared;
+        }
         if (x->op == Mop::Mov && x->size == 2 && x->a.is_register() && kBytes & bit(x->a.reg) && x->b.is_memory() && y->op == Mop::Or && y->a == x->a && follows(x->b, y->b)) {
             const Ins* jump = at(i + 2);   // (both halves in one register, only to see whether they are 0)
             if (jump && jump->op == Mop::JumpIf && (jump->condition == Condition::Equal || jump->condition == Condition::NotEqual) && !wanted_after(i, 3, x->a.reg) && !wanted_after(i, 3, FLAGS))

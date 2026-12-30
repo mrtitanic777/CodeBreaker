@@ -121,7 +121,12 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
     made.distance = type.distance;
     for (const QualifiedType& p : type.parameters) made.parameters.push_back(c_.type(p));
     made.result = c_.type(type.result).type;
-    if (special == SpecialMember::Constructor) made.result = c_.pointer_to(of->type);
+    QualifiedType self;
+    if (of != nullptr) {
+        self = of->type;
+        self.qualifiers.distance = type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance;
+    }
+    if (special == SpecialMember::Constructor) made.result = c_.pointer_to(self);
     h.hidden = is_by_hidden_pointer(made.result, h.for_object);
     h.makes_virtual_bases = special == SpecialMember::Constructor && !of->virtual_bases.empty();
     if (h.makes_virtual_bases) made.parameters.push_back(c_.word());
@@ -131,8 +136,6 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
         made.parameters.insert(made.parameters.begin(), made.result);
     }
     if (h.for_object) {
-        QualifiedType self = of->type;
-        self.qualifiers.distance = type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance;
         made.parameters.insert(h.self_last ? made.parameters.end() : made.parameters.begin(),
                                QualifiedType(c_.pointer_to(self)));
     }
@@ -259,7 +262,9 @@ void Lowering::add_prologue(FunctionDeclaration& f, Statements& out) {
     if (f.special != SpecialMember::Constructor && f.special != SpecialMember::Destructor) return;
     const ClassDeclaration& c = *f.of;
     const auto base_place = [this, self, &c](const ClassDeclaration& base, const Place& at) -> Again {
-        return [this, self, &c, &base, at] { return c_.pointer(at_place(self, c, at), c_.pointer_to(base.type)); };
+        return [this, self, &c, &base, at] {
+            return c_.pointer(at_place(self, c, at), c_.pointer_like(self(), base.type));
+        };
     };
     const auto field_in = [this, self, &c](FieldDeclaration* m) {
         Expression* place = c_.at(self());
@@ -836,8 +841,9 @@ Again Lowering::place_of_element(const Again& place, QualifiedType type, const I
     const QualifiedType t = e.member != nullptr ? e.member->type : static_cast<const ArrayType*>(type.type)->element;
     const std::int64_t offset =
         e.member != nullptr ? e.member->offset : static_cast<std::int64_t>(e.index) * unit_.types.size_of(t);
-    return [this, place, offset, pointer = c_.pointer_to(c_.type(t))] {
-        return c_.pointer(c_.plus(place(), offset), pointer);
+    return [this, place, offset, t = c_.type(t)] {
+        Expression* const whole = place();
+        return c_.pointer(c_.plus(whole, offset), c_.pointer_like(whole, t));
     };
 }
 
@@ -1193,9 +1199,15 @@ void Lowering::unit_ended() {
         call_before_main(*all);
     }
     // Now nobody asks any more what the types were in C++.
-    for (const auto& [f, type] : types_) const_cast<FunctionDeclaration*>(f)->type = type;
+    for (const auto& [f, type] : types_) {
+        auto& changed = *const_cast<FunctionDeclaration*>(f);
+        changed.in_cpp = std::exchange(changed.type, type);
+    }
     for (auto& [f, all] : parameters_) f->parameters = std::move(all);
-    const auto as_c = [&](VariableDeclaration& v) { v.type = c_.type(v.type); };
+    const auto as_c = [&](VariableDeclaration& v) {
+        const QualifiedType type = c_.type(v.type);
+        if (type != v.type) v.in_cpp = std::exchange(v.type, type);
+    };
     for (const Declaration* const d : known_)
         if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && is_elsewhere(*f))
             const_cast<FunctionDeclaration*>(f)->is_defined = false;

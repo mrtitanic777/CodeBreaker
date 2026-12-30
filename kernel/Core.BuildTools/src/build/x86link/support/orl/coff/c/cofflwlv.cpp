@@ -527,7 +527,11 @@ orl_linnum CoffConvertLines( coff_sec_handle hdl, orl_table_index numlines )
         }
         const unsigned_32   offset = coffline->ir.RVA;
 
-        currline->linnum = static_cast<unsigned_16>( coffline->line_number + linebase );
+        // (a line of another file may have the number of the function's first one: 0 says something else already)
+        constexpr unsigned_16   same_number = 0x7FFF;
+        const unsigned_32       from_first = coffline->line_number == same_number ? 0u : coffline->line_number;
+
+        currline->linnum = static_cast<unsigned_16>( from_first + linebase );
         currline->off = offset;
         coffline++;
         currline++;

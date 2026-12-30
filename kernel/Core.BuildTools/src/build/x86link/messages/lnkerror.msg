@@ -347,3 +347,7 @@ pick(    MSG_TRACE_SYM_NOT_FOUND,   "symbol %s not found for tracing" ,
                     "symbol %s not found for tracing" )
 pick(    MSG_TMP_ALREADY_EXISTS,    "cannot open temporary file: file already exists" ,
                     "スピル・ファイルをオープンできません: 既に存在しています" )
+pick(    MSG_ORDER_SYM_NOT_FOUND,   "symbol %s not found for ordering" ,
+                    "symbol %s not found for ordering" )
+pick(    MSG_ORDER_SYM_NOT_COMDAT,  "symbol %s cannot be ordered" ,
+                    "symbol %s cannot be ordered" )

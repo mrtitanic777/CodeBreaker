@@ -63,5 +63,8 @@ CB_TEST("own_tools.a_library_from_source_to_program", [] {
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/out:a.lib", "a.obj"}).exit_code, 0);
     CB_CHECK_EQ(run(own_tools::Tool::Linker, {"/entry:start", "/subsystem:console", "/out:b.exe", "b.obj", "a.lib"}).exit_code, 0);
     CB_CHECK(std::filesystem::exists(dir / "b.exe"));
+    fs::write_text(dir / "d.def", "LIBRARY D\nEXPORTS\n twice\n");
+    CB_CHECK_EQ(run(own_tools::Tool::ImportLibrarian, {"d.lib", "d.def"}).exit_code, 0);
+    CB_CHECK(std::filesystem::exists(dir / "d.lib"));
     CB_CHECK_EQ(run(own_tools::Tool::Linker, {"none.obj"}).exit_code, 9);       // (as LINK 2.50's)
 });

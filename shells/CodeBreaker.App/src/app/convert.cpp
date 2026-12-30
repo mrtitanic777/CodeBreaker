@@ -437,8 +437,12 @@ Outcome cv_convert(const Request& request, const Planner& planner, const Progres
                         machine.enter(State::Building);
                         try {
                             route.build(machine, out);
-                        } catch (const Cancelled&) {
-                            throw;
+                        } catch (const Cancelled&) {   // the source is whole, and may have taken long: only the compile stops
+                            Compiled stopped = machine.was_compiled();
+                            if (stopped.state != Compiled::State::Stopped) stopped.words.clear();
+                            stopped.state = Compiled::State::Stopped;
+                            stopped.program.clear();
+                            machine.compiled(std::move(stopped));
                         } catch (const std::exception& e) {
                             outcome.state = State::Failed;
                             if (machine.was_compiled().state != Compiled::State::NotTried || machine.was_compiled().words.empty())
@@ -487,6 +491,7 @@ std::string compiled_words(const Compiled& compiled) {
         case Compiled::State::Built: said = compiled.program.empty() ? "Compiled: yes." : "Compiled: yes, " + fs::to_text(compiled.program) + "."; break;
         case Compiled::State::Failed: said = "Compiled: attempted, and it failed."; break;
         case Compiled::State::NotTried: said = "Compiled: not attempted."; break;
+        case Compiled::State::Stopped: said = "Compiled: no, you stopped it."; break;
     }
     return said + " " + (!compiled.words.empty() ? compiled.words
                          : compiled.state == Compiled::State::Built ? std::string("Whether it runs as the original does was not checked.")

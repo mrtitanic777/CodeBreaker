@@ -36,6 +36,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 #if defined( _WIN32 )
     #include <process.h>
 #endif
@@ -1054,6 +1055,34 @@ void AddImpLibEntry(Link& link,  const char *intname, const char *extname, ordin
         buff += '\n';
         BufImpWrite(link,  buff.data(), buff.size() );
     }
+}
+
+void ListExport(Link& link,  const entry_export *exp )
+/*****************************************************
+ * CodeBreaker, OPTION LIKELINK32: the list (OPTION IMPFILE) has all exports, those that no import library has too: number, name, what stands behind it,
+ * the name programs have for it, and what is said of it, with a tab after each but the last
+ */
+{
+    LoadFileState   &state = loadFileState();
+
+    if( !link.FmtData.make_implib || state.implib.handle == NIL_FHANDLE )
+        return;
+    std::string &line = state.entry;
+    state.implib.didone = true;
+    line = std::to_string( static_cast<long>( exp->ordinal ) );
+    for( const std::string& part : { std::string( exp->name.u.ptr ), std::string( exp->ispassedon ? exp->impname : exp->sym->name.u.ptr ), ImportedName( exp ) } ) {
+        line += '\t';
+        line += part;
+    }
+    line += '\t';
+    for( const auto& [is_so, word] : { std::pair( !exp->isresident, " NUMBER" ), { exp->isanonymous, " NONAME" }, { exp->isdata, " DATA" }, { exp->isconstant, " CONSTANT" },
+                                       { exp->isprivate, " PRIVATE" }, { exp->ispassedon, " PASSEDON" } } ) {
+        if( is_so ) {
+            line += word;
+        }
+    }
+    line += '\n';
+    BufImpWrite(link,  line.data(), line.size() );
 }
 
 void WriteLoad3(Link& link,  void *dummy, const char *buff, size_t size )

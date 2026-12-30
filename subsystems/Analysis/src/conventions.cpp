@@ -195,11 +195,46 @@ Clobbers scratch_clobbers(Image& image) {
 
 // The registers the function reads before writing them, along every path from its start (a bounded search: the budget
 // counts instructions followed).
+// What each function of the module takes off the stack as it returns, where every `ret` says the same and it is not nothing.
+using Removes = std::unordered_map<Va, std::int64_t>;
+
+// Whether the register pushed at fn.insns[at] is an argument of the next call: so many bytes go off the stack for the call that it is among them, and
+// nothing uses its place before (a local's room is written or its address taken; a float argument's is stored to). WANGIMG's 40E830, `push eax / push 3 /
+// push 11h / push ecx / call SetProperty / add esp, 10h`, hands its object on; its callers gave it none.
+bool pushed_for_a_call(const Function& fn, std::size_t at, const Removes& removes) {
+    std::int64_t above = 0;   // bytes pushed after it
+    const auto touches = [&above](const Instruction& ins) {
+        return std::ranges::any_of(ins.operands, [&](const Operand& o) {
+            if (is_memory(o)) return fam(o.index) == "esp" || (fam(o.base) == "esp" && (!o.index.empty() || ins.mnemonic == "lea" || o.value < above + 4));
+            return is_register(o) && fam(o.reg) == "esp";
+        });
+    };
+    const auto follows = [&fn](std::size_t i) { return i + 1 < fn.insns.size() && fn.insns[i + 1].addr == fn.insns[i].addr + fn.insns[i].size; };
+    std::size_t i = at;
+    for (;;) {
+        if (!follows(i)) return false;
+        const Instruction& ins = fn.insns[++i];
+        if (touches(ins)) return false;
+        if (ins.flow == Flow::Call) break;
+        if (ins.flow != Flow::None) return false;
+        if (ins.mnemonic == "push") above += 4;
+        else if (ins.writes.contains("esp") || ins.mnemonic.starts_with("pop")) return false;
+    }
+    if (fn.insns[i].target)
+        if (const auto own = removes.find(*fn.insns[i].target); own != removes.end()) return own->second > above;
+    for (int n = 0; n < 3 && follows(i); ++n) {
+        const Instruction& after = fn.insns[++i];
+        if (after.mnemonic == "add" && is_esp_immediate(after)) return sign_extended(after.operands[1].value, after.operands[1].size) > above;
+        if (after.flow != Flow::None || after.mnemonic == "push" || after.mnemonic.starts_with("pop") || touches(after)) return false;
+    }
+    return false;
+}
+
 // A call of a function that takes its object in ECX (`ecx_takers`), made while the function has not written ECX, passes its own ECX
 // on: it is an input of the function too (`std::string::assign(const char*)`: it counts the characters and calls the member that
 // takes the object and the count, the object in ECX all along).
 std::set<std::string> register_inputs(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Clobbers& clobbers,
-                                      const std::set<Va>* ecx_takers = nullptr) {
+                                      const std::set<Va>* ecx_takers = nullptr, const Removes* removes = nullptr) {
     std::set<std::string> found;
     std::set<std::pair<std::size_t, std::set<std::string>>> seen;
     struct Path {
@@ -239,6 +274,8 @@ std::set<std::string> register_inputs(const Function& fn, const std::unordered_m
                 for (const std::string& r : ins.reads)
                     if (is_input(r) && !written.contains(r)) found.insert(r);
             }
+            if (removes != nullptr && ins.mnemonic == "push" && !ops.empty() && is_register(ops[0]))
+                if (const std::string r(fam(ops[0].reg)); (r == "ecx" || r == "edx") && !written.contains(r) && pushed_for_a_call(fn, i, *removes)) found.insert(r);
             if (ins.flow == Flow::Call) {
                 if (ecx_takers != nullptr && ins.target && ecx_takers->contains(*ins.target) && !written.contains("ecx")) found.insert("ecx");
                 const auto callee = ins.target ? clobbers.find(*ins.target) : clobbers.end();
@@ -641,19 +678,26 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
     };
     // the functions that take ECX: those that read it, then those that pass it on to one that does, until no more are found
     std::set<Va> ecx_takers;
+    Removes removes;
     if (image.bits() == 32) {
+        for (const Va start : std::vector<Va>(image.functions())) {
+            std::vector<std::int64_t> pops;
+            std::vector<ReturnKind> returns;
+            returns_of(code_of(start), pops, returns);
+            if (!pops.empty() && pops[0] > 0 && std::ranges::all_of(pops, [&](std::int64_t n) { return n == pops[0]; })) removes.emplace(start, pops[0]);
+        }
         std::vector<Va> rest;
         for (const Va start : std::vector<Va>(image.functions())) {
             const Function& fn = code_of(start);
             if (fn.insns.empty()) continue;
-            if (register_inputs(fn, indexes[start], clobbers).contains("ecx")) ecx_takers.insert(start);
+            if (register_inputs(fn, indexes[start], clobbers, nullptr, &removes).contains("ecx")) ecx_takers.insert(start);
             else rest.push_back(start);
         }
         for (int round = 0; round < 4; ++round) {
             std::vector<Va> still;
             const std::size_t before = ecx_takers.size();
             for (const Va start : rest) {
-                if (register_inputs(code_of(start), indexes[start], clobbers, &ecx_takers).contains("ecx")) ecx_takers.insert(start);
+                if (register_inputs(code_of(start), indexes[start], clobbers, &ecx_takers, &removes).contains("ecx")) ecx_takers.insert(start);
                 else still.push_back(start);
             }
             rest = std::move(still);
@@ -683,7 +727,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         const Frame frame = frame_of(fn);
         const std::int64_t first = image.bits() == 32 ? 2 * word : (far ? 6 : 4);
         fact.arg_slots = argument_slots(fn, frame.framed, first, word);
-        std::set<std::string> registers = register_inputs(fn, index, clobbers, image.bits() == 32 ? &ecx_takers : nullptr);
+        std::set<std::string> registers = register_inputs(fn, index, clobbers, image.bits() == 32 ? &ecx_takers : nullptr, image.bits() == 32 ? &removes : nullptr);
         std::vector<const Instruction*> real;   // the instructions that are not padding
         for (const Instruction& ins : fn.insns)
             if (ins.mnemonic != "nop" && ins.mnemonic != "int3") real.push_back(&ins);
