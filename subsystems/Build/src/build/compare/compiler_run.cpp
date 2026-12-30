@@ -1174,6 +1174,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     // (DGROUP is the stack's segment too, as in the small and medium models, but for /AMw; it returns to F000:0000)
     const bool own_stack = toolchain::has_own_stack_segment(switches);
     const std::uint64_t stack = own_stack ? 0x8000 : data;
+    const std::uint64_t ds = toolchain::loads_data_segment(switches) ? 0x7000 : data;     // (/A?u: the caller has another one, and gets it back)
     const std::uint8_t back[4] = {0, 0, 0, 0xF0};
     const std::uint64_t sp = 0xFF00, cs = kLoad + word_at(exe, 22), ip = word_at(exe, 20);
     if (own_stack) {   // what is reached in the wrong one of the two is something else for certain
@@ -1181,11 +1182,12 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
         if (kLoad * 16u + image.size() > data * 16 + kDeepest) return {{}, "the program's data reach the frame's offsets"};
         unicorn::check(uc.uc_mem_write(engine, data * 16 + kDeepest, Bytes(0x10000 - kDeepest, 0xA5).data(), 0x10000 - kDeepest), "uc_mem_write");
         unicorn::check(uc.uc_mem_write(engine, stack * 16, Bytes(0x10000, 0x5A).data(), 0x10000), "uc_mem_write");
+        if (ds != data) unicorn::check(uc.uc_mem_write(engine, ds * 16, Bytes(0x10000, 0xC3).data(), 0x10000), "uc_mem_write");
     }
     unicorn::check(uc.uc_mem_write(engine, stack * 16 + sp, back, sizeof back), "uc_mem_write");
     // SI, DI and BP are the caller's: they must come back as they were
     const std::uint64_t si = 0x1357, di = 0x2468, bp = 0x369A;
-    for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, data}, {UC_X86_REG_SS, stack}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
+    for (const auto& [reg, v] : {std::pair{UC_X86_REG_DS, ds}, {UC_X86_REG_SS, stack}, {UC_X86_REG_ES, std::uint64_t{0x7000}}, {UC_X86_REG_SP, sp}, {UC_X86_REG_CS, cs},
                                  {UC_X86_REG_SI, si}, {UC_X86_REG_DI, di}, {UC_X86_REG_BP, bp}})
         unicorn::check(uc.uc_reg_write(engine, reg, &v), "uc_reg_write");
     const auto reg = [&](int id) {
@@ -1197,9 +1199,9 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const std::string where = std::format("at {:04x}:{:04x}", reg(UC_X86_REG_CS) - kLoad, reg(UC_X86_REG_IP));
     if (e != UC_ERR_OK) return {{}, std::format("it crashed: error {} {}", static_cast<int>(e), where)};
     if (reg(UC_X86_REG_CS) != 0xF000) return {{}, std::string(kNoEnd) + where};
-    if (reg(UC_X86_REG_SP) != sp + 4 || reg(UC_X86_REG_SI) != si || reg(UC_X86_REG_DI) != di || reg(UC_X86_REG_BP) != bp || reg(UC_X86_REG_DS) != data)
+    if (reg(UC_X86_REG_SP) != sp + 4 || reg(UC_X86_REG_SI) != si || reg(UC_X86_REG_DI) != di || reg(UC_X86_REG_BP) != bp || reg(UC_X86_REG_DS) != ds)
         return {{}, std::format("its caller's registers are not kept: SP {} SI {:04x} DI {:04x} BP {:04x} DS {:04x} for {:04x} {:04x} {:04x} {:04x}", static_cast<int>(reg(UC_X86_REG_SP)) - static_cast<int>(sp) - 4,
-                                reg(UC_X86_REG_SI), reg(UC_X86_REG_DI), reg(UC_X86_REG_BP), reg(UC_X86_REG_DS), si, di, bp, data)};
+                                reg(UC_X86_REG_SI), reg(UC_X86_REG_DI), reg(UC_X86_REG_BP), reg(UC_X86_REG_DS), si, di, bp, ds)};
     Bytes kept(program.calls.size() * 2);
     unicorn::check(uc.uc_mem_read(engine, (kLoad + results->segment) * std::uint64_t{16} + results->offset, kept.data(), kept.size()), "uc_mem_read");
     RunResult out;

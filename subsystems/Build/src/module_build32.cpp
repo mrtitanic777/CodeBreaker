@@ -611,6 +611,15 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             by_code.try_emplace(*in, "the data points into the middle of it");
             middles.insert(target);
         }
+        // (an export no function was made at: its instructions are carried with the piece they are in -- VSWPF's VwStreamRead, one switch of 7 KB)
+        for (const definitions::Export& e : iface.exports) {
+            const auto* address = std::get_if<std::uint64_t>(&e.address);
+            if (e.kind != definitions::ExportKind::Code || address == nullptr || at.contains(*address) || !in_code(*address)) continue;
+            const auto in = std::ranges::binary_search(starts, *address) ? std::optional<std::uint64_t>(*address) : pieces->holder(*address);
+            if (!in || !pieces->instruction(*address) || !pieces->code(*address)) continue;
+            by_code.try_emplace(*in, "an export no C was made for is in it");
+            middles.insert(*address);
+        }
         for (const auto& [start, why] : by_code)
             if (!at.contains(start))
                 if (const auto n = m.by_va.find(static_cast<ct::Va>(start)); n != m.by_va.end()) at[start] = n->second;
@@ -750,8 +759,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto data = [&](std::uint64_t address) -> std::optional<std::string> {
             for (const decompile::data::Part& p : d->parts)
                 if (p.va <= address && address < p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);
-            for (const decompile::data::Part& p : d->parts)
-                if (!p.apart && address == p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);   // (the end of a table)
+            const auto end_of = [&](bool apart) -> std::optional<std::string> {
+                const decompile::data::Part* const p = d->ends_at(address, apart);
+                return p != nullptr ? std::optional(std::format("_{}+0x{:x}", p->symbol, p->size)) : std::nullopt;
+            };
+            if (const auto end = end_of(false)) return end;
             // (a place no section reaches: the end of a table that is the last of its section, SAGE's, or `[table - one element + ecx]` of one that is
             // the first of the next, DPLAY's)
             static constexpr std::uint64_t kBeside = 0x1000;
@@ -761,6 +773,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 if (address >= from && address < from + s.virtual_size) return std::nullopt;
                 if (address >= from && (before == nullptr || s.virtual_address > before->virtual_address)) before = &s;
             }
+            // (a table beside the code that is the last thing of its section: SYNCUI's menu was filled from there on to the data, and Explorer ended)
+            if (const auto end = end_of(true)) return end;
             const auto beside = [&](bool after) -> std::optional<std::string> {
                 const decompile::data::Part* best = nullptr;
                 for (const decompile::data::Part& p : d->parts) {
@@ -1021,6 +1035,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             return it == exported.end() ? inside(e, addr) : std::optional<std::string>("_" + it->second);
         }
         const auto fn = at.find(addr);
+        if (fn == at.end() && middles.contains(addr) && !b.assembly_refused.contains("(the module)")) return std::format("_codebreaker_at_{:x}", addr);
         if (fn == at.end() || !publics.contains(fn->second)) return inside(e, addr);
         return publics.at(fn->second).symbol;
     };
@@ -1054,7 +1069,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // (a program that calls a stand-in, or has 0 for its data, runs and does something else. The usual build still delivers it and says so in its report)
     if (own_front::wanted() && image) {
         if (const std::string missing = missing_parts(b); !missing.empty()) {
-            b.error = missing;
+            b.error = missing + " (CB_OWN_FRONT=0 builds the module as before, with these parts missing)";
             return std::nullopt;
         }
     }

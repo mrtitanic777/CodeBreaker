@@ -46,6 +46,8 @@ namespace gpu
     const HostShader* TryCompiledShader(const Shader& shader, const TranslationOptions& options);
     // Queues the compile without waiting (the command processor's first look at a draw's shaders).
     void RequestCompiledShader(const Shader& shader, const TranslationOptions& options);
+    // Whether draws are left out until their shaders are compiled (CB_ASYNC_SHADERS).
+    bool AsyncShaders();
     size_t CompiledShaderCount();
     // Waits until most (nine in ten) of the shaders the compile workers have now are built, at most `ms` milliseconds.
     void WaitForMostShaders(uint32_t ms);

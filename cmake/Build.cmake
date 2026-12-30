@@ -523,7 +523,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/x86masm build/codegen16 build/codegen32 build/replay build/compare)
+  third_party build/x86link build/x86cc build/codegen16 build/codegen32 build/replay build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -728,8 +728,6 @@ target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 # they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-# (their assembler for files, wasm: build/x86masm)
-add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86masm "${CMAKE_BINARY_DIR}/x86masm")
 # CodeBreaker's own 16-bit code generator (build/codegen16; docs/development/own-compiler.md), which wcc gives its functions to.
 file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
@@ -742,7 +740,7 @@ cb_apply_flags(cb_codegen32)
 target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
 target_link_libraries(cb_wcc_386 INTERFACE "$<LINK_ONLY:cb_codegen32>")
 cb_area(build_tools)
-target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386 cb_wasm)
+target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 if(NOT WIN32)
   foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)
     target_link_libraries(${tool} PRIVATE cb_build_tools)
@@ -775,7 +773,7 @@ cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
-add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp)
+add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_math.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_types.cpp)
 cb_apply_flags(cb_build_compare)
 target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_symbols cb_core)
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
@@ -909,7 +907,7 @@ target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_kn
 target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_conform cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
 target_link_libraries(cb_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_cache PUBLIC cb_core cb_database)
-target_link_libraries(cb_build_tools PUBLIC cb_core)
+target_link_libraries(cb_build_tools PUBLIC cb_assembler cb_core)
 target_link_libraries(cb_assembler PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)

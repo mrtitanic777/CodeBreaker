@@ -1,5 +1,6 @@
 #include "build/front/expressions.hpp"
 #include "build/front/known_value.hpp"
+#include "build/front/mismatches.hpp"
 #include "build/front/warnings.hpp"
 
 #include <algorithm>
@@ -51,6 +52,21 @@ void take_address(const Expression* e) {
         } else {
             return;
         }
+    }
+}
+
+std::string_view word_of_class(const Expression* e) { return static_cast<const ClassType*>(e->type.type)->declaration->key == ClassKey::Union ? "union" : "struct"; }
+
+// What a call names in its source; null: it goes through a pointer that has no name.
+const Declaration* named_in_call(const Expression* e) {
+    for (;;) {
+        if (const auto* r = as<ReferenceExpression>(e)) return r->declaration;
+        if (const auto* m = as<MemberExpression>(e); m != nullptr && !m->through_pointer) e = m->object;
+        else if (const auto* u = as<UnaryExpression>(e); u != nullptr && u->op == UnaryOperator::Dereference) e = u->operand;
+        else if (const auto* b = as<BinaryExpression>(e); b != nullptr && b->op == BinaryOperator::Add) e = b->left;
+        else if (const auto* f = as<CallExpression>(e)) e = f->function;
+        else if (const auto* c = as<CastExpression>(e); c != nullptr && !c->is_written) e = c->operand;
+        else return nullptr;
     }
 }
 
@@ -131,7 +147,9 @@ Expression* Expressions::text(std::string bytes, bool is_wide, Position at) {
 }
 
 Expression* Expressions::reference(Declaration* declaration, Position at) {
-    if (!only_measures_ || !(FunctionDeclaration::is(declaration->kind) || ParameterDeclaration::is(declaration->kind))) declaration->is_used = true;
+    const auto* const measured = only_measures_ ? as<VariableDeclaration>(declaration) : nullptr;
+    const bool is_own = measured != nullptr && measured->is_local && measured->storage != Storage::Static;
+    if (!only_measures_ || !(is_own || FunctionDeclaration::is(declaration->kind) || ParameterDeclaration::is(declaration->kind))) declaration->is_used = true;
     if (const auto* e = as<EnumeratorDeclaration>(declaration)) return integer(unit_.target.is_cpp() ? static_cast<const Type*>(e->of->type) : unit_.types.basic(TypeKind::Int), static_cast<std::uint64_t>(e->value), at);
     const auto* v = as<ValueDeclaration>(declaration);
     if (v == nullptr) return error(at);
@@ -291,36 +309,51 @@ QualifiedType Expressions::merged(QualifiedType a, QualifiedType b) {
 }
 
 Expression* Expressions::convert(Expression* e, QualifiedType to, For why) {
+    auto added = Mismatches::Added::Nothing;
+    return convert(e, to, why, added);
+}
+
+Expression* Expressions::convert(Expression* e, QualifiedType to, For why, Mismatches::Added& added) {
+    using enum Mismatches::Added;
     e = value(e);
     const Type* const type = to.type;
     if (is_error(e) || type->is_error() || e->type.type == type) return e;
     Diagnostics& say = unit_.diagnostics;
-    const char* const place = why == For::Argument ? "parameter" : why == For::Return ? "return" : why == For::Initializer ? "initializing" : "=";
+    const char* const place = why == For::Argument ? (unit_.target.is_cpp() || unit_.target.version >= 1000 ? "function" : "argument") : why == For::Return ? "return" : why == For::Initializer ? "initializing" : "=";
     const Type* const from = e->type.type;
     if (type->is_arithmetic() && from->is_arithmetic()) {
-        Warnings(unit_).of_conversion(e, to, why == For::Argument ? "function" : place);
+        Warnings(unit_).of_conversion(e, to, place);
         return cast(type, e, e->at);
     }
     if (type->is_pointer() && from->is_pointer()) {
-        const QualifiedType a = static_cast<const PointerType*>(type)->to, b = pointed_to(e);
         if (!is_null(e)) {
-            if (!a->is_void() && !b->is_void() && !same(a, b, false)) say.warning(e->at, 4049, 1, std::string("'") + place + "' : indirection to different types");
-            else if (b.qualifiers.is_const && !a.qualifiers.is_const) say.warning(e->at, 4090, 1, "different 'const/volatile' qualifiers");
-            if (unit_.types.size_of(type) < unit_.types.size_of(from) && !b->is_function()) say.warning(e->at, 4759, 1, "segment lost in conversion");
+            added = Mismatches(unit_).of_pointers(type, shown_type(unit_, e), place, e->at, Mismatches::Use::Converted);
+            if (unit_.types.size_of(type) < unit_.types.size_of(from) && !pointed_to(e)->is_function()) Warnings(unit_).of_lost_segment(e);
         }
         return cast(type, e, e->at);
     }
     if (type->is_pointer() && (from->is_integer() || from->kind == TypeKind::Segment)) {
-        if (!is_null(e) && from->kind != TypeKind::Segment) say.warning(e->at, 4047, 1, std::format("'{}' : different levels of indirection", place));
+        if (!is_null(e) && from->kind != TypeKind::Segment) {
+            Mismatches(unit_).of_levels(type, shown_type(unit_, e), place, e->at);
+            added = DifferentTypes;
+        }
         return cast(type, e, e->at);
     }
     if (from->is_pointer() && (type->is_integer() || type->kind == TypeKind::Segment)) {
-        if (type->kind != TypeKind::Segment) say.warning(e->at, 4047, 1, std::format("'{}' : different levels of indirection", place));
+        if (type->kind != TypeKind::Segment) {
+            Warnings(unit_).of_pointer_as_number(e, type);
+            Mismatches(unit_).of_levels(type, shown_type(unit_, e), place, e->at);
+            added = DifferentTypes;
+        }
         return cast(type, e, e->at);
     }
     if ((type->kind == TypeKind::Segment && from->is_integer()) || (from->kind == TypeKind::Segment && type->is_integer())) return cast(type, e, e->at);
-    if (type->is_class() || from->is_class()) say.error(e->at, 2115, std::format("'{}' : incompatible types", place));
-    else say.error(e->at, 2440, std::format("'{}' : cannot convert from '{}' to '{}'", place, front::text_of(from), front::text_of(type)));
+    if (from->is_void()) {
+        say.error(e->at, 2120, "'void' illegal with all types");
+    } else {
+        say.error(e->at, 2115, std::format("'{}' : incompatible types", place));
+        added = DifferentTypes;
+    }
     return error(e->at);
 }
 
@@ -364,7 +397,9 @@ Expression* Expressions::cast(QualifiedType to, Expression* e, Position at) {
         return made(unit_.target.is_16() && distance(a) != distance(b) ? CastKind::PointerDistance : CastKind::Pointer);
     }
     if (type->is_class() && same(type, from, false)) return e;
-    unit_.diagnostics.error(at, 2440, std::format("'type cast' : cannot convert from '{}' to '{}'", front::text_of(from), front::text_of(type)));
+    if (unit_.target.is_cpp()) unit_.diagnostics.error(at, 2440, std::format("'type cast' : cannot convert from '{}' to '{}'", front::text_of(from), front::text_of(type)));
+    else if (from->is_void()) unit_.diagnostics.error(at, 2069, "cast of 'void' term to non-'void'");
+    else unit_.diagnostics.error(at, 2440, std::format("'cast' : cannot convert from '{}' to '{}'", text_of_c(unit_, shown_type(unit_, e)), text_of_c(unit_, type)));
     return error(at);
 }
 
@@ -394,15 +429,38 @@ Expression* Expressions::folded(CastExpression* e) {
     return e;
 }
 
-Expression* Expressions::wrong_operands(const char* op, Position at) {
-    unit_.diagnostics.error(at, 2296, std::format("'{}' : illegal, operand has a type that does not go with it", op));
+Expression* Expressions::wrong_operand(std::string_view sign, const Expression* operand, Position at) {
+    const bool is_class = operand->type->is_class();
+    if (operand->type->is_void()) unit_.diagnostics.error(at, 2120, "'void' illegal with all types");
+    else if (is_class && unit_.target.is_cpp()) unit_.diagnostics.error(at, 2675, std::format("unary '{}' : '{}' does not define this operator or a conversion to a type acceptable to the predefined operator", sign, front::text_of(operand->type.type)));
+    else if (is_class) unit_.diagnostics.error(at, 2088, std::format("'{}' : illegal for {}", sign, word_of_class(operand)));
+    else unit_.diagnostics.error(at, 2171, std::format("'{}' : illegal operand", sign == "-" && !unit_.target.is_cpp() ? "unary minus" : sign));
+    return error(at);
+}
+
+Expression* Expressions::wrong_operands(std::string_view sign, const Expression* left, const Expression* right, Position at, bool only_whole) {
+    Diagnostics& say = unit_.diagnostics;
+    const auto fits = [&](const Expression* e) { return only_whole ? e->type->is_integer() : e->type->is_arithmetic(); };
+    if (left->type->is_void() || right->type->is_void()) {
+        say.error(at, 2120, "'void' illegal with all types");
+    } else if (left->type->is_class() || right->type->is_class()) {
+        const Expression* const c = left->type->is_class() ? left : right;
+        if (unit_.target.is_cpp()) say.error(at, 2676, std::format("binary '{}' : '{}' does not define this operator or a conversion to a type acceptable to the predefined operator", sign, front::text_of(left->type.type)));
+        else say.error(at, 2088, std::format("'{}' : illegal for {}", sign, word_of_class(c)));
+    } else if (!fits(left)) {
+        say.error(at, unit_.target.is_16() ? 2121 : 2296, std::format("'{}' : bad left operand", sign));
+    } else {
+        say.error(at, unit_.target.is_16() ? 2121 : 2297, std::format("'{}' : bad right operand", sign));
+    }
     return error(at);
 }
 
 Expression* Expressions::test(Expression* e) {
     e = value(e);
     if (is_error(e) || e->type->is_scalar()) return e;
-    unit_.diagnostics.error(e->at, 2180, "controlling expression has type '" + front::text_of(e->type) + "'");
+    if (e->type->is_void()) unit_.diagnostics.error(e->at, 2120, "'void' illegal with all types");
+    else if (unit_.target.is_cpp()) unit_.diagnostics.error(e->at, 2451, "conditional expression of type '" + front::text_of(e->type) + "' is illegal");
+    else unit_.diagnostics.error(e->at, 2083, "struct comparison illegal");
     return error(e->at);
 }
 
@@ -433,14 +491,16 @@ Expression* Expressions::unary(UnaryOperator op, Expression* operand, Position a
     switch (op) {
     case UnaryOperator::Plus: case UnaryOperator::Minus: {
         Expression* const e = promoted(operand);
-        if (!e->type->is_arithmetic()) return wrong_operands(op == UnaryOperator::Plus ? "+" : "-", at);
+        if (!e->type->is_arithmetic()) return wrong_operand(op == UnaryOperator::Plus ? "+" : "-", e, at);
+        if (op == UnaryOperator::Minus) Warnings(unit_).of_minus(e, at);
         return op == UnaryOperator::Plus ? e : folded(made(e->type.type, e));
     }
     case UnaryOperator::Complement: {
         Expression* const e = promoted(operand);
-        return e->type->is_integer() ? folded(made(e->type.type, e)) : wrong_operands("~", at);
+        return e->type->is_integer() ? folded(made(e->type.type, e)) : wrong_operand("~", e, at);
     }
     case UnaryOperator::Not: {
+        if (operand->type->is_class()) return wrong_operand("!", operand, at);
         Expression* const e = test(operand);
         return is_error(e) ? e : folded(made(unit_.types.basic(TypeKind::Int), e));
     }
@@ -472,7 +532,7 @@ Expression* Expressions::unary(UnaryOperator op, Expression* operand, Position a
         const char* const sign = op == UnaryOperator::PreIncrement || op == UnaryOperator::PostIncrement ? "++" : "--";
         if (!is_changeable(operand, sign, at)) return error(at);
         const Type* const type = operand->type.type;
-        if (!type->is_arithmetic() && !type->is_pointer()) return wrong_operands(sign, at);
+        if (!type->is_arithmetic() && !type->is_pointer()) return wrong_operand(sign, operand, at);
         return made(type, operand);
     }
     }
@@ -520,6 +580,7 @@ Expression* Expressions::binary(BinaryOperator op, Expression* left, Expression*
         return e;
     }
     case BinaryOperator::LogicalAnd: case BinaryOperator::LogicalOr:
+        if (left->type->is_class() || right->type->is_class()) return wrong_operands(text_of(op), left, right, at, false);
         left = test(left);
         right = test(right);
         if (is_error(left) || is_error(right)) return error(at);
@@ -532,7 +593,7 @@ Expression* Expressions::binary(BinaryOperator op, Expression* left, Expression*
     left = promoted(left);
     right = promoted(right);
     const bool whole = op != BinaryOperator::Multiply && op != BinaryOperator::Divide;
-    if (whole ? !left->type->is_integer() || !right->type->is_integer() : !left->type->is_arithmetic() || !right->type->is_arithmetic()) return wrong_operands(text_of(op), at);
+    if (whole ? !left->type->is_integer() || !right->type->is_integer() : !left->type->is_arithmetic() || !right->type->is_arithmetic()) return wrong_operands(text_of(op), left, right, at, whole);
     if (op == BinaryOperator::ShiftLeft || op == BinaryOperator::ShiftRight) return node(op, left->type.type, left, right, at);
     const Type* const type = unit_.types.common(left->type.type, right->type.type);
     return node(op, type, cast(type, left, left->at), cast(type, right, right->at), at);
@@ -546,24 +607,29 @@ Expression* Expressions::add(BinaryOperator op, Expression* left, Expression* ri
         return node(op, type, cast(type, left, left->at), cast(type, right, right->at), at);
     }
     if (op == BinaryOperator::Add && is_pointer(right)) std::swap(left, right);
-    if (!is_pointer(left)) return wrong_operands(text_of(op), at);
+    if (!is_pointer(left)) {
+        if (!is_pointer(right) || !left->type->is_arithmetic()) return wrong_operands(text_of(op), left, right, at, false);
+        unit_.diagnostics.error(at, 2113, "pointer can only be subtracted from another pointer");
+        return error(at);
+    }
     const QualifiedType to = pointed_to(left);
     if (unit_.types.size_of(to) == 0) {
         unit_.diagnostics.error(at, to->is_void() ? 2036 : 2027, std::format("'{}' : unknown size", front::text_of(to)));
         return error(at);
     }
     if (is_pointer(right)) {
-        if (op == BinaryOperator::Add) return wrong_operands(text_of(op), at);
+        if (op == BinaryOperator::Add) {
+            unit_.diagnostics.error(at, 2110, "cannot add two pointers");
+            return error(at);
+        }
         const QualifiedType other = pointed_to(right);
         const bool is_alike = same(to, other, false);
         if (!is_alike && !other->is_void()) {
-            const std::string different = std::format("'{}' : indirection to different types", text_of(op));
             if (unit_.target.is_cpp()) {
-                unit_.diagnostics.error(at, 2230, different);
+                unit_.diagnostics.error(at, 2230, std::format("'{}' : indirection to different types", text_of(op)));
                 return error(at);
             }
-            if (unit_.target.is_16()) unit_.diagnostics.warning(at, 4049, 1, different);
-            else unit_.diagnostics.warning(at, 4133, 1, std::format("'{}' : incompatible types - from '{}' to '{}'", text_of(op), front::text_of(right->type), front::text_of(left->type)));
+            Mismatches(unit_).of_pointers(shown_type(unit_, left), shown_type(unit_, right), text_of(op), at, Mismatches::Use::Compared);
         }
         // (the farther of the two, as they are compared; what the left one leads to is counted)
         const Type* common = left->type.type;
@@ -575,7 +641,11 @@ Expression* Expressions::add(BinaryOperator op, Expression* left, Expression* ri
         }
         return node(op, unit_.types.difference_type(static_cast<const PointerType*>(common)->to), cast(common, left, left->at), cast(common, right, right->at), at);
     }
-    if (!right->type->is_integer()) return wrong_operands(text_of(op), at);
+    if (!right->type->is_integer()) {
+        if (!right->type->is_arithmetic()) return wrong_operands(text_of(op), right, right, at, true);
+        unit_.diagnostics.error(at, 2111, "pointer addition requires integral operand");
+        return error(at);
+    }
     const Distance distance = unit_.target.of_data(to.qualifiers.distance);
     const bool is_long = unit_.target.is_16() && to.qualifiers.based == nullptr && (distance == Distance::Huge || distance == Distance::Near32);
     const auto wanted = static_cast<std::uint32_t>(is_long ? 4 : unit_.target.int_size());
@@ -587,18 +657,31 @@ Expression* Expressions::compare(BinaryOperator op, Expression* left, Expression
     left = promoted(left);
     right = promoted(right);
     const Type* type = nullptr;
+    const bool is_ordered = op != BinaryOperator::Equal && op != BinaryOperator::NotEqual;
+    const auto no_conversion = [&] {
+        unit_.diagnostics.error(at, 2446, std::format("'{}' : no conversion from '{}' to '{}'", text_of(op), front::text_of(is_pointer(left) ? right->type : left->type), front::text_of(is_pointer(left) ? left->type : right->type)));
+        return error(at);
+    };
     if (left->type->is_arithmetic() && right->type->is_arithmetic()) {
+        Warnings(unit_).of_signs(left, right, text_of(op), at);
         type = unit_.types.common(left->type.type, right->type.type);
     } else if (is_pointer(left) && is_pointer(right)) {
         const std::uint32_t a = unit_.types.size_of(left->type), b = unit_.types.size_of(right->type);
         type = is_null(left) || (b > a && !is_null(right)) ? right->type.type : left->type.type;
         const QualifiedType x = pointed_to(left), y = pointed_to(right);
-        if (!x->is_void() && !y->is_void() && !same(x, y, false)) unit_.diagnostics.warning(at, 4049, 1, std::format("'{}' : indirection to different types", text_of(op)));
+        if (unit_.target.is_cpp()) {
+            if (!x->is_void() && !y->is_void() && !is_null(left) && !is_null(right) && !same(x, y, false)) return no_conversion();
+        } else if (!is_null(left) && !is_null(right)) {
+            Mismatches(unit_).of_pointers(shown_type(unit_, left), shown_type(unit_, right), text_of(op), at, is_ordered ? Mismatches::Use::Ordered : Mismatches::Use::Compared);
+        }
     } else if ((is_pointer(left) && right->type->is_integer()) || (is_pointer(right) && left->type->is_integer())) {
         type = is_pointer(left) ? left->type.type : right->type.type;
-        if (!is_null(is_pointer(left) ? right : left)) unit_.diagnostics.warning(at, 4047, 1, std::format("'{}' : different levels of indirection", text_of(op)));
+        if (!is_null(is_pointer(left) ? right : left)) {
+            if (unit_.target.is_cpp()) return no_conversion();
+            Mismatches(unit_).of_levels(shown_type(unit_, left), shown_type(unit_, right), text_of(op), at);
+        }
     } else {
-        return wrong_operands(text_of(op), at);
+        return wrong_operands(text_of(op), left, right, at, false);
     }
     return node(op, unit_.types.basic(TypeKind::Int), cast(type, left, left->at), cast(type, right, right->at), at);
 }
@@ -691,11 +774,22 @@ Expression* Expressions::assign_with(BinaryOperator op, Expression* to, Expressi
     if (is_error(to)) return to;
     to = seen_through_cast(unit_, *this, to);
     if (!is_changeable(to, std::string(text_of(op)) + "=", at)) return error(at);
+    const std::string sign = std::string(text_of(op)) + "=";
+    const Expression *const x = value(to), *const y = value(from);
+    if (is_error(y)) return error(at);
+    if (is_pointer(x) && !y->type->is_integer() && (op == BinaryOperator::Add || op == BinaryOperator::Subtract)) {
+        if (y->type->is_class() || y->type->is_void()) return wrong_operands(sign, y, y, at, true);
+        if (unit_.target.is_cpp()) unit_.diagnostics.error(at, 2114, std::format("'{}' : pointer on left; needs integral value on right", sign));
+        else unit_.diagnostics.error(at, unit_.target.is_16() ? 2121 : 2297, std::format("'{}' : bad right operand", sign));
+        return error(at);
+    }
+    if (!x->type->is_arithmetic() && !is_pointer(x)) return wrong_operands(sign, x, y, at, false);
+    if ((is_pointer(x) && op != BinaryOperator::Add && op != BinaryOperator::Subtract) || (is_pointer(y) && !is_pointer(x))) return wrong_operands(sign, x, y, at, false);
     // What the operation itself would be says how both sides are made ready.
     Expression* const worked_out = binary(op, to, from, at);
     if (is_error(worked_out)) return worked_out;
     auto* const b = as<BinaryExpression>(worked_out);
-    if (b == nullptr || b->left->kind == ExpressionKind::Integer || (to->type->is_pointer() != b->type->is_pointer())) return wrong_operands(text_of(op), at);
+    if (b == nullptr || b->left->kind == ExpressionKind::Integer || (to->type->is_pointer() != b->type->is_pointer())) return wrong_operands(sign, x, y, at, false);
     // (what only works on bits is not warned of)
     if (op <= BinaryOperator::Subtract) Warnings(unit_).of_conversion(value(from), to->type, std::string(text_of(op)) + "=");
     auto* e = unit_.arena.make<AssignExpression>();
@@ -716,20 +810,43 @@ Expression* Expressions::conditional(Expression* tested, Expression* then, Expre
     if (is_error(tested) || is_error(then) || is_error(otherwise)) return error(at);
     const Type *a = then->type.type, *b = otherwise->type.type, *type = nullptr;
     if (a->is_arithmetic() && b->is_arithmetic()) type = unit_.types.common(a, b);
-    else if (a->is_void() || b->is_void()) type = unit_.types.basic(TypeKind::Void);
-    else if (same(a, b, false)) type = a;
+    else if (a->is_void() || b->is_void()) {
+        if (a != b && !unit_.target.is_cpp()) unit_.diagnostics.warning(at, 4053, 1, "one void operand for '?:'");
+        type = unit_.types.basic(TypeKind::Void);
+    } else if (same(a, b, false)) {
+        type = a;
+        // (what either leads to and is const stays so)
+        if (!unit_.target.is_cpp() && a->is_pointer()) {
+            QualifiedType to = pointed_to(then);
+            const Qualifiers& other = pointed_to(otherwise).qualifiers;
+            if (other.is_const > to.qualifiers.is_const || other.is_volatile > to.qualifiers.is_volatile) {
+                to.qualifiers.is_const |= other.is_const;
+                to.qualifiers.is_volatile |= other.is_volatile;
+                type = unit_.types.pointer_to(to);
+            }
+        }
+    }
     else if (a->is_pointer() && is_null(otherwise)) type = a;
     else if (b->is_pointer() && is_null(then)) type = b;
     else if (a->is_pointer() && b->is_pointer()) {
+        if (!unit_.target.is_cpp()) Mismatches(unit_).of_pointers(shown_type(unit_, then), shown_type(unit_, otherwise), ":", at, Mismatches::Use::Compared);
         // To void when one is; else the first; the farther of the two in any case.
         QualifiedType to = pointed_to(then)->is_void() ? pointed_to(then) : pointed_to(otherwise)->is_void() ? pointed_to(otherwise) : pointed_to(then);
         const QualifiedType far = unit_.types.size_of(b) > unit_.types.size_of(a) ? pointed_to(otherwise) : pointed_to(then);
         to.qualifiers.distance = far.qualifiers.distance;
         to.qualifiers.based = far.qualifiers.based;
+        if (!unit_.target.is_cpp()) {
+            to.qualifiers.is_const = pointed_to(then).qualifiers.is_const || pointed_to(otherwise).qualifiers.is_const;
+            to.qualifiers.is_volatile = pointed_to(then).qualifiers.is_volatile || pointed_to(otherwise).qualifiers.is_volatile;
+        }
         type = unit_.types.pointer_to(to);
     } else if (a->is_pointer() != b->is_pointer() && (a->is_integer() || b->is_integer())) {
-        unit_.diagnostics.warning(at, 4047, 1, "':' : different levels of indirection");
+        if (unit_.target.is_cpp()) unit_.diagnostics.warning(at, 4047, 1, "':' : different levels of indirection");
+        else Mismatches(unit_).of_levels(shown_type(unit_, then), shown_type(unit_, otherwise), ":", at);
         type = a->is_pointer() ? a : b;
+    } else if (!unit_.target.is_cpp()) {
+        unit_.diagnostics.error(at, 2115, "':' : incompatible types");
+        return error(at);
     } else {
         unit_.diagnostics.error(at, 2446, std::format("':' : no conversion between '{}' and '{}'", front::text_of(a), front::text_of(b)));
         return error(at);
@@ -753,26 +870,48 @@ Expression* Expressions::call(Expression* function, std::vector<Expression*> arg
         function = value(function);
         if (is_pointer(function)) type = as<FunctionType>(pointed_to(function).type);
     }
+    const Declaration* const named = named_in_call(function);
     // (*p)(x) is p(x)
     if (auto* u = as<UnaryExpression>(function); u != nullptr && u->op == UnaryOperator::Dereference) function = u->operand;
     if (type == nullptr) {
-        unit_.diagnostics.error(at, 2064, "term does not evaluate to a function");
+        if (named != nullptr && named->name != nullptr && !unit_.target.is_cpp()) unit_.diagnostics.error(at, 2063, "'" + *named->name + "' : not a function");
+        else unit_.diagnostics.error(at, 2064, "term does not evaluate to a function");
         return error(at);
     }
+    const std::string name = named != nullptr && named->name != nullptr ? *named->name : unit_.target.is_16() ? "function through ptr" : "function through pointer";
     const std::size_t known = type->has_prototype ? type->parameters.size() : 0;
     if (type->has_prototype && arguments.size() < known) {
-        unit_.diagnostics.error(at, 2198, "too few actual parameters");
+        unit_.diagnostics.error(at, 2198, "'" + name + "' : too few actual parameters");
         return error(at);
     }
-    if (type->has_prototype && arguments.size() > known && !type->variadic) unit_.diagnostics.warning(at, 4020, 1, "too many actual parameters");
+    // (a function that is made with nothing between its parentheses takes nothing)
+    const auto* const f = as<FunctionDeclaration>(named);
+    const bool takes_none = known == 0 && !type->variadic && (type->has_prototype || (f != nullptr && f->parameters.empty() && f->is_defined));
+    const bool are_too_many = type->has_prototype && arguments.size() > known && !type->variadic;
+    bool is_wrong = false;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
-        arguments[i] = i < known ? convert(arguments[i], type->parameters[i], For::Argument) : unprototyped(arguments[i]);
-        if (is_error(arguments[i])) return arguments[i];
+        const bool was_wrong = is_error(arguments[i]);
+        auto added = Mismatches::Added::Nothing;
+        if (i < known) {
+            Expression* const given = value(arguments[i]);
+            arguments[i] = convert(given, type->parameters[i], For::Argument, added);
+            if (!is_error(given) && !is_error(arguments[i])) Warnings(unit_).of_argument_size(given, type->parameters[i].type);
+        } else {
+            arguments[i] = unprototyped(arguments[i]);
+        }
+        const Position place = arguments[i]->at;
+        if (added == Mismatches::Added::DifferentTypes) unit_.diagnostics.warning(place, 4024, 1, std::format("'{}' : different types for formal and actual parameter {}", name, i + 1));
+        if (added == Mismatches::Added::PointerMismatch) unit_.diagnostics.warning(place, 4022, 1, std::format("'{}' : pointer mismatch for actual parameter {}", name, i + 1));
+        if (was_wrong) return arguments[i];
+        is_wrong |= is_error(arguments[i]);
         if (arguments[i]->type->is_void()) {
             unit_.diagnostics.error(arguments[i]->at, 2037, "an argument has no value");
             return error(at);
         }
     }
+    if (is_wrong) return error(at);
+    if (takes_none && !arguments.empty()) unit_.diagnostics.warning(at, 4087, 1, "'" + name + "' : declared with 'void' parameter list");
+    else if (are_too_many) unit_.diagnostics.warning(at, 4020, 1, "'" + name + "' : too many actual parameters");
     auto* e = unit_.arena.make<CallExpression>();
     e->function = function;
     e->arguments = std::move(arguments);
@@ -864,7 +1003,7 @@ Expression* Expressions::segment_offset(Expression* segment, Expression* offset,
     QualifiedType to = unit_.types.basic(TypeKind::Void);
     if (is_pointer(offset)) to = pointed_to(offset);
     else if (offset->type->is_integer()) offset = cast(unit_.types.basic(TypeKind::UnsignedInt), offset, at);
-    else return wrong_operands(":>", at);
+    else return wrong_operands(":>", offset, offset, at, true);
     to.qualifiers.based = nullptr;
     to.qualifiers.distance = Distance::Far;
     auto* e = unit_.arena.make<SegmentOffsetExpression>();

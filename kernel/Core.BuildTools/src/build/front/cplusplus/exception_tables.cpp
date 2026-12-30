@@ -155,13 +155,9 @@ void Lowering::tell_return_places(VariableDeclaration* table) {
     if (unit_.target.version < 900) return;
     const Type* const number = c_.word();
     const Type* const address = c_.pointer_to(c_.basic(TypeKind::Void));
-    constexpr std::int64_t kMark = 32;
     for (const auto& [call, state] : now_.return_places) {
-        if (table == nullptr && now_.has_structured) { // (_setjmp finds the state of a __try itself, but does not write the mark)
-            Expression* first = nullptr;
-            const Again place = c_.once(call->arguments[0], first);
-            Expression* const cleared = c_.assign(c_.part(place(), kMark, number), c_.number(0));
-            call->arguments[0] = c_.comma(c_.comma(first, cleared), place());
+        if (table == nullptr && now_.has_structured) { // (returns_twice.cpp tells it of the __try)
+            call->function = static_cast<const CallExpression*>(c_.call(library_function("_setjmp", call->type.type, {address}, Convention::Cdecl), {c_.pointer(call->arguments[0], address)}))->function;
             continue;
         }
         std::vector<Expression*> arguments{c_.pointer(call->arguments[0], address), c_.number(0)};

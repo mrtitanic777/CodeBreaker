@@ -18,6 +18,7 @@
 #include "build/front/librarian.hpp"
 #include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
+#include "build/tools.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -44,8 +45,10 @@ std::vector<std::string> folders_of(std::string_view all) {
     return out;
 }
 
-// MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
-std::optional<std::pair<int, std::string>> assemble_in(const std::filesystem::path& folder, const Environment& variables, const std::vector<std::string>& arguments) {
+// Our own assembler. What it refuses (a listing, CodeView's records) goes to MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
+std::pair<int, std::string> assemble_in(const std::filesystem::path& folder, const Environment& variables, const std::vector<std::string>& arguments) {
+    Run own = assemble(front::ml_arguments(arguments), folder, variables);
+    if (own.out.find("fatal error A1013") == std::string::npos) return {own.exit_code, std::move(own.out)};
     for (const bool is_ml : {false, true}) {
         std::vector<std::string> all = is_ml ? front::ml_arguments(arguments) : arguments;
         all.insert(all.begin(), is_ml ? "ml.exe" : "masm.exe");
@@ -56,12 +59,12 @@ std::optional<std::pair<int, std::string>> assemble_in(const std::filesystem::pa
             started.env = variables;
             started.err = process::Capture::Merge;
             const process::ProcessResult done = process::run(started);
-            return std::pair(static_cast<int>(done.exit_code), std::string(done.out.begin(), done.out.end()));
+            return {static_cast<int>(done.exit_code), std::string(done.out.begin(), done.out.end())};
         } catch (const ToolError&) {
             // (it is not there)
         }
     }
-    return std::nullopt;
+    return {own.exit_code, std::move(own.out)};
 }
 
 front::Host host_in(const std::filesystem::path& folder, const Environment& variables) {

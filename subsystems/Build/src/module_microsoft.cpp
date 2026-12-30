@@ -121,7 +121,8 @@ std::vector<std::string_view> parameters_of(std::string_view heading) {
 Convention convention_of(std::string_view pragma, std::string_view declaration) {
     Convention c;
     c.parameters = parameters_of(declaration).size();
-    const std::size_t parm = pragma.find(" parm routine "), value = pragma.find(" value [eax] modify ");
+    const std::size_t parm = pragma.find(" parm routine ");
+    const std::size_t value = std::min(pragma.find(" value [eax] modify "), pragma.find(" modify "));   // (none is said of a result not in EAX: a float)
     if (parm == std::string_view::npos || value == std::string_view::npos || value < parm) return c;
     const std::string_view registers = text::trim(pragma.substr(parm + 14, value - parm - 14));
     c.said = registers == "[ecx]" || registers == "[ecx] [edx]";
@@ -881,6 +882,39 @@ Bytes marked_as_code(Bytes object, std::string_view section) {
         if (name == section) set32(object, at + kFlags, kCode);
     }
     return object;
+}
+
+Bytes with_rights_of(Bytes image, const formats::pe::Image& original) {
+    constexpr std::uint32_t kDiscarded = 0x02000000, kNotPaged = 0x08000000, kShared = 0x10000000, kRead = 0x40000000, kWritten = 0x80000000;
+    constexpr std::uint32_t kRights = kDiscarded | kNotPaged | 0xF0000000;   // (the last: shared, run, read, written)
+    const auto named = [&](std::string_view name) { return std::ranges::find(original.sections(), name, &formats::pe::Section::name); };
+    const auto rights_at = [&](std::uint32_t rva) -> std::uint32_t {   // of the section the original has a table in
+        for (const formats::pe::Section& s : original.sections())
+            if (rva >= s.virtual_address && rva - s.virtual_address < std::max(s.virtual_size, s.raw_size)) return s.characteristics;
+        return 0;
+    };
+    const auto code = std::ranges::find_if(original.sections(), &formats::pe::Section::is_code);
+    const std::uint32_t code_rights = code == original.sections().end() ? 0 : code->characteristics;
+    const formats::pe::Image made = formats::pe::Image::parse(image);
+    std::size_t row = made.header().e_lfanew + 24 + made.header().opt_size;
+    for (const formats::pe::Section& s : made.sections()) {
+        const auto its = named(s.name);
+        const bool there = its != original.sections().end();
+        std::uint32_t now = s.characteristics;
+        if (s.name == ".data" || s.name == ".bss" || s.name == kSharedSection) {
+            const auto data = there ? its : named(".data");
+            now |= (data == original.sections().end() ? code_rights : data->characteristics) & kNotPaged;
+        } else if (there) {
+            now = (now & ~kRights) | (its->characteristics & kRights);
+        } else if (s.name == ".idata") {
+            now = (now & ~kRights) | kRead | (rights_at(original.directory(1).rva) & (kShared | kNotPaged | kWritten));
+        } else {
+            now |= (s.name == ".edata" ? rights_at(original.directory(0).rva) : code_rights) & (kShared | kNotPaged);
+        }
+        set32(image, row + 36, now);
+        row += 40;
+    }
+    return image;
 }
 
 bool leaves_out_its_result(std::string_view text) {
@@ -1868,6 +1902,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
         finish(image, linked_as);
+        fs::write_file(image, with_rights_of(fs::read_file(image), original));
         if (kept) {
             const formats::pe::Image linked = formats::pe::Image::open(image);
             if (std::ranges::count(linked.sections(), kept->name, &formats::pe::Section::name) != 1) {

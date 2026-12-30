@@ -584,6 +584,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     if (d.special == SpecialMember::Constructor || d.special == SpecialMember::Destructor)
         type.result = unit_.types.basic(TypeKind::Void);
     if (d.special == SpecialMember::Conversion) type.result = d.converts_to;
+    if (of != nullptr) type.record_as_in_c = false;
     // (1.52c calls `operator char *()` like a function that is no member)
     if (d.converts_to_written && unit_.target.is_16() && type.convention == Convention::Default)
         type.convention = unit_.target.convention;
@@ -712,6 +713,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         if (!means_the_same_call(unit_, *f, before, type)) p.other_modifiers(d.name, d.at);
         // What was said the first time need not be said again.
         if (type.convention == Convention::Default) type.convention = before.convention;
+        type.record_as_in_c = before.record_as_in_c;
         if (type.distance == Distance::Default) type.distance = before.distance;
         if (type.of_this.distance == Distance::Default) type.of_this.distance = before.of_this.distance;
         f->type = unit_.types.function(type);

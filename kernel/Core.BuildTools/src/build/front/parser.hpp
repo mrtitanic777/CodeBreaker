@@ -15,6 +15,7 @@
 #include "build/front/token.hpp"
 #include "build/front/tree.hpp"
 #include "build/front/unit.hpp"
+#include "build/front/warnings.hpp"
 #include "build/front/words.hpp"
 
 namespace cb::build::front {
@@ -187,6 +188,7 @@ private:
     friend class InScope;
 
     void next();                                        // to the next token, pragmas seen to
+    void of_obsolete_word(const Token& t);
     void pragma(const Pragma& p);
     void parse_call_rules(const Pragma& p);             // #pragma aux
     AssemblyLine line_of_assembly(const std::string& text, Position at);        // ... with its names of C found
@@ -212,6 +214,7 @@ private:
     VariableDeclaration* declare_variable(const Specifiers& specifiers, const Declarator& declarator);
     void place_in_segment(ValueDeclaration* d, Name wanted);
     QualifiedType as_parameter(QualifiedType type);     // an array or a function: a pointer
+    void look_at_element(const Initializer* one) const;
     void parse_aggregate(QualifiedType& type, Initializer& into, bool has_braces);
     Initializer* parse_element(QualifiedType& type);
     bool is_text_for(QualifiedType type) const;
@@ -224,6 +227,7 @@ private:
     bool is_type_behind(std::size_t ahead) const;       // ... and it makes no object: int(5)
 
     Statement* parse_label_or_case();
+    Statement* labelled();
     Statement* parse_assembly();
     LabelDeclaration* label_of_assembly(const Token& name);
     FieldDeclaration* member_of_assembly(const QualifiedType& record, const Token& name);
@@ -252,6 +256,9 @@ private:
     int tries_ = 0;                                     // __leave
     int blocks_ = 0;                                    // begun in this function (VariableDeclaration::block)
     std::unordered_map<Name, LabelDeclaration*> labels_;
+    std::vector<const VariableDeclaration*> variables_; // the function's own, in the order of the source
+    Warnings::Returns returns_;
+    const VariableDeclaration* given_ = nullptr;        // the variable whose first value is read
     std::vector<const ClassDeclaration*> records_;      // all that were read
     // Microsoft's compiler numbers names, tags, texts and its own labels as it meets them, and its code goes by these numbers.
     int next_number_ = 105;                             // (what cl defines came before)

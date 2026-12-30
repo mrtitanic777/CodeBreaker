@@ -10,6 +10,7 @@
 #include <map>
 #include <sstream>
 #include <cstdio>
+#include <mutex>
 
 namespace
 {
@@ -73,7 +74,17 @@ namespace
             << "; server, so that two players who search at the same moment are matched. 0 = off (default)\n"
             << "live_matchmaking_queue = " << (d.liveMatchmakingQueue ? 1 : 0) << "\n\n"
             << "; PC window (not a console setting): start in full screen; F11 or Alt+Enter switch at any time\n"
-            << "fullscreen = " << (d.fullscreen ? "true" : "false") << "\n\n"
+            << "fullscreen = " << (d.fullscreen ? "true" : "false") << "\n"
+            << "; PC window: wait for the monitor's refresh (false: no waiting, the picture can tear); F2 has a panel for it\n"
+            << "vsync = " << (d.vsync ? "true" : "false") << "\n"
+            << "; PC window: a bar with the frame rate; F3 switches it\n"
+            << "fps_bar = " << (d.frameRateBar ? "true" : "false") << "\n"
+            << "; Vertical blanks a second the game is given: 0 = refresh_rate, as on a console; a number; or display = twice\n"
+            << "; the monitor's refresh rate. More than 60 can make a game run faster than 60 frames/s, or too fast\n"
+            << "vblank_rate = 0\n"
+            << "; How the game's drawing is done: auto; host = the graphics card's own depth test and blending wherever they fit,\n"
+            << "; faster in some games, with small differences possible; rov = everything as exactly as the console\n"
+            << "render_path = auto\n\n"
             << "; PC only: your own console's decrypted keyvault (KV.bin, 0x4000 bytes). Packages written to a\n"
             << "; storage device are then signed with your console's key, so your console accepts them. Empty: unsigned\n"
             << "; console_keyvault = C:\\path\\to\\KV.bin\n"
@@ -100,6 +111,47 @@ const ConsoleSettings& Settings()
 const std::filesystem::path& DataDirectory()
 {
     return g_dataDirectory;
+}
+
+bool SaveSetting(const std::string& key, const std::string& value)
+{
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
+    const std::filesystem::path path = g_dataDirectory / "console_settings.ini";
+    std::string text;
+    bool found = false;
+    {
+        std::ifstream in(path);
+        if (!in)
+            return false;
+        std::string line;
+        while (std::getline(in, line))
+        {
+            const size_t comment = line.find(';');
+            const std::string setting = line.substr(0, comment);
+            if (const auto eq = setting.find('='); eq != std::string::npos && Trim(setting.substr(0, eq)) == key)
+            {
+                line = key + " = " + value + (comment == std::string::npos ? "" : " " + line.substr(comment));
+                found = true;
+            }
+            text += line + "\n";
+        }
+    }
+    if (!found)
+        text += key + " = " + value + "\n";
+    // Written beside it and put in its place, so that the file is never half there.
+    std::filesystem::path fresh = path;
+    fresh += ".new";
+    {
+        std::ofstream out(fresh);
+        out << text;
+        out.close();
+        if (!out)
+            return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(fresh, path, ec);
+    return !ec;
 }
 
 void LoadSettings(const std::string& directory)
@@ -167,6 +219,26 @@ void LoadSettings(const std::string& directory)
     number("deployment_type", s.deploymentType);
     number("license_mask", s.licenseMask);
     boolean("fullscreen", s.fullscreen);
+    boolean("vsync", s.vsync);
+    boolean("fps_bar", s.frameRateBar);
+    if (auto it = values.find("render_path"); it != values.end())
+    {
+        if (it->second != "auto" && it->second != "host" && it->second != "rov")
+            Fatal("console_settings.ini: render_path is auto, host or rov, not {}", it->second);
+        s.renderPath = it->second;
+    }
+    if (auto it = values.find("vblank_rate"); it != values.end())
+    {
+        const char* text = it->second.c_str();
+        char* end = nullptr;
+        const float rate = std::strtof(text, &end);
+        if (it->second == "display")
+            s.vblankRate = -1;
+        else if (end != text && *end == 0 && (rate == 0 || (rate >= 20 && rate <= 1000)))
+            s.vblankRate = rate;
+        else
+            Fatal("console_settings.ini: vblank_rate is 0, display, or a number from 20 to 1000, not {}", it->second);
+    }
     boolean("live_log", s.liveLog);
     boolean("live_matchmaking_queue", s.liveMatchmakingQueue);
     if (auto it = values.find("live_server"); it != values.end())

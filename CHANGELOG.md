@@ -7,6 +7,32 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
+  written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
+  converted before only has to be built again.
+- **Converted Xbox 360 games: a jump table is no longer taken for a function, and a jump into the middle of another function has somewhere to go** (2026-12-30). The first cut a function off at
+  its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
+- **Converted Xbox 360 games: far fewer freezes the first time a scene is seen, and new objects no longer start black** (2026-12-30). The graphics driver's own compiles (pipelines) are done on other
+  threads, as the shaders' were, and while a new object's shaders are compiled the window keeps its last picture, for half a second at most. A game converted before only has to be built again.
+- **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
+  (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
+  `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
+- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
+  a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
+  before only has to be built again.
+- **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
+- **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
+
+## 4.0.2 — 2026-12-30
+
+- **One download for Windows, `CodeBreaker-4.0.2.zip`** (2026-12-30): it holds the 64-bit and the 32-bit program and runs the one the computer needs, from Windows XP on and from a USB
+  stick too. It and the Linux download hold no source code any more, only the programs and the files they read. 4.0.0 and 4.0.1 look for the ZIPs of before, so they say that 4.0.2 is
+  out but can't install it: get it by hand once.
+- **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
+  an array of another structure no longer stops the writing.
+- **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,
+  `PROC` with arguments, `INVOKE`, `.IF`, 16 and 32 bits. `codebreaker cl` takes `.asm` files with it, where it needed Microsoft's program before, and module builds with
+  `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, no COFF, CodeView or listings yet.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
   - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
     cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.
@@ -76,6 +102,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
   A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
   A call to code that stands among the data is a direct call for Microsoft's assembler too: it had made 14 of `KERNEL32.DLL`'s calls through what is there, and programs of Windows 95 ended in a blue or black screen.
+  A function no C was made for keeps its place among a library's exports: `VSWPF.DLL` was built without its `VwStreamRead`.
+  The sections of a rebuilt file have the rights of the original's: its imports and resources were writable and not shared, and Windows 95 stopped with a blue screen as `USER32.DLL` was loaded; a driver's code and data could be paged out.
 - **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
   (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
   destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in

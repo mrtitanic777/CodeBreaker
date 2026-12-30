@@ -3,6 +3,7 @@
 // thread); the routines they call back (DPC, APC kernel / normal routines) are host functions given guest addresses
 // through the dynamic-export range. Each check logs one line; the process exits with the number of failures.
 
+#include "audio/apu.h"
 #include "kernel/objects.h"
 #include "kernel/profile_store.h"
 #include "kernel/users.h"
@@ -72,6 +73,8 @@ PPC_EXTERN_FUNC(__imp__NtFreeVirtualMemory);
 PPC_EXTERN_FUNC(__imp__RtlInitAnsiString);
 PPC_EXTERN_FUNC(__imp__NtOpenFile);
 PPC_EXTERN_FUNC(__imp__NtQueryVolumeInformationFile);
+PPC_EXTERN_FUNC(__imp__NtQueryInformationFile);
+PPC_EXTERN_FUNC(__imp__KeSetDisableBoostThread);
 PPC_EXTERN_FUNC(__imp__NtDeleteFile);
 PPC_EXTERN_FUNC(__imp__XamGetLanguageLocaleString);
 PPC_EXTERN_FUNC(__imp__XamGetOnlineCountryFromLocale);
@@ -412,7 +415,7 @@ namespace
     {
         auto& mem = guest::g_memory;
         constexpr uint32_t kXgi = 0xFB, kInsufficientBuffer = 0x8007007A;
-        const uint32_t object = Alloc(4), info = Alloc(0x3C), nonce = Alloc(8), users = Alloc(8), slots = Alloc(8), args = Alloc(0x20);
+        const uint32_t object = Alloc(4), info = Alloc(0x3C), nonce = Alloc(8), users = Alloc(8), slots = Alloc(8), args = Alloc(0x40);
         const uint32_t size = Alloc(4), details = Alloc(0x100);
         const auto send = [&](uint32_t message, std::initializer_list<uint32_t> words) {
             uint32_t at = args;
@@ -432,6 +435,20 @@ namespace
                     std::memcmp(mem.Translate(details + 0x38), mem.Translate(info), 0x3C) == 0 &&
                     mem.Read32(details + 0x7C) == details + 0x80 && mem.Read32(details + 0x88) == 0 && mem.Read32(details + 0x8C) == 1,
                 "XSessionGetDetails: slots, nonce, session and member");
+        // Two remote players join too, and the session is registered for arbitration.
+        const uint32_t remote = Alloc(16), results = Alloc(0xE08);
+        mem.Write64(remote, 0x0009000012345678ull);
+        mem.Write64(remote + 8, 0x0009000087654321ull);
+        mem.Write32(slots, 0);
+        t.Check(send(0xB0012, { object, 2, remote, 0, slots }) == 0, "XSessionJoin: two remote players");
+        t.Check(send(0xB001A, { object, 0, mem.Read32(nonce), mem.Read32(nonce + 4), 300, 0x40, results, 0 }) == kInsufficientBuffer,
+                "XSessionArbitrationRegister: a buffer that is too small");
+        t.Check(send(0xB001A, { object, 0, mem.Read32(nonce), mem.Read32(nonce + 4), 300, 0xE08, results, 0 }) == 0 &&
+                    mem.Read32(results) == 3 && mem.Read32(results + 4) == results + 8 && mem.Read32(results + 0x10) == 1 &&
+                    mem.Read32(results + 0x14) == 1 && mem.Read32(results + 0x18) == results + 0x50 &&
+                    mem.Read64(results + 0x50) == mem.Read64(results + 8) && mem.Read64(results + 0x20) == 0x0009000012345678ull &&
+                    mem.Read64(mem.Read32(results + 0x38 + 0x10)) == 0x0009000087654321ull,
+                "XSessionArbitrationRegister: three consoles with a player each");
         t.Check(send(0xB0011, { object }) == 0 && send(0xB001D, { object, size, details }) == 0x80070057,
                 "XSessionDelete: the session is unknown afterwards");
     }
@@ -442,6 +459,32 @@ namespace
         SessionTests(t);
         auto& mem = guest::g_memory;
         PPCContext& ctx = t.ctx;
+        t.Check(audio::TestApuKicksAtOnce() == 0, "sound decoder kicks from four threads at once are done when the store returns");
+        // KTHREAD's flag for SetThreadPriorityBoost.
+        const uint32_t boostThread = Alloc(kernel::kthread::kSize);
+        t.Check(t.Call(__imp__KeSetDisableBoostThread, { boostThread, 1 }) == 0 &&
+                    t.Call(__imp__KeSetDisableBoostThread, { boostThread, 0 }) == 1,
+                "KeSetDisableBoostThread returns the previous setting");
+        // A file's index (GetFileInformationByHandle): the same for two handles, whatever the case of the name. The title's own folder.
+        {
+            const uint32_t handle = Alloc(4), iosb = Alloc(8), info = Alloc(8);
+            auto open = [&](const char* path) {
+                const uint32_t text = Alloc(64), ansi = Alloc(8), oa = Alloc(12);
+                memcpy(mem.Translate(text), path, strlen(path) + 1);
+                t.Call(__imp__RtlInitAnsiString, { ansi, text });
+                mem.Write32(oa + 4, ansi);
+                mem.Write32(oa + 8, 0x40);
+                return t.Call(__imp__NtOpenFile, { handle, 0x80100000, oa, iosb, 1, 0x21 }) == 0 ? mem.Read32(handle) : 0;
+            };
+            const uint32_t one = open("game:\\"), two = open("GAME:\\");
+            const bool first = one != 0 && t.Call(__imp__NtQueryInformationFile, { one, iosb, info, 8, 6 }) == 0 && mem.Read32(iosb + 4) == 8;
+            const uint64_t index = mem.Read64(info);
+            t.Check(first && index != 0 && two != 0 && t.Call(__imp__NtQueryInformationFile, { two, iosb, info, 8, 6 }) == 0 &&
+                        mem.Read64(info) == index,
+                    "NtQueryInformationFile class 6: one index for two handles to a file");
+            t.Call(__imp__NtClose, { one });
+            t.Call(__imp__NtClose, { two });
+        }
         // Interlocked lists: LIFO order, depth, the header's Next/Depth/Sequence words, an empty pop, a flush.
         const uint32_t list = Alloc(8), entries = Alloc(0x30);
         t.Check(t.Call(__imp__InterlockedPopEntrySList, { list }) == 0, "InterlockedPopEntrySList on an empty list: NULL");

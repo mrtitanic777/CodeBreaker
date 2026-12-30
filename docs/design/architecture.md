@@ -294,7 +294,7 @@ corpus.
 | Write console source | `Source/src/console_writer.cpp` and `config/platforms/<name>.json` (46) | WonderSwan, PS4, PS5, Xbox One also need a `Formats.Platforms` descriptor |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
 | Link x86 | x86link: OpenWatcom's `wlink` in the program | |
-| Assemble files for `wasm` | x86masm: OpenWatcom's `wasm` in the program, with `CB_OWN_FRONT=1` | |
+| Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it with `CB_OWN_FRONT=1` | Its instructions' bytes are x86asm's |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |
 | Recompile Xbox 360 | The p-code translator, `subsystems/Recompile` ([recompiler](../xbox360/recompiler.md)) | |
 
@@ -320,7 +320,7 @@ Still started as programs:
 | Program | Use | Plan |
 |---|---|---|
 | `decompiler.exe`, `pcodecheck.exe` | Native decompiles; the p-code check | Link the core in. It needs: a crashing function must not kill CodeBreaker (guarded worker threads), parallel decompiles must keep working, and the fork keeps its licence |
-| OpenWatcom `wasm` | MASM-style assembly (DOS programs, VxDs, Win16 modules) | Move to x86asm; not started |
+| OpenWatcom `wasm` | MASM-style assembly (DOS programs, VxDs, Win16 modules) | CodeBreaker's own (masm) with `CB_OWN_FRONT=1` |
 | OpenWatcom `wrc`, `wmake` | Resources; the source-form check | None |
 | `javac` | The Java translator's front end | None: porting it is about 120,000 lines |
 | `de4dot` | Removes a .NET obfuscator before decompiling | None |

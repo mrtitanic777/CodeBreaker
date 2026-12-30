@@ -370,6 +370,9 @@ CB_TEST("decompile.c_text.compilable32", [] {
     // the structure, its filler, and a type the header does not know as the bytes it takes
     CB_CHECK(has(m.preamble, "typedef struct s_f s_f;"));
     CB_CHECK(has(m.preamble, "struct s_f { int4 f_0; uint1 _pad_4[2]; xunknown2 f_6; };"));
+    // a method whose result is a float has it in ST0: `value [eax]` is an error (WANGIMG.EXE's sub_00C370, and each function that called it)
+    stand.headings["sub_401000"] = "float __stdcall sub_401000(int4 a1)";
+    CB_CHECK(has(ct::compilable32(stand, "demo.dll", {}, "out").preamble, "#pragma aux sub_401000 \"_*\" parm routine [ecx] modify [eax ecx edx];"));
     // the core's names for values of sizes C has no type for are given a type each; one already declared is not
     CB_CHECK(has(m.preamble, "typedef long long unkint5;"));
     CB_CHECK(has(m.preamble, "typedef unsigned long long uint6;"));

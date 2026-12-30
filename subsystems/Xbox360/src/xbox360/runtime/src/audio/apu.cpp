@@ -21,8 +21,10 @@
 #include "audio/wmapro.h"
 #include "audio/xma_stream.h"
 #include "kernel/kernel.h"
+#include "ppc_lookup.h"
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -30,6 +32,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <thread>
 
 namespace audio
 {
@@ -368,8 +371,24 @@ namespace audio
             WmaProFrameInfo info;
             if (!h.decoder->DecodeFrame(BitReader(bits.data(), 0, length), info, pcm))
             {
-                Log("APU: context {}: frame at buffer {} bit {} does not decode: {}", index, at.buffer, at.offset,
-                    h.decoder->error());
+                // (once for each place: a title that kicks the context again gets the same answer each time)
+                const uint32_t header = in.Header(at.buffer, at.offset / kPacketBits);
+                LogOnce(std::format("context {}: frame at buffer {} bit {} does not decode: {} ({} bits, {} ch {} Hz, packet {} of {}: "
+                                    "{} frames, first at bit {}, skip {}; input {:08X}, loop {} from {} to {})",
+                    index, at.buffer, at.offset, h.decoder->error(), length, channels, rate, at.offset / kPacketBits, in.Packets(at.buffer),
+                    InputView::FrameCount(header), InputView::FirstFrame(header), InputView::Skip(header), w.w[5 + at.buffer],
+                    w.Get(0, 12, 8), w.Get(3, 0, 26), w.Get(4, 0, 26)));
+                if (g_dump)
+                {
+                    static int bad = 0;
+                    if (bad++ < 4)
+                        for (uint32_t b = 0; b < 2; b++)
+                            if (FILE* f = std::fopen(std::format("xma_bad{}_buffer{}{}.bin", bad, b, in.Valid(b) ? "" : "_not_valid").c_str(), "wb"))
+                            {
+                                std::fwrite(in.Data(b), 1, size_t(in.Packets(b)) * kPacketBytes, f);
+                                std::fclose(f);
+                            }
+                }
                 w.Set(3, 26, 5, 4); // XMA_PLAYBACK_PARSE_ERROR_BITSTREAM_CORRUPTION
                 w.Set(3, 31, 1, 1);
                 return DecodeResult::Error;
@@ -499,6 +518,13 @@ namespace audio
                     std::memcpy(marker, &expected, 4);
                 }
             }
+            // Both buffers were used up and the title filled one of them (always buffer 0): it is the current one from now on,
+            // even while the ring is full. Otherwise the title fills the other one too and that newer data plays first.
+            if (const uint32_t current = w.Get(4, 31, 1); !w.Get(0, 20 + int(current), 1) && w.Get(0, 20 + int(current ^ 1), 1))
+            {
+                w.Set(4, 31, 1, current ^ 1);
+                Mem().Write32(address + 4 * 4, w.w[4]);
+            }
             // A pending frame belongs to the position it was decoded at; a repositioning by the title drops it.
             if (h.pending && (w.Get(4, 31, 1) != h.pendingAt.buffer || w.Get(2, 0, 26) != h.pendingAt.offset))
                 h.pending = false;
@@ -581,6 +607,13 @@ namespace audio
                     Mem().Write32(address + i * 4, w.w[i]);
         }
 
+        // (a store that came through PpcApuStore32 never reached the page)
+        void ClearRegister(uint32_t address)
+        {
+            if (Mem().Read32(address) != 0)
+                WriteMmio(address, 0);
+        }
+
         void OnRegisterWrite(uint32_t address, uint32_t value)
         {
             const uint32_t reg = (address - kMmioBase) / 4;
@@ -597,10 +630,10 @@ namespace audio
             if (reg >= kRegKick && reg < kRegKick + kRegGroups)
             {
                 forEach(kRegKick, [](uint32_t i) { Work(i); });
-                WriteMmio(address, 0);
+                ClearRegister(address);
             }
             else if (reg >= kRegLock && reg < kRegLock + kRegGroups)
-                WriteMmio(address, 0); // decoding is finished at each kick, so a lock is granted at once
+                ClearRegister(address); // decoding is finished at each kick, so a lock is granted at once
             else if (reg >= kRegClear && reg < kRegClear + kRegGroups)
             {
                 forEach(kRegClear, [](uint32_t i) {
@@ -610,7 +643,7 @@ namespace audio
                     h.pending = false;
                     h.skipNext = 0;
                 });
-                WriteMmio(address, 0);
+                ClearRegister(address);
             }
             else if (reg != 0x601)
                 LogOnce(std::format("write to APU register {:#x} = {:08X} (no effect)", reg, bits));
@@ -632,6 +665,33 @@ namespace audio
         mem.Write32(kMmioBase + kRegNextContext * 4, __builtin_bswap32(1));
         // Kick, lock and clear registers live in the page at 0x7FEA1000.
         InstallMmioWriteTrap(kMmioBase + 0x1000, OnRegisterWrite);
+    }
+
+    int TestApuKicksAtOnce()
+    {
+        // Each kick moves the context to its one valid buffer (the ring is full, so nothing is decoded).
+        std::atomic<int> late = 0;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; t++)
+            threads.emplace_back([&late] {
+                const uint32_t context = AllocateXmaContext();
+                const uint32_t index = (context - g_arrayVirtual) / kContextSize;
+                const uint32_t registers = kMmioBase + index / 32 * 4, bit = __builtin_bswap32(1u << (index % 32));
+                Words w{};
+                w.Set(0, 21, 1, 1);
+                for (int i = 0; i < 5000; i++)
+                {
+                    PpcApuStore32(registers + kRegLock * 4, bit);
+                    for (int word = 0; word < 10; word++)
+                        Mem().Write32(context + word * 4, w.w[word]);
+                    PpcApuStore32(registers + kRegKick * 4, bit);
+                    late += Mem().Read32(context + 4 * 4) != 0x80000000;
+                }
+                ReleaseXmaContext(context);
+            });
+        for (std::thread& thread : threads)
+            thread.join();
+        return late;
     }
 
     int TestApuStream(const std::vector<uint8_t>& packets, int channels, int sampleRate, std::string& report)
@@ -915,4 +975,13 @@ namespace audio
         std::lock_guard lock(g_mutex);
         g_enabled[IndexOf(context)] = false;
     }
+}
+
+void PpcApuStore32(uint32_t address, uint32_t value) noexcept
+{
+    const uint32_t reg = (address - audio::kMmioBase) / 4;
+    const auto in = [reg](uint32_t base) { return reg - base < audio::kRegGroups; };
+    if (!in(audio::kRegKick) && !in(audio::kRegLock) && !in(audio::kRegClear))
+        audio::WriteMmio(address, value);
+    audio::OnRegisterWrite(address, value);
 }

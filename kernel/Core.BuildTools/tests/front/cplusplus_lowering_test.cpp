@@ -315,7 +315,8 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
     }
 });
 
-// setjmp is told the state and the function's table, that there is nothing to tell, or (in a function with __try, whose state it finds) nothing.
+// setjmp is told the state and the function's table, or that there is nothing to tell; in a function with __try it is
+// told later, as in C (returns_twice.cpp).
 CB_TEST("front_cplusplus.lowering.setjmp_is_told_the_state", [] {
     const std::string head = "extern \"C\" int __cdecl _setjmp(int*); struct A { A(); ~A(); }; int b[16]; void g();\n";
     const auto calls = [&](const std::string& body, int version) {
@@ -328,6 +329,33 @@ CB_TEST("front_cplusplus.lowering.setjmp_is_told_the_state", [] {
         CB_CHECK(calls("__try { return _setjmp(b); } __except (1) { return 2; }", version) == std::pair(false, false));
     }
     CB_CHECK(calls("return _setjmp(b);", 800) == std::pair(false, false));
+});
+
+// 16 bits: what is declared in extern "C" gives a record back as C does, without a place its caller names (as cl 1.52c), and so does what a pointer
+// of such a type calls. A class whose copies are more than bytes keeps its place.
+CB_TEST("front_cplusplus.lowering.records_of_c_functions", [] {
+    const std::string head = "struct R { int a, b, c; R() {} int sum() const; }; struct O { int a; O(); O(const O&); ~O(); }; extern R kept;\n";
+    const auto has_place = [&](const std::string& source, const char* name, int version = 800) {
+        return made(Reading(head + source, target_of(version), true), name).find("$result") != std::string::npos;
+    };
+    CB_CHECK(!has_place("extern \"C\" R f() { return kept; }", "_f"));
+    CB_CHECK(!has_place("extern \"C\" R f(); R f() { return kept; }", "_f"));
+    CB_CHECK(has_place("R f() { return kept; }", "?f@@YA?AUR@@XZ"));
+    CB_CHECK(has_place("extern \"C\" O f() { return O(); }", "_f"));
+    CB_CHECK(has_place("extern \"C\" R f() { return kept; }", "_f", 900));       // (32 bits: C has a place for it too)
+    // The pointer's type says how it is called. One of the other kind is taken, as by cl, but not in silence: the call finds its arguments elsewhere.
+    const auto warns = [&](const std::string& source) {
+        const Reading r(head + source, target_of(800), true);
+        CB_CHECK_EQ(r.unit.diagnostics.errors(), 0u);
+        return std::ranges::any_of(r.unit.diagnostics.all(), [](const Diagnostic& d) { return d.number == 4191; });
+    };
+    CB_CHECK(!warns("extern \"C\" { R f(); typedef R (*Way)(); } Way w = f;"));
+    CB_CHECK(warns("extern \"C\" R f(); R (*w)() = f;"));
+    CB_CHECK(warns("R f(); extern \"C\" void g(R (*w)()); void h() { g(f); }"));
+    CB_CHECK(warns("extern \"C\" R f(); R f(int); R (*w)() = f;"));
+    CB_CHECK(warns("extern \"C\" R f(); R (&w)() = f;"));
+    CB_CHECK(!warns("extern \"C\" O f(); O (*w)() = f;"));
+    CB_CHECK(!warns("extern \"C\" int f(); int (*w)() = f;"));
 });
 
 CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
