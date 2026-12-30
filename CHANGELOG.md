@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
+  far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
 - **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`
   show how far the compile is and say whether there is a game to start. Without Visual Studio or clang-cl the game is still converted, and what to install is said.
 - **A cancel while a conversion's source is compiled stops only the compile** (2026-12-29): it threw the finished source away as well. Java games too.

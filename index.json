@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31402,
+      "lines": 31499,
       "publicHeaderLines": 5068,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1681
+      "largestFileLines": 1736
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1657332,
+    "lines": 1657429,
     "exports": 114
   }
 }

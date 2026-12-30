@@ -1022,7 +1022,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             v.context = side_context(input.context, false);
             lanes::Win16Side side;
             side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
-            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(fill_locals != 0 ? filling(base_ours) : base_ours, ours_target, v, side));
+            w16::ProbeOptions options = fill_locals != 0 ? filling(base_ours) : base_ours;
+            options.insn_cap *= longer;
+            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(options, ours_target, v, side));
             if (diverging) last_ours = r;
             const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
             ours_trace = trace != nullptr ? *trace : nullptr;
@@ -1164,6 +1166,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             ran = &record;
                             break;
                         }
+                longer = 1;
                 fa = original_run(v, dimg, ran);
                 went = std::move(last_path);
                 if (is_seed) trails[seed_index] = fa.trail;
@@ -1233,7 +1236,28 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 const std::vector<std::string>& x = fa.print.calls;
                 const std::vector<std::string>& y = fb.calls;
                 // (ours ran out of steps on the way there: a `rep stosw` over thousands of words is one instruction and its loop in C is many. SYSDETMG's 4:5484)
-                if (fb.exit == "truncated" && y.size() < x.size() && std::equal(y.begin(), y.end(), x.begin())) return std::nullopt;
+                if (fb.exit == "truncated" && y.size() <= x.size() && std::equal(y.begin(), y.end(), x.begin())) {
+                    // (or it never ends, whatever lies in its frame, and the original always gets to its fault: SETUPX's 25:0838, a loop our compiler closed on
+                    // itself, on every input that reached it)
+                    if (v.context) return std::nullopt;
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    longer = 16;
+                    try {
+                        for (std::uint32_t salt = 0; salt < 5; ++salt) {
+                            const Vector16 w = over_junk(v, salt);
+                            if (original_run(w, v.noisy ? noisy : Bytes(), nullptr).print.exit != "fault" || ours_run(w, v.noisy ? noisy : Bytes()).exit != "truncated") return std::nullopt;
+                        }
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it)
+                        return std::nullopt;
+                    }
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                    const std::string endless = gate_input_text(v) + ": ends: original fault, ours never";
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), endless, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, endless};
+                }
                 if (!std::equal(x.begin(), x.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()))) || y.size() < x.size()) {
                     // (one on which the original calls something else when its stack only begins elsewhere reads its own frames through a made-up pointer, and the
                     // frames of the build lie otherwise: USER's 9:2712, which calls itself over and over until it walks a list in its own stack)
@@ -1277,6 +1301,37 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             }
             if (fa.print.exit == "ret" && whole) original_keeps = true;
             if (fa.print.exit == "ret") original_returned = true;
+            // The original returned and ours was cut off: a longer loop, or one with no end, which passed (SETUPX's 25:0838 and SUWIN's 3:261A, where Setup of
+            // Windows 95 hung). Ours is given 16 times as long, on this input's other runs too: where it ends, all it did is compared; where it does not, it is not the same.
+            if (fa.print.exit == "ret" && fb.exit == "truncated" && !v.context) {
+                longer = 16;
+                try {
+                    fb = ours_run(v, v.noisy ? noisy : Bytes());
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error&) {   // (the emulator fell over on it: what the shorter run did is compared)
+                }
+                if (fb.exit == "truncated") {
+                    // (whatever lies in its frame, which what Windows would have filled in is part of: the original always returns, and ours never. Otherwise the
+                    // input says nothing)
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    try {
+                        for (std::uint32_t salt = 0; salt < 5; ++salt) {
+                            const Vector16 w = over_junk(v, salt);
+                            if (original_run(w, v.noisy ? noisy : Bytes(), nullptr).print.exit != "ret" || ours_run(w, v.noisy ? noisy : Bytes()).exit != "truncated") return std::nullopt;
+                        }
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it)
+                        return std::nullopt;
+                    }
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                    const std::string endless = gate_input_text(v) + ": ends: original ret, ours never";
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), endless, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, endless};
+                }
+            }
             if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
                 if (!v.context && (d->starts_with("returns: ") || !v.answers.empty())) {
                     const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
