@@ -231,6 +231,7 @@ public:
     std::optional<std::pair<std::uint32_t, std::int32_t>> guard_slot(const Guard& guard) const;
     bool slot_unchanged(std::int32_t offset, std::uint32_t start, std::uint32_t end) const;
     bool unchanged(Reg reg, std::uint32_t start, std::uint32_t end) const;
+    bool index_kept(const Guard& guard, std::uint32_t bctr) const;
     std::optional<SwitchTable> analyze_unguarded(std::uint32_t bctr, Extent extent);
     Result<std::optional<SwitchTable>> analyze(std::uint32_t bctr);
     bool indexed_load_before(std::uint32_t bctr, int window = 12) const;
@@ -436,6 +437,20 @@ bool Scan::unchanged(Reg reg, std::uint32_t start, std::uint32_t end) const {
     return true;
 }
 
+// The guard's register still holds the index at the bctr: nothing writes it, or only a load of the same value again from the stack slot it
+// came from (unoptimised code may reload it into the same register: `lwz r11,s(r1); cmplwi r11,max; bgt default; lwz r11,s(r1)`).
+bool Scan::index_kept(const Guard& guard, std::uint32_t bctr) const {
+    const auto slot = guard_slot(guard);
+    std::uint32_t start = guard.addr + 4;
+    for (std::uint32_t a = start; slot && a < bctr; a += 4) {
+        const Insn d = insn(a);
+        if (d.kind != Kind::Lwz || d.dst != guard.reg || d.src != 1 || d.imm != slot->second) continue;
+        if (!unchanged(guard.reg, start, a) || !slot_unchanged(slot->second, slot->first + 4, a)) return false;
+        start = a + 4;
+    }
+    return unchanged(guard.reg, start, bctr);
+}
+
 Result<Scan::Shape> Scan::table_shape(const Expr* ctr) const {
     // const + rest, else (0, e)
     auto split_const = [](const Expr* e) -> std::pair<std::uint32_t, const Expr*> {
@@ -555,7 +570,7 @@ Result<std::optional<SwitchTable>> Scan::analyze(std::uint32_t bctr) {
         if (mt_addr <= guard->addr) return fail("no mtctr");
     }
     CB_TRY_ASSIGN(const Expr* ctr, eval_reg(insn(mt_addr).src, mt_addr, *guard));
-    if (!unchanged(guard->reg, guard->addr + 4, bctr)) return fail("index register clobbered before bctr");
+    if (!index_kept(*guard, bctr)) return fail("index register clobbered before bctr");
     CB_TRY_ASSIGN(const Shape shape, table_shape(ctr));
     SwitchTable t;
     t.bctr = bctr;

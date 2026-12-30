@@ -218,7 +218,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 const char* hostText = std::getenv("NATIVE_DASH_HOST_WINDOW");
                 if (hostText && *hostText)
                     options.parent = std::strtoull(hostText, nullptr, 10);
-                options.title = options.parent ? "Xbox 360 title" : "Xbox 360 Dashboard";
+                options.title = options.parent ? "Xbox 360 title" : platform::ProgramPath().stem().string(); // the game's name
                 std::string error;
                 if (!window::Open(options, [this](const window::Event& e) { return OnEvent(e); }, error))
                     Fatal("Presenter: cannot create the window ({})", error);

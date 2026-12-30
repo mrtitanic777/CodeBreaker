@@ -398,6 +398,7 @@ namespace platform
 
     enum class ThreadPriority
     {
+        kBelowNormal,
         kNormal,
         kAboveNormal,
         kHighest,

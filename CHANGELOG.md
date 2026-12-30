@@ -7,6 +7,16 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
+  - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
+    cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.
+  - Sound: it goes on when the device changes, no longer breaks up when the computer is busy, no longer stops for a quarter of a second, and `CB_AUDIO_MUTE` no longer
+    leaves the game muted in Windows' mixer.
+  - Picture: gamma textures, 2x MSAA positions, 16-bit and stacked textures, and no wait for the graphics card at each visibility test. The first time a scene is seen, the last picture stays
+    until most of its shaders are compiled, on more of the processor, instead of a black scene that fills in.
+  - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
+    ended a game while memory was watched, and a crash of the profiler, are gone.
+  - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
 - **What follows an `int 3` in a function is no longer lost** (2026-12-29): the decompiler took the stop for a debugger as the function's end. NETDI of Windows 95 goes on
   after it, to close its file. Where only filler or another function follows, the function still ends there.
 - **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so

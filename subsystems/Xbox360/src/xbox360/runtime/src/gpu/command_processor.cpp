@@ -855,8 +855,9 @@ namespace gpu
             }
             case 0x5B: // EVENT_WRITE_ZPD: occlusion query report
                 StoreRegister(reg::kVgtEventInitiator, s.Read() & 0x3F);
-                CpSync(SyncReason::kOcclusion);
+                // The report is made up (every query passes), so there is nothing of the GPU's to wait for.
                 WriteOcclusionReport();
+                Progressed();
                 break;
             case 0x2D: // SET_CONSTANT
             {

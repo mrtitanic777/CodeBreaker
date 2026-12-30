@@ -1338,7 +1338,7 @@
       "exports": [],
       "linked": true,
       "files": 12,
-      "lines": 4128,
+      "lines": 4131,
       "publicHeaderLines": 359,
       "largestFile": "src/xenos_hlsl.cpp",
       "largestFileLines": 1190
@@ -1464,7 +1464,7 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69290,
+      "lines": 69306,
       "publicHeaderLines": 8572,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2018
@@ -1832,10 +1832,10 @@
       "exports": [],
       "linked": true,
       "files": 63,
-      "lines": 18444,
+      "lines": 18495,
       "publicHeaderLines": 4720,
       "largestFile": "src/pcode_emit.cpp",
-      "largestFileLines": 1783
+      "largestFileLines": 1785
     },
     {
       "binary": "Source.lib",
@@ -2128,8 +2128,8 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 270,
-      "lines": 103833,
+      "files": 272,
+      "lines": 104872,
       "publicHeaderLines": 0,
       "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
       "largestFileLines": 6594
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1657452,
+    "lines": 1658561,
     "exports": 114
   }
 }

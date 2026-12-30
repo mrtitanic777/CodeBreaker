@@ -119,12 +119,19 @@ namespace
     std::thread g_sampler;
 
     // Walks the stack of a suspended thread; no allocation.
+    thread_local bool t_walking = false;
+
+    // `thread`'s stack, as far as it can be followed: a frame that was being set up can lead anywhere, which ends the walk
+    // (main.cpp GuestFaultHandler leaves the fault to the handler here).
     void Walk(HANDLE thread, Sample& sample)
     {
         CONTEXT context{};
         context.ContextFlags = CONTEXT_FULL;
         if (!GetThreadContext(thread, &context))
             return;
+        t_walking = true;
+        __try
+        {
         while (sample.count < kMaxFrames && context.Rip != 0)
         {
             sample.pcs[sample.count++] = context.Rip;
@@ -142,6 +149,11 @@ namespace
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, entry, &context, &handlerData, &establisher,
                 nullptr);
         }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        t_walking = false;
     }
 
     std::string HostName(uint64_t address)
@@ -375,6 +387,11 @@ namespace
 
 namespace kernel
 {
+    bool ProfilerWalking()
+    {
+        return t_walking;
+    }
+
     void ProfilerFrame(uint64_t frame)
     {
         const Config& c = Settings();

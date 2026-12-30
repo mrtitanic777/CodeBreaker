@@ -41,6 +41,8 @@ namespace
         const void* target = fault.address;
         // Inside Native Dashboard's process (logging::InHostProcess): the dashboard's own threads and its exceptions
         // are its business; only the title's threads and faults in guest memory are ours.
+        if (kernel::ProfilerWalking()) // CB_PROFILE_HOST: a stack it cannot follow is its own to give up on
+            return platform::FaultAction::kPass;
         if (logging::InHostProcess() && !thread && !(violation && guest::g_memory.IsGuestPointer(target)))
             return platform::FaultAction::kPass;
         uint32_t tableSlot = 0;
@@ -89,7 +91,9 @@ namespace
     std::filesystem::path FindTitleFolder(int argc, char** argv)
     {
         namespace fs = std::filesystem;
-        if (argc > 1)
+        // A launcher may pass options of its own, so only a folder is taken.
+        std::error_code ec;
+        if (argc > 1 && fs::is_directory(argv[1], ec))
             return fs::absolute(argv[1]);
         fs::path dir = ProgramDirectory();
         for (int i = 0; i < 5 && !dir.empty(); i++, dir = dir.parent_path())
@@ -164,8 +168,10 @@ int RunTitleHost(const std::filesystem::path& folder)
     // Our Xbox LIVE (console_settings.ini live_server): profiles that sign in go online on its server
     // (kernel/xam_live.cpp), as the title's own client (its title ID, known now).
     kernel::InitializeLive();
-    // Started by Native Dashboard: its sign-ins go on (kernel/users.h HostedSignIns).
-    if (kernel::users::HostedSignIns())
+    // Started by Native Dashboard: its sign-ins go on (kernel/users.h HostedSignIns). Run on its own, the first profile is
+    // signed in to controller 1, as a console set to sign it in does: without one a title has no saves. A dashboard that
+    // started it as a program of its own (kernel/game_import.cpp) says who is signed in there.
+    if (kernel::users::HostedSignIns() || !std::getenv("XBOX360RECOMP_LIVE"))
         kernel::users::Initialize();
     // The Guide's Recent and Beacons & Activity: the title running (the profile's played titles from its GPD).
     {

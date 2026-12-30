@@ -77,6 +77,8 @@ namespace kernel::matchmaking
     // Minecraft finds its friends' games with it (their presence session ids). Returns as SessionSearch.
     constexpr uint32_t kMsgSessionSearchByIds = 0x000B0060, kSearchMaxIds = 100; // XSESSION_SEARCH_MAX_IDS
     uint32_t SessionSearchByIds(uint32_t buffer, uint32_t length);
+    // XSessionSearchByID (0xB001B): the same for one id, { user index, XNKID, size of the results buffer, header* }.
+    uint32_t SessionSearchById(uint32_t buffer);
 
     // The user that hosts this console's session `id` on our Xbox LIVE (a host session that UsesLive); nullopt for any
     // other. kernel/xam_qos.cpp sends the host's XNetQosListen data for it.
