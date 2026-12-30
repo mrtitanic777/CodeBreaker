@@ -30,6 +30,7 @@ constexpr std::uint16_t kData = 0x1, kMoveable = 0x10, kShared = 0x20, kPreload 
 }
 namespace entry_flags {
 constexpr std::uint8_t kExported = 1, kSharedData = 2;
+constexpr int kParameters = 3;                                         // (from this bit on)
 constexpr std::uint8_t kMoveable = 0xFF;                    // the kind of a bundle, and the segment of a relocation that goes through an entry
 constexpr std::uint16_t kInterrupt = 0x3FCD;                // `int 3Fh` stands in the entry of a moveable segment
 }
@@ -287,6 +288,8 @@ private:
                     entry.is_number = true;
                 }
                 if (!e.is_entry_only) entry.flags = entry_flags::kExported | (e.has_no_data || automatic_data() != Plan::AutomaticData::One ? 0 : entry_flags::kSharedData);
+                // (LINK writes none for Windows)
+                if (!plan_.has_upper_case_exports) entry.flags |= static_cast<std::uint8_t>(e.parameter_words << entry_flags::kParameters);
                 std::uint16_t ordinal = e.ordinal.value_or(0);
                 if (e.ordinal) entries_.set(ordinal, entry);
                 else ordinal = entries_.add(entry);
@@ -388,6 +391,7 @@ private:
             if (!plan_.fixes_offsets_by_entry || !goes_by_entry(target.loaded) || !loaded(target.loaded).is_code) return add(at, f.place, target.offset);
             return relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         case Fixup::Place::Selector:
+            if (goes_by_entry(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
             return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, static_cast<std::uint16_t>(target.loaded + 1), 0});
         case Fixup::Place::Far16:
             if (!plan_.keeps_far_calls && target.loaded == at.loaded && f.offset != 0 && stays_near(at, target)) return;
