@@ -73,7 +73,7 @@ struct FunctionRecord {
 // Whether the source was compiled into a program again, for the person: every conversion says so (Outcome::compiled). A route that reports nothing did
 // not try.
 struct Compiled {
-    enum class State { NotTried, Built, Failed };
+    enum class State { NotTried, Built, Failed, Stopped };   // Stopped: the person cancelled while it was compiled
     State state = State::NotTried;
     std::filesystem::path program;   // Built: where it is in the output folder ("build/lz32.dll"); empty when it was not kept
     std::string words;               // whole sentences. Built: whether it is ready to run, and what it needs. Else: why there is none, and what to do for one
@@ -108,6 +108,7 @@ struct Route {
     std::map<State, double> weights;          // the share of the run a stage takes; those not named have the default (see default_weight)
     std::function<void(Reporter&, const std::filesystem::path& input, const std::filesystem::path& work)> run;
     // Set: the Building stage after Writing, run on the output folder once every file is in it (throws to fail the run).
+    // Cancelled while it runs, the run ends Done with the source: only the compile was stopped (Compiled::State::Stopped).
     std::function<void(Reporter&, const std::filesystem::path& out)> build;
 };
 

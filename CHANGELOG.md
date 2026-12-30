@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`
+  show how far the compile is and say whether there is a game to start. Without Visual Studio or clang-cl the game is still converted, and what to install is said.
+- **A cancel while a conversion's source is compiled stops only the compile** (2026-12-29): it threw the finished source away as well. Java games too.
 - **A 32-bit function gives its result back where it ended in a bare `return;`** (2026-12-29): one that hands on what a call gave it, or uses the value for something else
   first, was written without it, and its callers got whatever was in the register (`MFCANS32.DLL`'s memory function, called 156 times; a list search of `MFC40.DLL`).
   In eight files of Windows 95, 137 such functions had a caller that uses the result; 3 are left. The check finds C wrong that gives nothing back where a caller in the

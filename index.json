@@ -628,8 +628,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6779,
-      "publicHeaderLines": 1589,
+      "lines": 6780,
+      "publicHeaderLines": 1590,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 699
     },
@@ -1832,8 +1832,8 @@
       "exports": [],
       "linked": true,
       "files": 63,
-      "lines": 18230,
-      "publicHeaderLines": 4697,
+      "lines": 18444,
+      "publicHeaderLines": 4720,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1783
     },
@@ -2333,7 +2333,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49221,
+      "lines": 49238,
       "publicHeaderLines": 5401,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1657097,
+    "lines": 1657329,
     "exports": 114
   }
 }
