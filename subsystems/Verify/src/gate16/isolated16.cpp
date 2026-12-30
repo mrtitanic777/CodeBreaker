@@ -626,7 +626,7 @@ std::string gate_input_text(const Vector16& v) {
     for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
     std::string out = "args " + text::join(words, " ");
     if (v.registers) out += std::format(", AX={:x} DX={:x} BX={:x}", (*v.registers)[0], (*v.registers)[1], (*v.registers)[2]);
-    for (const auto& [call, answer] : v.answers) out += std::format(", {} answers {:x}", call, answer);
+    for (const auto& [call, answer] : v.answers) out += call.starts_with("=") ? std::format(", {}={:x}", call.substr(1), answer) : std::format(", {} answers {:x}", call, answer);
     if (v.vary != 0) return std::format("varied {}{}, {}", v.vary, v.noisy ? " over patterned data" : "", out);
     if (v.guided) {
         std::vector<std::string> extra;
@@ -2020,7 +2020,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 for (const Vector16& v : varied_runs)
                     if (!v.noisy) from.push_back(v);
                 if (kind == lanes::ReachKind::Wide)
-                    for (const std::vector<Vector16>* some : {&in_registers, &varied_in_registers, &other_registers})
+                    for (const std::vector<Vector16>* some : std::initializer_list<const std::vector<Vector16>*>{&in_registers, &varied_in_registers, &other_registers})
                         for (const Vector16& v : *some)
                             if (!v.noisy) from.push_back(v);
                 for (std::size_t i = 0; i < (kind == lanes::ReachKind::Wide ? explored_runs.size() : plain_runs); ++i) from.push_back(explored_runs[i].first);

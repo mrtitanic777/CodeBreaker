@@ -126,18 +126,28 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
         self = of->type;
         self.qualifiers.distance = type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance;
     }
+    h.self_last = h.for_object && is_16 && h.convention == Convention::Pascal;
     if (special == SpecialMember::Constructor) made.result = c_.pointer_to(self);
     // (as C does it: in registers, in a static place, or where a near pointer says; not a class whose copies are its own business)
     h.hidden = is_by_hidden_pointer(made.result, h.for_object) && !(type.record_as_in_c && !is_more_than_bytes(*class_of(made.result)));
+    // A pointer to a member in 16 bits comes back as a record of C does: in DX:AX, in a static place, or in a near place of
+    // the caller. To a member function that place is given behind the arguments, before `this`. (1.52c's own functions know
+    // nothing of the place its callers give, and take it for their last argument.)
+    if (is_16 && h.hidden && as<MemberPointerType>(type.result.type) != nullptr) {
+        const bool is_small = unit_.types.size_of(made.result) == 4;
+        h.hidden = h.for_object && (h.convention == Convention::Pascal || (h.convention == Convention::Fastcall && !is_small));
+        h.hidden_before_self = h.hidden && h.self_last;
+    }
     h.makes_virtual_bases = special == SpecialMember::Constructor && !of->virtual_bases.empty();
     if (h.makes_virtual_bases) made.parameters.push_back(c_.word());
-    h.self_last = h.for_object && is_16 && h.convention == Convention::Pascal;
     if (h.hidden) {
         // (the object it leads to is most often on the caller's stack)
         QualifiedType there = made.result;
         if (Semantics::stack_is_far(unit_.target)) there.qualifiers.distance = Distance::Far;
         made.result = c_.pointer_to(there);
-        made.parameters.insert(made.parameters.begin(), made.result);
+        if (h.hidden_before_self && !unit_.target.stack_is_elsewhere) there.qualifiers.distance = Distance::Near;
+        h.place = c_.pointer_to(there);
+        made.parameters.insert(h.hidden_before_self ? made.parameters.end() : made.parameters.begin(), QualifiedType(h.place));
     }
     if (h.for_object) {
         made.parameters.insert(h.self_last ? made.parameters.end() : made.parameters.begin(),
@@ -154,7 +164,7 @@ Lowering::Header Lowering::header_of(const FunctionDeclaration& f) {
 
 std::vector<Expression*> Lowering::arranged(const Header& h, Expression* self, Expression* hidden,
                                             std::vector<Expression*> arguments) {
-    if (hidden != nullptr) arguments.insert(arguments.begin(), hidden);
+    if (hidden != nullptr) arguments.insert(h.hidden_before_self ? arguments.end() : arguments.begin(), hidden);
     if (h.for_object) {
         const QualifiedType& type = h.self_last ? h.type->parameters.back() : h.type->parameters.front();
         arguments.insert(h.self_last ? arguments.end() : arguments.begin(), c_.pointer(self, type.type));
@@ -225,8 +235,8 @@ void Lowering::function(FunctionDeclaration& f) {
     std::vector<ParameterDeclaration*>& all = parameters_[&f] = own;
     if (h.makes_virtual_bases) all.push_back(now_.makes_virtual_bases = parameter("$initVBases", c_.word()));
     if (h.hidden) {
-        now_.hidden = parameter("$result", h.type->result.type);
-        all.insert(all.begin(), now_.hidden);
+        now_.hidden = parameter("$result", h.place);
+        all.insert(h.hidden_before_self ? all.end() : all.begin(), now_.hidden);
     }
     if (h.for_object) {
         now_.self = parameter("this", (h.self_last ? h.type->parameters.back() : h.type->parameters.front()).type);
@@ -724,7 +734,7 @@ void Lowering::return_result(Statements& out) {
     if (f.special == SpecialMember::Constructor)
         out.push_back(c_.give_back(c_.load(c_.name(now_.self))));
     else if (now_.hidden != nullptr)
-        out.push_back(c_.give_back(c_.load(c_.name(now_.hidden))));
+        out.push_back(c_.give_back(c_.pointer(c_.load(c_.name(now_.hidden)), now_.header.type->result.type)));
     else if (now_.result != nullptr)
         out.push_back(c_.give_back(c_.load(c_.name(now_.result))));
     else

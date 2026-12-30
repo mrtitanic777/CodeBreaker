@@ -48,6 +48,7 @@ CB_TEST("toolchain.watcom.what_can_be_started", [] {
     CB_CHECK(!can_start({}));
     CB_CHECK(!can_start("wmake.exe"));               // none of ours
     CB_CHECK_EQ(can_start("wlink.exe"), is_replaced());
+    CB_CHECK(compiler_name() == (is_replaced() ? "WinCompiler" : "OpenWatcom"));
     // Without a folder there is a tool only where this program is the tool.
     CB_CHECK_EQ(fs::to_text(OpenWatcom(std::filesystem::path()).tool("wasm")), is_replaced() ? "wasm.exe" : "");
 });

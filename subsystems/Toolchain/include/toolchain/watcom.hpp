@@ -40,6 +40,8 @@ inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 
 // CB_OWN_FRONT, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
 bool is_replaced();
+// Who compiles, assembles and links, as a result names it: "WinCompiler" where this program does it itself, else "OpenWatcom".
+std::string_view compiler_name();
 // Whether `program` can be started: a file, or the bare name of one that this program does the work of.
 bool can_start(const std::filesystem::path& program);
 

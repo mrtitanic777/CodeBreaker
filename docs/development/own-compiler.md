@@ -332,7 +332,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - Objects made for one expression live as long as the C++ standard says; Visual C++ 2.0 destroys some earlier.
 - Calling a destructor by hand never frees the object.
 - `f(const int)` overrides a virtual `f(int)`, as the C++ standard says: `const` of a parameter itself is not part of the function's type. To Visual C++ 1.52c, 2.0 and 4.0 it is another function.
-- In 16 bits a pointer to a member of 4 bytes or more is returned through a hidden pointer, not in DX:AX. Functions that return one do not work together with 1.52c's.
+- In 16 bits a pointer to a member of 4 bytes or more comes back as with 1.52c: in DX:AX, in a static place, or in a near place of the caller. For `_pascal` functions and usual member functions 1.52c does not agree with itself: its callers hand over that place, its functions do not know of it and read their arguments wrong. Ours takes the place, so 1.52c's code can call our functions there, but ours cannot call 1.52c's.
 
 **Linker**
 

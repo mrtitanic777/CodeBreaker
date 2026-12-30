@@ -77,7 +77,7 @@ std::vector<std::string> banner(const Facts& facts) {
              " * resources) is referred to by its address in the original unless the whole module is built.",
              " * Runs in place of the original: NOT TESTED.", " *",
              std::format(" * VERIFIED = rebuilt from this text with {} and run beside the original in {}:",
-                         powerpc ? "a PowerPC compiler" : "OpenWatcom", powerpc ? "a PowerPC interpreter" : "an x86 emulator"),
+                         powerpc ? std::string("a PowerPC compiler") : facts.compiler, powerpc ? "a PowerPC interpreter" : "an x86 emulator"),
              " * same return value, same calls out of the module with the same arguments, same memory changed,",
              " * same stack and saved registers, on every input tried. It is evidence, not proof. Names of",
              " * internal functions (sub_...) and locals are placeholders; no original names are claimed.",

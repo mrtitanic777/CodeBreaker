@@ -26,6 +26,8 @@ bool is_replaced() {
     return is;
 }
 
+std::string_view compiler_name() { return is_replaced() ? "WinCompiler" : "OpenWatcom"; }
+
 bool can_start(const stdfs::path& program) {
     std::error_code ec;
     return stdfs::is_regular_file(program, ec) || (is_replaced() && !program.has_parent_path() && is_of_ours(fs::to_text(program.stem())));

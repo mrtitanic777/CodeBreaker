@@ -59,6 +59,8 @@ private:
         bool for_object = false;          // it has `this`,
         bool self_last = false;           // behind the other arguments;
         bool hidden = false;              // the place for its result,
+        bool hidden_before_self = false;  // which then is the last argument but `this`;
+        const Type* place = nullptr;      // the pointer to it that is handed over;
         bool makes_virtual_bases = false; // and a number that says whether to make the virtual bases
         const ClassDeclaration* of = nullptr;
     };
