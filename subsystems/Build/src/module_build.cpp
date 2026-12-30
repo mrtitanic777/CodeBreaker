@@ -9,6 +9,7 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/module_microsoft.hpp"
+#include "build/own_front.hpp"
 #include "build/source_form.hpp"
 #include "build/working_folder.hpp"
 #include "core/env.hpp"
@@ -181,7 +182,8 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     if (options.check_source && b.source_form) {   // (the image as the link wrote it: m.dll, before the whole file is made)
         source_form::SourceForm form;
         form.folder = *b.source_form;
-        say(log, std::format("{}: making its source form with wmake", b.name));
+        form.own_front = own_front::wanted();
+        say(log, std::format("{}: making its source form with {}", b.name, form.own_front ? "nmake" : "wmake"));
         b.source_check = source_form::check(form, s.open_watcom, folder / "source_check", folder / "m.dll");
     }
     if (m16) b.calls = calls_beside(b, *m16);
@@ -278,7 +280,7 @@ cli::Command ModuleBuilder::command() const {
         {cli::Positional{"module", "a corpus name or a file", true, true},
          cli::Option{"--out", "", "where the build goes (default: the module's project folder, build)", cli::Arg::Value, "DIR"},
          cli::Option{"--no-run", "", "do not call the built module's exports in the emulator", cli::Arg::Flag},
-         cli::Option{"--check-source", "", "make the module's source form with OpenWatcom's wmake, alone, and compare the image", cli::Arg::Flag},
+         cli::Option{"--check-source", "", "make the module from its source form alone and compare the image", cli::Arg::Flag},
          cli::Option{"--microsoft", "", "a 32-bit module: make it a second time with Microsoft's compiler, assembler and linker of the time, chosen by the version of LINK in the original's header, into microsoft/NAME beside the image", cli::Arg::Flag},
          cli::Option{"--diverge", "", "these functions (the build's names, comma-separated) as C whatever is kept for them, run beside the original again; each input one differs on is written whole, both sides, to diverge/NAME.txt beside the image", cli::Arg::Value, "NAMES"},
          cli::Option{"--engine", "", "accepted, as the old command line had it; the direct path is the one taken", cli::Arg::Flag},

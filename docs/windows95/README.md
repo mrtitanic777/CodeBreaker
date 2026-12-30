@@ -92,7 +92,7 @@ codebreaker regress all15 --runs 2     # per module: functions, C, assembly, gat
 codebreaker regress setup              # the same with Setup's seven programs (--c NAME,... builds more from C)
 codebreaker regress install            # Setup to the desktop on all 22
 codebreaker build <module> --no-run    # one module: its report, module.l2.json, and <build folder>/source
-codebreaker build <module> --check-source   # make the source form alone with wmake and compare the image
+codebreaker build <module> --check-source   # make the module from its source form alone and compare the image
 codebreaker origin <module>            # which functions were written in assembly
 codebreaker source-score <curated folder> <source form> --pairs   # the gap to curated C
 codebreaker teeth <module>             # break functions the judge passed: does it notice?
@@ -115,7 +115,7 @@ A 16-bit module build writes `<build folder>/source`:
 - one C file per function rebuilt from C (`s<segment>/<name>.c`);
 - the other functions as assembly pieces in `asm/`, each with its reason;
 - `data.c`, one `m.h`, the `.def`, the public header, the resources and the original's DOS stub;
-- `m.lnk` and a `makefile` for OpenWatcom's `wmake`, with no absolute path;
+- `m.lnk` and a `makefile` with no absolute path: for OpenWatcom's `wmake`, or for `codebreaker nmake` where CodeBreaker's own compiler built the module;
 - `RECOVERY.md`: what is C, what is assembly and why, and where every name came from.
 
 `--check-source` linked an image identical to the build's for all 15 MINI.CAB modules (2026-11-28). KRNL386's delivered file also

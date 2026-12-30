@@ -202,7 +202,7 @@ struct Built {
     translate::ir::Node* l2 = nullptr;                 // the module as one L2 tree
     std::optional<std::string> carried_report;         // a build made in another process: its report as that process wrote it
     // 16-bit: the module's source form (build/source_form.hpp): where, the names it gives the build's placeholders, objects whose
-    // making was not noted, and what checking it found ("" = wmake links the same image; nullopt = not checked)
+    // making was not noted, and what checking it found ("" = the same image; nullopt = not checked)
     std::optional<std::filesystem::path> source_form;
     std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_renamed_globals = 0, source_named_parameters = 0, source_named_locals = 0;
     std::size_t source_structured_locals = 0; // local byte arrays the source form declares as the SDK's structures (source_form::structure_locals)
@@ -423,7 +423,7 @@ struct BuildOptions {
     bool gate = false;
     // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
     std::optional<std::set<std::string>> only_c;
-    bool check_source = false;                          // 16-bit: make the source form with wmake in a copy and compare the image
+    bool check_source = false;                          // 16-bit: make the source form in a copy and compare the image
 };
 
 // The builder. It holds no state of its own beyond the services: two builds may run at once.

@@ -21,6 +21,7 @@ mf::Facts mf_facts() {
     f.stem = "lz32";
     f.date = "2026-11-11";
     f.digest = "ab12";
+    f.compiler = "WinCompiler";
     f.statuses = {{"VERIFIED", 2}, {"WEAK", 1}, {"UNVERIFIED", 0}};
     f.total = 3;
     f.real = 4;
@@ -83,7 +84,7 @@ CB_TEST("translate.module_file.c_not_built", [] {
  * resources) is referred to by its address in the original unless the whole module is built.
  * Runs in place of the original: NOT TESTED.
  *
- * VERIFIED = rebuilt from this text with OpenWatcom and run beside the original in an x86 emulator:
+ * VERIFIED = rebuilt from this text with WinCompiler and run beside the original in an x86 emulator:
  * same return value, same calls out of the module with the same arguments, same memory changed,
  * same stack and saved registers, on every input tried. It is evidence, not proof. Names of
  * internal functions (sub_...) and locals are placeholders; no original names are claimed.

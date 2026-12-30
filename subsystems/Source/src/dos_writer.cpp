@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "toolchain/vxd/driver.hpp"
+#include "toolchain/watcom.hpp"
 #include "formats/exepack.hpp"
 #include "formats/mzfile.hpp"
 #include "formats/pklite.hpp"
@@ -712,7 +713,7 @@ Result dos_and_windows(Context& cx, const std::filesystem::path& path, const Byt
     result.file_same = together == original;
     std::erase_if(result.remarks, [](const std::string& r) { return r.starts_with("the file differs"); });
     if (!*result.file_same) {
-        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is OpenWatcom's build of its reconstruction", together.size(), original.size()));
+        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is {}'s build of its reconstruction", together.size(), original.size(), toolchain::watcom::compiler_name()));
     }
     std::string extra;
     if (!b.stand_ins.empty()) {
@@ -805,8 +806,8 @@ Result driver_and_vxd(Context& cx, const std::filesystem::path& path, const Byte
         result.notes.push_back(std::format("the file differs from the original at {:#x} ({} bytes, original {})", first_difference(body, original), body.size(), original.size()));
         result.equivalent = r.same && v.same;
         if (result.equivalent) {
-            result.notes.emplace_back("the driver is the original's byte for byte and the VxD the same module (objects, descriptor, services, exports); laid out by "
-                                      "OpenWatcom's linker, its tables differ");
+            result.notes.push_back(std::format("the driver is the original's byte for byte and the VxD the same module (objects, descriptor, services, exports); laid out by "
+                                               "{}'s linker, its tables differ", toolchain::watcom::compiler_name()));
         }
     }
     return result;
