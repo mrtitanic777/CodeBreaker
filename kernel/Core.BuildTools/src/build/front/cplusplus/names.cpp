@@ -264,6 +264,12 @@ public:
         type(t);
     }
 
+    // An array or a function that stands by itself, in a template's arguments or a type kept by name, says that it is no pointer.
+    void mark(const Type& t) {
+        if (t.kind == Type::Kind::Array) out += "$$B";
+        if (t.kind == Type::Kind::Function) out += t.function.reach == Reach::Near ? "$$A6" : "$$A7";
+    }
+
     void function(const FunctionType& f, bool member) {
         if (member) out += place_letter(f.self, f.self_reach);
         out += convention_code(f.convention);
@@ -429,7 +435,7 @@ private:
 
     void template_argument(const TemplateArgument& a) {
         if (const auto* t = std::get_if<TypeRef>(&a.value)) {
-            if ((*t)->kind == Type::Kind::Array) out += "$$B";
+            mark(**t);
             type(**t);
         } else if (const auto* n = std::get_if<std::int64_t>(&a.value)) {
             out += "$0" + number(static_cast<std::int32_t>(*n)); // (0xFFFFFFFF is -1)
@@ -477,6 +483,7 @@ std::string written(const Name& name) {
 
 std::string type_text(const TypeRef& type, Compiler compiler) {
     Writer w(compiler);
+    w.mark(*type);
     w.result(*type);
     return w.out;
 }

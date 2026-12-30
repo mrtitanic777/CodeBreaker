@@ -292,7 +292,7 @@ QualifiedType Lowering::without_qualifiers(const PointerType& pointer) {
 }
 
 VariableDeclaration* Lowering::type_descriptor(QualifiedType type) {
-    type.qualifiers = {};
+    if (type->kind != TypeKind::Array) type.qualifiers = {};        // (an array's are those of its elements)
     const decorated::TypeRef named = names_.type(type);
     const std::string name = decorated::type_descriptor_name(named, names_.compiler());
     if (const auto known = own_data_.find(name); known != own_data_.end()) return known->second;
