@@ -75,6 +75,12 @@ using symbols::Environment;
 
 // The names as data (Address, NameSource, Named, the store's keys, the body digests, debug symbols, PowerPC facts) are symbols/name_data.hpp.
 
+// An object file the module was linked from, and the places (address, size) it gave to it.
+struct LinkedObject {
+    std::string name;   // as the linker was given it (obj\i386\lazyrite.obj)
+    std::vector<std::pair<symbols::names::Address, std::uint32_t>> spans;
+};
+
 class Namer {
 public:
     struct Services {
@@ -107,11 +113,17 @@ public:
 
     // {address: (name, where it is from)} from debug symbols that are shown to be for this very build: a symbol file is from some build of the
     // module, and offsets move between builds, so a segment's names are used only where the file's own exports sit at the offsets the symbols give
-    // them (at least two, and two in three of those the symbol file names). Remembered per module for the life of the Namer.
+    // them (at least two, and two in three of those the symbol file names). A .DBG file holds its build's link time, which has to be the module's.
+    // Remembered per module for the life of the Namer.
     const symbols::names::Named& debug_names(const std::filesystem::path& module);
     // {address: name of the object file the function was linked from}, for the functions the module's .SYM file places in a segment named after an
     // object -- and only where that file is shown to be for this build (see debug_names).
     const std::map<symbols::names::Address, std::string>& source_files(const std::filesystem::path& module);
+
+    // The object files the module was linked from, in the order the linker had them, where a .DBG file of this very build lists them. Else none.
+    const std::vector<LinkedObject>& linked_objects(const std::filesystem::path& module);
+    // The symbol files (.SYM, .DBG) of the reference folder with the module's name, whichever build they are of.
+    std::vector<std::filesystem::path> symbol_files(const std::filesystem::path& module);
 
     // {address: (name, source)} from what the module and its symbol files say themselves: exports, debug symbols, the ordinal table.
     symbols::names::Named own_names(const std::filesystem::path& module);

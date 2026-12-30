@@ -85,6 +85,21 @@ std::map<Address, std::string> bodies16(const formats::ne::Module& module, std::
 // none or they are damaged.
 std::map<core16::SegOff, std::string> codeview(ByteView data);
 
+// A .DBG file: the debug information Microsoft's linker (or BINPLACE, REBASE) took out of a 32-bit program, as Windows NT's symbols are shipped. All
+// places are relative to the image's base, and where the code was reordered after it was linked (OMAP) they are the final ones.
+struct SeparateDebug {
+    std::uint16_t machine = 0;
+    std::uint32_t timestamp = 0;                    // the program's own link time: the same number in both files shows they belong together
+    std::map<std::uint32_t, std::string> symbols;   // rva -> the linker's name (_CcFindBcb@16)
+    struct Object {
+        std::string name;                                             // as the linker was given it (obj\i386\lazyrite.obj)
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;   // (rva, size)
+    };
+    std::vector<Object> objects;
+};
+// nullopt for a file that is not a .DBG file or is damaged.
+std::optional<SeparateDebug> read_dbg(ByteView data);
+
 // One segment of a .SYM file: its number and each public name at its offset.
 struct SymSegment {
     std::uint32_t number = 0;

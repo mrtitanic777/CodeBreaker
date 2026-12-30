@@ -1584,7 +1584,15 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             const std::string base = stem.substr(0, stem.rfind('.'));
             std::set<pe_split::Va> runtime;
             for (const Va va : context_.environment->runtime_functions(module)) runtime.insert(static_cast<pe_split::Va>(va));
-            const pe_split::Split split = pe_split::plan(functions, pe_split::codeview_modules(carve.image()), runtime, base);
+            std::vector<pe_split::Module> objects = pe_split::codeview_modules(carve.image());
+            if (objects.empty()) {   // (not in the program itself: in a symbol file of its own)
+                for (auto& [object, spans] : context_.environment->linked_objects(module)) {
+                    pe_split::Module made{std::move(object), {}};
+                    for (const auto& [at, size] : spans) made.code.emplace_back(static_cast<pe_split::Va>(at), size);
+                    objects.push_back(std::move(made));
+                }
+            }
+            const pe_split::Split split = pe_split::plan(functions, objects, runtime, base);
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }

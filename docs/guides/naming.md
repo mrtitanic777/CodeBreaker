@@ -19,10 +19,15 @@ until accepted, records where it came from and how sure it is, and is proven not
 | 1 | `export` | the module's export table |
 | 2 | `named body (...)` | a name given to this function's body by hand (`names --set`, MCP `name_function`) or by an accepted proposal |
 | 3 | accepted proposal | one for a function too small to have a body |
-| 4 | `debug symbols (X.SYM)`, `ordinal table (...)`, run-time type information, `entry` | what the module and its symbol files say, used only where shown to be for this build |
+| 4 | `debug symbols (X.SYM)` or `(X.DBG)`, `ordinal table (...)`, run-time type information, `entry` | what the module and its symbol files say, used only where shown to be for this build |
 | 5 | `runtime library: ...` | the library function its bytes are |
 | 6 | `the same body in <module>` | another module's name for the same body |
 | 7 | `(none)` | `sub_<address>`: a placeholder |
+
+Symbol files are looked for by the module's name in the `reference` folder of the settings, folders inside it too. A `.SYM` file is used where the
+module's exports sit at the places it gives them; a `.DBG` file (Windows NT's, on its CDs under `SUPPORT\DEBUG`) where it holds the module's own link
+time. A `.DBG` file also lists the object files the module was linked from, so the C written for it is split into the files its makers had
+(`subsystems/Symbols/src/names_symbols.cpp`, `read_dbg`).
 
 ## How a name spreads
 

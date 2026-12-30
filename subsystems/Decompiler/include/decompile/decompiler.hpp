@@ -155,6 +155,9 @@ public:
     // functions are named so where nothing else names them (its library's names come first). None by default.
     // The functions of a 32-bit module that signatures say are the compiler's library.
     virtual std::set<Va> runtime_functions(const std::filesystem::path&) { return {}; }
+    // The object files a 32-bit module was linked from, and the (address, size) of what each gave to it, where symbol files beside the module say
+    // so (Windows NT's .DBG files). None by default.
+    virtual std::vector<std::pair<std::string, std::vector<std::pair<Va, std::uint32_t>>>> linked_objects(const std::filesystem::path&) { return {}; }
     // The functions of an x64 module that are a runtime library's (Visual C++'s start-up code, the Universal CRT), by signature:
     // {address: what}. Nothing identified by default.
     virtual std::map<Va, LibraryFunction> pe_library(const std::filesystem::path&) { return {}; }

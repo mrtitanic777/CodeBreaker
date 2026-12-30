@@ -375,6 +375,12 @@ std::optional<std::string> KitEnvironment::answers_from(const stdfs::path& modul
     parts.push_back(symbols::prototypes::stamp(headers));
     parts.push_back(symbols::prototypes::stamp64(headers));
     for (const auto& [address, name] : program_names(module)) parts.push_back(std::to_string(address) + "=" + name);
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const stdfs::path& file : bench.namer().symbol_files(module)) parts.push_back(fs::to_text(file) + "=" + base::cache::tool_id(file));
+    } catch (const Error&) {   // (no reference folder: no symbol files)
+        parts.emplace_back("no symbol files");
+    }
     return base::cache::key({parts});
 }
 
@@ -471,6 +477,20 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::recovered_names
             out.emplace(static_cast<decompile::decompiler::Va>(f.address), std::move(name));
         }
     } catch (const Error&) {   // (a module the namer cannot read keeps its default names)
+        out.clear();
+    }
+    return out;
+}
+
+std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> KitEnvironment::linked_objects(const stdfs::path& module) {
+    std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> out;
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const naming::names::LinkedObject& object : bench.namer().linked_objects(module)) {
+            auto& spans = out.emplace_back(object.name, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>{}).second;
+            for (const auto& [at, size] : object.spans) spans.emplace_back(static_cast<decompile::decompiler::Va>(at), size);
+        }
+    } catch (const Error&) {   // (a module the namer cannot read)
         out.clear();
     }
     return out;
