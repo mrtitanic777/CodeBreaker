@@ -26,6 +26,7 @@ namespace platform
     // The file the runtime is linked into (the title's program, or the title DLL Native Dashboard loads), and where its code
     // starts (host addresses in reports are offsets from it).
     std::filesystem::path ProgramPath();
+    void SetProgram(const void* address);   // something in it: the runtime is a DLL of its own beside it
     uintptr_t ProgramBase();
     // The error box of a fatal error (the program ends after it).
     void ShowFatalError(const std::string& text);

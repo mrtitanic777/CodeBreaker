@@ -4,6 +4,7 @@
 
 #include <ppc_config.h>
 #include <ppc_context.h>
+#include "ppc_lookup.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -36,6 +37,13 @@ namespace modules
         // file from the user's own system update.
         const xex::Image* image = nullptr;
     };
+
+    // The title: its program says so before main (title_start.cpp). `contextSize` is its sizeof(PPCContext), which must be the
+    // runtime's: a program of another version's headers is stopped here, not somewhere in the title.
+    X360_API bool SetTitle(const RecompiledModule& title, size_t contextSize);
+    const RecompiledModule& Title();
+    // The console's system modules, recompiled and linked into the program (none in a converted title's).
+    X360_API bool SetSystemModules(const RecompiledModule* const* list, size_t count);
 
     struct LoadedModule
     {

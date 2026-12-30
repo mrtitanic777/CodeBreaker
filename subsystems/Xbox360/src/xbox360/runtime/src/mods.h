@@ -2,6 +2,7 @@
 
 #include <ppc_config.h>
 #include <ppc_context.h>
+#include "ppc_lookup.h"
 
 #include <cstdint>
 #include <functional>
@@ -25,7 +26,7 @@
 namespace mods
 {
     // What a command or a frame handler can do in the title.
-    class Call
+    class X360_API Call
     {
     public:
         explicit Call(PPCContext& context) : context_(context) {}
@@ -42,13 +43,13 @@ namespace mods
 
     // `words`: what was typed, split at spaces ("..." keeps them); words[0] is the command. Returns the answer to show.
     using Command = std::function<std::string(Call& call, const std::vector<std::string>& words)>;
-    bool AddCommand(const std::string& name, const std::string& help, Command command);
+    X360_API bool AddCommand(const std::string& name, const std::string& help, Command command);
     // Called every frame, where the commands run.
-    bool AddFrameHandler(std::function<void(Call& call)> handler);
+    X360_API bool AddFrameHandler(std::function<void(Call& call)> handler);
 
     // Runs the waiting commands and the frame handlers here. A mod that calls it from a function of the title's (its game
     // loop's, best) moves them there.
-    void Run(PPCContext& context);
+    X360_API void Run(PPCContext& context);
 
     // The runtime's side: the thread that shows the title's pictures; and the prompt's line, answered through `answer`.
     void Swap(PPCContext& context);

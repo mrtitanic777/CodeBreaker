@@ -37,6 +37,8 @@ mkdir "%IN%" || exit /b 1
 set STAGE=%REL%\%NAME%-files
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
 call :take files "%STAGE%\files" || exit /b 1
+rem the Xbox 360 runtime goes in as a DLL that converted games are linked with, not as source
+call "%HERE%xbox360_dll.cmd" "%STAGE%\files\subsystems\Xbox360\src\xbox360\runtime\prebuilt" || exit /b 1
 call :take licenses "%STAGE%\licenses" || exit /b 1
 call :take loose "%IN%" || exit /b 1
 if exist "%STAGE%\files\CMakeLists.txt" (echo the package holds the source& exit /b 1)

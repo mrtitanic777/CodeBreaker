@@ -13,7 +13,6 @@ namespace stdfs = std::filesystem;
 void write_files(const stdfs::path& root) {
     fs::write_text(root / "subsystems" / "Xbox360" / "src" / "xbox360" / "runtime" / "x360.cmake", "cmake");
     fs::write_text(root / "thirdparty" / "Bundled" / "simde" / "simde.h", "simde");
-    fs::write_text(root / "config" / "knowledge" / "xbox360" / "ordinals.json", "[]");
     fs::write_text(root / "config" / "java" / "api_maps" / "a.json", "{}");
     fs::write_text(root / "config" / "translate" / "runtime" / "jrt.h", "jrt");
 }
@@ -51,7 +50,6 @@ CB_TEST("base.shipped.a_download_unpacks_a_part_when_it_is_needed", [] {
     const stdfs::path game = shipped::xbox360_root(first, state);
     CB_CHECK_EQ(fs::read_text(game / "thirdparty" / "Bundled" / "simde" / "simde.h"), "simde");
     CB_CHECK(stdfs::is_regular_file(game / "subsystems" / "Xbox360" / "src" / "xbox360" / "runtime" / "x360.cmake"));
-    CB_CHECK(stdfs::is_regular_file(game / "config" / "knowledge" / "xbox360" / "ordinals.json"));   // (a game's build reads it)
 
     // An update: what changed is written, what is gone goes, and what is the same keeps its time (a build does not start over).
     const stdfs::path same = java / "api_maps" / "a.json";

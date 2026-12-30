@@ -5,6 +5,7 @@ config/nids/LICENSE-vitasdk.txt
 config/translate/runtime/cpp17/LICENSE-Unicode.txt
 kernel/Core.Decompiler/src/decompile/engine/languages/src/GHIDRA_LICENSE
 subsystems/Xbox360/src/xbox360/runtime/LICENSE-Xenia.txt
+subsystems/Xbox360/src/xbox360/runtime/src/audio/COPYING.LGPL-2.1
 subsystems/Xbox360/src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md
 thirdparty/Bundled/simde/COPYING
 drivers/Formats.Xbox/src/formats/xex/LICENSE

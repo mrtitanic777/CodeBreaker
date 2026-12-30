@@ -27,7 +27,7 @@ constexpr std::string_view kShParts[] = {
     "config/java;config/translate",
     "config/xna",
     "config/port",
-    "subsystems/Xbox360;thirdparty/Bundled;config/knowledge/xbox360",   // (the runtime's build reads the last)
+    "subsystems/Xbox360;thirdparty/Bundled",
 };
 
 bool sh_in(std::string_view name, std::string_view folder) {

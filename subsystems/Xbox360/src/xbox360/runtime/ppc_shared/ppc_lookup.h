@@ -16,6 +16,13 @@
 
 #include <cstdint>
 
+// What the runtime's DLL gives a title's program (functions only, which need no dllimport).
+#ifdef X360_RUNTIME_BUILD
+#define X360_API __declspec(dllexport)
+#else
+#define X360_API
+#endif
+
 // Host offset of the table from the guest memory base: after the 4 GiB guest space and the 64 KiB tail reserved past
 // it (guest::kHostTailSize).
 #define PPC_FUNC_TABLE_OFFSET 0x100010000ull
@@ -25,10 +32,10 @@
 
 // Stores the recompiler marks as MMIO (a store followed by eieio) also tell the runtime, so the GPU command processor
 // can sleep until the title writes the ring buffer's write pointer instead of polling it (gpu/command_processor.cpp).
-void PpcMmioStore32(uint32_t address) noexcept;
+X360_API void PpcMmioStore32(uint32_t address) noexcept;
 // The sound decoder's kick, lock and clear registers go to the runtime instead of memory (audio/apu.cpp): the decoder has
 // finished with them when the store returns, whatever the title's other threads store at the same time.
-void PpcApuStore32(uint32_t address, uint32_t value) noexcept;
+X360_API void PpcApuStore32(uint32_t address, uint32_t value) noexcept;
 #define PPC_MM_STORE_U32(x, y)                                  \
     do                                                          \
     {                                                           \
@@ -43,5 +50,5 @@ void PpcApuStore32(uint32_t address, uint32_t value) noexcept;
         }                                                       \
     } while (0)
 // mftb reads the runtime's guest clock (src/guest_clock.h: repeatable under CB_FIXED_CLOCK=1).
-uint64_t PpcQueryTimebase() noexcept;
+X360_API uint64_t PpcQueryTimebase() noexcept;
 #define PPC_QUERY_TIMEBASE() PpcQueryTimebase()

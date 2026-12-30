@@ -2,6 +2,13 @@ config
 kernel/Core.Decompiler/src/decompile/engine/languages
 :(exclude)*.slaspec
 :(exclude)*.sinc
-subsystems/Xbox360/src/xbox360/runtime
+subsystems/Xbox360/src/xbox360/runtime/x360.cmake
+subsystems/Xbox360/src/xbox360/runtime/tools/gen_import_stubs.cmake
+subsystems/Xbox360/src/xbox360/runtime/ppc_shared
+subsystems/Xbox360/src/xbox360/runtime/src/title_start.cpp
+subsystems/Xbox360/src/xbox360/runtime/src/modules.h
+subsystems/Xbox360/src/xbox360/runtime/src/log.h
+subsystems/Xbox360/src/xbox360/runtime/src/mods.h
+subsystems/Xbox360/src/xbox360/runtime/src/xex.h
 thirdparty/Bundled/nlohmann
 thirdparty/Bundled/simde

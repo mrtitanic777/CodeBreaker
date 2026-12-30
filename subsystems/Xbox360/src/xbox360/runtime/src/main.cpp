@@ -28,7 +28,6 @@
 #include <thread>
 
 // The recompiled title linked into this program (its library's module_info.cpp).
-extern const modules::RecompiledModule g_titleModule;
 
 namespace
 {
@@ -113,16 +112,16 @@ namespace
 // module image file (codebreaker x360-image default.xex default.x3m) in the title folder or the project's src\.
 const modules::LoadedModule& LoadTitleModule(const std::filesystem::path& folder)
 {
-    if (g_titleModule.image)
-        return modules::Load(g_titleModule);
-    const std::filesystem::path image = std::filesystem::path(g_titleModule.name).replace_extension(".x3m");
+    if (modules::Title().image)
+        return modules::Load(modules::Title());
+    const std::filesystem::path image = std::filesystem::path(modules::Title().name).replace_extension(".x3m");
     for (const std::filesystem::path& p : { folder / image, folder.parent_path() / "src" / image })
         if (std::filesystem::exists(p))
         {
-            Log("{}: no image compiled in, loaded from {}", g_titleModule.name, p.string());
-            return modules::Load(p.string(), g_titleModule);
+            Log("{}: no image compiled in, loaded from {}", modules::Title().name, p.string());
+            return modules::Load(p.string(), modules::Title());
         }
-    Fatal("{}: no image compiled in, and no {} in {} (or ..\\src; codebreaker x360-image makes it)", g_titleModule.name,
+    Fatal("{}: no image compiled in, and no {} in {} (or ..\\src; codebreaker x360-image makes it)", modules::Title().name,
         image.string(), folder.string());
 }
 
@@ -164,7 +163,7 @@ int RunTitleHost(const std::filesystem::path& folder)
 
     const modules::LoadedModule& loaded = LoadTitleModule(folder);
     const xex::Module& title = loaded.xex;
-    kernel::SetTitleModules(g_titleModule.extras);   // the title's other modules, loaded by XexLoadImage by name
+    kernel::SetTitleModules(modules::Title().extras);   // the title's other modules, loaded by XexLoadImage by name
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
         title.tls.rawDataAddress, title.tls.rawDataSize);
     Log("Title {:08X}: entry {:08X}, stack {:X}, TLS {} slots, {:X} bytes of data ({:X} initialised at {:08X})",
@@ -258,7 +257,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     kernel::GuestThread* mainThread = kernel::CreateThread(params);
     kernel::StartThread(mainThread);
     platform::Join(mainThread->hostHandle);
-    Log("{} main thread exited with {:08X}", g_titleModule.name, mainThread->exitCode);
+    Log("{} main thread exited with {:08X}", modules::Title().name, mainThread->exitCode);
     logging::PauseIfOwnConsole();
     // The runtime's host threads (command processor, vblank, audio, presenter) never stop; returning from main would
     // run static destructors underneath them. End the process at once instead (in Native Dashboard: its dashboard
@@ -285,7 +284,7 @@ const modules::LoadedModule& StartTitleLibrary(const std::filesystem::path& fold
     kernel::InitializeAudio();
     const modules::LoadedModule& loaded = LoadTitleModule(folder);
     const xex::Module& title = loaded.xex;
-    kernel::SetTitleModules(g_titleModule.extras);
+    kernel::SetTitleModules(modules::Title().extras);
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
         title.tls.rawDataAddress, title.tls.rawDataSize);
     Log("Title {:08X} as a library: entry {:08X}, TLS {} slots", title.titleId, title.entryPoint, title.tls.slotCount);
@@ -295,7 +294,8 @@ const modules::LoadedModule& StartTitleLibrary(const std::filesystem::path& fold
     return loaded;
 }
 
-int main(int argc, char** argv)
+// A title's main (title_start.cpp).
+extern "C" X360_API int X360Main(int argc, char** argv)
 {
     return RunTitleHost(FindTitleFolder(argc, argv));
 }

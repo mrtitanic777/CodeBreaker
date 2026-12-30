@@ -47,8 +47,8 @@ The project is written by `subsystems/Recompile/src/x360project.cpp`.
 | Item | What it must be |
 |---|---|
 | `modules.h` | `modules::RecompiledModule` with exactly these fields in this order: `name`, `imageBase`, `imageSize`, `codeBase`, `codeSize`, `mappings`, `saveGprLr14`, `path`, `extras` (`module_info.cpp` uses aggregate initialisation) |
-| `g_titleModule` | How the runtime finds the game. Extra modules are `g_module_<key>`, listed in `extras` |
-| Register settings | The runtime is compiled with the game's `PPC_CONFIG_*` lines, which change the layout of `PPCContext` |
+| `g_titleModule` | The game, which CodeBreaker's runtime is told of by `title_start.cpp`. Extra modules are `g_module_<key>`, listed in `extras` |
+| Register settings | The game's `PPC_CONFIG_*` lines change only its own code: `PPCContext` has every register, so its layout is the same for every game |
 | Indirect calls | `ppc_lookup.h`, force-included, defines `PPC_LOOKUP_FUNC`: one call table for all modules |
 | Imports | `__imp__<Name>` with the signature `void(PPCContext& ctx, uint8_t* base)`; arguments in `r3`..`r10` and `f1`.., result in `r3`, as on PowerPC |
 | Names | From the ordinal table (859 `xboxkrnl.exe`, 1,393 `xam.xex`); an unnamed ordinal is `__imp__<lib>_Ordinal_<n>` |
@@ -90,9 +90,11 @@ runtime may run games under another host, use other environment switches or draw
 
 ### 2.1 Building and layering
 
-The runtime is built once per register settings, compiler, CPU level and checkout, as a static library under
-`build/x360-runtime/runtime-<key>` (`X360_BUILD_ROOT`), and each game links it. `X360_MARCH` is `haswell` by default;
-`x86-64-v2` is for older processors. CodeBreaker's own code never includes it (`component.json` keeps the folder apart).
+The runtime is one DLL for every game, `Xbox360.dll`, which a game's build puts beside its program. A download has it ready-made
+(`prebuilt/<march>/`, by `tools/Scripts/src/xbox360_dll.cmd`), so a game's build compiles only the game and its `mods/`. In a checkout the
+first game's build makes it in `build/x360-runtime/runtime-<key>` (`X360_BUILD_ROOT`), once per compiler, CPU level and folder.
+`X360_MARCH` is `haswell` by default; `x86-64-v2` is for older processors. The program states its game to the DLL before `main`
+(`title_start.cpp`: `modules::SetTitle`), and the DLL exports what `X360_API` marks: the kernel and XAM imports, `mods.h` and the log. CodeBreaker's own code never includes the runtime (`component.json` keeps the folder apart).
 
 ### 2.2 Gaps
 

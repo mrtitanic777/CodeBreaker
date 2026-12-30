@@ -49,7 +49,7 @@ namespace kernel
     const char* CurrentImport(uint32_t* caller = nullptr);
     // Reports a call to an import the runtime does not implement. Exits unless CB_CONTINUE_UNIMPLEMENTED=1, in which
     // case it returns with r3 = 0 so the caller can continue (for exploration only: results may diverge from hardware).
-    void UnimplementedImport(const char* name, PPCContext& ctx);
+    X360_API void UnimplementedImport(const char* name, PPCContext& ctx);
     // _snwprintf(buffer, count, format, args...) with host values for the arguments (xboxkrnl_printf.cpp): what XAM
     // code calling the kernel's _snwprintf does.
     int32_t FormatWide(uint32_t buffer, uint32_t count, uint32_t format, std::initializer_list<uint64_t> args);
@@ -223,7 +223,7 @@ namespace kernel
 
 #define GUEST_IMPORT(name)                                                     \
     static void name##_impl(PPCContext& __restrict ctx, uint8_t* base);        \
-    PPC_FUNC(__imp__##name)                                                    \
+    X360_API PPC_FUNC(__imp__##name)                                                    \
     {                                                                          \
         static PPCFunc* const forward = kernel::XamForward(#name);             \
         if (forward)                                                           \

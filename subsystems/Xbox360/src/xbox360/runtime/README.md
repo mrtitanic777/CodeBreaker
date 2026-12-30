@@ -23,7 +23,8 @@ recompiled and linked in.
   Guide's screens), `stfs/` (STFS packages), `live/` (a LIVE replacement: presence, friends,
   messages, parties, against a server of one's own), `pads/` (other controllers), `transition/`.
   Their assets are the user's own (extracted from a system update), never stored here.
-- `x360.cmake` — `x360_title(<target> <recompiled dir> <module_info.cpp>)` builds a title's program.
+- `x360.cmake` — `x360_title(<target> <recompiled dir> <module_info.cpp>)` builds a title's program: the title, `src/title_start.cpp`
+  and `Xbox360.dll` (all of the above, `runtime_lib/`) beside it.
 - `tools/gen_ordinal_names.cmake` — the console's export names by ordinal (from `config/knowledge/xbox360/ordinals.json`), so an export a title looks up by ordinal and the runtime implements as an import is found.
 - `tools/gen_import_stubs.cmake` — a stub that reports the call, for each import the runtime does not
   implement yet.

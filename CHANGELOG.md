@@ -16,6 +16,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
 - **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as
   32767, and the rebuilt GDI refused every page it played back to a printer.
+- **Converted Xbox 360 games build with a fraction of the work and space** (2026-12-30): the runtime they run on is one DLL, `Xbox360.dll`, ready-made in the download, and a game's
+  build compiles only the game and its mods. Pac-Man C.E.: about a ninth of the compiling, and none of the 487 MB of runtime build files. A game converted before gets it when it is built again. In a checkout the first build still makes the DLL, once for all games.
 - **The download's 1,700 loose files are built into the program** (2026-12-30): its tables and processor descriptions are in `Core.dll`, and it reads them there without unpacking
   anything. Beside the 64-bit and the 32-bit program only the licenses, a settings example and the folder for a console's own keys are left. CodeBreaker's own code that is compiled
   into converted programs is written into the state folder when something is converted that needs it, as a compiler wants files. An update from 4.0.2 removes the loose files.
