@@ -37,20 +37,16 @@ Places locate(const config::Config& config) {
         p.unicorn = fs::from_text(*env);
         return p;
     }
-    if constexpr (sys::kWindows) {
-        p.unicorn = root / "thirdparty" / "Bundled" / "bin" / "unicorn.dll";
-    } else {
-        // (third_party/bin holds the Windows DLLs: the library built for this system is the one the build put beside the programs)
-        const std::string name = DynLib::file_name_for("unicorn");
-        for (const std::filesystem::path& dir : DynLib::search_dirs()) {
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(dir / name, ec)) {
-                p.unicorn = dir / name;
-                return p;
-            }
+    // Beside the programs, as a download and a build have it; else the one the repository holds.
+    const std::string name = DynLib::file_name_for("unicorn");
+    for (const std::filesystem::path& dir : DynLib::search_dirs()) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(dir / name, ec)) {
+            p.unicorn = dir / name;
+            return p;
         }
-        p.unicorn = root / "thirdparty" / "Bundled" / "bin" / name;
     }
+    p.unicorn = root / "thirdparty" / "Bundled" / "bin" / name;
     return p;
 }
 

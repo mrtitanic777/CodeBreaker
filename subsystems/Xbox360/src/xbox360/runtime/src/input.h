@@ -86,6 +86,13 @@ namespace input
     // Enter (START: Done), Tab, Page Up / Down and Home keep working as buttons.
     void SetTextInput(std::function<bool()> active, std::function<void(char16_t)> type);
 
+    // The PC window's settings panel (gpu/host_panel.h): `toggle` when BACK + START were held for half a second, `press`
+    // with the buttons newly pressed while it is open; both on the command-processor thread, outside the input lock.
+    void SetHostPanelHandlers(std::function<void()> toggle, std::function<void(uint16_t pressed)> press);
+    // The panel opened or closed: while it is open the title's controllers read as idle and an open system UI gets no
+    // presses either. Closing hides the buttons still held, like EndSystemUi.
+    void HoldForHostPanel(bool hold);
+
     // Game window thread: the window's keyboard, mouse and focus events (platform::window). Returns true if the
     // event was consumed.
     bool HandleWindowEvent(const platform::window::Event& event);

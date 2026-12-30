@@ -7,6 +7,27 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
+  written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
+  converted before only has to be built again.
+- **Converted Xbox 360 games: a jump table is no longer taken for a function, and a jump into the middle of another function has somewhere to go** (2026-12-30). The first cut a function off at
+  its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
+- **Converted Xbox 360 games: far fewer freezes the first time a scene is seen, and new objects no longer start black** (2026-12-30). The graphics driver's own compiles (pipelines) are done on other
+  threads, as the shaders' were, and while a new object's shaders are compiled the window keeps its last picture, for half a second at most. A game converted before only has to be built again.
+- **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
+  (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
+  `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
+- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
+  a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
+  before only has to be built again.
+- **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
+- **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
+
+## 4.0.2 — 2026-12-30
+
+- **One download for Windows, `CodeBreaker-4.0.2.zip`** (2026-12-30): it holds the 64-bit and the 32-bit program and runs the one the computer needs, from Windows XP on and from a USB
+  stick too. It and the Linux download hold no source code any more, only the programs and the files they read. 4.0.0 and 4.0.1 look for the ZIPs of before, so they say that 4.0.2 is
+  out but can't install it: get it by hand once.
 - **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
   an array of another structure no longer stops the writing.
 - **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,

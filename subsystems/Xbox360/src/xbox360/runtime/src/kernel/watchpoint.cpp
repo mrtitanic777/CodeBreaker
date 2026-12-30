@@ -10,6 +10,9 @@
 //   CB_MEMORY_DUMP=<frame>:<start hex>:<length hex>:<file>   when frame <frame> is presented, writes that guest range
 //                                    as it is then (unreadable pages as zeros): tables a title builds as it starts,
 //                                    such as its XUI's class registrations (Dashboard/Versions' XUI tables).
+//   CB_FAULT_DUMP=<file>             when a guest memory fault ends the program, writes all committed guest memory below
+//                                    C0000000 (the windows above show the same bytes) and logs the registers. The file is
+//                                    runs of pages: guest address and length (32 bits each, little-endian), then the bytes.
 //
 // The address must be aligned to the length. A data breakpoint fires after the accessing instruction, so the guest
 // LR in the log is the return address of the last call the accessing function made (the backtrace shows its callers).
@@ -245,6 +248,40 @@ namespace
 
 namespace kernel
 {
+    void WriteFaultDump(const PPCContext* context)
+    {
+        const char* file = std::getenv("CB_FAULT_DUMP");
+        static std::atomic<bool> done = false;
+        if (!file || !*file || done.exchange(true))
+            return;
+        if (context)
+        {
+            Log("CB_FAULT_DUMP: r3-r10 {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}", context->r3.u32, context->r4.u32,
+                context->r5.u32, context->r6.u32, context->r7.u32, context->r8.u32, context->r9.u32, context->r10.u32);
+        }
+        std::ofstream out(file, std::ios::binary);
+        uint64_t written = 0;
+        for (uint64_t address = 0; address < 0xC0000000ull;)
+        {
+            const uint8_t* host = guest::g_memory.Translate(uint32_t(address));
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (!VirtualQuery(host, &mbi, sizeof(mbi)))
+                break;
+            const uint64_t end = std::min<uint64_t>(
+                0xC0000000ull, address + (static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize - host));
+            if (mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+            {
+                const uint32_t header[2] = { uint32_t(address), uint32_t(end - address) };
+                out.write(reinterpret_cast<const char*>(header), sizeof(header));
+                out.write(reinterpret_cast<const char*>(host), std::streamsize(end - address));
+                written += end - address;
+            }
+            address = end;
+        }
+        out.close();
+        Log("CB_FAULT_DUMP: {} MB of guest memory {} {}", written >> 20, out ? "written to" : "could not be written to", file);
+    }
+
     // Arms the watches on a host thread created suspended (called before it first runs).
     void ArmWatchpoint(void* hostThread)
     {

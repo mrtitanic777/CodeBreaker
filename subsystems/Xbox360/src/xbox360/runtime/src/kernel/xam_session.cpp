@@ -102,6 +102,53 @@ namespace
         return kernel::kErrorSuccess;
     }
 
+    // Who is in the session, by console: this console's players together, and each other player as a console of their
+    // own, whose machine id is their XUID (as NetDll_XNetXnAddrToMachineId gives it, kernel/xam_net.cpp). There is no
+    // server that could find a console missing or not to be trusted, so all are registered and trusted: a host removes
+    // the players who are not.
+    uint32_t ArbitrationRegister(uint32_t buffer)
+    {
+        auto& mem = guest::g_memory;
+        constexpr uint32_t kHeader = 8, kRegistrant = 0x18;
+        const uint32_t size = mem.Read32(buffer + 0x14), results = mem.Read32(buffer + 0x18);
+        if (results == 0)
+            return kInvalidArgument;
+        std::lock_guard lock(g_mutex);
+        const auto it = g_sessions.find(mem.Read32(buffer));
+        if (it == g_sessions.end())
+            return kInvalidArgument;
+        std::vector<std::vector<uint64_t>> consoles;
+        std::vector<uint64_t> here;
+        for (const Member& m : it->second.members)
+            if (m.user != kNoUser)
+                here.push_back(m.xuid);
+            else
+                consoles.push_back({ m.xuid });
+        if (!here.empty())
+            consoles.insert(consoles.begin(), std::move(here));
+        uint32_t users = results + kHeader + uint32_t(consoles.size()) * kRegistrant;
+        if (users - results + uint32_t(it->second.members.size()) * 8 > size)
+            return kInsufficientBuffer;
+        mem.Write32(results, uint32_t(consoles.size()));
+        mem.Write32(results + 4, results + kHeader);
+        for (uint32_t i = 0; i < consoles.size(); i++)
+        {
+            const uint32_t at = results + kHeader + i * kRegistrant;
+            mem.Write64(at, consoles[i].front());
+            mem.Write32(at + 8, 1);
+            mem.Write32(at + 12, uint32_t(consoles[i].size()));
+            mem.Write32(at + 16, users);
+            mem.Write32(at + 20, 0);
+            for (const uint64_t xuid : consoles[i])
+            {
+                mem.Write64(users, xuid);
+                users += 8;
+            }
+        }
+        Log("XSessionArbitrationRegister: {} player(s) on {} console(s)", it->second.members.size(), consoles.size());
+        return kernel::kErrorSuccess;
+    }
+
     // The session goes on with this console as its host (or, without a user, with another one the title names).
     uint32_t MigrateHost(uint32_t buffer)
     {
@@ -215,6 +262,8 @@ namespace kernel::sessions
     {
         switch (message)
         {
+        case 0x000B001A:
+            return length < 0x1C ? kInvalidArgument : ArbitrationRegister(buffer);
         case 0x000B001B:
             return length < 0x14 ? kInvalidArgument : matchmaking::SessionSearchById(buffer);
         case 0x000B001D:

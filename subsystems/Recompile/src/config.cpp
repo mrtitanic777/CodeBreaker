@@ -454,9 +454,22 @@ std::vector<ExtraFunction> extra_functions(const Title& title, const discover::F
     // XenonRecomp emits each save/restore run itself, an entry per register: nothing inside one is extra
     std::vector<cfg::Range> runs;
     for (const auto& [key, address] : helpers(title, dis)) runs.push_back({address, end_of_run(code, lo, address)});
+    // an inline jump table, from its bctr to the first case after it: the code that builds the table's address makes it look like a
+    // function's start, which would cut the switch's own function off at the bctr
+    std::vector<cfg::Range> inline_tables;
+    for (const auto& [base, cases] : tables) {
+        std::uint32_t first = 0;
+        for (const std::uint32_t label : cases)
+            if (label > base && (first == 0 || label < first)) first = label;
+        if (first > base + 4) inline_tables.push_back({base + 4, first});
+    }
+    const auto in_inline_table = [&](std::uint32_t a) {   // (the tables are in address order, and none overlaps another)
+        const auto next = std::ranges::upper_bound(inline_tables, a, {}, &cfg::Range::begin);
+        return next != inline_tables.begin() && a < std::prev(next)->end;
+    };
     std::vector<std::uint32_t> starts;
     for (const auto& [a, size] : discovered)
-        if (!labels.contains(a) && !cfg::in_any(runs, a)) starts.push_back(a);
+        if (!labels.contains(a) && !cfg::in_any(runs, a) && (img.extents.contains(a) || !in_inline_table(a))) starts.push_back(a);
     std::set<std::uint32_t> bound_set(starts.begin(), starts.end());
     bound_set.insert(img.imports.begin(), img.imports.end());
     for (const auto& [a, name] : title.run_names) bound_set.insert(a);
