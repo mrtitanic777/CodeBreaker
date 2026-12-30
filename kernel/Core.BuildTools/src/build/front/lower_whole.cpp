@@ -56,7 +56,7 @@ public:
 
     std::unique_ptr<LoweredWhole> run() {
         about_the_function();
-        f_.end_line = static_cast<int>(function_.end.line);
+        f_.end_line = out_->lines.of(function_.end);
         inner(function_.body);
         if (f_.body.empty() || (f_.body.back().kind != Step::Kind::Return && f_.body.back().kind != Step::Kind::Jump)) {
             step(Step::Kind::Return);

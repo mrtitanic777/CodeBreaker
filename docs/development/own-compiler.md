@@ -162,7 +162,9 @@ CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that
 
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
-**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`), listings (`/Fa`, `/Fc`).
+**Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
+
+**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`).
 
 **Refused:** `/Gh`, `/GT`, `/GZ`, `/Zr`, `/Zc`, `/Zg`, `/Mq` (QuickWin), `/ND`, `/NM`, `/NQ`, `/NV`, `/vm...` but `/vmb`, `/vd0`, `/H` with a number, `/QI...`, `/Oq` (p-code), and mixed models with near code and huge data.
 
@@ -318,7 +320,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
 - **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
-- **Listings** (`/Fa`, `/Fc`), browse files and precompiled headers are not written.
+- **Browse files and precompiled headers** are not written.
 
 ## How it is checked
 
