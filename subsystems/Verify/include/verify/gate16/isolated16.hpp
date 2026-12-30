@@ -136,6 +136,7 @@ struct GatePrint {
     std::map<std::int64_t, std::uint8_t> data;                     // what it left in the data segment, by offset (bytes that changed)
     std::map<std::int64_t, std::uint8_t> far;                      // what it wrote anywhere else but the stack and the descriptor table, by address
     std::set<std::int64_t> far_kept;                               // ... of those, the ones that held that value already
+    bool writes_lost = false;                                      // more writes than a run's record keeps: what it left in memory is not all here
     std::map<std::int64_t, std::string> code_pointers;             // the far pointers to the module's own functions it stored, by where (a data
                                                                    // offset * 2, or an address * 2 + 1): the function each names
     // The result, as two builds agree on it: a number; "DS" (its own data selector, a leftover); none (AX as it came in); a byte (AL set).

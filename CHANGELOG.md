@@ -12,6 +12,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
   The headers of the Windows NT 4 SDK and DDK are read when they are in the `reference` folder.
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
+- **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
+  loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The check of 16-bit functions is stricter** (2026-12-30). A function that takes arguments in registers is run with many values there, not one. A run that writes more than its record keeps is
+  judged by its calls and its result.
 - **Windows NT's symbol files (`.DBG`) are read** (2026-12-30). Put them in the `reference` folder: a module's functions get the names Microsoft gave them, private ones too, and its C is
   split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
 - **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as

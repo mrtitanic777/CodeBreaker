@@ -2369,6 +2369,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
+void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_fields(Nodes& nodes, const std::set<std::string>& arrays);
 void p_wide_address(Nodes& nodes, const std::set<std::string>& arrays);
 void p_halves_through_address(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2438,6 +2439,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"globals_through", p_globals_through},
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
+        {"far_casts", p_offsets_as_numbers},
         {"struct_fields", p_struct_fields},
         {"homed_arguments", p_homed_arguments},
         {"stack_arguments", p_stack_pointer_arguments}};
