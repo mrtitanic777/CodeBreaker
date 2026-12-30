@@ -1652,8 +1652,8 @@ private:
             for (std::size_t i = 0; i < many; ++i) {
                 Place p = globals_[i];
                 if (p.type.bytes != 4 || p.type.is_float) continue;
-                head_ += std::format("{0} *q{1} = &{2};\n", w.name(p.type), i, p.before);
-                p.before = std::format("*q{}", i);
+                head_ += std::format("{0} *lp{1} = &{2};\n", w.name(p.type), i, p.before);
+                p.before = std::format("*lp{}", i);
                 globals_.push_back(std::move(p));
             }
         }
