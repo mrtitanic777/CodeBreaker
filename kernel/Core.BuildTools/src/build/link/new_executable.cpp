@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <format>
 #include <map>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -428,10 +429,15 @@ private:
         if (!plan_.is_like_link && std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
         if (plan_.is_like_link && what == kCallFar) return write({kNop, kPushCs, kCallNear}, 2), true;
         if (what == kCallFar) {
-            if ((at.offset & 1) != 0) bytes[write({kPushCs, kCallNear, 0}, 1)] = kNop;
-            else write({kPushCs, kDs, kCallNear}, 2);
-            // (a nop before the call becomes part of it, as x86link has it)
-            if ((at.offset & 1) == 0 && at.offset >= 2 && bytes[at.offset - 2] == kNop) bytes[at.offset - 2] = kSs;
+            if ((at.offset & 1) != 0) {
+                const std::size_t rest = write({kPushCs, kCallNear, 0}, 1);
+                bytes[rest] = kNop;
+                last_nop_ = {at.loaded, static_cast<std::uint32_t>(rest)};
+                return true;
+            }
+            write({kPushCs, kDs, kCallNear}, 2);
+            // (the nop behind the call before becomes part of this one, as x86link has it; another byte 90h may be the end of an instruction)
+            if (last_nop_ && last_nop_->loaded == at.loaded && last_nop_->offset + 2 == at.offset) bytes[last_nop_->offset] = kSs;
             return true;
         }
         if (what == kJumpFar) {
@@ -586,6 +592,7 @@ private:
     ResourceTable resources_;
     std::optional<std::size_t> automatic_;
     std::vector<Bytes> bytes_;                              // of the loaded segments
+    std::optional<Location> last_nop_;                      // behind the last far call that became a near one
     std::vector<RelocationList> relocations_;
     EntryTable entries_;
     std::vector<Export> exports_;
