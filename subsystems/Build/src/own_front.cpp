@@ -56,7 +56,7 @@ namespace {
 
 void install_assembler() {
     auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
-        return tool_calls::run("x86masm", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
+        return tool_calls::run("the own assembler", args, folder, env, [](CbToolRun& given) { return tool_calls::calls().run_own_tool(CB_ASSEMBLER_X86, &given); });
     };
     tool_calls::install("CB_WASM", {{"wasm.exe", run}, {"wasm", run}});
 }

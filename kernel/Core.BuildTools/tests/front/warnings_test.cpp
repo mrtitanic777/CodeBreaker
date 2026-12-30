@@ -165,3 +165,37 @@ CB_TEST("front_warnings.variables_without_a_value", [] {
           "int x; if (k) x = 1; x = x; return 0;", "int a[3]; return a[k];"})
         CB_CHECK_EQ(of(kC20, one), std::string());
 });
+
+CB_TEST("front_warnings.pragma_warning_holds_from_its_line_on", [] {
+    const std::string text = "#pragma warning(disable:4100)\n"
+                             "int a(int x) { return 1; }\n"
+                             "#pragma warning(default:4100)\n"
+                             "int b(int x) { return 1; }\n"
+                             "#pragma warning(disable:4100)\n"
+                             "int c(int x) {\n"
+                             "#pragma warning(default:4100)\n"
+                             "return 1; }\n"
+                             "int d(int x) {\n"
+                             "#pragma warning(disable:4100)\n"
+                             "return 1; }\n";
+    for (const Compiler& with : {kC16, kC20, kC40}) CB_CHECK_EQ(numbers(with, text), std::string("4100(4) 4100(8)"));
+
+    // What is said of a function's code follows those that hold at its brace.
+    const std::string use = "int e(void) { int x;\n#pragma warning(disable:4700)\nreturn x; }\n"
+                            "int f(void)\n{ int x;\n#pragma warning(default:4700)\nreturn x; }\n"
+                            "int g(void)\n#pragma warning(disable:4700)\n{ int x;\n#pragma warning(default:4700)\nreturn x; }\n";
+    CB_CHECK_EQ(numbers(kC20, use), std::string("4700(3)"));
+
+    // A level of its own, a short number, and what is wrong with the line itself.
+    CB_CHECK_EQ(numbers({900, Language::C, 3}, "#pragma warning(3:100)\nint a(int x) { return 1; }\n"),
+                std::string("4100(2)"));
+    CB_CHECK_EQ(numbers(kC20, "#pragma warning(disable:4900)\n#pragma warning(never:4100)\n#pragma warning(push)\n"),
+                std::string("4616(1) 4615(2) 4612(3)"));
+    CB_CHECK_EQ(numbers(kC40, "#pragma warning(disable:4900)\n#pragma warning(disable:5000)\n"), std::string("4616(2)"));
+    CB_CHECK_EQ(numbers(kC16, "#pragma warning(disable:99999)\n"), std::string("4617(1)"));
+});
+
+CB_TEST("front_warnings.those_of_the_preprocessor_come_in_the_order_of_the_file", [] {
+    CB_CHECK_EQ(numbers(kC20, "int a(int x) { return 1; }\n#pragma warning(disable:4900)\nint b(int x) { return 1; }\n"),
+                std::string("4100(1) 4616(2) 4100(3)"));
+});

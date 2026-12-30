@@ -172,7 +172,8 @@ CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 #define CB_IMPORT_LIBRARIAN_OWN_16 ((uint32_t)316)
 #define CB_RESOURCE_COMPILER_OWN_16 ((uint32_t)216)
 #define CB_RESOURCE_COMPILER_OWN_32 ((uint32_t)232)
-/* OpenWatcom's assembler (wasm), with its arguments; its exit code is the number of errors. It takes `files` and `wrote`. */
+/* WinCompiler's own assembler, for MASM 6's language, called as makefiles call Microsoft's ML (/c /Fo ...), or as our module builds call one (-q -fo=...): then
+   the exit code is the number of errors. It takes `files` and `wrote`. */
 #define CB_ASSEMBLER_X86 ((uint32_t)86)
 /* One run of the tool CB_LINKER_OWN_*, CB_LIBRARIAN_OWN_*, CB_IMPORT_LIBRARIAN_OWN_16, CB_RESOURCE_COMPILER_OWN_* or CB_ASSEMBLER_X86. */
 CB_API CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run);

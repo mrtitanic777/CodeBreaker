@@ -14,12 +14,13 @@ std::uint32_t Files::add(std::string_view name) {
 }
 
 void Diagnostics::error(Position at, int number, std::string text) {
-    all_.push_back({Severity::Error, number, 0, at, std::move(text)});
+    keep({Severity::Error, number, 0, at, std::move(text)});
     ++errors_;
 }
 
 std::optional<Diagnostic> Diagnostics::warning_made(Position at, int number, int level, std::string text) const {
-    const Treatment how = treatment(number);
+    const auto [how, other_level] = rule(number);
+    if (other_level != 0) level = other_level;
     if (how == Treatment::Disabled || (level > warning_level_ && how != Treatment::AsError)) return std::nullopt;
     if (how == Treatment::Once && std::ranges::any_of(all_, [&](const Diagnostic& d) { return d.number == number; })) return std::nullopt;
     const bool is_error = how == Treatment::AsError || warnings_are_errors_;
@@ -28,35 +29,76 @@ std::optional<Diagnostic> Diagnostics::warning_made(Position at, int number, int
 
 void Diagnostics::add(Diagnostic d) {
     if (d.severity == Severity::Error || d.severity == Severity::Fatal) ++errors_;
-    all_.push_back(std::move(d));
+    keep(std::move(d));
 }
 
 void Diagnostics::warning(Position at, int number, int level, std::string text) {
     if (auto made = warning_made(at, number, level, std::move(text))) add(std::move(*made));
 }
 
-void Diagnostics::note(Position at, std::string text) { all_.push_back({Severity::Note, 0, 0, at, std::move(text)}); }
+void Diagnostics::note(Position at, std::string text) { keep({Severity::Note, 0, 0, at, std::move(text)}); }
 
-void Diagnostics::message(std::string text) { all_.push_back({Severity::Message, 0, 0, {}, std::move(text)}); }
+void Diagnostics::message(std::string text) { keep({Severity::Message, 0, 0, {}, std::move(text)}); }
 
 void Diagnostics::fatal(Position at, int number, std::string text) {
-    all_.push_back({Severity::Fatal, number, 0, at, std::move(text)});
+    keep({Severity::Fatal, number, 0, at, std::move(text)});
     ++errors_;
     throw FatalError(text_of(all_.back()));
 }
 
-void Diagnostics::treat(int number, Treatment how) { rules_.push_back({number, how}); }
-void Diagnostics::push_warnings() { pushed_.push_back(rules_.size()); }
-void Diagnostics::pop_warnings() {
-    if (pushed_.empty()) return;
-    rules_.resize(std::min(rules_.size(), pushed_.back()));
-    pushed_.pop_back();
+void Diagnostics::keep(Diagnostic d) {
+    // (what stands before it and was found while there were only tokens)
+    while (!tokens_ && silent_ == 0 && !due_.empty() && due_.back().first <= looked_at_ && due_.back().second.at.file == d.at.file && due_.back().second.at.line <= d.at.line) say_next();
+    all_.push_back(std::move(d));
+    if (tokens_) places_.push_back(tokens_());
 }
 
-Diagnostics::Treatment Diagnostics::treatment(int number) const {
-    for (auto r = rules_.rbegin(); r != rules_.rend(); ++r)
-        if (r->number == number) return r->how;
-    return Treatment::Default;
+Diagnostics::Rules& Diagnostics::new_rules() {
+    Rules next = rules_[now_];
+    next.from = tokens_ ? tokens_() : next.from;
+    rules_.resize(now_ + 1);
+    rules_.push_back(std::move(next));
+    ++now_;
+    return rules_.back();
+}
+void Diagnostics::treat(int number, Treatment how) {
+    Rule& r = new_rules().all[number];
+    r = {how, how == Treatment::Default ? 0 : r.level};
+}
+void Diagnostics::set_level(int number, int level) { new_rules().all[number] = {Treatment::Default, level}; }
+void Diagnostics::push_warnings() { pushed_.push_back(rules_[now_].all); }
+void Diagnostics::pop_warnings() {
+    if (pushed_.empty()) return;
+    new_rules().all = std::move(pushed_.back());
+    pushed_.pop_back();
+}
+Diagnostics::Rule Diagnostics::rule(int number) const {
+    const auto known = rules_[now_].all.find(number);
+    return known != rules_[now_].all.end() ? known->second : Rule{};
+}
+
+void Diagnostics::begin_again() {
+    tokens_ = nullptr;
+    now_ = looked_at_ = 0;
+    due_.clear();
+    const std::size_t earlier = all_.size() - places_.size();
+    for (std::size_t i = places_.size(); i-- > 0;) due_.emplace_back(places_[i], std::move(all_[earlier + i]));
+    all_.resize(earlier);
+    places_.clear();
+}
+void Diagnostics::reach(std::size_t taken, std::size_t looked_at) {
+    while (now_ + 1 < rules_.size() && rules_[now_ + 1].from < taken) ++now_;
+    looked_at_ = looked_at;
+    while (silent_ == 0 && !due_.empty() && due_.back().first < taken) say_next();
+}
+void Diagnostics::say_next() {
+    all_.push_back(std::move(due_.back().second));
+    due_.pop_back();
+}
+std::size_t Diagnostics::treatments_ahead() const {
+    std::size_t n = now_;
+    while (n + 1 < rules_.size() && rules_[n + 1].from <= looked_at_) ++n;
+    return n;
 }
 
 std::string Diagnostics::text_of(const Diagnostic& d) const {
@@ -72,6 +114,8 @@ std::string Diagnostics::text_of(const Diagnostic& d) const {
 Diagnostics::Silence::~Silence() {
     diagnostics_.all_.resize(count_);
     diagnostics_.errors_ = before_;
+    diagnostics_.places_.resize(places_);
+    --diagnostics_.silent_;
 }
 
 }  // namespace cb::build::front
