@@ -579,7 +579,7 @@ CB_TEST("front_compile.what_a_debugger_is_told_in_an_omf_file_of_32_bits", [] {
 // What changes the code and is not known is refused, not passed over.
 CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     const auto source = [](const std::string& text) { return std::map<std::string, std::string>{{"a.c", text}, {"a.cpp", text}}; };
-    for (const char* o : {"/Gh", "/NDX", "/Zr", "/Zc", "/Oq", "/Ashd", "/H8", "/vmg"}) {
+    for (const char* o : {"/Gh", "/NDX", "/Zr", "/Zc", "/Oq", "/Ashd", "/H8"}) {
         const Done d = run({"/c", o, "a.c"}, source("int a = 1;\n"));
         CB_CHECK_EQ(d.exit_code, 2);
         CB_CHECK(d.written.empty());
@@ -587,7 +587,7 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     }
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(on)\nint a = 1;\n")).exit_code, 2);
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(off)\n#pragma page(1)\nint a = 1;\n")).out, "a.c\n");
-    CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(on)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
+    CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(perhaps)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma nothing_known(1)\nint a = 1;\n")).out, "a.c\na.c(1) : warning C4068: unknown pragma\n");
     // a rule of how a function is called that is not understood
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);

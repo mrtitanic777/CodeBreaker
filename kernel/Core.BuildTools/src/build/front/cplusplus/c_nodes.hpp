@@ -28,6 +28,7 @@ public:
     // `void (*)()`, for tables: no call goes through one before it is made another.
     const Type* code_pointer(Distance distance = Distance::Default);
     // A pointer to bytes, as far as this one leads.
+    const Type* pointer_like(const Expression* pointer, QualifiedType to); // to something else that is as far away
     const Type* byte_pointer(const Type* like);
     const Type* pointer_to(QualifiedType to) { return unit_.types.pointer_to(to); }
     // A record of so many bytes, to copy with.

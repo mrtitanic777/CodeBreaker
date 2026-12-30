@@ -73,6 +73,7 @@ std::vector<const FunctionDeclaration*> Cplusplus::unused_members() const {
 
 void Cplusplus::end_of_unit(Parser& p) {
     read_used_bodies(p);
+    check_member_pointers(p.peek().at);
     check_jumps();
     if (!makes_c_ || unit_.diagnostics.errors() != 0) return;
     Lowering(unit_, means(p), source_, [&](FunctionDeclaration& f) { return bring(p, f); }).unit_ended();

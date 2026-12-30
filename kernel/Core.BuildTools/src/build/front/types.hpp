@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "build/front/arena.hpp"
@@ -216,12 +217,22 @@ public:
 
     const Target& target() const { return target_; }
 
+    // How pointers to members are made of the classes that none is made of yet: as the switches say, then as #pragma pointers_to_members does.
+    MemberPointers member_pointers() const { return member_form_; }
+    void set_member_pointers(MemberPointers form) { member_form_ = form; }
+    // The classes that got their form that way since the last call.
+    std::vector<const ClassDeclaration*> take_settled() { return std::exchange(settled_, {}); }
+
 private:
+    void settle(ClassDeclaration& c) const;
+
     using QualifiedKey = std::pair<const Type*, std::uint64_t>;
     QualifiedKey key(QualifiedType t) const;
 
     Arena& arena_;
     Target target_;
+    MemberPointers member_form_ = target_.member_pointers;
+    mutable std::vector<const ClassDeclaration*> settled_;      // (asking for a size settles it, too)
     std::vector<const Type*> basic_;
     std::map<QualifiedKey, const PointerType*> pointers_;
     std::map<QualifiedKey, const ReferenceType*> references_;

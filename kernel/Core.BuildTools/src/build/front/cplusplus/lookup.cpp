@@ -372,7 +372,8 @@ const Type* Cplusplus::member_pointer_of(Parser& p) {
     }
     p.take();
     if (q.of == nullptr) return unit_.types.basic(TypeKind::Error);
-    if (q.of->inheritance == Inheritance::Unspecified && !q.of->is_defined && !q.of->is_being_defined) {
+    if (q.of->inheritance == Inheritance::Unspecified && !q.of->inheritance_is_fixed && !q.of->is_defined &&
+        !q.of->is_being_defined && unit_.types.member_pointers() == MemberPointers::OfClass) {
         // (Visual C++ 4.0 takes it, and says so where it needs the size)
         const std::string text =
             "basis class '" + text_of_class(*q.of) + "' for pointer to member has not been defined";
@@ -389,7 +390,11 @@ bool Cplusplus::has_known_form(QualifiedType type, Position at) {
     while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
     const auto* const m = as<MemberPointerType>(type.type);
     const auto* const c = m != nullptr ? as<ClassType>(m->of) : nullptr;
-    if (c == nullptr || c->declaration->inheritance != Inheritance::Unspecified) return true;
+    if (c == nullptr) return true;
+    (void)unit_.types.size_of(type); // (which settles the form with 4.0)
+    if (c->declaration->inheritance != Inheritance::Unspecified || c->declaration->inheritance_is_fixed ||
+        unit_.types.member_pointers() != MemberPointers::OfClass)
+        return true;
     if (unit_.target.version >= 1000)
         unit_.diagnostics.error(at, 2644,
                                 "basis class '" + text_of_class(*c->declaration) +

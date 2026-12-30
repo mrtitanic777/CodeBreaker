@@ -62,7 +62,7 @@ bool is_beyond(std::string_view o, bool is_16) {
     if (starts({"Gh", "GT", "GZ"})) return true;                                // (a call of _penter, thread variables of fibers, checks while it runs)
     if (o.starts_with('Z') && (has('r') || has('c') || has('g'))) return true;  // (checked pointers, _pascal names of any case, prototypes alone)
     if (o == "Mq") return true;                                                 // (QuickWin)
-    if (starts({"ND", "NM", "NQ", "NV", "vm", "vd"})) return o != "vmb" && o != "vd1";      // (names of segments; how a pointer to a member is made)
+    if (starts({"ND", "NM", "NQ", "NV"})) return true;                             // (names of segments)
     if (o.starts_with('H') && o.size() > 1 && o[1] >= '0' && o[1] <= '9') return true;      // (names cut off)
     if (o.starts_with("QI")) return !o.ends_with('-');                          // (checks for the first Pentiums)
     if (is_16 && o.starts_with('O') && has('q')) return true;            // (p-code)
@@ -214,7 +214,7 @@ private:
         }
         if (!is_known(o, is_16())) return error(2021, "unknown switch '/" + std::string(o) + "'");
         if (is_beyond(o, is_16())) return error(2021, "not compiled: the switch '/" + std::string(o) + "'");
-        if (o == "vmb" || o == "vd1" || o == "help" || o == "HELP" || o == "batch") return;       // (what is done without them)
+        if (o == "help" || o == "HELP" || o == "batch") return;       // (what is done without them)
         switch (o[0]) {
         case 'A': case 'G': case 'O': case 'J': case 'v': code_ += " /" + std::string(o); return;
         case 'E': case 'P':

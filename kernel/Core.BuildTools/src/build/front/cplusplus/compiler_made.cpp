@@ -12,6 +12,11 @@ namespace cb::build::front::cplusplus {
 
 namespace {
 
+bool is_huge(QualifiedType pointer) {
+    const auto* const p = as<PointerType>(pointer.type);
+    return p != nullptr && p->to.qualifiers.distance == Distance::Huge;
+}
+
 ParameterDeclaration* parameter(CNodes& c, FunctionDeclaration& f, const char* name, const Type* type) {
     auto* const p = c.unit().arena.make<ParameterDeclaration>();
     p->name = c.unit().arena.name(name);
@@ -196,7 +201,7 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
     if (known != nullptr) return known;
     FunctionType type;
     type.result = c_.basic(TypeKind::Void);
-    const Type* const self = c_.pointer_to(c.type);
+    const Type* const self = self_type(*destructor_of(c));
     type.parameters = {self};
     type.convention = unit_.target.is_16() ? Convention::Pascal : Convention::Thiscall;
     FunctionDeclaration* const f = own_function(name, type, true);
@@ -209,7 +214,8 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
     for (std::size_t i = c.virtual_bases.size(); i-- > 0;) {
         const VirtualBasePlace& v = c.virtual_bases[i];
         const Again base = [this, where, &v] {
-            return c_.pointer(c_.plus(where(), v.offset), c_.pointer_to(v.type->type));
+            Expression* const whole = where();
+            return c_.pointer(c_.plus(whole, v.offset), c_.pointer_like(whole, v.type->type));
         };
         if (Expression* const e = destroy(base, v.type->type, true)) out.push_back(c_.statement(e));
     }
@@ -220,8 +226,24 @@ FunctionDeclaration* Lowering::whole_destructor(const ClassDeclaration& c) {
 // What is far lies in the far heap when that of the program is near, and what is near in the near one when that of the
 // program is far: a pair of functions of its own in the library, which only the pointer tells from the usual ones. A
 // word beside the type goes before that of its class.
-FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclaration& f) {
-    if (!unit_.target.is_16() || f.of != nullptr || f.function_type()->parameters.size() != 1) return f;
+Distance Lowering::self_distance(const FunctionDeclaration& f) const {
+    if (f.of != nullptr) {
+        const Distance own = f.function_type()->of_this.distance;
+        return own != Distance::Default ? own : f.of->distance;
+    }
+    const auto& parameters = f.function_type()->parameters;
+    if (parameters.empty()) return Distance::Default;
+    const auto* const self = as<PointerType>((unit_.target.is_16() ? parameters.back() : parameters.front()).type);
+    return self != nullptr ? self->to.qualifiers.distance : Distance::Default;
+}
+const Type* Lowering::self_type(const FunctionDeclaration& f) {
+    QualifiedType self = f.of->type;
+    self.qualifiers.distance = self_distance(f);
+    return c_.pointer_to(self);
+}
+
+// What is huge has a pair as well, whose new takes the number of the things and the size of one.
+Distance Lowering::memory_distance(QualifiedType type) const {
     Distance distance = type.qualifiers.distance;
     while (const auto* const a = as<ArrayType>(type.type)) {
         type = a->element;
@@ -229,10 +251,21 @@ FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclara
     }
     if (const ClassDeclaration* const c = class_of(type); c != nullptr && distance == Distance::Default)
         distance = c->distance;
-    const bool is_near = unit_.target.of_data(distance) == Distance::Near;
-    if (is_near != unit_.target.far_data()) return f;
+    const Distance there = unit_.target.of_data(distance);
+    // (objects of classes are far in the huge model, too)
+    return there == Distance::Huge && distance == Distance::Default && class_of(type) != nullptr ? Distance::Far
+                                                                                                 : there;
+}
+FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclaration& f) {
+    if (!unit_.target.is_16() || f.of != nullptr || f.function_type()->parameters.size() != 1) return f;
+    const Distance distance = memory_distance(type);
+    const bool is_huge = distance == Distance::Huge;
+    if (!is_huge && (distance == Distance::Near) != unit_.target.far_data() &&
+        (unit_.target.model != Model::Huge || f.is_defined))
+        return f;
     FunctionDeclaration*& known =
-        own_functions_[f.op == Operator::New ? "operator new elsewhere" : "operator delete elsewhere"];
+        own_functions_[std::string(f.op == Operator::New ? "operator new" : "operator delete") +
+                       (is_huge ? " of huge things" : " elsewhere")];
     if (known != nullptr) return *known;
     known = unit_.arena.make<FunctionDeclaration>(f);
     known->is_defined = false;
@@ -240,10 +273,14 @@ FunctionDeclaration& Lowering::for_memory_of(QualifiedType type, FunctionDeclara
     known->link_name = nullptr;
     known->order = c_.next_order();
     Qualifiers elsewhere;
-    elsewhere.distance = is_near ? Distance::Near : Distance::Far;
+    elsewhere.distance = distance;
     const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), elsewhere});
     FunctionType changed = *f.function_type();
     (f.op == Operator::New ? changed.result : changed.parameters.front()) = memory;
+    if (is_huge && f.op == Operator::New) {
+        changed.parameters = {c_.basic(TypeKind::UnsignedLong), c_.basic(TypeKind::UnsignedInt)};
+        known->parameters.push_back(known->parameters.front());
+    }
     known->type = unit_.types.function(changed);
     for (std::size_t i = 0; i < known->parameters.size(); ++i) {
         auto* const p = unit_.arena.make<ParameterDeclaration>(*known->parameters[i]);
@@ -265,9 +302,9 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     FunctionDeclaration*& known = own_functions_[name];
     if (known != nullptr) return known;
     const bool is_16 = unit_.target.is_16();
-    const Type* const self = c_.pointer_to(c.type);
+    const Type* const self = self_type(destructor);
     Qualifiers of_memory;
-    of_memory.distance = c.distance; // (far for a far class)
+    of_memory.distance = self_distance(destructor); // (far for a far class)
     const Type* const memory = c_.pointer_to({c_.basic(TypeKind::Void), of_memory});
     const Type* const number = c_.basic(TypeKind::UnsignedInt);
     FunctionType type;
@@ -297,7 +334,7 @@ FunctionDeclaration* Lowering::deleting_destructor(const ClassDeclaration& c, bo
     const FoundMember own = find_member(c, operator_name(unit_.arena, Operator::Delete));
     const Declaration* const global = unit_.file_scope->find(operator_name(unit_.arena, Operator::Delete));
     const auto give_back = [&](const Declaration* d, Expression* p) {
-        FunctionDeclaration& release = for_memory_of(c.type, *functions_of(d).front());
+        FunctionDeclaration& release = for_memory_of({c.type, of_memory}, *functions_of(d).front());
         need(release);
         std::vector<Expression*> arguments{c_.pointer(p, c_.type(release.function_type()->parameters[0]).type)};
         if (release.function_type()->parameters.size() > 1)
@@ -351,7 +388,8 @@ FunctionDeclaration* Lowering::virtual_deleting_destructor(const ClassDeclaratio
 
 FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
     const bool is_16 = unit_.target.is_16();
-    const bool is_far = is_16 && (objects == Distance::Far || unit_.target.far_data());
+    const bool is_huge = is_16 && objects == Distance::Huge;
+    const bool is_far = is_16 && (is_huge || objects == Distance::Far || unit_.target.far_data());
     // The two for exceptions stand in the library, which knows what to do when one of the calls throws.
     const bool is_library = which == Iterator::SafeConstruct || which == Iterator::SafeDestroy;
     const bool two = which == Iterator::SafeConstruct;
@@ -361,18 +399,22 @@ FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
         return is_16 && d == Distance::Far ? decorated::Reach::Far : decorated::Reach::Near;
     };
     const decorated::Reach code = reach(unit_.target.of_code(Distance::Default));
-    const auto to_object = decorated::make::pointer(
-        decorated::make::basic(decorated::Basic::Void, {}, is_far ? decorated::Reach::Far : decorated::Reach::Near));
+    const auto to_object = [&](bool huge) {
+        return decorated::make::pointer(decorated::make::basic(decorated::Basic::Void, {},
+                                                               huge     ? decorated::Reach::Huge
+                                                               : is_far ? decorated::Reach::Far
+                                                                        : decorated::Reach::Near));
+    };
     decorated::FunctionType one;
     one.result = nothing;
-    one.parameters = {to_object};
+    one.parameters = {to_object(false)};
     one.convention = is_16 ? decorated::Convention::Pascal : decorated::Convention::Thiscall;
     one.reach = code;
     decorated::FunctionType named;
     named.result = nothing;
     const auto to_one = decorated::make::pointer(decorated::make::function(one));
-    named.parameters = {to_object, decorated::make::basic(decorated::Basic::UnsignedInt),
-                        decorated::make::basic(decorated::Basic::Int), to_one};
+    named.parameters = {to_object(is_huge), decorated::make::basic(decorated::Basic::UnsignedInt),
+                        decorated::make::basic(is_huge ? decorated::Basic::Long : decorated::Basic::Int), to_one};
     if (two) named.parameters.push_back(to_one);
     named.convention = is_16 ? decorated::Convention::Pascal : decorated::Convention::Stdcall;
     named.reach = code;
@@ -388,15 +430,19 @@ FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
 
     Qualifiers of_object;
     if (is_far) of_object.distance = Distance::Far;
+    const Type* const of_each = c_.pointer_to({c_.basic(TypeKind::Void), of_object});
+    if (is_huge) of_object.distance = Distance::Huge;
     const Type* const object = c_.pointer_to({c_.basic(TypeKind::Void), of_object});
+    // (the number of things, and what a step is counted in)
+    const Type* const number = is_huge ? c_.basic(TypeKind::Long) : c_.word();
     FunctionType each;
     each.result = c_.basic(TypeKind::Void);
-    each.parameters = {object};
+    each.parameters = {of_each};
     each.convention = is_16 ? Convention::Pascal : Convention::Thiscall;
     const Type* const to_each = c_.pointer_to(unit_.types.function(each));
     FunctionType type;
     type.result = c_.basic(TypeKind::Void);
-    type.parameters = {object, c_.basic(TypeKind::UnsignedInt), c_.word(), to_each};
+    type.parameters = {object, c_.basic(TypeKind::UnsignedInt), number, to_each};
     if (two) type.parameters.push_back(to_each);
     type.convention = is_16 ? Convention::Pascal : Convention::Stdcall;
     if (is_library) {
@@ -408,11 +454,11 @@ FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
     known = f;
     ParameterDeclaration* const t = parameter(c_, *f, "__t", object);
     ParameterDeclaration* const s = parameter(c_, *f, "__s", type.parameters[1].type);
-    ParameterDeclaration* const n = parameter(c_, *f, "__n", c_.word());
+    ParameterDeclaration* const n = parameter(c_, *f, "__n", number);
     ParameterDeclaration* const each_one = parameter(c_, *f, "__f", to_each);
     const auto get = [&](VariableDeclaration* v) { return c_.load(c_.name(v)); };
     const auto step = [&](bool up) {
-        Expression* by = get(s);
+        Expression* by = is_huge ? c_.pointer(get(s), number) : get(s);
         if (!up) {
             auto* const less = unit_.arena.make<UnaryExpression>();
             less->type = by->type;
@@ -430,20 +476,22 @@ FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
     };
     const auto one_less = [&](VariableDeclaration* v) {
         auto* const u = unit_.arena.make<UnaryExpression>();
-        u->type = c_.word();
+        u->type = number;
         u->op = UnaryOperator::PreDecrement;
         u->operand = c_.name(v);
-        return c_.binary(BinaryOperator::GreaterEqual, u, c_.number(0));
+        return c_.binary(BinaryOperator::GreaterEqual, u, c_.number(0, number));
     };
     const auto call = [&](VariableDeclaration* v) {
-        return c_.statement(c_.call(get(v), {get(t)}, c_.basic(TypeKind::Void)));
+        return c_.statement(c_.call(get(v), {c_.pointer(get(t), of_each)}, c_.basic(TypeKind::Void)));
     };
     Statements out;
     if (which == Iterator::Construct) {
         out.push_back(loop(one_less(n), {call(each_one), step(true)}));
     } else {
-        Expression* const size =
-            c_.binary(BinaryOperator::Multiply, get(s), c_.pointer(get(n), c_.word()), c_.basic(TypeKind::UnsignedInt));
+        Expression* const size = is_huge
+                                     ? c_.binary(BinaryOperator::Multiply, get(n), c_.pointer(get(s), number), number)
+                                     : c_.binary(BinaryOperator::Multiply, get(s), c_.pointer(get(n), c_.word()),
+                                                 c_.basic(TypeKind::UnsignedInt));
         out.push_back(c_.statement(c_.assign(c_.name(t), c_.pointer(c_.plus(get(t), size), object))));
         out.push_back(loop(one_less(n), {step(false), call(each_one)}));
     }
@@ -453,8 +501,8 @@ FunctionDeclaration* Lowering::iterator(Iterator which, Distance objects) {
 
 Expression* Lowering::all_elements(Iterator which, Expression* begin, QualifiedType element, Expression* count,
                                    FunctionDeclaration* f, FunctionDeclaration* destructor) {
-    const ClassDeclaration* const c = class_of(element);
-    FunctionDeclaration* const all = iterator(which, c != nullptr ? c->distance : Distance::Default);
+    // (one library function for near objects and one for far ones, as the constructor or destructor wants them)
+    FunctionDeclaration* const all = iterator(which, is_huge(begin->type) ? Distance::Huge : self_distance(*f));
     const std::vector<QualifiedType>& types = all->function_type()->parameters;
     const auto address = [&](FunctionDeclaration* one) {
         need(*one);
@@ -483,7 +531,7 @@ FunctionDeclaration* Lowering::closure(FunctionDeclaration& constructor, bool of
     const std::string name = names_.of(c, special, named);
     FunctionDeclaration*& known = own_functions_[name];
     if (known != nullptr) return known;
-    const Type* const self = c_.pointer_to(c.type);
+    const Type* const self = self_type(constructor);
     FunctionType type;
     type.result = c_.basic(TypeKind::Void);
     if (of_copies) type.parameters.push_back(c_.type(constructor.function_type()->parameters[0]).type);

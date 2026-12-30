@@ -36,8 +36,9 @@ std::vector<std::int32_t> words_of(const MemberPointerValue& value, Inheritance 
 }
 
 MemberPointerValue null_member_pointer(const ClassDeclaration* c, Inheritance form, bool of_function) {
+    // (of functions the address alone says it; the last word is as Visual C++ writes it)
+    if (form == Inheritance::Unspecified || (form == Inheritance::Virtual && !of_function)) return {0, 0, -1};
     if (of_function) return {};
-    if (form == Inheritance::Virtual || form == Inheritance::Unspecified) return {0, 0, -1};
     const bool begins_with_table = c != nullptr && std::ranges::any_of(parts_of(*c), [](const BasePart& p) {
                                        return p.offset == 0 && p.in == nullptr && p.type->vtable_pointer == 0;
                                    });

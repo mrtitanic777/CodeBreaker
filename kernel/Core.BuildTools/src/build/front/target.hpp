@@ -27,6 +27,9 @@ enum class Convention : std::uint8_t {
 // The memory models: /AT, /AS, /AM, /AC, /AL, /AH; Flat has 32 bits.
 enum class Model : std::uint8_t { Tiny, Small, Medium, Compact, Large, Huge, Flat };
 
+// How pointers to members are made (/vmb, /vmg with /vms, /vmm, /vmv): as each class needs it, or all in one form.
+enum class MemberPointers : std::uint8_t { OfClass, Single, Multiple, Any };
+
 struct Target {
     Machine machine = Machine::Bits16;
     Model model = Model::Small;
@@ -41,6 +44,8 @@ struct Target {
     bool exceptions = false;            // /GX
     bool type_information = false;      // /GR
     Convention convention = Convention::Cdecl;
+    MemberPointers member_pointers = MemberPointers::OfClass;
+    bool without_displacements = false; // /vd0: no word before a virtual base says how far it has moved
 
     // How the code is made.
     bool optimizes = true;              // false: /Od, or no switch that asks for it
@@ -80,6 +85,9 @@ struct Target {
     static Target of_switches(std::string_view switches, Machine machine);
     static Target bits16(Model model = Model::Small);
     static Target bits32();
+
+    // (Visual C++ 2.0 takes no notice of /vd0)
+    bool has_displacements() const { return !without_displacements || version < 1000; }
 
     bool is_16() const { return machine == Machine::Bits16; }
     bool is_cpp() const { return language == Language::Cpp; }
