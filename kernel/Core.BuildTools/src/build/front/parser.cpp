@@ -31,14 +31,18 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
         f->storage = Storage::Extern;
         unit.file_scope->add(f);
     }
+    unit.diagnostics.begin_again();
     at_ = UINT32_MAX;
     next();
 }
 
 void Parser::next() {
+    const std::size_t taken = at_ == UINT32_MAX ? 0 : at_ + 1;      // (a #pragma behind what is taken now holds for what follows)
     for (++at_; at_ < end_ && tokens_.tokens[at_].kind == TokenKind::Pragma; ++at_)
         if (at_ >= furthest_) pragma(tokens_.pragmas[tokens_.tokens[at_].value]);
-    furthest_ = std::max(furthest_, at_);
+    if (at_ < furthest_) return;
+    furthest_ = at_;
+    unit_.diagnostics.reach(taken, at_);
 }
 
 const Token& Parser::peek(std::size_t ahead) const {
@@ -153,6 +157,7 @@ int Parser::numbered(int names) {
 
 void Parser::parse_unit() {
     while (!peek().is_end()) parse_external_declaration();
+    unit_.diagnostics.finish();
     end_of_unit();
 }
 
@@ -210,6 +215,7 @@ void Parser::pragma(const Pragma& p) {
     };
     const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
 
+    if (name == "warning") return;       // (the preprocessor has seen to it)
     if (name == "pack") {
         Name label = nullptr;
         std::optional<int> size;
