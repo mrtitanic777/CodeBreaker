@@ -571,6 +571,17 @@ CB_TEST("build.flat_thunk.recover_uses_a_sdk_prototype_where_there_is_one", [] {
     CB_CHECK(thk.find("LONG LZCopy16(INT, INT)\n{\n}\n") != std::string::npos);                   // (the .thk keeps the prototype as it is)
 });
 
+CB_TEST("build.flat_thunk.a_com_functions_result_is_written_once", [] {
+    fs::ScopedTempDir out("cbft");
+    std::map<std::string, ft::SdkPrototype> sdk;
+    sdk["LZCopy"] = {"HRESULT", "INT a, INT b", "STDAPI", "OBJBASE.H"};       // (STDAPI: HRESULT STDAPICALLTYPE)
+    sdk["LZClose"] = {"void", "INT hf", "WINOLEAPI", "OLE2.H"};               // (WINOLEAPI_(void))
+    ft::recover(formats_data("lz32.dll"), out.path(), sdk);
+    const std::string c = lf(fs::read_text(out.path() / "lz32.c"));
+    CB_CHECK(c.find("HRESULT WINAPI LZCopy(INT a, INT b) { return 0; }\n") != std::string::npos);
+    CB_CHECK(c.find("void WINAPI LZClose(INT hf) { }\n") != std::string::npos);
+});
+
 // ---- the command ----------------------------------------------------------------------------------------------------
 
 CB_TEST("build.flat_thunk.the_command_classifies_recovers_and_diffs", [] {
