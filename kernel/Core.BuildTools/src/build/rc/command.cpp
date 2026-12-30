@@ -96,7 +96,7 @@ std::optional<Bytes> Command::made_res() {
         return std::nullopt;
     }
     tell("Creating " + text::upper(line_.res));
-    const Preprocessed ready = preprocess(std::string(as_text(*text)), script, {line_.definitions, folders_}, line_.options, host_.read);
+    const Preprocessed ready = line_.options.is_of_module ? Preprocessed{std::string(as_text(*text)), {}} : preprocess(std::string(as_text(*text)), script, {line_.definitions, folders_}, line_.options, host_.read);
     for (const std::string& s : ready.said) say(s);
     if (!ready.text) {
         if (!is_32()) say("RC : fatal error RW1016: RC terminating after preprocessor errors");

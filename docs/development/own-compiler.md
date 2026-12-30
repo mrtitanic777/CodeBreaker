@@ -207,7 +207,7 @@ into the order that Windows 3.1 loads fast, as RC does. In 32 bits `link` takes 
 
 | | Switches for 32 bits | Switches for 16 bits |
 |---|---|---|
-| Done | `/r`, `/fo`, `/d`, `/i`, `/x`, `/v`, `/l`, `/c` with 1252 or 65001 | `/r`, `/fo`, `/fe`, `/d`, `/i`, `/x`, `/v`, `/k`, `/t`, `/l`, `/m`, `/e`, `/p`, `/30`, `/31` |
+| Done | `/r`, `/fo`, `/d`, `/i`, `/x`, `/v`, `/l`, `/c` with 1252, 28591 or 65001 | `/r`, `/fo`, `/fe`, `/d`, `/i`, `/x`, `/v`, `/k`, `/t`, `/l`, `/m`, `/e`, `/p`, `/30`, `/31` |
 | Refused | `/s`, other code pages, and what RC does not know | What RC does not know |
 
 `/l` is the language of the resources in 32 bits and expanded memory in 16. The script goes through WinCompiler's preprocessor, with `RC_INVOKED` defined. A message has RC's number: `a.rc(3) : error RC2104: ...` in 32 bits, `RW` in 16.
@@ -226,7 +226,7 @@ Different from Microsoft's:
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. In a 16-bit build our assembler and our resource compiler do the rest, so no other program is started. |
+| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
@@ -242,10 +242,13 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Part | Made by | Command |
 |---|---|---|
 | Functions that keep the original's instructions, written in MASM's words | `own_assembler` of `subsystems/Toolchain`, over [x86asm](../design/compiler-tools.md#x86asm-the-assembler) | `codebreaker assemble PIECE.asm --target i86` |
-| Resources: icons, cursors, pictures, menus, dialogs, keys, strings, fonts and raw data | `own_resources` of `subsystems/Build` | `codebreaker resources --compile MODULE.rc --out MODULE.res` |
+| Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-Both read what the module builds write, not everything that MASM or a resource compiler knows: another directive or statement is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler and resource compiler.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler.
+
+`--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
+Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
 
 ## How it works
 

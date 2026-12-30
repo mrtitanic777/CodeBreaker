@@ -69,6 +69,10 @@ public:
     CommandLine run() {
         try {
             if (arguments_.empty() && !is_32()) stop(1007, "Invalid usage.  Use RC -? for Help");
+            if (!arguments_.empty() && arguments_[0] == "--module") {         // (ours alone, for the module builds)
+                out_.options.is_of_module = true;
+                ++at_;
+            }
             while (at_ < arguments_.size() && is_switch(arguments_[at_])) switches(arguments_[at_++]);
             files();
         } catch (Stop& s) {
@@ -215,8 +219,8 @@ void Parser::code_page(const std::optional<std::string>& given) {
     if (!given) stop(1204, "invalid switch; missing code page after /c");
     int number = 0;
     if (std::from_chars(given->data(), given->data() + given->size(), number).ptr == given->data() || number == 0) stop(1205, "invalid code page");
-    constexpr int kWestern = 1252, kUtf8 = 65001;
-    if (number != kWestern && number != kUtf8) throw Stop{std::format("RC : fatal error : code page {} is not done by this resource compiler, only {} and {}", number, kWestern, kUtf8)};
+    constexpr int kWestern = 1252, kUtf8 = 65001, kLatin1 = 28591;
+    if (number != kWestern && number != kUtf8 && number != kLatin1) throw Stop{std::format("RC : fatal error : code page {} is not done by this resource compiler, only {}, {} and {}", number, kWestern, kUtf8, kLatin1)};
     out_.options.code_page = number;
 }
 

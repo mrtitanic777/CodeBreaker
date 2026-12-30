@@ -75,8 +75,9 @@ private:
     std::uint32_t style_ = kPopupWithFrame, extended_ = 0, help_ = 0;
     Name menu_ = std::string(), class_ = std::string();
     Text caption_, face_;
-    bool has_caption_ = false, has_font_ = false, is_italic_ = false;
+    bool has_caption_ = false, has_font_ = false;
     std::uint16_t points_ = 0, weight_ = 0;
+    std::uint8_t italic_ = 0, character_set_ = 0;
     std::vector<std::uint32_t> ids_;
     std::size_t count_ = 0;
     Data controls_;
@@ -98,7 +99,9 @@ void Dialog::font() {
     face_ = in_.text(Say::FaceName);
     if (!is_ex_ || !in_.skip_comma()) return;
     weight_ = in_.word_number(Say::PointSize);
-    if (in_.skip_comma()) is_italic_ = in_.word_number(Say::PointSize) != 0;
+    if (!in_.skip_comma()) return;
+    italic_ = in_.word_number(Say::PointSize) != 0 ? 1 : 0;
+    if (in_.options().is_of_module && in_.skip_comma()) character_set_ = static_cast<std::uint8_t>(in_.word_number(Say::PointSize));   // (newer than 2.0's RC)
 }
 
 void Dialog::head() {
@@ -254,8 +257,8 @@ Bytes Dialog::run() {
         out.u16(points_);
         if (is_ex_) {
             out.u16(weight_);
-            out.u8(is_italic_ ? 1 : 0);
-            out.u8(0);
+            out.u8(italic_);
+            out.u8(character_set_);
         }
         out.text(face_);
     }

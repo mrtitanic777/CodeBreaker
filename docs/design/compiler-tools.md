@@ -103,7 +103,7 @@ the lane kit, the VxD and DOS writers).
 | Output | `system` or `format` | Inputs |
 |---|---|---|
 | DOS `.exe`, `.com` | `format dos`, `format dos com` | OMF from `wcc` and `wasm`, OpenWatcom's 16-bit C library |
-| Win16 NE | `system windows`, `system windows dll` | OMF, import libraries, `export`/`import`, resources from `wrc` |
+| Win16 NE | `system windows`, `system windows dll` | OMF, import libraries, `export`/`import`, resources from `wrc` or our own compiler |
 | Win32 PE | `system nt`, `system nt_dll`, `format windows nt` | OMF from `wcc386`, import libraries |
 | VxD LE | `format windows vxd [virtdevice]` | OMF from `wasm` |
 
