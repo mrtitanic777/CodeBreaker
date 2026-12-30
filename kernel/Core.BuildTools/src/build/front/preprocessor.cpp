@@ -272,6 +272,7 @@ void Preprocessor::open(std::string text, const std::string& path) {
 
 TokenList Preprocessor::run(std::string_view text, const std::string& path) {
     out_ = {};
+    unit_.diagnostics.count_with([this] { return out_.tokens.size(); });
     open(std::string(text), path);
     for (;;) {
         const Token t = expanded();
@@ -280,6 +281,7 @@ TokenList Preprocessor::run(std::string_view text, const std::string& path) {
         if (t.is_end()) break;
     }
     open_.clear();
+    unit_.diagnostics.count_with(nullptr);
     return std::move(out_);
 }
 
@@ -676,7 +678,7 @@ void Preprocessor::pragma_directive(Position at) {
         once_.insert(open_.back().path);
         return;
     }
-    if (word == "warning") return warning_pragma(rest, at);
+    if (word == "warning") warning_pragma(rest, at);
     if (word == "message") message_pragma(rest, at);      // (and it stands in what /E writes)
     Pragma p;
     p.at = at;
@@ -705,28 +707,57 @@ void Preprocessor::message_pragma(const std::vector<Token>& tokens, Position at)
     unit_.diagnostics.message(std::move(text));
 }
 
+// (what : numbers; what : numbers): all of it is read first, and nothing is done when it is written wrong.
 void Preprocessor::warning_pragma(const std::vector<Token>& tokens, Position at) {
     using Treatment = Diagnostics::Treatment;
     Diagnostics& d = unit_.diagnostics;
+    struct Part {
+        Token what;
+        std::vector<int> numbers;
+    };
+    std::vector<Part> parts;
     std::size_t i = 0;
-    const auto is_word = [&](std::string_view word) { return i < tokens.size() && tokens[i].kind == TokenKind::Name && *tokens[i].text == word; };
-    if (i >= tokens.size() || !tokens[i++].is(Mark::LeftParenthesis)) return d.warning(at, 4081, 1, "expected '(' in #pragma warning");
-    if (is_word("push")) return d.push_warnings();
-    if (is_word("pop")) return d.pop_warnings();
-    while (i < tokens.size() && !tokens[i].is(Mark::RightParenthesis)) {
+    const auto take = [&](Mark m) { return i < tokens.size() && tokens[i].is(m) ? (++i, true) : false; };
+    const auto bad = [&] { d.warning(at, 4612, 1, "bad #pragma syntax, pragma ignored"); };
+    const auto number = [&](const Token& t) { return static_cast<int>(std::min<std::uint64_t>(read_number(unit_, *t.text, at).integer, 99999)); };
+    if (!take(Mark::LeftParenthesis)) return bad();
+    if (unit_.target.version >= 1200 && i < tokens.size() && tokens[i].kind == TokenKind::Name) {
+        if (*tokens[i].text == "push") return d.push_warnings();
+        if (*tokens[i].text == "pop") return d.pop_warnings();
+    }
+    do {
+        if (i >= tokens.size() || (tokens[i].kind != TokenKind::Name && tokens[i].kind != TokenKind::Number)) return bad();
+        Part part{tokens[i++], {}};
+        if (!take(Mark::Colon)) return bad();
+        for (; i < tokens.size() && tokens[i].kind == TokenKind::Number; ++i) part.numbers.push_back(number(tokens[i]));
+        if (part.numbers.empty()) return bad();
+        parts.push_back(std::move(part));
+    } while (take(Mark::Semicolon));
+    if (!take(Mark::RightParenthesis)) return bad();
+    for (const Part& p : parts) {
         std::optional<Treatment> how;
-        if (is_word("disable")) how = Treatment::Disabled;
-        else if (is_word("once")) how = Treatment::Once;
-        else if (is_word("error")) how = Treatment::AsError;
-        else if (is_word("default")) how = Treatment::Default;
-        ++i;                                    // (a level: 1 ... 4 as a number)
-        if (i < tokens.size() && tokens[i].is(Mark::Colon)) ++i;
-        for (; i < tokens.size() && tokens[i].kind == TokenKind::Number; ++i) {
-            auto number = static_cast<int>(read_number(unit_, *tokens[i].text, at).integer);
-            if (number < 1000) number += 4000;
-            if (how) d.treat(number, *how);
+        int level = 0;
+        if (p.what.kind == TokenKind::Number) level = number(p.what);
+        else if (*p.what.text == "disable") how = Treatment::Disabled;
+        else if (*p.what.text == "once") how = Treatment::Once;
+        else if (*p.what.text == "error") how = Treatment::AsError;
+        else if (*p.what.text == "default") how = Treatment::Default;
+        if (!how && (level < 1 || level > 4)) {
+            d.warning(at, 4615, 1, "#pragma warning : unknown user warning type");
+            continue;
         }
-        if (i < tokens.size() && tokens[i].is(Mark::Semicolon)) ++i;
+        for (const int given : p.numbers) {
+            constexpr int kFirst = 4001, kFamily = 4000;
+            const int kLast = unit_.target.version < 1000 ? 4799 : 4999;
+            const int n = given > 0 && given <= kLast - kFamily ? given + kFamily : given;      // (100 is 4100)
+            if (unit_.target.is_16() && given > UINT16_MAX) {
+                d.warning(at, 4617, 1, "#pragma warning : invalid warning number");
+                continue;
+            }
+            if (n < kFirst || (n > kLast && unit_.target.version < 1200)) d.warning(at, 4616, 1, std::format("#pragma warning : warning number '{}' out of range, must be between '{}' and '{}'", given, kFirst, kLast));
+            else if (how) d.treat(n, *how);
+            else d.set_level(n, level);
+        }
     }
 }
 

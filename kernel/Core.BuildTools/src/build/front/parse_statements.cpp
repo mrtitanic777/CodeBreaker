@@ -67,6 +67,7 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     {
         const InScope in(*this, scope);
         if (cpp_ != nullptr) cpp_->before_body(*this, f);
+        f->options.treatments = unit_.diagnostics.treatments_ahead();       // (what is said of its code follows those that hold at its brace)
         if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
         else expect(Mark::LeftBrace);
     }
