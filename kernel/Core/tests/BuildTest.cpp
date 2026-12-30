@@ -154,13 +154,20 @@ void TestOwnCompiler() {
         std::filesystem::remove(folder.path / "t.obj");
         const Said refused = Run(folder, {"/c", "/nologo", "bad.c"}, compile);
         EXPECT(refused.status == CB_STATUS_SUCCESS && refused.exitCode != 0 && refused.output.find("bad.c(1)") != std::string::npos);
-        const CbToolFile file{"t.c", "", 0};
+        // a header from memory: it counts before the one on the disk
+        const std::string name = headers + "\\T.H", text = "#define MORE nothing\n";
+        const CbToolFile file{name.c_str(), text.data(), text.size()};
+        const Said given = Run(folder, {"/c", "/nologo", "t.c"}, [&](CbToolRun& run) {
+            run.files = &file;
+            run.fileCount = 1;
+            return compile(run);
+        });
+        EXPECT(given.status == CB_STATUS_SUCCESS && given.exitCode != 0 && given.output.find("'nothing'") != std::string::npos);
         CbToolRun run{};
         run.size = sizeof run;
         run.folder = "";
         run.text = Keep;
-        run.files = &file;
-        run.fileCount = 1;
+        run.wrote = [](void*, const CbToolFile*) {};
         EXPECT(BdCompileSource(compiler, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
     }
 }
