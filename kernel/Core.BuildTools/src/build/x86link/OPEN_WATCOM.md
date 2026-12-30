@@ -21,7 +21,10 @@ stopped adding the displacement of its target to the segment (`objects/omfreloc.
 says it was compiled from, and those of Microsoft's COFF objects are counted from the function's beginning; the list of segments
 there leaves out the empty ones it does not count. With OPTION LIKELINK, OPTION UNUSEDCOMDATS works for 16 bits too: a COMDAT
 that no object names as an external one is left out; and a named backpatch record may name a static function, or one left out (`debuginfo/dbgall.cpp`,
-`debuginfo/dbgcv.cpp`, `directives/common.cpp`, `objects/objomf.cpp`, `objects/objorl.cpp`, `objects/objstrip.cpp`, `support/orl/coff/c/cofflwlv.cpp`, `support/orl/coff/c/coffentr.cpp`). Every individual change, with its date and author,
+`debuginfo/dbgcv.cpp`, `directives/common.cpp`, `objects/objomf.cpp`, `objects/objorl.cpp`, `objects/objstrip.cpp`, `support/orl/coff/c/cofflwlv.cpp`, `support/orl/coff/c/coffentr.cpp`). CodeView's list of lines
+names every source file that a module's code comes from, each with its runs of code, for all segments of the module (`debuginfo/dbgcv.cpp`,
+`debuginfo/dbgcv.h`, `debuginfo/dbgcomm.h`, `debuginfo/dbgall.cpp`, `link/objstruc.h`, `objects/objorl.cpp`, `support/orl/coff/c/cofflwlv.cpp`), and an element asked for
+empty is cleared whole, whatever its size (`base/carve.cpp`). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence
