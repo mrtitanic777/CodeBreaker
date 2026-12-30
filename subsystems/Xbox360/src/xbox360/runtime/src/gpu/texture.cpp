@@ -106,6 +106,7 @@ namespace gpu
         case 18: case 51: return 8;                      // DXT1: per 4x4 block
         case 19: case 20: case 52: case 53: case 49: return 16; // DXT2_3, DXT4_5, DXN: per 4x4 block
         case 30: return 2;                               // k_16_FLOAT
+        case 26: return 8;                               // k_16_16_16_16
         case 37: case 29: case 32: return 8;             // k_32_32_FLOAT, k_16_16_16_16_EXPAND / _FLOAT (four halves)
         case 38: return 16;                              // k_32_32_32_32_FLOAT
         default: return 4;
@@ -142,7 +143,8 @@ namespace gpu
         case 23: return kUntileDepth24Float;
         case 36: case 37: case 38: return kUntileFloat32;
         case 29: case 32: return kUntileHalf4;
-        case 30: case 31: return kUntileHalf2;
+        case 28: case 30: case 31: return kUntileHalf2;
+        case 26: return kUntile16x4;
         case 49: return kUntileDxn;
         case 7: case 54: return kUntile2_10_10_10;
         default: return kUntilePlain;
@@ -201,22 +203,21 @@ namespace gpu
             f.format = 6;
         switch (f.format)
         {
-        case 2: case 6: case 8: case 9: case 10: case 14: case 25:           // 8 / 16 bits per component
+        case 2: case 6: case 8: case 9: case 10: case 14: case 25: case 26:  // 8 / 16 bits per component
         case 3: case 4: case 15:                                             // packed 16-bit texels
         case 18: case 19: case 20: case 51: case 52: case 53: case 49:       // DXT blocks, DXN (two alpha-style blocks)
         case 7: case 54:                                                     // 2_10_10_10 (also sampled as 16_16_16_16)
         case 22: case 23:                                                    // 24-bit depth (unorm or 20e4 float), 8-bit stencil
         case 36: case 37: case 38:                                           // 32-bit floats
         case 29: case 32:                                                    // four 16-bit floats (EXPAND is the same data)
-        case 30: case 31:                                                    // one or two 16-bit floats
+        case 28: case 30: case 31:                                           // one or two 16-bit floats (28: EXPAND)
             break;
         default:
             return std::format("format k_{}", TextureFormatName(f.format));
         }
         const uint32_t dimension = (d[5] >> 9) & 3;
         f.volume = dimension == 2;
-        if (dimension == 1 && ((d[1] >> 10) & 1))
-            return "stacked (array) texture";
+        f.stacked = dimension == 1 && ((d[1] >> 10) & 1);
         f.faces = dimension == 3 ? 6 : 1;
         if (d[3] >> 31)
             return "border texels (BorderSize 1)";
@@ -237,6 +238,12 @@ namespace gpu
             if (f.packedMips && std::min(f.width, f.height) <= 16)
                 return "3D texture whose base level is in a packed mip tail";
             f.packedMips = false;
+        }
+        if (f.stacked)
+        {
+            // Width and height as a 2D texture's, then the slices (6 bits). Only the base level is read, as a volume's.
+            f.volume = true;
+            f.depth = (d[2] >> 26) + 1;
         }
         if (dimension == 0)
         {
@@ -277,11 +284,18 @@ namespace gpu
         // Signs and number format (05b §1.2). Components the format lacks repeat the last one, sign included.
         const uint32_t components = TextureComponents(f.format);
         f.signs = (d[0] >> 2) & 0xFF;
+        // k_8 with a gamma sign (Gears of War 2: signs 3330, swizzle XXX1): held as RGBA8, as no host format has gamma on one
+        // component. Its W is linear there, so only one whose swizzle never reads W.
+        bool readsW = false;
+        for (uint32_t c = 0; c < 4; c++)
+            readsW |= ((d[3] >> (1 + 3 * c)) & 7) == 3;
+        const bool gamma8 = components == 1 && TextureUntileKind(f.format) == kUntilePlain && !readsW &&
+                            (f.signs & 0x3F) == 0x3F;
         bool anyGamma = false, anySigned = false, anyUnsigned = false, anyBias = false;
         for (uint32_t c = 0; c < 4; c++)
         {
             const uint32_t sign = (f.signs >> (2 * c)) & 3;
-            if (c >= components && sign != ((f.signs >> (2 * (components - 1))) & 3))
+            if (c >= components && !gamma8 && sign != ((f.signs >> (2 * (components - 1))) & 3))
                 return std::format("sign of component {}, which the format lacks, differs from component {}'s", c,
                                    components - 1);
             anyGamma |= sign == 3;
@@ -296,8 +310,8 @@ namespace gpu
             // curve approximates sRGB; Xenia uses the same views).
             const uint32_t kind = TextureUntileKind(f.format);
             const bool rgba8 = f.format == 6 || kind == kUntileDxt1 || kind == kUntileDxt2_3 || kind == kUntileDxt4_5;
-            if (!rgba8 || (f.signs & 0xFF) != 0x3F)
-                return "gamma sign (PWL degamma, 05b §1.3) other than red, green and blue of an 8-bit RGBA texture";
+            if (!gamma8 && (!rgba8 || (f.signs & 0xFF) != 0x3F))
+                return "gamma sign (PWL degamma, 05b §1.3) other than red, green and blue of an 8-bit texture";
             f.gamma = true;
             f.numbers = TextureNumbers::kUnsigned;
         }
@@ -316,6 +330,8 @@ namespace gpu
             TextureUntileKind(f.format) == kUntile2_10_10_10)
             f.numbers = TextureNumbers::kInteger; // floats are what they are: no sign or number format applies
                                                   // (a float depth texture's fetch constant has the integer bit set)
+        else if (TextureUntileKind(f.format) == kUntile16x4 && f.numbers != TextureNumbers::kInteger)
+            f.numbers = TextureNumbers::kInteger; // to the host as floats, converted by the untile pass from the signs
         else if (TextureUntileKind(f.format) != kUntilePlain && f.numbers != TextureNumbers::kUnsigned)
             return std::format("k_{} with signed or integer components", TextureFormatName(f.format));
         return {};
@@ -362,7 +378,7 @@ namespace gpu
             }
             out.pitchBlocks = s.pitchBlocks;
             out.rowBytes = s.rowBytes;
-            out.faceStride = f.faces > 1 ? Align(s.rowBytes * s.rows, 4096) : 0;
+            out.faceStride = f.faces > 1 || f.stacked ? Align(s.rowBytes * s.rows, 4096) : 0;
             const uint32_t block = TextureBlockSize(f.format);
             if (inTail)
             {
@@ -400,7 +416,7 @@ namespace gpu
             const TextureLevelSource& base = layout.levels[0];
             const uint32_t bytes0 = TextureBytesPerTexel(f.format);
             const uint32_t rowBytes = f.tiled ? base.pitchBlocks * bytes0 : base.rowBytes;
-            const uint32_t total = rowBytes * Align(f.height, 32) * Align(f.depth, 4);
+            const uint32_t total = f.stacked ? base.faceStride * f.depth : rowBytes * Align(f.height, 32) * Align(f.depth, 4);
             layout.extents.clear();
             layout.extents.emplace_back(f.baseAddress, f.baseAddress + total);
         }
@@ -412,7 +428,7 @@ namespace gpu
         TextureUntileConstants c = {};
         c.storage = level.storage;
         c.pitch = f.tiled ? level.pitchBlocks : level.rowBytes;
-        c.tiled = f.tiled ? 1 : 0;
+        c.tiled = f.tiled ? (f.stacked ? 2 : 1) : 0; // 2: a volume's slices each tiled as a 2D texture
         c.endian = f.endian;
         c.offsetX = level.offsetX;
         c.offsetY = level.offsetY;
@@ -426,7 +442,7 @@ namespace gpu
         c.packedWidths = TexturePackedWidths(f.format);
         if (f.volume)
         {
-            c.zStride = level.rowBytes * Align(f.height, 32);
+            c.zStride = f.stacked ? level.faceStride : level.rowBytes * Align(f.height, 32);
             c.depth = f.depth;
         }
         return c;
@@ -588,6 +604,12 @@ void main(uint3 id : SV_DispatchThreadID)
         uint2 b = (id.xy >> 2) + xe_un_rect.xy;
         uint blockOffset = xe_un_layout.z != 0u ? xe_un_tiled(b, xe_un_layout.y >> 5, xe_un_format.x)
                                                 : b.y * xe_un_layout.y + (b.x << xe_un_format.x);
+#ifdef XE_UNTILE_3D
+        if (xe_un_layout.z == 1u)
+            blockOffset = xe_un_tiled3d(uint3(b, zslice), xe_un_layout.y, (xe_un_rect.w + 3u) >> 2, xe_un_format.x);
+        else
+            blockOffset += zslice * xe_un_kind.z;
+#endif
         uint t = (id.y & 3u) * 4u + (id.x & 3u);
         if (kind == 9u)
             xe_untile_dest[uint3(id.xy, zslice)] = uint4(xe_un_bc4(xe_un_layout.x + blockOffset, t), xe_un_bc4(xe_un_layout.x + blockOffset + 8u, t), 0u, 255u);
@@ -598,7 +620,8 @@ void main(uint3 id : SV_DispatchThreadID)
     uint2 p = id.xy + xe_un_rect.xy;
     uint bytesLog2 = xe_un_format.x;
 #ifdef XE_UNTILE_3D
-    uint offset = xe_un_layout.z != 0u ? xe_un_tiled3d(uint3(p, zslice), xe_un_layout.y, xe_un_rect.w, bytesLog2)
+    uint offset = xe_un_layout.z == 1u ? xe_un_tiled3d(uint3(p, zslice), xe_un_layout.y, xe_un_rect.w, bytesLog2)
+                : xe_un_layout.z == 2u ? zslice * xe_un_kind.z + xe_un_tiled(p, xe_un_layout.y >> 5, bytesLog2)
                                        : zslice * xe_un_kind.z + p.y * xe_un_layout.y + (p.x << bytesLog2);
 #else
     uint offset = xe_un_layout.z != 0u ? xe_un_tiled(p, xe_un_layout.y >> 5, bytesLog2)
@@ -663,6 +686,18 @@ void main(uint3 id : SV_DispatchThreadID)
         uint w1 = xe_un_swap(xe_memory.Load((address + 4u) & ~3u), xe_un_layout.w);
         xe_untile_dest[uint3(id.xy, zslice)] = float4(f16tof32(word & 0xFFFFu), f16tof32(word >> 16),
                                                   f16tof32(w1 & 0xFFFFu), f16tof32(w1 >> 16));
+        return;
+    }
+    if (kind == 12u)
+    {
+        // k_16_16_16_16: eight bytes, four 16-bit fractions, unsigned or signed each by its sign
+        uint w1 = xe_un_swap(xe_memory.Load((address + 4u) & ~3u), xe_un_layout.w);
+        uint4 c = uint4(word & 0xFFFFu, word >> 16, w1 & 0xFFFFu, w1 >> 16);
+        uint4 signs = (xe_un_format.wwww >> uint4(0u, 2u, 4u, 6u)) & 3u;
+        float4 u = float4(c) / 65535.0;
+        float4 s = max(float4(int4(c << 16u) >> 16) / 32767.0, -1.0);
+        xe_untile_dest[uint3(id.xy, zslice)] = float4(signs.x == 1u ? s.x : u.x, signs.y == 1u ? s.y : u.y,
+                                                      signs.z == 1u ? s.z : u.z, signs.w == 1u ? s.w : u.w);
         return;
     }
     if (kind == 11u)

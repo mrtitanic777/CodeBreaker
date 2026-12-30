@@ -344,11 +344,25 @@ uint xe_tex_swizzle(uint dword3, uint component)
 // The sampled data components `tv` (host UNORM/SNORM conversion or integer values, texture.h) to the fetch result:
 // bias-signed data components become 2x - 1 (after filtering, exact for point sampling), then the swizzle, then
 // ExpAdjust (dword 3 bits 13-18) as an exact multiply by 2^n. `td0`, `td3`: fetch-constant dwords 0 and 3.
+// Gamma-signed components were read through the host's sRGB view (texture.h TextureFetch::gamma), whose curve is darker
+// than the console's four straight segments in the dark tones: back to the stored value, then the console's curve
+// (output_merger.cpp has it for render targets). Exact at a texel; between texels the filter mixed sRGB's values.
+float4 xe_tex_gamma(float4 v)
+{
+    float4 low = v * 12.92;
+    float4 high = 1.055 * pow(max(v, 0.0031308), 1.0 / 2.4) - 0.055;
+    float4 g = saturate(xe_select4(v <= 0.0031308, low, high));
+    float4 dark = xe_select4(g < 0.25, g * 0.25, g * 0.5 - 0.0625);
+    float4 bright = xe_select4(g < 0.75, g - 0.25, g * 2.0 - 1.0);
+    return xe_select4(g < 0.375, dark, bright);
+}
 float4 xe_tex_finish(float4 tv, uint td0, uint td3)
 {
     uint4 signs = (td0.xxxx >> uint4(2u, 4u, 6u, 8u)) & 3u;
     precise float4 biased = tv * 2.0 - 1.0;
     float4 data = xe_select4(signs == 2u, biased, tv);
+    if (any(signs == 3u))
+        data = xe_select4(signs == 3u, xe_tex_gamma(tv), data);
     float source[6] = { data.x, data.y, data.z, data.w, 0.0, 1.0 };
     float4 r = float4(source[xe_tex_swizzle(td3, 0u)], source[xe_tex_swizzle(td3, 1u)],
                       source[xe_tex_swizzle(td3, 2u)], source[xe_tex_swizzle(td3, 3u)]);

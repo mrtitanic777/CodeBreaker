@@ -8,6 +8,10 @@
 # The sources compile as part of the runtime's target and log through its "log.h". Headers: "live/<name>.h".
 
 # nlohmann/json: CodeBreaker's copy (thirdparty/Bundled/nlohmann, NOTICE)
-get_filename_component(X360_LIVE_THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../../../../../../../thirdparty/Bundled" ABSOLUTE)
+if (X360_CODEBREAKER) # x360.cmake's: a converted project's runtime can be a copy outside CodeBreaker's folder
+    set(X360_LIVE_THIRD_PARTY "${X360_CODEBREAKER}/thirdparty/Bundled")
+else()
+    get_filename_component(X360_LIVE_THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../../../../../../../thirdparty/Bundled" ABSOLUTE)
+endif()
 set(X360_LIVE_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}" "${X360_LIVE_THIRD_PARTY}")
 file(GLOB X360_LIVE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/live/*.cpp")

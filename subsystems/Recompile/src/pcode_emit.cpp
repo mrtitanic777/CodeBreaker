@@ -657,6 +657,7 @@ private:
                                                      word ? 32 : 64, arg(0), names_.reserved(), word ? "s32" : "s64", word ? "uint32_t(" + arg(1) + ")" : arg(1)));
             }
             if (name == "dataCacheBlockClearToZero") return std::format("memset(PPC_HOST(uint32_t({}) & ~31u), 0, 32);", arg(0));
+            if (name == "dataCacheLineClearToZero") return std::format("memset(PPC_HOST(uint32_t({}) & ~127u), 0, 128);", arg(0));   // (dcbz128)
             // the FPSCR as the context keeps it (the host's rounding and flush modes)
             if (name == "moveFromFPSCR") return write(*op.output, "uint64_t(ctx.fpscr.loadFromHost())");
             if (name == "moveToFPSCR") return std::format("ctx.fpscr.storeFromGuest(uint32_t({}));", arg(0));
@@ -1196,7 +1197,8 @@ private:
         static const std::set<std::string, std::less<>> names = {
             "fusedMultiplyAdd", "fusedMultiplySubtract", "fusedNegativeMultiplyAdd", "fusedNegativeMultiplySubtract", "fusedMultiplyAddSingle",
             "fusedMultiplySubtractSingle", "fusedNegativeMultiplyAddSingle", "fusedNegativeMultiplySubtractSingle", "loadWordAndReserve",
-            "loadDoublewordAndReserve", "storeWordConditional", "storeDoublewordConditional", "dataCacheBlockClearToZero", "moveFromFPSCR", "moveToFPSCR",
+            "loadDoublewordAndReserve", "storeWordConditional", "storeDoublewordConditional", "dataCacheBlockClearToZero", "dataCacheLineClearToZero",
+            "moveFromFPSCR", "moveToFPSCR",
             // no effect a title sees (XenonRecomp writes them as nothing too)
             "sync", "enforceInOrderExecutionIO", "dataCacheBlockTouch", "DataCacheBlockTouch2" /* dcbt with a TH hint */, "dataCacheBlockTouchForStore", "dataCacheBlockFlush", "dataCacheBlockStore",
             "instructionCacheBlockInvalidate", "trapWord", "trapDoubleWord", "trapDoubleWordImmediate", "dataStreamStop", "dataStreamStopAll",

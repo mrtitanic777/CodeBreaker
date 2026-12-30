@@ -55,8 +55,13 @@ namespace
     constexpr uint32_t kChannels = audio::kChannels;
     constexpr uint32_t kHandleTag = 0x41550000; // "AU" | client index
     constexpr uint32_t kHresultInvalidArg = 0x80070057;
-    // Host queue the clock aims for when a device is present (samples): two frames beyond the device's own buffer.
-    constexpr uint32_t kHostTargetSamples = 2 * kFrameSamples;
+    // Host queue the clock aims for when a device is present (samples): eight frames (43 ms) beyond the device's own buffer,
+    // to cover the hitches of a busy PC.
+    constexpr uint32_t kHostTargetSamples = 8 * kFrameSamples;
+    // A client whose frame is late is waited for while the host queue holds more than this; one that has missed this
+    // many ticks in a row is not.
+    constexpr uint32_t kHostWaitSamples = 2 * kFrameSamples;
+    constexpr uint32_t kMaxMissedTicks = 20;
 
     using Frame = std::array<float, kFrameSamples * kChannels>; // interleaved FL FR FC LFE BL BR
 
@@ -70,6 +75,7 @@ namespace
         std::deque<Frame> queue;
         bool submitted = false; // a client is not late before its first frame
         uint64_t underruns = 0, overruns = 0;
+        uint32_t missed = 0;    // ticks in a row without a frame
     };
 
     std::mutex g_mutex;
@@ -160,9 +166,13 @@ namespace
                 if (!c.inUse)
                     continue;
                 if (c.queue.empty())
+                {
                     c.underruns += c.submitted ? 1 : 0;
+                    c.missed++;
+                }
                 else
                 {
+                    c.missed = 0;
                     const Frame& f = c.queue.front();
                     for (size_t i = 0; i < mix.size(); i++)
                         mix[i] += f[i];
@@ -178,6 +188,22 @@ namespace
         audio::MixUiSounds(mix.data(), kFrameSamples);
         audio::QueueHostSamples(mix.data(), kFrameSamples);
         audio::DumpSamples(mix.data(), kFrameSamples);
+    }
+
+    // Waits for late clients as long as the host queue covers it: their frames would be played as silence.
+    void WaitForLateClients()
+    {
+        while (audio::QueuedHostSamples() > kHostWaitSamples)
+        {
+            {
+                std::lock_guard lock(g_mutex);
+                if (std::none_of(g_clients.begin(), g_clients.end(), [](const Client& c) {
+                        return c.inUse && c.submitted && c.queue.empty() && c.missed < kMaxMissedTicks;
+                    }))
+                    return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
 
     void ClockThread();
@@ -207,9 +233,11 @@ namespace
             double period = kPeriodNs;
             if (host)
             {
-                // Proportional steering, at most +-0.5%: a fuller host queue slows the clock down.
+                // Steering: a fuller host queue slows the clock down. Gentle near the target, up to 10% far from it (only
+                // when frames are made changes, not their pitch).
                 const double error = (double(audio::QueuedHostSamples()) - kHostTargetSamples) / kHostTargetSamples;
-                period *= 1.0 + std::clamp(error * 0.002, -0.005, 0.005);
+                const double farOff = std::clamp((std::abs(error) - 0.25) / 0.75, 0.0, 1.0) * 0.1;
+                period *= 1.0 + std::clamp(error, -1.0, 1.0) * 0.002 + (error < 0 ? -farOff : farOff);
             }
             elapsedNs += period;
             const auto due = start + std::chrono::nanoseconds(int64_t(elapsedNs));
@@ -228,6 +256,8 @@ namespace
             // A late clock does not catch up with a burst: it restarts its schedule from now.
             if (Clock::now() - due > std::chrono::milliseconds(50))
                 elapsedNs = double(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
+            if (host)
+                WaitForLateClients();
             Tick();
         }
     }
@@ -407,13 +437,20 @@ GUEST_IMPORT(XAudioGetVoiceCategoryVolumeChangeMask)
     ctx.r3.u64 = 0;
 }
 
-void kernel::SetTimeCriticalAudioExclusion(bool timeCritical)
+void kernel::SetTimeCriticalAudioExclusion(bool timeCritical, uint32_t thread)
 {
     if (timeCritical == t_timeCritical)
         return;
     if (timeCritical)
     {
-        if (!g_timeCritical.try_lock_shared_for(kTimeCriticalWait))
+        // The running pass may itself be waiting for a critical section this thread owns: then neither would go on
+        // before the time limit (Gears of War 3: 250 ms freezes with the sound cutting out), so this thread does.
+        const auto limit = Clock::now() + kTimeCriticalWait;
+        bool locked = false;
+        while (!(locked = g_timeCritical.try_lock_shared_for(std::chrono::milliseconds(1))) && Clock::now() < limit)
+            if (kernel::HoldsAWaitedCriticalSection(thread))
+                return;
+        if (!locked)
         {
             static std::atomic<bool> reported = false;
             if (!reported.exchange(true))

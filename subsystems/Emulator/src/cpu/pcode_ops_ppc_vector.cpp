@@ -398,13 +398,10 @@ bool float_min(Emu&, Call& c, void* x) {
     vec::fp2(c.out, c.in[0], c.in[1], kN, 4, vec::Fp2::Min, fp_env(ctx(x)), flags);
     return true;
 }
-bool float_multiply_add(Emu&, Call& c, void* x) {   // vmaddfp(vA, vC, vB): vA * vC + vB, one rounding
+bool float_multiply_add(Emu&, Call& c, void* x) {   // vmaddfp(vA, vC, vB): vA * vC + vB, one rounding (vmaddfp128 passes vA, vB, vD)
     if (!shaped(c, 3)) return false;
     unsigned flags = 0;
-    if ((ctx(x).word >> 26) == 5)   // VMX128's vmaddfp128 vD,vA,vB: vA * vB + vD (the description passes vA, vD, vB: the old vD is the second input)
-        vec::fp3(c.out, c.in[0], c.in[2], c.in[1], kN, 4, vec::Fp3::MulAdd, fp_env(ctx(x)), flags);
-    else
-        vec::fp3(c.out, c.in[0], c.in[1], c.in[2], kN, 4, vec::Fp3::MulAdd, fp_env(ctx(x)), flags);
+    vec::fp3(c.out, c.in[0], c.in[1], c.in[2], kN, 4, vec::Fp3::MulAdd, fp_env(ctx(x)), flags);
     return true;
 }
 bool float_multiply_add_to_d(Emu&, Call& c, void* x) {   // vmaddcfp128 vD,vA,vB: vA * vD + vB (the old vD is the second input)
@@ -430,7 +427,7 @@ bool float_dot(Emu&, Call& c, void* x) {   // vmsum3fp128, vmsum4fp128: the dot 
     vec::splat(c.out, kN, 4, vec::load(sum, 4));
     return true;
 }
-bool float_negative_multiply_subtract(Emu&, Call& c, void* x) {   // vnmsubfp(vA, vC, vB): -(vA * vC - vB)
+bool float_negative_multiply_subtract(Emu&, Call& c, void* x) {   // vnmsubfp(vA, vC, vB): -(vA * vC - vB) (vnmsubfp128 passes vA, vB, vD)
     if (!shaped(c, 3)) return false;
     unsigned flags = 0;
     vec::fp3(c.out, c.in[0], c.in[1], c.in[2], kN, 4, vec::Fp3::NegMulAdd, fp_env(ctx(x)), flags);

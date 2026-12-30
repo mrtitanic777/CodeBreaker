@@ -47,6 +47,8 @@ namespace gpu
     // Queues the compile without waiting (the command processor's first look at a draw's shaders).
     void RequestCompiledShader(const Shader& shader, const TranslationOptions& options);
     size_t CompiledShaderCount();
+    // Waits until most (nine in ten) of the shaders the compile workers have now are built, at most `ms` milliseconds.
+    void WaitForMostShaders(uint32_t ms);
     // Every (shader, options) compiled is listed in shader_cache/manifest.bin (this PC's own cache; CB_SHADER_CACHE=0:
     // none). At start-up, before the boot animation, PrefetchShaders queues them all for the compile workers, so a
     // draw seldom waits for a compile (an update that changes the translated HLSL recompiles them here, in the

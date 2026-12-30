@@ -57,9 +57,9 @@ namespace gpu
         // stores the pixel's value), to tell sample-conversion problems from the rest.
         const bool g_hostSingleSample = [] { const char* v = std::getenv("CB_HOST_1X"); return v && v[0] == '1'; }();
         bool HostMs(uint32_t msaa) { return msaa != 0 && !g_hostSingleSample; }
-        // CB_LOCAL_MEMORY=1 (gpu.h LocalMemory): the GPU's copy of guest physical memory is in video memory, its
+        // CB_LOCAL_MEMORY, on unless 0 (gpu.h LocalMemory): the GPU's copy of guest physical memory is in video memory, its
         // pages brought up to date as draws, resolves and presents use them (memory.h write tracking).
-        const bool g_localMemory = [] { const char* v = std::getenv("CB_LOCAL_MEMORY"); return v && v[0] == '1'; }();
+        const bool g_localMemory = [] { const char* v = std::getenv("CB_LOCAL_MEMORY"); return !(v && v[0] == '0'); }();
         constexpr uint32_t kMemoryPageShift = 12;
         // CB_EDRAM_DUMP_AT=<frame>:<draw>;...: the EDRAM (host targets stored to it first) as edram_frame<frame*10000+draw>.bin
         // just before that draw, to compare the output mergers draw by draw.
@@ -336,7 +336,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 return { DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,
                          D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 16 };
             const bool snorm = f.numbers == TextureNumbers::kSigned;
-            switch (f.format)
+            switch (f.gamma ? 6 : f.format) // gamma: RGBA8, the only host format with an sRGB view (texture.cpp)
             {
             case 22: case 23: // k_24_8, k_24_8_FLOAT: the depth as a float (the untile converts it)
                 return { DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT,
@@ -675,6 +675,8 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             D3D12_CPU_DESCRIPTOR_HANDLE TargetView(const HostTarget& t) const;
             std::vector<uint8_t> PassShader(const std::string& source, const char* target, const char* name);
             uint64_t skippedDraws_ = 0; // draws skipped while their shaders compiled (async shaders)
+            uint64_t draws_ = 0;        // every draw, those included
+            bool HoldPicture();
             std::map<OutputMergerKey, std::vector<uint8_t>> outputMergerOnly_;
             std::map<TextureFetch, Texture> textures_;
             Texture placeholder_;
@@ -2467,6 +2469,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             const uint32_t surfaceInfo = Reg(0x2000), pitch = surfaceInfo & 0x3FFF, msaa = (surfaceInfo >> 16) & 3;
             if (pitch == 0)
                 return;
+            draws_++;
             if (msaa == 3)
             {
                 Unsupported("RB_SURFACE_INFO MsaaSamples 3 is undefined ({:08X}); the draw is left out", surfaceInfo);
@@ -2721,7 +2724,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             auto volumeAs2D = [&](const Shader& shader) {
                 uint32_t mask = 0;
                 for (uint32_t tf : shader.analysis.volumeFetchConstants)
-                    if ((Reg(0x4800 + tf * 6) & 3) != 2 || ((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) != 2)
+                    if ((Reg(0x4800 + tf * 6) & 3) != 2 || (((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) != 2 &&
+                                                             !(((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) == 1 && ((Reg(0x4800 + tf * 6 + 1) >> 10) & 1))))
                         mask |= 1u << tf;
                 return mask;
             };
@@ -3689,6 +3693,32 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             return out.index;
         }
 
+        // A new scene seen for the first time: when most of a frame was left out because its shaders are still compiling, the
+        // window keeps the picture it has and the title waits for the compiles, instead of a black scene that fills in. At
+        // most 8 s of waiting, which come back at a twentieth of the time that passes.
+        bool Renderer::HoldPicture()
+        {
+            using Clock = std::chrono::steady_clock;
+            constexpr double kMostMs = 8000;
+            static uint64_t lastDraws = 0, lastSkipped = 0;
+            static double budget = kMostMs;
+            static Clock::time_point last = Clock::now();
+            const uint64_t draws = draws_ - std::exchange(lastDraws, draws_);
+            const uint64_t skipped = skippedDraws_ - std::exchange(lastSkipped, skippedDraws_);
+            const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+            budget = std::min(budget + ms(Clock::now() - std::exchange(last, Clock::now())) / 20, kMostMs);
+            if (draws < 20 || skipped * 2 <= draws || budget < 100)
+                return false;
+            const Clock::time_point start = Clock::now();
+            WaitForMostShaders(uint32_t(budget));
+            last = Clock::now();
+            const double waited = ms(last - start);
+            budget -= std::max(waited, 1.0);
+            Log("GPU: frame {}: {} of {} draws were waiting for their shaders; the last picture stays, {:.0f} ms", frame_, skipped,
+                draws, waited);
+            return true;
+        }
+
         void Renderer::Swap(uint64_t frame, uint32_t frontBuffer, uint32_t width, uint32_t height,
                             const GuestOverlay& overlay)
         {
@@ -3724,6 +3754,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 xui::AdvanceOverlay(VblankCount());
                 return;
             }
+            if (!dumpPresent && HoldPicture())
+                return;
             std::vector<uint32_t> pixels;
             Present(constants, dumpPresent ? &pixels : nullptr);
             if (!dumpPresent)
@@ -4352,17 +4384,20 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 {
                     uint32_t format, width, height, depth;
                     bool tiled;
+                    bool stacked = false; // slices of their own, each tiled in 2D and aligned to 4 KB
                 };
                 const VolumeCase cases[] = { { 6, 32, 32, 4, true }, { 6, 40, 36, 6, true }, { 2, 70, 20, 5, true },
                                              { 10, 33, 17, 3, true }, { 6, 16, 16, 16, true }, { 6, 20, 12, 7, false },
-                                             { 10, 64, 8, 4, false } };
+                                             { 10, 64, 8, 4, false }, { 6, 16, 16, 16, true, true },
+                                             { 6, 70, 40, 5, true, true }, { 6, 40, 12, 3, false, true } };
                 uint32_t volumes = 0, bad = 0;
                 for (const VolumeCase& c : cases)
                 {
                     const uint32_t bytes = TextureBytesPerTexel(c.format), bytesLog2 = std::countr_zero(bytes);
                     const uint32_t pitch = (c.width + 31) / 32 * 32, rows = (c.height + 31) / 32 * 32;
                     const uint32_t slices = (c.depth + 3) / 4 * 4;
-                    const uint32_t total = pitch * rows * slices * bytes;
+                    const uint32_t sliceBytes = (pitch * rows * bytes + 4095) / 4096 * 4096;
+                    const uint32_t total = c.stacked ? sliceBytes * c.depth : pitch * rows * slices * bytes;
                     std::memset(physical + kArea, 0xCD, total);
                     std::vector<uint8_t> source(size_t(c.width) * c.height * c.depth * bytes);
                     for (uint8_t& b : source)
@@ -4371,18 +4406,26 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                         for (uint32_t y = 0; y < c.height; y++)
                             for (uint32_t x = 0; x < c.width; x++)
                             {
-                                const uint32_t offset = c.tiled ? ReferenceVolumeOffset(x, y, z, pitch, c.height, bytesLog2)
+                                const uint32_t offset = c.stacked
+                                    ? z * sliceBytes + (c.tiled ? TiledOffset2D(x, y, pitch / 32, bytesLog2) : (y * pitch + x) * bytes)
+                                                                : c.tiled ? ReferenceVolumeOffset(x, y, z, pitch, c.height, bytesLog2)
                                                                 : ((z * rows + y) * pitch + x) * bytes;
                                 std::memcpy(physical + kArea + offset, source.data() + ((size_t(z) * c.height + y) * c.width + x) * bytes, bytes);
                             }
                     uint32_t d[6];
                     d[0] = 2u | (pitch / 32) << 22 | (c.tiled ? 1u : 0u) << 31;
                     d[1] = c.format | (kArea >> 12) << 12;
-                    d[2] = (c.width - 1) | (c.height - 1) << 11 | (c.depth - 1) << 22;
+                    d[2] = c.stacked ? (c.width - 1) | (c.height - 1) << 13 | (c.depth - 1) << 26
+                                     : (c.width - 1) | (c.height - 1) << 11 | (c.depth - 1) << 22;
                     d[3] = (0u | 1u << 3 | 2u << 6 | 3u << 9) << 1;
                     d[4] = 0;
                     d[5] = 2u << 9;   // dimension 2: 3D
-                    const std::string what = std::format("volume {} {}x{}x{} {}", TextureFormatName(c.format), c.width, c.height, c.depth,
+                    if (c.stacked)
+                    {
+                        d[1] |= 1u << 10;
+                        d[5] = 1u << 9;
+                    }
+                    const std::string what = std::format("{} {} {}x{}x{} {}", c.stacked ? "stack" : "volume", TextureFormatName(c.format), c.width, c.height, c.depth,
                                                          c.tiled ? "tiled" : "linear");
                     TextureFetch fetch;
                     const std::string problem = DecodeTextureFetch(d, fetch);

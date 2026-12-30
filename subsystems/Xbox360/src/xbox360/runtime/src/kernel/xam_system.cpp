@@ -750,3 +750,23 @@ GUEST_IMPORT(XamTaskSchedule)
     kernel::StartThread(thread);
     ctx.r3.u64 = 0;
 }
+
+// BOOL XamTaskShouldExit(HANDLE Task): whether the task was asked to end; XamTaskCancel is not implemented, so never.
+GUEST_IMPORT(XamTaskShouldExit)
+{
+    ctx.r3.u64 = 0;
+}
+
+// VOID XamTaskCloseHandle(HANDLE Task): the handle XamTaskSchedule gave (the task's thread); the task runs on.
+GUEST_IMPORT(XamTaskCloseHandle)
+{
+    kernel::CloseHandle(ctx.r3.u32);
+    ctx.r3.u64 = 0;
+}
+
+// VOID XMsgCompleteIORequest(PXOVERLAPPED Overlapped, DWORD Result, DWORD ExtendedError, DWORD Length)
+GUEST_IMPORT(XMsgCompleteIORequest)
+{
+    if (ctx.r3.u32)
+        kernel::CompleteOverlapped(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
+}

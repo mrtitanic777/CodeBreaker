@@ -134,15 +134,16 @@ Seen playing:
   tables).
 - **Pacific Rim** (2026-12-24, headless, on today's output): 21,023 functions, 264 switch tables, no instruction left out; built
   in 111 seconds with the runtime already built; 2,400 frames in 60 seconds, no stop and no unimplemented import.
-- **MS.PAC-MAN** (2026-12-29, headless, on today's output): 8,802 functions, 127 switch tables, no instruction left out; `convert` took 2 min 25 s to
-  the finished program, about half the runtime already built; 3,365 frames in 60 seconds, no stop and no unimplemented import.
+- **MS.PAC-MAN** (2026-12-29, headless, on today's output): 8,802 functions, 129 switch tables, no instruction left out; `convert` took 3 min 14 s on a busy PC to
+  the finished program, the runtime already built, and its first picture came 3.4 s after it was started. Played with scripted buttons, from the logo and the menu into a game: Ms. Pac-Man moves, eats
+  and scores, the ghosts chase, and a life is lost. 4,200 frames at 59 to 60 a second, no stop. (Before that day's fixes it stopped when a game was started.)
 - **Minecraft Xbox 360 Edition** ran 35,400 frames in 600 s with no stop (2026-11-15, XenonRecomp's output). It idles at its menu.
 
 Minecraft and Up also presented 6,600 frames headless on the p-code translator on 2026-11-28, before its output changed.
 
 ## Limits
 
-- No title has been played for long with a controller on the p-code translator's output. Since 2026-12-06 only Pacific Rim
+- No title has been played for long by a person on the p-code translator's output. Since 2026-12-06 only Pacific Rim
   and MS.PAC-MAN have been run.
 - Games that generate code at run time cannot be translated ahead of time.
 - Building a large title is slow (40 minutes was seen; Happy Wars took 15). A title compiles its shaders on the first run and

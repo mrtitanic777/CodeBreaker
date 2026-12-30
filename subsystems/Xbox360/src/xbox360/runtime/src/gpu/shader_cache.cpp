@@ -3,6 +3,7 @@
 
 #include "gpu/shader_translator.h"
 #include "log.h"
+#include "platform/platform.h"
 
 #include <condition_variable>
 #include <deque>
@@ -124,6 +125,7 @@ namespace gpu
         struct Job { const Shader* shader; TranslationOptions options; Entry* entry; };
         std::deque<Job> g_jobs;
         std::condition_variable g_jobAdded;
+        size_t g_building = 0;      // jobs a worker has taken and not finished
 
         bool AsyncShaders()
         {
@@ -144,14 +146,16 @@ namespace gpu
                     g_jobAdded.wait(lock, [] { return !g_jobs.empty(); });
                     job = g_jobs.front();
                     g_jobs.pop_front();
+                    if (job.entry->claimed.exchange(true))
+                        continue; // a draw needed it first and builds it itself
+                    g_building++;
                 }
-                if (job.entry->claimed.exchange(true))
-                    continue; // a draw needed it first and builds it itself
                 HostShader host = Build(*job.shader, job.options);
                 {
                     std::lock_guard lock(g_compiledMutex);
                     job.entry->host = std::move(host);
                     job.entry->ready = true;
+                    g_building--;
                 }
                 g_built.notify_all();
             }
@@ -161,10 +165,13 @@ namespace gpu
         {
             static std::once_flag once;
             std::call_once(once, [] {
-                // Leave the guest's busiest threads and the GPU threads their cores.
-                const unsigned n = std::clamp(std::thread::hardware_concurrency() / 3, 1u, 4u);
+                // Below the title's threads in priority, so that they can use what those leave of the processor.
+                const unsigned n = std::clamp(std::thread::hardware_concurrency() * 5 / 8, 1u, 10u);
                 for (unsigned i = 0; i < n; i++)
-                    std::thread(Worker).detach();
+                    std::thread([] {
+                        platform::SetPriority(platform::CurrentThread(), platform::ThreadPriority::kBelowNormal);
+                        Worker();
+                    }).detach();
                 Log("GPU: {} shader compile worker(s)", n);
             });
         }
@@ -355,6 +362,13 @@ namespace gpu
         Log("GPU: {} prefetched shader(s) ready after {} ms", g_prefetched.size(),
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
         g_prefetched.clear();
+    }
+
+    void WaitForMostShaders(uint32_t ms)
+    {
+        std::unique_lock lock(g_compiledMutex);
+        const size_t most = (g_jobs.size() + g_building) / 10;
+        g_built.wait_for(lock, std::chrono::milliseconds(ms), [most] { return g_jobs.size() + g_building <= most; });
     }
 
     size_t CompiledShaderCount()

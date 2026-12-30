@@ -56,6 +56,8 @@ namespace gpu
         TextureNumbers numbers = TextureNumbers::kUnsigned;
         bool volume = false;          // a 3D texture (fetch dimension 2): base level only, depth slices below
         uint32_t depth = 1;           // 3D: slices
+        bool stacked = false;         // a volume that is a stack of 2D textures (fetch dimension 1, "stacked"), each laid out
+                                      // on its own; read with tfetch3D
         bool gamma = false;           // red, green, blue read through sRGB (fetch signs gamma) on an 8-bit RGBA host texture
 
         auto operator<=>(const TextureFetch&) const = default;
@@ -75,7 +77,7 @@ namespace gpu
     // widths: TexturePackedWidths, a nibble each, X first) expanded to 8 bits each; or a DXT block decoded.
     enum : uint32_t { kUntilePlain = 0, kUntilePacked16 = 1, kUntileDxt1 = 2, kUntileDxt2_3 = 3, kUntileDxt4_5 = 4,
                       kUntileDepth24 = 5, kUntileFloat32 = 6, kUntileDepth24Float = 7, kUntileHalf4 = 8, kUntileDxn = 9, kUntile2_10_10_10 = 10,
-                      kUntileHalf2 = 11 };
+                      kUntileHalf2 = 11, kUntile16x4 = 12 };
     uint32_t TextureUntileKind(uint32_t format);
     uint32_t TexturePackedWidths(uint32_t format);
 

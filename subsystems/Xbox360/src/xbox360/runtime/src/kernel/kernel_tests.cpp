@@ -35,6 +35,10 @@ PPC_EXTERN_FUNC(__imp__KeInitializeDpc);
 PPC_EXTERN_FUNC(__imp__NtCreateTimer);
 PPC_EXTERN_FUNC(__imp__NtSetTimerEx);
 PPC_EXTERN_FUNC(__imp__NtClose);
+PPC_EXTERN_FUNC(__imp__XamContentCreate);
+PPC_EXTERN_FUNC(__imp__XamContentClose);
+PPC_EXTERN_FUNC(__imp__XamContentDelete);
+PPC_EXTERN_FUNC(__imp__XMsgInProcessCall);
 PPC_EXTERN_FUNC(__imp__KeInitializeApc);
 PPC_EXTERN_FUNC(__imp__KeInsertQueueApc);
 PPC_EXTERN_FUNC(__imp__NtCreateMutant);
@@ -366,8 +370,76 @@ namespace
 
     // The checks that need nothing of the dashboard (no XAM data, profiles or flash): what a title's own program can run
     // (CB_KERNEL_TEST=2), after the recompiled-title gaps they cover: interlocked lists, XMP, a new thread's stack.
+    // Two saves at once with the same root name (Gears of War 3): the second waits for the first to be closed. Writes a
+    // save in the data folder, so only with CB_KERNEL_TEST_WRITES=1, and deletes it again.
+    void SavesAtOnceTests(Runner& t)
+    {
+        const char* writes = std::getenv("CB_KERNEL_TEST_WRITES");
+        if (!(writes && writes[0] == '1') || !kernel::users::SignedIn(0))
+        {
+            Log("Kernel test: two saves at once: skipped (CB_KERNEL_TEST_WRITES=1 and somebody signed in to user 0)");
+            return;
+        }
+        auto& mem = guest::g_memory;
+        constexpr uint32_t kIoPending = 0x3E5, kAlreadyExists = 0xB7, kCreateAlways = 2;
+        const uint32_t root = Alloc(16), first = Alloc(0x134), second = Alloc(0x134), ov1 = Alloc(0x1C), ov2 = Alloc(0x1C);
+        std::memcpy(mem.Translate(root), "cbtest", 7);
+        const auto content = [&](uint32_t at, const char* name) {
+            mem.Write32(at, 1);         // the hard drive
+            mem.Write32(at + 4, 1);     // a saved game
+            mem.Write16(at + 8, 'T');
+            std::memcpy(mem.Translate(at + 0x108), name, std::strlen(name) + 1);
+        };
+        content(first, "cbtest1");
+        content(second, "cbtest2");
+        const auto create = [&](uint32_t data, uint32_t ov) {
+            return t.Call(__imp__XamContentCreate, { 0, root, data, kCreateAlways, 0, 0, ov });
+        };
+        t.Check(create(first, ov1) == kIoPending && mem.Read32(ov1) == 0, "XamContentCreate: the first save is open");
+        t.Check(create(second, ov2) == kIoPending && mem.Read32(ov2) == kIoPending,
+                "XamContentCreate: a second one with its root name stays pending");
+        t.Check(create(second, 0) == kAlreadyExists, "XamContentCreate: without an overlapped it is ERROR_ALREADY_EXISTS");
+        t.Check(t.Call(__imp__XamContentClose, { root, 0 }) == 0 && mem.Read32(ov2) == 0,
+                "XamContentClose of the first save opens the waiting one");
+        t.Check(t.Call(__imp__XamContentClose, { root, 0 }) == 0 && t.Call(__imp__XamContentClose, { root, 0 }) != 0,
+                "XamContentClose closes the second, and nothing is open afterwards");
+        t.Check(t.Call(__imp__XamContentDelete, { 0, first, 0 }) == 0 && t.Call(__imp__XamContentDelete, { 0, second, 0 }) == 0,
+                "XamContentDelete: both saves were there");
+    }
+
+    // The messages that ask about a session (kernel/xam_session.h).
+    void SessionTests(Runner& t)
+    {
+        auto& mem = guest::g_memory;
+        constexpr uint32_t kXgi = 0xFB, kInsufficientBuffer = 0x8007007A;
+        const uint32_t object = Alloc(4), info = Alloc(0x3C), nonce = Alloc(8), users = Alloc(8), slots = Alloc(8), args = Alloc(0x20);
+        const uint32_t size = Alloc(4), details = Alloc(0x100);
+        const auto send = [&](uint32_t message, std::initializer_list<uint32_t> words) {
+            uint32_t at = args;
+            for (const uint32_t w : words)
+                mem.Write32(at, w), at += 4;
+            return t.Call(__imp__XMsgInProcessCall, { kXgi, message, args, uint32_t(words.size() * 4) });
+        };
+        t.Check(send(0xB0010, { object, 1, 4, 2, 0, info, nonce }) == 0, "XSessionCreate: 4 public and 2 private slots");
+        mem.Write32(slots, 1);
+        t.Check(send(0xB0012, { object, 1, 0, users, slots }) == 0, "XSessionJoin: user 0 in a private slot");
+        mem.Write32(size, 0);
+        t.Check(send(0xB001D, { object, size, 0 }) == kInsufficientBuffer && mem.Read32(size) == 0x90,
+                "XSessionGetDetails: the size for one member");
+        t.Check(send(0xB001D, { object, size, details }) == 0 && mem.Read32(details + 0x10) == 4 && mem.Read32(details + 0x18) == 4 &&
+                    mem.Read32(details + 0x14) == 2 && mem.Read32(details + 0x1C) == 1 && mem.Read32(details + 0x20) == 1 &&
+                    mem.Read32(details + 0x24) == 1 && mem.Read64(details + 0x30) == mem.Read64(nonce) &&
+                    std::memcmp(mem.Translate(details + 0x38), mem.Translate(info), 0x3C) == 0 &&
+                    mem.Read32(details + 0x7C) == details + 0x80 && mem.Read32(details + 0x88) == 0 && mem.Read32(details + 0x8C) == 1,
+                "XSessionGetDetails: slots, nonce, session and member");
+        t.Check(send(0xB0011, { object }) == 0 && send(0xB001D, { object, size, details }) == 0x80070057,
+                "XSessionDelete: the session is unknown afterwards");
+    }
+
     void RunTitleHostChecks(Runner& t)
     {
+        SavesAtOnceTests(t);
+        SessionTests(t);
         auto& mem = guest::g_memory;
         PPCContext& ctx = t.ctx;
         // Interlocked lists: LIFO order, depth, the header's Next/Depth/Sequence words, an empty pop, a flush.
