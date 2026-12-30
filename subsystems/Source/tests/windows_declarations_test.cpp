@@ -62,10 +62,10 @@ CB_TEST("source.windows_declarations.the_shipped_list_is_whole", [] {
         std::string checksum;
     };
     const std::vector<Expected> lists = {
-        {list::list32(shipped()), 11308, 12929, 7056, 0, 47119,
-         "831f59a3e876f03e73b07abd2e407a42658ce280f761089808b4ea2c9ee33a7f"},
+        {list::list32(shipped()), 11320, 12929, 7056, 0, 47119,
+         "81865fff5f7e5630106824d6e8a08109bf4447f61652684901cbd92afa9e69f5"},
         {list::list16(shipped()), 2226, 0, 0, 72, 7483,
-         "40bea2ecf485eae43c60343b321a5f6651a3bf97d3c4dae6ef67fabba0be054f"}};
+         "42630aa7846feecc013547b48206f307a2f71ca2d7b5705a9f626a0d509f0c13"}};
     for (const Expected& e : lists) {
         const Bytes bytes = fs::read_file(e.file);
         CB_CHECK_EQ(crypto::to_hex(crypto::sha256(bytes)), e.checksum);

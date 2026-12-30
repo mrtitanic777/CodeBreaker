@@ -110,6 +110,9 @@ Declarations parse(string_view text) {
         const string_view kind = line.next();
         if (kind == "F") {
             read_function(line, out);
+        } else if (kind == "X") {
+            line.next();   // (both for symbols/windows_libraries)
+            line.next();
         } else if (kind == "S") {
             read_structure(line, out);
         } else if (kind == "D") {

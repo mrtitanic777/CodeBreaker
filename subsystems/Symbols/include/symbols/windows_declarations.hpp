@@ -7,6 +7,8 @@
 // Text, an entry a line, its cells apart by tabs; the first cell says what it is:
 //
 //     F  name  result  convention  marker  header  dll  note  then for each parameter: type  name
+//        (dll: of a 16-bit function the module and its number there, KERNEL.3)
+//     X  name  module.number                          a 16-bit function or value of a DLL that no header declares
 //     S  name  size  alignment  then for each field: offset  size  p (a pointer) or -  name  C type
 //     S  name  -                                      a structure whose layout is not known
 //     D  name  then for each field: type  name  count   a 16-bit structure by its declared types

@@ -83,7 +83,8 @@ thirdparty/Bundled/README.md.
 
 Data shipped in config/:
   - config/knowledge/windows/declarations
-                               names, types and numbers from the headers of Microsoft's Windows SDK
+                               names, types and numbers from the headers of Microsoft's Windows SDK and DDK,
+                               and from the export tables of Windows' DLLs
   - config/nids/vita.nids      from VitaSDK's vita-headers database (MIT, Copyright 2017 vitasdk;
                                config/nids/LICENSE-vitasdk.txt)
   - config/nids/ps3.nids       from PSL1GHT's headers (MIT, Copyright (c) 2011 PSL1GHT Development Team;
